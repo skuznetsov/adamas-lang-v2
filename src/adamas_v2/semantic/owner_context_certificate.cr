@@ -88,17 +88,19 @@ module AdamasV2
       root = tree.resolve(tree.root)
       root_refs = root.kind.expressions? ? root.children : [root.ref]
       root_nominals = [] of SyntaxNode
+      root_nominal_refs = {} of NodeRef => Bool
       root_refs.each do |ref|
         node = tree.resolve(ref)
         next unless node.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::EnumDef)
         root_nominals << node
+        root_nominal_refs[node.ref] = true
       end
 
       all_nominals = nodes.select do |node|
         node.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::EnumDef)
       end
       all_are_root_classes = all_nominals.all? do |node|
-        node.kind.class_def? && root_nominals.any? { |root_node| root_node.ref == node.ref }
+        node.kind.class_def? && root_nominal_refs.has_key?(node.ref)
       end
       unless all_nominals.size == root_nominals.size && all_are_root_classes
         return unavailable(OwnerContextUnavailableReason::UnsupportedOwnerShape, "only direct root non-abstract class declarations are certified")
@@ -252,7 +254,7 @@ module AdamasV2
         tree.class == SyntaxTree && snapshot.class == NominalIndexSnapshot &&
         @revision.same?(revision) && @tree.same?(tree) && @snapshot.same?(snapshot) &&
         @revision.id == revision.id && @tree.revision.same?(revision) &&
-        @tree.arena_id == tree.arena_id && @node_count == tree.nodes.size.to_i64 &&
+        @tree.arena_id == tree.arena_id && @node_count == tree.node_count &&
         @snapshot.source_revision.same?(revision) && @snapshot.arena_id == tree.arena_id
     end
 

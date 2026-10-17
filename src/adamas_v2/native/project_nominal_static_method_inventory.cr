@@ -4,6 +4,8 @@ require "./project_source_origin"
 require "./nominal_static_method_index"
 
 module AdamasV2
+  alias ProjectNominalStaticMethodOwnerFact = Tuple(ProjectSourceOrigin, SyntaxNode, ProjectNominalSlotView, ProjectNominalNodeRef)
+
   # Issuer identity is private to this module. Entries can be copied as values,
   # but only this inventory's issuer can make an entry authenticatable here.
   private class ProjectNominalStaticMethodInventoryOwner
@@ -65,7 +67,7 @@ module AdamasV2
       return false unless other.class == ProjectNominalStaticMethodEntry && issued_by?(other.@issuer)
       return false unless @method_record.parameter_count == other.@method_record.parameter_count
       count = @method_record.parameter_count
-      budget.try(&.consume!(@method_record.definition_span, count * 2)) if count > 0
+      budget.try(&.consume!(@method_record.definition_span, count * 2 + 2))
 
       @slot.same?(other.@slot) && @source_owner_ref == other.@source_owner_ref &&
         @origin.same?(other.@origin) &&
@@ -129,21 +131,26 @@ module AdamasV2
   end
 
   # Exact-source index for the one currently admitted project corridor:
-  # root -> one required helper -> one unique direct helper ClassDef -> one
-  # direct public self method with zero or one typed Int32 parameter. Unsupported method bodies remain
-  # governed by the existing NominalStaticMethodIndex and ScalarLowerer.
+  # root -> one required helper -> multiple unique direct helper ClassDefs,
+  # each with exactly one direct public self method and zero or one typed
+  # Int32 parameter. Unsupported method bodies remain governed by the existing
+  # NominalStaticMethodIndex and ScalarLowerer.
   class ProjectNominalStaticMethodInventory
     getter source_origins : ProjectSourceOrigins
     getter project_snapshot : ProjectNominalIndexSnapshot
 
     @issuer : ProjectNominalStaticMethodInventoryOwner
     @entries : Array(ProjectNominalStaticMethodEntry)
+    @dependency_owner_refs : Hash(ProjectNominalNodeRef, Bool)
+    @source_node_bound : Int64
 
     private def initialize(
       @source_origins : ProjectSourceOrigins,
       @project_snapshot : ProjectNominalIndexSnapshot,
       @issuer : ProjectNominalStaticMethodInventoryOwner,
       entries : Array(ProjectNominalStaticMethodEntry),
+      @dependency_owner_refs : Hash(ProjectNominalNodeRef, Bool),
+      @source_node_bound : Int64,
     )
       @entries = entries.dup
     end
@@ -186,42 +193,31 @@ module AdamasV2
                            raise inventory_error(NativeDiagnosticCode::InvalidScalarTree, "project nominal method snapshot returned an unknown result")
                          end
 
-      facts = [] of Tuple(ProjectSourceOrigin, SyntaxNode, ProjectNominalSlotView)
-      seen_slots = [] of ProjectNominalSlotView
-      source_origins.origins.each do |origin|
-        root_span = origin.tree.resolve(origin.tree.root).span
-        charge!(scalar_budget, root_span, origin.tree.node_count.to_i64)
-        origin.tree.nodes.each do |node|
-          next unless node.kind.class_def?
-
-          qualified = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, node.ref)
-          slot = project_snapshot.slot_for_declaration(qualified)
-          unless slot && slot.class == ProjectNominalSlotView &&
-                 slot.namespace_ref.class == ProjectNominalNamespaceRef &&
-                 slot.namespace_ref.owned_by?(project_snapshot.identity) &&
-                 project_snapshot.slot_for_namespace(slot.namespace_ref).try(&.same?(slot)) == true
-            raise inventory_error(
-              NativeDiagnosticCode::UnsupportedSyntax,
-              "class declaration is not a canonical project nominal contribution",
-              node.span,
-            )
-          end
-
-          if seen_slots.any? { |seen| seen.same?(slot) }
-            raise inventory_error(
-              NativeDiagnosticCode::UnsupportedSyntax,
-              "duplicate project static-method class contribution",
-              node.span,
-            )
-          end
-          seen_slots << slot
-          facts << {origin, node, slot}
+      root_origin = source_origins.root_origin
+      root_span = root_origin.tree.resolve(root_origin.tree.root).span
+      charge!(scalar_budget, root_span, source_origins.origin_count.to_i64)
+      origins = source_origins.origins
+      source_node_bound = 0_i64
+      origins.each do |origin|
+        count = origin.tree.node_count
+        if count > ScalarCompileBudget::MAX_ITEMS.to_i64 - source_node_bound
+          raise ScalarBudgetExceeded.new(root_span)
         end
+        source_node_bound += count
       end
+
+      facts = collect_owner_facts(source_origins, project_snapshot, origins, root_origin, scalar_budget)
 
       issuer = ProjectNominalStaticMethodInventoryOwner.issue
       if facts.empty?
-        return new(source_origins, project_snapshot, issuer, [] of ProjectNominalStaticMethodEntry)
+        return new(
+          source_origins,
+          project_snapshot,
+          issuer,
+          [] of ProjectNominalStaticMethodEntry,
+          {} of ProjectNominalNodeRef => Bool,
+          source_node_bound,
+        )
       end
 
       unless source_origins.origin_count == 2 && source_origins.require_edge_count == 1
@@ -232,90 +228,36 @@ module AdamasV2
           fact[1].span,
         )
       end
-      unless facts.size == 1
-        fact = facts[1]
-        raise inventory_error(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "cross-unit nominal scalar methods require one unique direct class contribution",
-          fact[1].span,
-        )
+
+      charge!(scalar_budget, root_span, origins.size.to_i64)
+      dependency_origin = origins.find { |origin| !origin.same?(root_origin) }
+      unless dependency_origin
+        fact = facts.first
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner has no direct dependency source", fact[1].span)
+      end
+      dependency_origin = dependency_origin.not_nil!
+      charge!(scalar_budget, root_span, facts.size.to_i64)
+      if foreign_fact = facts.find { |fact| !fact[0].same?(dependency_origin) }
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owners must belong to the one direct dependency source", foreign_fact[1].span)
       end
 
-      origin, owner_node, slot = facts.first
-      root = source_origins.root_origin
-      unless source_origins.owns?(origin) && !origin.same?(root) && top_level_refs(origin.tree).includes?(owner_node.ref)
-        raise inventory_error(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "the unique nominal method owner must be a direct dependency ClassDef",
-          owner_node.span,
-        )
-      end
-
-      owner_path = direct_class_children(origin, owner_node)[0]
-      unless !owner_path.path_is_absolute && owner_path.children.size == 1
-        raise inventory_error(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "nominal method owner must use one relative root path segment",
-          owner_path.span,
-        )
-      end
-      owner_segment = origin.tree.resolve(owner_path.children.first)
-      owner_name = owner_segment.name
-      unless owner_segment.kind.path_segment? && owner_name && !owner_name.empty?
-        raise inventory_error(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "nominal method owner path must contain one source-owned name",
-          owner_path.span,
-        )
-      end
-
-      root_slot = project_snapshot.slot_for_namespace(project_snapshot.root_namespace_ref)
-      contributions = slot.contributions
-      unless slot.kind.class? && slot.name == owner_name && slot.parent_slot_id == root_slot.try(&.id) &&
-             slot.generic_header.nil? && contributions.size == 1
-        raise inventory_error(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "nominal method owner must be one unique non-generic root class slot",
-          owner_node.span,
-        )
-      end
-      contribution = contributions.first
-      owner_ref = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, owner_node.ref)
-      unless contribution.declaration_ref == owner_ref &&
-             contribution.name_path_ref.unit_key == origin.unit_key &&
-             contribution.name_path_ref.source_revision.same?(origin.revision) &&
-             contribution.name_path_ref.arena_id.same?(origin.tree.arena_id) &&
-             contribution.name_path_ref.node_ref == owner_path.ref &&
-             same_span?(contribution.span, owner_node.span, origin.revision)
-        raise inventory_error(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "nominal method owner must have one exact source contribution",
-          owner_node.span,
-        )
-      end
-      validate_registered_root_event!(project_snapshot, origin, owner_node, slot, owner_segment)
-
-      method_index = build_local_method_index(origin, scalar_budget)
+      method_index = build_local_method_index(dependency_origin, scalar_budget)
+      charge!(scalar_budget, root_span, method_index.record_count.to_i64)
       records = method_index.records
-      unless records.size == 1 && records.first.owner_declaration_ref == owner_node.ref &&
-             records.first.owner_name == owner_name
+      unless records.size == facts.size
         raise inventory_error(
           NativeDiagnosticCode::UnsupportedSyntax,
-          "nominal method owner must contain one independently indexed direct method",
-          owner_node.span,
+          "project owner facts do not cover the exact local nominal method records",
+          facts.first[1].span,
         )
       end
 
-      entry = ProjectNominalStaticMethodEntry.issue(
-        issuer,
-        slot,
-        owner_ref,
-        origin,
-        method_index,
-        records.first,
-      )
-      inventory = new(source_origins, project_snapshot, issuer, [entry])
-      inventory.authenticate_entry!(entry, scalar_budget)
+      entries, joined_owners = join_local_records(dependency_origin, facts, records, method_index, issuer, scalar_budget, root_span)
+
+      charge!(scalar_budget, root_span, entries.size.to_i64)
+      inventory = new(source_origins, project_snapshot, issuer, entries, joined_owners, source_node_bound)
+      charge!(scalar_budget, root_span, entries.size.to_i64)
+      entries.each { |entry| inventory.authenticate_entry!(entry, scalar_budget) }
       inventory
     end
 
@@ -350,6 +292,7 @@ module AdamasV2
         raise ArgumentError.new("project method entry has a copied or foreign nominal slot")
       end
 
+      charge!(budget, entry.method_record.owner_span, entry.slot.contribution_count.to_i64)
       contribution = entry.slot.contributions
       unless contribution.size == 1 && contribution.first.declaration_ref == owner_ref
         raise ArgumentError.new("project method entry does not own the unique source contribution")
@@ -369,6 +312,7 @@ module AdamasV2
       validate_parameter_sources!(origin, record, budget)
 
       index.validate_publication!(origin.parsed, origin.revision, origin.tree, index.snapshot, index.certificate, budget)
+      charge!(budget, record.definition_span, index.record_count.to_i64)
       resolved = index.resolve(record.reference)
       unless resolved == record
         raise ArgumentError.new("project method entry record is not the local index's exact record")
@@ -383,6 +327,8 @@ module AdamasV2
         raise ArgumentError.new("project method lookup requires an exact method reference")
       end
 
+      root = @source_origins.root_origin
+      charge!(budget, root.tree.resolve(root.tree.root).span, @entries.size.to_i64)
       @entries.each do |entry|
         next unless entry.method_record.reference == reference
         authenticate_entry!(entry, budget)
@@ -411,7 +357,7 @@ module AdamasV2
         raise ArgumentError.new("project method query belongs to another source or nominal snapshot")
       end
 
-      root.tree.resolve(path_ref.node_ref)
+      path_node = root.tree.resolve(path_ref.node_ref)
       query = @project_snapshot.query_nominal_path(path_ref, namespace, ProjectNominalLookupMode::NominalPath)
       found = query.as?(ProjectNominalPathFound) || raise ArgumentError.new("project method receiver is not a known nominal path")
       found_canonical = @project_snapshot.slot_for_namespace(found.slot.namespace_ref)
@@ -422,6 +368,7 @@ module AdamasV2
         raise ArgumentError.new("project method query claim is stale, copied, or foreign")
       end
 
+      charge!(budget, path_node.span, @entries.size.to_i64)
       entry = @entries.find { |candidate| candidate.slot.same?(found.slot) }
       raise ArgumentError.new("project method receiver has no authenticated direct method") unless entry
       entry = entry.not_nil!
@@ -431,8 +378,12 @@ module AdamasV2
 
     def owns_dependency_class?(origin : ProjectSourceOrigin, ref : NodeRef) : Bool
       return false unless origin.class == ProjectSourceOrigin && @source_origins.owns?(origin)
-      @entries.any? do |entry|
-        entry.origin.same?(origin) && entry.source_owner_ref.node_ref == ref
+      begin
+        ref.validate_for!(origin.tree.arena_id, origin.tree.node_count)
+        qualified = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, ref)
+        @dependency_owner_refs.has_key?(qualified)
+      rescue ArgumentError | IndexError
+        false
       end
     end
 
@@ -443,13 +394,18 @@ module AdamasV2
     ) : Nil
       definition = origin.tree.resolve(record.definition_ref)
       signature = origin.tree.resolve(record.signature_ref)
+      parameter_count = record.parameter_count
+      unless parameter_count.in?(0, 1) && definition.child_count == 3 && signature.child_count == parameter_count + 1
+        raise ArgumentError.new("project method parameter list differs from its exact source definition")
+      end
+      charge!(budget, record.definition_span, definition.child_count.to_i64 + signature.child_count.to_i64 + parameter_count.to_i64 * 3_i64 + 1_i64)
       definition_children = definition.children
-      budget.try(&.consume!(record.definition_span, record.parameter_count)) if record.parameter_count > 0
+      signature_children = signature.children
       parameters = record.parameters
       unless definition.kind.method_def? && definition_children.size == 3 &&
              definition_children[0] == record.receiver_ref && definition_children[1] == record.signature_ref &&
              definition_children[2] == record.body_source_ref && signature.kind.method_signature? &&
-             parameters.size.in?(0, 1) && signature.children.size == parameters.size + 1
+             parameters.size == parameter_count && signature_children.size == parameters.size + 1
         raise ArgumentError.new("project method parameter list differs from its exact source definition")
       end
 
@@ -466,29 +422,39 @@ module AdamasV2
           raise ArgumentError.new("project method parameter source ref or span is not owned by its sealed origin")
         end
         source_parameter = resolved.node
+        unless source_parameter.class == SyntaxNode && source_parameter.child_count == 1
+          raise ArgumentError.new("project method parameter fact differs from its exact sealed MethodParameter")
+        end
+        charge!(budget, record.definition_span, source_parameter.child_count.to_i64)
+        parameter_children = source_parameter.children
         unless resolved.origin.same?(origin) && source_parameter.class == SyntaxNode &&
-               source_parameter.ref == signature.children[index] && source_parameter.ref == parameter.syntax_ref &&
-               source_parameter.kind.method_parameter? && source_parameter.children.size == 1 &&
+               source_parameter.ref == signature_children[index] && source_parameter.ref == parameter.syntax_ref &&
+               source_parameter.kind.method_parameter? && parameter_children.size == 1 &&
                source_parameter.name == parameter.name &&
                source_parameter.name_span.try { |span| same_project_span?(span, parameter.name_span, origin.revision) } == true
           raise ArgumentError.new("project method parameter fact differs from its exact sealed MethodParameter")
         end
 
-        restriction = origin.tree.resolve(source_parameter.children.first)
-        unless int32_type_path?(origin.tree, restriction)
+        restriction = origin.tree.resolve(parameter_children.first)
+        unless int32_type_path?(origin.tree, restriction, budget)
           raise ArgumentError.new("project method parameter restriction is not the exact Int32 source type")
         end
       end
 
-      result = origin.tree.resolve(signature.children.last)
-      unless int32_type_path?(origin.tree, result)
+      result = origin.tree.resolve(signature_children.last)
+      unless int32_type_path?(origin.tree, result, budget)
         raise ArgumentError.new("project method result is not the exact Int32 source type")
       end
     end
 
-    private def int32_type_path?(tree : SyntaxTree, node : SyntaxNode) : Bool
-      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+    private def int32_type_path?(
+      tree : SyntaxTree,
+      node : SyntaxNode,
+      budget : ScalarCompileBudget? = nil,
+    ) : Bool
+      return false unless node.kind.path? && !node.path_is_absolute && node.child_count == 1
 
+      charge!(budget, node.span, node.child_count.to_i64)
       segment = tree.resolve(node.children.first)
       segment.kind.path_segment? && segment.name == "Int32"
     end
@@ -499,6 +465,187 @@ module AdamasV2
       left.start_byte == right.start_byte && left.end_byte == right.end_byte
     rescue ArgumentError
       false
+    end
+
+    private def charge!(budget : ScalarCompileBudget?, span : SourceSpan, count : Int64) : Nil
+      return unless budget
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+      budget.consume!(span, count.to_i32)
+    end
+
+    private def self.collect_owner_facts(
+      source_origins : ProjectSourceOrigins,
+      project_snapshot : ProjectNominalIndexSnapshot,
+      origins : Array(ProjectSourceOrigin),
+      root_origin : ProjectSourceOrigin,
+      budget : ScalarCompileBudget,
+    ) : Array(ProjectNominalStaticMethodOwnerFact)
+      root_span = root_origin.tree.resolve(root_origin.tree.root).span
+      charge_scaled!(budget, root_span, project_snapshot.event_count.to_i64, 2_i64)
+      events_by_owner = {} of ProjectNominalNodeRef => ProjectNominalIndexEvent
+      project_snapshot.events.each do |event|
+        unless event.source_ref.class == ProjectNominalNodeRef && !events_by_owner.has_key?(event.source_ref)
+          raise inventory_error(NativeDiagnosticCode::InvalidScalarTree, "project nominal events must have unique exact source owners", root_span)
+        end
+        events_by_owner[event.source_ref] = event
+      end
+
+      facts = [] of ProjectNominalStaticMethodOwnerFact
+      seen_slots = {} of Int64 => Bool
+      origins.each do |origin|
+        tree = origin.tree
+        root = tree.resolve(tree.root)
+        top_level_count = root.kind.nop? ? 0_i64 : root.kind.expressions? ? root.child_count.to_i64 : 1_i64
+        charge_scaled!(budget, root.span, top_level_count, 3_i64)
+        refs = top_level_refs(tree)
+        direct_refs = {} of NodeRef => Bool
+        refs.each { |ref| direct_refs[ref] = true }
+
+        # A nested class must not disappear merely because the project join
+        # considers only direct declarations. The nodes getter is defensive.
+        charge_scaled!(budget, root.span, tree.node_count, 2_i64)
+        tree.nodes.each do |node|
+          next unless node.kind.class_def?
+          unless direct_refs.has_key?(node.ref)
+            raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "only direct root classes can contribute nominal method records", node.span)
+          end
+        end
+
+        owner_refs = [] of NodeRef
+        refs.each do |ref|
+          owner_refs << ref if tree.resolve(ref).kind.class_def?
+        end
+        charge!(budget, root.span, owner_refs.size.to_i64)
+        owner_refs.each do |owner_ref|
+          owner = tree.resolve(owner_ref)
+          facts << validate_owner_fact!(source_origins, project_snapshot, origin, root_origin, owner, events_by_owner, seen_slots, budget)
+        end
+      end
+      facts
+    end
+
+    private def self.validate_owner_fact!(
+      source_origins : ProjectSourceOrigins,
+      project_snapshot : ProjectNominalIndexSnapshot,
+      origin : ProjectSourceOrigin,
+      root_origin : ProjectSourceOrigin,
+      owner : SyntaxNode,
+      events_by_owner : Hash(ProjectNominalNodeRef, ProjectNominalIndexEvent),
+      seen_slots : Hash(Int64, Bool),
+      budget : ScalarCompileBudget,
+    ) : ProjectNominalStaticMethodOwnerFact
+      charge!(budget, owner.span, 1_i64)
+      owner_ref = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, owner.ref)
+      unless source_origins.owns?(origin) && owner.kind.class_def?
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owners must be direct classes in a sealed source origin", owner.span)
+      end
+
+      slot = project_snapshot.slot_for_declaration(owner_ref)
+      unless slot && slot.not_nil!.class == ProjectNominalSlotView &&
+             slot.not_nil!.namespace_ref.class == ProjectNominalNamespaceRef &&
+             slot.not_nil!.namespace_ref.owned_by?(project_snapshot.identity) &&
+             project_snapshot.slot_for_namespace(slot.not_nil!.namespace_ref).try(&.same?(slot.not_nil!)) == true
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner is not an exact canonical project class slot", owner.span)
+      end
+      slot = slot.not_nil!
+
+      if slot.contribution_count > 1
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "duplicate project static-method class contribution", owner.span)
+      end
+      charge!(budget, owner.span, 1_i64)
+      if seen_slots.has_key?(slot.id)
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "duplicate project static-method class contribution", owner.span)
+      end
+      seen_slots[slot.id] = true
+
+      unless !origin.same?(root_origin) && slot.kind.class? && slot.generic_header.nil? &&
+             slot.parent_slot_id == 0_i64 && slot.namespace_ref.id == slot.id
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner is not a unique nongeneric root class slot", owner.span)
+      end
+
+      owner_path, owner_body = direct_class_children(origin, owner, budget)
+      unless owner_path.child_count == 1 && !owner_path.path_is_absolute && owner_body.kind.nominal_body?
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner must have one direct root path and body", owner.span)
+      end
+      charge!(budget, owner_path.span, owner_path.child_count.to_i64)
+      path_segment = origin.tree.resolve(owner_path.children.first)
+      unless path_segment.kind.path_segment? && path_segment.name == slot.name
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner path differs from its canonical root slot", owner_path.span)
+      end
+      charge!(budget, owner_path.span, 1_i64)
+      path_ref = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, owner_path.ref)
+
+      charge!(budget, owner.span, slot.contribution_count.to_i64)
+      contributions = slot.contributions
+      contribution = contributions.first?
+      unless contributions.size == 1 && contribution && contribution.declaration_ref == owner_ref &&
+             contribution.name_path_ref == path_ref &&
+             contribution.source_revision.same?(origin.revision) && contribution.declaration_ref.arena_id.same?(origin.tree.arena_id) &&
+             same_span?(contribution.span, owner.span, origin.revision)
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner is not the exact unique source contribution", owner.span)
+      end
+      contribution = contribution.not_nil!
+
+      event = events_by_owner[owner_ref]?
+      unless event && contribution.event_ordinal == event.source_event_ordinal &&
+             contribution.project_event_ordinal == event.project_event_ordinal
+        raise inventory_error(NativeDiagnosticCode::InvalidScalarTree, "project nominal event differs from its canonical owner contribution", owner.span)
+      end
+      validate_registered_root_event!(event, owner_ref, origin, owner, slot, owner_path, path_segment, budget)
+      charge!(budget, owner.span, 1_i64)
+      {origin, owner, slot, owner_ref}
+    end
+
+    private def self.join_local_records(
+      dependency_origin : ProjectSourceOrigin,
+      facts : Array(ProjectNominalStaticMethodOwnerFact),
+      records : Array(NominalStaticMethodRecord),
+      method_index : NominalStaticMethodIndex,
+      issuer : ProjectNominalStaticMethodInventoryOwner,
+      budget : ScalarCompileBudget,
+      source_span : SourceSpan,
+    ) : Tuple(Array(ProjectNominalStaticMethodEntry), Hash(ProjectNominalNodeRef, Bool))
+      unless facts.size == records.size
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "project owner facts do not cover the exact local nominal method records", source_span)
+      end
+
+      charge_scaled!(budget, source_span, facts.size.to_i64, 2_i64)
+      facts_by_owner = {} of ProjectNominalNodeRef => ProjectNominalStaticMethodOwnerFact
+      facts.each do |fact|
+        unless fact[0].same?(dependency_origin) && !facts_by_owner.has_key?(fact[3])
+          raise inventory_error(NativeDiagnosticCode::InvalidScalarTree, "project method owner facts are not unique exact dependency refs", fact[1].span)
+        end
+        facts_by_owner[fact[3]] = fact
+      end
+
+      charge_scaled!(budget, source_span, records.size.to_i64, 2_i64)
+      entries = [] of ProjectNominalStaticMethodEntry
+      joined_owners = {} of ProjectNominalNodeRef => Bool
+      records.each_with_index do |record, position|
+        charge!(budget, record.owner_span, 1_i64)
+        owner_ref = ProjectNominalNodeRef.new(
+          dependency_origin.unit_key,
+          dependency_origin.revision,
+          dependency_origin.tree.arena_id,
+          record.owner_declaration_ref,
+        )
+        fact = facts_by_owner[owner_ref]?
+        unless fact && !joined_owners.has_key?(owner_ref) && facts[position][3] == owner_ref &&
+               record.owner_declaration_ref == fact[1].ref && record.owner_name == fact[2].name &&
+               record.owner_proof.declaration_ref == fact[1].ref && record.owner_proof.name == fact[2].name
+          raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "local method record does not bind the same source-ordered project owner", record.owner_span)
+        end
+        fact = fact.not_nil!
+        entries << ProjectNominalStaticMethodEntry.issue(issuer, fact[2], owner_ref, dependency_origin, method_index, record)
+        joined_owners[owner_ref] = true
+      end
+
+      charge!(budget, source_span, facts.size.to_i64)
+      unless joined_owners.size == facts.size && facts.all? { |fact| joined_owners.has_key?(fact[3]) }
+        raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "project owner facts do not cover the exact local nominal method records", source_span)
+      end
+      {entries, joined_owners}
     end
 
     private def self.build_local_method_index(
@@ -559,12 +706,15 @@ module AdamasV2
     private def self.direct_class_children(
       origin : ProjectSourceOrigin,
       owner : SyntaxNode,
+      budget : ScalarCompileBudget,
     ) : Tuple(SyntaxNode, SyntaxNode)
-      unless owner.children.size == 2
+      unless owner.kind.class_def? && owner.child_count == 2
         raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner must have one direct path and body", owner.span)
       end
-      path = origin.tree.resolve(owner.children[0])
-      body = origin.tree.resolve(owner.children[1])
+      charge!(budget, owner.span, owner.child_count.to_i64)
+      children = owner.children
+      path = origin.tree.resolve(children[0])
+      body = origin.tree.resolve(children[1])
       unless path.kind.path? && body.kind.nominal_body?
         raise inventory_error(NativeDiagnosticCode::UnsupportedSyntax, "nominal method owner must have one direct path and body", owner.span)
       end
@@ -572,20 +722,27 @@ module AdamasV2
     end
 
     private def self.validate_registered_root_event!(
-      snapshot : ProjectNominalIndexSnapshot,
+      event : ProjectNominalIndexEvent?,
+      owner_ref : ProjectNominalNodeRef,
       origin : ProjectSourceOrigin,
       owner : SyntaxNode,
       slot : ProjectNominalSlotView,
+      owner_path : SyntaxNode,
       owner_segment : SyntaxNode,
+      budget : ScalarCompileBudget,
     ) : Nil
-      event = snapshot.events.find do |candidate|
-        candidate.source_ref.unit_key == origin.unit_key &&
-          candidate.source_ref.source_revision.same?(origin.revision) &&
-          candidate.source_ref.arena_id.same?(origin.tree.arena_id) &&
-          candidate.source_ref.node_ref == owner.ref
+      unless event && event.source_ref == owner_ref && event.state.registered? && event.slot_id == slot.id
+        raise inventory_error(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "nominal owner event is not a direct registered root contribution",
+          owner.span,
+        )
       end
-      unless event && event.state.registered? && event.slot_id == slot.id &&
-             event.path_segment_refs.size == 1 && event.path_segment_refs.first.node_ref == owner_segment.ref
+      charge!(budget, owner_path.span, owner_path.child_count.to_i64)
+      path_refs = event.path_segment_refs
+      charge!(budget, owner_path.span, 1_i64)
+      segment_ref = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, owner_segment.ref)
+      unless path_refs.size == owner_path.child_count && path_refs.first? == segment_ref
         raise inventory_error(
           NativeDiagnosticCode::UnsupportedSyntax,
           "nominal owner event is not a direct registered root contribution",
@@ -611,6 +768,12 @@ module AdamasV2
       return if count <= 0
       raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
       budget.consume!(span, count.to_i32)
+    end
+
+    private def self.charge_scaled!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64, factor : Int64) : Nil
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if factor <= 0 || count > ScalarCompileBudget::MAX_ITEMS.to_i64 / factor
+      charge!(budget, span, count * factor)
     end
 
     private def self.inventory_error(

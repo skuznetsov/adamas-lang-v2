@@ -76,6 +76,10 @@ module AdamasV2
       @events.dup
     end
 
+    def event_count : Int32
+      @events.size
+    end
+
     def require_refs : Array(NodeRef)
       @require_refs.dup
     end

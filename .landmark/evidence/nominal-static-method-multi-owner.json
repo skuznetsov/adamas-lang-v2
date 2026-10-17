@@ -1,0 +1,191 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "schema": 1,
+  "packet_id": "nominal-static-method-multi-owner",
+  "title": "Finite direct helper owners for nominal static methods",
+  "design": {
+    "path": "docs/NOMINAL_STATIC_METHOD_MULTI_OWNER_SDD.md",
+    "sha256": "e57d9b8eb3aced1c247d907eee48fa7771301fa370a593bb765ca2075f2eeb66",
+    "status": "VERIFIED within the packet scope"
+  },
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded two-unit native project route supports a finite budget-limited set of uniquely owned helper classes, each with one direct public nominal static Int32 method taking zero or one explicitly typed Int32 parameter.",
+    "scope": "Precommit worktree based on HEAD 1ad0279a25e3d2f312b9260eecb64a7ecbe1e004. Exactly two units and one require edge; root defines no classes; each helper class is a unique direct nongeneric root owner with exactly one direct public self method and explicit Int32 result. The method may have zero or one explicit positional Int32 parameter; owners may mix arities and share method name/signature.",
+    "not_claimed": [
+      "No semantic owner-count cap is introduced, but each phase remains bounded by its own existing budget; there is no whole-compilation aggregate-budget or performance claim.",
+      "No overload resolution, arbitrary dispatch, helper-to-helper calls, extra units or require edges, generic semantics, constructors, instance methods, named/default/splat arguments, or multiple parameters.",
+      "No full Crystal or standard-library compatibility, LSP readiness, or S0 to S1 to S2 to S3 bootstrap result.",
+      "The postcommit source state has not been rerun."
+    ]
+  },
+  "source_state": {
+    "base_head": "1ad0279a25e3d2f312b9260eecb64a7ecbe1e004",
+    "state": "authenticated_precommit_worktree",
+    "gate_input_count": 540,
+    "source_manifest_sha256": "af7ba806f7817724646f044ffc2e5f4e4fe88bbae0db5fb00106a2db5ef47719",
+    "inputs_stable_for_all_gates": true,
+    "toolchain_manifest_sha256": "773e211ea16885bb5aebac67bf7e745a62cf882aa0c23c2fe8520211ed84cbfa",
+    "source_bindings": [
+      {
+        "path": "spec/native/nominal_static_method_index_spec.cr",
+        "sha256": "714e5b3fd13c6dab66416ffe2587346ebb647f12f89e3996bbe6b91c0a95dc7d"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_cross_unit_spec.cr",
+        "sha256": "9e5d65b959285c5f4ff65d2e8b0074c469fdbb2562b5cc21e9050569057c33a9"
+      },
+      {
+        "path": "spec/native/project_nominal_static_method_inventory_spec.cr",
+        "sha256": "a31e6e166d644a6761561c8f92fba798804f10e0a42dfa8a536a4e65fe5b085c"
+      },
+      {
+        "path": "spec/semantic/owner_context_certificate_spec.cr",
+        "sha256": "28c9912edcd33a62def0305ae9188f89a7b17ad4849b10d6eefdbfa97784060a"
+      },
+      {
+        "path": "src/adamas_v2/frontend/syntax_node.cr",
+        "sha256": "8211ed239c522926cd8e21ca709c1f0516a5ee97d4b19a1be258c5c03c623611"
+      },
+      {
+        "path": "src/adamas_v2/native/nominal_static_method_index.cr",
+        "sha256": "f23cbb21c0235f515e71ad2543a13ad95b8add2d436edc942c58c8f3c6ee9d9d"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_emission_validator.cr",
+        "sha256": "ffca835602100eb9fe0423fe73f8a19f7f968b9e4a7e7678696c5b45033bd768"
+      },
+      {
+        "path": "src/adamas_v2/native/project_nominal_static_method_inventory.cr",
+        "sha256": "1edc7fb3041033a695352ebf574c5599f890fb67c64038a96497f9e65afda4fc"
+      },
+      {
+        "path": "src/adamas_v2/native/project_scalar_lowering.cr",
+        "sha256": "6e3a96c4a13eaec59829d078cafb5bcdc9b17aca73395bd63ff56de7f85b8261"
+      },
+      {
+        "path": "src/adamas_v2/semantic/nominal_index_types.cr",
+        "sha256": "914ae6029f1ea7596ec5e2bd24c10eecb14ee7bb8c267443269408aa08bc8c7f"
+      },
+      {
+        "path": "src/adamas_v2/semantic/nominal_snapshot.cr",
+        "sha256": "ecac53d0e2d40b65e7ae8b207d0eb1003c2d2afd1963d814177e3847b4113afe"
+      },
+      {
+        "path": "src/adamas_v2/semantic/owner_context_certificate.cr",
+        "sha256": "0f337aa2fc693f6079a2d9e4db88ae63e3d7308edc4addf254ddfedfeab48fb2"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_index_types.cr",
+        "sha256": "1fd331b5ae3b04357825e0cd854b43e46bfd59c56462f770b14450bd99aa0755"
+      },
+      {
+        "path": "src/adamas_v2/semantic/project_nominal_snapshot.cr",
+        "sha256": "4b6fa2d4e7a28af8ac63930e8918b0af702b2c0a3e777058c098a55d46376793"
+      }
+    ]
+  },
+  "measured_contract": {
+    "witnesses": [
+      {
+        "case": "Two same-name/signature owners with distinct bodies",
+        "stdout": "VALUE 43\n",
+        "stderr": ""
+      },
+      {
+        "case": "Three-owner control; no two-owner cap",
+        "stdout": "VALUE 46\n",
+        "stderr": ""
+      },
+      {
+        "case": "Mixed zero- and one-parameter owners",
+        "result": "Accepted within the measured profile."
+      },
+      {
+        "case": "Only later source owner is reachable",
+        "result": "Source method ref remains slot 1; one callable is emitted at dense transport slot 0."
+      },
+      {
+        "case": "64-owner owner-context certificate",
+        "result": "Ordered events and exact owner-proof refs match; this is structural evidence, not a timing benchmark."
+      }
+    ],
+    "ownership": "One local nominal index is joined to source-ordered owner facts by exact origin-qualified NodeRef. Publication enforces two-way owner/record coverage and proves each record definition is the sole direct method child of its authenticated owner's NominalBody. Names and parallel positions do not confer authority.",
+    "budget_scope": "Code review confirms the project lowerer forwards its shared ScalarCompileBudget through reachable owner authentication. The near-exhausted project-lowering regression proves fail-closed admission only; it is not an isolated post-admission runtime test of that forwarding path. Emission validation precharges authenticated ref-keyed lookup maps; emission-plan construction has its own aggregate budget. Zero-argument owners are charged before growing work. Standalone/backend resolution uses fresh per-target budgets. No single budget is claimed across native compilation."
+  },
+  "falsifiers": [
+    "Same-index record transplant retains issuer, owner, source order and slot but borrows another owner's same-name method definition; publication rejects the owner-to-definition mismatch.",
+    "Missing, duplicate, or extra owner records; two direct methods in one owner; and an invalid later owner are refused without partial inventory or native output.",
+    "Near-exhausted budget cases exercise fail-closed admission for an all-zero-parameter owner set in direct index publication and project lowering."
+  ],
+  "verification": {
+    "state": "ROOT_AUTHENTICATED",
+    "verdict": "ROBUST within the measured owner binding, coverage, phase-local budgets, execution, and refusal scope.",
+    "external_root": "/Volumes/Nata's Data/MLData/adamas-v2/next-multi-owner-20261017-01/verification-final-v5",
+    "compiler": {
+      "version": "Crystal 1.21.1 pinned S0",
+      "path": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "stdlib": "matching pinned Crystal source/src"
+    },
+    "summary": {
+      "path": "reports/final-summary.json",
+      "sha256": "2ae23b902d90b81fdbba879fa02a0ab21874a13144af33959ba804b97e8c8405"
+    },
+    "root_review": {
+      "path": "reports/root-independent-verification.json",
+      "sha256": "3d25f28dd5a04a9da2f30c31243d5414d05622e7debf64a128c0ced54d654dd7",
+      "verifier_sha256": "f1cdb239417de3c86b2e469d8b74f20f3a4a9b22d5c92f2c4336719545f91b95"
+    },
+    "gates": [
+      {
+        "name": "format14",
+        "result": "PASS; natural exit 0; stdout/stderr empty",
+        "receipt": "steps/format-check-owned-cr/step-result.json",
+        "receipt_sha256": "adf83420fb255300acbeec036cb196c3e63928efb14182bbaab50b6d1fae2f74",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "focused9",
+        "result": "PASS; 157 examples / 0 failures / 0 errors / 0 pending; natural exit 0",
+        "receipt": "steps/focused-nine-specs/step-result.json",
+        "receipt_sha256": "44fab4fb0162ba68c2b72df15f251d19dc3e57888111ddbdbe7865a9c533417a",
+        "stdout_sha256": "acff2f53ac2a6c0377ce72349252c5c2efe8b6fc10c5971a617b52271beb1bc4",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"
+      },
+      {
+        "name": "full-crystal-spec",
+        "result": "PASS; 1,952 examples / 0 failures / 0 errors / 0 pending; natural exit 0",
+        "receipt": "steps/full-crystal-spec/step-result.json",
+        "receipt_sha256": "3c464ff07775accc5e6094c84f6faf9f662ba0e523145b48736f694ec9089d51",
+        "stdout_sha256": "31f37c43f6b9ea4d3c71b0340010995c8c510c5aac1e891a2fdcb384c51209b0",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"
+      }
+    ],
+    "linker_warning": "Focused and full command stderr is the exact known 199-byte pinned-S0 missing-library warning (SHA-256 0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677); native witness assertions require generated-program stderr to be empty.",
+    "lifecycle": "Root verified natural command exits, reaped children, absent process groups, complete streams through EOF, and no timeout, output cap, signal, or reader error. Pre/post input snapshots matched all 540 bound rows.",
+    "lineage": {
+      "initial_expected_red": [
+        {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/next-multi-owner-20261017-01/verification-red-v1/steps/multi-owner-public-and-index-red/step-result.json",
+          "sha256": "74241109bbda8a4b9e1d50ddc5d6662c3c226d4b47f14be7d1cfde67f2d4cde3"
+        },
+        {
+          "path": "/Volumes/Nata's Data/MLData/adamas-v2/next-multi-owner-20261017-01/verification-red-v1/reports/recovered-red-summary.json",
+          "sha256": "4ccd0326ba728fa30f38bb7cce96612ff5b41367a43bf21a8429cdc7ce25a8b3"
+        }
+      ],
+      "implementation_attempts": "V1 stopped at missing production charge_scaled!; V2 stopped at missing production NominalIndexSnapshot#event_count. V3 first exposed a nullable SourceSpan test assertion compilation error; follow-up review also found an expect_raises message-substring argument used as a label, and both test issues were corrected. V4 exposed root-namespace admission and duplicate-diagnostic ordering defects. The corrected V5 run passed."
+    },
+    "cleanup": {
+      "report": "reports/v5-environment-cleanup.json",
+      "sha256": "db2568b4129648d472723b4236379580cbe43b47f4edba8a6ce996a5dbc48267",
+      "allocated_bytes_removed": 177061888,
+      "owned_environment_roots_removed": 3,
+      "raw_receipts_and_streams_retained": true
+    },
+    "refresh_trigger": "Refresh applicable gates if any bound source/spec bytes, compiler or stdlib, native toolchain input, SDK, manifest, runner, supervisor, command, or environment changes. The postcommit state has not been rerun."
+  }
+}

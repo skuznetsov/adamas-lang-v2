@@ -183,6 +183,170 @@ describe AdamasV2::NominalStaticMethodIndex do
     index.certified_nominal_declaration_refs(parsed).should eq(index.records.map(&.owner_declaration_ref))
   end
 
+  it "rejects a same-index method record transplanted from another exact owner" do
+    parsed = nominal_method_index_parse(<<-CR, "same-index-owner-definition-crosswire")
+      class Counter
+        def self.answer(value : Int32) : Int32
+          value + 1
+        end
+      end
+      class Offset
+        def self.answer(value : Int32) : Int32
+          value * 2 + 1
+        end
+      end
+      Counter.answer(41) + Offset.answer(0)
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    index = nominal_method_index_build(parsed)
+    tree = parsed.tree.not_nil!
+    records = index.records
+    records.size.should eq(2)
+    counter = records[0]
+    offset = records[1]
+    counter.owner_name.should eq("Counter")
+    offset.owner_name.should eq("Offset")
+    counter.definition_name.should eq(offset.definition_name)
+    counter.parameter_types.should eq(offset.parameter_types)
+    counter.result_type.should eq(offset.result_type)
+    counter.reference.slot.should eq(0_i64)
+    offset.reference.slot.should eq(1_i64)
+
+    forged_counter = AdamasV2::NominalStaticMethodRecord.new(
+      counter.reference,
+      counter.owner_proof,
+      counter.owner_declaration_ref,
+      counter.owner_name,
+      counter.owner_span,
+      offset.definition_ref,
+      offset.definition_name,
+      offset.definition_name_span,
+      offset.definition_span,
+      offset.receiver_ref,
+      offset.signature_ref,
+      offset.body_source_ref,
+      offset.body_source_span,
+      offset.parameters,
+      offset.result_type,
+      offset.body,
+    )
+    forged_counter.reference.should be(counter.reference)
+    forged_counter.owner_proof.should be(counter.owner_proof)
+    forged_counter.owner_declaration_ref.should eq(counter.owner_declaration_ref)
+    forged_counter.owner_name.should eq("Counter")
+    forged_counter.definition_ref.should eq(offset.definition_ref)
+    forged_counter.body.should be(offset.body)
+
+    index.project_replace_records_for_test!([forged_counter, offset])
+    error = expect_raises(ArgumentError) do
+      index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
+    end
+    error.message.not_nil!.should contain("owner")
+    error.message.not_nil!.should contain("definition")
+  end
+
+  it "requires exact owner-record coverage for missing, duplicate, and extra rows" do
+    parsed = nominal_method_index_parse(<<-CR, "exact-owner-record-coverage")
+      class Counter
+        def self.answer : Int32
+          42
+        end
+      end
+      class Offset
+        def self.answer : Int32
+          1
+        end
+      end
+      Counter.answer() + Offset.answer()
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    index = nominal_method_index_build(parsed)
+    tree = parsed.tree.not_nil!
+    records = index.records
+    records.size.should eq(2)
+    counter = records[0]
+    offset = records[1]
+
+    duplicated_counter = AdamasV2::NominalStaticMethodRecord.new(
+      offset.reference,
+      counter.owner_proof,
+      counter.owner_declaration_ref,
+      counter.owner_name,
+      counter.owner_span,
+      counter.definition_ref,
+      counter.definition_name,
+      counter.definition_name_span,
+      counter.definition_span,
+      counter.receiver_ref,
+      counter.signature_ref,
+      counter.body_source_ref,
+      counter.body_source_span,
+      counter.parameters,
+      counter.result_type,
+      counter.body,
+    )
+    non_owner_ref = tree.nodes.find(&.kind.call?).not_nil!.ref
+    extra_record = AdamasV2::NominalStaticMethodRecord.new(
+      AdamasV2::NominalStaticMethodRef.issue(index.table_owner, 2_i64),
+      counter.owner_proof,
+      non_owner_ref,
+      counter.owner_name,
+      counter.owner_span,
+      counter.definition_ref,
+      counter.definition_name,
+      counter.definition_name_span,
+      counter.definition_span,
+      counter.receiver_ref,
+      counter.signature_ref,
+      counter.body_source_ref,
+      counter.body_source_span,
+      counter.parameters,
+      counter.result_type,
+      counter.body,
+    )
+
+    {
+      {"missing", [counter]},
+      {"duplicate", [counter, duplicated_counter]},
+      {"extra", [counter, offset, extra_record]},
+    }.each do |(label, supplied)|
+      index.project_replace_records_for_test!(supplied)
+      error = expect_raises(ArgumentError) do
+        index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
+      end
+      error.message.not_nil!.should contain("cover every direct ClassDef")
+    end
+  end
+
+  it "precharges zero-argument multi-owner publication before validation work" do
+    parsed = nominal_method_index_parse(<<-CR, "zero-argument-multi-owner-budget")
+      class Counter
+        def self.answer : Int32
+          42
+        end
+      end
+      class Offset
+        def self.answer : Int32
+          1
+        end
+      end
+      Counter.answer() + Offset.answer()
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    index = nominal_method_index_build(parsed)
+    tree = parsed.tree.not_nil!
+    budget = AdamasV2::ScalarCompileBudget.new
+    budget.consume!(index.records.first.owner_span, AdamasV2::ScalarCompileBudget::MAX_ITEMS - 1)
+    used_before = budget.used
+
+    error = expect_raises(AdamasV2::ScalarBudgetExceeded) do
+      index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate, budget)
+    end
+    error.range.validate_for!(parsed.revision)
+    error.range.end_byte.should be > error.range.start_byte
+    budget.used.should eq(used_before)
+  end
+
   it "retains one typed method parameter as an exact ordered source fact" do
     parsed = nominal_method_index_parse(<<-CR, "typed-method-parameter")
       class Counter

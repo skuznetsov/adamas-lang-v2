@@ -148,6 +148,7 @@ end
 private def project_nominal_inventory_program(
   origins : AdamasV2::ProjectSourceOrigins,
   methods : AdamasV2::ProjectNominalStaticMethodInventory,
+  budget : AdamasV2::ScalarCompileBudget = AdamasV2::ScalarCompileBudget.new,
 )
   functions = AdamasV2::ProjectFunctionInventory.build(origins)
   lowered = AdamasV2::ProjectScalarProgramLowerer.new(
@@ -155,7 +156,7 @@ private def project_nominal_inventory_program(
     functions,
     origins.root_origin,
     nominal_method_inventory: methods
-  ).lower
+  ).lower(budget)
   raise "nominal static-method project lowering failed: #{lowered.unavailable.try(&.diagnostic.message)}" unless program = lowered.program
   {functions, program}
 end
@@ -756,6 +757,40 @@ private def project_nominal_inventory_expect_hostile_ref_ingress(surface : Strin
 end
 
 describe AdamasV2::ProjectNominalStaticMethodInventory do
+  it "maps a sole reachable later source owner to dense transport slot zero" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\nOffset.answer(0)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\nclass Offset\n  def self.answer(value : Int32) : Int32\n    value * 2 + 1\n  end\nend\n"
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      methods.entry_count.should eq(2)
+      offset = methods.entries.find { |entry| entry.method_record.owner_name == "Offset" }.not_nil!
+      offset.method_record.reference.slot.should eq(1_i64)
+
+      functions, program = project_nominal_inventory_program(origins, methods)
+      program.reachable_nominal_methods.size.should eq(1)
+      program.reachable_nominal_methods.has_key?(offset.method_record.reference).should be_true
+      functions.candidate_count.should eq(0)
+
+      plan = AdamasV2::ProjectScalarEmissionPlan.build(program)
+      entries = plan.callable_entries
+      entries.size.should eq(1)
+      transported = entries.first
+      transported.reference.should eq(offset.method_record.reference)
+      transported.transport_slot.should eq(0)
+      transported.symbol.should eq("adamas_project_method0")
+      call = AdamasV2.project_inventory_method_call_node(program)
+      resolved = plan.resolve(call.call_target.not_nil!)
+      resolved.reference.should eq(offset.method_record.reference)
+      resolved.transport_slot.should eq(0)
+      resolved.symbol.should eq("adamas_project_method0")
+    ensure
+      workspace.remove
+    end
+  end
+
   it "binds the unique method entry to the exact helper source, canonical slot, proof, and lowered body" do
     workspace = ProjectNominalInventoryWorkspace.new(
       "require \"./lib/candidate\"\nCounter.answer()\n",
@@ -1264,6 +1299,43 @@ describe AdamasV2::ProjectNominalStaticMethodInventory do
       end
       error.range.validate_for!(origins.root_origin.revision)
       budget.used.should eq(AdamasV2::ScalarCompileBudget::MAX_ITEMS)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "fails closed under the shared project-lowering budget with zero-argument owners" do
+    workspace = ProjectNominalInventoryWorkspace.new(
+      "require \"./lib/candidate\"\nCounter.answer() + Offset.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    42\n  end\nend\nclass Offset\n  def self.answer : Int32\n    1\n  end\nend\n"
+    )
+    begin
+      origins = project_nominal_inventory_origins(workspace)
+      methods = project_nominal_inventory_build(origins)
+      methods.entry_count.should eq(2)
+      methods.entries.all? { |entry| entry.method_record.parameter_count == 0 }.should be_true
+      functions = AdamasV2::ProjectFunctionInventory.build(origins)
+      budget = AdamasV2::ScalarCompileBudget.new
+      root_span = origins.root_origin.tree.resolve(origins.root_origin.tree.root).span
+      # The project lowerer's initial input charges account for two origins and
+      # the single require edge; the remaining method-entry charge must include
+      # both zero-parameter owners before lowerer work starts.
+      budget.consume!(root_span, AdamasV2::ScalarCompileBudget::MAX_ITEMS - 3)
+
+      lowered = AdamasV2::ProjectScalarProgramLowerer.new(
+        origins,
+        functions,
+        origins.root_origin,
+        nominal_method_inventory: methods
+      ).lower(budget)
+
+      lowered.success?.should be_false
+      lowered.program.should be_nil
+      unavailable = lowered.unavailable.not_nil!
+      unavailable.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+      range = unavailable.diagnostic.range
+      range.should be_a(AdamasV2::SourceSpan)
+      range.as(AdamasV2::SourceSpan).validate_for!(origins.root_origin.revision)
     ensure
       workspace.remove
     end

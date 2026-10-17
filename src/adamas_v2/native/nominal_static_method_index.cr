@@ -106,7 +106,7 @@ module AdamasV2
       records : Array(NominalStaticMethodRecord),
     )
       @records = records.dup
-      @node_count = @syntax_tree.nodes.size.to_i64
+      @node_count = @syntax_tree.node_count
     end
 
     def self.build(
@@ -134,13 +134,37 @@ module AdamasV2
         return unavailable(NativeDiagnosticCode::InvalidScalarTree, "nominal method source must be valid UTF-8")
       end
 
+      root_node = syntax_tree.resolve(syntax_tree.root)
+      root_span = root_node.span
+      charge_scaled!(budget, root_span, syntax_tree.node_count, 2_i64)
+      top_level_count = root_node.kind.nop? ? 0_i64 : root_node.kind.expressions? ? root_node.child_count.to_i64 : 1_i64
+      charge_scaled!(budget, root_span, top_level_count, 2_i64)
       top_level_refs = top_level_refs(syntax_tree)
       owner_refs = top_level_refs.select { |ref| syntax_tree.resolve(ref).kind.class_def? }
-      all_class_refs = syntax_tree.nodes.select(&.kind.class_def?).map(&.ref)
-      unless Set(NodeRef).new(owner_refs) == Set(NodeRef).new(all_class_refs) && owner_refs.size == all_class_refs.size
+      charge_count!(budget, root_span, owner_refs.size.to_i64)
+      direct_owner_refs = {} of NodeRef => Bool
+      owner_refs.each { |ref| direct_owner_refs[ref] = true }
+      all_class_count = 0_i64
+      syntax_tree.nodes.each do |node|
+        next unless node.kind.class_def?
+        all_class_count += 1_i64
+        unless direct_owner_refs.has_key?(node.ref)
+          return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "only direct root classes can contribute nominal method records", node.span)
+        end
+      end
+      unless owner_refs.size.to_i64 == all_class_count
         return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "only direct root classes can contribute nominal method records")
       end
 
+      # Snapshot events are source-node facts. Index one defensive copy rather
+      # than rescanning the full event vector for each owner.
+      charge_scaled!(budget, root_span, snapshot.event_count.to_i64, 2_i64)
+      events_by_owner = {} of NodeRef => NominalIndexEvent
+      snapshot.events.each do |event|
+        events_by_owner[event.source_node_ref] ||= event
+      end
+
+      charge_count!(budget, root_span, owner_refs.size.to_i64)
       prepared = [] of PreparedNominalMethod
       owner_refs.each do |owner_ref|
         owner = syntax_tree.resolve(owner_ref)
@@ -150,12 +174,16 @@ module AdamasV2
           return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "class declaration has no issuer-authenticated fresh root owner", owner.span)
         end
 
-        owner_diagnostic = validate_owner_slot(parse_result, syntax_tree, snapshot, certificate, proof.not_nil!, owner)
+        charge_count!(budget, owner.span, owner.child_count.to_i64)
+        owner_children = owner.children
+        event = events_by_owner[owner_ref]?
+        owner_diagnostic = validate_owner_slot(parse_result, syntax_tree, snapshot, certificate, proof.not_nil!, owner, owner_children, event, budget)
         if owner_diagnostic
           return NominalStaticMethodIndexUnavailable.new(owner_diagnostic)
         end
 
-        body = syntax_tree.resolve(owner.children[1])
+        body = syntax_tree.resolve(owner_children[1])
+        charge_count!(budget, body.span, body.child_count.to_i64)
         members = body.children
         unless members.size == 1
           return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "each nominal class must contain exactly one direct static method", body.span)
@@ -168,9 +196,10 @@ module AdamasV2
 
       prepared.each do |entry|
         count = entry.parameter_count
-        budget.consume!(entry.definition_span, count * 2) if count > 0
+        charge_count!(budget, entry.definition_span, count.to_i64 * 2_i64 + 2_i64)
       end
       table_owner = NominalStaticMethodTableOwner.issue
+      charge_count!(budget, root_span, prepared.size.to_i64)
       records = prepared.each_with_index.map do |entry, slot|
         reference = NominalStaticMethodRef.issue(table_owner, slot.to_i64)
         NominalStaticMethodRecord.new(
@@ -193,6 +222,7 @@ module AdamasV2
         )
       end.to_a
 
+      charge_count!(budget, root_span, records.size.to_i64)
       index = new(parse_result, revision, syntax_tree, snapshot, certificate, table_owner, records)
       index.validate_publication!(parse_result, revision, syntax_tree, snapshot, certificate, budget)
       NominalStaticMethodIndexBuilt.new(index)
@@ -212,6 +242,10 @@ module AdamasV2
       @records.dup
     end
 
+    def record_count : Int32
+      @records.size
+    end
+
     def bound_to?(
       revision : SourceRevision,
       tree : SyntaxTree,
@@ -223,7 +257,7 @@ module AdamasV2
       @revision.same?(revision) && @syntax_tree.same?(tree) && @snapshot.same?(snapshot) &&
         @certificate.same?(certificate) && @parse_result.revision.same?(revision) &&
         @parse_result.tree.try(&.same?(tree)) == true && @certificate.bound_to?(revision, tree, snapshot) &&
-        @node_count == tree.nodes.size.to_i64 && tree.arena_id == @snapshot.arena_id
+        @node_count == tree.node_count && tree.arena_id == @snapshot.arena_id
     end
 
     def validate_publication!(
@@ -242,12 +276,25 @@ module AdamasV2
         raise ArgumentError.new("nominal method index is not bound to this exact parse and semantic context")
       end
 
+      root_span = tree.resolve(tree.root).span
+      root_node = tree.resolve(tree.root)
+      top_level_count = root_node.kind.nop? ? 0_i64 : root_node.kind.expressions? ? root_node.child_count.to_i64 : 1_i64
+      charge_scaled!(budget, root_span, top_level_count, 2_i64)
       source_owner_refs = top_level_refs(tree).select { |ref| tree.resolve(ref).kind.class_def? }
+      charge_count!(budget, root_span, @records.size.to_i64)
       record_owner_refs = @records.map(&.owner_declaration_ref)
-      unless source_owner_refs == record_owner_refs && record_owner_refs.uniq.size == record_owner_refs.size
+      charge_count!(budget, root_span, record_owner_refs.size.to_i64)
+      seen_owner_refs = {} of NodeRef => Bool
+      unique_record_owners = record_owner_refs.all? do |ref|
+        !seen_owner_refs.has_key?(ref) && (seen_owner_refs[ref] = true)
+      end
+      charge_count!(budget, root_span, record_owner_refs.size.to_i64)
+      same_source_order = source_owner_refs == record_owner_refs
+      unless same_source_order && unique_record_owners
         raise ArgumentError.new("nominal method records must cover every direct ClassDef in source order")
       end
 
+      charge_count!(budget, root_span, @records.size.to_i64)
       unless @records.each_with_index.all? do |record, slot|
                record.class == NominalStaticMethodRecord &&
                record.reference.class == NominalStaticMethodRef && record.reference.slot == slot.to_i64
@@ -255,12 +302,24 @@ module AdamasV2
         raise ArgumentError.new("nominal method records must be exact and source-ordered")
       end
 
+      charge_count!(budget, root_span, @records.size.to_i64)
       @records.each do |record|
         unless record.reference.class == NominalStaticMethodRef
           raise ArgumentError.new("nominal method records require exact method references")
         end
         record.reference.validate_for!(@table_owner, @records.size.to_i64)
         owner = tree.resolve(record.owner_declaration_ref)
+        charge_count!(budget, record.owner_span, owner.child_count.to_i64)
+        owner_children = owner.children
+        unless owner.kind.class_def? && owner_children.size == 2
+          raise ArgumentError.new("nominal method record owner has no exact source NominalBody")
+        end
+        owner_body = tree.resolve(owner_children[1])
+        charge_count!(budget, record.owner_span, owner_body.child_count.to_i64)
+        body_members = owner_body.children
+        unless owner_body.kind.nominal_body? && body_members.size == 1 && body_members.first == record.definition_ref
+          raise ArgumentError.new("nominal method record definition is not the owner's sole exact source body member")
+        end
         proof_result = certificate.certify_fresh_root_class(tree, record.owner_declaration_ref)
         proof = proof_result.as?(FreshRootClassOwner)
         unless owner.kind.class_def? && proof && proof.not_nil!.class == FreshRootClassOwner &&
@@ -334,20 +393,24 @@ module AdamasV2
       call_ref.validate_for!(@syntax_tree.arena_id, @node_count)
       owner_path = @syntax_tree.resolve(owner_ref)
       call = @syntax_tree.resolve(call_ref)
-      unless owner_path.kind.path? && !owner_path.path_is_absolute && owner_path.children.size == 1 &&
+      charge_count!(budget, call_span, owner_path.child_count.to_i64 + call.child_count.to_i64)
+      owner_path_children = owner_path.children
+      call_children = call.children
+      unless owner_path.kind.path? && !owner_path.path_is_absolute && owner_path_children.size == 1 &&
              call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true &&
-             call.children.first? == owner_ref && argument_count >= 0 && call.children.size == argument_count + 1 &&
+             call_children.first? == owner_ref && argument_count >= 0 && call_children.size == argument_count + 1 &&
              call.name == method_name && same_span?(call.span, call_span) && call.name_span.try { |span| same_span?(span, name_span) } == true &&
              call.name_span.try(&.start_byte) == name_span.start_byte && call.name_span.try(&.end_byte) == name_span.end_byte
         return unresolved("source call does not match one direct owner method call", call_span)
       end
 
-      receiver_name = @syntax_tree.resolve(owner_path.children.first)
+      receiver_name = @syntax_tree.resolve(owner_path_children.first)
       receiver_name_text = receiver_name.name
       unless receiver_name.kind.path_segment? && receiver_name_text
         return unresolved("explicit receiver is not one source-owned root name", call_span)
       end
       receiver_name_text = receiver_name_text.not_nil!
+      charge_count!(budget, call_span, @records.size.to_i64)
       record = @records.find do |candidate|
         candidate.class == NominalStaticMethodRecord && candidate.owner_proof.class == FreshRootClassOwner &&
           candidate.owner_proof.owned_by?(@certificate) && candidate.owner_name == receiver_name_text &&
@@ -358,7 +421,7 @@ module AdamasV2
       return unresolved("owner has no direct method with this name", call_span) unless record.definition_name == method_name
       return unresolved("source call arity differs from its exact method signature", call_span) unless argument_count == record.parameter_count
 
-      budget.try(&.consume!(call_span, record.parameter_count * 2)) if record.parameter_count > 0
+      charge_count!(budget, call_span, record.parameter_count.to_i64 * 2_i64 + 2_i64)
       NominalStaticMethodResolution.new(
         record.reference,
         record.result_type,
@@ -377,10 +440,11 @@ module AdamasV2
       definition : SyntaxNode,
       budget : ScalarCompileBudget,
     ) : PreparedNominalMethod | NominalStaticMethodIndexUnavailable
-      unless definition.kind.method_def? && definition.visibility.nil? && definition.children.size == 3
+      unless definition.kind.method_def? && definition.visibility.nil? && definition.child_count == 3
         return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "class body must contain one direct public def self method", definition.span)
       end
 
+      charge_count!(budget, definition.span, definition.child_count.to_i64)
       children = definition.children
       receiver = tree.resolve(children[0])
       signature = tree.resolve(children[1])
@@ -388,7 +452,7 @@ module AdamasV2
       name = definition.name
       name_span = definition.name_span
       unless receiver.kind.method_self_receiver? && receiver.value == "self" && signature.kind.method_signature? &&
-             signature.children.size.in?(1, 2) && body_source.kind.method_body? && body_source.children.size == 1 &&
+             signature.child_count.in?(1, 2) && body_source.kind.method_body? && body_source.child_count == 1 &&
              name && name_span
         return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "method must be explicit self with at most one positional parameter and one body", definition.span)
       end
@@ -397,25 +461,26 @@ module AdamasV2
         return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "constructor dispatch is outside the nominal static-method slice", name_span.not_nil!)
       end
 
+      parameter_count = signature.child_count - 1
+      charge_count!(budget, signature.span, signature.child_count.to_i64 + parameter_count.to_i64 * 2_i64)
       signature_refs = signature.children
       parameter_refs = signature_refs[0...-1]
       parameters = [] of ScalarParameter
-      unless parameter_refs.empty?
-        budget.consume!(signature.span, parameter_refs.size.to_i32)
-      end
       parameter_refs.each do |parameter_ref|
         parameter = tree.resolve(parameter_ref)
         parameter_name = parameter.name
         parameter_name_span = parameter.name_span
         unless parameter.class == SyntaxNode && parameter.kind.method_parameter? &&
-               parameter.children.size == 1 && parameter_name && parameter_name_span
+               parameter.child_count == 1 && parameter_name && parameter_name_span
           return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "nominal static method parameter must be one explicitly typed positional MethodParameter", parameter.span)
         end
-        restriction = tree.resolve(parameter.children.first)
+        charge_count!(budget, parameter.span, parameter.child_count.to_i64)
+        parameter_children = parameter.children
+        restriction = tree.resolve(parameter_children.first)
         unless restriction.kind.path?
           return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "nominal static method parameter restriction must be one Int32 path", definition.span)
         end
-        unless int32_type_path?(tree, restriction)
+        unless int32_type_path?(tree, restriction, budget)
           return unavailable(NativeDiagnosticCode::InvalidType, "nominal static method parameters require an explicit Int32 restriction", restriction.span)
         end
         parameters << ScalarParameter.new(parameter_name, ScalarValueType::Int32, parameter_name_span, parameter.ref)
@@ -423,13 +488,21 @@ module AdamasV2
 
       result_ref = signature_refs.last
       result_node = tree.resolve(result_ref)
-      unless int32_type_path?(tree, result_node)
+      unless int32_type_path?(tree, result_node, budget)
         return unavailable(NativeDiagnosticCode::InvalidType, "nominal static methods require an explicit Int32 result type", result_node.span)
       end
 
-      statements = body_source.children.flat_map do |ref|
+      charge_count!(budget, body_source.span, body_source.child_count.to_i64 + 1_i64)
+      body_refs = body_source.children
+      statements = [] of NodeRef
+      body_refs.each do |ref|
         expression = tree.resolve(ref)
-        expression.kind.expressions? ? expression.children : [ref]
+        if expression.kind.expressions?
+          charge_count!(budget, expression.span, expression.child_count.to_i64)
+          statements.concat(expression.children)
+        else
+          statements << ref
+        end
       end
       if statements.empty?
         return unavailable(NativeDiagnosticCode::UnsupportedSyntax, "nominal static method body must produce a scalar value", body_source.span)
@@ -474,6 +547,9 @@ module AdamasV2
       certificate : OwnerContextCertificate,
       proof : FreshRootClassOwner,
       owner : SyntaxNode,
+      children : Array(NodeRef),
+      event : NominalIndexEvent?,
+      budget : ScalarCompileBudget,
     ) : NativeDiagnostic?
       unless certificate.class == OwnerContextCertificate && proof.class == FreshRootClassOwner &&
              proof.declaration_ref == owner.ref && proof.owned_by?(certificate)
@@ -484,7 +560,6 @@ module AdamasV2
         )
       end
 
-      children = owner.children
       unless owner.kind.class_def? && children.size == 2
         return NativeDiagnostic.new(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -493,8 +568,16 @@ module AdamasV2
         )
       end
       path = tree.resolve(children[0])
-      unless path.ref == proof.name_path_ref && path.kind.path? && path.children.size == 1 &&
-             path.children.first == proof.name_ref
+      unless path.ref == proof.name_path_ref && path.kind.path? && path.child_count == 1
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "owner proof does not match the source class path",
+          owner.span
+        )
+      end
+      budget.consume!(path.span, path.child_count)
+      path_children = path.children
+      unless path_children.first == proof.name_ref
         return NativeDiagnostic.new(
           NativeDiagnosticCode::InvalidScalarTree,
           "owner proof does not match the source class path",
@@ -502,8 +585,15 @@ module AdamasV2
         )
       end
 
-      event = snapshot.events.find { |candidate| candidate.source_node_ref == owner.ref }
-      unless event && event.not_nil!.state.registered? && event.not_nil!.slot_id && event.not_nil!.footprints.empty?
+      unless event && event.not_nil!.state.registered? && event.not_nil!.slot_id
+        return NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "class registration is not a direct resolved nominal event",
+          owner.span
+        )
+      end
+      charge_count!(budget, owner.span, event.not_nil!.footprint_count.to_i64)
+      unless event.not_nil!.footprints.empty?
         return NativeDiagnostic.new(
           NativeDiagnosticCode::UnsupportedSyntax,
           "class registration is not a direct resolved nominal event",
@@ -523,12 +613,15 @@ module AdamasV2
         )
       end
 
+      charge_count!(budget, owner.span, slot.not_nil!.contribution_count.to_i64)
       contributions = slot.not_nil!.contributions
       contribution = contributions.first?
+      charge_count!(budget, owner.span, path.child_count.to_i64)
+      event_path_refs = event.not_nil!.path_segment_refs
       unless contributions.size == 1 && contribution && contribution.node_ref == owner.ref &&
              contribution.name_path_ref == path.ref && contribution.source_revision.same?(parse_result.revision) &&
              contribution.arena_id == tree.arena_id && same_span?(contribution.span, owner.span) &&
-             contribution.event_ordinal == event.not_nil!.event_ordinal && event.not_nil!.path_segment_refs == path.children
+             contribution.event_ordinal == event.not_nil!.event_ordinal && event_path_refs == path_children
         return NativeDiagnostic.new(
           NativeDiagnosticCode::InvalidScalarTree,
           "nominal slot contribution does not match the exact source owner",
@@ -544,9 +637,14 @@ module AdamasV2
       )
     end
 
-    private def self.int32_type_path?(tree : SyntaxTree, node : SyntaxNode) : Bool
-      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+    private def self.int32_type_path?(
+      tree : SyntaxTree,
+      node : SyntaxNode,
+      budget : ScalarCompileBudget? = nil,
+    ) : Bool
+      return false unless node.kind.path? && !node.path_is_absolute && node.child_count == 1
 
+      charge_count!(budget, node.span, node.child_count.to_i64)
       segment = tree.resolve(node.children.first)
       segment.kind.path_segment? && segment.name == "Int32"
     end
@@ -558,15 +656,20 @@ module AdamasV2
     ) : Nil
       definition = tree.resolve(record.definition_ref)
       signature = tree.resolve(record.signature_ref)
+      unless record.parameter_count.in?(0, 1)
+        raise ArgumentError.new("nominal method parameter count is outside the admitted source profile")
+      end
+      charge_count!(budget, record.definition_span, definition.child_count.to_i64 + signature.child_count.to_i64)
       definition_children = definition.children
+      signature_children = signature.children
       unless definition.kind.method_def? && definition_children.size == 3 &&
              definition_children[0] == record.receiver_ref && definition_children[1] == record.signature_ref &&
              definition_children[2] == record.body_source_ref && signature.kind.method_signature? &&
-             record.parameter_count.in?(0, 1) && signature.children.size == record.parameter_count + 1
+             record.parameter_count.in?(0, 1) && signature_children.size == record.parameter_count + 1
         raise ArgumentError.new("nominal method signature differs from its ordered parameter record")
       end
 
-      budget.try(&.consume!(record.definition_span, record.parameter_count)) if record.parameter_count > 0
+      charge_count!(budget, record.definition_span, record.parameter_count.to_i64 + 1_i64)
       parameters = record.parameters
       parameters.each_with_index do |parameter, index|
         unless parameter.class == ScalarParameter && parameter.value_type == ScalarValueType::Int32 &&
@@ -580,23 +683,24 @@ module AdamasV2
           raise ArgumentError.new("nominal method parameter ref or span is not owned by its exact source signature")
         end
         syntax_parameter = begin
-          tree.resolve(signature.children[index])
+          tree.resolve(signature_children[index])
         rescue ArgumentError | IndexError
           raise ArgumentError.new("nominal method signature parameter ref is not source-owned")
         end
         unless syntax_parameter.class == SyntaxNode && syntax_parameter.ref == parameter.syntax_ref &&
-               syntax_parameter.kind.method_parameter? && syntax_parameter.children.size == 1 &&
+               syntax_parameter.kind.method_parameter? && syntax_parameter.child_count == 1 &&
                syntax_parameter.name == parameter.name && syntax_parameter.name_span.try { |span| same_span?(span, parameter.name_span) } == true
           raise ArgumentError.new("nominal method parameter fact differs from its exact MethodParameter source node")
         end
+        charge_count!(budget, record.definition_span, syntax_parameter.child_count.to_i64)
         restriction = tree.resolve(syntax_parameter.children.first)
-        unless restriction.class == SyntaxNode && source_int32_type_path?(tree, restriction)
+        unless restriction.class == SyntaxNode && source_int32_type_path?(tree, restriction, budget)
           raise ArgumentError.new("nominal method parameter source restriction is not the exact Int32 type")
         end
       end
 
-      result = tree.resolve(signature.children.last)
-      unless source_int32_type_path?(tree, result)
+      result = tree.resolve(signature_children.last)
+      unless source_int32_type_path?(tree, result, budget)
         raise ArgumentError.new("nominal method source result differs from its Int32 record")
       end
 
@@ -605,7 +709,7 @@ module AdamasV2
       return if parameters.empty?
 
       local_count = record.body.local_count
-      budget.try(&.consume!(record.definition_span, local_count * 2)) if local_count > 0
+      charge_scaled!(budget, record.definition_span, local_count.to_i64, 2_i64)
       names = record.body.local_names
       types = record.body.local_types
       unless names.size == types.size && names.size == record.body.local_count && names.size >= parameters.size
@@ -644,11 +748,42 @@ module AdamasV2
       left.start_byte == right.start_byte && left.end_byte == right.end_byte
     end
 
-    private def source_int32_type_path?(tree : SyntaxTree, node : SyntaxNode) : Bool
-      return false unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+    private def source_int32_type_path?(
+      tree : SyntaxTree,
+      node : SyntaxNode,
+      budget : ScalarCompileBudget? = nil,
+    ) : Bool
+      return false unless node.kind.path? && !node.path_is_absolute && node.child_count == 1
 
+      charge_count!(budget, node.span, node.child_count.to_i64)
       segment = tree.resolve(node.children.first)
       segment.kind.path_segment? && segment.name == "Int32"
+    end
+
+    private def self.charge_count!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64) : Nil
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+      budget.consume!(span, count.to_i32)
+    end
+
+    private def self.charge_scaled!(budget : ScalarCompileBudget, span : SourceSpan, count : Int64, factor : Int64) : Nil
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if factor <= 0 || count > ScalarCompileBudget::MAX_ITEMS.to_i64 / factor
+      charge_count!(budget, span, count * factor)
+    end
+
+    private def charge_count!(budget : ScalarCompileBudget?, span : SourceSpan, count : Int64) : Nil
+      return unless budget
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if count > ScalarCompileBudget::MAX_ITEMS
+      budget.consume!(span, count.to_i32)
+    end
+
+    private def charge_scaled!(budget : ScalarCompileBudget?, span : SourceSpan, count : Int64, factor : Int64) : Nil
+      return unless budget
+      return if count <= 0
+      raise ScalarBudgetExceeded.new(span) if factor <= 0 || count > ScalarCompileBudget::MAX_ITEMS.to_i64 / factor
+      charge_count!(budget, span, count * factor)
     end
 
     private def unresolved(message : String, range : SourceSpan) : NominalStaticMethodResolution

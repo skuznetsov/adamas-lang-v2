@@ -165,6 +165,10 @@ module AdamasV2
       @events.dup
     end
 
+    def event_count : Int32
+      @events.size
+    end
+
     def footprints : Array(ProjectNominalUncertaintyFootprint)
       @footprints.dup
     end

@@ -292,7 +292,7 @@ module AdamasV2
         next unless reference
 
         budget.consume!(node.span)
-        entry = methods.not_nil!.resolve_method!(reference)
+        entry = methods.not_nil!.resolve_method!(reference, budget)
         result[reference] = entry
       end
       result

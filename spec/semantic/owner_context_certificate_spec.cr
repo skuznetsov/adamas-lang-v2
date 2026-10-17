@@ -96,6 +96,61 @@ describe "OwnerContextCertificate" do
     right_proof.owned_by?(certificate).should be_true
   end
 
+  it "binds source-ordered owner refs and proofs across 64 direct root classes" do
+    owner_count = 64
+    source = String.build do |io|
+      owner_count.times do |index|
+        io << "class ScaleOwner#{index}\n"
+        io << "  def self.answer : Int32\n"
+        io << "    #{index}\n"
+        io << "  end\n"
+        io << "end\n"
+      end
+    end
+    parsed = owner_context_parse(source, "mem://owner-context-64-ordered")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = parsed.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.expressions?.should be_true
+    owner_refs = root.children
+    owner_refs.size.should eq(owner_count)
+
+    snapshot = owner_context_snapshot(parsed)
+    events = snapshot.events
+    events.size.should eq(owner_count)
+    certificate = owner_context_issued(parsed, snapshot)
+    certificate.bound_to?(parsed.revision, tree, snapshot).should be_true
+
+    proved_refs = [] of AdamasV2::NodeRef
+    owner_refs.each_with_index do |owner_ref, index|
+      owner = tree.resolve(owner_ref)
+      owner.kind.class_def?.should be_true
+      owner.children.size.should eq(2)
+      path = tree.resolve(owner.children.first)
+      path.kind.path?.should be_true
+      path.children.size.should eq(1)
+      name_ref = path.children.first
+      tree.resolve(name_ref).name.should eq("ScaleOwner#{index}")
+
+      event = events[index]
+      event.source_node_ref.should eq(owner_ref)
+      event.event_ordinal.should eq(index)
+
+      issued_proof = certificate.certify_fresh_root_class(tree, owner_ref)
+      issued_proof.should be_a(AdamasV2::FreshRootClassOwner)
+      proof = issued_proof.as(AdamasV2::FreshRootClassOwner)
+      proof.declaration_ref.should eq(owner_ref)
+      proof.name_path_ref.should eq(path.ref)
+      proof.name_ref.should eq(name_ref)
+      proof.name.should eq("ScaleOwner#{index}")
+      proof.owned_by?(certificate).should be_true
+      proved_refs << proof.declaration_ref
+    end
+
+    proved_refs.should eq(owner_refs)
+    events.map(&.source_node_ref).should eq(owner_refs)
+  end
+
   it "rejects a same-arena copied tree, a reparsed revision, and another snapshot" do
     source = "class BoundOwner\nend\n"
     parsed = owner_context_parse(source, "mem://owner-context-bound")

@@ -136,6 +136,9 @@ private def project_nominal_cross_unit_execute(
   output = workspace.absolute("native-output")
   begin
     result = project_nominal_cross_unit_compile(workspace, output)
+    unless result.success?
+      project_nominal_cross_unit_no_artifacts(workspace, output)
+    end
     result.success?.should be_true, result.diagnostic.try(&.message)
     stdout = IO::Memory.new
     stderr = IO::Memory.new
@@ -254,6 +257,14 @@ private def project_nominal_cross_unit_root_parse_refuse(
 end
 
 describe AdamasV2::NativeSliceCompiler do
+  it "executes a later source owner when it is the only reachable nominal method" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nOffset.answer(0)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\nclass Offset\n  def self.answer(value : Int32) : Int32\n    value * 2 + 1\n  end\nend\n",
+      1
+    )
+  end
+
   it "executes Counter.answer from its exact helper body as VALUE 42" do
     project_nominal_cross_unit_execute(
       "require \"./lib/candidate\"\nCounter.answer()\n",
@@ -267,6 +278,30 @@ describe AdamasV2::NativeSliceCompiler do
       "require \"./lib/candidate\"\nCounter.answer(41)\n",
       "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
       42
+    )
+  end
+
+  it "executes same-named typed methods from two exact helper owners as VALUE 43" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nCounter.answer(41) + Offset.answer(0)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\nclass Offset\n  def self.answer(value : Int32) : Int32\n    value * 2 + 1\n  end\nend\n",
+      43
+    )
+  end
+
+  it "executes three same-named typed methods without a two-owner cap as VALUE 46" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nCounter.answer(41) + Offset.answer(0) + Scale.answer(1)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\nclass Offset\n  def self.answer(value : Int32) : Int32\n    value * 2 + 1\n  end\nend\nclass Scale\n  def self.answer(value : Int32) : Int32\n    value * 3\n  end\nend\n",
+      46
+    )
+  end
+
+  it "allows zero- and one-parameter owners in the same source-ordered project" do
+    project_nominal_cross_unit_execute(
+      "require \"./lib/candidate\"\nCounter.answer() + Offset.answer(0)\n",
+      "class Counter\n  def self.answer : Int32\n    42\n  end\nend\nclass Offset\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
+      43
     )
   end
 
@@ -424,6 +459,23 @@ describe AdamasV2::NativeSliceCompiler do
       "require \"./lib/candidate\"\nCounter.answer()\n",
       "class Counter\n  def self.answer : Int32\n    40 + 2\n  end\n  def self.answer : Int32\n    70 + 1\n  end\nend\n",
       source_fragment: "answer"
+    )
+  end
+
+  it "refuses two distinct direct methods in one owner instead of selecting by name" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer()\n",
+      "class Counter\n  def self.answer : Int32\n    42\n  end\n  def self.other : Int32\n    1\n  end\nend\n",
+      source_fragment: "other"
+    )
+  end
+
+  it "refuses a later invalid owner without publishing a valid prefix" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(41) + Offset.answer(0)\n",
+      "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\nclass Offset\n  def self.answer(value : Int32) : Int32\n    value * 2 + 1\n  end\nend\nclass InvalidLater\n  def self.answer(value : Bool) : Int32\n    7\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::InvalidType,
+      "Bool"
     )
   end
 

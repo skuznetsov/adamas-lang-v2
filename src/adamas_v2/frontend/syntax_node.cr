@@ -153,6 +153,10 @@ module AdamasV2
       @children.dup
     end
 
+    def child_count : Int32
+      @children.size
+    end
+
     def block_parameters : Array(BlockParameterMetadata)
       @block_parameters.map { |parameter| BlockParameterMetadata.new(parameter.name, parameter.name_span) }
     end

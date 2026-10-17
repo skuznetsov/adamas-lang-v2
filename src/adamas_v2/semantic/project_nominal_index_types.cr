@@ -211,6 +211,10 @@ module AdamasV2
     def contributions : Array(ProjectNominalContribution)
       @contributions.dup
     end
+
+    def contribution_count : Int32
+      @contributions.size
+    end
   end
 
   class ProjectNominalRegistrationDiagnostic

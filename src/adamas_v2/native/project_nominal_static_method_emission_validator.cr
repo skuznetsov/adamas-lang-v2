@@ -8,9 +8,6 @@ module AdamasV2
   # slots remain owned by ProjectFunctionInventory; method refs are never
   # converted into function refs or used as backend array indices.
   class ProjectNominalStaticMethodEmissionValidator
-    private alias ReachableEntry = Tuple(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
-    private alias EmissionEntry = Tuple(NominalStaticMethodRef, ScalarEmissionEntry)
-
     def self.build_entries(
       program : ProjectScalarProgram,
       methods : ProjectNominalStaticMethodInventory,
@@ -53,7 +50,7 @@ module AdamasV2
           raise ArgumentError.new("project nominal method record contains an inexact reference")
         end
 
-        next unless reachable.any? { |candidate| candidate[0] == reference }
+        next unless reachable.has_key?(reference)
 
         canonical = methods.resolve_method!(reference, budget)
         unless canonical.same_binding?(entry, budget)
@@ -111,7 +108,9 @@ module AdamasV2
       unless supplied.class == Hash(NominalStaticMethodRef, ScalarEmissionEntry)
         raise ArgumentError.new("project nominal emission map must be an exact Hash")
       end
-      supplied_pairs = [] of EmissionEntry
+      root_span = program.root_origin.tree.resolve(program.root_origin.tree.root).span
+      charge_count!(budget, root_span, supplied.size.to_i64)
+      checked_supplied = {} of NominalStaticMethodRef => ScalarEmissionEntry
       supplied.each do |reference, entry|
         unless reference.class == NominalStaticMethodRef
           raise ArgumentError.new("project nominal emission map contains an inexact reference")
@@ -132,9 +131,12 @@ module AdamasV2
           raise ArgumentError.new("project nominal emission entry has another reference lane or owner")
         end
         methods.authenticate_entry!(canonical, budget)
-        supplied_pairs << {reference, entry}
+        if checked_supplied.has_key?(reference)
+          raise ArgumentError.new("project nominal emission map contains a duplicate method reference")
+        end
+        checked_supplied[reference] = entry
       end
-      unless supplied.size == supplied_pairs.size
+      unless supplied.size == checked_supplied.size
         raise ArgumentError.new("project nominal emission map changed while being inspected")
       end
 
@@ -151,26 +153,24 @@ module AdamasV2
       # Rebuild the expected source-bound map and compare by authenticated
       # refs. This avoids trusting a supplied symbol, body, ordinal, or entry.
       expected = build_entries(program, methods, free_function_entry_count, budget)
-      expected_pairs = [] of EmissionEntry
       expected.each do |expected_ref, expected_entry|
         unless expected_ref.class == NominalStaticMethodRef && expected_entry.class == ScalarEmissionEntry
           raise ArgumentError.new("rebuilt project nominal emission map is inexact")
         end
-        expected_pairs << {expected_ref, expected_entry}
       end
 
-      unless supplied_pairs.size == expected_pairs.size
+      unless checked_supplied.size == expected.size
         raise ArgumentError.new("project nominal emission map differs from the reachable method closure")
       end
-      supplied_pairs.each do |reference_entry|
-        expected_pair = expected_pairs.find { |candidate| candidate[0] == reference_entry[0] }
-        unless expected_pair
+      checked_supplied.each do |reference, entry|
+        canonical = methods.resolve_method!(reference, budget)
+        expected_entry = expected[reference]?
+        unless expected_entry
           raise ArgumentError.new("project nominal emission map contains an unreachable method")
         end
-        canonical = methods.resolve_method!(reference_entry[0], budget)
         unless same_emission_entry?(
-                 reference_entry[1],
-                 expected_pair.not_nil![1],
+                 entry,
+                 expected_entry.not_nil!,
                  canonical.method_record.parameter_count,
                  budget,
                  canonical.method_record.definition_span,
@@ -179,7 +179,7 @@ module AdamasV2
         end
       end
 
-      unless supplied_pairs.any? { |pair| pair[0] == nominal_reference } && canonical_target.method_record.reference == nominal_reference
+      unless checked_supplied.has_key?(nominal_reference) && canonical_target.method_record.reference == nominal_reference
         raise ArgumentError.new("project nominal emission target is not reachable from this program")
       end
 
@@ -212,7 +212,7 @@ module AdamasV2
       program : ProjectScalarProgram,
       methods : ProjectNominalStaticMethodInventory,
       budget : ScalarCompileBudget,
-    ) : Array(ReachableEntry)
+    ) : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
       supplied = program.reachable_nominal_methods(budget)
       unless supplied.class == Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry)
         raise ArgumentError.new("project nominal method closure must be an exact Hash")
@@ -220,7 +220,7 @@ module AdamasV2
 
       root_span = program.root_origin.tree.resolve(program.root_origin.tree.root).span
       charge_count!(budget, root_span, supplied.size.to_i64)
-      checked = [] of ReachableEntry
+      checked = {} of NominalStaticMethodRef => ProjectNominalStaticMethodEntry
       supplied.each do |reference, entry|
         unless reference.class == NominalStaticMethodRef
           raise ArgumentError.new("project nominal method closure contains an inexact reference")
@@ -233,7 +233,10 @@ module AdamasV2
         unless canonical.same_binding?(entry, budget) && entry.method_record.reference == reference
           raise ArgumentError.new("project nominal method closure differs from its canonical owner entry")
         end
-        checked << {reference, canonical}
+        if checked.has_key?(reference)
+          raise ArgumentError.new("project nominal method closure contains a duplicate reference")
+        end
+        checked[reference] = canonical
       end
       unless supplied.size == checked.size
         raise ArgumentError.new("project nominal method closure changed while being inspected")

@@ -245,19 +245,28 @@ This does not extend the historical syntax-only Path row into general method
 lookup, inheritance, generics, implicit calls, object layout, or full Crystal
 compatibility ([SDD](docs/OWNER_STATIC_METHOD_SDD.md), [plan](docs/OWNER_STATIC_METHOD_IMPLEMENTATION_PLAN.md), [evidence](.landmark/evidence/owner-static-method-native.json)).
 
-Cross-unit nominal static-method execution is **VERIFIED only** for one root require of one helper, one root receiver call, and a fresh dependency class with a direct public zero-argument `self.<name> : Int32` method. The measured outputs are `42`, `43`, `44`, and mixed `84`; `44` uses an untyped local, and this does not add general type checking. Arbitrary method resolution, full compatibility, performance, LSP, and bootstrap remain open ([SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [evidence packet](.landmark/evidence/project-nominal-static-method-execution.json)).
+The original cross-unit nominal static-method baseline is **VERIFIED only** for one root require, one root receiver call, and one fresh helper class with one direct public zero-argument `self.<name> : Int32` method. Its measured outputs were `42`, `43`, `44`, and mixed `84`; `44` used an untyped local. The bounded multi-owner extension below is the current scope. Neither increment adds general type checking; arbitrary method resolution, full compatibility, performance, LSP, and bootstrap remain open ([baseline SDD](docs/PROJECT_NOMINAL_STATIC_METHOD_EXECUTION_SDD.md), [baseline evidence](.landmark/evidence/project-nominal-static-method-execution.json)).
 
-The same cross-unit route now also supports exactly one explicitly typed
-`Int32` parameter and `Int32` result on a direct public `self` method, with one
-parenthesized positional argument. `Counter.answer(41)` executes as
-`VALUE 42\n`; the zero-argument route remains covered. Pinned V11 format,
-focused (97 examples), and full (1,940 examples) gates passed on one stable
-522-input snapshot, with root's verdict **ROBUST within the measured typed
-parameter, source-binding, and refusal guards**. `Bool` parameters and generic
-restrictions retain their measured refusal diagnostics; this adds no general
-type checking, overload resolution, generic semantics, arbitrary dispatch, or
-bootstrap ([SDD](docs/NOMINAL_STATIC_METHOD_INT32_PARAMETER_SDD.md), [evidence
-packet](.landmark/evidence/nominal-static-method-int32-parameter.json)).
+The subsequent one-parameter increment remains **VERIFIED as a preserved
+baseline**: one explicit `Int32` parameter, one parenthesized positional
+argument, and an `Int32` result. `Counter.answer(41)` produced `VALUE 42\n`;
+its V11 gates and bounded source-binding/refusal guards remain recorded in the
+[parameter SDD](docs/NOMINAL_STATIC_METHOD_INT32_PARAMETER_SDD.md) and
+[evidence packet](.landmark/evidence/nominal-static-method-int32-parameter.json).
+
+The current cross-unit route supports a finite number of direct helper classes
+in the same two-unit, one-require profile. Each helper has one direct public
+`self` method with an explicit `Int32` result and zero or one explicit
+positional `Int32` parameter; owners may mix those forms or share a method
+name/signature. The two-owner same-name witness produced `VALUE 43\n`, the
+three-owner control produced `VALUE 46\n`, and the sparse source-slot to dense
+transport control passed. Pinned V5 format14, focused9 (157 examples), and full
+(1,952 examples) gates passed on one stable 540-input precommit snapshot;
+root's verdict is **ROBUST within the measured owner-binding, coverage,
+budget, execution, and refusal guards**. This does not establish general
+dispatch, whole-compilation budget aggregation, performance, full compatibility,
+or bootstrap ([SDD](docs/NOMINAL_STATIC_METHOD_MULTI_OWNER_SDD.md), [evidence
+packet](.landmark/evidence/nominal-static-method-multi-owner.json)).
 
 [Native slice](.landmark/evidence/native-slice.json), [scalar control](.landmark/evidence/scalar-control.json), [signed arithmetic](.landmark/evidence/signed-arithmetic.json), [comparison chains](.landmark/evidence/comparison-normalization.json), [typed functions](.landmark/evidence/scalar-functions.json), [toolchain manifest](tools/native/toolchain-manifest.json)
 

@@ -145,6 +145,10 @@ module AdamasV2
     def contributions : Array(NominalContribution)
       @contributions.dup
     end
+
+    def contribution_count : Int32
+      @contributions.size
+    end
   end
 
   class NominalUncertaintyFootprint
@@ -220,6 +224,10 @@ module AdamasV2
 
     def footprints : Array(NominalUncertaintyFootprint)
       @footprints.dup
+    end
+
+    def footprint_count : Int32
+      @footprints.size
     end
   end
 
