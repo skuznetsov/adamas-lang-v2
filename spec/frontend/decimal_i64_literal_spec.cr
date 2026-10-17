@@ -56,24 +56,30 @@ private def reject_forged_decimal_i64_node(
   end
 end
 
-private def forged_decimal_i64_boundary_tree(source : String, start_byte : Int64) : AdamasV2::SyntaxTree
+private def forged_decimal_i64_boundary_tree(
+  source : String,
+  start_byte : Int64,
+  spelling : String = "1_i64",
+  normalized_value : String = "1",
+  payload_value : Int64 = 1_i64,
+) : AdamasV2::SyntaxTree
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("forged-decimal-i64-boundary", "mem://decimal-i64/boundary", "root"),
     source.to_slice
   )
   arena = AdamasV2::ArenaId.create(revision, "forged-decimal-i64-boundary-tree")
   ref = AdamasV2::NodeRef.new(arena, 0_i64)
-  span = AdamasV2::SourceSpan.new(revision, start_byte, start_byte + "1_i64".bytesize.to_i64)
+  span = AdamasV2::SourceSpan.new(revision, start_byte, start_byte + spelling.bytesize.to_i64)
   node = AdamasV2::SyntaxNode.new(
     ref,
     AdamasV2::SyntaxNodeKind::NumberLiteral,
     span,
     nil,
-    "1",
+    normalized_value,
     [] of AdamasV2::NodeRef,
     integer_literal: AdamasV2::IntegerLiteralPayload.new(
-      "1_i64",
-      1_i64,
+      spelling,
+      payload_value,
       AdamasV2::IntegerLiteralKind::Decimal
     )
   )
@@ -111,7 +117,7 @@ private def reject_forged_decimal_i64_diagnostic(
 end
 
 describe "explicit decimal Int64 literals" do
-  it "decodes signed Int64 limits without a positive intermediate overflow" do
+  it "decodes signed Int64 limits and grouped spellings without a positive intermediate overflow" do
     {
       {"0_i64", 0_i64, "0"},
       {"+1_i64", 1_i64, "+1"},
@@ -133,17 +139,40 @@ describe "explicit decimal Int64 literals" do
       AdamasV2::DecimalInt64Literal.inspect(spelling).status.should eq(AdamasV2::DecimalInt64LiteralStatus::OutOfRange)
     end
 
-    {"01_i64", "+01_i64"}.each do |spelling|
+    {
+      {"65_536_i64", 65_536_i64, "65536"},
+      {"+65_536_i64", 65_536_i64, "+65536"},
+      {"-65_536_i64", -65_536_i64, "-65536"},
+      {"9_223_372_036_854_775_807_i64", Int64::MAX, "9223372036854775807"},
+      {"-9_223_372_036_854_775_808_i64", Int64::MIN, "-9223372036854775808"},
+      {"-9_2_2_3_3_7_2_0_3_6_8_5_4_7_7_5_8_0_8_i64", Int64::MIN, "-9223372036854775808"},
+    }.each do |spelling, expected, normalized|
+      result = AdamasV2::DecimalInt64Literal.inspect(spelling)
+      result.status.should eq(AdamasV2::DecimalInt64LiteralStatus::Valid)
+      result.value.should eq(expected)
+      result.normalized_value.should eq(normalized)
+      AdamasV2::DecimalInt64Literal.decode(spelling).should eq(expected)
+    end
+
+    {"01_i64", "+01_i64", "0_1_i64", "+0_1_i64", "-0_1_i64", "0_0_i64"}.each do |spelling|
       AdamasV2::DecimalInt64Literal.inspect(spelling).status.should eq(AdamasV2::DecimalInt64LiteralStatus::LeadingZero)
     end
-    {"1_0_i64", "1__0_i64", "_i64"}.each do |spelling|
+    {"1__0_i64", "1__i64", "_1_i64", "_i64"}.each do |spelling|
       AdamasV2::DecimalInt64Literal.inspect(spelling).status.should eq(AdamasV2::DecimalInt64LiteralStatus::NotCandidate)
     end
     AdamasV2::DecimalInt64Literal.inspect("1_i64x").status.should eq(AdamasV2::DecimalInt64LiteralStatus::NotCandidate)
   end
 
   it "publishes one exact source-owned token and reconstructs its bytes" do
-    {"0_i64", "+1_i64", "-0_i64", "-9223372036854775808_i64"}.each do |spelling|
+    {
+      "0_i64",
+      "+1_i64",
+      "-0_i64",
+      "-9223372036854775808_i64",
+      "65_536_i64",
+      "+65_536_i64",
+      "-9_223_372_036_854_775_808_i64",
+    }.each do |spelling|
       revision = AdamasV2::SourceRevision.capture(
         AdamasV2::SourceUnitKey.new("decimal-i64-lex", "mem://decimal-i64/lex", "root"),
         spelling.to_slice
@@ -162,8 +191,8 @@ describe "explicit decimal Int64 literals" do
     end
   end
 
-  it "preserves the existing leading-zero diagnostic and rejects only out-of-range literals lexically" do
-    {"01_i64" => 0_i64, "-01_i64" => 1_i64}.each do |spelling, first_digit|
+  it "preserves leading-zero diagnostics, rejects overflow lexically, and defers malformed grouping" do
+    {"01_i64" => 0_i64, "+01_i64" => 1_i64, "-01_i64" => 1_i64}.each do |spelling, first_digit|
       revision = AdamasV2::SourceRevision.capture(
         AdamasV2::SourceUnitKey.new("decimal-i64-leading-zero", "mem://decimal-i64/leading-zero", "root"),
         spelling.to_slice
@@ -179,15 +208,48 @@ describe "explicit decimal Int64 literals" do
       lexed.reconstruct(revision).should eq(spelling.to_slice)
     end
 
-    parsed_leading_zero = decimal_i64_parse("01_i64")
-    parsed_leading_zero.status.should eq(AdamasV2::ParseStatus::Rejected)
-    parsed_leading_zero.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::LeadingZeroInteger)
-    parsed_leading_zero.issue.not_nil!.range.start_byte.should eq(0_i64)
-    parsed_leading_zero.issue.not_nil!.range.end_byte.should eq(1_i64)
+    {
+      {"01_i64", 0_i64, 1_i64},
+      {"+01_i64", 0_i64, 2_i64},
+      {"-01_i64", 0_i64, 2_i64},
+    }.each do |spelling, expected_start, expected_end|
+      parsed = decimal_i64_parse(spelling)
+      parsed.status.should eq(AdamasV2::ParseStatus::Rejected)
+      parsed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::LeadingZeroInteger)
+      parsed.issue.not_nil!.range.start_byte.should eq(expected_start)
+      parsed.issue.not_nil!.range.end_byte.should eq(expected_end)
+      parsed.tree.should be_nil
+    end
+
+    {"0_1_i64", "+0_1_i64", "-0_1_i64"}.each do |spelling|
+      revision = AdamasV2::SourceRevision.capture(
+        AdamasV2::SourceUnitKey.new("decimal-i64-grouped-leading-zero", "mem://decimal-i64/grouped-leading-zero", "root"),
+        spelling.to_slice
+      )
+      lexed = AdamasV2::Lexer.new(revision).lex
+      lexed.status.should eq(AdamasV2::LexStatus::LexicalError)
+      error = lexed.items.first.as(AdamasV2::LexError)
+      error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::LeadingZeroInteger)
+      error.span.start_byte.should eq(0_i64)
+      error.span.end_byte.should eq(spelling.bytesize.to_i64)
+      first_digit = spelling.starts_with?("-") || spelling.starts_with?("+") ? 1_i64 : 0_i64
+      error.diagnostic.offending_range.start_byte.should eq(first_digit)
+      error.diagnostic.offending_range.end_byte.should eq(first_digit + 1)
+      lexed.reconstruct(revision).should eq(spelling.to_slice)
+
+      parsed = decimal_i64_parse(spelling)
+      parsed.status.should eq(AdamasV2::ParseStatus::Rejected)
+      parsed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::LeadingZeroInteger)
+      parsed.issue.not_nil!.range.start_byte.should eq(0_i64)
+      parsed.issue.not_nil!.range.end_byte.should eq(first_digit + 1)
+      parsed.tree.should be_nil
+    end
 
     {
       {"9223372036854775808_i64", AdamasV2::LexDiagnosticCode::DecimalInt64OutOfRange},
       {"-9223372036854775809_i64", AdamasV2::LexDiagnosticCode::DecimalInt64OutOfRange},
+      {"9_223_372_036_854_775_808_i64", AdamasV2::LexDiagnosticCode::DecimalInt64OutOfRange},
+      {"-9_223_372_036_854_775_809_i64", AdamasV2::LexDiagnosticCode::DecimalInt64OutOfRange},
     }.each do |spelling, expected_code|
       revision = AdamasV2::SourceRevision.capture(
         AdamasV2::SourceUnitKey.new("decimal-i64-bad-lex", "mem://decimal-i64/bad-lex", "root"),
@@ -204,7 +266,7 @@ describe "explicit decimal Int64 literals" do
       lexed.reconstruct(revision).should eq(spelling.to_slice)
     end
 
-    {"1_0_i64", "1__0_i64"}.each do |spelling|
+    {"1__0_i64", "65__536_i64"}.each do |spelling|
       revision = AdamasV2::SourceRevision.capture(
         AdamasV2::SourceUnitKey.new("decimal-i64-deferred", "mem://decimal-i64/deferred", "root"),
         spelling.to_slice
@@ -215,9 +277,13 @@ describe "explicit decimal Int64 literals" do
       lexed.reconstruct(revision).should eq(spelling.to_slice)
     end
 
-    deferred_parse = decimal_i64_parse("1_000_i64")
-    deferred_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    deferred_parse.tree.should be_nil
+    malformed_parse = decimal_i64_parse("1__0_i64")
+    malformed_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    malformed_parse.tree.should be_nil
+
+    bare_grouped_parse = decimal_i64_parse("65_536")
+    bare_grouped_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    bare_grouped_parse.tree.should be_nil
   end
 
   it "rejects forged Int64 diagnostic codes and ranges" do
@@ -236,6 +302,12 @@ describe "explicit decimal Int64 literals" do
       {"-0_i64", 0_i64, "-0"},
       {"9223372036854775807_i64", Int64::MAX, "9223372036854775807"},
       {"-9223372036854775808_i64", Int64::MIN, "-9223372036854775808"},
+      {"65_536_i64", 65_536_i64, "65536"},
+      {"+65_536_i64", 65_536_i64, "+65536"},
+      {"-65_536_i64", -65_536_i64, "-65536"},
+      {"9_223_372_036_854_775_807_i64", Int64::MAX, "9223372036854775807"},
+      {"-9_223_372_036_854_775_808_i64", Int64::MIN, "-9223372036854775808"},
+      {"-9_2_2_3_3_7_2_0_3_6_8_5_4_7_7_5_8_0_8_i64", Int64::MIN, "-9223372036854775808"},
     }.each do |spelling, expected, normalized|
       {decimal_i64_parse(spelling), decimal_i64_method_literal(spelling)[0]}.each do |parsed|
         parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
@@ -252,6 +324,56 @@ describe "explicit decimal Int64 literals" do
         String.new(parsed.revision.bytes[literal.span.start_byte.to_i...literal.span.end_byte.to_i]).should eq(spelling)
         literal.span.end_byte.should eq(literal.span.start_byte + spelling.bytesize.to_i64)
       end
+    end
+  end
+
+  it "retains contiguous and grouped payloads and spans in nested named-call values" do
+    fixture = File.read("#{__DIR__}/fixtures/parser_source_span_full_file/named_call_arguments_direct.cr")
+    {
+      {"65536_i64", 65_536_i64, "65536"},
+      {"65_536_i64", 65_536_i64, "65536"},
+    }.each do |spelling, expected, normalized|
+      source = fixture.gsub("\"ok\"", spelling)
+      parsed = decimal_i64_parse(source)
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      literals = tree.nodes.select do |node|
+        node.kind.number_literal? && node.integer_literal.try(&.raw_spelling) == spelling
+      end
+      literals.size.should eq(1)
+      literal = literals.first
+      literal.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::Decimal)
+      literal.integer_literal.not_nil!.value.should eq(expected)
+      literal.integer_literal.not_nil!.raw_spelling.should eq(spelling)
+      literal.value.should eq(normalized)
+      literal.span.start_byte.should eq(source.index(spelling).not_nil!.to_i64)
+      literal.span.end_byte.should eq(literal.span.start_byte + spelling.bytesize.to_i64)
+      String.new(parsed.revision.bytes[literal.span.start_byte.to_i...literal.span.end_byte.to_i]).should eq(spelling)
+
+      decode = tree.nodes.find { |node| node.kind.call? && node.name == "decode" }.not_nil!
+      nested = tree.resolve(decode.children.last)
+      nested.kind.to_s.should eq("NamedArgument")
+      nested.name.should eq("nested")
+      decorate = tree.resolve(nested.children.first)
+      decorate.kind.to_s.should eq("Call")
+      decorate.name.should eq("decorate")
+      quoted = tree.resolve(decorate.children.first)
+      quoted.kind.to_s.should eq("NamedArgument")
+      quoted.name.should eq("quoted")
+      tree.resolve(quoted.children.first).ref.should eq(literal.ref)
+    end
+  end
+
+  it "keeps standalone nested receiver named calls tree-free when unsupported" do
+    {"65536_i64", "65_536_i64"}.each do |spelling|
+      source = "CompileSession.new(budget: CompileSessionBudget.new(max_units: 8, max_file_bytes: #{spelling}, max_aggregate_bytes: #{spelling}, parse_budget: ParseBudget.new(128, 20000, 256)))"
+      parsed = decimal_i64_parse(source)
+      parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      parsed.tree.should be_nil
+      parsed.root.should be_nil
+      issue = parsed.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("top-level receiver call argument syntax is outside the parser slice")
     end
   end
 
@@ -351,6 +473,10 @@ describe "explicit decimal Int64 literals" do
     reject_forged_decimal_i64_node("1_i64", "2_i64", "2", 2_i64)
     reject_forged_decimal_i64_node("1_i64 ", "1_i64", "1", 1_i64)
     reject_forged_decimal_i64_node("1_i64", "1_i64", "1", 1_u64)
+    reject_forged_decimal_i64_node("65_536_i64", "65_536_i64", "65_536", 65_536_i64)
+    reject_forged_decimal_i64_node("+65_536_i64", "+65_536_i64", "65536", 65_536_i64)
+    reject_forged_decimal_i64_node("65_536_i64", "6_5_536_i64", "65536", 65_536_i64)
+    reject_forged_decimal_i64_node("65_536_i64", "65_536_i64", "65536", 65_537_i64)
     reject_forged_decimal_i64_node(
       "1_i64",
       "1_i64",
@@ -374,6 +500,18 @@ describe "explicit decimal Int64 literals" do
         forged_decimal_i64_boundary_tree(source, start_byte)
       end
     end
+
+    {
+      {"x65_536_i64", 1_i64},
+      {"65_536_i64x", 0_i64},
+      {"65_536_i64_", 0_i64},
+      {"65_536_i64!", 0_i64},
+      {"65_536_i64?", 0_i64},
+    }.each do |source, start_byte|
+      expect_raises(ArgumentError, "NumberLiteral nodes require one typed source-matching integer payload and no children/name") do
+        forged_decimal_i64_boundary_tree(source, start_byte, "65_536_i64", "65536", 65_536_i64)
+      end
+    end
   end
 
   it "preserves punctuation, operator, whitespace, and comment boundaries around explicit Int64 spans" do
@@ -382,5 +520,8 @@ describe "explicit decimal Int64 literals" do
     forged_decimal_i64_boundary_tree("1_i64+1_i64", 6_i64)
     forged_decimal_i64_boundary_tree("\t1_i64 # trailing comment\n", 1_i64)
     forged_decimal_i64_boundary_tree("# leading comment\n1_i64", "# leading comment\n".bytesize.to_i64)
+    forged_decimal_i64_boundary_tree("(65_536_i64)", 1_i64, "65_536_i64", "65536", 65_536_i64)
+    forged_decimal_i64_boundary_tree("\t65_536_i64 # trailing comment\n", 1_i64, "65_536_i64", "65536", 65_536_i64)
+    forged_decimal_i64_boundary_tree("# leading comment\n65_536_i64", "# leading comment\n".bytesize.to_i64, "65_536_i64", "65536", 65_536_i64)
   end
 end

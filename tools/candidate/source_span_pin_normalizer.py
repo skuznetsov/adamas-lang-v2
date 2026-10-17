@@ -48,7 +48,7 @@ _RAW_CHAR_LITERAL_SCHEMA = "raw-char-literal-v1"
 _TUPLE_LITERAL_SCHEMA = "tuple-full-ast-v1"
 _LOOP_TRANSFER_SCHEMA = "loop-transfer-full-ast-v1"
 _FLOOR_DIVISION_SCHEMA = "floor-division-v1"
-_DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9][0-9]*)_i64\Z")
+_DECIMAL_I64_SPELLING = re.compile(r"([+-]?)(0|[1-9](?:_?[0-9])*)_i64\Z")
 
 
 def _is_ascii_identifier_byte(value: int) -> bool:
@@ -7588,14 +7588,14 @@ class SourceSpanProjector:
                 if not 0 <= value <= 255:
                     raise ProjectionError("HexUInt8 value is outside 0..255")
             elif literal_kind == "Decimal" and raw_spelling.endswith("_i64"):
-                if len(raw_spelling) > 24:
-                    raise ProjectionError("Decimal _i64 spelling exceeds the bounded signed Int64 token width")
+                if len(raw_spelling.encode("utf-8")) > 42:
+                    raise ProjectionError("Decimal _i64 spelling exceeds the 42-byte signed Int64 token width")
                 if not _decimal_i64_token_boundary(self.source, span[0], span[1]):
                     raise ProjectionError("Decimal _i64 spelling is adjacent to an identifier or suffix byte")
                 match = _DECIMAL_I64_SPELLING.fullmatch(raw_spelling)
                 if match is None:
                     raise ProjectionError("Decimal _i64 raw spelling is outside the admitted canonical decimal grammar")
-                normalized_spelling = f"{match.group(1)}{match.group(2)}"
+                normalized_spelling = f"{match.group(1)}{match.group(2).replace('_', '')}"
                 if raw.get("value") != normalized_spelling:
                     raise ProjectionError("Decimal _i64 node value disagrees with its source-owned spelling")
                 if int(normalized_spelling, 10) != value:

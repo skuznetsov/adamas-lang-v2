@@ -83,10 +83,22 @@ def check_positive(normalizer: Any) -> int:
     cases = (
         ("0_i64", "0", 0),
         ("+1_i64", "+1", 1),
+        ("65_536_i64", "65536", 65536),
+        ("+1_000_i64", "+1000", 1000),
         ("-0_i64", "-0", 0),
         ("-1_i64", "-1", -1),
         ("-9223372036854775808_i64", "-9223372036854775808", -(2**63)),
         ("9223372036854775807_i64", "9223372036854775807", 2**63 - 1),
+        (
+            "-9_2_2_3_3_7_2_0_3_6_8_5_4_7_7_5_8_0_8_i64",
+            "-9223372036854775808",
+            -(2**63),
+        ),
+        (
+            "+9_2_2_3_3_7_2_0_3_6_8_5_4_7_7_5_8_0_7_i64",
+            "+9223372036854775807",
+            2**63 - 1,
+        ),
     )
     for spelling, normalized, payload in cases:
         source, raw = candidate_literal(spelling, normalized, payload)
@@ -121,28 +133,60 @@ def check_semantic_mutants(normalizer: Any) -> int:
     raw_mismatch["integer_literal"]["raw_spelling"] = "1_i64"
     mutants.append(("raw spelling/source disagreement", source, raw_mismatch))
 
+    grouped_source, grouped_original = candidate_literal("65_536_i64", "65536", 65536)
+    grouped_raw_mismatch = copy.deepcopy(grouped_original)
+    grouped_raw_mismatch["integer_literal"]["raw_spelling"] = "65536_i64"
+    mutants.append(("grouped raw spelling/source disagreement", grouped_source, grouped_raw_mismatch))
+
     value_mismatch = copy.deepcopy(original)
     value_mismatch["value"] = "1"
     mutants.append(("normalized node value that drops the explicit plus", source, value_mismatch))
+
+    grouped_plus_source, grouped_plus = candidate_literal("+1_000_i64", "+1000", 1000)
+    grouped_value_mismatch = copy.deepcopy(grouped_plus)
+    grouped_value_mismatch["value"] = "1000"
+    mutants.append(("grouped normalized node value that drops the explicit plus", grouped_plus_source, grouped_value_mismatch))
 
     payload_mismatch = copy.deepcopy(original)
     payload_mismatch["integer_literal"]["value"] = 2
     mutants.append(("decoded Int64 payload disagreement", source, payload_mismatch))
 
+    grouped_payload_mismatch = copy.deepcopy(grouped_original)
+    grouped_payload_mismatch["integer_literal"]["value"] = 65537
+    mutants.append(("grouped decoded Int64 payload disagreement", grouped_source, grouped_payload_mismatch))
+
     kind_mismatch = copy.deepcopy(original)
     kind_mismatch["integer_literal"]["kind"] = "HexUInt8"
     mutants.append(("non-Decimal payload kind for an _i64 source token", source, kind_mismatch))
+
+    grouped_kind_mismatch = copy.deepcopy(grouped_original)
+    grouped_kind_mismatch["integer_literal"]["kind"] = "HexUInt8"
+    mutants.append(("non-Decimal payload kind for a grouped _i64 source token", grouped_source, grouped_kind_mismatch))
 
     partial_span = copy.deepcopy(original)
     partial_span["span"] = [0, len(source) - len("_i64")]
     mutants.append(("span that omits the suffix", source, partial_span))
 
+    grouped_partial_span = copy.deepcopy(grouped_original)
+    grouped_partial_span["span"] = [0, len(grouped_source) - len("_i64")]
+    mutants.append(("grouped span that omits the suffix", grouped_source, grouped_partial_span))
+
     leading_zero_source, leading_zero = candidate_literal("01_i64", "01", 1)
     mutants.append(("noncanonical leading-zero spelling", leading_zero_source, leading_zero))
 
     for spelling, normalized, payload in (
+        ("0_0_i64", "00", 0),
+        ("1__0_i64", "10", 10),
+        ("1__i64", "1", 1),
+    ):
+        malformed_source, malformed = candidate_literal(spelling, normalized, payload)
+        mutants.append(("malformed decimal separator spelling", malformed_source, malformed))
+
+    for spelling, normalized, payload in (
         ("9223372036854775808_i64", "9223372036854775808", 2**63),
         ("-9223372036854775809_i64", "-9223372036854775809", -(2**63) - 1),
+        ("9_223_372_036_854_775_808_i64", "9223372036854775808", 2**63),
+        ("-9_223_372_036_854_775_809_i64", "-9223372036854775809", -(2**63) - 1),
     ):
         out_of_range_source, out_of_range = candidate_literal(spelling, normalized, payload)
         mutants.append(("out-of-range Int64 payload", out_of_range_source, out_of_range))
@@ -150,6 +194,14 @@ def check_semantic_mutants(normalizer: Any) -> int:
     enormous = "9" * 5000 + "_i64"
     enormous_source, enormous_raw = candidate_literal(enormous, enormous, 0)
     mutants.append(("over-width decimal spelling", enormous_source, enormous_raw))
+
+    grouped_over_width = "9_" * 20 + "9_i64"
+    grouped_over_width_source, grouped_over_width_raw = candidate_literal(
+        grouped_over_width,
+        grouped_over_width[:-4].replace("_", ""),
+        0,
+    )
+    mutants.append(("over-width grouped decimal spelling", grouped_over_width_source, grouped_over_width_raw))
 
     for label, mutant_source, mutant in mutants:
         must_reject(normalizer, mutant_source, mutant, label)

@@ -115,6 +115,9 @@ describe "decimal _i64 native guard" do
       {"negative-zero", "-0_i64"},
       {"minimum", "-9223372036854775808_i64"},
       {"maximum", "9223372036854775807_i64"},
+      {"int32-sized-grouped", "65_536_i64"},
+      {"minimum-grouped", "-9_223_372_036_854_775_808_i64"},
+      {"maximum-grouped", "9_223_372_036_854_775_807_i64"},
     }.each do |label, spelling|
       revision = decimal_i64_native_revision("#{spelling}\n", label)
       parsed = AdamasV2::Parser.new(revision).parse
@@ -150,29 +153,36 @@ describe "decimal _i64 native guard" do
 
   it "refuses native compilation without publishing output or staging and preserves Int32 execution" do
     workspace = DecimalI64NativeWorkspace.new
-    rejected_output = workspace.absolute("i64-output")
     control_output = workspace.absolute("int32-output")
     begin
-      revision = decimal_i64_native_revision("0_i64\n", "compiler-refusal")
-      parsed = AdamasV2::Parser.new(revision).parse
-      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-      literal = decimal_i64_native_literal(parsed.tree.not_nil!, "0_i64")
+      {
+        {"zero", "0_i64"},
+        {"small-grouped", "65_536_i64"},
+        {"minimum-grouped", "-9_223_372_036_854_775_808_i64"},
+        {"maximum-grouped", "9_223_372_036_854_775_807_i64"},
+      }.each do |label, spelling|
+        rejected_output = workspace.absolute("#{label}-output")
+        revision = decimal_i64_native_revision("#{spelling}\n", "compiler-refusal-#{label}")
+        parsed = AdamasV2::Parser.new(revision).parse
+        parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+        literal = decimal_i64_native_literal(parsed.tree.not_nil!, spelling)
 
-      File.exists?(rejected_output).should be_false
-      File.symlink?(rejected_output).should be_false
-      result = AdamasV2::NativeSliceCompiler.new(DECIMAL_I64_NATIVE_MANIFEST).compile(
-        revision,
-        rejected_output,
-        DECIMAL_I64_NATIVE_TARGET,
-        "debug",
-        true
-      )
-      result.success?.should be_false
-      result.executable_path.should be_nil
-      decimal_i64_native_assert_refusal(result.diagnostic.not_nil!, revision, literal)
-      File.exists?(rejected_output).should be_false
-      File.symlink?(rejected_output).should be_false
-      Dir.glob(File.join(workspace.root, ".#{File.basename(rejected_output)}.adamas-native-*")).should be_empty
+        File.exists?(rejected_output).should be_false
+        File.symlink?(rejected_output).should be_false
+        result = AdamasV2::NativeSliceCompiler.new(DECIMAL_I64_NATIVE_MANIFEST).compile(
+          revision,
+          rejected_output,
+          DECIMAL_I64_NATIVE_TARGET,
+          "debug",
+          true
+        )
+        result.success?.should be_false
+        result.executable_path.should be_nil
+        decimal_i64_native_assert_refusal(result.diagnostic.not_nil!, revision, literal)
+        File.exists?(rejected_output).should be_false
+        File.symlink?(rejected_output).should be_false
+        Dir.glob(File.join(workspace.root, ".#{File.basename(rejected_output)}.adamas-native-*")).should be_empty
+      end
 
       control_revision = decimal_i64_native_revision("42\n", "int32-control")
       control = AdamasV2::NativeSliceCompiler.new(DECIMAL_I64_NATIVE_MANIFEST).compile(

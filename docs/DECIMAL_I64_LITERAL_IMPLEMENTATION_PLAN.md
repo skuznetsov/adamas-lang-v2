@@ -1,8 +1,8 @@
 # Decimal `_i64` literal implementation record
 
-**Status: VERIFIED within the companion [SDD](DECIMAL_I64_LITERAL_SDD.md).** The measured implementation inputs were based on precommit HEAD `f93ad42dd52a4a7f519b5a6ddc18ad5b23e7f7e7`. Gate records have separate snapshots; this is not a shared-snapshot or clean-commit claim. The [evidence packet](../.landmark/evidence/decimal-i64-literal.json) contains the record paths, hashes, and decay boundary.
+**Status: VERIFIED for the historical contiguous-only implementation and for the separator extension within its bounded parser, projection, and native-refusal scope.** The historical implementation inputs were based on precommit HEAD `f93ad42dd52a4a7f519b5a6ddc18ad5b23e7f7e7`. Those gate records have separate snapshots and do not verify the separator extension. The [evidence packet](../.landmark/evidence/decimal-i64-literal.json) contains the historical record paths, hashes, and decay boundary.
 
-## Implemented surface
+## Previously implemented contiguous surface (historical evidence)
 
 - `src/adamas_v2/frontend/decimal_int64_literal.cr` supplies bounded signed decoding and is required by `src/adamas_v2.cr`. `lex_scan_candidate.cr`, `lex_scan_engine.cr`, and `lex_item.cr` recognize and authenticate the exact token. `DecimalInt64OutOfRange` maps through `parse_session.cr` to existing `ParseIssueCode::IntegerOutOfRange`.
 - The existing integer routes in `parser.cr`, `expression_parser.cr`, and `nominal_arithmetic_parser.cr`—including `unsigned_signed_integer`—preserve the Decimal kind, source spelling, signed payload, and tree-free overflow refusal. `syntax_node_expression_validator.cr` checks source spelling and token boundaries.
@@ -10,7 +10,7 @@
 - `src/adamas_v2/native/scalar_lowering.cr` refuses explicit `_i64` before `to_i32?`; the ordinary Int32 path remains supported.
 - Coverage is in `spec/frontend/decimal_i64_literal_spec.cr`, `spec/frontend/check_decimal_i64_projection.py`, the direct-core fixture `spec/frontend/fixtures/parser_slice_i64.json`, the two Pin fixture pairs `decimal_i64_literals` and `decimal_i64_subtraction_context`, and `spec/native/decimal_i64_guard_spec.cr`.
 
-## Executed DoD
+## Historical executed DoD
 
 - Focused parser, source-span, and owner controls: 126 examples passed. Regression controls: 53 passed. Core direct-root projection: 18 rows, 18 Pin parses, 11 AST comparisons. The direct-root I64 cases passed while bare `42` stayed I32 and `_u64` remained U64.
 - Two selected full-AST Pin fixtures matched exactly (30 Pin nodes total). Projection controls exercised accepted spellings, semantic refusals, and source-boundary mutations. The refreshed v4 wire suite passed after seven stale source digests were refreshed in the existing coverage rows and mirrored loader expectations.
@@ -19,8 +19,18 @@
 
 The records belong to separately bound operations, not one common immutable snapshot. The full gate and final gates each reported stable inputs for their own run; root checked the final source bytes against those operation closures. An earlier wire run stopped before assertions on stale coverage-source digests. An earlier focused assertion and a format check also failed for harness-only reasons; those were corrected and are not behavioral counterexamples.
 
+## Current separator-extension slice (verified bounded scope)
+
+Pinned Crystal source and an 18-record S0 parser-only matrix establish one interior underscore between digits, separator deletion in normalized text, sign retention, and rejection of malformed separators, leading-zero forms, and overflow. The pre-fix candidate matrix (16 rows) isolated the defect to the decoder's underscore `NotCandidate` path: contiguous `_i64` parsed, grouped `_i64` was Unsupported, and the unchanged product source advanced with a contiguous substitution. Four nested matrix rows were refused before reaching the literal and do not establish broader context coverage.
+
+`src/adamas_v2/frontend/decimal_int64_literal.cr` now validates one separator strictly between digits, skips separators during checked magnitude accumulation, and removes them from normalized text while preserving explicit signs. It retains the existing signed range, leading-zero, and malformed-token status paths. The full raw token and physical span remain owned by existing parser/scanner routes. No other source path has changed.
+
+The projection normalizer and exact checker use the measured grammar and 42-byte maximum (19 digits + 18 separators + optional sign + `_i64`), checking source/raw spelling, span, normalized signed value, Decimal payload, token edges, and Int64 range. The focused parser gate passed 164 examples. Projection checked 12 positive/control rows, 20 semantic refusals, 9 source-boundary refusals, and 3 preservation controls; the post-fix candidate matrix matched 16/16 declared semantic rows. The native guard refuses explicit `_i64` before `to_i32?` and preserves the ordinary `Int32` control `42`. No schema, wire, binding, or native execution change was made.
+
+The exact 170-spec public roster passed 2,150 examples with zero failures, errors, or pending examples. The unchanged actual product CLI returned `ParseFailure` at the later bare `20_000` in `bin/adamas-v2.cr` line 28, bytes `[1037,1465)`, with “source suffix is outside the parser slice”; native compilation was not reached and no output was produced. This does not establish complete product-source parsing, full-language compatibility, native Int64 execution, or `S1`/bootstrap. The suite and source records are captured at the run paths linked from the SDD; relevant source/tool changes decay this evidence and require affected gates to be refreshed.
+
 ## Rollback and next signal
 
 The coherent implementation, focused tests, fixtures, binding refresh, and these docs form one feature slice and should roll back together. The later current-v4 chain at clean HEAD `9e62e68c7b84eb6f061437a98402455b2c4e6408` measured 127 members within the unchanged 128-member profile, with view, capture, and strict replay recorded separately. This is a source-publication result, not an additional `_i64` behavior test. The prior 21/126 result remains historical at its recorded HEAD. A later coherent source/tool change requires a fresh census/view/capture/replay chain before making a later current-corpus claim.
 
-Native I64 execution, arithmetic semantics, radix or separated `_i64`, inferred Int64, full-language compatibility, whole-source AST parity, LSP/performance, and S1/bootstrap remain outside the verified boundary. Relevant source, fixture, schema-binding, toolchain, or gate changes decay the evidence for later-state claims and require the affected gates to be refreshed.
+Native I64 execution, arithmetic semantics, radix `_i64`, inferred Int64, full-language compatibility, whole-source AST parity, LSP/performance, and S1/bootstrap remain outside the verified boundary. The separator extension is VERIFIED only for the measured decoder, projection, preservation, and native-refusal corridor. Relevant source, fixture, schema-binding, toolchain, or gate changes decay the evidence for later-state claims and require affected gates to be refreshed.
