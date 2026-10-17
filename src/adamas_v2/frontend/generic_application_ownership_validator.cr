@@ -5,8 +5,12 @@ module AdamasV2
   # GenericType annotation owner table.
   private class GenericApplicationOwnershipValidator
     @nodes : Array(SyntaxNode)
+    @proc_body_brace_call_block_routes : Array(Bool)
 
-    def initialize(@nodes : Array(SyntaxNode))
+    def initialize(
+      @nodes : Array(SyntaxNode),
+      @proc_body_brace_call_block_routes : Array(Bool) = [] of Bool,
+    )
     end
 
     def first_unadmitted(root : NodeRef) : SyntaxNode?
@@ -141,6 +145,11 @@ module AdamasV2
       parent_index : Array(Int32),
     ) : String?
       return "GenericApplication CallWithBlock must have exactly Call and Block children" unless call_block.children.size == 2
+      if proc_body_brace_call_block_route?(call_block_index)
+        return "GenericApplication Proc-body CallWithBlock edge must be its exact Call or Block child" unless (slot == 0 && current.kind.call? && call_block.children[0] == current.ref) ||
+                                                                                                              (slot == 1 && current.kind.block? && call_block.children[1] == current.ref)
+        return nil
+      end
       call = @nodes[call_block.children.first.index.to_i32]
       if slot == 0
         unless current.kind.call? && call.ref == current.ref
@@ -213,7 +222,7 @@ module AdamasV2
         rhs.call_form == CallForm::Receiver && rhs.children.size == 1 &&
           @nodes[rhs.children.first.index.to_i32].kind.generic_application?
       when .call_with_block?
-        rhs.children.size == 2 && begin
+        proc_body_brace_call_block_route?(rhs.ref.index.to_i32) || rhs.children.size == 2 && begin
           call = @nodes[rhs.children.first.index.to_i32]
           call.call_form == CallForm::Receiver && call.children.size == 1 &&
             @nodes[call.children.first.index.to_i32].kind.generic_application?
@@ -221,6 +230,11 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def proc_body_brace_call_block_route?(index : Int32) : Bool
+      index >= 0 && index < @proc_body_brace_call_block_routes.size &&
+        @proc_body_brace_call_block_routes[index]
     end
 
     private def valid_method_body_owner?(body_index : Int32, parent_index : Array(Int32)) : Bool

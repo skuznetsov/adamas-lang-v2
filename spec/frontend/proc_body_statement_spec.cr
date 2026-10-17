@@ -777,7 +777,7 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { ->(inner : Int32) { inner } }")
   end
 
-  it "refuses call blocks in a Proc body" do
+  it "continues to refuse do/end call blocks in a Proc body" do
     proc_body_statement_expect_unsupported("->(value : Int32) { identity(value) do\n  1\nend }")
   end
 

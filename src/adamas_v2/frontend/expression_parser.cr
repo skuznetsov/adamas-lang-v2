@@ -22,6 +22,7 @@ module AdamasV2
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
     @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
+    @proc_body_brace_call_blocks : ProcBodyBraceCallBlockParser
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
     @proc_body_statements : StatementContinuation
@@ -46,6 +47,7 @@ module AdamasV2
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
+      @proc_body_brace_call_blocks = ProcBodyBraceCallBlockParser.new(@session, @block_parameter_parser)
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, @proc_body_statements)
       @arithmetic = NominalArithmeticParser.new(
@@ -202,6 +204,19 @@ module AdamasV2
       grant : CallBlockBodyAssignmentBraceGrant,
     ) : NodeRef
       @assignment_brace_call_blocks.attach(expression, context, grant) do |body_context|
+        parse(body_context)
+      end
+    end
+
+    # Attach one brace block to the complete expression selected by the
+    # Proc-body statement parser. The collaborator owns only this statement
+    # route; expression parsing remains here.
+    def attach_proc_body_brace_call_block(
+      expression : NodeRef,
+      context : StatementContext,
+      grant : ProcBodyBraceCallBlockGrant,
+    ) : NodeRef
+      @proc_body_brace_call_blocks.attach(expression, context, grant) do |body_context|
         parse(body_context)
       end
     end

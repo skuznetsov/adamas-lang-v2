@@ -1,0 +1,759 @@
+require "../spec_helper"
+
+private def proc_body_call_block_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("proc-body-call-block", "mem://proc-body-call-block/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def proc_body_call_block_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def proc_body_call_block_root(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
+  tree.nodes.find(&.kind.proc_literal?).not_nil!
+end
+
+private def proc_body_call_block_body(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
+  tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+end
+
+private def proc_body_call_block_complete!(
+  source : String,
+  label : String,
+) : Tuple(AdamasV2::ParseResult, AdamasV2::SyntaxTree, AdamasV2::SyntaxNode)
+  result = proc_body_call_block_parse(source, label)
+  detail = result.issue.try { |issue| "#{issue.message} at #{issue.range.start_byte}..#{issue.range.end_byte}" }
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+  result.issue.should be_nil
+  tree = result.tree.not_nil!
+  {result, tree, proc_body_call_block_body(tree)}
+end
+
+private def proc_body_call_block_expect_unsupported!(source : String, label : String) : AdamasV2::ParseResult
+  result = proc_body_call_block_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  span = issue.range.as(AdamasV2::SourceSpan)
+  span.validate_for!(result.revision)
+  span.end_byte.should be > span.start_byte
+  result
+end
+
+private def proc_body_call_block_rebuild_tree(
+  tree : AdamasV2::SyntaxTree,
+  label : String,
+  &mutate : AdamasV2::SyntaxNode -> AdamasV2::SyntaxNode
+) : AdamasV2::SyntaxTree
+  arena = AdamasV2::ArenaId.create(tree.revision, label)
+  nodes = tree.nodes.map do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    rebuilt = AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span
+    )
+    yield rebuilt
+  end
+  root = AdamasV2::NodeRef.new(arena, tree.root.index)
+  AdamasV2::SyntaxTree.new(tree.revision, arena, root, nodes)
+end
+
+private def proc_body_call_block_rebind_tree(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, label)
+  nodes = tree.nodes.map do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    span = AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+      node.integer_literal,
+      node.block_parameters.map do |parameter|
+        AdamasV2::BlockParameterMetadata.new(
+          parameter.name,
+          AdamasV2::SourceSpan.new(revision, parameter.name_span.start_byte, parameter.name_span.end_byte)
+        )
+      end,
+      node.header_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) }
+    )
+  end
+  root = AdamasV2::NodeRef.new(arena, tree.root.index)
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
+private def proc_body_call_block_shift_span(
+  span : AdamasV2::SourceSpan,
+  revision : AdamasV2::SourceRevision,
+  insertion_start : Int64,
+  insertion_end : Int64,
+  prefix_bytes : Int64,
+) : AdamasV2::SourceSpan
+  old_start = span.start_byte
+  old_end = span.end_byte
+  start_byte = old_start
+  end_byte = old_end
+  start_byte += prefix_bytes if old_start >= insertion_start
+  start_byte += 1 if old_start >= insertion_end
+  end_byte += prefix_bytes if old_end > insertion_start
+  end_byte += 1 if old_end > insertion_end
+  AdamasV2::SourceSpan.new(revision, start_byte, end_byte)
+end
+
+private def proc_body_call_block_transplant_under_argument(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxTree
+  old_body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+  old_call_block = tree.resolve(old_body.children.first)
+  old_start = old_call_block.span.start_byte
+  old_end = old_call_block.span.end_byte
+  original = String.new(tree.revision.bytes)
+  prefix = "consume("
+  source = String.build do |io|
+    io << original[0...old_start.to_i]
+    io << prefix
+    io << original[old_start.to_i...old_end.to_i]
+    io << ')'
+    io << original[old_end.to_i..]
+  end
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, "call-block-under-argument-forgery")
+  insertion_index = old_body.ref.index.to_i
+  consume_ref = AdamasV2::NodeRef.new(arena, insertion_index.to_i64)
+  remap_ref = ->(old_ref : AdamasV2::NodeRef) do
+    new_index = old_ref.index.to_i >= insertion_index ? old_ref.index + 1 : old_ref.index
+    AdamasV2::NodeRef.new(arena, new_index)
+  end
+  nodes = [] of AdamasV2::SyntaxNode
+  tree.nodes.each_with_index do |node, index|
+    if index == insertion_index
+      call_end = old_end + prefix.bytesize.to_i64 + 1
+      consume_name = AdamasV2::SourceSpan.new(revision, old_start, old_start + "consume".bytesize.to_i64)
+      consume_span = AdamasV2::SourceSpan.new(revision, old_start, call_end)
+      call_block_ref = remap_ref.call(old_call_block.ref)
+      nodes << AdamasV2::SyntaxNode.new(
+        consume_ref,
+        AdamasV2::SyntaxNodeKind::Call,
+        consume_span,
+        "consume",
+        nil,
+        [call_block_ref],
+        AdamasV2::CallForm::ParenthesizedDirect,
+        consume_name
+      )
+    end
+    ref = remap_ref.call(node.ref)
+    children = if node.ref == old_body.ref
+                 [consume_ref]
+               else
+                 node.children.map { |child| remap_ref.call(child) }
+               end
+    span = proc_body_call_block_shift_span(node.span, revision, old_start, old_end, prefix.bytesize.to_i64)
+    name_span = node.name_span.try do |value|
+      proc_body_call_block_shift_span(value, revision, old_start, old_end, prefix.bytesize.to_i64)
+    end
+    end_span = node.end_span.try do |value|
+      proc_body_call_block_shift_span(value, revision, old_start, old_end, prefix.bytesize.to_i64)
+    end
+    parameters = node.block_parameters.map do |parameter|
+      AdamasV2::BlockParameterMetadata.new(
+        parameter.name,
+        proc_body_call_block_shift_span(parameter.name_span, revision, old_start, old_end, prefix.bytesize.to_i64)
+      )
+    end
+    header_span = node.header_span.try do |value|
+      proc_body_call_block_shift_span(value, revision, old_start, old_end, prefix.bytesize.to_i64)
+    end
+    nodes << AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      end_span,
+      node.integer_literal,
+      parameters,
+      header_span
+    )
+  end
+  root = remap_ref.call(tree.root)
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
+private def proc_body_call_block_replace_byte(source : String, index : Int32, replacement : Char) : String
+  String.build do |io|
+    io << source[0...index]
+    io << replacement
+    io << source[index + 1..]
+  end
+end
+
+private def proc_body_call_block_expect_expression_family!(
+  expression_source : String,
+  label : String,
+  expected_kind : AdamasV2::SyntaxNodeKind,
+  expected_call_form : AdamasV2::CallForm? = nil,
+)
+  source = "->(values : Array, value : Int32, receiver : Receiver) { receiver.try { |item| #{expression_source} } }"
+  _result, tree, body = proc_body_call_block_complete!(source, label)
+  wrapper = tree.resolve(body.children.first)
+  block = tree.resolve(wrapper.children.last)
+  block.children.size.should eq(1)
+  expression = tree.resolve(block.children.first)
+  expression.kind.should eq(expected_kind)
+  expression.call_form.should eq(expected_call_form)
+end
+
+describe "brace call blocks in typed Proc bodies" do
+  it "admits a receiver brace block as the direct Proc-body expression with exact source ownership" do
+    source = "->(values : Array) { values.map { |item| item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "direct-receiver")
+    body.children.size.should eq(1)
+
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    call = tree.resolve(wrapper.children.first)
+    block = tree.resolve(wrapper.children.last)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("map")
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.header_span.should_not be_nil
+    proc_body_call_block_text(result, block.header_span.not_nil!).should eq("|item|")
+    parameter = block.block_parameters.first
+    proc_body_call_block_text(result, parameter.name_span).should eq("item")
+    block.children.size.should eq(1)
+    tree.resolve(block.children.first).name.should eq("item")
+    tree.resolve(block.children.first).kind.var?.should be_true
+    proc_body_call_block_text(result, block.span).should eq("{ |item| item }")
+    proc_body_call_block_text(result, block.end_span.not_nil!).should eq("}")
+    proc_body_call_block_text(result, wrapper.span).should eq("values.map { |item| item }")
+  end
+
+  it "admits a literal as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "1",
+      "block-body-literal",
+      AdamasV2::SyntaxNodeKind::NumberLiteral
+    )
+  end
+
+  it "admits an operator as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "value + 1",
+      "block-body-operator",
+      AdamasV2::SyntaxNodeKind::Call,
+      AdamasV2::CallForm::Operator
+    )
+  end
+
+  it "admits grouping as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "(value + 1)",
+      "block-body-grouping",
+      AdamasV2::SyntaxNodeKind::ExpressionsParen
+    )
+  end
+
+  it "admits generic type application as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "Array(Int32)",
+      "block-body-generic-application",
+      AdamasV2::SyntaxNodeKind::GenericApplication
+    )
+  end
+
+  it "admits a nilable cast as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "value.as?(Int32)",
+      "block-body-nilable-cast",
+      AdamasV2::SyntaxNodeKind::NilableCast
+    )
+  end
+
+  it "admits a type predicate as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "value.is_a?(Int32)",
+      "block-body-type-predicate",
+      AdamasV2::SyntaxNodeKind::IsAPredicate
+    )
+  end
+
+  it "admits an index read as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "values[0]",
+      "block-body-index-read",
+      AdamasV2::SyntaxNodeKind::Call,
+      AdamasV2::CallForm::IndexRead
+    )
+  end
+
+  it "admits a safe index read as a brace-block expression root" do
+    proc_body_call_block_expect_expression_family!(
+      "values[0]?",
+      "block-body-index-read-safe",
+      AdamasV2::SyntaxNodeKind::Call,
+      AdamasV2::CallForm::IndexReadSafe
+    )
+  end
+
+  it "admits the bin-shaped receiver brace block as a complete plain-Assign RHS" do
+    source = "->(options : Options) { pinned_configuration = options.pinned_profile.try { |profile| profile.load(options.target) } }"
+    result, tree, body = proc_body_call_block_complete!(source, "assignment-rhs")
+    body.children.size.should eq(1)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.var?.should be_true
+    target.name.should eq("pinned_configuration")
+
+    wrapper = tree.resolve(assignment.children.last)
+    wrapper.kind.call_with_block?.should be_true
+    call = tree.resolve(wrapper.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("try")
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["profile"])
+    block.children.size.should eq(1)
+    body_call = tree.resolve(block.children.first)
+    body_call.kind.call?.should be_true
+    body_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    body_call.name.should eq("load")
+    body_call.children.size.should eq(2)
+    tree.resolve(body_call.children.first).name.should eq("profile")
+    tree.resolve(body_call.children.first).kind.var?.should be_true
+    proc_body_call_block_text(result, wrapper.span).should eq(
+      "options.pinned_profile.try { |profile| profile.load(options.target) }"
+    )
+  end
+
+  it "preserves receiver-parenthesized positional argument order around the brace block" do
+    source = "->(values : Array, seed : Int32, input : Int32) { values.transform(seed, input) { |profile| profile + seed } }"
+    result, tree, body = proc_body_call_block_complete!(source, "receiver-parenthesized-order")
+    wrapper = tree.resolve(body.children.first)
+    call = tree.resolve(wrapper.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("transform")
+    call.children.size.should eq(3)
+    call.children.map { |ref| proc_body_call_block_text(result, tree.resolve(ref).span) }
+      .should eq(["values", "seed", "input"])
+    block = tree.resolve(wrapper.children.last)
+    body_expression = tree.resolve(block.children.first)
+    body_expression.call_form.should eq(AdamasV2::CallForm::Operator)
+    body_expression.name.should eq("+")
+    body_expression.children.map { |ref| tree.resolve(ref).name }.should eq(["profile", "seed"])
+    body_expression.children.each { |ref| tree.resolve(ref).kind.var?.should be_true }
+  end
+
+  it "captures Proc and outer locals, shadows and restores a Proc parameter, and does not leak a block name" do
+    source = <<-CR
+      outer = 1
+      captured = 2
+      ->(outer : Int32, seed : Int32, values : Array) {
+        first = values.map { |outer| combine(outer, seed, captured) }
+        second = values.map { |fresh_item| fresh_item }
+        outer
+        fresh_item
+      }
+    CR
+    result, tree, body = proc_body_call_block_complete!(source, "binding-scope")
+    body.children.size.should eq(4)
+    first_assignment = tree.resolve(body.children[0])
+    first_wrapper = tree.resolve(first_assignment.children.last)
+    first_block = tree.resolve(first_wrapper.children.last)
+    first_block.block_parameters.map(&.name).should eq(["outer"])
+    combined = tree.resolve(first_block.children.first)
+    combined.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    combined.children.map { |ref| tree.resolve(ref).name }.should eq(["outer", "seed", "captured"])
+    combined.children.each { |ref| tree.resolve(ref).kind.var?.should be_true }
+
+    second_assignment = tree.resolve(body.children[1])
+    second_block = tree.resolve(tree.resolve(second_assignment.children.last).children.last)
+    second_block.block_parameters.map(&.name).should eq(["fresh_item"])
+    second_block.children.size.should eq(1)
+    tree.resolve(second_block.children.first).kind.var?.should be_true
+
+    restored_outer = tree.resolve(body.children[2])
+    restored_outer.kind.var?.should be_true
+    restored_outer.name.should eq("outer")
+    escaped_name = tree.resolve(body.children[3])
+    escaped_name.kind.call?.should be_true
+    escaped_name.call_form.should eq(AdamasV2::CallForm::Implicit)
+    escaped_name.name.should eq("fresh_item")
+    escaped_name.children.should be_empty
+    proc_body_call_block_text(result, escaped_name.span).should eq("fresh_item")
+  end
+
+  it "captures method locals before block overlay and restores the method binding afterward" do
+    source = <<-CR
+      class ProcBodyCallBlockCapture
+        def run(input : Int32, values : Array)
+          captured = input
+          ->(seed : Int32) { values.transform(captured) { |captured| captured + seed } }
+          captured
+        end
+      end
+    CR
+    _result, tree, body = proc_body_call_block_complete!(source, "method-capture-and-shadow")
+    wrapper = tree.resolve(body.children.first)
+    call = tree.resolve(wrapper.children.first)
+    call.children.size.should eq(2)
+    outer_values = tree.resolve(call.children.first)
+    outer_capture = tree.resolve(call.children.last)
+    outer_values.kind.var?.should be_true
+    outer_values.name.should eq("values")
+    outer_capture.kind.var?.should be_true
+    outer_capture.name.should eq("captured")
+
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["captured"])
+    block_body = tree.resolve(block.children.first)
+    block_body.call_form.should eq(AdamasV2::CallForm::Operator)
+    block_body.children.each do |ref|
+      child = tree.resolve(ref)
+      child.kind.var?.should be_true
+    end
+    block_body.children.map { |ref| tree.resolve(ref).name }.should eq(["captured", "seed"])
+
+    final_capture_start = source.rindex("captured").not_nil!.to_i64
+    final_capture = tree.nodes.find do |node|
+      node.span.start_byte == final_capture_start &&
+        node.span.end_byte == final_capture_start + "captured".bytesize.to_i64
+    end.not_nil!
+    final_capture.kind.var?.should be_true
+    final_capture.name.should eq("captured")
+  end
+
+  it "lets a block parameter shadow the still-initializing assignment target" do
+    source = "->(receiver : Receiver) { fresh = receiver.try { |fresh| fresh } }"
+    _result, tree, body = proc_body_call_block_complete!(source, "initializing-target-shadow")
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    target = tree.resolve(assignment.children.first)
+    target.name.should eq("fresh")
+    target.kind.var?.should be_true
+    wrapper = tree.resolve(assignment.children.last)
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["fresh"])
+    block.children.size.should eq(1)
+    shadowed = tree.resolve(block.children.first)
+    shadowed.name.should eq("fresh")
+    shadowed.kind.var?.should be_true
+  end
+
+  it "classifies a call argument before the brace-block parameter scope is installed" do
+    source = "->(input : Int32) { receiver.transform(fresh) { |fresh| fresh } }"
+    _result, tree, body = proc_body_call_block_complete!(source, "argument-before-block-overlay")
+    wrapper = tree.resolve(body.children.first)
+    call = tree.resolve(wrapper.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.children.size.should eq(2)
+    positional_fresh = tree.resolve(call.children.last)
+    positional_fresh.kind.call?.should be_true
+    positional_fresh.call_form.should eq(AdamasV2::CallForm::Implicit)
+    positional_fresh.name.should eq("fresh")
+    positional_fresh.children.should be_empty
+
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["fresh"])
+    block_fresh = tree.resolve(block.children.first)
+    block_fresh.kind.var?.should be_true
+    block_fresh.name.should eq("fresh")
+  end
+
+  it "rejects a forged Var where the pre-block positional name was an implicit Call" do
+    source = "->(input : Int32) { receiver.transform(fresh) { |fresh| fresh } }"
+    _result, tree, _body = proc_body_call_block_complete!(source, "forged-pre-block-argument")
+    error = expect_raises(ArgumentError) do
+      proc_body_call_block_rebuild_tree(tree, "forged-pre-block-argument-tree") do |node|
+        if node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit && node.name == "fresh"
+          AdamasV2::SyntaxNode.new(
+            node.ref,
+            AdamasV2::SyntaxNodeKind::Var,
+            node.span,
+            node.name,
+            node.value,
+            [] of AdamasV2::NodeRef
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding")
+  end
+
+  it "rejects a source-authentic CallWithBlock transplanted under a Proc call argument" do
+    source = "->(input : Int32) { receiver.transform(input) { |item| item } }"
+    _result, tree, _body = proc_body_call_block_complete!(source, "call-block-under-argument-donor")
+    unchanged = proc_body_call_block_rebind_tree(
+      tree,
+      String.new(tree.revision.bytes),
+      "call-block-under-argument-unchanged-control"
+    )
+    unchanged.root.index.should eq(unchanged.nodes.size.to_i64 - 1)
+    error = expect_raises(ArgumentError) do
+      proc_body_call_block_transplant_under_argument(tree)
+    end
+    message = error.message.not_nil!
+    denied_by_owner = message.includes?(
+      "Proc-body brace CallWithBlock requires a direct statement or complete local assignment RHS"
+    )
+    denied_by_family = message.includes?("ProcLiteral is outside an admitted expression owner")
+    # The Proc helper validator can reject first because it validates the
+    # complete body against the bounded expression-family allowlist. This
+    # exact refusal is substantive; malformed refs, arenas, and raw failures
+    # remain outside the accepted outcomes.
+    denied_by_helper_family = message == "ProcLiteral helper nodes require their exact ProcLiteral parent and slot"
+    (denied_by_owner || denied_by_family || denied_by_helper_family).should be_true, message
+  end
+
+  it "accepts unchanged rebuilds and source rebinds as controls for the transplant forgery" do
+    source = "->(input : Int32) { receiver.transform(input) { |item| item } }"
+    _result, tree, _body = proc_body_call_block_complete!(source, "call-block-transplant-controls")
+    rebuilt = proc_body_call_block_rebuild_tree(tree, "call-block-transplant-control-rebuild") { |node| node }
+    rebuilt.root.index.should eq(rebuilt.nodes.size.to_i64 - 1)
+    rebound = proc_body_call_block_rebind_tree(
+      tree,
+      String.new(tree.revision.bytes),
+      "call-block-transplant-control-rebind"
+    )
+    rebound.root.index.should eq(rebound.nodes.size.to_i64 - 1)
+  end
+
+  it "keeps receiver brace CallWithBlock outside the Proc owner route in a method body" do
+    source = <<-CR
+      class ProcBodyMethodBraceProbe
+        def run(input : Int32)
+          input.transform(input) { |item| item }
+        end
+      end
+    CR
+    proc_body_call_block_expect_unsupported!(source, "method-body-brace-control")
+  end
+
+  it "rejects a receiver CallWithBlock tree rebound to a changed pipe byte" do
+    source = "->(values : Array) { values.map { |item| item } }"
+    _result, tree, _body = proc_body_call_block_complete!(source, "source-authenticity-control")
+    changed_pipe = proc_body_call_block_replace_byte(source, source.index('|').not_nil!, ',')
+    expect_raises(ArgumentError) do
+      proc_body_call_block_rebind_tree(tree, changed_pipe, "forged-block-pipe")
+    end
+  end
+
+  it "rejects a receiver CallWithBlock tree rebound to a changed block-body byte" do
+    source = "->(values : Array) { values.map { |item| item } }"
+    _result, tree, _body = proc_body_call_block_complete!(source, "source-authentic-body-control")
+    body_name = source.rindex("item").not_nil!
+    changed_body = proc_body_call_block_replace_byte(source, body_name, 'x')
+    expect_raises(ArgumentError) do
+      proc_body_call_block_rebind_tree(tree, changed_body, "forged-block-body")
+    end
+  end
+
+  it "rejects a receiver CallWithBlock tree rebound to a changed closing brace" do
+    source = "->(values : Array) { values.map { |item| item } }"
+    _result, tree, _body = proc_body_call_block_complete!(source, "source-authentic-brace-control")
+    closing_brace = source.index('}').not_nil!
+    changed_brace = proc_body_call_block_replace_byte(source, closing_brace, ']')
+    expect_raises(ArgumentError) do
+      proc_body_call_block_rebind_tree(tree, changed_brace, "forged-block-brace")
+    end
+  end
+
+  it "returns a tree-free typed refusal for a malformed unmatched brace call block" do
+    source = "->(seed : Int32) { receiver.try { |item| item }"
+    result = proc_body_call_block_parse(source, "malformed-unmatched-brace")
+    (result.status == AdamasV2::ParseStatus::Rejected || result.status == AdamasV2::ParseStatus::Unsupported).should be_true
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.should_not be_nil
+    issue = result.issue.not_nil!
+    issue.range.validate_for!(result.revision)
+    if issue.range.start_byte == issue.range.end_byte
+      issue.range.start_byte.should eq(result.revision.byte_size)
+    else
+      issue.range.end_byte.should be > issue.range.start_byte
+    end
+  end
+
+  it "keeps a CallWithBlock nested under another call argument tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { consume(receiver.try { |item| item }) }",
+      "nested-call-argument"
+    )
+  end
+
+  it "keeps a parenthesized CallWithBlock wrapper tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { (receiver.try { |item| item }) }",
+      "parenthesized-call-block"
+    )
+  end
+
+  it "keeps a receiver-free brace call block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { identity(1) { |item| item } }",
+      "receiver-free-call-block"
+    )
+  end
+
+  it "keeps a zero-parameter brace block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { || seed } }",
+      "zero-block-parameters"
+    )
+  end
+
+  it "keeps a multi-parameter brace block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |left, right| left } }",
+      "multiple-block-parameters"
+    )
+  end
+
+  it "keeps a typed brace-block parameter tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item : Int32| item } }",
+      "typed-block-parameter"
+    )
+  end
+
+  it "keeps a defaulted brace-block parameter tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item = seed| item } }",
+      "defaulted-block-parameter"
+    )
+  end
+
+  it "keeps a suffixed brace-block parameter tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item?| seed } }",
+      "suffixed-block-parameter"
+    )
+  end
+
+  it "keeps a discard brace-block parameter tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |_| seed } }",
+      "discard-block-parameter"
+    )
+  end
+
+  it "keeps a destructured brace-block parameter tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |(left, right)| left } }",
+      "destructured-block-parameter"
+    )
+  end
+
+  it "keeps named arguments on a brace-block call tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.transform(value: seed) { |item| item } }",
+      "named-block-call-argument"
+    )
+  end
+
+  it "keeps splat arguments on a brace-block call tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(values : Array) { receiver.transform(*values) { |item| item } }",
+      "splat-block-call-argument"
+    )
+  end
+
+  it "keeps an operator-wrapped brace CallWithBlock tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| item } + seed }",
+      "operator-wrapped-call-block"
+    )
+  end
+
+  it "keeps a multiline receiver brace block tree-free Unsupported" do
+    source = "->(seed : Int32) { receiver.try {\n |item| item\n} }"
+    proc_body_call_block_expect_unsupported!(source, "multiline-call-block")
+  end
+
+  it "keeps an empty brace-block body tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| } }",
+      "empty-call-block-body"
+    )
+  end
+
+  it "keeps a multi-statement brace-block body tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| item; item } }",
+      "multi-statement-call-block-body"
+    )
+  end
+
+  it "keeps assignment inside a brace block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| local = item } }",
+      "assignment-call-block-body"
+    )
+  end
+
+  it "keeps control expressions inside a brace block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| if item; item; end } }",
+      "control-call-block-body"
+    )
+  end
+
+  it "keeps a nested Proc inside a brace block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| ->(nested : Int32) { nested } } }",
+      "nested-proc-call-block-body"
+    )
+  end
+
+  it "keeps a nested receiver brace block tree-free Unsupported" do
+    proc_body_call_block_expect_unsupported!(
+      "->(seed : Int32) { receiver.try { |item| item.map { |inner| inner } } }",
+      "nested-call-block-body"
+    )
+  end
+end

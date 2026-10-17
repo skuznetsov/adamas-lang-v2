@@ -614,7 +614,8 @@ module AdamasV2
              ((call.receiver_call_block_owner? ||
              (call.call_form == CallForm::Implicit && call.children.empty?)) && !brace_block ||
              (brace_block && call.call_form == CallForm::ParenthesizedDirect && call.children.size == 1) ||
-             (brace_block && call.call_form == CallForm::Receiver && call.children.size == 1)) &&
+             (brace_block && call.call_form == CallForm::Receiver && call.children.size == 1) ||
+             (brace_block && call.call_form == CallForm::ReceiverParenthesized && !call.children.empty?)) &&
              block && block.kind.block? && node.span.start_byte == call.span.start_byte &&
              node.span.end_byte == block.span.end_byte && call.span.end_byte <= block.span.start_byte &&
              call_block_gap_matches
@@ -670,7 +671,7 @@ module AdamasV2
       header : SourceSpan?,
       ending : SourceSpan,
     ) : Bool
-      return false unless children.size == 1 && children.first.kind.in?(SyntaxNodeKind::Call, SyntaxNodeKind::And) && header
+      return false unless children.size == 1 && header
 
       body = children.first
       @layout.skip_horizontal_only(header.end_byte, body.span.start_byte) == body.span.start_byte &&

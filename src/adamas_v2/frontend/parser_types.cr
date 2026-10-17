@@ -117,6 +117,26 @@ module AdamasV2
     end
   end
 
+  # One-shot permission for a brace CallWithBlock to be attached only to the
+  # complete expression selected by a direct ProcLiteralBody statement (or
+  # the exact RHS selected by its plain local assignment parser).
+  private class ProcBodyBraceCallBlockGrant
+    getter expression_start_byte : Int64
+
+    @consumed : Bool
+
+    def initialize(@expression_start_byte : Int64)
+      @consumed = false
+    end
+
+    def claim!(call_start_byte : Int64) : Bool
+      return false if @consumed || call_start_byte != @expression_start_byte
+
+      @consumed = true
+      true
+    end
+  end
+
   # One-shot permission for a prefix value If as the complete RHS of one
   # simple local assignment in an eligible direct-self nominal method body.
   # The enclosing method identity is installed separately by MethodParser;

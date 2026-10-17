@@ -288,10 +288,39 @@ module AdamasV2
         else
           node.children.each { |child| walk_proc_expression(node_for(child)) }
         end
+      when .call_with_block?
+        walk_proc_call_with_block(node)
       when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
         # Type operands are not lexical value reads.
       else
         node.children.each { |child| walk_proc_expression(node_for(child)) }
+      end
+    end
+
+    private def walk_proc_call_with_block(call_block : SyntaxNode) : Nil
+      unless call_block.children.size == 2
+        raise ArgumentError.new("Proc body binding: CallWithBlock must have one Call and one Block")
+      end
+      call = node_for(call_block.children[0])
+      block = node_for(call_block.children[1])
+      unless call.kind.call? && block.kind.block? && block.children.size == 1
+        raise ArgumentError.new("Proc body binding: CallWithBlock children are outside the admitted brace form")
+      end
+
+      # Receiver and positional arguments are evaluated before the block's
+      # parameter scope is installed.
+      call.children.each { |child| walk_proc_expression(node_for(child)) }
+
+      outer = @bindings
+      @bindings = @bindings.dup
+      block.block_parameters.each do |parameter|
+        name = parameter.name
+        @bindings[name] = ProcLiteralBindingState::Bound
+      end
+      begin
+        block.children.each { |child| walk_proc_expression(node_for(child)) }
+      ensure
+        @bindings = outer
       end
     end
 

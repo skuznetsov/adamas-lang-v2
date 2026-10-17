@@ -128,12 +128,19 @@ module AdamasV2
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       ProcLiteralOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
+      proc_body_brace_call_block_routes = ProcBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
+        .validate_ownership!(parent_index)
 
       # IsAPredicate owns only its exact type child and the measured
       # receiver-free expression corridor. Run this after the complete parent
       # and reachability facts exist, before generic/composition routes inspect
       # that child.
-      IsAPredicateOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
+      IsAPredicateOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        proc_body_brace_call_block_routes
+      ).validate_ownership!(parent_index)
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)
@@ -145,11 +152,18 @@ module AdamasV2
       ).validate_ownership!(parent_index)
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
-      generic_applications = GenericApplicationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
+      generic_applications = GenericApplicationOwnershipValidator.new(
+        @nodes,
+        proc_body_brace_call_block_routes
+      ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index, generic_applications)
       TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
-      validate_call_block_ownership!(parent_index, visibility_receiver_method_owner_facts)
+      validate_call_block_ownership!(
+        parent_index,
+        visibility_receiver_method_owner_facts,
+        proc_body_brace_call_block_routes
+      )
       CaseWhenOwnershipValidator.new(@revision, @if_chain_source_index.not_nil!).validate_ownership!(@nodes, parent_index)
       LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
@@ -179,7 +193,8 @@ module AdamasV2
         ReceiverBracePostfixControlSourceIndex.new(@revision),
         @if_chain_source_index.not_nil!,
         if_chain_members,
-        visibility_receiver_method_owner_facts
+        visibility_receiver_method_owner_facts,
+        proc_body_brace_call_block_routes
       ).validate_ownership!(parent_index)
 
       assignment_rhs_if_members = AssignmentRhsIfOwnerValidator.new(
@@ -198,6 +213,7 @@ module AdamasV2
     private def validate_call_block_ownership!(
       parent_index : Array(Int32),
       visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
+      proc_body_brace_call_block_routes : Array(Bool),
     ) : Nil
       @nodes.each_with_index do |node, index|
         next unless node.kind.block?
@@ -217,6 +233,7 @@ module AdamasV2
       )
       @nodes.each_with_index do |node, call_block_index|
         next unless node.kind.call_with_block?
+        next if proc_body_brace_call_block_routes[call_block_index]
 
         call_ref = node.children.first
         call = @nodes[call_ref.index.to_i32]

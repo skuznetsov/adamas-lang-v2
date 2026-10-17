@@ -5,12 +5,12 @@
   "title": "Bounded Proc-literal syntax, ordered bodies, and historical transport",
   "claim": {
     "level": "VERIFIED",
-    "statement": "The historical typed Proc-literal syntax and selected single-expression graph-v4 transport, and the separately verified current ordered-body parser slice, are verified only within their recorded scopes.",
-    "scope": "Historical scope: typed same-line Proc literals, the named ParenthesizedDirect callback-body route, one selected Pin AST observation, and one single-expression MemberSerializer artifact accepted by the strict v4 reader. Current scope: ordered zero-or-more braced Proc-body statements with source-authenticated binding/capture checks and a direct typed Proc statement in ordinary module/class/struct bodies; this current parser slice has separate format, focused, full-suite, and comment-boundary adversary evidence. Neither scope establishes candidate AST parity or general Crystal compatibility."
+    "statement": "The historical typed Proc-literal syntax and selected single-expression graph-v4 transport, the separately verified ordered-body parser snapshot, and the current brace-call-block successor are verified only within their recorded scopes.",
+    "scope": "Historical scope: typed same-line Proc literals, the named ParenthesizedDirect callback-body route, one selected Pin AST observation, and one single-expression MemberSerializer artifact accepted by the strict v4 reader. Historical ordered-body scope: zero-or-more braced statements with ordered binding/source guards and a direct typed Proc statement in ordinary module/class/struct bodies, as captured against its own manifest-bound working tree. Current successor scope: the bounded brace CallWithBlock route described in docs/PROC_BODY_CALL_BLOCK_SDD.md. None of these scopes establishes candidate AST parity or general Crystal compatibility."
   },
   "source_state": {
     "recorded_head": "0113bf4c349ad919824adbec0938030d1280873a",
-    "meaning": "The recorded_head and historical operations identify the historical single-expression/transport snapshot. Current ordered-body gates instead bind a manifest-captured working tree based on the following base HEAD; that tree was not a clean commit. Current docs/evidence closure edits were made after the implementation gates and did not change implementation or spec sources.",
+    "meaning": "recorded_head and historical operations identify the historical single-expression/transport snapshot. The ordered-body gates bind a manifest-captured working tree based on the following base HEAD; that tree was not a clean commit. The brace-call-block successor is separately tested in a manifest-bound working tree based on its own base HEAD and is documented in docs/PROC_BODY_CALL_BLOCK_SDD.md. Current docs/evidence closure edits did not change implementation or spec sources.",
     "ordered_body": {
       "base_head": "7876c9dd8ea64097eaba70abc6de279cd3f238b7",
       "state": "manifest-bound working tree; not a clean commit receipt",
@@ -503,7 +503,7 @@
       "outer_combined_raw_cap_bytes": 1048576,
       "selected_pin_inner_child_seconds": 90
     },
-    "adversary": "Root source/adversary review returned ROBUST for the current ordered-body parser, binding, owner, refusal, and comment-boundary contract. The balanced `{#seed\\n}` same-width rebind was a real pre-fix failure and passes after the source-gap guard. Historical single-expression/transport evidence remains as previously recorded; it was not freshly reverified by this current-slice review. Neither verdict extends to native execution, current-body transport, general compatibility, or bootstrap.",
+    "adversary": "For the historical ordered-body scope recorded here, root source/adversary review returned ROBUST; its balanced {#seed\\n} same-width rebind was a real pre-fix failure and passes after the source-gap guard. The brace-call-block successor has a separate ROBUST verdict within its bounded parser/binding/owner claim in docs/PROC_BODY_CALL_BLOCK_SDD.md. Historical single-expression/transport evidence was not freshly reverified. No verdict extends to native execution, current-body transport, general compatibility, or bootstrap.",
     "limits_scope": "The existing `verification.limits` values apply only to the historical single-expression and selected transport operations. They do not describe the current ordered-body captures.",
     "ordered_body_limits": {
       "scope": "The ordered-body format, focused, and full capture steps recorded in this packet.",
@@ -609,7 +609,7 @@
     "nominal_statement_owner_route": "A direct typed Proc literal is admitted as a source-ordered statement in an ordinary module/class/struct body. This is an enclosing owner route, not a Proc-body root; nested Proc literals and unrelated receiver/block routes remain outside the slice.",
     "comment_boundary_guard": "A source-gap validator rejects line comments that reach the next child or closing-brace boundary without an LF/CRLF. Balanced same-width source rebinding exposed the defect; visible boundaries after line breaks remain accepted."
   },
-  "next_frontier": "Next parser frontier: the measured product CLI refusal at the first brace-delimited callback in `bin/adamas-v2.cr`, within `options.pinned_profile.try`. The unchanged entrypoint source returns ParseFailure, exit 1, with `same-line Proc literal body syntax is outside the SourceSpan slice` at byte span [223,224) (line 6, byte column 55). No native compilation was reached; this probe does not establish later barriers or CLI completion.",
+  "next_frontier": "Historical snapshot: the recorded product-CLI probe refused at the first brace-delimited callback in bin/adamas-v2.cr, within options.pinned_profile.try, with ParseFailure and the same-line Proc literal body syntax diagnostic at [223,224) (line 6, byte column 55); this barrier was cleared by the separately verified brace-call-block successor. Current measured frontier: the product CLI now reaches begin at bin/adamas-v2.cr:8, bytes [289,294), and returns ParseFailure, exit 1, with Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement. Native compilation was not reached; the probe does not establish later barriers or CLI completion. See docs/PROC_BODY_CALL_BLOCK_SDD.md.",
   "claim_limits": [
     "No Proc type checking or result-type inference",
     "No Proc runtime or native execution",
@@ -625,12 +625,20 @@
       "Proc-body statement parser, ordered binding/source-gap validators, owner routes, focused/full spec roster, or runner/toolchain changes"
     ],
     "refresh": "Preserve each operation record and input manifest separately. Re-run affected focused source-binding/owner/comment-boundary evidence after implementation or roster changes and the full suite after parser changes. The CLI frontier requires a new measured parser slice; do not infer its next barrier from this refusal.",
-    "failure_policy": "Keep historical REDs, setup failures, the current comment-boundary RED, and product CLI refusal distinct. A refusal is a verified fail-closed boundary, not capability completion. Packet fields index evidence; raw receipts and captured streams remain the substantive records."
+    "failure_policy": "Keep historical REDs, setup failures, the retained ordered-body comment-boundary RED, and each product CLI refusal distinct. A refusal is a verified fail-closed boundary, not capability completion. Packet fields index evidence; raw receipts and captured streams remain the substantive records."
   },
   "next_frontier_probe": {
     "path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/oracle-review-20261017-02/product-cli-probe-01/runs/product-cli-20261017T090331.276460Z",
     "stdout_sha256": "2ca46613fc57c5588235a1f55426d1c423bf0865fced7f61eba04bb360df388a",
     "receipt_sha256": "d3f79c54024f9dfdaf6b33e93c55fb395be3dc02782c005f4045e241ae1db0ef",
-    "result": "ParseFailure, exit 1; exact diagnostic and span are recorded in next_frontier; native compilation not reached."
+    "result": "ParseFailure, exit 1; exact diagnostic and span are recorded in next_frontier; native compilation not reached.",
+    "successor": {
+      "sdd": "docs/PROC_BODY_CALL_BLOCK_SDD.md",
+      "result": "ParseFailure, exit 1 at begin in bin/adamas-v2.cr:8, bytes [289,294); exact diagnostic is recorded in next_frontier; native compilation not reached.",
+      "stdout_sha256": "c08e02a467722ae2cbeab3bb6dd1567e2c9c7bcdd44effe996cad2fc0b281297",
+      "receipt_sha256": "ac98691b521863bdf2896d490286e743295b8c5a264f90e3abc1fd87d90d8768",
+      "report_sha256": "7b99b997098ff1db58dc96b4666a54a3ebdfd9d13964be0de9448e1fdefde9b3",
+      "path": "/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/oracle-review-20261017-02/product-cli-probe-02/runs/product-cli-20261017T095521.507799Z/"
+    }
   }
 }

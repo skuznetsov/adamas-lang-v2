@@ -350,18 +350,39 @@ module AdamasV2
                                               else
                                                 nil
                                               end
-        expression = parse_body_expression_slot(context, slot) do
-          parse_expression(
-            context,
-            allow_specialized_assignments,
-            true,
-            instance_variable_assignments,
-            class_variable_op_assignments,
-            allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
-            index_write_grant: index_write_grant,
-            direct_method_body_call_block_grant: direct_method_body_call_block_grant
-          )
-        end
+        proc_body_brace_call_block_grant = if context.proc_body? && slot == StatementSlot::ProcLiteralBody
+                                             ProcBodyBraceCallBlockGrant.new(token.span.start_byte)
+                                           end
+        expression = if grant = proc_body_brace_call_block_grant
+                       @session.with_brace_call_block_tokens do
+                         parsed_expression = parse_body_expression_slot(context, slot) do
+                           parse_expression(
+                             context,
+                             allow_specialized_assignments,
+                             true,
+                             instance_variable_assignments,
+                             class_variable_op_assignments,
+                             allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
+                             index_write_grant: index_write_grant,
+                             direct_method_body_call_block_grant: direct_method_body_call_block_grant
+                           )
+                         end
+                         @expressions.attach_proc_body_brace_call_block(parsed_expression, context, grant)
+                       end
+                     else
+                       parse_body_expression_slot(context, slot) do
+                         parse_expression(
+                           context,
+                           allow_specialized_assignments,
+                           true,
+                           instance_variable_assignments,
+                           class_variable_op_assignments,
+                           allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
+                           index_write_grant: index_write_grant,
+                           direct_method_body_call_block_grant: direct_method_body_call_block_grant
+                         )
+                       end
+                     end
         if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
           @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
         end
@@ -494,6 +515,10 @@ module AdamasV2
       if current_item.nil?
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
+      proc_body_brace_call_block_grant = if context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
+                                           rhs = current_token || reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+                                           ProcBodyBraceCallBlockGrant.new(rhs.span.start_byte)
+                                         end
 
       if begin_token = current_token
         if begin_token.kind.keyword? && begin_token.value == "begin"
@@ -549,13 +574,24 @@ module AdamasV2
                   )
                   @expressions.attach_assignment_brace_call_block(expression, context, grant)
                 end
+              elsif grant = proc_body_brace_call_block_grant
+                @session.with_brace_call_block_tokens do
+                  expression = parse_expression(
+                    context,
+                    allow_specialized_assignments,
+                    allow_call_block,
+                    allow_class_variable_op_assignments: allow_class_variable_op_assignments
+                  )
+                  @expressions.attach_proc_body_brace_call_block(expression, context, grant)
+                end
               else
-                parse_expression(
+                expression = parse_expression(
                   context,
                   allow_specialized_assignments,
                   allow_call_block,
                   allow_class_variable_op_assignments: allow_class_variable_op_assignments
                 )
+                expression
               end
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)

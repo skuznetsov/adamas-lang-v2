@@ -3,7 +3,14 @@ module AdamasV2
   # local to this syntax node. This validator does not grant general
   # expression, type, or nominal-member ownership.
   private class IsAPredicateOwnershipValidator
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+    @proc_body_call_block_routes : Array(Bool)
+
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      @root : NodeRef,
+      @proc_body_call_block_routes : Array(Bool),
+    )
     end
 
     # Called by ParseSession before arena publication. Returning the first
@@ -178,6 +185,10 @@ module AdamasV2
         owner.children.size == 1 && slot == 0
       when .expressions?
         valid_method_body_aggregate?(owner_index, slot, parents)
+      when .block?
+        proc_body_call_block_body_edge?(owner_index, slot, parents)
+      when .call_with_block?
+        proc_body_call_block_route?(owner_index) && owner.children.size == 2 && slot.in?(0, 1)
       when .and?
         owner.children.size == 2 && slot == 0
       when .ternary?
@@ -201,6 +212,20 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def proc_body_call_block_body_edge?(block_index : Int32, slot : Int32, parents : Array(Int32)) : Bool
+      block = @nodes[block_index]
+      return false unless block.children.size == 1 && slot == 0
+      call_block_index = parents[block_index]?
+      return false unless call_block_index && call_block_index >= 0 && proc_body_call_block_route?(call_block_index)
+      call_block = @nodes[call_block_index]
+      call_block.kind.call_with_block? && call_block.children.size == 2 && call_block.children[1] == block.ref
+    end
+
+    private def proc_body_call_block_route?(call_block_index : Int32) : Bool
+      call_block_index >= 0 && call_block_index < @proc_body_call_block_routes.size &&
+        @proc_body_call_block_routes[call_block_index]
     end
 
     private def valid_method_body_aggregate?(expression_index : Int32, slot : Int32, parents : Array(Int32)) : Bool

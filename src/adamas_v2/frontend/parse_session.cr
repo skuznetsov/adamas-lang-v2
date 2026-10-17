@@ -536,14 +536,27 @@ module AdamasV2
         unsupported(offender.span, "Begin/rescue is outside an admitted source-owned owner")
       end
 
-      if @has_is_a_predicate
-        if offender = IsAPredicateOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
-          unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
-        end
-      end
       if @has_proc_literal_node
         if offender = ProcLiteralOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
+        end
+      end
+      proc_body_brace_call_block_owner = ProcBodyBraceCallBlockOwnerValidator.new(@revision, nodes, root)
+      if offender = proc_body_brace_call_block_owner.first_unadmitted
+        unsupported(
+          offender.span,
+          ProcBodyBraceCallBlockOwnerValidator::OWNER_REFUSAL
+        )
+      end
+      proc_body_brace_call_block_routes = proc_body_brace_call_block_owner.admitted_route_mask
+      if @has_is_a_predicate
+        if offender = IsAPredicateOwnershipValidator.new(
+             @revision,
+             nodes_snapshot,
+             root,
+             proc_body_brace_call_block_routes
+           ).first_unadmitted
+          unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
         end
       end
       if @has_loop_transfer_node
@@ -573,7 +586,8 @@ module AdamasV2
         end
       end
       if @has_generic_application_node
-        if failure = GenericApplicationOwnershipValidator.new(nodes).first_unadmitted_with_error(root)
+        if failure = GenericApplicationOwnershipValidator.new(nodes, proc_body_brace_call_block_routes)
+             .first_unadmitted_with_error(root)
           offender, reason = failure
           unsupported(offender.span, reason)
         end

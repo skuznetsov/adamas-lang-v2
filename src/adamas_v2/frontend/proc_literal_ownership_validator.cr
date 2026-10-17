@@ -3,9 +3,11 @@ module AdamasV2
   # not grant general owner routes to any other expression kind.
   private class ProcLiteralOwnershipValidator
     @layout : SyntaxSourceLayout
+    @block_parameter_validator : BlockParameterMetadataValidator
 
     def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
       @layout = SyntaxSourceLayout.new(@revision)
+      @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
     end
 
     # ParseSession calls this before publishing an arena. Malformed topology or
@@ -265,10 +267,55 @@ module AdamasV2
         target = resolve_ref(target_ref)
         return false unless target && target.kind.var? && target.children.empty? &&
                             local_name_source_owned?(target, allow_suffix: false)
-        valid_body_expression_tree?(value_ref)
+        valid_proc_body_expression_tree?(value_ref)
       else
-        valid_body_expression_tree?(root_ref)
+        valid_proc_body_expression_tree?(root_ref)
       end
+    end
+
+    private def valid_proc_body_expression_tree?(root_ref : NodeRef) : Bool
+      node = resolve_ref(root_ref)
+      return false unless node
+      return valid_proc_body_call_block_tree?(node) if node.kind.call_with_block?
+
+      valid_body_expression_tree?(root_ref)
+    end
+
+    # A brace CallWithBlock is admitted only as a complete Proc-body expression
+    # root. Its call arguments and single block-body expression use the
+    # ordinary family below; nested CallWithBlock nodes remain excluded.
+    private def valid_proc_body_call_block_tree?(wrapper : SyntaxNode) : Bool
+      return false unless wrapper.children.size == 2 && wrapper.name.nil? && wrapper.value.nil? &&
+                          wrapper.integer_literal.nil? && wrapper.call_form.nil? && wrapper.name_span.nil? &&
+                          !wrapper.path_is_absolute && !wrapper.is_struct && !wrapper.is_abstract &&
+                          wrapper.visibility.nil? && wrapper.end_span.nil?
+      call = resolve_ref(wrapper.children[0])
+      block = resolve_ref(wrapper.children[1])
+      return false unless call && block && call.kind.call? && block.kind.block?
+      form = call.call_form
+      return false unless form && form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
+                          !call.children.empty? &&
+                          call.children.skip(1).none? { |argument| resolve_ref(argument).try(&.kind.named_argument?) == true }
+      return false unless call.children.all? { |child| valid_body_expression_tree?(child) }
+      return false unless block.children.size == 1 && block.block_parameters.size == 1 && block.header_span
+      return false unless @block_parameter_validator.valid_for?(block.span, block.block_parameters, block.header_span)
+
+      ending = block.end_span
+      return false unless ending && brace_block?(block) && block.span.end_byte == ending.end_byte
+      body = resolve_ref(block.children.first)
+      return false unless body && valid_body_expression_tree?(body.ref)
+      return false unless wrapper.span.start_byte == call.span.start_byte && wrapper.span.end_byte == block.span.end_byte
+      return false unless @layout.skip_horizontal_only(call.span.end_byte, block.span.start_byte) == block.span.start_byte
+      return false unless @layout.skip_horizontal_only(block.header_span.not_nil!.end_byte, body.span.start_byte) == body.span.start_byte &&
+                          @layout.skip_horizontal_only(body.span.end_byte, ending.start_byte) == ending.start_byte
+
+      @layout.line_terminator_free?(block.span.start_byte, block.span.end_byte)
+    end
+
+    private def brace_block?(block : SyntaxNode) : Bool
+      block.span.start_byte < @revision.byte_size && block.span.end_byte > block.span.start_byte &&
+        @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8 &&
+        @revision.byte_at(block.span.end_byte - 1) == '}'.ord.to_u8
     end
 
     private def valid_body_expression_tree?(root_ref : NodeRef) : Bool
