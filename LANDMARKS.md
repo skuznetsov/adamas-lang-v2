@@ -12,6 +12,22 @@ The bounded pinned Crystal 1.21.1 oracle profile has been recovered and verified
 
 ## Current verified boundary
 
+Logical-OR continuation is **VERIFIED only within the bounded parser and
+source-ownership scope**: an expression may continue after `||`, while
+receiver-shorthand blocks retain their authenticated binary-operand owner.
+The five-path format check, focused eight-spec gate (96 examples), and full
+Adamas v2 repository spec suite under pinned Crystal 1.21.1 (1,973 examples)
+passed on the bound inputs; root review was ROBUST within these guards and
+regressions. An independently authenticated status-only first-issue census
+covered 176 tracked `src/**/*.cr` and `bin/*.cr` files (175 core, one CLI;
+1,992,728 bytes) under default `ParseBudget`: 27 Complete, 148 Unsupported,
+1 Rejected, 0 budget failures, and 0 exceptions. Six unchanged-source rows
+advanced beyond their prior OR-related first issue; all remain
+`UnsupportedSyntax`. This is not full-source parsing, require resolution,
+stdlib closure, runtime OR semantics, or bootstrap
+([SDD](docs/LOGICAL_OR_CONTINUATION_SDD.md),
+[evidence](.landmark/evidence/logical-or-continuation.json)).
+
 The separate owner-qualified static-method vertical is **VERIFIED within its
 bounded native slice**: fresh non-generic root classes, one direct public
 zero-argument `self.<name> : Int32` method per owner, no explicit superclass

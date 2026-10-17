@@ -584,14 +584,11 @@ describe "independent receiver shorthand owner validation" do
     end
   end
 
-  it "rejects same-length rebound line breaks inside ordinary and || operand gaps" do
+  it "rejects same-length rebound line breaks inside ordinary operator gaps" do
     plus_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) + 0)\n  end\nend\n"
-    or_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) || 0)\n  end\nend\n"
 
     receiver_shorthand_rejects_rebound_gap(plus_source, "+", -1, "plus-before")
     receiver_shorthand_rejects_rebound_gap(plus_source, "+", 1, "plus-after")
-    receiver_shorthand_rejects_rebound_gap(or_source, "||", -1, "or-before")
-    receiver_shorthand_rejects_rebound_gap(or_source, "||", 2, "or-after")
   end
 
   it "keeps && horizontal before its token and permits the existing newline continuation after it" do
@@ -612,6 +609,32 @@ describe "independent receiver shorthand owner validation" do
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{parsed.status}, issue=#{issue}"
     parsed.tree.not_nil!.nodes.count(&.kind.shorthand_block?).should eq(1)
 
+    rebound = receiver_shorthand_rebound_tree(original, changed)
+    String.new(rebound.revision.bytes).should eq(changed)
+    rebound.nodes.count(&.kind.shorthand_block?).should eq(1)
+  end
+
+  it "rejects a rebound newline before || with the Or source-layout diagnostic" do
+    source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) || 0)\n  end\nend\n"
+    receiver_shorthand_rejects_rebound_gap(
+      source,
+      "||",
+      -1,
+      "or-before",
+      "Or requires two source-ordered operands and an exact || operator"
+    )
+  end
+
+  it "parses an OR continuation after || while retaining the shorthand block" do
+    source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) ||\n      0)\n  end\nend\n"
+    parsed = receiver_shorthand_complete_tree(source, "or-after-parser")
+    parsed.nodes.count(&.kind.shorthand_block?).should eq(1)
+  end
+
+  it "rebinds an OR continuation after || while retaining the shorthand block" do
+    source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) || 0)\n  end\nend\n"
+    original = receiver_shorthand_complete_tree(source, "or-after-rebound")
+    changed = receiver_shorthand_line_break_gap(source, "||", 2)
     rebound = receiver_shorthand_rebound_tree(original, changed)
     String.new(rebound.revision.bytes).should eq(changed)
     rebound.nodes.count(&.kind.shorthand_block?).should eq(1)

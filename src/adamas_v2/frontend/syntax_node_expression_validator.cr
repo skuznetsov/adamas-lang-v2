@@ -225,7 +225,7 @@ module AdamasV2
       when .or?
         unless children.size == 2 && no_payload && no_call_metadata &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               valid_binary_call_layout?("||", children.first.span, children.last.span)
+               valid_logical_layout?("||", children.first.span, children.last.span)
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
         end
       when .and?
@@ -234,7 +234,7 @@ module AdamasV2
                children.first.span.start_byte < children.first.span.end_byte &&
                children.last.span.start_byte < children.last.span.end_byte &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               valid_and_layout?(children.first.span, children.last.span)
+               valid_logical_layout?("&&", children.first.span, children.last.span)
           raise ArgumentError.new("And requires two nonempty expression operands in source order and an exact && operator with valid trivia")
         end
       when .return?
@@ -805,13 +805,15 @@ module AdamasV2
       @layout.skip_syntax_trivia(operator_start + operator.bytesize.to_i64, right_span.start_byte) == right_span.start_byte
     end
 
-    private def valid_and_layout?(left_span : SourceSpan, right_span : SourceSpan) : Bool
+    private def valid_logical_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool
       return false unless left_span.end_byte <= right_span.start_byte
       operator_start = @layout.skip_horizontal_only(left_span.end_byte, right_span.start_byte)
-      return false unless operator_start && operator_start + 2 <= right_span.start_byte
-      return false unless @layout.span_matches_at?(operator_start, "&&")
+      return false unless operator_start
+      operator_end = operator_start + operator.bytesize.to_i64
+      return false unless operator_end <= right_span.start_byte
+      return false unless @layout.span_matches_at?(operator_start, operator)
 
-      cursor = operator_start + 2
+      cursor = operator_end
       while cursor < right_span.start_byte
         byte = @revision.byte_at(cursor)
         case byte

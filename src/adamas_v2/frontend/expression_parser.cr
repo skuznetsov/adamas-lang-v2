@@ -262,7 +262,8 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.or?
         @session.consume_item
-        ensure_operand_after!(operator)
+        skip_logical_continuation_trivia!
+        ensure_logical_operand_after!(operator)
         right = parse_and(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
@@ -284,8 +285,8 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.and?
         @session.consume_item
-        skip_and_continuation_trivia!
-        ensure_and_operand_after!(operator)
+        skip_logical_continuation_trivia!
+        ensure_logical_operand_after!(operator)
         right = parse_relational(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
@@ -298,14 +299,14 @@ module AdamasV2
       expression
     end
 
-    private def skip_and_continuation_trivia! : Nil
+    private def skip_logical_continuation_trivia! : Nil
       while item = @session.current_item
         break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.consume_item
       end
     end
 
-    private def ensure_and_operand_after!(operator : ParseToken) : Nil
+    private def ensure_logical_operand_after!(operator : ParseToken) : Nil
       if item = @session.current_item
         if item.is_a?(ParseTrivia) && item.kind.newline?
           @session.reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")

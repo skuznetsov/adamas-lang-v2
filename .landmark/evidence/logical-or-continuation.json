@@ -1,0 +1,192 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "logical-or-continuation",
+  "title": "Bounded logical OR continuation and receiver-shorthand ownership",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "The bounded parser accepts a logical-OR continuation after `||` while retaining the receiver-shorthand block's authenticated binary-operand ownership, and preserves the measured parser regressions.",
+    "scope": "The five bound Crystal source/spec files, eight focused specs, the full Adamas v2 repository spec suite under pinned Crystal 1.21.1, and the recorded 544-row repository/tool input manifest. This is a parser and source-ownership result.",
+    "not_claimed": [
+      "Runtime short-circuit evaluation, semantic truthiness, type checking, lowering, or native execution of logical OR.",
+      "Whole-Crystal compatibility, complete process-read hermeticity, recursive source/stdlib closure, or S0-S3 bootstrap."
+    ]
+  },
+  "adversary": {
+    "verdict": "ROBUST",
+    "scope": "The measured OR continuation and receiver-shorthand ownership cases, their parser/tree guards, the eight focused specs, and the full Adamas v2 repository spec suite under pinned Crystal 1.21.1 at the listed frozen bytes.",
+    "review": "The root independently authenticated the v2 receipts, streams, source/tool bindings, and counts. The initial full run's sole failure was a stale pre-OR expected diagnostic in the receiver-shorthand test. A separate selected RED v3 reproduced the distinct post-OR shorthand owner-corridor ArgumentError; the narrow ownership guard correction then passed the final full suite."
+  },
+  "source_state": {
+    "repo": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "precommit_head": "16b9cddd7b4b7555da7d355846395711a5440be5",
+    "bound_input_count": 544,
+    "pre_post_input_manifest_sha256": "80be2868f6ae17cc21745ec10700f71f3f251373b1445eb1f5a0d66e172141e9",
+    "pre_post_input_manifest_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/inputs/pre-run-input-hashes.json",
+    "pre_post_toolchain_probe_sha256": "8ef4b08b7730d8a38f2886b95684052554f2078d9df1a226818aad14300fee4c",
+    "pre_post_toolchain_probe_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/inputs/pre-run-toolchain-probes.json",
+    "changed_crystal_paths": [
+      {"path": "src/adamas_v2/frontend/expression_parser.cr", "sha256": "5f646020845f6ce45ae0a2708c49c5d4bf42541ad900ebdc5a6151ebaf00fff3"},
+      {"path": "src/adamas_v2/frontend/shorthand_block_ownership_validator.cr", "sha256": "4bdac4a3d255be50f2fb486bd6de47c0e6aa6329ed0191acda3fcb3b653cbf06"},
+      {"path": "src/adamas_v2/frontend/syntax_node_expression_validator.cr", "sha256": "7f7e00c8f7b9f76d7ecf99320c77424b55d5757dd448a84373d26b321ff28404"},
+      {"path": "spec/frontend/logical_or_continuation_spec.cr", "sha256": "9113b0284971827a0803ee17cd166a854737525d694b4835109867734444ffa7"},
+      {"path": "spec/frontend/receiver_shorthand_block_ownership_spec.cr", "sha256": "42b6972ac1891b2e41883a4bd65d9bca5cc73085eec69a51c3723dad8897da7c"}
+    ]
+  },
+  "verification": {
+    "external_root": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2",
+    "runner": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/run_logical_or_green_v2.py",
+      "sha256": "119454903823e370c95de9484de11b2c090dbd72f619c35b69d5b13168aa882e"
+    },
+    "toolchain": {
+      "crystal_version": "Crystal 1.21.1",
+      "pinned_s0": "/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "pinned_s0_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "supervisor_v3": "/Volumes/Nata's Data/MLData/adamas-v2/supervisor-fast-exit-recovery-20261016-01/supervisor_v3.py",
+      "supervisor_v3_sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f",
+      "native_toolchain_manifest": "/Users/sergey/Projects/Adamas/adamas_v2/tools/native/toolchain-manifest.json",
+      "native_toolchain_manifest_sha256": "773e211ea16885bb5aebac67bf7e745a62cf882aa0c23c2fe8520211ed84cbfa"
+    },
+    "steps": [
+      {
+        "name": "format-check-owned-cr",
+        "argv": ["pinned-crystal", "tool", "format", "--check", "spec/frontend/logical_or_continuation_spec.cr", "spec/frontend/receiver_shorthand_block_ownership_spec.cr", "src/adamas_v2/frontend/expression_parser.cr", "src/adamas_v2/frontend/shorthand_block_ownership_validator.cr", "src/adamas_v2/frontend/syntax_node_expression_validator.cr"],
+        "exit_code": 0,
+        "stdout_stderr_bytes": [0, 0],
+        "stdout_stderr_sha256": ["e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"],
+        "receipt_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/steps/format-check-owned-cr/step-result.json",
+        "receipt_sha256": "1469a37363690ca353395fb7577ccb18693d5e2ac9e3a33d4e234009d88fb78f"
+      },
+      {
+        "name": "focused-eight-specs",
+        "argv": ["pinned-crystal", "spec", "--error-trace", "spec/frontend/logical_or_continuation_spec.cr", "spec/frontend/receiver_shorthand_block_ownership_spec.cr", "spec/frontend/generic_value_expression_spec.cr", "spec/frontend/source_span_parser_spec.cr", "spec/frontend/source_span_lexer_spec.cr", "spec/frontend/compile_session_parser_port_spec.cr", "spec/frontend/ternary_expression_spec.cr", "spec/frontend/ternary_expression_shape_spec.cr"],
+        "exit_code": 0,
+        "examples_failures_errors_pending": [96, 0, 0, 0],
+        "stdout_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/reports/focused-eight-specs.stdout.bin",
+        "stdout_sha256": "7d600abd176eac29ffd08b4be3c1e5f803bc894c9119c1c7d3e2da37d87101b4",
+        "stderr_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/reports/focused-eight-specs.stderr.bin",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+        "receipt_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/steps/focused-eight-specs/step-result.json",
+        "receipt_sha256": "2bc9b95c20e8aafbb0ccb542fa35288df93d2e4445e64b08453566b58317aff0"
+      },
+      {
+        "name": "full-crystal-spec",
+        "argv": ["pinned-crystal", "spec"],
+        "exit_code": 0,
+        "examples_failures_errors_pending": [1973, 0, 0, 0],
+        "stdout_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/reports/full-crystal-spec.stdout.bin",
+        "stdout_sha256": "b741c94f7ac67ff3f78100bf017e3964b7a7103ac846cc12b29ce82839e1ade7",
+        "stderr_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/reports/full-crystal-spec.stderr.bin",
+        "stderr_sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+        "receipt_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/steps/full-crystal-spec/step-result.json",
+        "receipt_sha256": "88167d31420b49db34b5a61f2bab51070467517a2ce4800636d5c03aa9e085d7"
+      }
+    ],
+    "known_build_warning": {
+      "bytes": 199,
+      "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+      "scope": "Pinned S0 build-time missing-libcrystal linker warning only; generated test-program stderr assertions remained strict."
+    },
+    "runner_summary": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/reports/final-summary.json",
+      "sha256": "302ac754cb8d2e5a9472036f92a7572e585d729592b3c632ac1ed5a109b54f9d"
+    },
+    "root_independent_verification": {
+      "path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v2/reports/root-independent-verification.json",
+      "sha256": "564de80a4cfb46db102317b71af6066c3b378725380bddb19efbe3f81d86311d",
+      "input_manifest_sha256": "80be2868f6ae17cc21745ec10700f71f3f251373b1445eb1f5a0d66e172141e9"
+    }
+  },
+  "red_and_failure_lineage": [
+    {
+      "kind": "parser-assertion-red",
+      "summary_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-red-v2/reports/red-summary.json",
+      "summary_sha256": "552c1a097184e9d9a94bd947b4d8544633acc369ba54a01fc8d32227435ee481",
+      "root_audit_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-red-v2/reports/root-independent-audit.json",
+      "root_audit_sha256": "d2ee05e0a2e64a8af04b6461df9a403297b76a02d7c8cf44a49fd8d07ecb7962",
+      "result": [9, 6, 0, 0]
+    },
+    {
+      "kind": "initial-green-run-with-unresolved-ownership-regression",
+      "summary_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v1/reports/final-summary.json",
+      "summary_sha256": "1a3d83137610f624c4f076362963730ed922fa9879603ea90d82e15c6b296ba8",
+      "root_audit_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-green-v1/reports/root-independent-verification.json",
+      "root_audit_sha256": "fff68583fbe9dcdf072c06c4a0624e70590eb75be2e5a3102afe744c274793f5",
+      "result": [1970, 1, 0, 0],
+      "note": "Focused seven specs passed; the full suite exposed the receiver shorthand ownership diagnostic regression."
+    },
+    {
+      "kind": "selected-shorthand-ownership-error-red",
+      "summary_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-red-v3/reports/red-summary.json",
+      "summary_sha256": "7419a1f96a99bcf2efefdc70e44c10b4031728cd1b03abbb8cc127ad58fa25e0",
+      "root_audit_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/verification-red-v3/reports/root-independent-audit.json",
+      "root_audit_sha256": "8417097f561f709dbaa585e7d9b1b1a427dc008f5c800e424742a2945c9623e6",
+      "result": [1, 0, 1, 0],
+      "note": "The selected OR continuation reached the expected source-owned binary operand ArgumentError; this is an error RED, not a failed expectation."
+    }
+  ],
+  "cleanup": {
+    "report_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/cleanup-green-v2.json",
+    "report_sha256": "b59989df493c5f1f9d65e0136e5bcfa43c9cfa16c2f7e33cbbd01049eba477d7",
+    "retained_evidence_manifest_path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/cleanup-green-v2-retained-evidence.json",
+    "allocated_bytes_reclaimed": 157179904,
+    "retained_evidence_files": 22,
+    "retained_evidence_bytes": 519397,
+    "retained_evidence_manifest_sha256": "e1475fe88f50f5f113eaa0cda253b8fca3f2e3c194ce8ad45fea95ad33f9b736"
+  },
+  "post_change_census": {
+    "status": "ROOT_AUTHENTICATED",
+    "scope": "A status-only public Parser first-issue census of the exact tracked src/**/*.cr and bin/*.cr source roster. It does not resolve requires, build a recursive dependency graph, project candidate ASTs, or include Crystal stdlib closure.",
+    "head": "16b9cddd7b4b7555da7d355846395711a5440be5",
+    "parse_budget": "Default ParseBudget; no override.",
+    "source_files": 176,
+    "source_bytes": 1992728,
+    "source_partition": {"core_src": 175, "cli_bin": 1},
+    "path_list_sha256": "02c31d59084b433a7db0b5441f23ed4ae92982a0cf09edf8031bd8ffc5856cbc",
+    "counts": {"complete": 27, "unsupported": 148, "rejected": 1, "budget_exceeded": 0, "exception": 0},
+    "first_issue_advances": {
+      "count": 6,
+      "interpretation": "Each unchanged source row moved past its previous OR-following-newline first issue. All six remain UnsupportedSyntax; this does not establish that any source file is complete.",
+      "unchanged_source_rows": [
+        {"path": "src/adamas_v2/compiler/compile_session_types.cr", "old": [1864, 1865], "current": [3320, 3321]},
+        {"path": "src/adamas_v2/semantic/project_nominal_index_types.cr", "old": [959, 960], "current": [7308, 7309]},
+        {"path": "src/adamas_v2/frontend/constant_assignment_ownership_validator.cr", "old": [628, 629], "current": [674, 675]},
+        {"path": "src/adamas_v2/frontend/lexer_legacy_policy.cr", "old": [1441, 1442], "current": [2019, 2020]},
+        {"path": "src/adamas_v2/frontend/method_parser.cr", "old": [2345, 2346], "current": [3877, 3878]},
+        {"path": "src/adamas_v2/frontend/parser_types.cr", "old": [3187, 3188], "current": [4515, 4522]}
+      ]
+    },
+    "capture": {
+      "source_snapshot_manifest": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/inputs/source-snapshot-manifest.json", "sha256": "7f0c12c5558e650d78a2c28cfedc46cbdc083a530203c5721a59ab91bdc3d14d"},
+      "summary": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/reports/parser-frontier-summary.json", "sha256": "7f02c5f218accba24161c7c130cbc913bd7aa3134d48c700667b9fa454e8b492"},
+      "root_independent_audit": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/reports/root-independent-audit.json", "sha256": "c203665913ab86cabfc57f19d5a52314f08b0cadd34f92e756d34be6a20defe8"},
+      "root_verifier": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/review/verify_parser_frontier_after_v1.py", "sha256": "a60986d05d078d13bcadec6c8e5611e10f6db2bb90622f3c12d26c81b1e8fd58"},
+      "runner": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/run_probe_after.py", "sha256": "c45f51f3a39435f36cce80904fca107993e8fe504716660a6a1b23c0552afdad"},
+      "pinned_s0": {"version": "Crystal 1.21.1", "sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8"},
+      "supervisor_v3_sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f",
+      "bound_inputs_rehashed": 196,
+      "step_receipt": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/steps/parse-current-adamas-source-frontier/step-result.json", "sha256": "f4c9a5b9f968693d9c04abc5a36db1da2446bca408fc88a2cc824f35e9cd205e"},
+      "raw_stdout": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/steps/parse-current-adamas-source-frontier/stdout.bin", "bytes": 33116, "sha256": "477c4a4ff1191ecb25d24e8331a241f8bb660461bafed915f27d8f723a9b77a3"},
+      "raw_stderr": {"path": "/Volumes/Nata's Data/MLData/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/steps/parse-current-adamas-source-frontier/stderr.bin", "bytes": 199, "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677"},
+      "cleanup": {
+        "report_path": "/opt/mldata_ssd/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/reports/cleanup-after-v1.json",
+        "report_sha256": "05d8c63478b469df12e07ea8672db72ca5fd8436e24231fbcceffb875ba59cee",
+        "retained_evidence_manifest_path": "/opt/mldata_ssd/adamas-v2/logical-or-continuation-20261017-01/parser-frontier-after/verification-after-v1/reports/retained-evidence-after-cleanup-v1.json",
+        "retained_evidence_manifest_sha256": "1270c0527f948108e277f278b53bf1983cca68e91cd514559f5d32916f555912",
+        "allocated_bytes_reclaimed": 28553216,
+        "logical_bytes_reclaimed": 25146133,
+        "retained_evidence_files": 193
+      }
+    },
+    "root_verdict": "ROBUST for bounded public-Parser first-issue census and six-row comparison; no compatibility, stdlib-closure, semantic, or bootstrap claim."
+  },
+  "limitations": [
+    "The 544-row binding covers declared repository/tool inputs, not every process read or ambient input.",
+    "This parser slice does not establish full Crystal source closure, stdlib coverage, runtime logical semantics, type checking, lowering, or bootstrap."
+  ],
+  "decay": {
+    "trigger": "A change to any bound source/spec, runner, supervisor, pinned compiler, toolchain input, command, environment policy, or input roster makes this result stale as evidence for the current checkout; the historical byte-bound result remains unchanged.",
+    "refresh": "Re-run the bounded format, focused, and full checks under a new external evidence root with stable pre/post bindings and independent receipt authentication."
+  }
+}

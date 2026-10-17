@@ -253,7 +253,7 @@ module AdamasV2
         return false unless operator_start && operator_start + operator.bytesize.to_i64 <= right.span.start_byte &&
                             @layout.span_matches_at?(operator_start, operator)
         after_operator = operator_start + operator.bytesize.to_i64
-        after_gap = if operator == "&&"
+        after_gap = if operator.in?("&&", "||")
                       @layout.skip_syntax_trivia(after_operator, right.span.start_byte)
                     else
                       @layout.skip_horizontal_only(after_operator, right.span.start_byte)
