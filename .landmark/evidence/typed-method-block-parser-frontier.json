@@ -1,0 +1,91 @@
+{
+  "packet_type": "landmark-evidence",
+  "schema_version": 1,
+  "packet_id": "typed-method-block-parser-frontier",
+  "title": "Post-commit per-file parser status census",
+  "claim": {
+    "level": "VERIFIED",
+    "statement": "At the bound post-commit source snapshot, the public Parser produced the recorded per-file statuses and first-issue locations for the listed Adamas source roster.",
+    "scope": "178 Crystal files in the measured source roster: 177 src/**/*.cr files and one bin/**/*.cr CLI file, 2,015,768 source bytes, parsed independently with default ParseBudget.",
+    "not_claimed": [
+      "Require resolution, a recursive dependency graph, complete consumed-input closure, or Crystal stdlib coverage.",
+      "HIR, native execution, full Crystal compatibility, any S1/S2/S3 bootstrap stage, or a percentage of language coverage."
+    ]
+  },
+  "source_state": {
+    "repo": "/Users/sergey/Projects/Adamas/adamas_v2",
+    "head": "50c19fc02fe0105688269ff87a0f3f6a68c5746b",
+    "source_roster": {
+      "files": 178,
+      "src_cr": 177,
+      "bin_cr": 1,
+      "bytes": 2015768,
+      "path_list": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/source-paths.txt", "sha256": "794381b97f62296f92b256118fa82d9757996ad1c9d67d2ca8d8066a70212f29"},
+      "frozen_source_snapshot_manifest": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/source-snapshot-manifest.json", "sha256": "609f7f74aa334da2c125834a5240cdb21be91e4a71f5e21806e954cf7babb7f5"}
+    },
+    "parse_budget": {
+      "nesting": 128,
+      "nodes": 100000,
+      "depth": 256,
+      "overrides": false
+    },
+    "status_counts": {"complete": 27, "unsupported": 150, "rejected": 1, "budget_exceeded": 0, "exception": 0},
+    "comparison_to_prior_census": {
+      "prior_packet": ".landmark/evidence/logical-or-continuation.json",
+      "prior_packet_sha256": "b917d823ed3df0d5a79e81343272e45c450722620c8bceb9cac13001213f04a7",
+      "prior_paths": 176,
+      "prior_statuses_unchanged": true,
+      "prior_source_paths_byte_identical": 170,
+      "first_issue_locations_advanced": 9,
+      "added_paths": ["src/adamas_v2/frontend/method_block_parameter_parser.cr", "src/adamas_v2/frontend/method_block_parameter_validator.cr"],
+      "added_paths_status": "Both remain Unsupported."
+    }
+  },
+  "verification": {
+    "external_root": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1",
+    "runner": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/run_parser_census_postcommit.py", "sha256": "a80729c4fe2cb951ab94cf76f143c70f7f139117577ab4e63509dcf9d2ab3982"},
+    "driver": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/parser_frontier_probe_postcommit.cr", "sha256": "6707837a4ffb8f77bedc34face40d1ef1b8baa2c41739477df7cbf223300a271"},
+    "toolchain": {
+      "pinned_crystal": "Crystal 1.21.1",
+      "s0_path": "/opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal",
+      "s0_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+      "supervisor_v3_path": "/opt/mldata_ssd/adamas-v2/supervisor-fast-exit-recovery-20261016-01/supervisor_v3.py",
+      "supervisor_v3_sha256": "1b600030754e1185339a37c1b28645fb141b6f955b84b049f7e4db4deeeea10f"
+    },
+    "input_bindings": {
+      "source_inputs_pre_post_sha256": "38f92b8c05bb7cc2a52f490eae17f20cb84d0858bcf3bef54c9ab9850368400c",
+      "source_inputs_paths": ["/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/pre-run-source-inputs.json", "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/post-run-source-inputs.json"],
+      "tool_inputs_pre_post_sha256": "0ec745ad0113f034dc7a3d2178f5dc9c4c6553961ffaba2ca1fff314d5b3e939",
+      "tool_inputs_paths": ["/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/pre-run-tool-inputs.json", "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/post-run-tool-inputs.json"],
+      "toolchain_probes_pre_post_sha256": "fbb9e747648f0fad60a8481b61f64626c4ad4cc426bdd8f349f180cde2d5c6af",
+      "toolchain_probe_paths": ["/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/pre-run-toolchain-probes.json", "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/inputs/post-run-toolchain-probes.json"]
+    },
+    "capture": {
+      "summary": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/reports/parser-frontier-summary.json", "sha256": "825e8a01f54b28b024714e786303b25a2ff6cf44eb0b69766e03f532bbcc074c"},
+      "root_audit": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/reports/root-audit-postcommit-v1.json", "sha256": "4fb39d069cb59a8470343c487941d9f8271f9c860b576494b9656357d00c754c"},
+      "raw_receipt": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/steps/parse-postcommit-adamas-source-frontier/step-result.json", "sha256": "5141969b71d5a93c07094695c15dd91596ef29968497218ab4f56952f5a3dfda"},
+      "stdout": {"path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/steps/parse-postcommit-adamas-source-frontier/stdout.bin", "sha256": "535bf0f698f0d8c1f347d154dfd170952daf0bf9625710196fa50455279387f4"},
+      "stderr": {
+        "path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/steps/parse-postcommit-adamas-source-frontier/stderr.bin",
+        "sha256": "0ea1331ee0496a6ddd3c7193705423e588e44bc9ec8d582ee42bca89da254677",
+        "bytes": 199,
+        "classification": "Known pinned-S0 linker search-path warning only."
+      },
+      "result": "Natural exit 0; complete stream EOF; child reaped; process group absent; source, tool, and toolchain probe bindings stable."
+    },
+    "cleanup": {
+      "report": {
+        "path": "/opt/mldata_ssd/adamas-v2/typed-method-block-parameter-20261017-01/parser-frontier-postcommit-20261017-01/verification-postcommit-v1/reports/cleanup-postcommit-v1.json",
+        "sha256": "57b63cd33562d9141801fc97bb363a78ca63244a87cc0af141feb6790d0d6e78"
+      },
+      "owned_environment_absent": true,
+      "retained_evidence_verified": true,
+      "allocated_file_bytes_removed": 28794880,
+      "logical_file_bytes_removed": 25372885
+    },
+    "bounds": {"timeout_seconds": 300, "files": 256, "bytes_per_source": 262144, "aggregate_source_bytes": 2097152, "stdout_bytes": 1048576, "stderr_bytes": 1048576, "combined_stream_bytes": 2097152},
+    "root_verdict": "ROBUST within per-file public Parser status and first-issue scope only."
+  },
+  "next_frontier_observation": "The sole Rejected issue is the lowercase path key at src/adamas_v2/cli/compile_command.cr bytes [785,789), inside NamedTuple(path: String,...). The bin CLI row stops earlier at its module-body command assignment before the lambda; no lambda claim is made.",
+  "decay": "This is a frozen historical census. Any source, driver, tool, ParseBudget, command, or environment change requires a refreshed capture before using these counts for the current checkout; the historical bound result remains unchanged."
+}

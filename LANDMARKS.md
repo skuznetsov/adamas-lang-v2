@@ -38,6 +38,18 @@ existing owner refusals. This adds no callback semantics, projection, type
 checking, native execution, or bootstrap ([SDD](docs/TYPED_METHOD_BLOCK_PARAMETER_SDD.md),
 [evidence](.landmark/evidence/typed-method-block-parameter.json)).
 
+The post-commit per-file parser census supersedes the earlier 176-file status
+totals above: 177 `src/**/*.cr` files and one tracked `bin/**/*.cr` file
+(178 total; 2,015,768 bytes) yielded 27 Complete, 150 Unsupported, 1 Rejected,
+and no budget failures or exceptions under default `ParseBudget`. The prior
+176 paths retained their statuses; 170 were byte-identical, nine first-issue
+locations advanced, and the two added typed-block parser helpers remain
+Unsupported. This is a status-only Parser census, not dependency or stdlib
+closure, HIR/native support, or bootstrap ([evidence](.landmark/evidence/typed-method-block-parser-frontier.json)).
+The sole Rejected issue is the lowercase `path` key in `NamedTuple(path: String,...)`
+at `src/adamas_v2/cli/compile_command.cr` bytes [785,789); the CLI `bin` row
+stops earlier at its module-body command assignment before the lambda.
+
 The separate owner-qualified static-method vertical is **VERIFIED within its
 bounded native slice**: fresh non-generic root classes, one direct public
 zero-argument `self.<name> : Int32` method per owner, no explicit superclass
