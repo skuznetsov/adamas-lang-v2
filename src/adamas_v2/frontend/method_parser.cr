@@ -280,10 +280,10 @@ module AdamasV2
             @session.unsupported(token.span, "typed block parameters after a keyword-only separator are outside the measured slice") if has_keyword_separator
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if has_block_parameter
             block_parameter, block_name = MethodBlockParameterParser.new(@session).parse!(token)
-            if names.includes?(block_name)
+            if block_name && names.includes?(block_name)
               @session.reject(@session.span_for(block_parameter), ParseIssueCode::UnexpectedToken, "duplicate method parameter #{block_name}")
             end
-            names << block_name
+            names << block_name if block_name
             parameters << block_parameter
             has_block_parameter = true
             @session.skip_horizontal_and_comments
@@ -301,7 +301,7 @@ module AdamasV2
               if closing = @session.current_token
                 if closing.kind.right_paren?
                   @session.consume_item
-                  @session.bind(block_name)
+                  @session.bind(block_name) if block_name
                   return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
                 end
                 @session.reject(closing.span, ParseIssueCode::UnexpectedToken, "method block parameter must be final")
@@ -310,7 +310,7 @@ module AdamasV2
               @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block parameter")
             elsif following.kind.right_paren?
               @session.consume_item
-              @session.bind(block_name)
+              @session.bind(block_name) if block_name
               return {following, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
             else
               @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method block parameter")

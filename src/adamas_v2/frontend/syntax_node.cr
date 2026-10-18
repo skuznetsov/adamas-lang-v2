@@ -90,6 +90,7 @@ module AdamasV2
     WhenImplicitReceiver
     Include
     SymbolLiteral
+    WildcardType
   end
 
   enum CallForm

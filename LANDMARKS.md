@@ -38,6 +38,30 @@ existing owner refusals. This adds no callback semantics, projection, type
 checking, native execution, or bootstrap ([SDD](docs/TYPED_METHOD_BLOCK_PARAMETER_SDD.md),
 [evidence](.landmark/evidence/typed-method-block-parameter.json)).
 
+Anonymous typed method block formals and the measured wildcard Proc output
+are **VERIFIED within the parser, source-owner, refusal, and regression scope**.
+The candidate stores anonymous name/name-span as nil/nil with no binding, and
+authenticates a one-byte `WildcardType` only in the zero-input Proc output
+slot. Pin measured empty-string anonymous argument names, nil zero-input
+ProcNotation inputs, and a locationless `Crystal::Underscore`; these are
+selected AST observations, not full parity. GREEN06 passed formatting on 15
+paths, focused 9 specs / 192 examples, and the full 190-spec / 2,332-example
+suite, all with zero failures/errors/pending; root's adversary verdict is
+ROBUST within those boundaries. The full run used the combined worktree at
+HEAD `8f21ba5d97fdc3b3b3315f4fd1dfe213e1958332`, also containing the concurrent
+index-range slice; its 396-row repository manifest
+`b72090eb1ced82b8119d25108070acbfb5aec25147a0da6ad9b780e61648501d` was
+unchanged. Pin matrix SHA-256 is
+`e4f2d4ab871a890d524fe42aa33ff0eb7d2599ec7bb129c44faf2b3e5e305003`; full
+report SHA-256 is
+`5a0e11ee850cf470d5835025e6d2ed230c3d3c37da9ddf35fff9ac6705e723e7` and full
+receipt SHA-256 is
+`f2eb318de048f877121c32bf1f42ee0fb552f9f2d1f402b8caa11dc54ff042a3`.
+Candidate projection/Pin normalization, HIR/native callback behavior, method
+resolution, `yield`, type checking, runtime execution, full Crystal
+compatibility, and bootstrap remain unclaimed. Refresh on bound source/spec,
+declared-input, runner, or pinned-compiler changes ([SDD](docs/BLOCK_PARAMETER_SDD.md)).
+
 The post-commit per-file parser census supersedes the earlier 176-file status
 totals above: 177 `src/**/*.cr` files and one tracked `bin/**/*.cr` file
 (178 total; 2,015,768 bytes) yielded 27 Complete, 150 Unsupported, 1 Rejected,
@@ -501,7 +525,7 @@ The NilPredicate syntax checkpoint is locally committed at `1a2eeea580380fd99235
 
 **Historical nominal-expression boundary:** Recursive parenthesized receiver calls and relative Path atoms passed the nominal-body ordinary-expression walk, including initialized local receivers and the CLI-shaped `exit(command.run(ARGV, STDOUT, STDERR))` fixture. The 19-example focused gate, 74-example combined focus, six-path formatter, and literal 174-spec / 2,208-example full suite passed with zero failures/errors/pending. Root review was ROBUST only for that syntax admission and exercised guard preservation. Frozen product/spec bytes were rechecked at base HEAD `8d39d0018545ff246d6458d3ba356edf323c7133`; 552 declared source/test/config rows plus seven tool rows were not a complete process-read closure. That unchanged CLI capture refused with `ProcLiteral is outside an admitted expression owner` at `[131,133)`, the callback arrow on line 5. The Proc-body named-call entry below records the later owner-route extension. See [SDD](docs/NOMINAL_RECEIVER_EXPRESSION_SDD.md), [historical full receipt](</opt/mldata_ssd/adamas-v2/closure-verification-20261018-01/runs/green-20261018T010410.973492Z/steps/full-spec/step-result.json>), and [historical CLI refusal](</opt/mldata_ssd/adamas-v2/closure-verification-20261018-01/runs/product-cli-20261018T010704.539839Z/steps/product-cli/stdout.bin>).
 
-**Temporary-storage boundary (2026-10-18):** Project `.cache` resolves to `/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57` under logical `/opt/mldata_ssd/adamas-v2/`. Verification HOME/TMPDIR/TMP/TEMP/CRYSTAL_CACHE_DIR are external too. Remove completed per-run home/tmp/compiler caches only after child reap, stream EOF, absent process group and open-handle checks; retain raw streams, receipts, inputs and runners. The nominal-expression/HIR focused-run cleanup removed 385,338,402 logical bytes in 26,686 files, almost all `.bc`/`.o`, while preserving its retained evidence ([receipt](</opt/mldata_ssd/adamas-v2/cleanup-receipt-nominal-variable-call-project-hir-20261018.json>)). The final format/spec/CLI environments subsequently removed another 205,157,692 logical bytes in 12,257 files; their 47 retained evidence files matched before/after ([receipt](</opt/mldata_ssd/adamas-v2/closure-verification-env-cleanup-receipt-20261018.json>)). The primary SSD had 312 GiB free at observation; this is free space, not measured space reclaimed by those cleanups. Recheck mounts and actual free space before new large runs.
+**Temporary-storage boundary (2026-10-18):** Project `.cache` resolves to `/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57` under logical `/opt/mldata_ssd/adamas-v2/`. Verification HOME/TMPDIR/TMP/TEMP/CRYSTAL_CACHE_DIR are external too. Remove only task-owned completed per-run home/tmp/compiler-cache roots, including generated `.bc`/`.o`, after child reap, stream EOF, absent process group and open-handle checks; retain raw streams, receipts, inputs and runners. The nominal-expression/HIR focused-run cleanup removed 385,338,402 logical bytes in 26,686 files, almost all `.bc`/`.o`, while preserving its retained evidence ([receipt](</opt/mldata_ssd/adamas-v2/cleanup-receipt-nominal-variable-call-project-hir-20261018.json>)). The final format/spec/CLI environments subsequently removed another 205,157,692 logical bytes in 12,257 files; their 47 retained evidence files matched before/after ([receipt](</opt/mldata_ssd/adamas-v2/closure-verification-env-cleanup-receipt-20261018.json>)). The primary SSD had 312 GiB free at observation; this is free space, not measured space reclaimed by those cleanups. Recheck mounts and actual free space before new large runs.
 
 
 **Current Project HIR inventory boundary:** The already authenticated captured local closure may contribute multiple units and requires, including dependency requires, without the earlier exact two-unit/one-path/one-call limits. Multiple direct public zero-argument `self` methods and zero/multiple supported root calls are admitted. Inventory order uses `(workspace_id, uri, resolution_root_id)` then declaration order; binding order uses root AST order. Construction rejects duplicate signature keys, dependency calls, unsupported owners/members/arity, and invalid capture/nominal authority. Result identity remains annotation-only and bodies remain owned syntax handles. The 20-example focused gate, combined six-path format/74-example focus, and literal 174-spec / 2,208-example full suite passed. Root review is ROBUST within this declaration-fact and annotation-binding scope, including capture validation and hash/equality consistency; same-lineage worker review is correlated. Final product/spec bytes match the combined frozen source state at base `8d39d0018545ff246d6458d3ba356edf323c7133`; docs were updated after those runs. Refresh affected gates on HIR, capture, nominal-index, bound source/spec, runner, or toolchain changes. Its CLI observation refusing the ProcLiteral at `[131,133)` is historical; the later Proc-body named-call entry below is the current frontend slice. General inference, generic specialization, HIR/MIR lowering, native consumers, memory/ABI, LSP, and S1 remain open ([current SDD](docs/PROJECT_HIR_CLOSURE_SDD.md), [focused receipt](</opt/mldata_ssd/adamas-v2/project-hir-closure-20261018-01/reports/project-hir-green-04.json>), [full receipt](</opt/mldata_ssd/adamas-v2/closure-verification-20261018-01/runs/green-20261018T010410.973492Z/steps/full-spec/step-result.json>)).

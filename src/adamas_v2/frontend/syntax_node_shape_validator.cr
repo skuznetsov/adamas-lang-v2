@@ -66,7 +66,7 @@ module AdamasV2
         @tuple_literal_validator.validate!(input)
       when SyntaxNodeKind::GenericApplication
         @generic_application_validator.validate!(input)
-      when SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::ProcTypeInputs
+      when SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::ProcTypeInputs, SyntaxNodeKind::WildcardType
         @method_block_parameter_validator.validate!(input)
       when SyntaxNodeKind::Case, SyntaxNodeKind::WhenArm, SyntaxNodeKind::WhenHeader, SyntaxNodeKind::WhenBody, SyntaxNodeKind::ElseArm
         @case_validator.validate_shape!(input)

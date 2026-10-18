@@ -202,7 +202,11 @@ module AdamasV2
                           parameter_facts.map(&.node.ref) == parameters.map(&.ref)
       if block_parameter = block_parameters.first?
         block_name = block_parameter.name
-        return false unless block_name && parameter_facts.none? { |fact| fact.node.name == block_name }
+        if block_name
+          return false unless block_parameter.name_span && parameter_facts.none? { |fact| fact.node.name == block_name }
+        else
+          return false unless block_parameter.name_span.nil?
+        end
       end
 
       separators = elements.each_index.select { |index| elements[index].kind.method_keyword_separator? }.to_a

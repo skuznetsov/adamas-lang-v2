@@ -128,3 +128,76 @@ compatibility, and S0 → S1 → S2 → S3 remain open. Refresh the evidence aft
 any bound source, spec, fixture, projector, checker, runner, compiler, target,
 or path-resolution change; the whole-source status capture additionally needs
 a fresh run if its 84-file closure is used to support a current-state claim.
+
+## Anonymous typed method block formals
+
+**Status: VERIFIED within the measured candidate syntax, source ownership,
+refusal, and regression scope.** This method-signature corridor does not alter
+the verified call-attached `do |name|` contract above.
+
+The candidate admits a final, explicitly typed anonymous `&` formal in the
+existing receiver-free nominal method route. It represents the absent formal
+as `name == nil` and `name_span == nil`, creating no local binding. Body names
+continue through existing source classification and binding rules; the parser
+does not invent a placeholder name. Named formals retain their existing
+binding behavior. For the measured empty-body
+`def synchronize(& : -> _)` form, an append-only `WildcardType` leaf is
+permitted only as the output child of that anonymous formal's zero-input
+ProcType. Its source check authenticates the complete one-byte `_` token and
+span, rejects continuation/suffix bytes and unrelated metadata, and leaves the
+general `TypeParser` underscore refusal unchanged.
+
+The pinned Crystal 1.21.1 matrix measured anonymous block `name` and
+`external_name` as empty strings, a nil zero-input ProcNotation input list,
+and a locationless `Crystal::Underscore` node. Candidate name absence is
+deliberately nil/nil rather than Pin's empty strings; the candidate
+authenticates `_` from its own source because Pin provides no location for
+that node. Pin accepted the measured anonymous zero-input and typed-input
+forms. It also accepted receiver-qualified/top-level definitions, bare `&`,
+adjacent `&:`, and an omitted-output zero-input Proc type; those remain
+deferred in the candidate. These observations compare selected AST shapes,
+not full source parity or native callback execution.
+
+Focused falsifiers cover fabricated anonymous-name/binding metadata, borrowed
+or truncated wildcard spans, suffix/continuation spellings, wrong wildcard
+ownership, and unrelated wildcard metadata. The general `TypeParser`
+underscore refusal and named-formal behavior remain controls. The initial
+combined RED was 32 examples / 3 failures / 0 errors / 0 pending; only two
+failures belonged to this slice. The frozen GREEN06 run passed formatting on
+15 paths, the 9-spec focused gate at 192 examples, and the 190-spec full suite
+at 2,332 examples, all with zero failures, errors, or pending examples. Root's
+adversary verdict is ROBUST within the exercised boundaries.
+
+The full run used the combined worktree at HEAD
+`8f21ba5d97fdc3b3b3315f4fd1dfe213e1958332`, which also contained the
+concurrent index-range slice; it is not isolated commit-level evidence for
+this feature. The report binds 396 declared repository inputs with manifest
+SHA-256
+`b72090eb1ced82b8119d25108070acbfb5aec25147a0da6ad9b780e61648501d` and
+records that they were unchanged. See the [Pin matrix](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/reports/pin-frontier-matrix.json>)
+(SHA-256 `e4f2d4ab871a890d524fe42aa33ff0eb7d2599ec7bb129c44faf2b3e5e305003`),
+[format receipt](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/steps/green-format-check/step-result.json>)
+(SHA-256 `83c44086ec138a889aafff9670ccb05841f31b6432df30f8d42cd27e703cda50`),
+[focused receipt](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/steps/green-focused-spec/step-result.json>)
+(SHA-256 `63075b4c6043368042ae038aa99f8c25d5ad1dffbca4db6199fcf105da6aa312`),
+[full report](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/reports/full-spec.json>)
+(SHA-256 `5a0e11ee850cf470d5835025e6d2ed230c3d3c37da9ddf35fff9ac6705e723e7`),
+and [full receipt](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/steps/full-spec/step-result.json>)
+(SHA-256 `f2eb318de048f877121c32bf1f42ee0fb552f9f2d1f402b8caa11dc54ff042a3`).
+
+Implementation is limited to
+`src/adamas_v2/frontend/method_block_parameter_parser.cr`,
+`src/adamas_v2/frontend/method_parser.cr`,
+`src/adamas_v2/frontend/method_block_parameter_validator.cr`,
+`src/adamas_v2/frontend/syntax_node_callable_validator.cr`,
+`src/adamas_v2/frontend/syntax_node.cr`, and
+`src/adamas_v2/frontend/syntax_node_shape_validator.cr`, with regression
+coverage in `spec/frontend/typed_method_block_parameter_spec.cr`. Existing
+candidate projection and Pin normalization paths explicitly refuse
+MethodBlockParameter signatures; this slice did not run a new projection
+parity check. HIR/native callback behavior, method resolution, `yield`, type
+checking, runtime execution, full Crystal compatibility, and bootstrap remain
+unclaimed. Refresh these results after changes to the bound source/spec files,
+declared inputs, runner, or pinned compiler. Rollback removes only this
+anonymous/wildcard extension and restores its former tree-free Unsupported
+response while retaining the verified named and call-attached block behavior.

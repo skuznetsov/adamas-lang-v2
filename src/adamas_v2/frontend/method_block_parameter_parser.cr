@@ -1,7 +1,6 @@
 module AdamasV2
-  # Parses the measured, typed named block-formal subset used in nominal
-  # method signatures. Proc types here are deliberately narrower than the
-  # general TypeParser grammar.
+  # Parses the measured typed block-formal subset used in nominal method
+  # signatures. Proc types here are deliberately narrower than general types.
   private class MethodBlockParameterParser
     @session : ParseSession
     @layout : SyntaxSourceLayout
@@ -10,53 +9,67 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
-    def parse!(ampersand : ParseToken) : Tuple(NodeRef, String)
+    def parse!(ampersand : ParseToken) : Tuple(NodeRef, String?)
       unless ampersand.kind.bitwise_and?
         @session.reject(ampersand.span, ParseIssueCode::UnexpectedToken, "expected '&' before a method block parameter")
       end
       @session.consume_item
 
-      # Select TypeColon only while demanding the first token so a bare ':'
-      # after '&' can be classified as the valid anonymous-formal spelling,
-      # which is Unsupported by this named-only slice. In the ambient legacy
-      # mode the scanner reports that byte as Unsupported before this parser
-      # can distinguish it from malformed missing-name forms.
-      name = @session.with_scan_decision(LexScanDecision::TypeColon) do
+      # Select TypeColon only while demanding the first token so `& :` is
+      # distinguished from malformed missing-name forms in ambient mode.
+      first = @session.with_scan_decision(LexScanDecision::TypeColon) do
         candidate = token_after_gap!(ampersand.span.end_byte, "expected a named method block parameter after '&'", ParseIssueCode::ExpectedExpression)
-        if candidate.kind.colon?
-          @session.unsupported(candidate.span, "anonymous method block parameters are outside the measured named block-parameter slice")
-        elsif candidate.kind.in?(LexTokenKind::ProcArrow, LexTokenKind::Comma)
+        if candidate.kind.in?(LexTokenKind::ProcArrow, LexTokenKind::Comma)
           @session.reject(candidate.span, ParseIssueCode::ExpectedExpression, "expected a method block parameter name after '&'")
         end
+        # An anonymous `& :` needs the colon token to be consumed while the
+        # TypeColon scan decision is still active. Otherwise restoring the
+        # ambient decision can rescan it as an unsupported suffix.
+        @session.consume_item if candidate.kind.colon?
         candidate
       end
-      unless name.span.start_byte == ampersand.span.end_byte
-        @session.unsupported(@session.source_span(ampersand.span.end_byte, name.span.start_byte), "spaces after '&' are outside the measured method block parameter syntax")
-      end
-      unless name.kind.identifier? && @layout.valid_identifier_spelling?(name.value, allow_suffix: false)
-        @session.unsupported(name.span, "method block parameter name form is outside the typed named slice")
-      end
-      @session.consume_item
-
-      colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-        candidate = @session.current_token
-        if candidate && candidate.kind.colon?
-          @session.consume_item
-          candidate
-        else
-          nil
+      name : ParseToken? = nil
+      colon : ParseToken? = nil
+      if first.kind.colon?
+        unless first.span.start_byte > ampersand.span.end_byte && gap_valid?(ampersand.span.end_byte, first.span.start_byte)
+          @session.unsupported(first.span, "anonymous typed method block parameters require '& :'")
+        end
+        colon = first
+      else
+        unless first.span.start_byte == ampersand.span.end_byte
+          @session.unsupported(@session.source_span(ampersand.span.end_byte, first.span.start_byte), "spaces after '&' are outside the measured method block parameter syntax")
+        end
+        unless first.kind.identifier? && @layout.valid_identifier_spelling?(first.value, allow_suffix: false)
+          @session.unsupported(first.span, "method block parameter name form is outside the typed named slice")
+        end
+        name = first
+        @session.consume_item
+        colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
+          candidate = @session.current_token
+          if candidate && candidate.kind.colon?
+            @session.consume_item
+            candidate
+          else
+            nil
+          end
         end
       end
       unless colon
-        if candidate = @session.current_token
-          if candidate.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
-            @session.unsupported(name.span, "untyped and defaulted method block parameters are outside the typed named slice")
+        if name
+          if candidate = @session.current_token
+            if candidate.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
+              @session.unsupported(name.span, "untyped and defaulted method block parameters are outside the typed named slice")
+            end
           end
+        else
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "anonymous method block parameter requires ':'")
         end
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "typed method block parameter requires ':'")
       end
-      unless gap_valid?(name.span.end_byte, colon.span.start_byte)
+      name_end = name.try(&.span.end_byte) || colon.span.start_byte
+      unless gap_valid?(name_end, colon.span.start_byte)
         @session.unsupported(colon.span, "method block parameter annotation layout is outside the measured slice")
       end
 
@@ -106,6 +119,15 @@ module AdamasV2
             @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
           end
           output_ref = parse_relative_path!("method block Proc output")
+        elsif token && token.kind.underscore?
+          unless name.nil? && input_refs.empty?
+            @session.unsupported(token.span, "wildcard Proc output is supported only for anonymous zero-input method block formals")
+          end
+          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
+            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
+          end
+          @session.consume_item
+          output_ref = @session.append(SyntaxNodeKind::WildcardType, token.span)
         elsif token && token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
           unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
             @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
@@ -120,7 +142,7 @@ module AdamasV2
       end
 
       if output_ref.nil?
-        unless input_refs.size == 1
+        unless name && input_refs.size == 1
           @session.unsupported(arrow.span, "omitted Proc output is measured only for one-input method block types")
         end
       end
@@ -163,12 +185,12 @@ module AdamasV2
       formal = @session.append(
         SyntaxNodeKind::MethodBlockParameter,
         @session.source_span(ampersand.span.start_byte, proc_end),
-        name: name.value,
+        name: name.try(&.value),
         children: [proc_type],
-        name_span: name.span,
+        name_span: name.try(&.span),
         header_span: ampersand.span
       )
-      {formal, name.value}
+      {formal, name.try(&.value)}
     end
 
     private def parse_relative_path!(description : String) : NodeRef

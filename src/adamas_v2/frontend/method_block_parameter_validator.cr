@@ -23,6 +23,8 @@ module AdamasV2
         validate_proc_type!(node, input.children)
       when .proc_type_inputs?
         validate_inputs!(node, input.children)
+      when .wildcard_type?
+        validate_wildcard!(node, input.children)
       else
         raise ArgumentError.new("method block parameter validator received another node kind")
       end
@@ -33,14 +35,26 @@ module AdamasV2
       name_span = node.name_span
       marker = node.header_span
       proc_type = children.first?
+      formal_layout_valid = false
+      if marker && proc_type && children.size == 1 && proc_type.kind.proc_type?
+        name_shape_valid = false
+        colon_gap_start = marker.end_byte
+        if name && name_span
+          name_shape_valid = @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+                             @layout.span_matches?(name_span, name) && name_span.start_byte == marker.end_byte
+          colon_gap_start = name_span.end_byte
+        elsif name.nil? && name_span.nil?
+          name_shape_valid = true
+        end
+        formal_layout_valid = name_shape_valid &&
+                              valid_colon_gap?(colon_gap_start, proc_type.span.start_byte, require_gap: name.nil?)
+      end
       unless clean_metadata?(node, keep_name: true, keep_name_span: true, keep_header: true) &&
-             children.size == 1 && proc_type && proc_type.kind.proc_type? &&
-             name && @layout.valid_identifier_spelling?(name, allow_suffix: false) && name_span &&
-             @layout.span_matches?(name_span, name) && marker && marker.end_byte == marker.start_byte + 1 &&
+             formal_layout_valid &&
+             marker && proc_type && marker.end_byte == marker.start_byte + 1 &&
              @layout.span_matches?(marker, "&") && marker.start_byte == node.span.start_byte &&
-             name_span.start_byte == marker.end_byte && node.span.end_byte == proc_type.span.end_byte &&
-             valid_colon_gap?(name_span.end_byte, proc_type.span.start_byte)
-        raise ArgumentError.new("MethodBlockParameter requires an exact '&name : ProcType' source shape")
+             node.span.end_byte == proc_type.span.end_byte
+        raise ArgumentError.new("MethodBlockParameter requires an exact named or anonymous typed Proc source shape")
       end
     end
 
@@ -48,18 +62,97 @@ module AdamasV2
       inputs = children.first?
       output = children[1]?
       arrow = node.header_span
+      valid_output = true
+      if output
+        valid_output = relative_path?(output) || output.kind.wildcard_type?
+      end
       unless clean_metadata?(node, keep_header: true) && children.size.in?(1, 2) && inputs && inputs.kind.proc_type_inputs? &&
-             (output.nil? || relative_path?(output)) && arrow && @layout.span_matches?(arrow, "->") &&
+             valid_output && arrow && @layout.span_matches?(arrow, "->") &&
              arrow.end_byte == arrow.start_byte + 2 && node.span.start_byte == inputs.span.start_byte &&
              inputs.span.end_byte <= arrow.start_byte && horizontal_only?(inputs.span.end_byte, arrow.start_byte) &&
              (!inputs.children.empty? || inputs.span.start_byte == arrow.start_byte && inputs.span.end_byte == arrow.start_byte) &&
              (output ? horizontal_only?(arrow.end_byte, output.span.start_byte) && node.span.end_byte == output.span.end_byte : node.span.end_byte == arrow.end_byte) &&
              !(inputs.children.empty? && output.nil?)
-        raise ArgumentError.new("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path output")
+        raise ArgumentError.new("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
       end
       if output.nil? && inputs.children.size != 1
         raise ArgumentError.new("omitted ProcType output requires exactly one input")
       end
+      if output && output.kind.wildcard_type? && !inputs.children.empty?
+        raise ArgumentError.new("WildcardType Proc output requires zero Proc inputs")
+      end
+    end
+
+    private def validate_wildcard!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      unless clean_metadata?(node) && children.empty? && node.span.end_byte == node.span.start_byte + 1 &&
+             @revision.byte_at(node.span.start_byte) == '_'.ord.to_u8 && exact_underscore_token?(node.span)
+        raise ArgumentError.new("WildcardType requires one exact underscore token and no metadata")
+      end
+    end
+
+    private def exact_underscore_token?(span : SourceSpan) : Bool
+      return false if span.start_byte < 0 || span.end_byte > @revision.byte_size
+      return false if span.start_byte > 0 && identifier_part_before?(span.start_byte)
+      return false if identifier_part_or_suffix_after?(span.end_byte)
+
+      true
+    end
+
+    private def identifier_part_before?(offset : Int64) : Bool
+      return false if offset <= 0
+
+      codepoint_before(offset).try { |codepoint| identifier_part_codepoint?(codepoint) } || false
+    end
+
+    private def identifier_part_or_suffix_after?(offset : Int64) : Bool
+      return false if offset >= @revision.byte_size
+
+      byte = @revision.byte_at(offset)
+      return true if byte == '?'.ord.to_u8
+      return true if byte == '!'.ord.to_u8 && !(offset + 1 < @revision.byte_size && @revision.byte_at(offset + 1) == '='.ord.to_u8)
+
+      codepoint_at(offset).try { |codepoint| identifier_part_codepoint?(codepoint) } || false
+    end
+
+    private def identifier_part_codepoint?(codepoint : Int32) : Bool
+      codepoint == '_'.ord ||
+        (codepoint >= 'a'.ord && codepoint <= 'z'.ord) ||
+        (codepoint >= 'A'.ord && codepoint <= 'Z'.ord) ||
+        (codepoint >= '0'.ord && codepoint <= '9'.ord) ||
+        codepoint > 0x9f
+    end
+
+    private def codepoint_before(offset : Int64) : Int32?
+      return nil if offset <= 0 || offset > @revision.byte_size
+
+      start = offset - 1
+      while start > 0 && (@revision.byte_at(start) & 0xc0_u8) == 0x80_u8
+        start -= 1
+      end
+      codepoint_at(start)
+    end
+
+    private def codepoint_at(offset : Int64) : Int32?
+      return nil if offset < 0 || offset >= @revision.byte_size
+
+      first = @revision.byte_at(offset).to_i32
+      return first if first < 0x80
+      if first < 0xe0
+        return nil if offset + 1 >= @revision.byte_size
+        second = @revision.byte_at(offset + 1).to_i32
+        return ((first & 0x1f) << 6) | (second & 0x3f)
+      end
+      if first < 0xf0
+        return nil if offset + 2 >= @revision.byte_size
+        second = @revision.byte_at(offset + 1).to_i32
+        third = @revision.byte_at(offset + 2).to_i32
+        return ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f)
+      end
+      return nil if offset + 3 >= @revision.byte_size
+      second = @revision.byte_at(offset + 1).to_i32
+      third = @revision.byte_at(offset + 2).to_i32
+      fourth = @revision.byte_at(offset + 3).to_i32
+      ((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f)
     end
 
     private def validate_inputs!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
@@ -89,9 +182,10 @@ module AdamasV2
       node.kind.path? && !node.path_is_absolute && node.child_count == 1
     end
 
-    private def valid_colon_gap?(start_byte : Int64, end_byte : Int64) : Bool
+    private def valid_colon_gap?(start_byte : Int64, end_byte : Int64, require_gap : Bool = false) : Bool
       colon = skip_horizontal(start_byte, end_byte)
       return false unless colon
+      return false if require_gap && colon == start_byte
       colon < end_byte && @revision.byte_at(colon) == ':'.ord.to_u8 && horizontal_only?(colon + 1, end_byte)
     end
 
@@ -150,6 +244,26 @@ module AdamasV2
           unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.proc_type? &&
                  @nodes[parent_index_for_node].children.first? == node.ref
             raise ArgumentError.new("ProcTypeInputs must be the first child of ProcType")
+          end
+        when .wildcard_type?
+          unless parent_index_for_node && parent_index_for_node >= 0
+            raise ArgumentError.new("WildcardType must be the output child of an anonymous zero-input ProcType")
+          end
+          proc_type = @nodes[parent_index_for_node]
+          inputs_ref = proc_type.children.first?
+          inputs_node = inputs_ref.try { |ref| @nodes[ref.index.to_i32]? }
+          unless proc_type.kind.proc_type? && proc_type.children.size == 2 && proc_type.children.last == node.ref &&
+                 inputs_node && inputs_node.kind.proc_type_inputs? && inputs_node.children.empty?
+            raise ArgumentError.new("WildcardType must be the output child of an anonymous zero-input ProcType")
+          end
+          formal_index = parent_index[parent_index_for_node]?
+          unless formal_index && formal_index >= 0
+            raise ArgumentError.new("WildcardType ProcType must belong to an anonymous MethodBlockParameter")
+          end
+          formal = @nodes[formal_index]
+          unless formal.kind.method_block_parameter? && formal.name.nil? && formal.name_span.nil? &&
+                 formal.children.first? == proc_type.ref
+            raise ArgumentError.new("WildcardType ProcType must belong to an anonymous MethodBlockParameter")
           end
         end
       end
