@@ -275,7 +275,8 @@ module AdamasV2
           expression_continuation,
           control_body_statement_continuation,
           method_call_block_condition_continuation(true),
-          method_if_condition_continuation
+          method_if_condition_continuation,
+          method_while_condition_continuation
         )
       end
 
@@ -525,6 +526,7 @@ module AdamasV2
       call_block_body_brace_grant : CallBlockBodyAssignmentBraceGrant? = nil,
       assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil,
       statement_slot : StatementSlot = StatementSlot::Disabled,
+      rhs_expression : ExpressionContinuation? = nil,
     ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
       unless assign.kind.assign?
@@ -630,13 +632,16 @@ module AdamasV2
                   @expressions.attach_proc_body_brace_call_block(expression, context, grant)
                 end
               else
-                expression = parse_expression(
-                  context,
-                  allow_specialized_assignments,
-                  allow_call_block,
-                  allow_class_variable_op_assignments: allow_class_variable_op_assignments
-                )
-                expression
+                if continuation = rhs_expression
+                  continuation.call(context)
+                else
+                  parse_expression(
+                    context,
+                    allow_specialized_assignments,
+                    allow_call_block,
+                    allow_class_variable_op_assignments: allow_class_variable_op_assignments
+                  )
+                end
               end
       @session.bind(target.value)
       target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
@@ -816,6 +821,26 @@ module AdamasV2
                     end
         reject_block_if_compound_assignment!(condition)
         condition
+      end
+    end
+
+    private def method_while_condition_continuation : ExpressionContinuation
+      ->(context : StatementContext) do
+        token = @session.current_token
+        if token && assignment_ahead?(token)
+          # Preserve the While condition's expression-only RHS grammar. In
+          # particular, do not route it through Parser#parse_expression,
+          # which adds statement-level postfix-control handling.
+          parse_assignment(
+            token,
+            context,
+            false,
+            false,
+            rhs_expression: ->(rhs_context : StatementContext) { @expressions.parse(rhs_context) }
+          )
+        else
+          @expressions.parse(context)
+        end
       end
     end
 

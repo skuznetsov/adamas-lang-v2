@@ -36,6 +36,7 @@ module AdamasV2
       statements : StatementContinuation,
       postfix_conditions : ExpressionContinuation,
       if_conditions : ExpressionContinuation,
+      while_conditions : ExpressionContinuation,
     ) : NodeRef
       unless context.method_body?
         @session.unsupported(keyword.span, "method control form is outside its admitted context")
@@ -51,7 +52,7 @@ module AdamasV2
         when "unless"
           return parse_block(keyword, slot, expressions, statements)
         when "while"
-          return parse_while(keyword, slot, expressions, statements)
+          return parse_while(keyword, slot, while_conditions, statements)
         when "return"
           return parse_return(keyword, context, expressions, postfix_conditions)
         when "break", "next"

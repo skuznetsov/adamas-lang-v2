@@ -62,7 +62,8 @@ module AdamasV2
         expression_continuation,
         control_body_statements,
         unless_postfix_conditions,
-        if_conditions
+        if_conditions,
+        expression_continuation
       )
       node = @session.node_for(expression)
       unless valid_measured_unless_return?(expression)
@@ -113,7 +114,8 @@ module AdamasV2
         expression_continuation,
         control_body_statements,
         reject_postfix,
-        reject_postfix
+        reject_postfix,
+        expression_continuation
       )
     end
   end
