@@ -31,7 +31,8 @@ module AdamasV2
 
     private def admitted_transfer?(index : Int32, parents : Array(Int32)) : Bool
       return false unless parents.size == @nodes.size && index >= 0 && index < @nodes.size
-      valid_statement_location?(index, parents, false, false, 0)
+      valid_statement_location?(index, parents, false, false, 0) ||
+        DirectSelfWhileTransferOwnerFact.valid?(@revision, @nodes, index, parents)
     end
 
     # Walk only statement-body child edges. `in_while_body` is the sole
