@@ -1,0 +1,344 @@
+require "../spec_helper"
+
+private def proc_body_named_call_parse(source : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("proc-body-named-call", "mem://proc-body-named-call/spec", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def proc_body_named_call_text(
+  tree : AdamasV2::SyntaxTree,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def proc_body_named_call_clone(
+  node : AdamasV2::SyntaxNode,
+  children : Array(AdamasV2::NodeRef) = node.children,
+  name_span : AdamasV2::SourceSpan? = node.name_span,
+  path_is_absolute : Bool = node.path_is_absolute,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    node.kind,
+    node.span,
+    node.name,
+    node.value,
+    children,
+    node.call_form,
+    name_span,
+    path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span
+  )
+end
+
+module AdamasV2
+  def self.proc_body_named_call_validate_owner(
+    tree : SyntaxTree,
+    nodes : Array(SyntaxNode),
+  ) : Nil
+    parent_index = Array(Int32).new(nodes.size, -1)
+    nodes.each_with_index do |parent, parent_slot|
+      parent.children.each do |child|
+        parent_index[child.index.to_i32] = parent_slot.to_i32
+      end
+    end
+    NamedCallArgumentsOwnerValidator.new(
+      tree.revision,
+      nodes,
+      tree.root,
+      NamedCallArgumentsSourceIndex.new(tree.revision, nodes)
+    ).validate_ownership!(parent_index)
+  end
+end
+
+private def proc_body_named_call_expect_unsupported(source : String) : AdamasV2::ParseResult
+  result = proc_body_named_call_parse(source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.tree.should be_nil
+  result.root.should be_nil
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  result
+end
+
+describe "source-owned named calls in typed Proc bodies" do
+  it "preserves the admitted module callback with a plain bound-parameter body" do
+    source = <<-CR
+      module ProcBodyNamedCallPlainProbe
+        result = Factory.build(callback: ->(option : Int32) { option })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    tree.resolve(tree.root).kind.module_def?.should be_true
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+    value = tree.resolve(body.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("option")
+    proc_body_named_call_text(tree, value.span).should eq("option")
+  end
+
+  it "admits a source-owned receiver named call and nested named-call value" do
+    source = <<-CR
+      module ProcBodyNamedCallNestedValueProbe
+        result = Factory.build(callback: ->(option : Int32) {
+          Configure.run(config: Options.new(limit: option), label: "checked")
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    proc_body_named_call_text(tree, call.span).should eq(
+      "Configure.run(config: Options.new(limit: option), label: \"checked\")"
+    )
+    proc_body_named_call_text(tree, call.name_span.not_nil!).should eq("run")
+    call.children.size.should eq(3)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    proc_body_named_call_text(tree, receiver.span).should eq("Configure")
+
+    outer_arguments = call.children.skip(1).map { |ref| tree.resolve(ref) }
+    outer_arguments.map(&.kind.to_s).should eq(["NamedArgument", "NamedArgument"])
+    outer_arguments.map(&.name).should eq(["config", "label"])
+    outer_arguments.each do |argument|
+      argument.children.size.should eq(1)
+      tree.named_call_argument_member?(argument.ref).should be_true
+      key_span = argument.name_span.not_nil!
+      proc_body_named_call_text(tree, key_span).should eq(argument.name)
+      argument.span.start_byte.should eq(key_span.start_byte)
+      argument.span.end_byte.should eq(tree.resolve(argument.children.first).span.end_byte)
+    end
+
+    nested_call = tree.resolve(outer_arguments.first.children.first)
+    nested_call.kind.call?.should be_true
+    nested_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    proc_body_named_call_text(tree, nested_call.span).should eq("Options.new(limit: option)")
+    nested_call.children.size.should eq(2)
+    nested_argument = tree.resolve(nested_call.children.last)
+    nested_argument.kind.named_argument?.should be_true
+    nested_argument.name.should eq("limit")
+    tree.named_call_argument_member?(nested_argument.ref).should be_true
+    nested_value = tree.resolve(nested_argument.children.first)
+    nested_value.kind.var?.should be_true
+    nested_value.name.should eq("option")
+    proc_body_named_call_text(tree, nested_value.span).should eq("option")
+  end
+
+  it "admits a named constructor call in the receiver slot of a named call" do
+    source = <<-CR
+      module ProcBodyNamedCallReceiverProbe
+        result = Factory.build(callback: ->(option : Int32) {
+          Options.new(limit: option).run(value: option)
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    proc_body_named_call_text(tree, call.span).should eq("Options.new(limit: option).run(value: option)")
+
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.call?.should be_true
+    receiver.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    proc_body_named_call_text(tree, receiver.span).should eq("Options.new(limit: option)")
+    argument = tree.resolve(receiver.children.last)
+    argument.kind.named_argument?.should be_true
+    argument.name.should eq("limit")
+    tree.named_call_argument_member?(argument.ref).should be_true
+  end
+
+  it "keeps absolute Path calls outside the bounded Proc-body route" do
+    relative_source = <<-CR
+      module ProcBodyNamedCallAbsolutePathProbe
+        result = Factory.build(callback: ->(option : Int32) {
+          Configure.run(value: option)
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(relative_source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "run" && node.call_form == AdamasV2::CallForm::ReceiverParenthesized
+    end.not_nil!
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    receiver.path_is_absolute.should be_false
+
+    # Source spelling remains relative; only the AST metadata is forged.
+    forged_receiver = proc_body_named_call_clone(receiver, path_is_absolute: true)
+    forged_nodes = tree.nodes.map { |node| node.ref == receiver.ref ? forged_receiver : node }
+    expect_raises(ArgumentError) do
+      AdamasV2.proc_body_named_call_validate_owner(tree, forged_nodes)
+    end
+
+    absolute_source = relative_source.sub("Configure.run", "::Configure.run")
+    proc_body_named_call_expect_unsupported(absolute_source)
+  end
+
+  it "replays a Proc-local binding when a later named-call value reads it" do
+    source = <<-CR
+      module ProcBodyNamedCallLocalProbe
+        result = Factory.build(callback: ->(seed : Int32) {
+          local = seed
+          configure(value: local)
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.children.size.should eq(2)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    assignment_target = tree.resolve(assignment.children.first)
+    assignment_target.kind.var?.should be_true
+    assignment_target.name.should eq("local")
+    call = tree.resolve(body.children.last)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    argument = tree.resolve(call.children.last)
+    argument.kind.named_argument?.should be_true
+    argument.name.should eq("value")
+    value = tree.resolve(argument.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("local")
+    proc_body_named_call_text(tree, value.span).should eq("local")
+  end
+
+  it "retains self-initialization rejection in the admitted module callback route" do
+    source = <<-CR
+      module ProcBodyNamedCallSelfInitializationProbe
+        result = Factory.build(callback: ->(seed : Int32) { fresh = fresh })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+  end
+
+  it "rejects a named-call value that reads its assignment target during initialization" do
+    source = <<-CR
+      module ProcBodyNamedCallNamedSelfInitializationProbe
+        result = Factory.build(callback: ->(seed : Int32) {
+          fresh = configure(value: fresh)
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+  end
+
+  it "keeps Proc-body call and named-argument source ownership independent of tree ancestry" do
+    source = <<-CR
+      module ProcBodyNamedCallMutationProbe
+        result = Factory.build(callback: ->(option : Int32) {
+          Configure.run(config: 1, label: 2)
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "run" && node.call_form == AdamasV2::CallForm::ReceiverParenthesized
+    end.not_nil!
+    arguments = call.children.skip(1).map { |ref| tree.resolve(ref) }
+    arguments.map(&.name).should eq(["config", "label"])
+
+    # Moving a real key below the receiver Path preserves one parent for the
+    # NamedArgument but removes its direct Call slot. Exercise the source owner
+    # directly so generic tree-shape rejection cannot be the signal.
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    moved_argument = arguments.first
+    moved_receiver = proc_body_named_call_clone(receiver, [moved_argument.ref])
+    remaining_call = proc_body_named_call_clone(call, [call.children.first, arguments.last.ref])
+    moved_nodes = tree.nodes.map do |node|
+      if node.ref == receiver.ref
+        moved_receiver
+      elsif node.ref == call.ref
+        remaining_call
+      else
+        node
+      end
+    end
+    expect_raises(ArgumentError) do
+      AdamasV2.proc_body_named_call_validate_owner(tree, moved_nodes)
+    end
+
+    # Reordering direct named children leaves the parent map intact, but must
+    # fail the byte scanner's source-order reconciliation.
+    reordered_call = proc_body_named_call_clone(call, [call.children.first, arguments.last.ref, arguments.first.ref])
+    reordered_nodes = tree.nodes.map { |node| node.ref == call.ref ? reordered_call : node }
+    expect_raises(ArgumentError) do
+      AdamasV2.proc_body_named_call_validate_owner(tree, reordered_nodes)
+    end
+
+    # A span borrowed from a sibling key is not source ownership for this key,
+    # even though both names are present in the same admitted Proc body.
+    wrong_key = proc_body_named_call_clone(arguments.first, name_span: arguments.last.name_span)
+    wrong_key_nodes = tree.nodes.map { |node| node.ref == arguments.first.ref ? wrong_key : node }
+    expect_raises(ArgumentError) do
+      AdamasV2.proc_body_named_call_validate_owner(tree, wrong_key_nodes)
+    end
+  end
+
+  it "continues to refuse nested Proc ownership under a body named argument" do
+    source = <<-CR
+      module ProcBodyNamedCallNestedProcGuard
+        result = Factory.build(callback: ->(option : Int32) {
+          Configure.run(handler: ->(inner : Int32) { inner })
+        })
+      end
+    CR
+    proc_body_named_call_expect_unsupported(source)
+  end
+
+  it "continues to refuse a named call attached to a Proc-body block" do
+    source = <<-CR
+      module ProcBodyNamedCallAttachedBlockGuard
+        result = Factory.build(callback: ->(option : Int32) {
+          Configure.run(value: option) { option }
+        })
+      end
+    CR
+    proc_body_named_call_expect_unsupported(source)
+  end
+end

@@ -264,7 +264,6 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
       {"nested-begin-rhs", "->(seed : Int32) { value = begin\nbegin\nwork\nrescue nested : Fault\nnested\nend\nrescue outer : Fault\nouter\nend }"},
       {"op-assignment-rhs", "->(seed : Int32) { value = 1; value += begin\nwork\nrescue error : Fault\nerror\nend }"},
       {"nonlocal-assignment-target", "->(seed : Int32) { @value = begin\nwork\nrescue error : Fault\nerror\nend }"},
-      {"standalone-proc-named-call", "->(seed : Int32) { FileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\") }"},
       {"rescue-arm-named-call", "->(seed : Int32) { value = begin\nwork\nrescue error : Fault\nFileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\")\nend }"},
     ]
 
@@ -272,6 +271,44 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
       label, source = entry
       proc_body_begin_rescue_unsupported!(source, label)
     end
+  end
+
+  it "admits a root typed Proc with a direct named call and bound parameter value" do
+    source = "->(seed : Int32) { FileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\") }"
+    result = proc_body_begin_rescue_parse(source, "standalone-proc-named-call")
+    tree = proc_body_begin_rescue_tree!(result, "standalone-proc-named-call")
+    proc_node = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    proc_children = proc_node.children.map { |ref| tree.resolve(ref) }
+    proc_children.map(&.kind.proc_literal_parameter?).should eq([false, true, false])
+    parameter = proc_children[1]
+    parameter.name.should eq("seed")
+    parameter.children.size.should eq(1)
+    parameter_type = tree.resolve(parameter.children.first)
+    parameter_type.kind.path?.should be_true
+    proc_body_begin_rescue_text(result, parameter_type.span).should eq("Int32")
+
+    body = proc_children.last
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("new")
+    call.children.size.should eq(4)
+
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    proc_body_begin_rescue_text(result, receiver.span).should eq("FileSourceProvider")
+
+    named = call.children[1..].map { |ref| tree.resolve(ref) }
+    named.map(&.kind.named_argument?).should eq([true, true, true])
+    named.map(&.name).should eq(["project_root", "workspace_id", "resolution_root_id"] of String?)
+    named.each { |argument| tree.named_call_argument_member?(argument.ref).should be_true }
+
+    seed = tree.resolve(named.first.children.first)
+    seed.kind.var?.should be_true
+    seed.name.should eq("seed")
+    proc_body_begin_rescue_text(result, seed.span).should eq("seed")
   end
 
   it "restores rescue-only names after Proc scope while keeping them ordered inside it" do

@@ -17,6 +17,7 @@ module AdamasV2
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
+    @proc_body_named_call_shape_cache : Hash(Int32, Bool)
 
     def initialize(
       @revision : SourceRevision,
@@ -43,6 +44,7 @@ module AdamasV2
       @type_arguments_by_key = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
         nodes[start_byte] = [] of SyntaxNode
       end
+      @proc_body_named_call_shape_cache = {} of Int32 => Bool
       @nodes.each do |node|
         if node.kind.call?
           @calls_by_span[{node.span.start_byte, node.span.end_byte}] << node
@@ -61,6 +63,7 @@ module AdamasV2
       raise ArgumentError.new("named-call source index is incomplete") unless @source_index.complete?
       @root.validate_for!(@root.owner, @nodes.size.to_i64)
       parent_slot = build_parent_slots(parent_index)
+      @proc_body_named_call_shape_cache = {} of Int32 => Bool
       if begin_rescue_owner = @begin_rescue_owner
         raise ArgumentError.new(ERROR) unless begin_rescue_owner.parent_routes_match?(parent_index, parent_slot)
       end
@@ -284,10 +287,10 @@ module AdamasV2
         raise ArgumentError.new(ERROR)
       end
 
-      if @call_block_owner_validator.requires_attached_route?(call, occurrence, parent_index)
+      if @call_block_owner_validator.requires_attached_route?(call, occurrence, parent_index, parent_slot)
         @call_block_owner_validator.validate_attached_occurrence!(call, occurrence, parent_index, parent_slot)
       else
-        validate_method_body_ancestry!(call, parent_index)
+        validate_method_body_ancestry!(call, parent_index, parent_slot)
       end
 
       unless call_fact.opening_paren_span.start_byte < call_fact.closing_paren_span.start_byte &&
@@ -318,12 +321,26 @@ module AdamasV2
 
     # Source discovery alone does not grant ownership. The actual parent map
     # must carry this call through expression-only wrappers to an admitted
-    # nominal method body, or through the single nominal assignment Path-call
-    # route. This rejects detached/rooted subtrees, block-owned calls, and the
-    # separate top-level path-receiver parser corridor.
-    private def validate_method_body_ancestry!(call : SyntaxNode, parent_index : Array(Int32)) : Nil
+    # nominal method body, or one of the bounded assignment/Proc routes. This
+    # rejects detached/rooted subtrees, block-owned calls, and top-level
+    # path-receiver parser corridors.
+    private def validate_method_body_ancestry!(
+      call : SyntaxNode,
+      parent_index : Array(Int32),
+      parent_slot : Array(Int32),
+    ) : Nil
       call_index = call.ref.index.to_i32
       if NominalAssignmentPathCallOwnerFact.authenticate(@nodes, @layout, call_index, parent_index)
+        return
+      end
+      if ProcBodyNamedCallOwnerFact.authenticate(
+           @nodes,
+           @layout,
+           call_index,
+           parent_index,
+           parent_slot,
+           @proc_body_named_call_shape_cache
+         )
         return
       end
 

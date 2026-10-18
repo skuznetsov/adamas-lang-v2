@@ -5,6 +5,9 @@ module AdamasV2
     @layout : SyntaxSourceLayout
     @block_parameter_validator : BlockParameterMetadataValidator
     @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @owner_parent_index : Array(Int32)
+    @owner_parent_slot : Array(Int32)
+    @owner_named_call_shape_cache : Hash(Int32, Bool)
 
     def initialize(
       @revision : SourceRevision,
@@ -14,6 +17,9 @@ module AdamasV2
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
+      @owner_parent_index = [] of Int32
+      @owner_parent_slot = [] of Int32
+      @owner_named_call_shape_cache = {} of Int32 => Bool
     end
 
     # ParseSession calls this before publishing an arena. Malformed topology or
@@ -25,6 +31,9 @@ module AdamasV2
       return first_related unless valid_tree_routes?
 
       parents, slots = build_parent_routes
+      @owner_parent_index = parents
+      @owner_parent_slot = slots
+      @owner_named_call_shape_cache = {} of Int32 => Bool
       @nodes.each_with_index do |node, index|
         case node.kind
         when .proc_literal?
@@ -42,7 +51,13 @@ module AdamasV2
       unless parent_index.size == @nodes.size && valid_tree_routes?
         raise ArgumentError.new("ProcLiteral ownership requires a complete syntax tree")
       end
-      slots = parent_slots
+      parents, slots = build_parent_routes
+      unless parent_index == parents
+        raise ArgumentError.new("ProcLiteral ownership parent routes must match the syntax arena")
+      end
+      @owner_parent_index = parents
+      @owner_parent_slot = slots
+      @owner_named_call_shape_cache = {} of Int32 => Bool
       @nodes.each_with_index do |node, index|
         case node.kind
         when .proc_literal?
@@ -136,17 +151,6 @@ module AdamasV2
         end
       end
       {parents, slots}
-    end
-
-    private def parent_slots : Array(Int32)
-      slots = Array(Int32).new(@nodes.size, -1)
-      @nodes.each_with_index do |node, parent|
-        node.children.each_with_index do |ref, slot|
-          child = ref.index.to_i32
-          slots[child] = slot.to_i32 if child >= 0 && child < slots.size
-        end
-      end
-      slots
     end
 
     private def admitted_owner?(index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
@@ -444,6 +448,9 @@ module AdamasV2
             return false
           end
           node.children.each { |child| pending << child }
+        when .named_argument?
+          return false unless admitted_proc_body_named_argument?(node)
+          pending << node.children.first
         when .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
           node.children.each { |child| pending << child }
         when .nilable_cast?, .is_a_predicate?
@@ -458,6 +465,28 @@ module AdamasV2
         end
       end
       true
+    end
+
+    private def admitted_proc_body_named_argument?(argument : SyntaxNode) : Bool
+      return false unless argument.children.size == 1 && argument.name && argument.name_span
+      argument_index = argument.ref.index.to_i32
+      call_index = @owner_parent_index[argument_index]?
+      argument_slot = @owner_parent_slot[argument_index]?
+      return false unless call_index && call_index >= 0
+      call = @nodes[call_index]?
+      return false unless call && call.kind.call? && argument_slot && argument_slot >= 0 &&
+                          call.children[argument_slot]? == argument.ref
+      value = resolve_ref(argument.children.first)
+      return false unless value && valid_proc_named_argument_shell?(argument, value)
+
+      !ProcBodyNamedCallOwnerFact.authenticate(
+        @nodes,
+        @layout,
+        call_index,
+        @owner_parent_index,
+        @owner_parent_slot,
+        @owner_named_call_shape_cache
+      ).nil?
     end
 
     private def admitted_body_call?(node : SyntaxNode) : Bool

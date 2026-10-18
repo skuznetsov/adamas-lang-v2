@@ -10,6 +10,7 @@ module AdamasV2
     @layout : SyntaxSourceLayout
     @revision : SourceRevision
     @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @proc_body_named_call_shape_cache : Hash(Int32, Bool)
 
     def initialize(
       @nodes : Array(SyntaxNode),
@@ -18,6 +19,7 @@ module AdamasV2
       @revision : SourceRevision,
       @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
     )
+      @proc_body_named_call_shape_cache = {} of Int32 => Bool
     end
 
     # ParseSession calls this before publishing the arena. Expected owner
@@ -44,7 +46,7 @@ module AdamasV2
         call = @nodes[call_parent]?
         return argument unless call && call.kind.call?
 
-        next unless requires_attached_route?(call, occurrence, parent_index)
+        next unless requires_attached_route?(call, occurrence, parent_index, parent_slot)
         return argument unless valid_attached_occurrence?(call, occurrence, parent_index, parent_slot)
       end
       nil
@@ -54,6 +56,7 @@ module AdamasV2
       call : SyntaxNode,
       occurrence : NamedCallArgumentsOccurrenceFact,
       parent_index : Array(Int32),
+      parent_slot : Array(Int32),
     ) : Bool
       return true if @source_index.inside_do_body?(occurrence.call_span)
       nominal_assignment_route = NominalAssignmentPathCallOwnerFact.authenticate(
@@ -62,10 +65,18 @@ module AdamasV2
         call.ref.index.to_i32,
         parent_index
       )
+      proc_body_route = ProcBodyNamedCallOwnerFact.authenticate(
+        @nodes,
+        @layout,
+        call.ref.index.to_i32,
+        parent_index,
+        parent_slot,
+        @proc_body_named_call_shape_cache
+      )
 
       if call.call_form.try(&.receiver_parenthesized?) == true
         receiver = call.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
-        return true if receiver && receiver.kind.path? && nominal_assignment_route.nil?
+        return true if receiver && receiver.kind.path? && nominal_assignment_route.nil? && proc_body_route.nil?
       end
 
       current_index = call.ref.index.to_i32
@@ -89,7 +100,7 @@ module AdamasV2
       parent_index : Array(Int32),
       parent_slot : Array(Int32),
     ) : Nil
-      return unless requires_attached_route?(call, occurrence, parent_index)
+      return unless requires_attached_route?(call, occurrence, parent_index, parent_slot)
 
       unless valid_attached_occurrence?(call, occurrence, parent_index, parent_slot)
         raise ArgumentError.new(ERROR)

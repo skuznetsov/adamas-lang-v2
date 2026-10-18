@@ -761,8 +761,23 @@ describe "bounded typed Proc body statements" do
     expression.children.size.should eq(2)
   end
 
-  it "refuses named arguments in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { identity(value: value) }")
+  it "admits source-owned named arguments in a Proc body" do
+    result = proc_body_statement_parse("->(value : Int32) { identity(value: value) }")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    argument = tree.resolve(call.children.first)
+    argument.kind.named_argument?.should be_true
+    argument.name.should eq("value")
+    tree.named_call_argument_member?(argument.ref).should be_true
+    value = tree.resolve(argument.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("value")
   end
 
   it "refuses array literals in a Proc body" do
