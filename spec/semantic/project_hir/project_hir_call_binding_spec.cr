@@ -29,7 +29,7 @@ private class ProjectHirSpecWorkspace
   end
 
   def write(name : String, bytes : String) : Nil
-    unless ["main.cr", "lib.cr"].includes?(name)
+    unless ["main.cr", "lib.cr", "leaf.cr"].includes?(name)
       raise ArgumentError.new("fixture name is outside the owned workspace")
     end
     unless @owned && !File.symlink?(@root) && Dir.exists?(@root)
@@ -40,7 +40,7 @@ private class ProjectHirSpecWorkspace
   end
 
   def path(name : String) : String
-    unless ["main.cr", "lib.cr"].includes?(name)
+    unless ["main.cr", "lib.cr", "leaf.cr"].includes?(name)
       raise ArgumentError.new("fixture name is outside the owned workspace")
     end
     File.expand_path(name, @root)
@@ -104,6 +104,29 @@ end
 
 private def project_hir_lib_key(parsed : AdamasV2::ParsedSourceSnapshot) : AdamasV2::SourceUnitKey
   parsed.sources.units.values.find { |unit| unit.key.uri.ends_with?("/lib.cr") }.not_nil!.key
+end
+
+private def project_hir_reversed_parse_order(parsed : AdamasV2::ParsedSourceSnapshot) : AdamasV2::ParsedSourceSnapshot
+  reversed = {} of AdamasV2::SourceUnitKey => AdamasV2::ParseResult
+  parses = parsed.parses
+  parses.keys.reverse_each { |key| reversed[key] = parses[key] }
+  AdamasV2::ParsedSourceSnapshot.new(parsed.sources, reversed, parsed.diagnostics, parsed.readiness)
+end
+
+private def project_hir_expect_complete_capture(
+  parsed : AdamasV2::ParsedSourceSnapshot,
+  unit_count : Int32,
+  require_edge_count : Int32,
+) : Nil
+  parsed.readiness.ready_for_semantic_phase?.should be_true
+  parsed.diagnostic_count.should eq(0)
+  parsed.sources.closure_status.captured_for_local_profile?.should be_true
+  parsed.sources.capture_status.stable?.should be_true
+  parsed.sources.contains_pinned_sources?.should be_false
+  parsed.sources.units.size.should eq(unit_count)
+  parsed.parses.size.should eq(unit_count)
+  parsed.sources.local_requires.size.should eq(require_edge_count)
+  parsed.parses.values.each { |parse| parse.status.should eq(AdamasV2::ParseStatus::Complete) }
 end
 
 private def project_hir_main_receiver_ref(parsed : AdamasV2::ParsedSourceSnapshot) : AdamasV2::NodeRef
@@ -171,6 +194,203 @@ describe "bounded cross-unit HIR receiver binding" do
       index_a.resolve_node(call_a).kind.should eq(AdamasV2::SyntaxNodeKind::Call)
       expect_raises(ArgumentError) { index_b.inventory.sources.handle(call_a.source_ref) }
       expect_raises(ArgumentError) { index_b.resolve_node(call_a) }
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "indexes transitive multi-method closures and root calls independent of parse-map order" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", <<-CR)
+        require "./lib"
+        require "./leaf"
+        HirProbeBox.first()
+        HirProbeBox.second()
+        HirProbeOtherBox.third()
+        CR
+      workspace.write("lib.cr", <<-CR)
+        require "./leaf"
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          def self.first : HirProbeResultA
+            HirProbeResultA.new
+          end
+          def self.second : HirProbeResultB
+            HirProbeResultB.new
+          end
+        end
+        CR
+      workspace.write("leaf.cr", <<-CR)
+        class HirProbeResultB
+        end
+        class HirProbeOtherBox
+          def self.third : HirProbeResultB
+            HirProbeResultB.new
+          end
+        end
+        CR
+
+      parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(parsed, 3, 3)
+
+      normal_result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      normal_result.should be_a(AdamasV2::ProjectHirCallBindingIndex)
+      normal = normal_result.as(AdamasV2::ProjectHirCallBindingIndex)
+      method_identities = normal.inventory.methods.map do |method|
+        "#{method.owner_type.qualified_names.first}.#{method.method_name}->#{method.declared_result_type.qualified_names.first}"
+      end
+      method_identities.should eq([
+        "HirProbeOtherBox.third->HirProbeResultB",
+        "HirProbeBox.first->HirProbeResultA",
+        "HirProbeBox.second->HirProbeResultB",
+      ])
+      binding_identities = normal.bindings.map do |binding|
+        "#{binding.owner_type.qualified_names.first}.#{binding.method_name}->#{binding.declared_result_type.qualified_names.first}"
+      end
+      binding_identities.should eq([
+        "HirProbeBox.first->HirProbeResultA",
+        "HirProbeBox.second->HirProbeResultB",
+        "HirProbeOtherBox.third->HirProbeResultB",
+      ])
+      normal.bindings.all? { |binding| binding.call.source_ref.unit_key.uri.ends_with?("/main.cr") }.should be_true
+
+      reversed_parsed = project_hir_reversed_parse_order(parsed)
+      reversed_result = AdamasV2::ProjectHirCallBindingIndex.build(reversed_parsed, project_hir_budget)
+      reversed_result.should be_a(AdamasV2::ProjectHirCallBindingIndex)
+      reversed = reversed_result.as(AdamasV2::ProjectHirCallBindingIndex)
+      reversed.inventory.methods.map do |method|
+        "#{method.owner_type.qualified_names.first}.#{method.method_name}->#{method.declared_result_type.qualified_names.first}"
+      end.should eq(method_identities)
+      reversed.bindings.map do |binding|
+        "#{binding.owner_type.qualified_names.first}.#{binding.method_name}->#{binding.declared_result_type.qualified_names.first}"
+      end.should eq(binding_identities)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "returns an empty ordered binding index when the root contains no receiver calls" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", "require \"./lib\"\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          def self.answer : HirProbeResultA
+            HirProbeResultA.new
+          end
+        end
+        CR
+
+      parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(parsed, 2, 1)
+      result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      result.should be_a(AdamasV2::ProjectHirCallBindingIndex)
+      index = result.as(AdamasV2::ProjectHirCallBindingIndex)
+      index.bindings.should be_empty
+      index.inventory.methods.map(&.method_name).should eq(["answer"])
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses missing methods, duplicate signatures, unsupported call arity, and method parameters" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("lib.cr", <<-CR)
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          def self.answer : HirProbeResultA
+            HirProbeResultA.new
+          end
+        end
+        CR
+
+      workspace.write("main.cr", "require \"./lib\"\nHirProbeBox.missing()\n")
+      missing_parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(missing_parsed, 2, 1)
+      missing_method = AdamasV2::ProjectHirCallBindingIndex.build(missing_parsed, project_hir_budget)
+      missing_method.should be_a(AdamasV2::ProjectHirRejected)
+      missing_rejection = missing_method.as(AdamasV2::ProjectHirRejected)
+      missing_rejection.code.should eq("UnresolvedCrossUnitCall")
+      missing_rejection.message.should eq("explicit receiver has no unique captured direct method")
+
+      workspace.write("main.cr", "require \"./lib\"\nHirProbeBox.answer(1)\n")
+      wrong_call_parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(wrong_call_parsed, 2, 1)
+      wrong_call_arity = AdamasV2::ProjectHirCallBindingIndex.build(wrong_call_parsed, project_hir_budget)
+      wrong_call_arity.should be_a(AdamasV2::ProjectHirRejected)
+      wrong_call_rejection = wrong_call_arity.as(AdamasV2::ProjectHirRejected)
+      wrong_call_rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      wrong_call_rejection.message.should eq("HIR S0 accepts only a direct zero-argument parenthesized receiver call")
+
+      workspace.write("main.cr", "require \"./lib\"\nHirProbeBox.answer()\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          def self.answer(value : Int32) : HirProbeResultA
+            HirProbeResultA.new
+          end
+        end
+        CR
+      wrong_method_parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(wrong_method_parsed, 2, 1)
+      wrong_method_arity = AdamasV2::ProjectHirCallBindingIndex.build(wrong_method_parsed, project_hir_budget)
+      wrong_method_arity.should be_a(AdamasV2::ProjectHirRejected)
+      wrong_method_rejection = wrong_method_arity.as(AdamasV2::ProjectHirRejected)
+      wrong_method_rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      wrong_method_rejection.message.should eq("method inventory requires one direct zero-argument self method")
+
+      workspace.write("lib.cr", <<-CR)
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          def self.answer : HirProbeResultA
+            HirProbeResultA.new
+          end
+          def self.answer : HirProbeResultA
+            HirProbeResultA.new
+          end
+        end
+        CR
+      duplicate_parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(duplicate_parsed, 2, 1)
+      duplicate_signature = AdamasV2::ProjectHirCallBindingIndex.build(duplicate_parsed, project_hir_budget)
+      duplicate_signature.should be_a(AdamasV2::ProjectHirRejected)
+      duplicate_rejection = duplicate_signature.as(AdamasV2::ProjectHirRejected)
+      duplicate_rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      duplicate_rejection.message.should eq("method inventory contains a duplicate direct signature")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "continues to refuse top-level receiver calls in dependency units" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", "require \"./lib\"\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirProbeResultA
+        end
+        class HirProbeBox
+          def self.answer : HirProbeResultA
+            HirProbeResultA.new
+          end
+        end
+        HirProbeBox.answer()
+        CR
+      parsed = project_hir_capture(workspace)
+      project_hir_expect_complete_capture(parsed, 2, 1)
+      result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      result.should be_a(AdamasV2::ProjectHirRejected)
+      rejection = result.as(AdamasV2::ProjectHirRejected)
+      rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      rejection.message.should eq("HIR S0 refuses unsupported top-level declarations or expressions")
     ensure
       workspace.remove
     end

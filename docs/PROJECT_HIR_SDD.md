@@ -2,7 +2,12 @@
 
 Document status: **VERIFIED within the bounded production slice** — root authenticated the exact format, focused, and dynamic public-suite receipts recorded below.
 
-Current frontier: cold, cross-unit source-owned HIR facts for one direct receiver call, verified only for the exact captured input shape below.
+Historical frontier: cold, cross-unit source-owned HIR facts for one direct receiver call, verified only for the exact captured input shape below.
+
+The [captured-closure successor](PROJECT_HIR_CLOSURE_SDD.md) now removes the
+incidental exact two-unit, one-`./lib`-require, and one-call restrictions.
+The counts, topology limits, and evidence below describe the earlier baseline;
+the successor retains the validated capture and nominal-result authority.
 
 Bounded context: AdamasV2 compiler-internal semantic data built from a complete `ParsedSourceSnapshot` and its validated `ProjectNominalIndexSnapshot`. This is an evolving internal interface, not a stable language, runtime, or external ABI promise.
 

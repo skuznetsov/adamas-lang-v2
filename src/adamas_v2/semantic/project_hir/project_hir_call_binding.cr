@@ -44,36 +44,29 @@ module AdamasV2
       return inventory_result if inventory_result.is_a?(ProjectHirRejected)
       inventory = inventory_result.as(ProjectHirMethodInventory)
       bindings = [] of ProjectHirCallBinding
-      receiver_call_count = 0
-
-      inventory.sources.parse_keys.each do |unit_key|
-        tree = inventory.sources.tree_for(unit_key)
-        top_level_refs(tree).each do |ref|
-          call = tree.resolve(ref)
-          next unless call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true
-          receiver_call_count += 1
-          unless call.children.size == 1 && call.name
-            raise ArgumentError.new("HIR receiver call must be direct and zero-argument")
-          end
-
-          receiver_ref = call.children.first
-          receiver_type = inventory.resolve_root_class_path(unit_key, tree, receiver_ref)
-          method = inventory.method_for(receiver_type.key, call.name.not_nil!)
-          raise ArgumentError.new("explicit receiver has no unique captured direct method") unless method
-
-          bindings << ProjectHirCallBinding.new(
-            inventory.sources.handle(unit_key, tree, call.ref),
-            receiver_type.key,
-            call.name.not_nil!,
-            method.not_nil!.declared_result_type,
-            method.not_nil!
-          )
+      root_key = parsed.sources.root
+      tree = inventory.sources.tree_for(root_key)
+      top_level_refs(tree).each do |ref|
+        call = tree.resolve(ref)
+        next unless call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true
+        unless call.children.size == 1 && call.name
+          raise ArgumentError.new("HIR receiver call must be direct and zero-argument")
         end
+
+        receiver_ref = call.children.first
+        receiver_type = inventory.resolve_root_class_path(root_key, tree, receiver_ref)
+        method = inventory.method_for(receiver_type.key, call.name.not_nil!, 0)
+        raise ArgumentError.new("explicit receiver has no unique captured direct method") unless method
+
+        bindings << ProjectHirCallBinding.new(
+          inventory.sources.handle(root_key, tree, call.ref),
+          receiver_type.key,
+          call.name.not_nil!,
+          method.not_nil!.declared_result_type,
+          method.not_nil!
+        )
       end
 
-      unless receiver_call_count == 1 && bindings.size == 1
-        raise ArgumentError.new("HIR S0 requires exactly one bound root receiver call")
-      end
       new(inventory, bindings)
     rescue ex : ProjectHirNominalPathFailure
       ProjectHirRejected.new(ex.code, ex.message.not_nil!, ex.result)

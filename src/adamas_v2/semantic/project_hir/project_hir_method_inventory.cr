@@ -32,19 +32,27 @@ module AdamasV2
   class ProjectHirMethodInventory
     getter sources : ProjectHirSourceSnapshot
     @methods : Array(ProjectHirMethodRecord)
+    @methods_by_signature : Hash(Tuple(ProjectHirNominalTypeKey, String, Int32), ProjectHirMethodRecord)
 
-    private def initialize(@sources : ProjectHirSourceSnapshot, methods : Array(ProjectHirMethodRecord))
+    private def initialize(
+      @sources : ProjectHirSourceSnapshot,
+      methods : Array(ProjectHirMethodRecord),
+      methods_by_signature : Hash(Tuple(ProjectHirNominalTypeKey, String, Int32), ProjectHirMethodRecord),
+    )
       @methods = methods.dup
+      @methods_by_signature = methods_by_signature.dup
     end
 
     def methods : Array(ProjectHirMethodRecord)
       @methods.dup
     end
 
-    def method_for(owner_type : ProjectHirNominalTypeKey, method_name : String) : ProjectHirMethodRecord?
-      matches = @methods.select { |item| item.owner_type == owner_type && item.method_name == method_name }
-      raise ArgumentError.new("captured method inventory contains duplicate direct candidates") if matches.size > 1
-      matches.first?
+    def method_for(
+      owner_type : ProjectHirNominalTypeKey,
+      method_name : String,
+      arity : Int32 = 0,
+    ) : ProjectHirMethodRecord?
+      @methods_by_signature[{owner_type, method_name, arity}]?
     end
 
     def resolve_root_class_path(unit_key : SourceUnitKey, tree : SyntaxTree, path_ref : NodeRef) : ProjectHirNominalTypeResolution
@@ -109,28 +117,20 @@ module AdamasV2
       return sources if sources.is_a?(ProjectHirRejected)
       captured = sources.as(ProjectHirSourceSnapshot)
       methods = [] of ProjectHirMethodRecord
-      inventory = new(captured, methods)
-      require_count = 0
-      receiver_call_count = 0
+      methods_by_signature = {} of Tuple(ProjectHirNominalTypeKey, String, Int32) => ProjectHirMethodRecord
+      resolver = new(captured, methods, methods_by_signature)
       root_key = parsed.sources.root
-      unless parsed.sources.units.size == 2 && parsed.sources.local_requires.size == 1
-        raise ArgumentError.new("HIR S0 requires exactly a two-unit, one-require captured closure")
-      end
 
-      captured.parse_keys.each do |unit_key|
+      stable_parse_keys(parsed).each do |unit_key|
         tree = captured.tree_for(unit_key)
         top_level_refs(tree).each do |top_ref|
           owner = tree.resolve(top_ref)
+          # ProjectHirSourceSnapshot has already authenticated every require
+          # marker and edge against this captured local closure.
+          next if owner.kind.require?
+
           unless owner.kind.class_def?
-            if unit_key == root_key && owner.kind.require?
-              require_count += 1
-              unless owner.value == "./lib" && owner.children.empty? && owner.name.nil?
-                raise ArgumentError.new("HIR S0 requires one exact root require of ./lib")
-              end
-              next
-            end
             if unit_key == root_key && owner.kind.call?
-              receiver_call_count += 1
               unless owner.call_form.try(&.receiver_parenthesized?) == true && owner.children.size == 1 && owner.name
                 raise ArgumentError.new("HIR S0 accepts only a direct zero-argument parenthesized receiver call")
               end
@@ -142,44 +142,48 @@ module AdamasV2
             raise ArgumentError.new("HIR S0 refuses an incomplete root class declaration")
           end
 
-          owner_type = inventory.resolve_root_class_path(unit_key, tree, owner.children.first)
+          owner_type = resolver.resolve_root_class_path(unit_key, tree, owner.children.first)
           body = tree.resolve(owner.children.last)
           raise ArgumentError.new("root class has a non-nominal body") unless body.kind.nominal_body?
           members = body.children
           next if members.empty?
-          raise ArgumentError.new("method inventory requires one direct method per populated root class") unless members.size == 1
+          members.each do |member_ref|
+            definition = tree.resolve(member_ref)
+            unless definition.kind.method_def? && definition.visibility.nil? && definition.children.size == 3
+              raise ArgumentError.new("method inventory refuses wrapped, overloaded, or unsupported members")
+            end
+            receiver = tree.resolve(definition.children[0])
+            signature = tree.resolve(definition.children[1])
+            method_body = tree.resolve(definition.children[2])
+            unless receiver.kind.method_self_receiver? && receiver.value == "self" &&
+                   signature.kind.method_signature? && signature.children.size == 1 &&
+                   method_body.kind.method_body? && definition.name
+              raise ArgumentError.new("method inventory requires one direct zero-argument self method")
+            end
 
-          definition = tree.resolve(members.first)
-          unless definition.kind.method_def? && definition.visibility.nil? && definition.children.size == 3
-            raise ArgumentError.new("method inventory refuses wrapped, overloaded, or unsupported members")
-          end
-          receiver = tree.resolve(definition.children[0])
-          signature = tree.resolve(definition.children[1])
-          method_body = tree.resolve(definition.children[2])
-          unless receiver.kind.method_self_receiver? && receiver.value == "self" &&
-                 signature.kind.method_signature? && signature.children.size == 1 &&
-                 method_body.kind.method_body? && definition.name
-            raise ArgumentError.new("method inventory requires one direct zero-argument self method")
-          end
+            result_ref = signature.children.first
+            declared_result_type = resolver.resolve_root_class_path(unit_key, tree, result_ref)
+            method_name = String.new(definition.name.not_nil!.to_slice)
+            signature_key = {owner_type.key, method_name, 0}
+            if methods_by_signature.has_key?(signature_key)
+              raise ArgumentError.new("method inventory contains a duplicate direct signature")
+            end
 
-          result_ref = signature.children.first
-          declared_result_type = inventory.resolve_root_class_path(unit_key, tree, result_ref)
-          methods << ProjectHirMethodRecord.new(
-            owner_type.key,
-            definition.name.not_nil!,
-            captured.handle(unit_key, tree, definition.ref),
-            captured.handle(unit_key, tree, signature.ref),
-            captured.handle(unit_key, tree, method_body.ref),
-            declared_result_type.key
-          )
+            record = ProjectHirMethodRecord.new(
+              owner_type.key,
+              method_name,
+              captured.handle(unit_key, tree, definition.ref),
+              captured.handle(unit_key, tree, signature.ref),
+              captured.handle(unit_key, tree, method_body.ref),
+              declared_result_type.key
+            )
+            methods << record
+            methods_by_signature[signature_key] = record
+          end
         end
       end
 
-      unless require_count == 1 && receiver_call_count == 1
-        raise ArgumentError.new("HIR S0 requires exactly one root require and one receiver call")
-      end
-
-      new(captured, methods)
+      new(captured, methods, methods_by_signature)
     rescue ex : ProjectHirNominalPathFailure
       ProjectHirRejected.new(ex.code, ex.message.not_nil!, ex.result)
     rescue ex : ArgumentError | IndexError
@@ -189,6 +193,10 @@ module AdamasV2
     private def self.top_level_refs(tree : SyntaxTree) : Array(NodeRef)
       root = tree.resolve(tree.root)
       root.kind.nop? ? [] of NodeRef : root.kind.expressions? ? root.children : [tree.root]
+    end
+
+    private def self.stable_parse_keys(parsed : ParsedSourceSnapshot) : Array(SourceUnitKey)
+      parsed.parses.keys.sort_by { |key| {key.workspace_id, key.uri, key.resolution_root_id} }
     end
 
     private def root_path_names(tree : SyntaxTree, path_ref : NodeRef) : Array(String)

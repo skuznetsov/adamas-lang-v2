@@ -181,18 +181,25 @@ compatibility, or `S1` ([SDD](docs/PROJECT_NATIVE_COMPILATION_SDD.md),
 B3 project emission is summarized under the executable native subset below; it
 does not add general name/type semantics or alter the B1/B2 boundaries.
 
-The bounded Project HIR call-binding slice is **VERIFIED only** for cold,
-source-owned facts over exactly two captured units, one root `require "./lib"`,
-and one root-level parenthesized receiver call. It binds the captured owner and
-method, preserves `Found`/`Unknown`/`Absent`/`InvalidReference`, and carries the
-explicit result annotation's nominal identity; the body remains an owned
-syntax handle and is not inferred or typechecked. Format16 covered exactly five
-`.cr` paths, the focused gate passed 13 examples, and the dynamic full suite
-passed 85 specs / 1,317 examples on one stable 2,411-input snapshot. Root's
-adversary review was ROBUST only within this bounded source-fact and regression
-scope. No arbitrary require topology, general semantic resolution, type
-checking/inference, generic specialization, lowering, native/runtime behavior,
-incremental reuse, LSP, ABI, or bootstrap is claimed ([SDD](docs/PROJECT_HIR_SDD.md),
+The Project HIR captured-closure inventory is **VERIFIED only** for cold,
+source-owned nominal declaration facts and annotation-based call binding. It
+now accepts multiple captured local units and dependency requires within the
+existing validated capture budgets, multiple direct public zero-argument
+`self` methods, and zero or multiple supported root calls. Inventory order is
+stable by unit identity then declaration order; binding order follows root
+source order. Duplicate signatures and unsupported owners/calls remain
+refused. `Found`/`Unknown`/`Absent`/`InvalidReference` stay distinct, and method
+bodies remain owned syntax handles without inference or typechecking.
+The focused gate passed 20 examples; the combined six-path formatter,
+74-example focus, and literal 174-spec / 2,208-example full suite passed with
+zero failures/errors/pending. Root review is ROBUST within these bounded
+facts and guards. The unchanged CLI still refuses its callback ProcLiteral
+before native compilation; no general resolution, HIR/MIR lowering, native
+consumer, incremental reuse, LSP, ABI, or bootstrap is claimed
+([current SDD](docs/PROJECT_HIR_CLOSURE_SDD.md),
+[full receipt](</opt/mldata_ssd/adamas-v2/closure-verification-20261018-01/runs/green-20261018T010410.973492Z/steps/full-spec/step-result.json>)).
+The prior two-unit, one-require, one-call result remains a historical baseline
+([earlier SDD](docs/PROJECT_HIR_SDD.md),
 [plan](docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md),
 [evidence](.landmark/evidence/project-hir-call-binding.json)).
 
@@ -299,7 +306,7 @@ packet](.landmark/evidence/helper-body-calls.json)).
   resolution remain open; plain generic-parameter syntax does not imply them.
 - General HIR/MIR and its type-analysis/lowering consumers remain open; the
   verified Project HIR slice above is only an internal annotation-based source
-  fact interface for one exact two-unit shape. Hybrid memory and its general
+  fact interface over the bounded captured local closure. Hybrid memory and its general
   ABI, and taint/escape analysis remain planned in the [frontier SDD](docs/FRONTIER_SDD.md),
   [memory SDD](docs/MEMORY_SDD.md), and [layout/ABI SDD](docs/LAYOUT_ABI_SDD.md).
 - LSP, complete Crystal grammar and standard-library coverage, and the
