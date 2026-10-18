@@ -88,6 +88,7 @@ module AdamasV2
     ProcTypeInputs
     NamedTypeArgument
     WhenImplicitReceiver
+    Include
   end
 
   enum CallForm

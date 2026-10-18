@@ -77,7 +77,7 @@ module AdamasV2
         member.children.each { |child| walk_nominal_member(node_for(child)) }
       when .type_declaration?
         walk_expression(member) if member.children.size == 3
-      when .method_def?, .enum_def?, .type_alias?, .instance_variable?, .class_variable?
+      when .method_def?, .enum_def?, .type_alias?, .include?, .instance_variable?, .class_variable?
         # These declaration targets and their method scopes are separately owned.
       when .assign?
         target = first_child(member)

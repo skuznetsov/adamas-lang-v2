@@ -138,6 +138,15 @@ module AdamasV2
                @layout.valid_type_alias_layout?(node, children)
           raise ArgumentError.new("TypeAlias requires [one unqualified name Path, Path-or-flat-UnionType value] and exact source layout")
         end
+      when .include?
+        target = children.first?
+        keyword_end = node.span.start_byte + "include".bytesize
+        unless no_payload && no_call_metadata && children.size == 1 && target && target.kind.path? &&
+               node.span.end_byte == target.span.end_byte && node.span.start_byte <= target.span.start_byte &&
+               @layout.keyword_matches_at?(node.span.start_byte, "include") &&
+               @layout.skip_horizontal_only(keyword_end, target.span.start_byte) == target.span.start_byte
+          raise ArgumentError.new("Include requires one Path target and an exact horizontal-only source gap")
+        end
       when .type_declaration?
         valid_plain = children.size == 2 && children.first.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable) &&
                       type_node?(children.last.kind) && node.span.start_byte == children.first.span.start_byte &&
@@ -225,7 +234,7 @@ module AdamasV2
         else
           return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
                                 SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration,
-                                SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
+                                SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
                                 SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
                                 SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
                                 SyntaxNodeKind::ProcLiteral,

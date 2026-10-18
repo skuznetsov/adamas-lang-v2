@@ -26,6 +26,10 @@ module AdamasV2
         return parse_type_alias(token, owner_kind)
       end
 
+      if token.kind.keyword? && token.value == "include"
+        return parse_include(token)
+      end
+
       if token.kind.keyword? && token.value == "def"
         return @methods.parse_definition(
           token,
@@ -338,6 +342,24 @@ module AdamasV2
         SyntaxNodeKind::TypeAlias,
         @session.source_span(keyword.span.start_byte, value_node.span.end_byte),
         children: [name, value]
+      )
+    end
+
+    private def parse_include(keyword : ParseToken) : NodeRef
+      @session.consume_item
+      @session.skip_horizontal_space
+      item = @session.current_item
+      target_token = item.as?(ParseToken)
+      unless target_token && (target_token.kind.constant? || target_token.kind.double_colon?)
+        @session.unsupported(item ? item.span : @session.eof_span, "include requires one direct constant Path target")
+      end
+
+      target = @expressions.parse_path("include target")
+      target_node = @session.node_for(target)
+      @session.append(
+        SyntaxNodeKind::Include,
+        @session.source_span(keyword.span.start_byte, target_node.span.end_byte),
+        children: [target]
       )
     end
 
