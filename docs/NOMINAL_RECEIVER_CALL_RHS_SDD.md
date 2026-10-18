@@ -3,6 +3,11 @@
 Status: VERIFIED within the bounded syntax and owner-routing scope below; root review is ROBUST within the exercised syntax, source geometry, and preserved-guard cases. V7 formatting, focused, and full gates passed. The unchanged product CLI remains refused at the later parser frontier; this result does not establish call semantics, native behavior, Pin AST parity, complete process-read closure, full Crystal compatibility, or S1/bootstrap.
 Frontier: source-authenticated receiver-parenthesized calls on a nominal-body local-assignment RHS, including one exact named-Proc ownership route.
 
+Successor: [recursive nominal receiver expressions](NOMINAL_RECEIVER_EXPRESSION_SDD.md)
+supersede the variable-receiver expression refusal and refresh the actual CLI
+frontier. The V7 counts and `[1426,1459)` CLI observation below are historical;
+the current whole-tree check refuses the callback ProcLiteral at `[131,133)`.
+
 ## Context and evidence
 
 The nominal assignment parser parses the RHS, then applies the local admission gate in [NominalMemberParser](../src/adamas_v2/frontend/nominal_member_parser.cr). Expression parsing already builds receiver-parenthesized calls; [SyntaxNodeExpressionValidator](../src/adamas_v2/frontend/syntax_node_expression_validator.cr) and the call/argument validators retain their source and shape checks.

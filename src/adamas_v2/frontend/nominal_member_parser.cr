@@ -178,7 +178,16 @@ module AdamasV2
       until pending.empty?
         node = @session.node_for(pending.pop)
         accepted = if node.kind.call?
-                     node.call_form.try { |form| form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect, CallForm::Operator) } == true
+                     node.call_form.try do |form|
+                       form.in?(
+                         CallForm::Implicit,
+                         CallForm::ParenthesizedDirect,
+                         CallForm::ReceiverParenthesized,
+                         CallForm::Operator
+                       )
+                     end == true
+                   elsif node.kind.path?
+                     !node.path_is_absolute
                    else
                      node.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral,
                        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
@@ -187,7 +196,7 @@ module AdamasV2
         unless accepted
           @session.unsupported(node.span, "nominal expression form is outside the ordinary local-statement slice")
         end
-        pending.concat(node.children)
+        pending.concat(node.children) unless node.kind.path?
       end
     end
 

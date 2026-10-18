@@ -332,12 +332,27 @@ describe "Path receiver calls on nominal local-assignment RHS" do
     )
   end
 
-  it "keeps variable receivers, attached blocks, and unsupported proc bodies outside the corridor" do
+  it "admits an initialized variable receiver in a nominal assignment" do
+    source = "module VariableReceiverAssignmentProbe\n  receiver = obtain_receiver()\n  result = receiver.build()\nend\n"
+    result = nominal_receiver_call_assignment_parse(source, "variable-receiver-assignment")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.resolve(tree.root).kind.module_def?.should be_true
+
+    assignment = nominal_receiver_call_assignment_node(tree, "result")
+    assignment.kind.assign?.should be_true
+    call = tree.resolve(assignment.children.last)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("build")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.var?.should be_true
+    receiver.name.should eq("receiver")
+    nominal_receiver_call_assignment_text(tree, receiver.span).should eq("receiver")
+  end
+
+  it "keeps attached blocks and unsupported proc bodies outside the ordinary receiver corridor" do
     cases = [
-      {
-        "variable receiver",
-        "module VariableReceiverAssignmentProbe\n  receiver = obtain_receiver()\n  result = receiver.build()\nend\n",
-      },
       {
         "attached call block",
         "module ReceiverCallAttachedBlockProbe\n  result = Factory.build(callback: ->(item : Int32) { item }) { 1 }\nend\n",
