@@ -70,7 +70,7 @@ module AdamasV2
       expressions : ExpressionContinuation,
       postfix_conditions : ExpressionContinuation,
     ) : NodeRef
-      first = @session.current_token
+      first = @session.expression_start_item(context).as?(ParseToken)
       following = first && first.kind.class_variable? ? @session.peek_after_ignored(1).as?(ParseToken) : nil
       compound_statement = following && following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
       expression = statement_expression.call(context)

@@ -92,6 +92,9 @@ module AdamasV2
         if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x3a_u8
           add_token(LexTokenKind::DoubleColon, "::", @position, @position + 2)
           @position += 2
+        elsif @context.symbol_literals_enabled? && @position + 1 < @bytes.size &&
+              SymbolLiteralSourceShape.ascii_start_byte?(@bytes[@position + 1])
+          scan_symbol_literal
         elsif colon_token_context?
           add_token(LexTokenKind::Colon, ":", @position, @position + 1)
           @position += 1
@@ -177,6 +180,16 @@ module AdamasV2
         else
           scan_identifier_or_unsupported
         end
+      end
+    end
+
+    private def scan_symbol_literal : Nil
+      start = @position
+      if spelling = SymbolLiteralSourceShape.read(@bytes, start)
+        @position = spelling[1]
+        add_token(LexTokenKind::SymbolLiteral, spelling[0], start, @position)
+      else
+        scan_unsupported(LexUnsupportedKind::Syntax)
       end
     end
 

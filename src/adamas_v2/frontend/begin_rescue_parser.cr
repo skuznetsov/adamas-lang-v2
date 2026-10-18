@@ -25,8 +25,12 @@ module AdamasV2
 
       @session.consume_item
       @session.with_nesting(keyword.span, "begin/rescue") do
-        require_separators!("begin must be followed by a separated protected expression")
         proc_body = entry.kind.proc_assignment_rhs?
+        protected_context = StatementContext::MethodBody unless proc_body
+        require_separators!(
+          "begin must be followed by a separated protected expression",
+          expression_start_context: protected_context
+        )
         protected_node = if proc_body
                            expression = proc_expression || @session.unsupported(keyword.span, "Proc Begin/rescue requires an ordinary expression continuation")
                            expression.call(StatementContext::ProcBody)
@@ -148,11 +152,19 @@ module AdamasV2
       )
     end
 
-    private def require_separators!(message : String) : Nil
+    private def require_separators!(
+      message : String,
+      expression_start_context : StatementContext? = nil,
+    ) : Nil
       separated = false
       loop do
         @session.skip_horizontal_and_comments
-        case item = @session.current_item
+        item = if context = expression_start_context
+                 @session.expression_start_item(context)
+               else
+                 @session.current_item
+               end
+        case item
         when ParseTrivia
           if item.kind.newline?
             @session.consume_item

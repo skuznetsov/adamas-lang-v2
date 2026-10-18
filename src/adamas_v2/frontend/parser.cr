@@ -202,7 +202,7 @@ module AdamasV2
       allow_index_write_statement : Bool,
     ) : NodeRef
       skip_horizontal_and_comments
-      item = current_item
+      item = @session.expression_start_item(context)
       unless token = item.as?(ParseToken)
         if item
           if item.is_a?(ParseTrivia) && item.kind.newline?
@@ -697,7 +697,7 @@ module AdamasV2
 
     private def begin_rescue_protected_expression_continuation : ExpressionContinuation
       ->(context : StatementContext) do
-        token = @session.current_token
+        token = @session.expression_start_item(context).as?(ParseToken)
         if token && token.kind.keyword? && token.value == "return"
           @begin_rescue_body_parser.parse_protected_return(
             token,
@@ -728,7 +728,7 @@ module AdamasV2
 
     private def case_subject_continuation : CaseSubjectContinuation
       ->(context : StatementContext) do
-        token = @session.current_token
+        token = @session.expression_start_item(context).as?(ParseToken)
         if token && assignment_ahead?(token)
           parse_assignment(token, context, false, false)
         else

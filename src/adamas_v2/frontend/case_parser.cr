@@ -26,7 +26,7 @@ module AdamasV2
       @session.with_nesting(keyword.span, "case") do
         @session.consume_item
         @session.skip_horizontal_and_comments
-        reject_subjectless_case!
+        reject_subjectless_case!(context)
         subject = subject_parser.call(context)
         if @session.empty_typed_hash_case_subject?(subject)
           @session.unsupported(@session.span_for(subject), "empty typed hashes are outside Case subject slots")
@@ -73,8 +73,8 @@ module AdamasV2
       end
     end
 
-    private def reject_subjectless_case! : Nil
-      item = @session.current_item
+    private def reject_subjectless_case!(context : StatementContext) : Nil
+      item = @session.expression_start_item(context)
       if token = item.as?(ParseToken)
         if token.kind.keyword? && token.value == "when"
           @session.unsupported(token.span, "subjectless case is outside the ordinary case slice")
@@ -117,7 +117,7 @@ module AdamasV2
         @session.consume_item
         body_statements = parse_inline_case_body(statements, arm_slot, "when arm", "then requires one same-line statement")
       else
-        consume_required_line_breaks!("when header requires a line break before its body")
+        consume_required_line_breaks!("when header requires a line break before its body", symbol_expression_entry: true)
         body_statements = parse_arm_body(statements, arm_slot)
       end
       if body_statements.empty?
@@ -135,7 +135,7 @@ module AdamasV2
     private def parse_conditions(context : StatementContext, expressions : ExpressionContinuation) : Array(NodeRef)
       conditions = [] of NodeRef
       loop do
-        item = @session.current_item
+        item = @session.expression_start_item(context)
         if item.is_a?(ParseTrivia) && item.kind.newline?
           @session.unsupported(item.span, "when requires a condition before its line break")
         end
@@ -156,7 +156,7 @@ module AdamasV2
 
         @session.consume_item
         @session.skip_horizontal_and_comments
-        consume_optional_line_breaks
+        consume_optional_line_breaks(symbol_expression_entry: true, initial_symbol_expression_entry: true)
       end
       conditions
     end
@@ -167,7 +167,7 @@ module AdamasV2
       arm_slot : StatementSlot,
     ) : NodeRef
       @session.consume_item
-      if consume_optional_line_breaks
+      if consume_optional_line_breaks(symbol_expression_entry: true, initial_symbol_expression_entry: true)
         body_statements = parse_else_body(statements, arm_slot)
       else
         body_statements = parse_inline_case_body(statements, arm_slot, "else arm", "else requires one same-line statement or a line break")
@@ -202,7 +202,7 @@ module AdamasV2
       result = [] of NodeRef
       loop do
         @session.skip_horizontal_and_comments
-        item = @session.current_item
+        item = @session.expression_start_item(StatementContext::MethodBody)
         break unless item
         if token = item.as?(ParseToken)
           break if token.kind.keyword? && stop_words.includes?(token.value)
@@ -225,7 +225,7 @@ module AdamasV2
       empty_message : String,
     ) : Array(NodeRef)
       @session.skip_horizontal_and_comments
-      if item = @session.current_item
+      if item = @session.expression_start_item(StatementContext::MethodBody)
         if item.is_a?(ParseTrivia) && item.kind.newline?
           @session.unsupported(item.span, empty_message)
         end
@@ -253,7 +253,11 @@ module AdamasV2
       @session.skip_horizontal_and_comments
       separated = false
       loop do
-        item = @session.current_item
+        item = if separated
+                 @session.expression_start_item(StatementContext::MethodBody)
+               else
+                 @session.current_item
+               end
         case item
         when ParseTrivia
           if item.kind.newline?
@@ -293,18 +297,25 @@ module AdamasV2
       )
     end
 
-    private def consume_required_line_breaks!(message : String) : Nil
-      return if consume_optional_line_breaks
+    private def consume_required_line_breaks!(message : String, symbol_expression_entry : Bool = false) : Nil
+      return if consume_optional_line_breaks(symbol_expression_entry)
 
       item = @session.current_item
       @session.unsupported(item ? item.span : @session.eof_span, message)
     end
 
-    private def consume_optional_line_breaks : Bool
+    private def consume_optional_line_breaks(
+      symbol_expression_entry : Bool = false,
+      initial_symbol_expression_entry : Bool = false,
+    ) : Bool
       separated = false
       loop do
         @session.skip_horizontal_and_comments
-        item = @session.current_item
+        item = if symbol_expression_entry && (separated || initial_symbol_expression_entry)
+                 @session.expression_start_item(StatementContext::MethodBody)
+               else
+                 @session.current_item
+               end
         case item
         when ParseTrivia
           if item.kind.newline?

@@ -89,6 +89,7 @@ module AdamasV2
     NamedTypeArgument
     WhenImplicitReceiver
     Include
+    SymbolLiteral
   end
 
   enum CallForm

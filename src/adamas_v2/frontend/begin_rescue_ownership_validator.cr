@@ -263,6 +263,7 @@ module AdamasV2
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
         SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call,
         SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
+        SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::StringLiteral,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,

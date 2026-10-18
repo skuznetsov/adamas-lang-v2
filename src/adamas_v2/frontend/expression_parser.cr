@@ -72,7 +72,8 @@ module AdamasV2
       @session.with_empty_typed_hash_preflight do
         expression = @ternary_parser.parse(
           -> { parse_or(context, grant, not_operand_finisher) },
-          -> { parse_ternary_arm(context) }
+          -> { parse_ternary_arm(context) },
+          reject_unspaced_symbol_fallback: true
         )
         if operator = @op_assignments.operator_after_ignored
           expression = @op_assignments.parse(
@@ -92,7 +93,7 @@ module AdamasV2
     # When condition. Parse exactly its root call here; do not seed the
     # ordinary receiver-postfix loop, which would silently admit a suffix chain.
     def parse_when_condition(context : StatementContext) : NodeRef
-      if token = @session.current_token
+      if token = @session.expression_start_item(context).as?(ParseToken)
         return parse_when_implicit_receiver_call(token, context) if token.kind.dot?
       end
       parse(context)
@@ -152,7 +153,8 @@ module AdamasV2
       @session.with_empty_typed_hash_preflight do
         expression = @ternary_parser.parse(
           -> { parse_or(context) },
-          -> { parse_ternary_arm(context) }
+          -> { parse_ternary_arm(context) },
+          reject_unspaced_symbol_fallback: true
         )
         reject_empty_typed_collection_operator_composition!(expression)
         expression
@@ -187,7 +189,8 @@ module AdamasV2
                                       else
                                         allow_class_variable_op_assignments.not_nil!
                                       end
-      if target = @session.current_token
+      expression_start = @session.expression_start_token(context)
+      if target = expression_start
         if class_variable_op_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
           return parse_class_variable_op_assignment(target, operator, context)
         end
@@ -204,7 +207,7 @@ module AdamasV2
         end
       end
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
-      if token = @session.current_token
+      if token = expression_start
         if token.kind.bang?
           not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
         end
@@ -340,7 +343,7 @@ module AdamasV2
         break unless operator.kind.or?
         @session.consume_item
         skip_logical_continuation_trivia!
-        ensure_logical_operand_after!(operator)
+        ensure_logical_operand_after!(operator, context)
         right = parse_and(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
@@ -363,7 +366,7 @@ module AdamasV2
         break unless operator.kind.and?
         @session.consume_item
         skip_logical_continuation_trivia!
-        ensure_logical_operand_after!(operator)
+        ensure_logical_operand_after!(operator, context)
         right = parse_relational(context)
         left_span = @session.span_for(expression)
         right_span = @session.span_for(right)
@@ -383,8 +386,8 @@ module AdamasV2
       end
     end
 
-    private def ensure_logical_operand_after!(operator : ParseToken) : Nil
-      if item = @session.current_item
+    private def ensure_logical_operand_after!(operator : ParseToken, context : StatementContext) : Nil
+      if item = @session.expression_start_item(context)
         if item.is_a?(ParseTrivia) && item.kind.newline?
           @session.reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
         end
@@ -470,10 +473,25 @@ module AdamasV2
 
     private def parse_atom_with_postfix(context : StatementContext, grant : IndexWriteStatementGrant? = nil) : NodeRef
       expression = @session.with_scan_decision(LexScanDecision::EmptyTypedHash) do
-        parse_atom(context)
+        parse_symbol_literal_atom || parse_atom(context)
       end
       @session.with_scan_decision(LexScanDecision::IndexRead) do
         parse_receiver_postfix(expression, context, grant)
+      end
+    end
+
+    # Symbol scanning is enabled only while classifying this primary atom.
+    # Restore the cursor context before the ordinary atom parser can descend
+    # into arguments, parenthesized expressions, or type-sensitive postfixes.
+    private def parse_symbol_literal_atom : NodeRef?
+      @session.with_symbol_literals do
+        @session.skip_horizontal_and_comments
+        if token = @session.current_token
+          if token.kind.symbol_literal?
+            @session.consume_item
+            @session.append(SyntaxNodeKind::SymbolLiteral, token.span, value: token.value)
+          end
+        end
       end
     end
 

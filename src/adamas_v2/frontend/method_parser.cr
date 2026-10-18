@@ -411,7 +411,7 @@ module AdamasV2
               @session.consume_item
               expression = @session.with_empty_typed_hash_preflight do
                 @session.skip_horizontal_and_comments
-                if item = @session.current_item
+                if item = @session.expression_start_item(StatementContext::MethodBody)
                   @session.unsupported(item.span, "multiline method parameter defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
                   if rhs_start = item.as?(ParseToken)
                     @session.reject(rhs_start.span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='") if rhs_start.kind.assign?
@@ -553,7 +553,11 @@ module AdamasV2
     private def consume_body_separator!(keyword : ParseToken) : Nil
       separated = false
       loop do
-        item = @session.current_item
+        item = if separated
+                 @session.expression_start_item(StatementContext::MethodBody)
+               else
+                 @session.current_item
+               end
         case item
         when ParseTrivia
           if item.kind.newline?

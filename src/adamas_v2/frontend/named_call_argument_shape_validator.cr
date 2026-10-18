@@ -67,6 +67,7 @@ module AdamasV2
         SyntaxNodeKind::IsAPredicate,
         SyntaxNodeKind::CharLiteral,
         SyntaxNodeKind::Case,
+        SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::ProcLiteral,
         SyntaxNodeKind::Break,
         SyntaxNodeKind::Next,

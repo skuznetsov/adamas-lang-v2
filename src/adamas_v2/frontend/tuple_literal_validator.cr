@@ -51,7 +51,7 @@ module AdamasV2
       kind.in?(
         SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable,
-        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
@@ -269,7 +269,8 @@ module AdamasV2
         ternary_delimiters_enabled: true,
         brace_call_block_tokens_enabled: true,
         floor_division_tokens_enabled: true,
-        exclusive_index_range_delimiter_tokens_enabled: true
+        exclusive_index_range_delimiter_tokens_enabled: true,
+        symbol_literals_enabled: true
       )
     end
   end

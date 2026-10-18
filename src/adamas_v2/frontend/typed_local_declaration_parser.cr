@@ -49,8 +49,8 @@ module AdamasV2
 
       @session.begin_binding(target.value)
       @session.skip_horizontal_and_comments
-      if @session.current_item.as?(ParseTrivia).try(&.kind.newline?)
-        item = @session.current_item.as(ParseTrivia)
+      if @session.expression_start_item(context).as?(ParseTrivia).try(&.kind.newline?)
+        item = @session.expression_start_item(context).as(ParseTrivia)
         @session.unsupported(item.span, "typed local initializer must remain on one source line")
       end
       initializer = yield context

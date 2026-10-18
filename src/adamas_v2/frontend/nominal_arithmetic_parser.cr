@@ -124,7 +124,7 @@ module AdamasV2
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
       finish_atom_for_not : Bool = false,
     ) : NodeRef
-      if operator = @session.current_token
+      if operator = @session.expression_start_token(context)
         if operator.kind.bang?
           return parse_not(operator, context, not_operand_finisher)
         end
@@ -148,7 +148,7 @@ module AdamasV2
       @session.with_nesting(operator.span, "unary not") do
         @session.consume_item
         skip_not_operand_gap
-        ensure_not_operand_after!(operator)
+        ensure_not_operand_after!(operator, context)
         # A statement grant belongs to the outer statement target. It cannot
         # authorize an assignment beneath a unary expression.
         operand = parse_unary_or_atom(context, nil, not_operand_finisher, true)
@@ -175,8 +175,8 @@ module AdamasV2
       end
     end
 
-    private def ensure_not_operand_after!(operator : ParseToken) : Nil
-      if item = @session.current_item
+    private def ensure_not_operand_after!(operator : ParseToken, context : StatementContext) : Nil
+      if item = @session.expression_start_item(context)
         if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd,

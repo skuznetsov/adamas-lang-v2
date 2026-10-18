@@ -131,7 +131,7 @@ module AdamasV2
     private def parse_initializer(assign : ParseToken) : NodeRef
       @session.with_empty_typed_hash_preflight do
         @session.skip_horizontal_and_comments
-        if item = @session.current_item
+        if item = @session.expression_start_item(StatementContext::NominalBody)
           if item.is_a?(ParseTrivia) && item.kind.newline?
             @session.unsupported(item.span, "line continuation after a Property initializer is outside the slice")
           end

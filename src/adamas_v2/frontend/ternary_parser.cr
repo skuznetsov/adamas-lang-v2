@@ -8,7 +8,11 @@ module AdamasV2
     def initialize(@session : ParseSession)
     end
 
-    def parse(operand_parser : Proc(NodeRef), expression_parser : Proc(NodeRef)) : NodeRef
+    def parse(
+      operand_parser : Proc(NodeRef),
+      expression_parser : Proc(NodeRef),
+      reject_unspaced_symbol_fallback : Bool = false,
+    ) : NodeRef
       @session.with_ternary_delimiters do
         condition = operand_parser.call
         question = @session.current_token
@@ -22,6 +26,10 @@ module AdamasV2
           unless colon && colon.kind.colon?
             item = @session.current_item
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected ':' after the true arm of a ternary expression")
+          end
+          if reject_unspaced_symbol_fallback && colon.span.end_byte < @session.revision.byte_size &&
+             SymbolLiteralSourceShape.ascii_start_byte?(@session.revision.byte_at(colon.span.end_byte))
+            @session.unsupported(colon.span, "unspaced ternary fallback is outside the symbol-literal expression slice")
           end
           @session.consume_item
           skip_continuation_newlines!

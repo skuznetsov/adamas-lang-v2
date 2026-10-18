@@ -90,6 +90,22 @@ module AdamasV2
       current_item.as?(ParseToken)
     end
 
+    # Inspect the first token of an expression without consuming it. Nominal
+    # and method expressions may start with a bare SymbolLiteral; callers use
+    # this only at expression-entry points, so delimiter and label peeks keep
+    # their ordinary scan context.
+    def expression_start_item(context : StatementContext) : ParseEvent?
+      if context.in?(StatementContext::NominalBody, StatementContext::MethodBody)
+        with_symbol_literals { current_item }
+      else
+        current_item
+      end
+    end
+
+    def expression_start_token(context : StatementContext) : ParseToken?
+      expression_start_item(context).as?(ParseToken)
+    end
+
     def consume_item : ParseEvent
       item = current_item || raise ArgumentError.new("cannot consume at end of input")
       @cursor.advance_raw(1)
@@ -173,6 +189,12 @@ module AdamasV2
 
     def with_exclusive_index_range_delimiter_tokens(&block : -> T) : T forall T
       @cursor.with_exclusive_index_range_delimiter_tokens do
+        yield
+      end
+    end
+
+    def with_symbol_literals(&block : -> T) : T forall T
+      @cursor.with_symbol_literals do
         yield
       end
     end
