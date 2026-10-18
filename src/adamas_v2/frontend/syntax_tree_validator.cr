@@ -37,8 +37,9 @@ module AdamasV2
           raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
         end
         if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm,
+             SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm,
              SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType)
-          raise ArgumentError.new("only Block, BeginRescue, RescueArm, MethodBlockParameter, and ProcType nodes may carry a header span")
+          raise ArgumentError.new("only Block, BeginRescue, RescueArm, BeginEnsure, EnsureArm, MethodBlockParameter, and ProcType nodes may carry a header span")
         end
         node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
       end
@@ -128,6 +129,13 @@ module AdamasV2
         begin_rescue_source_index
       )
       begin_rescue_owner.validate_ownership!(parent_index)
+      BeginEnsureYieldOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        begin_rescue_source_index,
+        begin_rescue_owner
+      ).validate_ownership!(parent_index)
 
       named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
         @revision,

@@ -9,6 +9,7 @@ module AdamasV2
     @named_call_argument_validator : NamedCallArgumentShapeValidator
     @named_type_argument_validator : NamedTypeArgumentShapeValidator
     @begin_rescue_validator : BeginRescueShapeValidator
+    @begin_ensure_yield_validator : BeginEnsureYieldShapeValidator
     @generic_application_validator : GenericApplicationShapeValidator
     @method_block_parameter_validator : MethodBlockParameterShapeValidator
 
@@ -21,6 +22,7 @@ module AdamasV2
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
       @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(revision)
       @begin_rescue_validator = BeginRescueShapeValidator.new(revision, layout)
+      @begin_ensure_yield_validator = BeginEnsureYieldShapeValidator.new(revision, nodes)
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
@@ -72,6 +74,8 @@ module AdamasV2
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList
         @begin_rescue_validator.validate!(input)
+      when SyntaxNodeKind::Yield, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
+        @begin_ensure_yield_validator.validate!(input)
       when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
         @expression_validator.validate!(input, facts)
       when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::EnumMember, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include

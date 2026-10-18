@@ -144,7 +144,7 @@ module AdamasV2
     @expression_start_cache : Hash(Int32, Int32?)
     @inline_body_ends : Hash(Int32, Int32)
     @interpolation_ranges : Array(Tuple(Int64, Int64))
-    @interpolated_keyword_spans : Array(SourceSpan)
+    @interpolated_keyword_spans : Hash(String, Array(SourceSpan))
     @interpolation_inventory : NamedCallArgumentsInterpolationInventory
     @literal_keyword_inventory_complete : Bool
     @keyword_inventory_complete : Bool
@@ -167,7 +167,7 @@ module AdamasV2
       @expression_start_cache = {} of Int32 => Int32?
       @inline_body_ends = {} of Int32 => Int32
       @interpolation_ranges = [] of Tuple(Int64, Int64)
-      @interpolated_keyword_spans = [] of SourceSpan
+      @interpolated_keyword_spans = {} of String => Array(SourceSpan)
       @interpolation_inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
       @literal_keyword_inventory_complete = @revision.valid_utf8?
       @keyword_inventory_complete = @revision.valid_utf8?
@@ -184,8 +184,10 @@ module AdamasV2
       # complete keyword facts even when those unrelated indexes are partial.
       @keyword_inventory_complete = @complete && @literal_keyword_inventory_complete
       if @keyword_inventory_complete
-        fact = @interpolation_inventory.begin_keyword_spans(@interpolation_ranges)
-        @interpolated_keyword_spans = fact.spans
+        fact = @interpolation_inventory.keyword_spans(@interpolation_ranges, ["begin", "ensure", "yield"])
+        {"begin", "ensure", "yield"}.each do |spelling|
+          @interpolated_keyword_spans[spelling] = fact.spans_for(spelling)
+        end
         @keyword_inventory_complete = fact.complete
       end
       pair_delimiters if @complete
@@ -220,7 +222,9 @@ module AdamasV2
 
         spans << token_span(index.to_i32)
       end
-      spans.concat(@interpolated_keyword_spans) if spelling == "begin"
+      if interpolated = @interpolated_keyword_spans[spelling]?
+        spans.concat(interpolated)
+      end
       spans.sort_by!(&.start_byte)
       spans
     end

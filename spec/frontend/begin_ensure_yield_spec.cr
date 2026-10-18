@@ -1,0 +1,970 @@
+require "../spec_helper"
+
+private def begin_ensure_yield_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("begin-ensure-yield-spec", "mem://begin-ensure-yield/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def begin_ensure_yield_source_only_tree(source : String, label : String) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("begin-ensure-yield-spec", "mem://begin-ensure-yield/#{label}", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "source-only-#{label}")
+  root = AdamasV2::NodeRef.new(arena, 0_i64)
+  nop = AdamasV2::SyntaxNode.new(
+    root,
+    AdamasV2::SyntaxNodeKind::Nop,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 0_i64),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, root, [nop])
+end
+
+private def begin_ensure_yield_complete(source : String, label : String) : AdamasV2::ParseResult
+  result = begin_ensure_yield_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  result.tree.should_not be_nil
+  result
+end
+
+private def begin_ensure_yield_not_complete(source : String, label : String) : AdamasV2::ParseResult
+  result = begin_ensure_yield_parse(source, label)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+  result.tree.should be_nil
+  result
+end
+
+private def begin_ensure_yield_unsupported(source : String, label : String) : AdamasV2::ParseResult
+  result = begin_ensure_yield_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+  result.tree.should be_nil
+  result
+end
+
+private def begin_ensure_yield_slice(source : String, span : AdamasV2::SourceSpan) : String
+  source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
+private def begin_ensure_yield_body_statements(
+  tree : AdamasV2::SyntaxTree,
+  body : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  if body.kind.method_body?
+    body.children.map { |reference| tree.resolve(reference) }.flat_map do |node|
+      if node.kind.expressions?
+        node.children.map { |reference| tree.resolve(reference) }
+      else
+        [node]
+      end
+    end
+  elsif body.kind.expressions?
+    body.children.map { |reference| tree.resolve(reference) }
+  else
+    [body]
+  end
+end
+
+private def begin_ensure_yield_assert_body_span(
+  source : String,
+  tree : AdamasV2::SyntaxTree,
+  body : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  statements = begin_ensure_yield_body_statements(tree, body)
+  statements.should_not be_empty
+  body.span.start_byte.should eq(statements.first.span.start_byte)
+  body.span.end_byte.should eq(statements.last.span.end_byte)
+  if body.kind.expressions?
+    body.children.size.should eq(statements.size)
+  else
+    statements.size.should eq(1)
+  end
+  begin_ensure_yield_slice(source, body.span).should eq(source.byte_slice(
+    statements.first.span.start_byte.to_i32,
+    (statements.last.span.end_byte - statements.first.span.start_byte).to_i32
+  ))
+  statements
+end
+
+private def begin_ensure_yield_assert_leaf(source : String, node : AdamasV2::SyntaxNode, spelling : String) : Nil
+  node.kind.should eq(AdamasV2::SyntaxNodeKind::Yield)
+  begin_ensure_yield_slice(source, node.span).should eq(spelling)
+  node.children.should be_empty
+  node.name.should be_nil
+  node.value.should be_nil
+  node.name_span.should be_nil
+  node.header_span.should be_nil
+  node.end_span.should be_nil
+  node.integer_literal.should be_nil
+  node.block_parameters.should be_empty
+  node.call_form.should be_nil
+  node.path_is_absolute.should be_false
+  node.is_struct.should be_false
+  node.is_abstract.should be_false
+  node.visibility.should be_nil
+end
+
+private def begin_ensure_yield_assert_begin_ensure(
+  source : String,
+  tree : AdamasV2::SyntaxTree,
+  begin_node : AdamasV2::SyntaxNode,
+) : Tuple(AdamasV2::SyntaxNode, AdamasV2::SyntaxNode, Array(AdamasV2::SyntaxNode), Array(AdamasV2::SyntaxNode))
+  begin_node.kind.should eq(AdamasV2::SyntaxNodeKind::BeginEnsure)
+  begin_node.children.size.should eq(2)
+  begin_header = begin_node.header_span.not_nil!
+  begin_ensure_yield_slice(source, begin_header).should eq("begin")
+  begin_node.span.start_byte.should eq(begin_header.start_byte)
+  ending = begin_node.end_span.not_nil!
+  begin_ensure_yield_slice(source, ending).should eq("end")
+  begin_node.span.end_byte.should eq(ending.end_byte)
+
+  protected_body = tree.resolve(begin_node.children[0])
+  ensure_arm = tree.resolve(begin_node.children[1])
+  ensure_arm.kind.should eq(AdamasV2::SyntaxNodeKind::EnsureArm)
+  ensure_arm.children.size.should eq(1)
+  ensure_arm.end_span.should be_nil
+  ensure_header = ensure_arm.header_span.not_nil!
+  begin_ensure_yield_slice(source, ensure_header).should eq("ensure")
+  ensure_arm.span.start_byte.should eq(ensure_header.start_byte)
+  cleanup_body = tree.resolve(ensure_arm.children.first)
+  ensure_arm.span.end_byte.should eq(cleanup_body.span.end_byte)
+
+  protected_statements = begin_ensure_yield_assert_body_span(source, tree, protected_body)
+  cleanup_statements = begin_ensure_yield_assert_body_span(source, tree, cleanup_body)
+  protected_body.span.start_byte.should be >= begin_header.end_byte
+  protected_body.span.end_byte.should be <= ensure_header.start_byte
+  cleanup_body.span.start_byte.should be >= ensure_header.end_byte
+  cleanup_body.span.end_byte.should be <= ending.start_byte
+  begin_node.span.validate_for!(tree.revision)
+  begin_ensure_yield_slice(source, begin_node.span).should start_with("begin")
+  begin_ensure_yield_slice(source, begin_node.span).should end_with("end")
+  {protected_body, ensure_arm, protected_statements, cleanup_statements}
+end
+
+private def begin_ensure_yield_rebase_tree(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, label)
+  nodes = tree.nodes.map do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+    AdamasV2::SyntaxNode.new(
+      ref,
+      node.kind,
+      AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte),
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span.try { |span| AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte) },
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span.try { |span| AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte) },
+      node.integer_literal,
+      node.block_parameters.map do |parameter|
+        AdamasV2::BlockParameterMetadata.new(
+          parameter.name,
+          AdamasV2::SourceSpan.new(revision, parameter.name_span.start_byte, parameter.name_span.end_byte)
+        )
+      end,
+      node.header_span.try { |span| AdamasV2::SourceSpan.new(revision, span.start_byte, span.end_byte) }
+    )
+  end
+
+  root = AdamasV2::NodeRef.new(arena, tree.root.index)
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
+private def begin_ensure_yield_rebase_call_as_yield(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  spelling : String,
+  expected_slice : String = "yield",
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, label)
+  original_source = String.new(tree.revision.bytes)
+  target = tree.nodes.find do |node|
+    node.kind.call? && node.children.empty? &&
+      begin_ensure_yield_slice(original_source, node.span) == spelling
+  end.not_nil!
+  begin_ensure_yield_slice(source, target.span).should eq(expected_slice)
+
+  nodes = tree.nodes.map do |node|
+    ref = AdamasV2::NodeRef.new(arena, node.ref.index)
+    span = AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+    if node.ref == target.ref
+      AdamasV2::SyntaxNode.new(ref, AdamasV2::SyntaxNodeKind::Yield, span, nil, nil, [] of AdamasV2::NodeRef)
+    else
+      children = node.children.map { |child| AdamasV2::NodeRef.new(arena, child.index) }
+      AdamasV2::SyntaxNode.new(
+        ref,
+        node.kind,
+        span,
+        node.name,
+        node.value,
+        children,
+        node.call_form,
+        node.name_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+        node.path_is_absolute,
+        node.is_struct,
+        node.is_abstract,
+        node.visibility,
+        node.end_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+        node.integer_literal,
+        node.block_parameters.map do |parameter|
+          AdamasV2::BlockParameterMetadata.new(
+            parameter.name,
+            AdamasV2::SourceSpan.new(revision, parameter.name_span.start_byte, parameter.name_span.end_byte)
+          )
+        end,
+        node.header_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) }
+      )
+    end
+  end
+  root = AdamasV2::NodeRef.new(arena, tree.root.index)
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
+private def begin_ensure_yield_rebase_call_as_parenthesized_return(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  spelling : String,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, label)
+  original_source = String.new(tree.revision.bytes)
+  target = tree.nodes.find do |node|
+    node.kind.call? && node.children.empty? &&
+      begin_ensure_yield_slice(original_source, node.span) == spelling
+  end.not_nil!
+  begin_ensure_yield_slice(source, target.span).should eq("(return)")
+
+  target_index = target.ref.index.to_i32
+  tree.root.index.to_i32.should be > target_index
+  inserted_return_index = target_index.to_i64
+  shifted_root_index = tree.root.index.to_i64 + 1
+  inserted_return_ref = AdamasV2::NodeRef.new(arena, inserted_return_index)
+  nodes = [] of AdamasV2::SyntaxNode
+
+  tree.nodes.each do |node|
+    if node.ref == target.ref
+      nodes << AdamasV2::SyntaxNode.new(
+        inserted_return_ref,
+        AdamasV2::SyntaxNodeKind::Return,
+        AdamasV2::SourceSpan.new(revision, target.span.start_byte + 1, target.span.end_byte - 1),
+        nil,
+        nil,
+        [] of AdamasV2::NodeRef
+      )
+    end
+
+    index = node.ref.index.to_i32
+    rebased_index = index < target_index ? index.to_i64 : index.to_i64 + 1
+    ref = AdamasV2::NodeRef.new(arena, rebased_index)
+    span = AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+    if node.ref == target.ref
+      nodes << AdamasV2::SyntaxNode.new(
+        ref,
+        AdamasV2::SyntaxNodeKind::ExpressionsParen,
+        span,
+        nil,
+        nil,
+        [inserted_return_ref]
+      )
+    else
+      children = node.children.map do |child|
+        child_index = child.index.to_i32
+        AdamasV2::NodeRef.new(arena, child_index < target_index ? child_index.to_i64 : child_index.to_i64 + 1)
+      end
+      nodes << AdamasV2::SyntaxNode.new(
+        ref,
+        node.kind,
+        span,
+        node.name,
+        node.value,
+        children,
+        node.call_form,
+        node.name_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+        node.path_is_absolute,
+        node.is_struct,
+        node.is_abstract,
+        node.visibility,
+        node.end_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) },
+        node.integer_literal,
+        node.block_parameters.map do |parameter|
+          AdamasV2::BlockParameterMetadata.new(
+            parameter.name,
+            AdamasV2::SourceSpan.new(revision, parameter.name_span.start_byte, parameter.name_span.end_byte)
+          )
+        end,
+        node.header_span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) }
+      )
+    end
+  end
+
+  root = AdamasV2::NodeRef.new(arena, shifted_root_index)
+  AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+end
+
+private def begin_ensure_yield_rebuild_children(
+  tree : AdamasV2::SyntaxTree,
+  label : String,
+  child_indexes : Hash(Int32, Array(Int32)),
+) : AdamasV2::SyntaxTree
+  arena = AdamasV2::ArenaId.create(tree.revision, label)
+  refs = {} of Int32 => AdamasV2::NodeRef
+  tree.nodes.each do |node|
+    refs[node.ref.index.to_i32] = AdamasV2::NodeRef.new(arena, node.ref.index)
+  end
+  nodes = tree.nodes.map do |node|
+    children = if indexes = child_indexes[node.ref.index.to_i32]?
+                 indexes.map { |index| refs[index] }
+               else
+                 node.children.map { |child| refs[child.index.to_i32] }
+               end
+    AdamasV2::SyntaxNode.new(
+      refs[node.ref.index.to_i32],
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span
+    )
+  end
+  AdamasV2::SyntaxTree.new(tree.revision, arena, refs[tree.root.index.to_i32], nodes)
+end
+
+private def begin_ensure_yield_replace_equal(source : String, old : String, replacement : String) : String
+  old.bytesize.should eq(replacement.bytesize)
+  offset = source.index(old).not_nil!.to_i
+  source.byte_slice(0, offset) + replacement + source.byte_slice(offset + old.bytesize, source.bytesize - offset - old.bytesize)
+end
+
+describe "bare yield and explicit begin/ensure" do
+  it "does not grant statement ownership to nested If, assignment, or callback positions" do
+    sources = {
+      "yield-inside-if" => <<-CRYSTAL,
+        class NestedYield
+          def run
+            if condition
+              yield
+            end
+          end
+        end
+        CRYSTAL
+      "begin-inside-if" => <<-CRYSTAL,
+        class NestedBegin
+          def run
+            if condition
+              begin
+                prepare
+              ensure
+                cleanup
+              end
+            end
+          end
+        end
+        CRYSTAL
+      "yield-as-assigned-value" => <<-CRYSTAL,
+        class AssignedYield
+          def run
+            result = yield
+          end
+        end
+        CRYSTAL
+      "yield-inside-callback" => <<-CRYSTAL,
+        class CallbackYield
+          def run
+            invoke do
+              yield
+            end
+          end
+        end
+        CRYSTAL
+    }
+
+    sources.each do |label, source|
+      begin_ensure_yield_unsupported(source, label)
+    end
+  end
+
+  it "admits bare yield in an ordinary method without a block formal" do
+    source = <<-CRYSTAL
+      class YieldWithoutFormal
+        def run
+          yield
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "ordinary-bare-yield")
+    tree = result.tree.not_nil!
+    method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+    statements = begin_ensure_yield_body_statements(tree, method_body)
+    statements.size.should eq(1)
+    begin_ensure_yield_assert_leaf(source, statements.first, "yield")
+    tree.nodes.count(&.kind.yield?).should eq(1)
+  end
+
+  it "admits bare yield with the target anonymous typed block formal" do
+    source = <<-CRYSTAL
+      class Mutex
+        def synchronize(& : -> _)
+          yield
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "target-anonymous-block-yield")
+    tree = result.tree.not_nil!
+    method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+    statements = begin_ensure_yield_body_statements(tree, method_body)
+    statements.size.should eq(1)
+    begin_ensure_yield_assert_leaf(source, statements.first, "yield")
+    tree.nodes.none? { |node| node.kind.var? && node.name == "yield" }.should be_true
+  end
+
+  it "keeps argument-bearing and with-scoped yield forms outside this slice" do
+    sources = {
+      "yield-one-argument" => <<-CRYSTAL,
+        class YieldForwarder
+          def forward(value)
+            yield value
+          end
+        end
+        CRYSTAL
+      "yield-parenthesized-arguments" => <<-CRYSTAL,
+        class YieldForwarder
+          def forward(value)
+            yield(value, 2)
+          end
+        end
+        CRYSTAL
+      "with-scoped-yield" => <<-CRYSTAL,
+        class YieldForwarder
+          def forward(value)
+            with value yield
+          end
+        end
+        CRYSTAL
+    }
+
+    sources.each do |label, source|
+      begin_ensure_yield_unsupported(source, label)
+    end
+  end
+
+  it "admits yield in nonempty protected and cleanup bodies with comments and separators" do
+    source = <<-CRYSTAL
+      class EnsureStatements
+        def run
+          begin # protected work starts here
+            prepare = 1; yield; work = prepare
+          ensure # both cleanup statements belong to this ensure
+            release = work; yield; audit = release
+          end
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "multiple-statements-and-trivia")
+    tree = result.tree.not_nil!
+    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    protected_body, ensure_arm, protected_statements, cleanup_statements =
+      begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
+
+    protected_statements.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Assign,
+      AdamasV2::SyntaxNodeKind::Yield,
+      AdamasV2::SyntaxNodeKind::Assign,
+    ])
+    cleanup_statements.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Assign,
+      AdamasV2::SyntaxNodeKind::Yield,
+      AdamasV2::SyntaxNodeKind::Assign,
+    ])
+    begin_ensure_yield_assert_leaf(source, protected_statements[1], "yield")
+    begin_ensure_yield_assert_leaf(source, cleanup_statements[1], "yield")
+    protected_first_target = tree.resolve(protected_statements[0].children.first)
+    protected_last_target = tree.resolve(protected_statements[2].children.first)
+    protected_last_value = tree.resolve(protected_statements[2].children[1])
+    protected_first_target.name.should eq("prepare")
+    protected_last_target.name.should eq("work")
+    protected_last_value.kind.var?.should be_true
+    protected_last_value.name.should eq("prepare")
+
+    cleanup_first_target = tree.resolve(cleanup_statements[0].children.first)
+    cleanup_first_value = tree.resolve(cleanup_statements[0].children[1])
+    cleanup_last_target = tree.resolve(cleanup_statements[2].children.first)
+    cleanup_last_value = tree.resolve(cleanup_statements[2].children[1])
+    cleanup_first_target.name.should eq("release")
+    cleanup_first_value.kind.var?.should be_true
+    cleanup_first_value.name.should eq("work")
+    cleanup_last_target.name.should eq("audit")
+    cleanup_last_value.kind.var?.should be_true
+    cleanup_last_value.name.should eq("release")
+
+    begin_ensure_yield_slice(source, protected_body.span).should contain("prepare = 1; yield; work = prepare")
+    begin_ensure_yield_slice(source, tree.resolve(ensure_arm.children.first).span).should contain("release = work; yield; audit = release")
+    tree.nodes.count(&.kind.yield?).should eq(2)
+  end
+
+  it "admits a nonempty ensure-only control without yield" do
+    source = <<-CRYSTAL
+      class EnsureOnly
+        def run
+          begin
+            prepare
+          ensure
+            cleanup
+          end
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "nonempty-ensure-only")
+    tree = result.tree.not_nil!
+    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    _, _, protected_statements, cleanup_statements = begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
+    protected_statements.size.should eq(1)
+    cleanup_statements.size.should eq(1)
+    tree.nodes.none?(&.kind.yield?).should be_true
+  end
+
+  it "admits singleton Yield statements in both protected and cleanup bodies" do
+    source = <<-CRYSTAL
+      class Mutex
+        def synchronize
+          begin
+            yield
+          ensure
+            yield
+          end
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "singleton-yield-bodies")
+    tree = result.tree.not_nil!
+    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    _, _, protected_statements, cleanup_statements =
+      begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
+
+    protected_statements.size.should eq(1)
+    cleanup_statements.size.should eq(1)
+    begin_ensure_yield_assert_leaf(source, protected_statements.first, "yield")
+    begin_ensure_yield_assert_leaf(source, cleanup_statements.first, "yield")
+  end
+
+  it "preserves direct-method BeginRescue with a protected symbol and typed return arm" do
+    source = <<-CRYSTAL
+      class LegacyRescueSymbol
+        def run
+          begin
+            :ready
+          rescue problem: Fault::Primary
+            return problem
+          end
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "legacy-rescue-symbol-control")
+    tree = result.tree.not_nil!
+    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+    begin_ensure_yield_body_statements(tree, method_body).any? { |node| node.ref == begin_node.ref }.should be_true
+
+    begin_node.children.size.should eq(2)
+    protected_body = tree.resolve(begin_node.children.first)
+    protected_body.kind.to_s.should eq("SymbolLiteral")
+    begin_ensure_yield_slice(source, protected_body.span).should eq(":ready")
+    protected_body.value.should eq("ready")
+
+    rescue_arm = tree.resolve(begin_node.children[1])
+    rescue_arm.kind.to_s.should eq("RescueArm")
+    rescue_arm.name.should eq("problem")
+    rescue_arm.name_span.try { |span| begin_ensure_yield_slice(source, span) }.should eq("problem")
+    return_node = tree.resolve(rescue_arm.children[1])
+    return_node.kind.return?.should be_true
+    return_value = tree.resolve(return_node.children.first)
+    return_value.kind.var?.should be_true
+    return_value.name.should eq("problem")
+  end
+
+  it "preserves the Begin/ensure owner shape with LF, CRLF, and semicolon separators" do
+    lf = "class SeparatorProbe\n  def run\n    begin\n      before\n    ensure\n      after\n    end\n  end\nend\n"
+    crlf = "class SeparatorProbe\r\n  def run\r\n    begin\r\n      before\r\n    ensure\r\n      after\r\n    end\r\n  end\r\nend\r\n"
+    semicolon = "class SeparatorProbe; def run; begin; before; ensure; after; end; end; end"
+
+    {"lf" => lf, "crlf" => crlf, "semicolon" => semicolon}.each do |label, source|
+      tree = begin_ensure_yield_complete(source, "separators-#{label}").tree.not_nil!
+      begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+      _, _, protected_statements, cleanup_statements = begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
+      protected_statements.map { |node| begin_ensure_yield_slice(source, node.span) }.should eq(["before"])
+      cleanup_statements.map { |node| begin_ensure_yield_slice(source, node.span) }.should eq(["after"])
+    end
+  end
+
+  it "rejects donated begin, ensure, yield, and end spellings in comments and strings" do
+    source = <<-CRYSTAL
+      class KeywordDonationProbe
+        def run(seed)
+          text = "begin ensure yield end"
+          # begin ensure yield end
+          begin
+            prepare = seed
+            yield
+          ensure
+            cleanup = seed
+            yield
+          end
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(source, "keyword-donation-source").tree.not_nil!
+    replacements = {
+      "begin"  => {"    begin\n", "    begun\n"},
+      "ensure" => {"    ensure\n", "    ensurx\n"},
+      "yield"  => {"      yield\n", "      yielx\n"},
+      "end"    => {"    end\n", "    enx\n"},
+    }
+
+    replacements.each do |label, pair|
+      changed_source = begin_ensure_yield_replace_equal(source, pair[0], pair[1])
+      expect_raises(ArgumentError) do
+        begin_ensure_yield_rebase_tree(tree, changed_source, "donated-#{label}")
+      end
+    end
+  end
+
+  it "accounts for interpolated yield source even when the completed tree omits Yield" do
+    interpolation_open = String.build { |builder| builder << '#' << '{' }
+    sources = {
+      "quoted"  => "value = \"prefix " + interpolation_open + "yield} suffix\"\n",
+      "percent" => "value = %Q{prefix " + interpolation_open + "yield} suffix}\n",
+      "regex"   => "value = /prefix " + interpolation_open + "yield} suffix/\n",
+    }
+
+    sources.each do |label, source|
+      yield_start = source.byte_index("yield").not_nil!.to_i64
+      error = expect_raises(ArgumentError) do
+        begin_ensure_yield_source_only_tree(source, "interpolated-yield-#{label}")
+      end
+      error.message.not_nil!.should contain("Begin/ensure/yield source occurrence is outside the admitted syntax slice")
+      source.byte_slice(yield_start.to_i, "yield".bytesize).should eq("yield")
+    end
+
+    plain = "value = \"yield\"\n"
+    escaped = String.build do |builder|
+      builder << "value = \"literal "
+      builder << '\\'
+      builder << interpolation_open
+      builder << "yield}\"\n"
+    end
+    noninterpolating_percent = "value = %q{" + interpolation_open + "yield}}\n"
+    comment = "# yield\nvalue = 1\n"
+    longer_identifier = "yieldable = 1\n"
+    comment_controls = "value = 1 # yield\n"
+    no_yield = "value = 1\n"
+
+    {
+      "plain"             => plain,
+      "escaped"           => escaped,
+      "percent-q"         => noninterpolating_percent,
+      "comment"           => comment,
+      "longer-identifier" => longer_identifier,
+      "trailing-comment"  => comment_controls,
+      "none"              => no_yield,
+    }.each do |label, source|
+      begin_ensure_yield_source_only_tree(source, "non-interpolated-yield-#{label}")
+    end
+  end
+
+  it "rejects a source-authentic Yield grafted into an If body" do
+    original = <<-CRYSTAL
+      class GraftedYield
+        def run
+          if condition
+            other
+          end
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(original, "wrong-owner-yield-source").tree.not_nil!
+    source = begin_ensure_yield_replace_equal(original, "other", "yield")
+
+    error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_call_as_yield(tree, source, "wrong-owner-yield-graft", "other")
+    end
+    error.message.not_nil!.should contain("Begin/ensure/yield is outside an admitted source-owned method body")
+  end
+
+  it "rejects a forged Yield that leaves an argument as a sibling statement" do
+    original = <<-CRYSTAL
+      class YieldArgumentGraft
+        def run
+          other; value
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(original, "yield-argument-source").tree.not_nil!
+    source = begin_ensure_yield_replace_equal(original, "other;", "yield ")
+    source.should contain("yield  value")
+
+    error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_call_as_yield(tree, source, "yield-argument-graft", "other")
+    end
+    error.message.not_nil!.should contain("Begin/ensure/yield is outside an admitted source-owned method body")
+  end
+
+  it "rejects a Yield leaf without a source-owned yield token" do
+    source = <<-CRYSTAL
+      class UnmatchedYieldLeaf
+        def run
+          other
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(source, "unmatched-yield-source").tree.not_nil!
+
+    error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_call_as_yield(
+        tree,
+        source,
+        "unmatched-yield-leaf",
+        "other",
+        "other"
+      )
+    end
+    error.message.not_nil!.should contain("Begin/ensure/yield source occurrence is outside the admitted syntax slice")
+  end
+
+  it "rejects a deferred Return hidden behind an ExpressionsParen body root" do
+    original = <<-CRYSTAL
+      class ParenthesizedDeferredRoot
+        def run
+          begin
+            ordinary
+          ensure
+            cleanup
+          end
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(original, "parenthesized-deferred-source").tree.not_nil!
+    source = begin_ensure_yield_replace_equal(original, "ordinary", "(return)")
+
+    error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_call_as_parenthesized_return(
+        tree,
+        source,
+        "parenthesized-deferred-return",
+        "ordinary"
+      )
+    end
+    error.message.not_nil!.should contain("BeginEnsure requires protected and EnsureArm children with exact begin/end spans")
+  end
+
+  it "rejects trivia in place of each source statement boundary" do
+    source = <<-CRYSTAL
+      class SeparatorDonationProbe
+        def run(seed)
+          begin
+            prepare = seed
+            yield
+          ensure
+            cleanup = seed
+            yield
+          end
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(source, "separator-donation-source").tree.not_nil!
+    replacements = {
+      "header"          => {"    begin\n", "    begin "},
+      "protected"       => {"      prepare = seed\n      yield\n", "      prepare = seed       yield\n"},
+      "clause-boundary" => {"      yield\n    ensure\n", "      yield     ensure\n"},
+      "cleanup"         => {"      cleanup = seed\n      yield\n", "      cleanup = seed       yield\n"},
+      "end-boundary"    => {"      yield\n    end\n", "      yield     end\n"},
+    }
+
+    replacements.each do |label, pair|
+      changed_source = begin_ensure_yield_replace_equal(source, pair[0], pair[1])
+      expect_raises(ArgumentError) do
+        begin_ensure_yield_rebase_tree(tree, changed_source, "missing-separator-#{label}")
+      end
+    end
+  end
+
+  it "keeps empty begin forms outside this slice" do
+    empty_begin = <<-CRYSTAL
+      class EmptyBegin
+        def run
+          begin
+          end
+        end
+      end
+      CRYSTAL
+    empty_ensure = <<-CRYSTAL
+      class EmptyEnsure
+        def run
+          begin
+          ensure
+          end
+        end
+      end
+      CRYSTAL
+
+    begin_ensure_yield_unsupported(empty_begin, "empty-plain-begin")
+    begin_ensure_yield_unsupported(empty_ensure, "empty-ensure-only")
+  end
+
+  it "keeps malformed and duplicate rescue clauses tree-free" do
+    sources = {
+      "else-without-rescue" => <<-CRYSTAL,
+        class InvalidBegin
+          def run
+            begin
+              work
+            else
+              recover
+            end
+          end
+        end
+        CRYSTAL
+      "duplicate-ensure" => <<-CRYSTAL,
+        class InvalidBegin
+          def run
+            begin
+              work
+            rescue issue: Error
+              return issue
+            ensure
+              cleanup
+            ensure
+              audit
+            end
+          end
+        end
+        CRYSTAL
+      "duplicate-catchall-rescue" => <<-CRYSTAL,
+        class InvalidBegin
+          def run
+            begin
+              work
+            rescue
+              recover
+            rescue
+              retry_work
+            end
+          end
+        end
+        CRYSTAL
+      "typed-rescue-after-catchall" => <<-CRYSTAL,
+        class InvalidBegin
+          def run
+            begin
+              work
+            rescue
+              recover
+            rescue issue: Error
+              retry_work
+            end
+          end
+        end
+        CRYSTAL
+    }
+
+    sources.each do |label, source|
+      begin_ensure_yield_not_complete(source, label)
+    end
+  end
+
+  it "rejects forged Begin/ensure child order, duplication, and orphaning" do
+    source = <<-CRYSTAL
+      class BeginEnsureTopologyProbe
+        def run(seed)
+          begin
+            prepare = seed; yield; work
+          ensure
+            cleanup = seed; yield; audit
+          end
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(source, "topology-source").tree.not_nil!
+    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    protected_ref = begin_node.children[0]
+    arm_ref = begin_node.children[1]
+
+    expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_children(
+        tree,
+        "reordered-begin-ensure-children",
+        {begin_node.ref.index.to_i32 => [arm_ref.index.to_i32, protected_ref.index.to_i32]}
+      )
+    end
+    expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_children(
+        tree,
+        "duplicated-ensure-arm",
+        {begin_node.ref.index.to_i32 => [protected_ref.index.to_i32, arm_ref.index.to_i32, arm_ref.index.to_i32]}
+      )
+    end
+    expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_children(
+        tree,
+        "orphaned-ensure-arm",
+        {begin_node.ref.index.to_i32 => [protected_ref.index.to_i32]}
+      )
+    end
+
+    yield_node = tree.nodes.find(&.kind.yield?).not_nil!
+    yield_parent = tree.nodes.find do |node|
+      node.children.any? { |child| child == yield_node.ref }
+    end.not_nil!
+    yield_children = yield_parent.children.reject { |child| child == yield_node.ref }.map(&.index.to_i32)
+    expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_children(
+        tree,
+        "orphaned-yield-leaf",
+        {yield_parent.ref.index.to_i32 => yield_children}
+      )
+    end
+
+    cleanup_body = tree.resolve(tree.resolve(arm_ref).children.first)
+    cleanup_body.kind.expressions?.should be_true
+    reordered = cleanup_body.children.reverse.map(&.index.to_i32)
+    expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_children(
+        tree,
+        "reordered-cleanup-statements",
+        {cleanup_body.ref.index.to_i32 => reordered}
+      )
+    end
+  end
+end

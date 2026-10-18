@@ -32,6 +32,7 @@ module AdamasV2
     VisibilitySelfCaseMethodBody
     VisibilitySelfCaseArmBody
     ProcLiteralBody
+    BeginEnsureBody
   end
 
   private enum StatementBodyTerminator

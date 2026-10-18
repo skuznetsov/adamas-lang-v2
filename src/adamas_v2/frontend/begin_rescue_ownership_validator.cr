@@ -16,6 +16,8 @@ module AdamasV2
     @slots : Array(Int32)
     @routes_complete : Bool
     @family_indices : Set(Int32)
+    @begin_ensure_indices : Set(Int32)
+    @admitted_begin_indices : Set(Int32)
     @proc_assignment_route_indices : Set(Int32)
     @admitted_family_tag_indices : Set(Int32)
     @first_unadmitted : SyntaxNode?
@@ -31,6 +33,8 @@ module AdamasV2
       @parents = Array(Int32).new(@nodes.size, -1)
       @slots = Array(Int32).new(@nodes.size, -1)
       @family_indices = Set(Int32).new
+      @begin_ensure_indices = Set(Int32).new
+      @admitted_begin_indices = Set(Int32).new
       @proc_assignment_route_indices = Set(Int32).new
       @admitted_family_tag_indices = Set(Int32).new
       @first_unadmitted = nil.as(SyntaxNode?)
@@ -69,6 +73,23 @@ module AdamasV2
       !!(begin_index && begin_slot && begin_slot > 0 && proc_assignment_route?(begin_index))
     end
 
+    # The new ensure/yield validator may rely on a BeginEnsure only after this
+    # inventory has paired it with one real lexical `begin` token.
+    def begin_ensure_indices : Set(Int32)
+      @begin_ensure_indices.dup
+    end
+
+    # Checks the narrow ordinary direct method-statement corridor used by the
+    # BeginEnsure/Yield slice. This does not expose rescue-family authority.
+    def direct_method_statement_owner?(node_index : Int32) : Bool
+      return false unless @routes_complete && @first_unadmitted.nil?
+      return false unless node_index >= 0 && node_index < @nodes.size
+
+      node = @nodes[node_index]?
+      return false unless node && node.kind.in?(SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::Yield)
+      direct_method_body_owner?(node_index, @parents, @slots)
+    end
+
     # Authenticate caller-built routes once for a named-call pass. This is
     # intentionally separate from the per-occurrence query below so a source
     # with many named arguments cannot trigger repeated arena-wide scans.
@@ -88,6 +109,12 @@ module AdamasV2
       @family_indices.each do |index|
         node = @nodes[index]?
         unless node && node.kind.begin_rescue? && valid_family?(index, @parents, @slots)
+          raise ArgumentError.new(ERROR)
+        end
+      end
+      @begin_ensure_indices.each do |index|
+        node = @nodes[index]?
+        unless node && node.kind.begin_ensure? && @admitted_begin_indices.includes?(index)
           raise ArgumentError.new(ERROR)
         end
       end
@@ -123,7 +150,7 @@ module AdamasV2
       tree_begins = [] of Int32
       tree_family_tags = [] of Int32
       @nodes.each_with_index do |node, index|
-        tree_begins << index.to_i32 if node.kind.begin_rescue?
+        tree_begins << index.to_i32 if node.kind.in?(SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure)
         tree_family_tags << index.to_i32 if node.kind.rescue_arm? || node.kind.rescue_type_list?
       end
 
@@ -165,13 +192,26 @@ module AdamasV2
           next
         end
         index = matching.first
-        unless @source_index.includes_begin_token?(span) && valid_family?(index, @parents, @slots)
+        node = @nodes[index]?
+        unless @source_index.includes_begin_token?(span) && node
           mark_unadmitted(@nodes[index]?, span)
           next
         end
-        @family_indices << index
-        @proc_assignment_route_indices << index if proc_assignment_owns?(index, @parents, @slots)
-        collect_direct_family_tags(@nodes[index])
+        if node.kind.begin_rescue?
+          unless valid_family?(index, @parents, @slots)
+            mark_unadmitted(node, span)
+            next
+          end
+          @family_indices << index
+          @proc_assignment_route_indices << index if proc_assignment_owns?(index, @parents, @slots)
+          collect_direct_family_tags(node)
+          @admitted_begin_indices << index
+        elsif node.kind.begin_ensure?
+          @begin_ensure_indices << index
+          @admitted_begin_indices << index
+        else
+          mark_unadmitted(node, span)
+        end
       end
 
       tree_begins.each do |index|
@@ -184,7 +224,7 @@ module AdamasV2
       # A duplicate source tag, an invalid family, or a missing source token
       # cannot be hidden by a valid sibling family.
       tree_begins.each do |index|
-        next if @family_indices.includes?(index)
+        next if @admitted_begin_indices.includes?(index)
         node = @nodes[index]?
         mark_unadmitted(node, node.try { |item| lexical_begin_at(item.span.start_byte) || item.header_span || item.span })
       end

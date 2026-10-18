@@ -17,7 +17,7 @@ module AdamasV2
 
     def initialize(@revision : SourceRevision, @named_call_source_index : NamedCallArgumentsSourceIndex)
       @keyword_spans = {} of String => Array(SourceSpan)?
-      {"begin", "def", "end", "rescue", "return", "unless"}.each do |keyword|
+      {"begin", "def", "end", "ensure", "rescue", "return", "unless", "yield"}.each do |keyword|
         spans = @named_call_source_index.keyword_spans(keyword)
         @keyword_spans[keyword] = spans.try(&.dup)
       end
@@ -53,7 +53,7 @@ module AdamasV2
     end
 
     def source_inventory_complete? : Bool
-      !@begin_keyword_spans.nil? && {"def", "end", "rescue", "return", "unless"}.all? do |keyword|
+      !@begin_keyword_spans.nil? && {"def", "end", "ensure", "rescue", "return", "unless", "yield"}.all? do |keyword|
         spans = @keyword_spans[keyword]?
         spans && !spans.nil?
       end

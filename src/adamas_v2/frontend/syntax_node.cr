@@ -91,6 +91,9 @@ module AdamasV2
     Include
     SymbolLiteral
     WildcardType
+    Yield
+    BeginEnsure
+    EnsureArm
   end
 
   enum CallForm

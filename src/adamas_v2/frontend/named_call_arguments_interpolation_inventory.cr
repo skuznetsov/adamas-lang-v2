@@ -19,14 +19,17 @@ module AdamasV2
   private struct NamedCallArgumentsInterpolationKeywordFact
     getter complete : Bool
 
-    @spans : Array(SourceSpan)
+    @spans_by_keyword : Hash(String, Array(SourceSpan))
 
-    def initialize(spans : Array(SourceSpan), @complete : Bool)
-      @spans = spans.dup
+    def initialize(spans_by_keyword : Hash(String, Array(SourceSpan)), @complete : Bool)
+      @spans_by_keyword = {} of String => Array(SourceSpan)
+      spans_by_keyword.each do |keyword, spans|
+        @spans_by_keyword[keyword] = spans.dup
+      end
     end
 
-    def spans : Array(SourceSpan)
-      @spans.dup
+    def spans_for(keyword : String) : Array(SourceSpan)
+      (@spans_by_keyword[keyword]? || [] of SourceSpan).dup
     end
   end
 
@@ -127,31 +130,37 @@ module AdamasV2
 
     # Consumes only source ranges authenticated by the literal frame scanner.
     # Nested interpolation literals extend the worklist iteratively.
-    def begin_keyword_spans(initial_ranges : Array(Tuple(Int64, Int64))) : NamedCallArgumentsInterpolationKeywordFact
+    def keyword_spans(
+      initial_ranges : Array(Tuple(Int64, Int64)),
+      spellings : Array(String),
+    ) : NamedCallArgumentsInterpolationKeywordFact
       pending = initial_ranges.dup
       seen = Set(Tuple(Int64, Int64)).new
-      spans = [] of SourceSpan
+      spans_by_keyword = {} of String => Array(SourceSpan)
+      spellings.each { |spelling| spans_by_keyword[spelling] = [] of SourceSpan }
       cursor = 0
       while cursor < pending.size
         range = pending[cursor]
-        return NamedCallArgumentsInterpolationKeywordFact.new(spans, false) unless seen.add?(range)
+        return NamedCallArgumentsInterpolationKeywordFact.new(spans_by_keyword, false) unless seen.add?(range)
         start_byte, end_byte = range
         unless start_byte >= 0 && start_byte <= end_byte && end_byte <= @revision.byte_size
-          return NamedCallArgumentsInterpolationKeywordFact.new(spans, false)
+          return NamedCallArgumentsInterpolationKeywordFact.new(spans_by_keyword, false)
         end
         tokens, nested_ranges, complete = interpolation_tokens(start_byte, end_byte)
-        return NamedCallArgumentsInterpolationKeywordFact.new(spans, false) unless complete
+        return NamedCallArgumentsInterpolationKeywordFact.new(spans_by_keyword, false) unless complete
         tokens.each_with_index do |token, index|
-          next unless keyword_token?(tokens, index.to_i32, "begin")
-          spans << SourceSpan.new(@revision, token.start_byte, token.end_byte)
+          spellings.each do |spelling|
+            next unless token.text == spelling && keyword_token?(tokens, index.to_i32, spelling)
+            spans_by_keyword[spelling] << SourceSpan.new(@revision, token.start_byte, token.end_byte)
+          end
         end
         nested_ranges.each do |nested|
           pending << nested unless seen.includes?(nested) || pending.includes?(nested)
         end
         cursor += 1
       end
-      spans.sort_by!(&.start_byte)
-      NamedCallArgumentsInterpolationKeywordFact.new(spans, true)
+      spans_by_keyword.each_value { |spans| spans.sort_by!(&.start_byte) }
+      NamedCallArgumentsInterpolationKeywordFact.new(spans_by_keyword, true)
     end
 
     private def scan_frames(

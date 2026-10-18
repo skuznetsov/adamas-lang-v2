@@ -558,6 +558,25 @@ module AdamasV2
         unsupported(offender.span, "Begin/rescue is outside an admitted source-owned owner")
       end
 
+      begin_ensure_yield_owner = BeginEnsureYieldOwnershipValidator.new(
+        @revision,
+        nodes,
+        root,
+        begin_rescue_source_index,
+        begin_rescue_owner
+      )
+      if offender_span = begin_ensure_yield_owner.first_unadmitted_span?
+        unsupported(
+          offender_span,
+          BeginEnsureYieldOwnershipValidator::SOURCE_REFUSAL
+        )
+      elsif offender = begin_ensure_yield_owner.first_unadmitted
+        unsupported(
+          offender.span,
+          BeginEnsureYieldOwnershipValidator::OWNER_REFUSAL
+        )
+      end
+
       if @has_proc_literal_node
         if offender = ProcLiteralOwnershipValidator.new(@revision, nodes, root, begin_rescue_owner).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")

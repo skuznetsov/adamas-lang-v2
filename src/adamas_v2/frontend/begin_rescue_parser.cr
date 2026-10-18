@@ -38,35 +38,48 @@ module AdamasV2
                            protected_expression.call(StatementContext::MethodBody)
                          end
         require_separators!("protected expression must end before the first rescue arm")
-
-        first = @session.current_token
-        unless first && first.kind.keyword? && first.value == "rescue"
-          span = first.try(&.span) || @session.eof_span
-          @session.unsupported(span, "Begin/rescue requires at least one named rescue arm")
-        end
-
-        arms = [] of NodeRef
-        while token = @session.current_token
-          break unless token.kind.keyword? && token.value == "rescue"
-          arms << parse_arm(token, rescue_return, proc_expression, proc_body)
-          require_separators!("rescue body must end before the next arm or Begin end")
-        end
-
-        ending = @session.current_token
-        unless ending && ending.kind.keyword? && ending.value == "end"
-          span = ending.try(&.span) || @session.eof_span
-          @session.unsupported(span, "Begin/rescue requires admitted rescue bodies and its matching end")
-        end
-        ending = @session.consume_item.as(ParseToken)
-
-        @session.append(
-          SyntaxNodeKind::BeginRescue,
-          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-          children: [protected_node] + arms,
-          end_span: ending.span,
-          header_span: keyword.span
-        )
+        parse_rescue_suffix(keyword, entry, protected_node, rescue_return, proc_expression)
       end
+    end
+
+    # Completes the existing rescue-only grammar at the current rescue token.
+    # Direct begin-family parsing calls this after parsing the protected node
+    # once, so rescue and ensure share the entry without speculative reparsing.
+    def parse_rescue_suffix(
+      keyword : ParseToken,
+      entry : BeginRescueEntry,
+      protected_node : NodeRef,
+      rescue_return : Proc(ParseToken, NodeRef),
+      proc_expression : ExpressionContinuation? = nil,
+    ) : NodeRef
+      proc_body = entry.kind.proc_assignment_rhs?
+      first = @session.current_token
+      unless first && first.kind.keyword? && first.value == "rescue"
+        span = first.try(&.span) || @session.eof_span
+        @session.unsupported(span, "Begin/rescue requires at least one named rescue arm")
+      end
+
+      arms = [] of NodeRef
+      while token = @session.current_token
+        break unless token.kind.keyword? && token.value == "rescue"
+        arms << parse_arm(token, rescue_return, proc_expression, proc_body)
+        require_separators!("rescue body must end before the next arm or Begin end")
+      end
+
+      ending = @session.current_token
+      unless ending && ending.kind.keyword? && ending.value == "end"
+        span = ending.try(&.span) || @session.eof_span
+        @session.unsupported(span, "Begin/rescue requires admitted rescue bodies and its matching end")
+      end
+      ending = @session.consume_item.as(ParseToken)
+
+      @session.append(
+        SyntaxNodeKind::BeginRescue,
+        @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+        children: [protected_node] + arms,
+        end_span: ending.span,
+        header_span: keyword.span
+      )
     end
 
     private def parse_arm(

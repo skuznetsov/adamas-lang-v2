@@ -48,6 +48,8 @@ module AdamasV2
     @begin_rescue_body_parser : BeginRescueBodyParser
     @case_parser : CaseParser
     @begin_rescue_parser : BeginRescueParser
+    @begin_body_family_parser : BeginBodyFamilyParser
+    @yield_statement_parser : YieldStatementParser
 
     def initialize(@session : ParseSession)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
@@ -64,6 +66,7 @@ module AdamasV2
       @control_flow = ControlFlowParser.new(@session)
       @case_parser = CaseParser.new(@session)
       @begin_rescue_parser = BeginRescueParser.new(@session)
+      @yield_statement_parser = YieldStatementParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
         ->(context : StatementContext, slot : StatementSlot) do
@@ -85,6 +88,11 @@ module AdamasV2
         proc_body_statements
       )
       @begin_rescue_body_parser = BeginRescueBodyParser.new(@session, @control_flow)
+      @begin_body_family_parser = BeginBodyFamilyParser.new(
+        @session,
+        @begin_rescue_parser,
+        @begin_rescue_body_parser
+      )
     end
 
     def parse : SyntaxTree
@@ -230,21 +238,36 @@ module AdamasV2
         return parse_direct_call(token, context)
       end
 
+      if token.kind.keyword? && token.value == "yield"
+        direct_method_yield = slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
+                              @session.loop_transfer_statement_authorized?(slot)
+        begin_body_yield = slot == StatementSlot::BeginEnsureBody
+        unless context.method_body? && @session.loop_transfer_method_host? &&
+               (direct_method_yield || begin_body_yield)
+          unsupported(token.span, "bare yield is outside an admitted direct method statement")
+        end
+        return @yield_statement_parser.parse(token)
+      end
+
       if token.kind.keyword? && token.value == "begin"
         unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
                @session.loop_transfer_method_host? && @session.loop_transfer_statement_authorized?(slot)
-          unsupported(token.span, "Begin/rescue is outside an admitted direct MethodBody statement")
+          unsupported(token.span, "Begin ensure/rescue is outside an admitted direct MethodBody statement")
         end
         entry = BeginRescueEntry.new(BeginRescueEntryKind::DirectMethodBody, token.span.start_byte, token.span.start_byte, slot)
-        return @begin_rescue_parser.parse(
+        return @begin_body_family_parser.parse(
           token,
           entry,
+          statement_continuation,
           begin_rescue_protected_expression_continuation,
           begin_rescue_return_continuation
         )
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "while", "return", "break", "next")
+        if slot == StatementSlot::BeginEnsureBody
+          unsupported(token.span, "control statements are outside the direct Begin/ensure body slice")
+        end
         return @control_flow.parse_statement(
           token,
           context,
