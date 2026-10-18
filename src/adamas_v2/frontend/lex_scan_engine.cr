@@ -812,6 +812,9 @@ module AdamasV2
 
     private def numeric_extension_at?(position : Int32) : Bool
       return false if position >= @bytes.size
+      if @context.exclusive_index_range_delimiter_tokens_enabled? && matches_ascii?(position, "...")
+        return false
+      end
       byte = @bytes[position]
       if byte == 0x2e_u8
         # A dot followed by an identifier starts a member suffix, not a

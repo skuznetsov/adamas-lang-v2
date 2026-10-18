@@ -29,6 +29,19 @@ private def exclusive_index_range_parse(source : String) : AdamasV2::ParseResult
   AdamasV2::Parser.new(revision).parse
 end
 
+private def exclusive_index_range_tuple_source(index_expression : String) : String
+  "private module SyntaxFrontierProbe\n  def self.read(bytes : Bytes, start_byte : Int32, cursor : Int32) : Tuple(String, Int32)\n    {String.new(bytes[#{index_expression}]), cursor}\n  end\nend\n"
+end
+
+private def exclusive_index_range_direct_tuple_source(index_expression : String) : String
+  "private module SyntaxFrontierProbe\n  def self.read(bytes : Bytes, start_byte : Int32, cursor : Int32) : Tuple(Bytes, Int32)\n    {bytes[#{index_expression}], cursor}\n  end\nend\n"
+end
+
+private def exclusive_index_range_span_text(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  bytes = tree.revision.bytes
+  String.new(bytes[node.span.start_byte.to_i32...node.span.end_byte.to_i32])
+end
+
 private def exclusive_index_range_call(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
   tree.nodes.find { |node| node.kind.call? && node.call_form.try(&.index_read?) == true }.not_nil!
 end
@@ -367,6 +380,132 @@ private def exclusive_index_range_comment_assignment_forgery(
 end
 
 describe "exclusive index range source ownership" do
+  it "parses the self-source tuple index witness with an ordered source-owned lower endpoint" do
+    source = exclusive_index_range_tuple_source("start_byte + 1...cursor")
+    parsed = exclusive_index_range_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+
+    tuple = tree.nodes.find(&.kind.tuple_literal?).not_nil!
+    tuple.children.size.should eq(2)
+    string_call = tree.resolve(tuple.children.first)
+    string_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    string_call.name.should eq("new")
+    string_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    string_call.children.size.should eq(2)
+
+    read = tree.resolve(string_call.children.last)
+    read.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    read.children.size.should eq(2)
+    tree.resolve(read.children.first).name.should eq("bytes")
+    range = tree.resolve(read.children.last)
+    range.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+    range.value.should eq("...")
+    range.children.size.should eq(2)
+
+    lower = tree.resolve(range.children.first)
+    lower.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    lower.name.should eq("+")
+    lower.call_form.should eq(AdamasV2::CallForm::Operator)
+    lower.children.size.should eq(2)
+    tree.resolve(lower.children.first).name.should eq("start_byte")
+    tree.resolve(lower.children.last).value.should eq("1")
+    upper = tree.resolve(range.children.last)
+    upper.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    upper.name.should eq("cursor")
+
+    exclusive_index_range_span_text(tree, tuple).should eq("{String.new(bytes[start_byte + 1...cursor]), cursor}")
+    exclusive_index_range_span_text(tree, read).should eq("bytes[start_byte + 1...cursor]")
+    exclusive_index_range_span_text(tree, range).should eq("start_byte + 1...cursor")
+    exclusive_index_range_span_text(tree, lower).should eq("start_byte + 1")
+    exclusive_index_range_span_text(tree, tree.resolve(lower.children.first)).should eq("start_byte")
+    exclusive_index_range_span_text(tree, tree.resolve(lower.children.last)).should eq("1")
+    exclusive_index_range_span_text(tree, upper).should eq("cursor")
+    range.span.start_byte.should eq(lower.span.start_byte)
+    range.span.end_byte.should eq(upper.span.end_byte)
+    lower.span.end_byte.should eq(upper.span.start_byte - 3)
+  end
+
+  it "admits only the measured lower-plus and upper-minus endpoint arithmetic" do
+    {
+      {"start_byte...cursor", "start_byte", "cursor", nil, nil},
+      {"start_byte + 1...cursor", "start_byte + 1", "cursor", "+", nil},
+      {"start_byte...cursor - 1", "start_byte", "cursor - 1", nil, "-"},
+      {"start_byte + 1...cursor - 1", "start_byte + 1", "cursor - 1", "+", "-"},
+    }.each do |expression, expected_lower, expected_upper, lower_operator, upper_operator|
+      source = exclusive_index_range_tuple_source(expression)
+      parsed = exclusive_index_range_parse(source)
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{parsed.issue.try(&.message)}"
+      tree = parsed.tree.not_nil!
+      read = exclusive_index_range_call(tree)
+      range = tree.resolve(read.children.last)
+      range.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+      lower = tree.resolve(range.children.first)
+      upper = tree.resolve(range.children.last)
+      exclusive_index_range_span_text(tree, lower).should eq(expected_lower)
+      exclusive_index_range_span_text(tree, upper).should eq(expected_upper)
+
+      if operator = lower_operator
+        lower.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        lower.name.should eq(operator)
+        lower.call_form.should eq(AdamasV2::CallForm::Operator)
+        tree.resolve(lower.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        tree.resolve(lower.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      else
+        lower.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      end
+
+      if operator = upper_operator
+        upper.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        upper.name.should eq(operator)
+        upper.call_form.should eq(AdamasV2::CallForm::Operator)
+        tree.resolve(upper.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        tree.resolve(upper.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      else
+        upper.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      end
+      exclusive_index_range_span_text(tree, range).should eq(expression)
+    end
+  end
+
+  it "preserves ordinary arithmetic index reads and restores range-scanner context" do
+    source = "private module SyntaxFrontierProbe\n  def self.read(bytes : Bytes, start_byte : Int32, cursor : Int32) : Tuple(UInt8, String)\n    first = bytes[start_byte + 1]\n    {String.new(bytes[start_byte + 1...cursor]), first.to_s}\n  end\nend\n"
+    parsed = exclusive_index_range_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    tree.nodes.count { |node| node.kind.call? && node.call_form.try(&.index_read?) == true }.should eq(2)
+    tree.nodes.count(&.kind.range_literal?).should eq(1)
+    reads = tree.nodes.select { |node| node.kind.call? && node.call_form.try(&.index_read?) == true }
+    first_index = tree.resolve(reads.first.children.last)
+    first_index.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    first_index.name.should eq("+")
+    first_index.call_form.should eq(AdamasV2::CallForm::Operator)
+    tree.resolve(reads.last.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+  end
+
+  it "rejects unmeasured endpoint operators, parenthesized endpoints, and non-call tuple routes" do
+    {
+      "start_byte - 1...cursor",
+      "start_byte + 1...cursor + 1",
+      "start_byte + 1 + 2...cursor",
+      "(start_byte + 1)...cursor",
+      "start_byte...cursor + 1 - 1",
+      "start_byte + 1....cursor",
+      "start_byte + 1.5...cursor",
+    }.each do |expression|
+      parsed = exclusive_index_range_parse(exclusive_index_range_tuple_source(expression))
+      parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{expression}: #{parsed.issue.try(&.message)}"
+      parsed.tree.should be_nil
+      parsed.root.should be_nil
+    end
+
+    direct_tuple_read = exclusive_index_range_parse(exclusive_index_range_direct_tuple_source("start_byte...cursor"))
+    direct_tuple_read.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    direct_tuple_read.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    direct_tuple_read.tree.should be_nil
+    direct_tuple_read.root.should be_nil
+  end
+
   it "binds the RangeLiteral to a direct statement in the exact private-module receiver method" do
     source = exclusive_index_range_probe_source
     parsed = exclusive_index_range_parse(source)
@@ -479,7 +618,7 @@ describe "exclusive index range source ownership" do
     range = exclusive_index_range_parse(range_source)
     range.status.should eq(AdamasV2::ParseStatus::Unsupported), range.issue.try(&.message)
     range.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    range.issue.not_nil!.message.should eq("exclusive index range endpoints must be bound local variables")
+    range.issue.not_nil!.message.should eq("exclusive index range upper endpoint is outside the bound Var or Var - integer slice")
     range.tree.should be_nil
     range.root.should be_nil
   end
@@ -500,7 +639,7 @@ describe "exclusive index range source ownership" do
     error = expect_raises(ArgumentError) do
       exclusive_index_range_comment_assignment_forgery(tree, source)
     end
-    error.message.not_nil!.should eq("RangeLiteral must be an exclusive Var...Var index of an ordinary IndexRead in a receiver-method statement corridor")
+    error.message.not_nil!.should eq("RangeLiteral must be an admitted exclusive index of an ordinary IndexRead in a receiver-method statement corridor")
   end
 
   it "admits ranges through ordinary parenthesized and implicit argument slots" do
@@ -560,6 +699,30 @@ describe "exclusive index range source ownership" do
     exclusive_index_range_expect_rejected_tree(tree, [exclusive_index_range_copy_node(upper, name: "scalar_start")])
   end
 
+  it "rejects forged Var names inside measured arithmetic endpoints" do
+    source = exclusive_index_range_tuple_source("start_byte + 1...cursor - 1")
+
+    lower_tree = exclusive_index_range_parse(source).tree.not_nil!
+    lower_range = exclusive_index_range_literal(lower_tree)
+    lower = lower_tree.resolve(lower_range.children.first)
+    lower_variable = lower_tree.resolve(lower.children.first)
+    exclusive_index_range_span_text(lower_tree, lower_variable).should eq("start_byte")
+    exclusive_index_range_expect_rejected_tree(
+      lower_tree,
+      [exclusive_index_range_copy_node(lower_variable, name: "cursor")]
+    )
+
+    upper_tree = exclusive_index_range_parse(source).tree.not_nil!
+    upper_range = exclusive_index_range_literal(upper_tree)
+    upper = upper_tree.resolve(upper_range.children.last)
+    upper_variable = upper_tree.resolve(upper.children.first)
+    exclusive_index_range_span_text(upper_tree, upper_variable).should eq("cursor")
+    exclusive_index_range_expect_rejected_tree(
+      upper_tree,
+      [exclusive_index_range_copy_node(upper_variable, name: "start_byte")]
+    )
+  end
+
   it "rejects a forged prior assignment name even when formal parameters bind both endpoints" do
     source = "private module SyntaxFrontierProbe\n  def self.read(bytes : Bytes, scalar_start : Int32, scalar_end : Int32) : Bytes\n    prefix = scalar_start\n    bytes[scalar_start...scalar_end]\n  end\nend\n"
     tree = exclusive_index_range_parse(source).tree.not_nil!
@@ -610,6 +773,48 @@ describe "exclusive index range source ownership" do
     tree.resolve(exclusive_index_range_call(tree).children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
   end
 
+  it "rejects a whitespace-only gap between a bound assignment and range read" do
+    source = "private module SyntaxFrontierProbe\n  def self.read(bytes : Bytes, scalar_start : Int32, scalar_end : Int32) : Bytes\n    lower = scalar_start\n    bytes[lower...scalar_end]\n  end\nend\n"
+    parsed = exclusive_index_range_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+
+    gap_marker = "scalar_start\n    bytes["
+    gap_start = source.index(gap_marker).not_nil! + "scalar_start".bytesize
+    forged_source = source.byte_slice(0, gap_start) + " " + source.byte_slice(gap_start + 1, source.bytesize - gap_start - 1)
+    forged_source.bytesize.should eq(source.bytesize)
+
+    forged_parse = exclusive_index_range_parse(forged_source)
+    forged_parse.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    forged_parse.tree.should be_nil
+    forged_parse.root.should be_nil
+
+    expect_raises(ArgumentError) do
+      exclusive_index_range_rebase_tree(tree, forged_source)
+    end
+  end
+
+  it "rejects a whitespace-only gap from the method signature to its first statement" do
+    source = exclusive_index_range_probe_source
+    parsed = exclusive_index_range_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+
+    gap_marker = ") : Bytes\n    bytes["
+    gap_start = source.index(gap_marker).not_nil! + ") : Bytes".bytesize
+    forged_source = source.byte_slice(0, gap_start) + " " + source.byte_slice(gap_start + 1, source.bytesize - gap_start - 1)
+    forged_source.bytesize.should eq(source.bytesize)
+
+    forged_parse = exclusive_index_range_parse(forged_source)
+    forged_parse.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    forged_parse.tree.should be_nil
+    forged_parse.root.should be_nil
+
+    expect_raises(ArgumentError) do
+      exclusive_index_range_rebase_tree(tree, forged_source)
+    end
+  end
+
   it "rejects source-consistent RangeLiteral trees under a receiver-free method owner" do
     source = "private module SyntaxFrontierProbe\n  def read(bytes : Bytes, scalar_start : Int32, scalar_end : Int32) : Bytes\n    bytes[scalar_start]\n  end\nend\n"
     parsed = exclusive_index_range_parse(source)
@@ -623,7 +828,7 @@ describe "exclusive index range source ownership" do
     error = expect_raises(ArgumentError) do
       exclusive_index_range_receiver_free_forgery(scalar_tree, source)
     end
-    error.message.not_nil!.should eq("RangeLiteral must be an exclusive Var...Var index of an ordinary IndexRead in a receiver-method statement corridor")
+    error.message.not_nil!.should eq("RangeLiteral must be an admitted exclusive index of an ordinary IndexRead in a receiver-method statement corridor")
   end
 
   it "rejects a delimiter whose source bytes or endpoint gap are forged" do
@@ -688,5 +893,61 @@ describe "exclusive index range source ownership" do
     call_block.status.should_not eq(AdamasV2::ParseStatus::Complete), "CallWithBlock body unexpectedly admitted a range"
     call_block.tree.should be_nil
     call_block.root.should be_nil
+  end
+end
+
+module AdamasV2
+  describe "exclusive index range numeric scanner context" do
+    it "keeps numeric triple-dot admission scoped and restores legacy classification after abort" do
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("exclusive-index-range-cursor", "mem://exclusive-index-range/cursor", "root"),
+        "1...cursor".to_slice
+      )
+      cursor = TokenCursor.new(revision)
+      original_context = cursor.context
+
+      legacy = cursor.raw_item_at(0).as(ParseUnsupported)
+      legacy.kind.should eq(LexUnsupportedKind::Syntax)
+      legacy.span.start_byte.should eq(0_i64)
+      legacy.span.end_byte.should eq(10_i64)
+
+      expect_raises(ParserAbort) do
+        cursor.with_exclusive_index_range_delimiter_tokens do
+          cursor.context.exclusive_index_range_delimiter_tokens_enabled?.should be_true
+          number = cursor.raw_item_at(0).as(ParseToken)
+          number.kind.should eq(LexTokenKind::IntegerLiteral)
+          number.value.should eq("1")
+          number.span.start_byte.should eq(0_i64)
+          number.span.end_byte.should eq(1_i64)
+          cursor.advance_raw(1)
+
+          delimiter = cursor.raw_item_at(0).as(ParseToken)
+          delimiter.kind.should eq(LexTokenKind::ExclusiveIndexRangeDelimiter)
+          delimiter.value.should eq("...")
+          delimiter.span.start_byte.should eq(1_i64)
+          delimiter.span.end_byte.should eq(4_i64)
+          suffix = cursor.raw_item_at(1).as(ParseToken)
+          suffix.kind.should eq(LexTokenKind::Identifier)
+          suffix.value.should eq("cursor")
+          suffix.span.start_byte.should eq(4_i64)
+          suffix.span.end_byte.should eq(10_i64)
+          raise ParserAbort.new(
+            ParseStatus::Unsupported,
+            ParseIssue.new(
+              ParseIssueCode::UnsupportedSyntax,
+              "range scanner context restore probe",
+              SourceSpan.new(revision, 1_i64, 4_i64)
+            )
+          )
+        end
+      end
+
+      cursor.context.should eq(original_context)
+      cursor.context.exclusive_index_range_delimiter_tokens_enabled?.should be_false
+      restored = cursor.raw_item_at(0).as(ParseUnsupported)
+      restored.kind.should eq(LexUnsupportedKind::Syntax)
+      restored.span.start_byte.should eq(1_i64)
+      restored.span.end_byte.should eq(10_i64)
+    end
   end
 end

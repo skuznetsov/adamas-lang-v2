@@ -1,9 +1,10 @@
 module AdamasV2
   # Proves that a RangeLiteral is the index child of an ordinary Var-receiver
-  # IndexRead, carried only through ordinary Call argument slots to a
+  # IndexRead, carried only through ordinary Call argument slots (or the
+  # direct method-statement tuple-call corridor) to a
   # receiver-bearing nominal method body.
   private class ExclusiveIndexRangeOwnershipValidator
-    FAILURE_MESSAGE = "RangeLiteral must be an exclusive Var...Var index of an ordinary IndexRead in a receiver-method statement corridor"
+    FAILURE_MESSAGE = "RangeLiteral must be an admitted exclusive index of an ordinary IndexRead in a receiver-method statement corridor"
 
     def initialize(
       @revision : SourceRevision,
@@ -91,7 +92,9 @@ module AdamasV2
         end
       end
 
-      reject_owner! unless names.includes?(lower.name || "") && names.includes?(upper.name || "")
+      endpoint_names = endpoint_variable_names!(lower, ExclusiveIndexRangeEndpointRole::Lower) +
+                       endpoint_variable_names!(upper, ExclusiveIndexRangeEndpointRole::Upper)
+      reject_owner! unless endpoint_names.all? { |name| names.includes?(name) }
     end
 
     private def validate_preceding_statement_separators!(
@@ -101,7 +104,8 @@ module AdamasV2
     ) : Nil
       first = node_for_ref(statements.first)
       unless signature_end < first.span.start_byte &&
-             @layout.skip_complete_control_separators(signature_end, first.span.start_byte) == first.span.start_byte
+             @layout.skip_complete_control_separators(signature_end, first.span.start_byte) == first.span.start_byte &&
+             has_statement_separator?(signature_end, first.span.start_byte)
         reject_owner!
       end
 
@@ -110,11 +114,31 @@ module AdamasV2
         previous = node_for_ref(statements[previous_position])
         current = node_for_ref(statements[previous_position + 1])
         unless previous.span.end_byte < current.span.start_byte &&
-               @layout.skip_complete_control_separators(previous.span.end_byte, current.span.start_byte) == current.span.start_byte
+               @layout.skip_complete_control_separators(previous.span.end_byte, current.span.start_byte) == current.span.start_byte &&
+               has_statement_separator?(previous.span.end_byte, current.span.start_byte)
           reject_owner!
         end
         previous_position += 1
       end
+    end
+
+    private def has_statement_separator?(start_byte : Int64, end_byte : Int64) : Bool
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        return true if byte == 0x0a_u8 || byte == 0x3b_u8
+        return true if byte == 0x0d_u8 && cursor + 1 < end_byte && @revision.byte_at(cursor + 1) == 0x0a_u8
+
+        if byte == 0x23_u8
+          cursor += 1
+          while cursor < end_byte && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        else
+          cursor += 1
+        end
+      end
+      false
     end
 
     private def direct_method_statements!(method_body_index : Int32) : Array(NodeRef)
@@ -140,6 +164,14 @@ module AdamasV2
         return current if parent == method_body_index
 
         owner = @nodes[parent]
+        if owner.kind.tuple_literal? && direct_tuple_call_member?(owner, @nodes[current].ref)
+          tuple_parent = parent_index[parent]
+          if tuple_parent >= 0 && (tuple_parent == method_body_index ||
+             (@nodes[tuple_parent]?.try(&.kind.expressions?) && parent_index[tuple_parent] == method_body_index)
+               )
+            return parent
+          end
+        end
         if owner.kind.expressions? && parent_index[parent] == method_body_index
           return current
         end
@@ -155,7 +187,8 @@ module AdamasV2
       reject_owner! unless children.size == 2
       lower = node_for_ref(children[0])
       upper = node_for_ref(children[1])
-      reject_owner! unless lower.kind.var? && upper.kind.var?
+      reject_owner! unless endpoint_variable_names!(lower, ExclusiveIndexRangeEndpointRole::Lower).size == 1 &&
+                           endpoint_variable_names!(upper, ExclusiveIndexRangeEndpointRole::Upper).size == 1
       {lower, upper}
     end
 
@@ -170,10 +203,32 @@ module AdamasV2
         end
 
         owner = @nodes[parent]
+        if owner.kind.tuple_literal? && direct_tuple_call_member?(owner, @nodes[current].ref)
+          tuple_parent = parent_index[parent]
+          if body = method_body_for_statement_parent(parent, tuple_parent, parent_index)
+            return body
+          end
+        end
         child_slot = child_slot!(owner, @nodes[current].ref)
         return nil unless ordinary_call_argument_slot?(owner, child_slot)
         current = parent
       end
+    end
+
+    private def direct_tuple_call_member?(tuple : SyntaxNode, member_ref : NodeRef) : Bool
+      return false unless tuple.kind.tuple_literal?
+      member = node_for_ref(member_ref)
+      member.kind.call? && member.call_form.try do |form|
+        form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized, CallForm::ImplicitArguments)
+      end == true
+    end
+
+    private def endpoint_variable_names!(node : SyntaxNode, role : ExclusiveIndexRangeEndpointRole) : Array(String)
+      names = ExclusiveIndexRangeEndpointShape.variable_names(node, role, @layout) do |ref|
+        node_for_ref(ref)
+      end
+      reject_owner! unless names
+      names.not_nil!
     end
 
     private def method_body_for_statement_parent(
@@ -181,6 +236,8 @@ module AdamasV2
       parent_index_value : Int32,
       parent_index : Array(Int32),
     ) : Int32?
+      return nil if parent_index_value < 0 || parent_index_value >= @nodes.size
+
       parent = @nodes[parent_index_value]
       return parent_index_value if parent.kind.method_body? && parent.children.includes?(@nodes[statement_index].ref)
       return nil unless parent.kind.expressions? && parent.children.includes?(@nodes[statement_index].ref)

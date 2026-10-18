@@ -1,11 +1,13 @@
 module AdamasV2
-  # Parses the first deliberately narrow exclusive-range index form. Range
-  # recognition is scoped to receiver-bearing method bodies and does not enter
-  # the ordinary expression grammar.
+  # Parses the measured exclusive-range index form without replacing the
+  # ordinary expression parser. The delimiter is observed only in its scoped
+  # scanner context; both endpoints still use the normal precedence parser.
   private class ExclusiveIndexRangeParser
     @session : ParseSession
+    @layout : SyntaxSourceLayout
 
     def initialize(@session : ParseSession)
+      @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
     def parse_index(receiver : NodeRef, &parse_expression : -> NodeRef) : NodeRef
@@ -18,41 +20,37 @@ module AdamasV2
     end
 
     private def parse_index_with_range_delimiter(&parse_expression : -> NodeRef) : NodeRef
-      lower = @session.current_token
-      return yield unless lower && variable_token?(lower) && contiguous_range_tokens?(lower)
+      lower_ref = yield
+      lower = @session.node_for(lower_ref)
+      delimiter = @session.current_token
+      return lower_ref unless delimiter && delimiter.kind.exclusive_index_range_delimiter?
 
-      unless bound_variable?(lower.value)
-        @session.unsupported(lower.span, "exclusive index range endpoints must be bound local variables")
+      lower_names = ExclusiveIndexRangeEndpointShape.variable_names(lower, ExclusiveIndexRangeEndpointRole::Lower, @layout) do |ref|
+        @session.node_for(ref)
       end
-
-      delimiter = @session.raw_item_at(1).as?(ParseToken)
-      unless delimiter && delimiter.kind == LexTokenKind::ExclusiveIndexRangeDelimiter
-        @session.unsupported(lower.span, "exclusive index range delimiter must be three contiguous dots")
+      unless lower_names && lower_names.not_nil!.all? { |name| bound_variable?(name) }
+        @session.unsupported(lower.span, "exclusive index range lower endpoint is outside the bound Var or Var + integer slice")
       end
-
-      upper = @session.raw_item_at(2).as?(ParseToken)
-      unless upper && variable_token?(upper) && bound_variable?(upper.value)
-        span = upper.try(&.span) || delimiter.not_nil!.span
-        @session.unsupported(span, "exclusive index range endpoints must be bound local variables")
+      unless lower.span.end_byte == delimiter.span.start_byte && delimiter.value == "..."
+        @session.unsupported(delimiter.span, "exclusive index range delimiter must immediately follow its lower endpoint")
       end
 
       @session.consume_item
-      current_delimiter = @session.current_token
-      unless current_delimiter && current_delimiter.same_occurrence?(delimiter.not_nil!)
-        @session.unsupported(delimiter.not_nil!.span, "exclusive index range delimiter changed during parsing")
+      upper_ref = yield
+      upper = @session.node_for(upper_ref)
+      upper_names = ExclusiveIndexRangeEndpointShape.variable_names(upper, ExclusiveIndexRangeEndpointRole::Upper, @layout) do |ref|
+        @session.node_for(ref)
       end
-      @session.consume_item
-      current_upper = @session.current_token
-      unless current_upper && current_upper.same_occurrence?(upper.not_nil!)
-        @session.unsupported(upper.not_nil!.span, "exclusive index range upper endpoint changed during parsing")
+      unless upper_names && upper_names.not_nil!.all? { |name| bound_variable?(name) }
+        @session.unsupported(upper.span, "exclusive index range upper endpoint is outside the bound Var or Var - integer slice")
       end
-      @session.consume_item
+      unless delimiter.span.end_byte == upper.span.start_byte
+        @session.unsupported(upper.span, "exclusive index range delimiter must immediately precede its upper endpoint")
+      end
 
-      lower_ref = @session.append(SyntaxNodeKind::Var, lower.span, name: lower.value)
-      upper_ref = @session.append(SyntaxNodeKind::Var, upper.not_nil!.span, name: upper.not_nil!.value)
       @session.append(
         SyntaxNodeKind::RangeLiteral,
-        @session.source_span(lower.span.start_byte, upper.not_nil!.span.end_byte),
+        @session.source_span(lower.span.start_byte, upper.span.end_byte),
         value: "...",
         children: [lower_ref, upper_ref]
       )
@@ -63,7 +61,23 @@ module AdamasV2
     # any unadmitted expression owner into an ordinary Unsupported parse result
     # instead of allowing immutable-tree validation to fail on parser output.
     def validate_statement_root!(root : NodeRef) : Nil
-      validate_expression_node!(root, true, false)
+      root_node = @session.node_for(root)
+      if root_node.kind.tuple_literal?
+        validate_direct_tuple_statement!(root_node)
+      else
+        validate_expression_node!(root, true, false)
+      end
+    end
+
+    private def validate_direct_tuple_statement!(tuple : SyntaxNode) : Nil
+      tuple.children.each do |member_ref|
+        member = @session.node_for(member_ref)
+        if ordinary_tuple_call?(member)
+          validate_expression_node!(member_ref, true, false)
+        else
+          validate_expression_node!(member_ref, false, false)
+        end
+      end
     end
 
     private def validate_expression_node!(ref : NodeRef, argument_corridor : Bool, range_index_child : Bool) : Nil
@@ -110,23 +124,12 @@ module AdamasV2
       end
     end
 
-    private def contiguous_range_tokens?(lower : ParseToken) : Bool
-      return false unless @session.raw_item_at(0).as?(ParseToken).try(&.same_occurrence?(lower))
+    private def ordinary_tuple_call?(node : SyntaxNode) : Bool
+      return false unless node.kind.call?
 
-      delimiter = @session.raw_item_at(1).as?(ParseToken)
-      return false unless delimiter.try(&.kind.exclusive_index_range_delimiter?) == true
-
-      upper = @session.raw_item_at(2).as?(ParseToken)
-      return false unless upper && variable_token?(upper)
-      return false unless lower.span.end_byte == delimiter.not_nil!.span.start_byte &&
-                          delimiter.not_nil!.span.end_byte == upper.span.start_byte &&
-                          delimiter.not_nil!.value == "..."
-
-      true
-    end
-
-    private def variable_token?(token : ParseToken) : Bool
-      token.kind.identifier? && token.value != "_"
+      node.call_form.try do |form|
+        form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized, CallForm::ImplicitArguments)
+      end == true
     end
 
     private def bound_variable?(name : String) : Bool

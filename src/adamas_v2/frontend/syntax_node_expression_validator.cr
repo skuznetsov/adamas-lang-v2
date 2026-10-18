@@ -118,12 +118,24 @@ module AdamasV2
       when .range_literal?
         lower = children[0]?
         upper = children[1]?
+        valid_endpoints = if lower && upper
+                            lower_names = ExclusiveIndexRangeEndpointShape.variable_names(lower, ExclusiveIndexRangeEndpointRole::Lower, @layout) do |ref|
+                              endpoint_node_for(ref)
+                            end
+                            upper_names = ExclusiveIndexRangeEndpointShape.variable_names(upper, ExclusiveIndexRangeEndpointRole::Upper, @layout) do |ref|
+                              endpoint_node_for(ref)
+                            end
+                            !!(lower_names && upper_names)
+                          else
+                            false
+                          end
         unless children.size == 2 && lower && upper && node.value == "..." && node.name.nil? &&
                node.integer_literal.nil? && node.call_form.nil? && node.name_span.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
                node.end_span.nil? && node.header_span.nil? && node.block_parameters.empty? &&
+               valid_endpoints &&
                @layout.valid_exclusive_index_range_layout?(node, lower, upper)
-          raise ArgumentError.new("RangeLiteral requires exactly two source-owned Var endpoints and a contiguous exclusive delimiter")
+          raise ArgumentError.new("RangeLiteral requires role-valid source-owned endpoints and a contiguous exclusive delimiter")
         end
       when .call?
         validate_call_shape!(node, children)
@@ -437,6 +449,14 @@ module AdamasV2
       end
 
       node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
+    end
+
+    private def endpoint_node_for(ref : NodeRef) : SyntaxNode?
+      index = ref.index
+      return nil if index < 0 || index >= @nodes.size
+
+      node = @nodes[index.to_i32]?
+      node if node && node.ref == ref
     end
 
     private def valid_compound_assignment_layout?(span : SourceSpan, target : SourceSpan, operator_span : SourceSpan, value : SourceSpan, operator : String) : Bool

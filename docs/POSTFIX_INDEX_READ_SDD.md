@@ -36,6 +36,82 @@ The source-status closure is a status census, not an AST projection. Its source 
 
 The closure status run used the stock environment, which differs from the fixed-CC manifested environment used for the suite and AST checks. It is a source-status observation, not proof of a fully resolved linker closure.
 
+## Exclusive-range endpoint extension
+
+**VERIFIED within measured syntax and owner scope.**
+
+This extension is separate from the verified postfix-read slice above and the
+earlier [Var-to-Var exclusive-index contract](EXCLUSIVE_INDEX_RANGE_SDD.md).
+It adds measured endpoint forms and one direct tuple-call owner corridor; it
+does not add range evaluation.
+
+The pinned Crystal 1.21.1 matrix accepted all eight measured range cases (18
+of 20 rows overall, including unrelated block-form rows). In the self-source
+witness, `bytes[start_byte + 1...cursor]` is an exclusive `RangeLiteral` with
+ordered lower `Call(+)` and upper `Var`; the three-dot delimiter is contiguous.
+The tuple contains `String.new(...)` then `cursor`. Pin also accepts a
+parenthesized lower endpoint, represented by an `Expressions` wrapper, but that
+candidate form remains deferred. The [Pin matrix](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/reports/pin-frontier-matrix.json>)
+(SHA-256 `e4f2d4ab871a890d524fe42aa33ff0eb7d2599ec7bb129c44faf2b3e5e305003`)
+is upstream syntax evidence, not candidate admission; its fixture spans are
+converted from Crystal's inclusive `end_location` to half-open byte offsets.
+
+Candidate endpoint forms are role-specific: the lower endpoint is a bound
+`Var` or exactly `Var + integer`; the upper is a bound `Var` or exactly
+`Var - integer`. Arithmetic nodes have two ordered children and a
+source-matching decimal integer operand. Existing expression parsing supplies
+precedence, while the shared endpoint-shape proof limits admission to these
+forms. Other operators/calls, assignments, control expressions, chained
+arithmetic, and the parenthesized wrapper remain outside this slice. The
+delimiter must be exactly three contiguous dots between endpoint spans.
+
+The new owner corridor is a direct method-body `TupleLiteral` statement (or a
+direct member of its method-body `Expressions` wrapper). Its direct ordinary
+`Call` member has an argument chain containing `IndexRead(Var receiver,
+RangeLiteral index)`. Thus the tuple is the statement container, not the index
+argument. Direct tuple-to-`IndexRead`, range-index reachability through
+non-call tuple members, other tuple owners, and unbound endpoint variables
+remain Unsupported; ordinary tuple members retain existing rules. Every
+endpoint `Var` leaf follows existing parameter or preceding-local binding
+rules. The parser and immutable-tree validator share endpoint-shape proof;
+source spans,
+child order, delimiter, tuple/call owner, and bindings remain authoritative.
+
+The scoped scanner decision lets `1...cursor` become an integer endpoint plus
+the exact delimiter only during this range parse. Legacy token classification
+is unchanged and is restored after abort/return. Four-dot and floating-endpoint
+controls remain refused. A range-only RED (29 examples, 2 failures) showed that
+same-length rebases replacing required statement separators with spaces could
+pass immutable validation. The final guard requires LF, CRLF, or semicolon in
+the checked signature-to-first-statement and preceding-statement gaps, in
+addition to complete-trivia validation; existing CRLF, comment, and semicolon
+positive controls remain.
+
+On the joint worktree based on HEAD `8f21ba5` with both feature deltas, the
+focused gate passed 192 examples across nine specs, the full suite passed 2,332
+examples across 190 specs with zero failures/errors/pending, and formatting
+passed for 15 paths. The full receipt is
+[here](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/steps/full-spec/step-result.json>)
+(SHA-256 `f2eb318de048f877121c32bf1f42ee0fb552f9f2d1f402b8caa11dc54ff042a3`);
+the [full report](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/reports/full-spec.json>)
+has SHA-256 `5a0e11ee850cf470d5835025e6d2ed230c3d3c37da9ddf35fff9ac6705e723e7`.
+The [declared-input manifest file](</opt/mldata_ssd/adamas-v2/next-frontier-oracles-20261018-01/verification-green-06/inputs/full-spec.json>)
+has SHA-256 `a4a02849288f0ddd5990bc6099eed38e6a150ac6678a5d9adc3cdfc7d5fdd451`;
+The full report records the digest
+`b72090eb1ced82b8119d25108070acbfb5aec25147a0da6ad9b780e61648501d` for
+its 396-row repository-input array. This is not a complete process-read closure. Root review was ROBUST within the
+role-specific endpoint spelling, delimiter, owner/binding, actual-separator,
+and measured regression scope.
+
+This establishes syntax and source ownership only: no range evaluation,
+bounds behavior, array/slice semantics, type resolution, native lowering, or
+bootstrap capability. No fresh source-closure probe was part of this gate.
+Rollback removes only these endpoint forms, the scoped scanner decision, the
+direct tuple-call index corridor, and its owner-gap separator guard while
+preserving the earlier Var-to-Var contract and ordinary postfix reads. Refresh
+the affected gates when parser, scanner, source-owner checks, declared inputs,
+or toolchain change.
+
 ## References
 
 - [Implementation plan](POSTFIX_INDEX_READ_IMPLEMENTATION_PLAN.md)
