@@ -110,6 +110,10 @@ module AdamasV2
       TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
 
       named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, @nodes)
+      if @nodes.any? { |node| node.kind.call? && node.name == "super" }
+        ParenthesizedSuperOwnerFact.new(@revision, @nodes, named_call_source_index)
+          .validate_ownership!(parent_index)
+      end
       begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
       begin_rescue_owner = BeginRescueOwnershipValidator.new(
         @revision,

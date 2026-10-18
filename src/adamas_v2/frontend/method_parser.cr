@@ -202,6 +202,15 @@ module AdamasV2
             parse_method_body(statements, statement_slot)
           end
         end
+        super_statement = body_statements.find do |statement|
+          node = @session.node_for(statement)
+          node.kind.call? && node.name == "super" && node.call_form.try(&.parenthesized_direct?) == true
+        end
+        if super_call = super_statement
+          unless body_statements.size == 1 && body_statements.first == super_call
+            @session.unsupported(@session.span_for(super_call), "parenthesized super must be the sole MethodBody statement")
+          end
+        end
         ending = consume_end!("method definition")
         body_ref = body_node(body_statements)
         body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)

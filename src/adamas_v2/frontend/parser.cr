@@ -88,7 +88,12 @@ module AdamasV2
     end
 
     def parse : SyntaxTree
-      @session.finish(parse_file)
+      root = parse_file
+      begin
+        @session.finish(root)
+      rescue error : ParenthesizedSuperOwnershipError
+        @session.unsupported(error.span, error.message || "super Call is outside the admitted singleton nominal MethodBody")
+      end
     end
 
     private def parse_file : NodeRef
@@ -211,6 +216,18 @@ module AdamasV2
 
       if token.kind.right_paren? || (token.kind.keyword? && token.value.in?("end", "then", "else", "elsif"))
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
+      end
+
+      if token.kind.keyword? && token.value == "super"
+        unless context.method_body? && slot == StatementSlot::DirectMethodBody
+          unsupported(token.span, "super is admitted only as a direct nominal method-body statement")
+        end
+        opening = @session.peek_after_ignored(1).as?(ParseToken)
+        unless opening && opening.kind.left_paren? &&
+               SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(token.span.end_byte, opening.span.start_byte) == opening.span.start_byte
+          unsupported(token.span, "only parenthesized super calls with a horizontal name-to-parenthesis gap are admitted")
+        end
+        return parse_direct_call(token, context)
       end
 
       if token.kind.keyword? && token.value == "begin"
