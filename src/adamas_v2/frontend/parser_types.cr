@@ -22,6 +22,7 @@ module AdamasV2
     DirectMethodBody
     DirectVisibilityMethodBody
     ControlBody
+    WhileBody
     CaseControlThenBody
     CallBlockBody
     CaseArmBody

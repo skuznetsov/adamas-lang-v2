@@ -51,7 +51,7 @@ module AdamasV2
         when "unless"
           return parse_block(keyword, slot, expressions, statements)
         when "while"
-          return parse_while(keyword, expressions, statements)
+          return parse_while(keyword, slot, expressions, statements)
         when "return"
           return parse_return(keyword, context, expressions, postfix_conditions)
         when "break", "next"
@@ -282,6 +282,7 @@ module AdamasV2
 
     private def parse_while(
       keyword : ParseToken,
+      slot : StatementSlot,
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
@@ -293,9 +294,15 @@ module AdamasV2
           @session.unsupported(item ? item.span : @session.eof_span, "while condition must be followed by a control separator")
         end
 
+        body_slot = if slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
+                       @session.loop_transfer_method_host?
+                      StatementSlot::WhileBody
+                    else
+                      StatementSlot::ControlBody
+                    end
         body = begin
           @session.with_loop_transfer_body_scope do
-            parse_body(["end"], statements, nil, StatementSlot::ControlBody)
+            parse_body(["end"], statements, nil, body_slot)
           end
         end
         ending = consume_end!("while")

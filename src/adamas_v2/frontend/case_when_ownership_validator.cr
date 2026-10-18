@@ -157,6 +157,28 @@ module AdamasV2
       validate_statement_gaps!(children, label)
     end
 
+    private def validate_ordered_statement_container!(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      label : String,
+    ) : Nil
+      unless plain_wrapper?(node) && !children.empty? &&
+             node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
+        raise ArgumentError.new("#{label} requires one or more direct statements")
+      end
+
+      children.each_with_index do |child, index|
+        next if index == children.size - 1
+
+        following = children[index + 1]
+        unless child.span.end_byte <= following.span.start_byte &&
+               @layout.skip_complete_control_separators(child.span.end_byte, following.span.start_byte) == following.span.start_byte &&
+               has_control_separator?(child.span.end_byte, following.span.start_byte)
+          raise ArgumentError.new("#{label} statements require source-owned ordered separators")
+        end
+      end
+    end
+
     private def validate_else_arm!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       keyword = node.name_span
       inline_gap = keyword && !children.empty? &&
@@ -219,6 +241,14 @@ module AdamasV2
           validate_control_then_owner!(parent_index_value, nodes[index].ref, nodes)
         end
         validate_statement_owner!(parent_index_value, nodes, parent_index, true)
+      when .while?
+        unless parent.children.size == 2 && parent.children[1] == nodes[index].ref
+          raise ArgumentError.new("Case must occupy child slot 1 of an authenticated While body")
+        end
+        unless nodes[index].kind.case?
+          raise ArgumentError.new("While body must directly own a Case statement")
+        end
+        validate_while_body_owner!(parent_index_value, parent.children[1], nodes, parent_index)
       when .expressions?
         container_index = parent_index[parent_index_value]
         unless container_index >= 0
@@ -239,12 +269,102 @@ module AdamasV2
         elsif container.kind.if? || container.kind.unless?
           validate_control_then_owner!(container_index, nodes[index].ref, nodes)
           validate_statement_owner!(container_index, nodes, parent_index, true)
+        elsif container.kind.while?
+          unless container.children.size == 2 && container.children[1] == parent.ref &&
+                 parent.children.any? { |child| child == nodes[index].ref }
+            raise ArgumentError.new("Case Expressions must be the exact While body containing its direct statement")
+          end
+          unless nodes[index].kind.case?
+            raise ArgumentError.new("While Expressions must directly contain a Case statement")
+          end
+          validate_ordered_statement_container!(
+            parent,
+            parent.children.map { |child| nodes[child.index.to_i32] },
+            "While body"
+          )
+          validate_while_body_owner!(container_index, parent.ref, nodes, parent_index)
         else
           raise ArgumentError.new("Case Expressions must be the exact block-control then body")
         end
       else
         raise ArgumentError.new("Case control must occupy a direct nominal or Case-arm statement slot")
       end
+    end
+
+    # While is a statement owner only through its exact body edge and only
+    # when the loop itself is a direct ordinary receiver-free method-body
+    # statement. Generic control/callback nesting never inherits this grant.
+    private def validate_while_body_owner!(
+      while_index : Int32,
+      body_ref : NodeRef,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+    ) : Nil
+      while_node = nodes[while_index]
+      unless while_node.kind.while? && while_node.children.size == 2 && while_node.children[1] == body_ref &&
+             valid_while_case_source_shape?(while_node, nodes)
+        raise ArgumentError.new("Case must occupy child slot 1 of an authenticated While body")
+      end
+
+      while_parent_index = parent_index[while_index]
+      unless while_parent_index >= 0
+        raise ArgumentError.new("While-body Case requires a direct ordinary MethodBody owner")
+      end
+
+      while_parent = nodes[while_parent_index]
+      method_body_index = if while_parent.kind.method_body?
+                            unless while_parent.children.size == 1 && while_parent.children.first == while_node.ref
+                              raise ArgumentError.new("While must be the exact single statement of its MethodBody")
+                            end
+                            while_parent_index
+                          elsif while_parent.kind.expressions?
+                            unless while_parent.children.size >= 2 && while_parent.children.includes?(while_node.ref)
+                              raise ArgumentError.new("While must be a direct ordered MethodBody statement")
+                            end
+                            validate_ordered_statement_container!(
+                              while_parent,
+                              while_parent.children.map { |child| nodes[child.index.to_i32] },
+                              "MethodBody"
+                            )
+                            method_body_parent = parent_index[while_parent_index]
+                            unless method_body_parent >= 0 && nodes[method_body_parent].kind.method_body? &&
+                                   nodes[method_body_parent].children.size == 1 &&
+                                   nodes[method_body_parent].children.first == while_parent.ref
+                              raise ArgumentError.new("While Expressions must be the exact MethodBody")
+                            end
+                            method_body_parent
+                          else
+                            raise ArgumentError.new("While-body Case requires a direct ordinary MethodBody owner")
+                          end
+
+      method_index = parent_index[method_body_index]
+      unless method_index >= 0 && nodes[method_index].kind.method_def? &&
+             nodes[method_index].children.size == 2 &&
+             nodes[nodes[method_index].children[0].index.to_i32].kind.method_signature? &&
+             nodes[method_index].children[1] == nodes[method_body_index].ref
+        raise ArgumentError.new("While-body Case requires a receiver-free nominal MethodDef")
+      end
+      validate_nominal_method_body_owner!(method_body_index, nodes, parent_index, false)
+    end
+
+    private def valid_while_case_source_shape?(node : SyntaxNode, nodes : Array(SyntaxNode)) : Bool
+      return false unless node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
+                          !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+                          node.end_span.nil? && node.integer_literal.nil? && node.header_span.nil? &&
+                          node.block_parameters.empty? && node.span.end_byte >= node.span.start_byte + 8
+
+      condition = nodes[node.children[0].index.to_i32]?
+      body = nodes[node.children[1].index.to_i32]?
+      return false unless condition && body && @layout.keyword_matches_at?(node.span.start_byte, "while") &&
+                          @layout.keyword_matches_at?(node.span.end_byte - 3, "end") &&
+                          @layout.skip_complete_syntax_trivia(node.span.start_byte + 5, condition.span.start_byte) == condition.span.start_byte &&
+                          condition.span.end_byte <= body.span.start_byte &&
+                          @layout.skip_complete_control_separators(condition.span.end_byte, body.span.start_byte) == body.span.start_byte &&
+                          has_control_separator?(condition.span.end_byte, body.span.start_byte) &&
+                          body.span.end_byte <= node.span.end_byte - 3 &&
+                          @layout.skip_complete_control_separators(body.span.end_byte, node.span.end_byte - 3) == node.span.end_byte - 3 &&
+                          has_control_separator?(body.span.end_byte, node.span.end_byte - 3)
+      true
     end
 
     private def validate_control_then_owner!(control_index : Int32, statement_ref : NodeRef, nodes : Array(SyntaxNode)) : Nil
@@ -487,6 +607,31 @@ module AdamasV2
           return true
         end
         cursor += 1
+      end
+      false
+    end
+
+    private def has_control_separator?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte < 0 || start_byte >= end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8
+          cursor += 1
+        when 0x0a_u8, 0x3b_u8
+          return true
+        when 0x0d_u8
+          return cursor + 1 < end_byte && @revision.byte_at(cursor + 1) == 0x0a_u8
+        when 0x23_u8
+          cursor += 1
+          while cursor < end_byte && @revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+          return true if cursor < end_byte
+        else
+          return false
+        end
       end
       false
     end

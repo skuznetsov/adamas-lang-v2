@@ -242,6 +242,7 @@ module AdamasV2
       if token.kind.keyword? && token.value == "case"
         unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody,
                  StatementSlot::CaseArmBody, StatementSlot::VisibilityCaseArmBody, StatementSlot::CaseControlThenBody,
+                 StatementSlot::WhileBody,
                  StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody,
                  StatementSlot::VisibilitySelfCaseMethodBody, StatementSlot::VisibilitySelfCaseArmBody)
           @session.unsupported(token.span, "case statements are outside the admitted statement slots")

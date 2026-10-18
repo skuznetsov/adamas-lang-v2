@@ -515,7 +515,7 @@ module AdamasV2
     def loop_transfer_statement_authorized?(slot : StatementSlot) : Bool
       return false unless @loop_transfer_method_host
       return true if @loop_transfer_callback_depth > 0 && slot == StatementSlot::CallBlockBody
-      return true if @loop_transfer_body_depth > 0 && slot.in?(StatementSlot::ControlBody, StatementSlot::CaseControlThenBody, StatementSlot::CallBlockBody, StatementSlot::CaseArmBody, StatementSlot::DirectSelfCaseArmBody)
+      return true if @loop_transfer_body_depth > 0 && slot.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CaseControlThenBody, StatementSlot::CallBlockBody, StatementSlot::CaseArmBody, StatementSlot::DirectSelfCaseArmBody)
       return true if @loop_transfer_direct_root && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
       @loop_transfer_self_case_candidate && slot == StatementSlot::DirectSelfCaseArmBody
     end
