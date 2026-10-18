@@ -477,6 +477,17 @@ module AdamasV2
     end
 
     private def validate_method_statement_owner!(assignment : SyntaxNode, parents : Array(Int32)) : Nil
+      if case_arm_fact = AssignmentRhsIfCaseArmOwnerFact.authenticate(
+           @nodes,
+           assignment.ref.index.to_i32,
+           parents
+         )
+        unless DirectSelfNominalMethodOwnerValidator.new(@nodes, @layout).valid_for_case?(case_arm_fact.method_index, parents)
+          raise ArgumentError.new(OWNER_MESSAGE)
+        end
+        return
+      end
+
       assignment_index = assignment.ref.index.to_i32
       statement_parent_index = parents[assignment_index]?
       raise ArgumentError.new(OWNER_MESSAGE) unless statement_parent_index && statement_parent_index >= 0

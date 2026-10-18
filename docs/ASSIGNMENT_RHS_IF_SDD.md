@@ -2,6 +2,8 @@
 
 **Status: VERIFIED within the bounded parser/owner, strict-v4 source guard, two selected Pin-pair, five-gate regression scope, and one native runtime witness recorded below.** Root raw-audited the integrated result and the later runtime test as ROBUST within their separate scopes. This SDD defines a narrow syntax and ownership slice; it does not admit general Crystal keyword expressions or establish whole-source closure, general HIR semantics, S1, or upstream compatibility behavior.
 
+The separately verified [Case-arm extension](CASE_ARM_ASSIGNMENT_RHS_IF_SDD.md) supersedes the earlier Case-arm refusal only for the exact nested Case-arm-to-direct-self-method owner chain; it adds no Case semantics or native Case support.
+
 ## Selected gap and source evidence
 
 The feature was selected from the historical source snapshot at HEAD `a1ebed912d7483f1dfe771e0ffd220c641617581`: `src/adamas_v2/frontend/decimal_int64_literal.cr`. Its then-current member artifact reported a first issue at bytes `[2484,2486)`, line 60, byte-column 15: the authored `if` in `value = if negative`. The source is 2,961 bytes with SHA-256 `d7ca04516315aa4537ccec13c064dc13d00662cfa6dd6875c0c7571bf6baeb88`; that historical member artifact SHA-256 is `86bc903eeb3e01bf6419033c3275eea3dbea10d283d7bd432a1d885d6a93253e`. It had no tree and projection status `NotAttempted`. This is a historical first-stop observation, not the current whole-file result.

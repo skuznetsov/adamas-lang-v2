@@ -309,7 +309,8 @@ module AdamasV2
                                       assignment_rhs_if_ahead?(token)
                                     end
         assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil
-        if context.method_body? && slot == StatementSlot::DirectSelfCaseMethodBody &&
+        if context.method_body? &&
+           slot.in?(StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody) &&
            !token.value.ends_with?('?') && !token.value.ends_with?('!')
           if method_start = @session.assignment_rhs_if_method_start_byte
             if rhs_if = assignment_rhs_if_keyword

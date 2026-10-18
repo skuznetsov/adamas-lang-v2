@@ -671,22 +671,6 @@ describe "assignment RHS prefix If values" do
           end
         end
         CRYSTAL
-      "case-arm" => <<-CRYSTAL,
-        class AssignmentIfCaseArmProbe
-          def self.run(flag : Bool) : Int32
-            case 1
-            when 1
-              value = if flag
-                1
-              else
-                2
-              end
-            else
-              3
-            end
-          end
-        end
-        CRYSTAL
       "callback-body" => <<-CRYSTAL,
         class AssignmentIfCallbackBodyProbe
           def self.run(items : Array(Int32), flag : Bool) : Int32
