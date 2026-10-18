@@ -3,7 +3,12 @@ module AdamasV2
   # exact source owner that granted its parser capability. Existing Generic
   # ownership is validated separately before this pass runs.
   private class TypeCompositionOwnershipValidator
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      @root : NodeRef,
+      @stored_field_union_owner : StoredFieldUnionOwnerValidator,
+    )
       @layout = SyntaxSourceLayout.new(@revision)
       @parent_index = [] of Int32
       @parent_slot = [] of Int32
@@ -107,7 +112,20 @@ module AdamasV2
         when "TypeAlias"
           validate_type_alias_union_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
         when "TypeDeclaration"
-          validate_getter_type_declaration_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
+          declaration = owner
+          target = declaration.children.first?.try { |ref| @nodes[ref.index.to_i32] }
+          if target && target.kind.instance_variable?
+            @stored_field_union_owner.validate!(
+              parent,
+              slot,
+              slot_root,
+              crossed_generic_argument,
+              composition_index,
+              parent_index
+            )
+          else
+            validate_getter_type_declaration_route!(parent, slot, slot_root, crossed_generic_argument, composition_index, parent_index)
+          end
         else
           raise ArgumentError.new("UnionType/GroupedType composition is outside an admitted parameter or getter type slot")
         end

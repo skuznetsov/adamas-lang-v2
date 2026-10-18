@@ -433,9 +433,9 @@ describe "union owner and composition boundaries" do
     union_type_syntax_expect_unsupported("property_union_declaration", source)
   end
 
-  it "keeps stored-field declarations outside direct type-slot Union admission" do
-    source = "class C\n  @value : Int32 | String\nend\n"
-    union_type_syntax_expect_unsupported("stored_field_union_declaration", source)
+  it "keeps nullable-arm stored-field unions outside flat Path-arm admission" do
+    source = "class C\n  @value : Int32? | String\nend\n"
+    union_type_syntax_expect_unsupported("stored_field_nullable_union_declaration", source)
   end
 
   it "keeps NilableCast targets outside direct parameter Union admission" do

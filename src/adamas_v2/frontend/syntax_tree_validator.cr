@@ -110,6 +110,7 @@ module AdamasV2
       TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
 
       named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, @nodes)
+      stored_field_union_owner = StoredFieldUnionOwnerValidator.new(@revision, @nodes, named_call_source_index)
       if @nodes.any? { |node| node.kind.call? && node.name == "super" }
         ParenthesizedSuperOwnerFact.new(@revision, @nodes, named_call_source_index)
           .validate_ownership!(parent_index)
@@ -167,7 +168,7 @@ module AdamasV2
       ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_generic_type_ownership!(parent_index, generic_applications)
-      TypeCompositionOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
+      TypeCompositionOwnershipValidator.new(@revision, @nodes, @root, stored_field_union_owner).validate_ownership!(parent_index)
       validate_call_block_ownership!(
         parent_index,
         visibility_receiver_method_owner_facts,

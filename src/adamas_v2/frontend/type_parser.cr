@@ -34,13 +34,15 @@ module AdamasV2
     ModuleAliasPathUnion
     NominalMethodResultPathUnion
     Measured
+    StoredFieldPathUnion
 
     def union_allowed? : Bool
       !self.none?
     end
 
     def path_union_only? : Bool
-      self.getter_path_union? || self.module_alias_path_union? || self.nominal_method_result_path_union?
+      self.getter_path_union? || self.module_alias_path_union? || self.nominal_method_result_path_union? ||
+        self.stored_field_path_union?
     end
 
     def path_union_error_message : String
@@ -48,6 +50,8 @@ module AdamasV2
         "module type-alias unions admit Path arms only"
       elsif self.nominal_method_result_path_union?
         "nominal method result unions admit Path arms only"
+      elsif self.stored_field_path_union?
+        "stored-field unions admit Path arms only"
       else
         "this getter union admits Path arms only"
       end
@@ -206,6 +210,8 @@ module AdamasV2
       case position
       when .function_parameter?, .nominal_instance_variable_parameter?
         TypeCompositionPermission::Measured
+      when .nominal_stored_field?
+        TypeCompositionPermission::StoredFieldPathUnion
       when .nominal_getter?
         TypeCompositionPermission::GetterPathUnion
       when .module_alias?

@@ -1102,12 +1102,27 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(builder, root, "nominal method UnionType/GroupedType composition requires an existing no-default Generic root")
   end
 
-  it "rejects a source-valid nominal Union in a stored-field declaration" do
+  it "admits a source-owned flat Path Union in a stored-field declaration" do
     source = "class C\n  @value : Int32 | String\nend\n"
     builder, root = union_type_guard_nominal_type_declaration_tree(
       source, "nominal-union-stored-field-route", "@value"
     )
-    union_type_guard_tree_error(builder, root, "getter UnionType/GroupedType composition requires a plain typed getter declaration")
+    tree = builder.finish(root)
+    owner = tree.resolve(tree.root)
+    owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    body = tree.resolve(owner.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    body.children.size.should eq(1)
+    declaration = tree.resolve(body.children.first)
+    declaration.kind.should eq(AdamasV2::SyntaxNodeKind::TypeDeclaration)
+    declaration.children.size.should eq(2)
+    tree.resolve(declaration.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    union = tree.resolve(declaration.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    union.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
   end
 
   it "rejects a source-valid nominal Union in a Property TypeDeclaration at the existing Property owner gate" do
@@ -1165,7 +1180,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       builder,
       root,
-      "getter UnionType/GroupedType composition requires a plain typed getter declaration"
+      "stored-field union owner rejected the source or type corridor"
     )
   end
 
