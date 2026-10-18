@@ -234,13 +234,22 @@ module AdamasV2
             if first.in?(0x2b_u8, 0x2d_u8)
               first_digit += 1
             end
-            unless error.diagnostic.offending_range.start_byte == first_digit &&
-                   error.diagnostic.offending_range.end_byte == first_digit + 1
-              raise ArgumentError.new("leading-zero diagnostic must point at the leading zero")
-            end
             digit_offset = (first_digit - item.span.start_byte).to_i32
             spelling = String.new(bytes)
-            valid_spelling = if spelling.ends_with?(DecimalInt64Literal::SUFFIX)
+            uint8_result = DecimalUInt8Literal.inspect(spelling)
+            uint8_leading_zero = uint8_result.status.leading_zero?
+            expected_offending_size = if uint8_leading_zero && spelling.byte_slice(0, spelling.bytesize - DecimalUInt8Literal::SUFFIX.bytesize).starts_with?("0_")
+                                        2_i64
+                                      else
+                                        1_i64
+                                      end
+            unless error.diagnostic.offending_range.start_byte == first_digit &&
+                   error.diagnostic.offending_range.end_byte == first_digit + expected_offending_size
+              raise ArgumentError.new("leading-zero diagnostic must point at the leading zero spelling")
+            end
+            valid_spelling = if uint8_leading_zero
+                               spelling.ends_with?(DecimalUInt8Literal::SUFFIX)
+                             elsif spelling.ends_with?(DecimalInt64Literal::SUFFIX)
                                DecimalInt64Literal.inspect(spelling).status.leading_zero?
                              else
                                DecimalBareInt64Literal.inspect(spelling).status.leading_zero? ||
@@ -262,6 +271,14 @@ module AdamasV2
           when .decimal_u_int64_out_of_range?
             unless valid_decimal_uint64_diagnostic?(error, revision, DecimalUInt64LiteralStatus::OutOfRange)
               raise ArgumentError.new("decimal-UInt64 range diagnostic must cover an out-of-range unsigned decimal _u64 spelling")
+            end
+          when .malformed_decimal_u_int8?
+            unless valid_decimal_uint8_diagnostic?(error, revision, DecimalUInt8LiteralStatus::Malformed)
+              raise ArgumentError.new("malformed-decimal-UInt8 diagnostic must cover a malformed unsigned decimal _u8 spelling")
+            end
+          when .decimal_u_int8_out_of_range?
+            unless valid_decimal_uint8_diagnostic?(error, revision, DecimalUInt8LiteralStatus::OutOfRange)
+              raise ArgumentError.new("decimal-UInt8 range diagnostic must cover an out-of-range unsigned decimal _u8 spelling")
             end
           when .decimal_int64_out_of_range?
             unless valid_decimal_int64_out_of_range_diagnostic?(error, revision)
@@ -393,6 +410,14 @@ module AdamasV2
 
       spelling = String.new(error.raw_bytes(revision))
       DecimalUInt64Literal.inspect(spelling).status == expected
+    end
+
+    private def valid_decimal_uint8_diagnostic?(error : LexError, revision : SourceRevision, expected : DecimalUInt8LiteralStatus) : Bool
+      range = error.diagnostic.offending_range
+      return false unless range.start_byte == error.span.start_byte && range.end_byte == error.span.end_byte
+
+      spelling = String.new(error.raw_bytes(revision))
+      DecimalUInt8Literal.inspect(spelling).status == expected
     end
 
     private def valid_decimal_int64_out_of_range_diagnostic?(error : LexError, revision : SourceRevision) : Bool

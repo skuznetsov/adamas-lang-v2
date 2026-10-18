@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "cases": [
+    {"name": "decimal-u8-zero", "source": "0_u8", "expectation": "oracle"},
+    {"name": "decimal-u8-maximum", "source": "255_u8", "expectation": "oracle"},
+    {"name": "decimal-u8-grouped-maximum", "source": "2_5_5_u8", "expectation": "oracle"}
+  ]
+}

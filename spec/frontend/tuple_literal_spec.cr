@@ -479,7 +479,11 @@ describe "ordinary tuple literal syntax" do
     opening_byte = marker_start + marker.bytesize - 1
     close_marker = tuple_literal_byte_index(source, "\n    }", opening_byte).not_nil!
     closing_byte_exclusive = close_marker + "\n    }".bytesize
-    opening_byte.should eq(4780)
+    source_bytes = source.to_slice
+    String.new(source_bytes[marker_start...opening_byte + 1]).should eq(marker)
+    source_bytes[opening_byte].should eq(0x7b_u8)
+    String.new(source_bytes[close_marker...closing_byte_exclusive]).should eq("\n    }")
+    source_bytes[closing_byte_exclusive - 1].should eq(0x7d_u8)
 
     revision, result = tuple_literal_parse(source, "real-lexer-keywords-progress")
     if result.status.complete?

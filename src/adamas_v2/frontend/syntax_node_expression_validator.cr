@@ -66,6 +66,10 @@ module AdamasV2
                             decoded = DecimalUInt64Literal.decode(spelling)
                             payload.value.is_a?(UInt64) && decoded == payload.value.as(UInt64) &&
                               node.value == payload.value.to_s && @layout.span_matches?(node.span, spelling)
+                          when IntegerLiteralKind::DecimalUInt8
+                            decoded = DecimalUInt8Literal.decode(spelling)
+                            payload.value.is_a?(Int64) && decoded == payload.value.as(Int64) &&
+                              node.value == payload.value.to_s && @layout.bare_decimal_span_matches?(node.span, spelling)
                           else
                             false
                           end

@@ -3,6 +3,7 @@ module AdamasV2
     Decimal
     HexUInt8
     DecimalUInt64
+    DecimalUInt8
   end
 
   # Numeric source identity is kept separately from the normalized value. The

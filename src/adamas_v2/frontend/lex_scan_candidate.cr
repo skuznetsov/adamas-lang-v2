@@ -78,6 +78,8 @@ module AdamasV2
     InvalidIntegerSuffix
     IntegerOutOfRange
     DecimalInt64OutOfRange
+    MalformedDecimalUInt8
+    DecimalUInt8OutOfRange
   end
 
   private struct CharacterLiteralLexeme

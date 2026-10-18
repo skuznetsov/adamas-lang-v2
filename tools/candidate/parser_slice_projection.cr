@@ -258,7 +258,9 @@ private def emit_node(
       json.field "kind", "NumberLiteral"
       json.field "value", value
       literal = node.integer_literal
-      if literal && literal.kind.decimal_u_int64?
+      if literal && literal.kind.decimal_u_int8?
+        json.field "numeric_kind", "u8"
+      elsif literal && literal.kind.decimal_u_int64?
         json.field "numeric_kind", "u64"
       elsif literal && literal.kind.decimal? && literal.raw_spelling.ends_with?("_i64")
         json.field "numeric_kind", "i64"

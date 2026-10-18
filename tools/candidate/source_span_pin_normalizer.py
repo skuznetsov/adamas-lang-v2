@@ -7734,6 +7734,11 @@ class SourceSpanProjector:
             value = payload["value"]
             if raw_spelling.endswith("_i64") and literal_kind != "Decimal":
                 raise ProjectionError("decimal _i64 source spelling requires the frozen Decimal payload kind")
+            decimal_u8_candidate = raw_spelling.endswith("_u8") and bool(raw_spelling[:-3]) and all(
+                "0" <= character <= "9" or character == "_" for character in raw_spelling[:-3]
+            )
+            if decimal_u8_candidate and literal_kind != "DecimalUInt8":
+                raise ProjectionError("decimal _u8 source spelling requires the DecimalUInt8 payload kind")
             bare_decimal_match = _BARE_DECIMAL_SPELLING.fullmatch(raw_spelling)
             if bare_decimal_match is not None and literal_kind != "Decimal":
                 raise ProjectionError("canonical bare decimal source spelling requires the Decimal payload kind")
@@ -7782,6 +7787,17 @@ class SourceSpanProjector:
                 if normalized != value or raw.get("value") != str(value):
                     raise ProjectionError("DecimalUInt64 normalized value disagrees with its source spelling")
                 kind_name = "u64"
+            elif literal_kind == "DecimalUInt8":
+                if not _bare_decimal_token_boundary(self.source, span[0], span[1]):
+                    raise ProjectionError("DecimalUInt8 spelling is adjacent to a numeric, identifier, or suffix continuation")
+                if re.fullmatch(r"(?:0|[1-9](?:_?[0-9])*)_u8", raw_spelling) is None:
+                    raise ProjectionError("DecimalUInt8 raw spelling is outside the admitted decimal _u8 grammar")
+                if not 0 <= value <= 255:
+                    raise ProjectionError("DecimalUInt8 value is outside 0..255")
+                normalized = int(raw_spelling[:-3].replace("_", ""))
+                if normalized != value or raw.get("value") != str(value):
+                    raise ProjectionError("DecimalUInt8 normalized value disagrees with its source spelling")
+                kind_name = "u8"
             else:
                 raise ProjectionError("unknown integer literal kind")
             projected_value = normalized_spelling if literal_kind == "Decimal" else str(value)

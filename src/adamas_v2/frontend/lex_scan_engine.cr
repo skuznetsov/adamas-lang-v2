@@ -167,8 +167,10 @@ module AdamasV2
         elsif decimal_digit?(byte.to_i32)
           unless scan_decimal_int64_literal
             unless scan_decimal_uint64_literal
-              unless scan_decimal_bare_int64_literal
-                scan_integer_or_unsupported
+              unless scan_decimal_uint8_literal
+                unless scan_decimal_bare_int64_literal
+                  scan_integer_or_unsupported
+                end
               end
             end
           end
@@ -632,6 +634,62 @@ module AdamasV2
             add_integer_error(
               LexDiagnosticCode::DecimalUInt64OutOfRange,
               "decimal integer is outside the UInt64 range",
+              start,
+              start,
+              finish
+            )
+          else
+            return false
+          end
+          return true
+        end
+
+        byte = @bytes[cursor]
+        break unless decimal_digit?(byte.to_i32) || byte == 0x5f_u8
+
+        cursor += 1
+      end
+
+      false
+    end
+
+    private def scan_decimal_uint8_literal : Bool
+      start = @position
+      cursor = start
+      while cursor < @bytes.size
+        if matches_ascii?(cursor, DecimalUInt8Literal::SUFFIX)
+          finish = cursor + DecimalUInt8Literal::SUFFIX.bytesize
+          return false if identifier_part_or_end_at?(finish)
+
+          spelling = source_text(start, finish)
+          result = DecimalUInt8Literal.inspect(spelling)
+          case result.status
+          when .valid?
+            @position = finish
+            add_token(LexTokenKind::IntegerLiteral, spelling, start, finish)
+          when .leading_zero?
+            body = spelling.byte_slice(0, spelling.bytesize - DecimalUInt8Literal::SUFFIX.bytesize)
+            offending_finish = start + (body.starts_with?("0_") ? 2 : 1)
+            @position = finish
+            diagnostic = LexDiagnostic.new(
+              LexDiagnosticCode::LeadingZeroInteger,
+              "octal constants should be prefixed with 0o",
+              RawByteRange.new(@revision, start.to_i64, offending_finish.to_i64)
+            )
+            add_error(diagnostic, start, finish)
+            @status = LexStatus::LexicalError if @status.complete?
+          when .malformed?
+            add_integer_error(
+              LexDiagnosticCode::MalformedDecimalUInt8,
+              "malformed decimal UInt8 literal",
+              start,
+              start,
+              finish
+            )
+          when .out_of_range?
+            add_integer_error(
+              LexDiagnosticCode::DecimalUInt8OutOfRange,
+              "decimal integer is outside the UInt8 range",
               start,
               start,
               finish

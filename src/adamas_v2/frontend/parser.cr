@@ -1090,6 +1090,9 @@ module AdamasV2
         unsupported(token.span, "hexadecimal integer is outside the admitted UInt8 range") unless value && value <= 255
         payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::HexUInt8)
         @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: value.not_nil!.to_s, integer_literal: payload)
+      elsif uint8 = DecimalUInt8Literal.decode(spelling)
+        payload = IntegerLiteralPayload.new(spelling, uint8, IntegerLiteralKind::DecimalUInt8)
+        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: uint8.to_s, integer_literal: payload)
       else
         bare_result = DecimalBareInt64Literal.inspect(spelling)
         if bare_result.status.valid?
