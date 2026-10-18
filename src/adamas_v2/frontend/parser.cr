@@ -720,7 +720,7 @@ module AdamasV2
     end
 
     private def case_condition_continuation : ExpressionContinuation
-      ->(context : StatementContext) { @expressions.parse(context) }
+      ->(context : StatementContext) { @expressions.parse_when_condition(context) }
     end
 
     private def method_statement_expression_continuation(

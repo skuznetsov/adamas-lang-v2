@@ -141,6 +141,10 @@ module AdamasV2
         unless children.empty? && no_payload && no_call_metadata && valid_implicit_block_receiver?(node)
           raise ArgumentError.new("ImplicitBlockReceiver requires a source-owned dot point and no metadata or children")
         end
+      when .when_implicit_receiver?
+        unless children.empty? && no_payload && no_call_metadata && valid_when_implicit_receiver?(node)
+          raise ArgumentError.new("WhenImplicitReceiver requires one source-owned dot point and no metadata or children")
+        end
       when .call_with_block?
         validate_call_with_block_shape!(node, children)
       when .block?
@@ -505,10 +509,10 @@ module AdamasV2
                                valid_nominal_property_layout?(node.span, name_span.not_nil!, children)
       valid_receiver = !operator && valid_named && form.receiver? && children.size == 1 &&
                        node.span.start_byte == children.first.span.start_byte && node.span.end_byte == name_span.not_nil!.end_byte &&
-                       valid_receiver_name_layout?(children.first.span, name_span.not_nil!)
+                       valid_receiver_call_layout?(node, children, name, name_span.not_nil!)
       valid_receiver_parenthesized = !operator && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
                                      node.span.start_byte == children.first.span.start_byte &&
-                                     valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
+                                     valid_receiver_call_layout?(node, children, name, name_span.not_nil!) &&
                                      valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
       valid_receiver_parenthesized_shorthand = !operator && valid_named && form.receiver_parenthesized_shorthand? &&
                                                children.size == 2 && children.last.kind.shorthand_block? &&
@@ -596,6 +600,45 @@ module AdamasV2
     private def valid_implicit_block_receiver?(node : SyntaxNode) : Bool
       point = node.span.start_byte
       node.span.end_byte == point && point < @revision.byte_size && @revision.byte_at(point) == '.'.ord.to_u8
+    end
+
+    private def valid_when_implicit_receiver?(node : SyntaxNode) : Bool
+      point = node.span.start_byte
+      node.span.end_byte == point && point < @revision.byte_size && @revision.byte_at(point) == '.'.ord.to_u8
+    end
+
+    private def valid_when_implicit_receiver_call_layout?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      name : String,
+      name_span : SourceSpan,
+    ) : Bool
+      receiver = children.first?
+      return false unless receiver && receiver.kind.when_implicit_receiver? &&
+                          !name.in?("as", "as?", "is_a?", "responds_to?", "nil?") &&
+                          @layout.valid_identifier_spelling?(name) &&
+                          receiver.span.start_byte == node.span.start_byte &&
+                          receiver.span.end_byte == receiver.span.start_byte &&
+                          name_span.start_byte == receiver.span.start_byte + 1 &&
+                          @revision.byte_at(receiver.span.start_byte) == '.'.ord.to_u8
+
+      true
+    end
+
+    private def valid_receiver_call_layout?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      name : String,
+      name_span : SourceSpan,
+    ) : Bool
+      receiver = children.first?
+      return false unless receiver
+
+      if receiver.kind.when_implicit_receiver?
+        valid_when_implicit_receiver_call_layout?(node, children, name, name_span)
+      else
+        valid_receiver_name_layout?(receiver.span, name_span)
+      end
     end
 
     private def validate_call_with_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil

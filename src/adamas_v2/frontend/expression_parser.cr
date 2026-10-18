@@ -88,6 +88,66 @@ module AdamasV2
       end
     end
 
+    # A leading-dot call has a distinct receiver role in a subject-bearing
+    # When condition. Parse exactly its root call here; do not seed the
+    # ordinary receiver-postfix loop, which would silently admit a suffix chain.
+    def parse_when_condition(context : StatementContext) : NodeRef
+      if token = @session.current_token
+        return parse_when_implicit_receiver_call(token, context) if token.kind.dot?
+      end
+      parse(context)
+    end
+
+    private def parse_when_implicit_receiver_call(dot : ParseToken, context : StatementContext) : NodeRef
+      @session.consume_item
+      name = @session.current_token
+      unless name && generic_receiver_method_name?(name)
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after the When receiver dot")
+      end
+      unless name.span.start_byte == dot.span.end_byte
+        @session.unsupported(dot.span, "When implicit receiver dot must be immediately adjacent to its method name")
+      end
+
+      if name.value.in?("as", "as?", "is_a?", "responds_to?", "nil?")
+        @session.unsupported(name.span, "specialized When receiver forms are outside the source-owned syntax slice")
+      end
+
+      @session.consume_item
+      marker = @session.append(
+        SyntaxNodeKind::WhenImplicitReceiver,
+        @session.source_span(dot.span.start_byte, dot.span.start_byte)
+      )
+      if opening = @session.current_token
+        if opening.kind.left_paren?
+          arguments, closing, shorthand = parse_arguments(opening, context)
+          if shorthand
+            @session.unsupported(opening.span, "When implicit receiver calls do not admit shorthand-block arguments")
+          end
+          if arguments.any? { |argument| @session.node_for(argument).kind.named_argument? }
+            @session.unsupported(name.span, "When implicit receiver named arguments require a source-indexed receiver span")
+          end
+          return @session.append(
+            SyntaxNodeKind::Call,
+            @session.source_span(dot.span.start_byte, closing.span.end_byte),
+            name: name.value,
+            children: [marker] + arguments,
+            call_form: CallForm::ReceiverParenthesized,
+            name_span: name.span
+          )
+        end
+      end
+
+      @session.append(
+        SyntaxNodeKind::Call,
+        @session.source_span(dot.span.start_byte, name.span.end_byte),
+        name: name.value,
+        children: [marker],
+        call_form: CallForm::Receiver,
+        name_span: name.span
+      )
+    end
+
     private def parse_ternary_arm(context : StatementContext) : NodeRef
       @session.with_empty_typed_hash_preflight do
         expression = @ternary_parser.parse(

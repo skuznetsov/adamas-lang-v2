@@ -61,7 +61,42 @@ module AdamasV2
           unless parent && parent.kind.case? && parent.children.last? == node.ref
             raise ArgumentError.new("ElseArm must be the optional final Case child")
           end
+        when .when_implicit_receiver?
+          validate_when_implicit_receiver_owner!(index, nodes, parent_index)
         end
+      end
+    end
+
+    private def validate_when_implicit_receiver_owner!(
+      index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+    ) : Nil
+      marker = nodes[index]
+      call = parent_node(index, nodes, parent_index)
+      unless call && call.kind.call? && call.children.first? == marker.ref &&
+             call.call_form.try { |form| form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) } == true
+        raise ArgumentError.new("WhenImplicitReceiver must be child slot 0 of its root receiver Call")
+      end
+
+      call_index = call.ref.index.to_i32
+      header = parent_node(call_index, nodes, parent_index)
+      unless header && header.kind.when_header? && header.children.includes?(call.ref)
+        raise ArgumentError.new("When implicit receiver Call must be a direct WhenHeader condition")
+      end
+
+      header_index = header.ref.index.to_i32
+      arm = parent_node(header_index, nodes, parent_index)
+      unless arm && arm.kind.when_arm? && arm.children.first? == header.ref
+        raise ArgumentError.new("WhenHeader must remain child slot 0 of the owning WhenArm")
+      end
+
+      arm_index = arm.ref.index.to_i32
+      owner_case = parent_node(arm_index, nodes, parent_index)
+      subject = owner_case.try { |candidate| candidate.children.first?.try { |ref| nodes[ref.index.to_i32]? } }
+      unless owner_case && owner_case.kind.case? && subject && case_subject_node?(subject.kind) &&
+             owner_case.children[1..].includes?(arm.ref)
+        raise ArgumentError.new("When implicit receiver must belong to an arm of a subject-bearing Case")
       end
     end
 
