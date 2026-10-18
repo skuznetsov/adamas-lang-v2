@@ -7,9 +7,11 @@ module AdamasV2
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
     @layout : SyntaxSourceLayout
+    @postfix_control_source_edge_fact : PostfixControlSourceEdgeFact
 
     def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
       @layout = SyntaxSourceLayout.new(@revision)
+      @postfix_control_source_edge_fact = PostfixControlSourceEdgeFact.new(@nodes, @layout)
     end
 
     def self.valid?(
@@ -144,26 +146,7 @@ module AdamasV2
     end
 
     private def valid_postfix_control_source_edges?(index : Int32, parents : Array(Int32)) : Bool
-      control = @nodes[index]
-      children = control.children
-      return false unless children.size == 3
-      condition = child_node(children[0], index, parents)
-      then_body = child_node(children[1], index, parents)
-      else_body = child_node(children[2], index, parents)
-      return false unless condition && then_body && else_body && else_body.kind.nop? &&
-                          else_body.children.empty? && else_body.span.start_byte == condition.span.end_byte &&
-                          else_body.span.end_byte == condition.span.end_byte &&
-                          then_body.span.start_byte == control.span.start_byte &&
-                          condition.span.start_byte > then_body.span.start_byte &&
-                          condition.span.end_byte == control.span.end_byte
-
-      keyword = control.kind.if? ? "if" : "unless"
-      marker = @layout.skip_horizontal_only(then_body.span.end_byte, condition.span.start_byte)
-      return false unless marker && then_body.span.end_byte < marker &&
-                          @layout.keyword_matches_at?(marker, keyword)
-
-      marker_end = marker + keyword.bytesize.to_i64
-      @layout.skip_complete_syntax_trivia(marker_end, condition.span.start_byte) == condition.span.start_byte
+      @postfix_control_source_edge_fact.valid?(index, parents)
     end
 
     private def direct_method_while_owner?(while_index : Int32, parents : Array(Int32)) : Bool

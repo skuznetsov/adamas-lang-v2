@@ -11,6 +11,7 @@ module AdamasV2
     @root : NodeRef
     @source_index : IfChainSourceIndex
     @layout : SyntaxSourceLayout
+    @postfix_control_source_edge_fact : PostfixControlSourceEdgeFact
 
     def initialize(
       @revision : SourceRevision,
@@ -19,6 +20,7 @@ module AdamasV2
       @source_index : IfChainSourceIndex,
     )
       @layout = SyntaxSourceLayout.new(@revision)
+      @postfix_control_source_edge_fact = PostfixControlSourceEdgeFact.new(@nodes, @layout)
     end
 
     # Called before arena publication. It is a refusal preflight, not an
@@ -104,7 +106,13 @@ module AdamasV2
         end
 
         if parent.kind.if? || parent.kind.unless?
-          return false unless parent.end_span && parent.children.size == 3
+          if parent.end_span.nil?
+            return false unless child_slot == 1 &&
+                                @postfix_control_source_edge_fact.valid?(parent_index, parents)
+            current = parent_index
+            next
+          end
+          return false unless parent.children.size == 3
           return false unless valid_source_if_member?(parent, parents, sealed)
           if child_slot == 1
             current = parent_index
