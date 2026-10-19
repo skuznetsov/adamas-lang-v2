@@ -313,7 +313,7 @@ describe "assignment RHS If ownership" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
     end
-    error.message.should eq("assignment RHS If tree must match one complete source-authenticated assignment occurrence")
+    error.message.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
   it "rejects a nested value If borrowing its enclosing If end span at shape validation" do

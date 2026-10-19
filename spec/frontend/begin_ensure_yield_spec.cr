@@ -738,7 +738,7 @@ describe "bare yield and explicit begin/ensure" do
     error = expect_raises(ArgumentError) do
       begin_ensure_yield_rebase_call_as_yield(tree, source, "yield-argument-graft", "other")
     end
-    error.message.not_nil!.should contain("Begin/ensure/yield is outside an admitted source-owned method body")
+    error.message.not_nil!.should contain("Expressions nodes require multiple source-separated children and no payload")
   end
 
   it "rejects a Yield leaf without a source-owned yield token" do

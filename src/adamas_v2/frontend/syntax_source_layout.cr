@@ -414,6 +414,17 @@ module AdamasV2
       skip_bounded_trivia(start, finish, allow_semicolon: true, require_complete_comments: true)
     end
 
+    def complete_statement_separator_gap?(start : Int64, finish : Int64) : Bool
+      return false unless skip_complete_control_separators(start, finish) == finish
+
+      cursor = start
+      while cursor < finish
+        return true if @revision.byte_at(cursor).in?(0x0a_u8, ';'.ord.to_u8)
+        cursor += 1
+      end
+      false
+    end
+
     private def skip_bounded_trivia(
       start : Int64,
       finish : Int64,

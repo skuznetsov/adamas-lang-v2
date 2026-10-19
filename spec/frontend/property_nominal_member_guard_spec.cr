@@ -342,7 +342,7 @@ describe "Property nominal ownership guards" do
       error = expect_raises(ArgumentError) do
         AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, forged_nodes)
       end
-      error.message.not_nil!.should eq("Property Var target must match one exact source-owned identifier")
+      error.message.not_nil!.should eq("Var nodes require a nonempty source-matching name and no children/value")
     end
   end
 

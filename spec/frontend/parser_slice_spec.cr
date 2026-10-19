@@ -1950,7 +1950,7 @@ describe AdamasV2::Parser do
   it "keeps constructor inputs and returned node arrays defensive copies" do
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("tree-copy", "mem://tree-copy", "root"),
-      "1 2".to_slice
+      "1;2".to_slice
     )
     arena = AdamasV2::ArenaId.create(revision, "syntax")
     first_ref = AdamasV2::NodeRef.new(arena, 0_i64)

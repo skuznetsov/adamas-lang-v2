@@ -31,8 +31,9 @@ module AdamasV2
         end
       when .expressions?
         unless children.size >= 2 && no_payload && no_call_metadata &&
-               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
-          raise ArgumentError.new("Expressions nodes require multiple children and no payload")
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+               valid_expression_statement_separators?(children)
+          raise ArgumentError.new("Expressions nodes require multiple source-separated children and no payload")
         end
       when .expressions_paren?
         unless children.size == 1 && no_payload && no_call_metadata &&
@@ -112,8 +113,9 @@ module AdamasV2
         end
       when .var?
         name = node.name
-        unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty?
-          raise ArgumentError.new("Var nodes require a nonempty name and no children/value")
+        unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? &&
+               @layout.span_matches?(node.span, name)
+          raise ArgumentError.new("Var nodes require a nonempty source-matching name and no children/value")
         end
       when .range_literal?
         lower = children[0]?
@@ -615,6 +617,17 @@ module AdamasV2
       token_continues = name_span.end_byte < @revision.byte_size &&
                         @revision.byte_at(name_span.end_byte).in?('/'.ord.to_u8, '='.ord.to_u8)
       !token_continues && node.span.start_byte == left.start_byte && node.span.end_byte == right.end_byte
+    end
+
+    private def valid_expression_statement_separators?(children : Array(SyntaxNode)) : Bool
+      index = 1
+      while index < children.size
+        previous = children[index - 1]
+        current = children[index]
+        return false unless @layout.complete_statement_separator_gap?(previous.span.end_byte, current.span.start_byte)
+        index += 1
+      end
+      true
     end
 
     private def valid_implicit_block_receiver?(node : SyntaxNode) : Bool

@@ -179,7 +179,12 @@ module AdamasV2
           end
         when 0x3c_u8
           if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x3c_u8
-            @stopped = true
+            operator_end = @cursor + 2
+            if operator_end < @revision.byte_size && @revision.byte_at(operator_end).in?(0x20_u8, 0x09_u8)
+              @cursor = operator_end
+            else
+              @stopped = true
+            end
           else
             @cursor += 1
           end

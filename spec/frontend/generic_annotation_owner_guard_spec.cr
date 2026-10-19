@@ -318,7 +318,7 @@ describe "generic annotation owner guards" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, forged_nodes)
     end
-    error.message.not_nil!.should eq("GenericType getter TypeDeclaration target must match one source-owned identifier")
+    error.message.not_nil!.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
   it "rejects member visibility wrappers around getter or field annotations while keeping nominal enclosures" do

@@ -1414,7 +1414,7 @@ describe "UnionType/GroupedType ownership guards" do
     error = expect_raises(ArgumentError) do
       union_type_guard_nested_expressions(result.tree.not_nil!)
     end
-    error.message.not_nil!.should contain("function UnionType/GroupedType composition requires a root-level FunctionDef")
+    error.message.not_nil!.should contain("Expressions nodes require multiple source-separated children and no payload")
   end
 
   it "fails closed on a reachable FunctionDef call with a Union parameter" do

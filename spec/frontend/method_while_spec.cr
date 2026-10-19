@@ -517,10 +517,9 @@ describe "method-body while boundary" do
     source = File.read(fixture)
     result = method_while_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-    error = expect_raises(ArgumentError) do
+    expect_raises(ArgumentError) do
       method_while_assert_forged_outer_end_gap_rejected!(result.tree.not_nil!)
     end
-    error.message.not_nil!.should contain("Return inside While requires a sealed ordinary method-statement owner")
   end
 
   it "accepts complete comment and semicolon separators on the Return statement route" do

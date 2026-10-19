@@ -136,6 +136,141 @@ private def is_a_shape_replace(
   AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
 end
 
+private def is_a_shape_subtree_indices(
+  tree : AdamasV2::SyntaxTree,
+  root : AdamasV2::SyntaxNode,
+) : Array(Int32)
+  included = Array(Bool).new(tree.nodes.size, false)
+  pending = [root.ref.index.to_i32]
+  until pending.empty?
+    index = pending.pop
+    next if included[index]
+
+    included[index] = true
+    tree.nodes[index].children.each { |child| pending << child.index.to_i32 }
+  end
+  indices = [] of Int32
+  included.each_with_index do |selected, index|
+    indices << index.to_i32 if selected
+  end
+  indices
+end
+
+private def is_a_shape_rehome_tree(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  span_deltas : Hash(Int32, Int64),
+  end_deltas : Hash(Int32, Int64),
+  reordered_children : Hash(Int32, Array(Int32)),
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, "is-a-shape-rehome-#{label}")
+  refs = tree.nodes.map { |node| AdamasV2::NodeRef.new(arena, node.ref.index) }
+  nodes = tree.nodes.map do |node|
+    index = node.ref.index.to_i32
+    delta = span_deltas[index]? || 0_i64
+    end_delta = end_deltas[index]? || 0_i64
+    rehome_span = ->(span : AdamasV2::SourceSpan?) do
+      span.try do |item|
+        AdamasV2::SourceSpan.new(
+          revision, item.start_byte + delta, item.end_byte + delta + end_delta
+        )
+      end
+    end
+    children = if order = reordered_children[index]?
+                 order.map { |child| refs[child] }
+               else
+                 node.children.map { |child| refs[child.index.to_i32] }
+               end
+    parameters = node.block_parameters.map do |parameter|
+      AdamasV2::BlockParameterMetadata.new(
+        parameter.name,
+        AdamasV2::SourceSpan.new(
+          revision,
+          parameter.name_span.start_byte + delta,
+          parameter.name_span.end_byte + delta
+        )
+      )
+    end
+    AdamasV2::SyntaxNode.new(
+      refs[index], node.kind,
+      AdamasV2::SourceSpan.new(
+        revision, node.span.start_byte + delta, node.span.end_byte + delta + end_delta
+      ),
+      node.name, node.value, children, node.call_form,
+      rehome_span.call(node.name_span), node.path_is_absolute, node.is_struct,
+      node.is_abstract, node.visibility, rehome_span.call(node.end_span),
+      node.integer_literal, parameters, rehome_span.call(node.header_span)
+    )
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, refs[tree.root.index.to_i32], nodes)
+end
+
+private def is_a_shape_rehome_after_insertion(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  insertion_byte : Int64,
+  inserted_bytes : Int64,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(tree.revision.unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, "is-a-shape-insertion-#{label}")
+  refs = tree.nodes.map { |node| AdamasV2::NodeRef.new(arena, node.ref.index) }
+  nodes = tree.nodes.map do |node|
+    rehome_span = ->(span : AdamasV2::SourceSpan?) do
+      span.try do |item|
+        start_delta = item.start_byte > insertion_byte ? inserted_bytes : 0_i64
+        end_delta = item.end_byte > insertion_byte ? inserted_bytes : 0_i64
+        AdamasV2::SourceSpan.new(
+          revision, item.start_byte + start_delta, item.end_byte + end_delta
+        )
+      end
+    end
+    metadata_span = ->(span : AdamasV2::SourceSpan?) do
+      span.try do |item|
+        start_delta = item.start_byte >= insertion_byte ? inserted_bytes : 0_i64
+        end_delta = item.end_byte > insertion_byte ? inserted_bytes : 0_i64
+        AdamasV2::SourceSpan.new(
+          revision, item.start_byte + start_delta, item.end_byte + end_delta
+        )
+      end
+    end
+    parameters = node.block_parameters.map do |parameter|
+      AdamasV2::BlockParameterMetadata.new(
+        parameter.name, metadata_span.call(parameter.name_span).not_nil!
+      )
+    end
+    index = node.ref.index.to_i32
+    AdamasV2::SyntaxNode.new(
+      refs[index], node.kind, rehome_span.call(node.span).not_nil!, node.name,
+      node.value, node.children.map { |child| refs[child.index.to_i32] },
+      node.call_form, metadata_span.call(node.name_span), node.path_is_absolute,
+      node.is_struct, node.is_abstract, node.visibility,
+      metadata_span.call(node.end_span), node.integer_literal, parameters,
+      metadata_span.call(node.header_span)
+    )
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, refs[tree.root.index.to_i32], nodes)
+end
+
+private def is_a_shape_shift_statements : {String, String, String, Int64}
+  predicate_line = "    eof.is_a?(RawByteRange)"
+  shift_prefix = "    components <<TAG"
+  shift_line = shift_prefix + (" " * (predicate_line.bytesize - shift_prefix.bytesize))
+  prefix = "class IsAShapeProbe\n  def check(components, path_value, eof)\n"
+  suffix = "\n  end\nend\n"
+  original = prefix + predicate_line + "\n" + shift_line + suffix
+  reordered = prefix + shift_line + "\n" + predicate_line + suffix
+  {original, reordered, predicate_line, (predicate_line.bytesize + 1).to_i64}
+end
+
+private def is_a_shape_statement_source(statement_gap : String, newline : String = "\n") : String
+  "class IsAShapeProbe#{newline}  def check(left, right)#{newline}" +
+    "    left#{statement_gap}    right.is_a?(Target)#{newline}" +
+    "  end#{newline}end#{newline}"
+end
+
 private def is_a_shape_complete_tree(body : String) : {String, AdamasV2::SyntaxTree, AdamasV2::SyntaxNode}
   source = is_a_shape_method_source(body)
   result = is_a_shape_parse(source, "complete-#{body.hash}")
@@ -662,6 +797,179 @@ describe "IsAPredicate source and shape adversaries" do
       (result.status.rejected? || result.status.unsupported?).should be_true
       result.tree.should be_nil
       result.issue.should_not be_nil
+    end
+  end
+
+  it "admits a measured ordinary shift before a nominal-method IsAPredicate" do
+    source = "class IsAShapeProbe\n  def check(components, path_value, eof)\n" +
+             "    components << path_value\n    eof.is_a?(RawByteRange)\n" +
+             "  end\nend\n"
+    result = is_a_shape_parse(source, "shift-before-is-a")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.any? { |node| node.kind.call? && node.name == "<<" }.should be_true
+    tree.nodes.any? { |node| node.kind.is_a_predicate? }.should be_true
+  end
+
+  it "keeps heredoc, comment, string, and no-space ShiftLeft source barriers distinct" do
+    lookalikes = "# sink <<-TAG fake.is_a?(Fake)\n" +
+                 "\"sink <<-'TAG' fake.is_a?(Fake)\"\n" +
+                 "components << path_value\neof.is_a?(RawByteRange)"
+    receiver = lookalikes.rindex("eof.is_a?").not_nil!.to_i64
+    type = lookalikes.rindex("RawByteRange").not_nil!.to_i64
+    predicate_end = receiver + "eof.is_a?(RawByteRange)".bytesize.to_i64
+    lookalike_row = [
+      receiver, receiver + "eof".bytesize.to_i64,
+      type, type + "RawByteRange".bytesize.to_i64,
+      receiver, predicate_end,
+    ]
+    AdamasV2::IsAPredicateShapeValidatorProbe.source_layout_results(
+      lookalikes, [lookalike_row]
+    ).should eq([true])
+
+    ["sink <<-TAG\nvalue.is_a?(Item)\nTAG\n", "sink <<-'TAG'\nvalue.is_a?(Item)\nTAG\n"].each do |source|
+      receiver = source.index("value").not_nil!.to_i64
+      type = source.index("Item").not_nil!.to_i64
+      predicate_end = receiver + "value.is_a?(Item)".bytesize.to_i64
+      row = [receiver, receiver + "value".bytesize.to_i64,
+             type, type + "Item".bytesize.to_i64, receiver, predicate_end]
+      AdamasV2::IsAPredicateShapeValidatorProbe.source_layout_results(source, [row]).should eq([false])
+    end
+
+    no_space = "components <<TAG\neof.is_a?(RawByteRange)"
+    receiver = no_space.rindex("eof.is_a?").not_nil!.to_i64
+    type = no_space.rindex("RawByteRange").not_nil!.to_i64
+    predicate_end = receiver + "eof.is_a?(RawByteRange)".bytesize.to_i64
+    no_space_row = [receiver, receiver + "eof".bytesize.to_i64,
+                    type, type + "RawByteRange".bytesize.to_i64,
+                    receiver, predicate_end]
+    AdamasV2::IsAPredicateShapeValidatorProbe.source_layout_results(
+      no_space, [no_space_row]
+    ).should eq([false])
+
+    original, reordered, _predicate_line, line_distance = is_a_shape_shift_statements
+    parsed = is_a_shape_parse(original, "bare-shift-prefix-owner-base")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    predicate = tree.nodes.find { |node| node.kind.is_a_predicate? }.not_nil!
+    shift = tree.nodes.find { |node| node.kind.call? && node.name == "<<" }.not_nil!
+    aggregate = tree.nodes.find do |node|
+      node.kind.expressions? && node.children.includes?(predicate.ref) && node.children.includes?(shift.ref)
+    end.not_nil!
+    span_deltas = Hash(Int32, Int64).new
+    is_a_shape_subtree_indices(tree, predicate).each { |index| span_deltas[index] = line_distance }
+    is_a_shape_subtree_indices(tree, shift).each { |index| span_deltas[index] = -line_distance }
+    reordered_children = Hash(Int32, Array(Int32)).new
+    reordered_children[aggregate.ref.index.to_i32] = [shift.ref.index.to_i32, predicate.ref.index.to_i32]
+    expect_raises(ArgumentError) do
+      is_a_shape_rehome_tree(
+        tree, reordered, "bare-shift-prefix-owner", span_deltas,
+        Hash(Int32, Int64).new, reordered_children
+      )
+    end
+  end
+
+  it "requires source separators and exact receiver ownership in forged method trees" do
+    {
+      {"lf", "\n", "\n"},
+      {"crlf", "\r\n", "\r\n"},
+      {"semicolon", "; ", "\n"},
+    }.each do |label, gap, newline|
+      valid = is_a_shape_parse(
+        is_a_shape_statement_source(gap, newline), "is-a-statement-gap-#{label}"
+      )
+      valid.status.should eq(AdamasV2::ParseStatus::Complete), valid.issue.try(&.message)
+      valid.tree.not_nil!.nodes.any? { |node| node.kind.is_a_predicate? }.should be_true
+    end
+
+    source = is_a_shape_statement_source("\n")
+    parsed = is_a_shape_parse(source, "is-a-forged-gap-base")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+
+    horizontal_gap = source.sub("    left\n    right", "    left     right")
+    horizontal_gap.should_not eq(source)
+    horizontal_gap.bytesize.should eq(source.bytesize)
+    expect_raises(ArgumentError) do
+      is_a_shape_rehome_tree(
+        tree, horizontal_gap, "horizontal-only-expression-gap",
+        Hash(Int32, Int64).new, Hash(Int32, Int64).new,
+        Hash(Int32, Array(Int32)).new
+      )
+    end
+
+    shifted_gap = source.sub(
+      "    left\n    right.is_a?(Target)",
+      "    left << right.is_a?(Target) "
+    )
+    shifted_gap.should_not eq(source)
+    shifted_gap.bytesize.should eq(source.bytesize)
+    predicate = tree.nodes.find { |node| node.kind.is_a_predicate? }.not_nil!
+    aggregate = tree.nodes.find do |node|
+      node.kind.expressions? && node.children.includes?(predicate.ref)
+    end.not_nil!
+    method_body = tree.nodes.find { |node| node.kind.method_body? }.not_nil!
+    predicate_deltas = Hash(Int32, Int64).new
+    is_a_shape_subtree_indices(tree, predicate).each { |index| predicate_deltas[index] = -1_i64 }
+    end_deltas = {aggregate.ref.index.to_i32 => -1_i64, method_body.ref.index.to_i32 => -1_i64}
+    expect_raises(ArgumentError) do
+      is_a_shape_rehome_tree(
+        tree, shifted_gap, "shift-expression-in-expression-gap", predicate_deltas,
+        end_deltas, Hash(Int32, Array(Int32)).new
+      )
+    end
+
+    grouped_source = "class IsAShapeProbe\n  def check(left, right)\n" +
+                     "    (right.is_a?(Target))\n  end\nend\n"
+    grouped_parse = is_a_shape_parse(grouped_source, "is-a-grouped-gap-base")
+    grouped_parse.status.should eq(AdamasV2::ParseStatus::Complete), grouped_parse.issue.try(&.message)
+    grouped_tree = grouped_parse.tree.not_nil!
+    grouped_predicate = grouped_tree.nodes.find { |node| node.kind.is_a_predicate? }.not_nil!
+    grouped_receiver = grouped_tree.resolve(grouped_predicate.children.first)
+    insertion = grouped_receiver.span.start_byte + 1
+    inserted_source = grouped_source.byte_slice(0, insertion.to_i) + "left << " +
+                      grouped_source.byte_slice(insertion.to_i, grouped_source.bytesize - insertion.to_i)
+    expect_raises(ArgumentError) do
+      is_a_shape_rehome_after_insertion(
+        grouped_tree, inserted_source, "grouped-shift-expression-gap", insertion, 8_i64
+      )
+    end
+
+    direct_source = "class IsAShapeProbe\n  def check(left, right)\n" +
+                    "    right.is_a?(Target)\n  end\nend\n"
+    direct_parse = is_a_shape_parse(direct_source, "is-a-var-span-base")
+    direct_parse.status.should eq(AdamasV2::ParseStatus::Complete), direct_parse.issue.try(&.message)
+    direct_tree = direct_parse.tree.not_nil!
+    direct_predicate = direct_tree.nodes.find { |node| node.kind.is_a_predicate? }.not_nil!
+    direct_receiver = direct_tree.resolve(direct_predicate.children.first)
+    direct_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    direct_insertion = direct_receiver.span.start_byte
+    direct_inserted = direct_source.byte_slice(0, direct_insertion.to_i) + "left << " +
+                      direct_source.byte_slice(direct_insertion.to_i,
+                        direct_source.bytesize - direct_insertion.to_i)
+    expect_raises(ArgumentError) do
+      is_a_shape_rehome_after_insertion(
+        direct_tree, direct_inserted, "widened-is-a-var-receiver", direct_insertion, 8_i64
+      )
+    end
+  end
+
+  it "rejects a shift hidden inside a grouped Var receiver" do
+    source = "class IsAShapeProbe\n  def check(left, right)\n" +
+             "    (right).is_a?(Target)\n  end\nend\n"
+    parsed = is_a_shape_parse(source, "grouped-var-receiver-base")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    predicate = tree.nodes.find { |node| node.kind.is_a_predicate? }.not_nil!
+    receiver = tree.resolve(predicate.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    insertion = receiver.span.start_byte + 1
+    inserted_source = source.byte_slice(0, insertion.to_i) + "left << " +
+                      source.byte_slice(insertion.to_i, source.bytesize - insertion.to_i)
+    expect_raises(ArgumentError) do
+      is_a_shape_rehome_after_insertion(
+        tree, inserted_source, "grouped-widened-var-receiver", insertion, 8_i64
+      )
     end
   end
 

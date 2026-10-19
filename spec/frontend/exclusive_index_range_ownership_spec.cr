@@ -639,7 +639,7 @@ describe "exclusive index range source ownership" do
     error = expect_raises(ArgumentError) do
       exclusive_index_range_comment_assignment_forgery(tree, source)
     end
-    error.message.not_nil!.should eq("RangeLiteral must be an admitted exclusive index of an ordinary IndexRead in a receiver-method statement corridor")
+    error.message.not_nil!.should eq("Expressions nodes require multiple source-separated children and no payload")
   end
 
   it "admits ranges through ordinary parenthesized and implicit argument slots" do

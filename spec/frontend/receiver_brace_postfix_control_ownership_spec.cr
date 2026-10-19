@@ -593,7 +593,7 @@ describe "postfix receiver brace control ownership" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, changed_nodes)
     end
-    error.message.should eq("postfix receiver brace Call/Var subtree differs from source-authenticated geometry")
+    error.message.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
   it "source-binds ordinary callback-body Var names before sealing" do
@@ -626,6 +626,6 @@ describe "postfix receiver brace control ownership" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, changed_nodes)
     end
-    error.message.should eq("postfix receiver brace Call/Var subtree differs from source-authenticated geometry")
+    error.message.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 end
