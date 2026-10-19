@@ -36,6 +36,7 @@ module AdamasV2
 
   private class ParserRun
     @session : ParseSession
+    @binary_operator_tiers : BinaryOperatorTierParser
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
@@ -52,6 +53,7 @@ module AdamasV2
     @yield_statement_parser : YieldStatementParser
 
     def initialize(@session : ParseSession)
+      @binary_operator_tiers = BinaryOperatorTierParser.new(@session)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
       @expressions = ExpressionParser.new(
@@ -990,48 +992,42 @@ module AdamasV2
 
     private def parse_equality(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
       expression = parse_sum(context, allow_top_level_path_receiver_call)
-      while token = current_token
-        break unless token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
-
-        operator = token
-        consume_item
+      @binary_operator_tiers.parse(expression, BinaryOperatorTier::Equality) do |operation|
+        operator = operation[0]
+        left = operation[1]
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
         right = parse_sum(context, allow_top_level_path_receiver_call)
-        left_span = @session.span_for(expression)
+        left_span = @session.span_for(left)
         right_span = @session.span_for(right)
-        expression = @session.append(
+        @session.append(
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: operator.value,
-          children: [expression, right],
+          children: [left, right],
           call_form: CallForm::Operator
         )
       end
-      expression
     end
 
     private def parse_relational(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
       expression = parse_equality(context, allow_top_level_path_receiver_call)
-      while token = current_token
-        break unless token.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
-
-        operator = token
-        consume_item
+      @binary_operator_tiers.parse(expression, BinaryOperatorTier::Relational) do |operation|
+        operator = operation[0]
+        left = operation[1]
         skip_horizontal_and_comments
         ensure_operand_after_operator(operator.value)
         right = parse_equality(context, allow_top_level_path_receiver_call)
-        left_span = @session.span_for(expression)
+        left_span = @session.span_for(left)
         right_span = @session.span_for(right)
-        expression = @session.append(
+        @session.append(
           SyntaxNodeKind::Call,
           source_span(left_span.start_byte, right_span.end_byte),
           name: operator.value,
-          children: [expression, right],
+          children: [left, right],
           call_form: CallForm::Operator
         )
       end
-      expression
     end
 
     private def parse_sum(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef

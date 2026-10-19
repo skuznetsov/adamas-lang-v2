@@ -3,6 +3,7 @@ module AdamasV2
   # expression parser stays on ParserRun so its bounded profile is unchanged.
   private class ExpressionParser
     @session : ParseSession
+    @binary_operator_tiers : BinaryOperatorTierParser
     @paths : PathParser
     @types : TypeParser
     @generic_applications : GenericApplicationParser
@@ -30,6 +31,7 @@ module AdamasV2
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation? = nil)
       @proc_body_statements = proc_body_statements || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
+      @binary_operator_tiers = BinaryOperatorTierParser.new(@session)
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
       @generic_applications = GenericApplicationParser.new(@session, @types)
@@ -427,14 +429,13 @@ module AdamasV2
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
       expression = parse_equality(context, grant, not_operand_finisher)
-      while operator = @session.current_token
-        break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
-        @session.consume_item
+      @binary_operator_tiers.parse(expression, BinaryOperatorTier::Relational) do |operation|
+        operator = operation[0]
+        left = operation[1]
         ensure_operand_after!(operator)
         right = parse_equality(context)
-        expression = append_operator_call(operator, expression, right)
+        append_operator_call(operator, left, right)
       end
-      expression
     end
 
     private def parse_equality(
@@ -443,14 +444,13 @@ module AdamasV2
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
       expression = parse_bitwise_and(context, grant, not_operand_finisher)
-      while operator = @session.current_token
-        break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
-        @session.consume_item
+      @binary_operator_tiers.parse(expression, BinaryOperatorTier::Equality) do |operation|
+        operator = operation[0]
+        left = operation[1]
         ensure_operand_after!(operator)
         right = parse_bitwise_and(context)
-        expression = append_operator_call(operator, expression, right)
+        append_operator_call(operator, left, right)
       end
-      expression
     end
 
     private def parse_bitwise_and(
