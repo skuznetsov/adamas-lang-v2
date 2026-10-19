@@ -325,10 +325,12 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "keeps nominal constant values outside the hash atom grant" do
-    empty_typed_hash_expect_unsupported(
+  it "admits a nominal constant typed hash with source-owned key and value types" do
+    empty_typed_hash_expect_complete(
       "module Probe\n  VALUE = {} of Int32 => String\nend\n",
-      "nominal-constant-rhs"
+      "nominal-constant-rhs",
+      "Int32",
+      "String"
     )
   end
 

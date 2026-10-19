@@ -363,6 +363,47 @@ describe "ordinary tuple literal syntax" do
     end
   end
 
+  it "admits nested tuples and calls in a nominal constant initializer" do
+    source = "module Probe\n  PAIR = {1, {2, forbidden(3)}}\nend\n"
+    revision, result = tuple_literal_parse(source, "nested-disallowed-constant-descendant")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && tree.resolve(node.children.first).kind.path?
+    end.not_nil!
+    assignment.children.size.should eq(2)
+    tuple_literal_text(revision, tree.resolve(assignment.children.first)).should eq("PAIR")
+
+    outer = tree.resolve(assignment.children.last)
+    outer.kind.to_s.should eq("TupleLiteral")
+    outer.children.size.should eq(2)
+    tuple_literal_text(revision, outer).should eq("{1, {2, forbidden(3)}}")
+    first = tree.resolve(outer.children.first)
+    first.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    first.value.should eq("1")
+    tuple_literal_text(revision, first).should eq("1")
+
+    inner = tree.resolve(outer.children.last)
+    inner.kind.to_s.should eq("TupleLiteral")
+    inner.children.size.should eq(2)
+    tuple_literal_text(revision, inner).should eq("{2, forbidden(3)}")
+    second = tree.resolve(inner.children.first)
+    second.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    second.value.should eq("2")
+    tuple_literal_text(revision, second).should eq("2")
+
+    call = tree.resolve(inner.children.last)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("forbidden")
+    call.children.size.should eq(1)
+    tuple_literal_text(revision, call).should eq("forbidden(3)")
+    argument = tree.resolve(call.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    argument.value.should eq("3")
+    tuple_literal_text(revision, argument).should eq("3")
+  end
+
   it "refuses hash, named-tuple, splat, and newline-before-comma forms without a partial tree" do
     sources = [
       {"hash", "class Probe\n  def value\n    {\"x\" => 1}\n  end\nend\n"},
@@ -371,7 +412,6 @@ describe "ordinary tuple literal syntax" do
       {"newline-before-comma", "class Probe\n  def value\n    {1\n    , 2}\n  end\nend\n"},
       {"newline-before-later-comma", "class Probe\n  def value\n    {1, 2\n    , 3}\n  end\nend\n"},
       {"newline-before-comma-crlf", "class Probe\r\n  def value\r\n    {1\r\n    , 2}\r\n  end\r\nend\r\n"},
-      {"nested-disallowed-constant-descendant", "module Probe\n  PAIR = {1, {2, forbidden(3)}}\nend\n"},
       {"heredoc-body-tuple", "class Probe\n  def value\n    <<-TXT\n{1,2}\nTXT\n  end\nend\n"},
       {"plain-shift-heredoc-spelling", "class Probe\n  def value\n    <<TXT\n{1,2}\nTXT\n  end\nend\n"},
     ]

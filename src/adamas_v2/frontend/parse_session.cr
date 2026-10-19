@@ -289,10 +289,6 @@ module AdamasV2
       @arena.unparenthesized_command_call?(ref)
     end
 
-    def nominal_constant_rhs?(ref : NodeRef) : Bool
-      @arena.nominal_constant_rhs?(ref)
-    end
-
     def valid_nominal_constant_path?(ref : NodeRef) : Bool
       @arena.valid_nominal_constant_path?(ref)
     end

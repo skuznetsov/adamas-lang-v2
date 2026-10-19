@@ -282,7 +282,7 @@ describe "nominal constant tree ownership and native boundary" do
     )
   end
 
-  it "rejects a nested Path Assign at the earlier RHS-slot boundary" do
+  it "rejects a nested Path Assign because it is not a direct nominal-body member" do
     source = "module M\n  OTHER = VALUE = 1\nend\n"
     builder = NominalConstantGuardBuilder.new(source, "nested-assignment")
     outer_target = nominal_constant_guard_path(builder, "OTHER")
@@ -295,7 +295,7 @@ describe "nominal constant tree ownership and native boundary" do
     nominal_constant_guard_error(
       builder,
       root,
-      "nominal constant assignment value is outside the supported expression slice"
+      "nominal constant Assign requires a direct final ClassDef/ModuleDef NominalBody owner"
     )
   end
 
@@ -467,7 +467,7 @@ describe "nominal constant tree ownership and native boundary" do
     nominal_constant_guard_error(builder, root, "Path requires ordered source-owned segments")
   end
 
-  it "rejects nonallowlisted RHS trees without rejecting a bare implicit Call" do
+  it "accepts ordinary source-matched RHS trees while retaining the local-binding guard" do
     and_source = "module M\n  VALUE = true && false\nend\n"
     and_builder = NominalConstantGuardBuilder.new(and_source, "rhs-and")
     and_target = nominal_constant_guard_path(and_builder, "VALUE")
@@ -480,11 +480,7 @@ describe "nominal constant tree ownership and native boundary" do
     )
     and_assignment = nominal_constant_guard_assign(and_builder, and_target, and_node)
     and_root = nominal_constant_guard_owner(and_builder, and_assignment)
-    nominal_constant_guard_error(
-      and_builder,
-      and_root,
-      "nominal constant assignment value is outside the supported expression slice"
-    )
+    and_builder.finish(and_root).root.should eq(and_root)
 
     receiver_source = "module M\n  VALUE = prior.nil?\nend\n"
     receiver_builder = NominalConstantGuardBuilder.new(receiver_source, "rhs-receiver-call")
@@ -505,7 +501,7 @@ describe "nominal constant tree ownership and native boundary" do
     nominal_constant_guard_error(
       receiver_builder,
       receiver_root,
-      "nominal constant assignment value is outside the supported expression slice"
+      "Var read of unbound local prior"
     )
 
     nil_source = "module M\n  VALUE = nil\nend\n"
@@ -514,11 +510,7 @@ describe "nominal constant tree ownership and native boundary" do
     nil_value = nil_builder.append(AdamasV2::SyntaxNodeKind::NilLiteral, nil_builder.span("nil"))
     nil_assignment = nominal_constant_guard_assign(nil_builder, nil_target, nil_value)
     nil_root = nominal_constant_guard_owner(nil_builder, nil_assignment)
-    nominal_constant_guard_error(
-      nil_builder,
-      nil_root,
-      "nominal constant assignment value is outside the supported expression slice"
-    )
+    nil_builder.finish(nil_root).root.should eq(nil_root)
 
     paren_source = "module M\n  VALUE = (1)\nend\n"
     paren_builder = NominalConstantGuardBuilder.new(paren_source, "rhs-paren")
@@ -531,11 +523,7 @@ describe "nominal constant tree ownership and native boundary" do
     )
     paren_assignment = nominal_constant_guard_assign(paren_builder, paren_target, paren_value)
     paren_root = nominal_constant_guard_owner(paren_builder, paren_assignment)
-    nominal_constant_guard_error(
-      paren_builder,
-      paren_root,
-      "nominal constant assignment value is outside the supported expression slice"
-    )
+    paren_builder.finish(paren_root).root.should eq(paren_root)
 
     operator_source = "module M\n  VALUE = 1 + 2\nend\n"
     operator_builder = NominalConstantGuardBuilder.new(operator_source, "rhs-operator-call")
@@ -552,11 +540,7 @@ describe "nominal constant tree ownership and native boundary" do
     )
     operator_assignment = nominal_constant_guard_assign(operator_builder, operator_target, operator_call)
     operator_root = nominal_constant_guard_owner(operator_builder, operator_assignment)
-    nominal_constant_guard_error(
-      operator_builder,
-      operator_root,
-      "nominal constant assignment value is outside the supported expression slice"
-    )
+    operator_builder.finish(operator_root).root.should eq(operator_root)
 
     argument_source = "module M\n  VALUE = prior 1\nend\n"
     argument_builder = NominalConstantGuardBuilder.new(argument_source, "rhs-implicit-arguments")
@@ -573,11 +557,7 @@ describe "nominal constant tree ownership and native boundary" do
     )
     argument_assignment = nominal_constant_guard_assign(argument_builder, argument_target, implicit_arguments)
     argument_root = nominal_constant_guard_owner(argument_builder, argument_assignment)
-    nominal_constant_guard_error(
-      argument_builder,
-      argument_root,
-      "nominal constant assignment value is outside the supported expression slice"
-    )
+    argument_builder.finish(argument_root).root.should eq(argument_root)
 
     call_source = "module M\n  VALUE = prior\nend\n"
     call_builder = NominalConstantGuardBuilder.new(call_source, "rhs-bare-implicit-call")

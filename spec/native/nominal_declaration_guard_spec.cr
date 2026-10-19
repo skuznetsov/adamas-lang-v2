@@ -48,6 +48,26 @@ describe AdamasV2::NativeSliceCompiler do
     assert_nominal_guard("module A\nend\n7", "module-before-scalar")
   end
 
+  it "does not silently skip a nominal constant arithmetic initializer before a scalar expression" do
+    source = <<-CR
+      class ConstantRhsReuseGuardProbe
+        CHUNK = 8 * 1024
+      end
+      1
+      CR
+    assert_nominal_guard(source, "constant-arithmetic-before-scalar")
+  end
+
+  it "does not silently skip a nominal constant call initializer before a scalar expression" do
+    source = <<-CR
+      class CallRhsReuseGuardProbe
+        VALUE = side_effect()
+      end
+      1
+      CR
+    assert_nominal_guard(source, "constant-call-before-scalar")
+  end
+
   it "fails closed on a standalone ClassVariable read without publishing artifacts" do
     assert_nominal_guard("@@value\n", "standalone-class-variable")
   end

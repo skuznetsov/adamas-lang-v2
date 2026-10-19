@@ -1,6 +1,6 @@
 module AdamasV2
-  # Parses only a direct nominal Path assignment. It reuses the established
-  # Path and expression parsers, then admits a measured RHS node category.
+  # Parses a direct nominal Path assignment while preserving nominal target,
+  # layout, and visibility boundaries around the shared expression grammar.
   private class ConstantMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
@@ -42,9 +42,6 @@ module AdamasV2
         end
       end
       value_span = @session.span_for(value)
-      unless @session.nominal_constant_rhs?(value)
-        @session.unsupported(value_span, "nominal constant assignment value is outside the supported expression slice")
-      end
       if @session.path_node?(value) && !@session.valid_nominal_constant_path?(value)
         @session.unsupported(value_span, "nominal constant Path trivia is outside the SourceSpan slice")
       end

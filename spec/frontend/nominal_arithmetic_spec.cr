@@ -239,10 +239,20 @@ describe "nominal arithmetic expressions" do
     default_tree.resolve(default_node.children.first).name.should eq("+")
   end
 
-  it "admits floor division and keeps constant initializers, other operators, and newline continuations guarded" do
-    constant = nominal_arithmetic_result("class Arithmetic\n  Answer = 1 + 2\nend\n")
-    constant.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    constant.tree.should be_nil
+  it "admits operator expressions in constant initializers and keeps unsupported operators guarded" do
+    constant_source = "class Arithmetic\n  Answer = 1 + 2\nend\n"
+    constant = nominal_arithmetic_result(constant_source)
+    constant.status.should eq(AdamasV2::ParseStatus::Complete), constant.issue.try(&.message)
+    constant_tree = constant.tree.not_nil!
+    constant_assignment = constant_tree.nodes.find do |node|
+      node.kind.assign? && constant_tree.resolve(node.children.first).kind.path?
+    end.not_nil!
+    constant_value = constant_tree.resolve(constant_assignment.children.last)
+    constant_value.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    constant_value.call_form.should eq(AdamasV2::CallForm::Operator)
+    constant_value.name.should eq("+")
+    nominal_arithmetic_source_text(constant, constant_value.name_span.not_nil!).should eq("+")
+    nominal_arithmetic_source_text(constant, constant_value.span).should eq("1 + 2")
 
     floor_division_source = "class Arithmetic\n  def value\n    1 // 2\n  end\nend\n"
     floor_division = nominal_arithmetic_result(floor_division_source)

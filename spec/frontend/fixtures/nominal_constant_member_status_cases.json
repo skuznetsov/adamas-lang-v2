@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "profile": "nominal-constant-member-status-cases-v1",
-  "status": "PROPOSED expected outcomes; implementation not yet run",
+  "status": "Current parser status expectations; Pin observations and provenance remain historical",
   "basis": {
     "head": "18c64247ff78e252464349efcabb11c8e6d7a6d6",
     "cases_path": ".cache/oracle/verification/nominal-constant-design/preparation/cases.json",
@@ -20,12 +20,12 @@
     "observer_errors": 0
   },
   "proposed_counts": {
-    "Complete": 23,
-    "Unsupported": 11,
+    "Complete": 24,
+    "Unsupported": 10,
     "Rejected": 6,
-    "tree_free_noncomplete": 17,
-    "selected_fixture_cases": 23,
-    "selected_pin_ast_nodes": 150
+    "tree_free_noncomplete": 16,
+    "selected_fixture_cases": 24,
+    "selected_pin_ast_nodes": 157
   },
   "cases": [
     {
@@ -356,13 +356,13 @@
       "observed_baseline_diagnostic_code": "UnsupportedSyntax",
       "observed_baseline_diagnostic": "nominal member form is outside the SourceSpan slice",
       "observed_baseline_tree_present": false,
-      "proposed_candidate_status": "Unsupported",
-      "proposed_classification": "unsupported",
-      "proposed_expected_tree_present": false,
-      "proposed_expected_pin_ast_node_count": 0,
+      "proposed_candidate_status": "Complete",
+      "proposed_classification": "admit",
+      "proposed_expected_tree_present": true,
+      "proposed_expected_pin_ast_node_count": 7,
       "purpose": "Small operator-call RHS.",
       "question": "Does the RHS use a Call with the expected operator name/children?",
-      "rationale": "Binary/operator Call RHS is outside the current expression slice; do not widen the RHS grammar."
+      "rationale": "The shared NominalBody expression grammar admits this operator Call RHS; parser shape and source spans are checked independently of historical Pin projection evidence."
     },
     {
       "row": 17,
@@ -868,5 +868,6 @@
       "question": "Does pin reject constant reassignment, and at which token?",
       "rationale": "Pin rejects compound constant reassignment; reject tree-free."
     }
-  ]
+  ],
+  "expectation_metadata_scope": "proposed_counts and proposed_expected_* describe test expectations, not a refreshed Pin AST parity measurement"
 }

@@ -176,10 +176,7 @@ module AdamasV2
                          false
                        end
         unless children.size == 2 && no_payload && no_call_metadata && valid_target && value &&
-               valid_layout && (!nominal_constant || nominal_constant_value?(value))
-          if nominal_constant && target && value && !nominal_constant_value?(value)
-            raise ArgumentError.new("nominal constant assignment value is outside the supported expression slice")
-          end
+               valid_layout
           raise ArgumentError.new("Assign nodes require a source-owned variable target, value, and no payload")
         end
       when .op_assign?
@@ -436,21 +433,6 @@ module AdamasV2
       return false unless equals && equals < value.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
 
       @layout.skip_syntax_trivia(equals + 1, value.start_byte) == value.start_byte
-    end
-
-    private def nominal_constant_value?(node : SyntaxNode) : Bool
-      return true if node.kind.in?(SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::NumberLiteral,
-                       SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::Path)
-
-      if node.kind.tuple_literal?
-        return false if node.children.empty?
-        return node.children.all? do |child_ref|
-          child = @nodes[child_ref.index.to_i32]?
-          child && nominal_constant_value?(child)
-        end
-      end
-
-      node.kind.call? && node.call_form == CallForm::Implicit && node.children.empty?
     end
 
     private def endpoint_node_for(ref : NodeRef) : SyntaxNode?

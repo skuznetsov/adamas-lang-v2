@@ -813,6 +813,104 @@ authentication, publication, consumers, Crystal pin, tool, or input changes
 invalidate the corresponding RED, Pin, focus and source-closure evidence and
 require their discriminating gates to be rerun.
 
+## Nominal constant RHS expression reuse
+
+Status: **VERIFIED within measured syntax, source/owner, and native-refusal
+scope**, based on common-type commit `dd2d5da` plus this slice. Before the
+change, the unchanged `PinnedCrystalSourceEnvironment` unit stopped at
+`AUTHORITY_READ_CHUNK = 8 * 1024`.
+`ConstantMemberParser` already parsed its RHS through `ExpressionParser` in
+`NominalBody` with a fresh binding set, but a subsequent `nominal_constant_rhs?`
+node-kind allowlist rejected arithmetic and parenthesized direct calls. The
+public Assign shape validator duplicated that policy in
+`nominal_constant_value?`; removing only the parser check would still fail
+publication. `ParseSession` also forwarded the arena helper; the unused
+forwarder was removed with it. The
+owned external RED spec executed two examples, both failing on that allowlist
+with zero errors; it checks the intended assignment/target/call ownership,
+operator form, child order and source spans. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/nominal-constant-expression-red-01/result.json`
+(SHA-256 `1a50a09deff9b97d51746d852398d05e73bacffd1719700b532e87adde53838b`).
+This ran at the common-type worktree bytes before their commit, with 607
+declared input hashes unchanged and owned scratch empty.
+
+The implementation removes both redundant node-kind policies and the
+unused helper/forwarder, reusing the existing expression grammar and common
+Assign shape checks rather than adding a
+constant-expression parser. Admission follows that parser's `NominalBody`
+boundary; this slice explicitly measures operator and parenthesized direct
+call RHSs, logical And, nil, predicate, parenthesized, implicit-argument,
+typed-array, typed-hash and nested-tuple compositions. Existing target Paths,
+visibility owners, same-line/horizontal
+spacing, compound/typed target refusals, missing-RHS diagnostics, binding
+isolation, target/owner/source/arena/revision checks and the separate leading `::Path`
+route must retain their established behavior. The parser remains authoritative
+for RHS grammar; this does not establish a general public-AST value-role or
+binding-authenticity contract. No new declaration context or keyword-expression
+capability is implied.
+
+Risk: **CAUTION**, because more initializer syntax reaches consumers. The
+strongest failure is silently discarding an initializer while compiling a
+following scalar expression. The existing native nominal index rejects a
+class whose sole member is an assignment before lowering `main`; the guard
+must be exercised with arithmetic and side-effect-looking call initializers
+followed by a scalar expression, requiring UnsupportedSyntax, no executable,
+and no staging artifacts. Native initializer execution remains unimplemented.
+
+DoD: pinned `scripts/test.py` with owned external scratch must pass the new
+frontend shape/span spec, existing nominal assignment/owner controls and
+native nominal refusal spec, then the unfiltered suite. Pinned formatting
+must pass on the exact changed Crystal paths. Refresh the unchanged source
+closure capture to locate the next grammar blocker; a larger Complete count
+does not prove semantics, whole-source AST parity or bootstrap. Rollback is
+the atomic constant-parser/helper/test diff. Parser entry/context, source
+authentication, publication, consumer, pin or declared input changes invalidate
+the corresponding evidence and require the discriminating gates to be rerun.
+
+The unfiltered pinned suite passed 2,519 examples with zero failures, errors
+or pending in 141.845 seconds. Its 604 declared Crystal/runner input hashes
+were unchanged and match the implementation. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/nominal-constant-full-02/result.json`
+(SHA-256 `33023681f09f5480e45c50dfd7bd557f11e252d62acdc78892ef4180097166d8`).
+The two separately captured fixture manifests were unchanged during that run.
+Afterward, contradictory classification/count/description metadata in the
+constant fixture was reconciled with its existing 24 Complete, 10 Unsupported,
+6 Rejected status expectations. All case sources and parser statuses stayed
+unchanged; no new Pin AST parity measurement is claimed. The final 209-example
+focus re-exercised those fixtures, shape/span and native-refusal checks with
+zero failures, errors or pending in 10.004 seconds. Its receipt in the same
+verification root, `nominal-constant-integrated-focus-04/result.json`, has
+SHA-256 `032692cd4c7048644c88445dd0459b789da7003a2f63bff6e8038ed6380eb795`.
+The metadata reconciliation record is
+`nominal-constant-fixture-metadata-check.json` (SHA-256
+`ddd90eb3c73f66659177ddc3c770b899568b7a11e1d63874836bbfb1ad8f268c`).
+Pinned formatting passed all 12 changed Crystal paths; receipt
+`nominal-constant-format-02/result.json` has SHA-256
+`dad9da865f34ef49b1b6edd607a855e5e8deb956740fa372c7d4f6eb86c41edb`.
+All three test/format runs left their owned external scratch empty.
+
+Fresh source-closure capture `nominal-constant-capture-01` reports 189 units:
+37 Complete, 152 Unsupported, 0 Rejected; 187 local and 2 pinned edges are
+resolved, with 152 uncapped diagnostics. Counts are unchanged because the
+same source unit now reaches ordinary `as` at bytes `[3781,3783)` on line 100,
+after the former arithmetic constant barrier. Other measured blockers include
+assignment-RHS `if` in `local_require_discovery.cr` at `[829,831)` and
+`abstract` in `source_provider.cr` at `[1265,1273)`. Root independently matched
+all 189 source byte counts/digests and 203 current local source inputs.
+Capture receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/nominal-constant-capture-01/receipt.json`
+(SHA-256 `f07f6eae9472bb9d666968b916d3e321bfee3220e734f6a02bcb463790f05e01`);
+report SHA-256 is
+`b0f75abd36afe832742062525b3bcffe7a334a79b8b5d781d5e369e96ad84bf8`.
+After all process groups drained, cleanup removed 43,781,461 bytes, including
+1,156 `.bc` and 1,156 `.o` files; retained evidence hashes stayed unchanged.
+The sibling `nominal-constant-capture-01-cleanup.json` has SHA-256
+`f325edf6cfbdd294a62cb801313cb351d0c15fc39e3a9d128d222415b08bdd08`.
+Root's adversarial verdict is **ROBUST within the exercised syntax, source/
+owner and consumer-refusal boundaries**. This supersedes historical constant
+RHS kind restrictions, but adds no constant evaluation, whole-source AST
+parity, HIR/native initializer semantics, S1 or bootstrap result.
+
 ## Open public-tree binding limitation
 
 An independent same-source forgery probe found a preexisting limitation in

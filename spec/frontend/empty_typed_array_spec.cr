@@ -277,9 +277,32 @@ describe "empty explicitly typed array atom" do
     end
   end
 
-  it "keeps constant, class-variable, untyped Property, and Case slots outside this grant" do
+  it "admits a typed array in a nominal constant initializer" do
+    source = "module Probe\n  VALUE = [] of Int32\nend\n"
+    revision, result = empty_typed_array_parse(source, "constant-rhs")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && tree.resolve(node.children.first).kind.path?
+    end.not_nil!
+    assignment.children.size.should eq(2)
+    empty_typed_array_text(revision, assignment.span).should eq("VALUE = [] of Int32")
+    empty_typed_array_text(revision, tree.resolve(assignment.children.first).span).should eq("VALUE")
+
+    array = tree.resolve(assignment.children.last)
+    array.kind.to_s.should eq("ArrayLiteral")
+    array.children.size.should eq(1)
+    empty_typed_array_text(revision, array.span).should eq("[] of Int32")
+    type_path = tree.resolve(array.children.first)
+    type_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    type_path.children.size.should eq(1)
+    empty_typed_array_text(revision, type_path.span).should eq("Int32")
+    tree.resolve(type_path.children.first).name.should eq("Int32")
+  end
+
+  it "keeps class-variable, untyped Property, and Case slots outside this grant" do
     sources = {
-      {"module Probe\n  VALUE = [] of Int32\nend\n", "constant-rhs"},
       {"class Probe\n  @@values = [] of Int32\nend\n", "class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-class-variable-rhs"},
       {"class Probe\n  @@values += [] of Int32\nend\n", "class-variable-op-assign-rhs"},
