@@ -2,9 +2,14 @@ module AdamasV2
   # Owns local source-shape laws and the cross-node Case statement-slot fence.
   private class CaseWhenOwnershipValidator
     @if_chain_source_index : IfChainSourceIndex?
+    @named_call_source_index : NamedCallArgumentsSourceIndex?
     @if_nodes_by_start : Hash(Int64, Array(SyntaxNode))
 
-    def initialize(@revision : SourceRevision, @if_chain_source_index : IfChainSourceIndex? = nil)
+    def initialize(
+      @revision : SourceRevision,
+      @if_chain_source_index : IfChainSourceIndex? = nil,
+      @named_call_source_index : NamedCallArgumentsSourceIndex? = nil,
+    )
       @layout = SyntaxSourceLayout.new(@revision)
       @if_nodes_by_start = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
         nodes[start_byte] = [] of SyntaxNode
@@ -256,6 +261,7 @@ module AdamasV2
       nodes : Array(SyntaxNode),
       parent_index : Array(Int32),
       control_ancestor : Bool,
+      case_assignment_route : Bool = false,
     ) : Nil
       parent_index_value = parent_index[index]
       unless parent_index_value >= 0
@@ -264,24 +270,27 @@ module AdamasV2
 
       parent = nodes[parent_index_value]
       case parent.kind
+      when .assign?
+        validate_assignment_case_owner!(parent_index_value, index, nodes)
+        validate_statement_owner!(parent_index_value, nodes, parent_index, control_ancestor, true)
       when .method_body?
         validate_nominal_method_body_owner!(parent_index_value, nodes, parent_index, control_ancestor)
       when .when_body?, .else_arm?
         unless parent.children.any? { |child| child == nodes[index].ref }
           raise ArgumentError.new("Case control must occupy a direct Case-arm statement slot")
         end
-        validate_case_arm_owner!(parent, nodes, parent_index, control_ancestor)
+        validate_case_arm_owner!(parent, nodes, parent_index, control_ancestor, case_assignment_route)
       when .if?, .unless?
         unless source_linked_chain_child?(parent_index_value, index, nodes, parent_index)
           validate_control_then_owner!(parent_index_value, nodes[index].ref, nodes)
         end
-        validate_statement_owner!(parent_index_value, nodes, parent_index, true)
+        validate_statement_owner!(parent_index_value, nodes, parent_index, true, case_assignment_route)
       when .while?
         unless parent.children.size == 2 && parent.children[1] == nodes[index].ref
           raise ArgumentError.new("Case must occupy child slot 1 of an authenticated While body")
         end
-        unless nodes[index].kind.case?
-          raise ArgumentError.new("While body must directly own a Case statement")
+        unless direct_case_or_case_assignment?(index, nodes)
+          raise ArgumentError.new("While body must directly own a Case or its local assignment")
         end
         validate_while_body_owner!(parent_index_value, parent.children[1], nodes, parent_index)
       when .expressions?
@@ -300,17 +309,17 @@ module AdamasV2
           unless container.children.any? { |child| child == parent.ref }
             raise ArgumentError.new("Case Expressions must be a direct Case-arm statement body")
           end
-          validate_case_arm_owner!(container, nodes, parent_index, control_ancestor)
+          validate_case_arm_owner!(container, nodes, parent_index, control_ancestor, case_assignment_route)
         elsif container.kind.if? || container.kind.unless?
           validate_control_then_owner!(container_index, nodes[index].ref, nodes)
-          validate_statement_owner!(container_index, nodes, parent_index, true)
+          validate_statement_owner!(container_index, nodes, parent_index, true, case_assignment_route)
         elsif container.kind.while?
           unless container.children.size == 2 && container.children[1] == parent.ref &&
                  parent.children.any? { |child| child == nodes[index].ref }
             raise ArgumentError.new("Case Expressions must be the exact While body containing its direct statement")
           end
-          unless nodes[index].kind.case?
-            raise ArgumentError.new("While Expressions must directly contain a Case statement")
+          unless direct_case_or_case_assignment?(index, nodes)
+            raise ArgumentError.new("While Expressions must directly contain a Case or its local assignment")
           end
           validate_ordered_statement_container!(
             parent,
@@ -321,9 +330,76 @@ module AdamasV2
         else
           raise ArgumentError.new("Case Expressions must be the exact block-control then body")
         end
+      when .block?
+        unless case_assignment_route && !nodes[index].kind.case?
+          raise ArgumentError.new("Case must not bypass its assignment owner in a call-block body")
+        end
+        validate_call_block_statement_owner!(parent_index_value, index, nodes, parent_index, control_ancestor, case_assignment_route)
       else
         raise ArgumentError.new("Case control must occupy a direct nominal or Case-arm statement slot")
       end
+    end
+
+    private def validate_assignment_case_owner!(
+      assignment_index : Int32,
+      case_index : Int32,
+      nodes : Array(SyntaxNode),
+    ) : Nil
+      assignment = nodes[assignment_index]
+      unless assignment.kind.assign? && assignment.children.size == 2 &&
+             assignment.children[1] == nodes[case_index].ref && direct_case_or_case_assignment?(assignment_index, nodes)
+        raise ArgumentError.new("Case assignment must be an exact local Var = Case source edge")
+      end
+    end
+
+    private def direct_case_or_case_assignment?(index : Int32, nodes : Array(SyntaxNode)) : Bool
+      statement = nodes[index]?
+      return false unless statement
+      return true if statement.kind.case?
+      return false unless statement.kind.assign? && statement.children.size == 2
+
+      target = nodes[statement.children[0].index.to_i32]?
+      value = nodes[statement.children[1].index.to_i32]?
+      !!(target && value && target.kind.var? && value.kind.case? &&
+        @layout.valid_horizontal_assignment_layout?(statement.span, target.span, value.span))
+    end
+
+    private def validate_call_block_statement_owner!(
+      block_index : Int32,
+      statement_index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+      control_ancestor : Bool,
+      case_assignment_route : Bool,
+    ) : Nil
+      block = nodes[block_index]
+      statement = nodes[statement_index]
+      unless block.kind.block? && block.children.includes?(statement.ref) &&
+             @named_call_source_index.try(&.do_block_owns_body_span?(block.span, statement.span)) == true
+        raise ArgumentError.new("Case assignment must be a direct statement in an authenticated call-block body")
+      end
+
+      call_block_index = parent_index[block_index]
+      unless call_block_index >= 0
+        raise ArgumentError.new("Case assignment call-block must have a source-owned CallWithBlock parent")
+      end
+      call_block = nodes[call_block_index]
+      valid_call_block_owner = false
+      if call_block.kind.call_with_block? && call_block.children.size == 2 &&
+         call_block.children[1] == block.ref
+        if call_ref = call_block.children.first?
+          if call = nodes[call_ref.index.to_i32]?
+            valid_call_block_owner = call.kind.call? &&
+                                     (call.receiver_call_block_owner? ||
+                                      (call.call_form == CallForm::Implicit && call.children.empty?))
+          end
+        end
+      end
+      unless valid_call_block_owner
+        raise ArgumentError.new("Case assignment call-block must belong to an admitted CallWithBlock owner")
+      end
+
+      validate_statement_owner!(call_block_index, nodes, parent_index, control_ancestor, case_assignment_route)
     end
 
     # While is a statement owner only through its exact body edge and only
@@ -564,6 +640,7 @@ module AdamasV2
       nodes : Array(SyntaxNode),
       parent_index : Array(Int32),
       control_ancestor : Bool,
+      case_assignment_route : Bool,
     ) : Nil
       if parent.kind.when_body?
         arm_index = parent_index[parent.ref.index.to_i32]
@@ -584,7 +661,7 @@ module AdamasV2
         end
       end
 
-      validate_statement_owner!(owner_case_index, nodes, parent_index, control_ancestor)
+      validate_statement_owner!(owner_case_index, nodes, parent_index, control_ancestor, case_assignment_route)
     end
 
     private def parent_node(index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : SyntaxNode?

@@ -98,6 +98,77 @@ private def case_when_control_assert_topology(
   end
 end
 
+private def case_when_control_assert_assignment_case_promotion(
+  source : String,
+  tree : AdamasV2::SyntaxTree,
+) : Nil
+  nodes = tree.nodes
+  assignments = nodes.select do |node|
+    next false unless node.kind.assign? && node.children.size == 2
+
+    target = tree.resolve(node.children.first)
+    value = tree.resolve(node.children.last)
+    target.kind.var? && target.name == "result" && value.kind.case?
+  end
+  assignments.size.should eq(1)
+  assignment = assignments.first
+  target = tree.resolve(assignment.children.first)
+  case_node = tree.resolve(assignment.children.last)
+  target.name.should eq("result")
+  case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+
+  assignment_start = source.index("result = case").not_nil!.to_i64
+  case_start = source.index("case value").not_nil!.to_i64
+  case_end_start = source.index("end\n    result").not_nil!.to_i64
+  following_result_start = source.index("result\n  end").not_nil!.to_i64
+  ending = case_node.end_span.not_nil!
+
+  assignment.span.start_byte.should eq(assignment_start)
+  target.span.start_byte.should eq(assignment_start)
+  target.span.end_byte.should eq(assignment_start + "result".bytesize)
+  case_node.span.start_byte.should eq(case_start)
+  ending.start_byte.should eq(case_end_start)
+  ending.end_byte.should eq(case_end_start + "end".bytesize)
+  case_node.span.end_byte.should eq(ending.end_byte)
+  assignment.span.end_byte.should eq(ending.end_byte)
+  case_when_control_source_slice(source, target.span).should eq("result")
+  case_when_control_source_slice(source, case_node.span).should start_with("case value")
+  case_when_control_source_slice(source, ending).should eq("end")
+  case_when_control_source_slice(source, assignment.span).should eq(
+    source.byte_slice(assignment_start.to_i32, (ending.end_byte - assignment_start).to_i32)
+  )
+
+  parents = Array(Int32).new(nodes.size, -1)
+  nodes.each_with_index do |node, parent_index|
+    node.children.each { |child| parents[child.index.to_i32] = parent_index.to_i32 }
+  end
+
+  assignment_parent_index = parents[assignment.ref.index.to_i32]
+  assignment_parent_index.should be >= 0
+  assignment_parent = nodes[assignment_parent_index]
+  if assignment_parent.kind.expressions?
+    method_body_index = parents[assignment_parent_index]
+    method_body_index.should be >= 0
+    nodes[method_body_index].kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    assignment_parent.children.includes?(assignment.ref).should be_true
+    statements = assignment_parent.children
+  else
+    assignment_parent.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body_index = assignment_parent_index
+    statements = assignment_parent.children
+  end
+  case_when_control_assert_nominal_method_owner(nodes, parents, method_body_index)
+
+  following_result = nodes.find do |node|
+    node.kind.var? && node.name == "result" && node.span.start_byte >= ending.end_byte
+  end.not_nil!
+  following_result.span.start_byte.should eq(following_result_start)
+  case_when_control_source_slice(source, following_result.span).should eq("result")
+  assignment_statement_index = statements.index(assignment.ref).not_nil!
+  following_statement_index = statements.index(following_result.ref).not_nil!
+  assignment_statement_index.should be < following_statement_index
+end
+
 private def case_when_control_assert_block_then(
   tree : AdamasV2::SyntaxTree,
   control : AdamasV2::SyntaxNode,
@@ -252,9 +323,18 @@ describe "Case in nominal block-control bodies" do
         result = case_when_control_public_red_parse(name, source)
         tree_state = result.tree.nil? ? "absent" : "present"
         puts "CASE-CONTROL-CANDIDATE-BASELINE name=#{name} source_sha256=#{source_sha256} status=#{result.status} tree=#{tree_state} issue=#{case_when_control_public_red_issue(result)}"
-        # The frozen fixture records the pre-elsif candidate result. Keep its
-        # source bytes stable and override only this now-admitted route.
-        expected_status = if name == "case_in_elsif_branch"
+        # Preserve the captured baseline fields while overlaying only routes
+        # admitted by later source-owned Case implementations.
+        if name == "case_in_assignment_value"
+          source_sha256.should eq("4c0cdece05ca508daa22293b8122e78a2200b03194594c1a4ccc81eede25112f")
+          row["proposed_candidate_status"].as_s.should eq("Unsupported")
+          row["observed_candidate_status"].as_s.should eq("Unsupported")
+          row["observed_tree"].as_bool.should be_false
+          row["observed_candidate_issue"].as_s.should eq(
+            "UnsupportedSyntax: \"keyword expression is outside the method expression slice\" @54..58"
+          )
+        end
+        expected_status = if name.in?("case_in_elsif_branch", "case_in_assignment_value")
                             AdamasV2::ParseStatus::Complete
                           else
                             case row["proposed_candidate_status"].as_s
@@ -274,6 +354,9 @@ describe "Case in nominal block-control bodies" do
           complete_count += 1
           result.tree.should_not be_nil
           result.issue.should be_nil
+          if name == "case_in_assignment_value"
+            case_when_control_assert_assignment_case_promotion(source, result.tree.not_nil!)
+          end
         when .unsupported?
           unsupported_count += 1
           result.tree.should be_nil
@@ -294,8 +377,8 @@ describe "Case in nominal block-control bodies" do
 
     names.size.should eq(26)
     exceptions.should be_empty, exceptions.join("; ")
-    complete_count.should eq(11)
-    unsupported_count.should eq(13)
+    complete_count.should eq(12)
+    unsupported_count.should eq(12)
     rejected_count.should eq(2)
   end
 

@@ -288,21 +288,7 @@ module AdamasV2
                  StatementSlot::VisibilitySelfCaseMethodBody, StatementSlot::VisibilitySelfCaseArmBody)
           @session.unsupported(token.span, "case statements are outside the admitted statement slots")
         end
-        @control_flow.note_case_statement!
-        parse_case = -> {
-          @case_parser.parse(
-            token,
-            context,
-            case_body_statement_continuation,
-            case_condition_continuation,
-            case_subject_continuation,
-            slot
-          )
-        }
-        if @session.loop_transfer_case_authorized?
-          return @session.with_loop_transfer_body_scope { parse_case.call }
-        end
-        return parse_case.call
+        return parse_case_statement(token, context, slot)
       end
 
       if token.kind.keyword? && token.value == "def"
@@ -595,6 +581,19 @@ module AdamasV2
           value_span = @session.span_for(value)
           span = source_span(target.span.start_byte, value_span.end_byte)
           return @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+        end
+      end
+
+      if context.method_body? && case_assignment_rhs_slot?(statement_slot) && target.kind.identifier?
+        if case_token = current_token
+          if case_token.kind.keyword? && case_token.value == "case"
+            value = parse_case_statement(case_token, context, statement_slot)
+            @session.bind(target.value)
+            target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
+            value_span = @session.span_for(value)
+            span = source_span(target.span.start_byte, value_span.end_byte)
+            return @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+          end
         end
       end
 
@@ -925,6 +924,46 @@ module AdamasV2
 
     private def case_body_statement_continuation : StatementContinuation
       ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, false) }
+    end
+
+    private def parse_case_statement(
+      token : ParseToken,
+      context : StatementContext,
+      slot : StatementSlot,
+    ) : NodeRef
+      @control_flow.note_case_statement!
+      parse_case = -> {
+        @case_parser.parse(
+          token,
+          context,
+          case_body_statement_continuation,
+          case_condition_continuation,
+          case_subject_continuation,
+          slot
+        )
+      }
+      if @session.loop_transfer_case_authorized?
+        @session.with_loop_transfer_body_scope { parse_case.call }
+      else
+        parse_case.call
+      end
+    end
+
+    private def case_assignment_rhs_slot?(slot : StatementSlot) : Bool
+      slot.in?(
+        StatementSlot::DirectMethodBody,
+        StatementSlot::DirectVisibilityMethodBody,
+        StatementSlot::ControlBody,
+        StatementSlot::CaseControlThenBody,
+        StatementSlot::WhileBody,
+        StatementSlot::CallBlockBody,
+        StatementSlot::CaseArmBody,
+        StatementSlot::DirectSelfCaseMethodBody,
+        StatementSlot::DirectSelfCaseArmBody,
+        StatementSlot::VisibilityCaseArmBody,
+        StatementSlot::VisibilitySelfCaseMethodBody,
+        StatementSlot::VisibilitySelfCaseArmBody
+      )
     end
 
     private def parse_equality(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef

@@ -277,7 +277,7 @@ private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWh
   mutations << {
     "Case in an assignment-value owner",
     case_when_control_owner_wrap(tree, case_node, [AdamasV2::SyntaxNodeKind::Assign]),
-    "Case control must occupy a direct nominal or Case-arm statement slot",
+    "Case assignment must be an exact local Var = Case source edge",
   }
   mutations << {
     "Case under unrelated nested Expressions",
@@ -341,7 +341,7 @@ private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWh
   mutations << {
     "Nested Case control crosses an assignment owner in its Case-arm route",
     case_when_control_owner_nested_control_in_assignment(nested_tree),
-    "Case control must occupy a direct nominal or Case-arm statement slot",
+    "Case assignment must be an exact local Var = Case source edge",
   }
   mutations
 end

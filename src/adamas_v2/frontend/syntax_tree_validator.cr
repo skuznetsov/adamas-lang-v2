@@ -187,7 +187,11 @@ module AdamasV2
         visibility_receiver_method_owner_facts,
         proc_body_brace_call_block_routes
       )
-      CaseWhenOwnershipValidator.new(@revision, @if_chain_source_index.not_nil!).validate_ownership!(@nodes, parent_index)
+      CaseWhenOwnershipValidator.new(
+        @revision,
+        @if_chain_source_index.not_nil!,
+        named_call_source_index
+      ).validate_ownership!(@nodes, parent_index)
       LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)

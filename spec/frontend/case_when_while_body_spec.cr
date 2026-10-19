@@ -124,7 +124,7 @@ describe "Case in an ordinary method While body" do
     error = expect_raises(ArgumentError) do
       AdamasV2.validate_case_when_while_body_ownership_for_spec!(tree.revision, nodes, parents)
     end
-    error.message.should eq("While body must directly own a Case statement")
+    error.message.should eq("While body must directly own a Case or its local assignment")
   end
 
   it "does not grant WhileBody through an outer If body" do

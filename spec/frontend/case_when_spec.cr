@@ -91,6 +91,23 @@ private def assert_case_when_topology(
 
     loop do
       owner = nodes[current_owner_index]
+      if owner.kind.assign?
+        owner.children.size.should eq(2)
+        target, value = owner.children.map { |ref| tree.resolve(ref) }
+        target.kind.var?.should be_true
+        value.ref.should eq(case_node.ref)
+        case_when_source_slice(source, target.span).should_not be_empty
+        source.byte_slice(
+          target.span.end_byte.to_i32,
+          (value.span.start_byte - target.span.end_byte).to_i32
+        ).should eq(" = ")
+        owner.span.start_byte.should eq(target.span.start_byte)
+        owner.span.end_byte.should eq(value.span.end_byte)
+        current_owner_index = parents[current_owner_index]
+        current_owner_index.should be >= 0
+        next
+      end
+
       if owner.kind.expressions?
         expressions_ref = owner.ref
         current_owner_index = parents[current_owner_index]
@@ -183,6 +200,36 @@ private def assert_if_unless_return_topology(source : String, tree : AdamasV2::S
     AdamasV2::SyntaxNodeKind::NumberLiteral,
   ])
   case_when_source_slice(source, statements.last.span).should eq("3")
+end
+
+private def assert_case_assignment_promotion_topology(source : String, tree : AdamasV2::SyntaxTree) : Nil
+  assert_case_when_topology(source, tree, 1)
+  tree.nodes.count(&.kind.assign?).should eq(1)
+
+  assignment = tree.nodes.find(&.kind.assign?).not_nil!
+  assignment.children.size.should eq(2)
+  target, value = assignment.children.map { |ref| tree.resolve(ref) }
+  target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+  target.name.should eq("result")
+  value.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+  case_when_source_slice(source, target.span).should eq("result")
+  case_when_source_slice(source, value.span).should start_with("case value")
+  assignment.span.start_byte.should eq(target.span.start_byte)
+  assignment.span.end_byte.should eq(value.span.end_byte)
+
+  method = tree.nodes.find(&.kind.method_def?).not_nil!
+  method_body = tree.resolve(method.children.last)
+  method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  method_body.children.size.should eq(1)
+  statements = tree.resolve(method_body.children.first)
+  statements.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+  statement_nodes = statements.children.map { |ref| tree.resolve(ref) }
+  statement_nodes.map(&.kind).should eq([
+    AdamasV2::SyntaxNodeKind::Assign,
+    AdamasV2::SyntaxNodeKind::Var,
+  ])
+  statement_nodes.first.ref.should eq(assignment.ref)
+  statement_nodes.last.name.should eq("result")
 end
 
 private def case_when_clone_as_orphan_root(tree : AdamasV2::SyntaxTree, root : AdamasV2::SyntaxNode) : AdamasV2::SyntaxTree
@@ -491,7 +538,8 @@ describe "the captured Case/When partition with current if/else promotion" do
       captured_status = row["candidate_status"].as_s
       captured_observed[captured_status] += 1
       promoted_if_unless = row["name"].as_s == "if_unless_return_preservation"
-      expected_status = promoted_if_unless ? "Complete" : captured_status
+      promoted_case_assignment = row["name"].as_s == "case_in_assignment_value_boundary"
+      expected_status = promoted_if_unless || promoted_case_assignment ? "Complete" : captured_status
       observed[expected_status] += 1
       issue_detail = if issue = result.issue
                        range = issue.range
@@ -508,6 +556,13 @@ describe "the captured Case/When partition with current if/else promotion" do
           row["diagnostic"]["code"].as_s.should eq("UnsupportedSyntax")
           row["diagnostic"]["anchor"].as_s.should eq("else")
           assert_if_unless_return_topology(source, result.tree.not_nil!)
+        elsif promoted_case_assignment
+          captured_status.should eq("Unsupported")
+          diagnostic = row["diagnostic"]
+          diagnostic["code"].as_s.should eq("UnsupportedSyntax")
+          diagnostic["anchor"].as_s.should eq("case")
+          diagnostic["message"].as_s.should eq("keyword expression is outside the method expression slice")
+          assert_case_assignment_promotion_topology(source, result.tree.not_nil!)
         end
         next
       end
@@ -533,7 +588,7 @@ describe "the captured Case/When partition with current if/else promotion" do
     end
 
     captured_observed.should eq({"Complete" => 5, "Unsupported" => 8, "Rejected" => 1})
-    observed.should eq({"Complete" => 6, "Unsupported" => 7, "Rejected" => 1})
+    observed.should eq({"Complete" => 7, "Unsupported" => 6, "Rejected" => 1})
     pin_observed.should eq({"Accepted" => 11, "Rejected" => 3})
   end
 end

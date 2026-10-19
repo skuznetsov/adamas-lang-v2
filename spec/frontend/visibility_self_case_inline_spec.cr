@@ -209,7 +209,126 @@ describe "visibility-wrapped self Case with inline arm statements" do
     crlf_gap.should contain("\r\n")
   end
 
-  it "keeps control, callback, RHS, and same-line separator refusals tree-free" do
+  it "admits a whole Case assignment RHS under private and protected self methods" do
+    original_source = "class C\n  private def self.run(value : Int32) : Int32\n    result = case value\n    when 0 then value\n    else value\n    end\n  end\nend\n"
+    with_read_source = "class C\n  private def self.run(value : Int32) : Int32\n    result = case value\n    when 0 then 1\n    else 2\n    end\n    result\n  end\nend\n"
+    variants = [
+      {"private-original-witness", original_source, AdamasV2::DeclarationVisibility::Private, false},
+      {"private-result-read", with_read_source, AdamasV2::DeclarationVisibility::Private, true},
+      {
+        "protected-result-read",
+        with_read_source.sub("private def self.run", "protected def self.run"),
+        AdamasV2::DeclarationVisibility::Protected,
+        true,
+      },
+    ]
+
+    variants.each do |label, source, visibility, reads_result|
+      result = visibility_self_case_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      result.root.should_not be_nil
+      tree = result.tree.not_nil!
+
+      owner = tree.resolve(tree.root)
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      nominal_body = tree.resolve(owner.children.last)
+      nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+      nominal_body.children.size.should eq(1)
+      wrapper = tree.resolve(nominal_body.children.first)
+      wrapper.kind.visibility_modifier?.should be_true
+      wrapper.visibility.should eq(visibility)
+      wrapper.children.size.should eq(1)
+
+      method = tree.resolve(wrapper.children.first)
+      method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+      method.children.size.should eq(3)
+      tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      body = tree.resolve(method.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      body.children.size.should eq(1)
+      body_content = tree.resolve(body.children.first)
+      body_statements = if reads_result
+                          body_content.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+                          visibility_self_case_source_at(source, body_content.span).should eq(
+                            "result = case value\n    when 0 then 1\n    else 2\n    end\n    result"
+                          )
+                          body_content.children.map { |ref| tree.resolve(ref) }
+                        else
+                          body_content.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+                          [body_content]
+                        end
+      body_statements.size.should eq(reads_result ? 2 : 1)
+
+      assignment = body_statements.first
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("result")
+      visibility_self_case_source_at(source, target.span).should eq("result")
+
+      case_node = tree.resolve(assignment.children.last)
+      case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+      visibility_self_case_source_at(source, case_node.span)[0, 4].should eq("case")
+      case_end = case_node.end_span.not_nil!
+      visibility_self_case_source_at(source, case_end).should eq("end")
+      case_node.span.end_byte.should eq(case_end.end_byte)
+      assignment.span.start_byte.should eq(target.span.start_byte)
+      assignment.span.end_byte.should eq(case_node.span.end_byte)
+      expected_case_source = if reads_result
+                               "case value\n    when 0 then 1\n    else 2\n    end"
+                             else
+                               "case value\n    when 0 then value\n    else value\n    end"
+                             end
+      visibility_self_case_source_at(source, case_node.span).should eq(expected_case_source)
+      visibility_self_case_source_at(source, assignment.span).should eq("result = #{expected_case_source}")
+
+      case_children = case_node.children.map { |ref| tree.resolve(ref) }
+      case_children.size.should eq(3)
+      subject = case_children.first
+      subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      subject.name.should eq("value")
+      when_arm = case_children[1]
+      when_arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
+      when_children = when_arm.children.map { |ref| tree.resolve(ref) }
+      when_children.map(&.kind).should eq([
+        AdamasV2::SyntaxNodeKind::WhenHeader,
+        AdamasV2::SyntaxNodeKind::WhenBody,
+      ])
+      when_header, when_body = when_children
+      visibility_self_case_source_at(source, when_header.span).should eq("when 0")
+      visibility_self_case_source_at(source, AdamasV2::SourceSpan.new(
+        tree.revision,
+        when_header.span.end_byte,
+        when_body.span.start_byte
+      )).should eq(" then ")
+      when_value = tree.resolve(when_body.children.first)
+      expected_value_kind = reads_result ? AdamasV2::SyntaxNodeKind::NumberLiteral : AdamasV2::SyntaxNodeKind::Var
+      when_value.kind.should eq(expected_value_kind)
+
+      else_arm = case_children.last
+      else_arm.kind.should eq(AdamasV2::SyntaxNodeKind::ElseArm)
+      else_keyword = else_arm.name_span.not_nil!
+      visibility_self_case_source_at(source, else_keyword).should eq("else")
+      else_value = tree.resolve(else_arm.children.first)
+      visibility_self_case_source_at(source, AdamasV2::SourceSpan.new(
+        tree.revision,
+        else_keyword.end_byte,
+        else_value.span.start_byte
+      )).should eq(" ")
+      else_value.kind.should eq(expected_value_kind)
+
+      if reads_result
+        bound_read = body_statements.last
+        bound_read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        bound_read.name.should eq("result")
+        visibility_self_case_source_at(source, bound_read.span).should eq("result")
+      end
+    end
+  end
+
+  it "keeps control, callback, generic-signature, and separator refusals tree-free" do
     sources = [
       {
         "control-ancestor",
@@ -218,10 +337,6 @@ describe "visibility-wrapped self Case with inline arm statements" do
       {
         "call-block-body",
         "class C\n  private def self.run(value : Int32) : Int32\n    value.tap do\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n",
-      },
-      {
-        "assignment-rhs",
-        "class C\n  private def self.run(value : Int32) : Int32\n    result = case value\n    when 0 then value\n    else value\n    end\n  end\nend\n",
       },
       {
         "semicolon-after-then",
