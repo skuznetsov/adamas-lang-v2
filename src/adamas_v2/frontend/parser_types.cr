@@ -138,46 +138,6 @@ module AdamasV2
     end
   end
 
-  # One-shot permission for a prefix value If as the complete RHS of one
-  # simple local assignment in an eligible direct-self nominal method body.
-  # The enclosing method identity is installed separately by MethodParser;
-  # this grant binds that identity to the exact statement, target, and RHS.
-  private class AssignmentRhsIfGrant
-    getter method_start_byte : Int64
-    getter statement_start_byte : Int64
-    getter target_name : String
-    getter rhs_if_start_byte : Int64
-
-    @consumed : Bool
-
-    def initialize(
-      @method_start_byte : Int64,
-      @statement_start_byte : Int64,
-      @target_name : String,
-      @rhs_if_start_byte : Int64,
-    )
-      @consumed = false
-    end
-
-    def claim!(
-      method_start_byte : Int64?,
-      statement_start_byte : Int64,
-      target_name : String,
-      rhs_start_byte : Int64,
-    ) : Bool
-      return false if @consumed || method_start_byte != @method_start_byte ||
-                      statement_start_byte != @statement_start_byte ||
-                      target_name != @target_name || rhs_start_byte != @rhs_if_start_byte
-
-      @consumed = true
-      true
-    end
-
-    def consumed? : Bool
-      @consumed
-    end
-  end
-
   private alias StatementContinuation = Proc(StatementContext, StatementSlot, NodeRef)
   private alias ExpressionContinuation = Proc(StatementContext, NodeRef)
   private alias CaseSubjectContinuation = Proc(StatementContext, NodeRef)

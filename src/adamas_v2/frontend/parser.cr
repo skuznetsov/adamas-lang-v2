@@ -356,24 +356,6 @@ module AdamasV2
                                           CallBlockBodyAssignmentBraceGrant.new(token.span.start_byte, enclosing_block_start)
                                         end
                                       end
-        assignment_rhs_if_keyword = if !token.value.ends_with?('?') && !token.value.ends_with?('!')
-                                      assignment_rhs_if_ahead?(token)
-                                    end
-        assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil
-        if context.method_body? &&
-           slot.in?(StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody) &&
-           !token.value.ends_with?('?') && !token.value.ends_with?('!')
-          if method_start = @session.assignment_rhs_if_method_start_byte
-            if rhs_if = assignment_rhs_if_keyword
-              assignment_rhs_if_grant = AssignmentRhsIfGrant.new(
-                method_start,
-                token.span.start_byte,
-                token.value,
-                rhs_if.span.start_byte
-              )
-            end
-          end
-        end
         parse_body_expression_slot(context, slot) do
           assignment_rhs_expression = if context.method_body?
                                         method_statement_expression_continuation(
@@ -391,8 +373,8 @@ module AdamasV2
               allow_specialized_assignments,
               allow_class_variable_op_assignments: class_variable_op_assignments,
               call_block_body_brace_grant: call_block_body_brace_grant,
-              assignment_rhs_if_grant: assignment_rhs_if_grant,
               statement_slot: slot,
+              statement_position: true,
               rhs_expression: assignment_rhs_expression
             )
           end
@@ -524,43 +506,6 @@ module AdamasV2
       following_item.is_a?(ParseToken) && following_item.kind.assign?
     end
 
-    # A grant is minted only if the actual direct-statement token sequence is
-    # `local = if`, with only the same horizontal-space/comment trivia that
-    # the assignment parser already skips. Newlines and unsupported scan
-    # events remain outside this value-expression corridor.
-    private def assignment_rhs_if_ahead?(target : ParseToken) : ParseToken?
-      return nil unless target.kind.identifier?
-
-      offset = 0
-      significant = 0
-      loop do
-        item = @session.raw_item_at(offset)
-        return nil unless item
-
-        case item
-        when ParseTrivia
-          return nil unless item.kind.horizontal_space? || item.kind.comment?
-        when ParseToken
-          case significant
-          when 0
-            return nil unless item.same_occurrence?(target)
-          when 1
-            return nil unless item.kind.assign?
-          when 2
-            return item if item.kind.keyword? && item.value == "if"
-            return nil
-          else
-            return nil
-          end
-          significant += 1
-        else
-          return nil
-        end
-
-        offset += 1
-      end
-    end
-
     private def parse_assignment(
       target : ParseToken,
       context : StatementContext,
@@ -568,8 +513,8 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_class_variable_op_assignments : Bool? = nil,
       call_block_body_brace_grant : CallBlockBodyAssignmentBraceGrant? = nil,
-      assignment_rhs_if_grant : AssignmentRhsIfGrant? = nil,
       statement_slot : StatementSlot = StatementSlot::Disabled,
+      statement_position : Bool = false,
       rhs_expression : ExpressionContinuation? = nil,
     ) : NodeRef
       assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
@@ -668,8 +613,8 @@ module AdamasV2
         end
       end
 
-      value = if grant = assignment_rhs_if_grant
-                @assignment_rhs_if_expressions.parse(grant, target.span.start_byte, target.value, context)
+      value = if target.kind.identifier? && assignment_rhs_if_statement?(context, statement_slot, statement_position) && assignment_rhs_if_keyword?
+                @assignment_rhs_if_expressions.parse(context)
               elsif grant = call_block_body_brace_grant
                 @session.with_brace_call_block_tokens do
                   expression = if continuation = rhs_expression
@@ -716,6 +661,18 @@ module AdamasV2
       value_span = @session.span_for(value)
       span = source_span(target.span.start_byte, value_span.end_byte)
       @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+    end
+
+    private def assignment_rhs_if_statement?(context : StatementContext, slot : StatementSlot, statement_position : Bool) : Bool
+      return false unless statement_position
+      context.method_body? || (context.proc_body? && slot == StatementSlot::ProcLiteralBody)
+    end
+
+    private def assignment_rhs_if_keyword? : Bool
+      token = current_token
+      return false unless token
+
+      token.kind.keyword? && token.value == "if"
     end
 
     private def parse_expression(

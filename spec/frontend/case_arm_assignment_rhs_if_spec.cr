@@ -27,17 +27,6 @@ private def case_arm_assignment_rhs_if_unsupported(source : String, label : Stri
   parsed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
 end
 
-private def case_arm_assignment_rhs_if_parent_indices(tree : AdamasV2::SyntaxTree) : Array(Int32)
-  nodes = tree.nodes
-  parents = Array(Int32).new(nodes.size, -1)
-  nodes.each do |parent|
-    parent.children.each do |child|
-      parents[child.index.to_i32] = parent.ref.index.to_i32
-    end
-  end
-  parents
-end
-
 private def case_arm_assignment_rhs_if_copy_name(
   node : AdamasV2::SyntaxNode,
   name : String,
@@ -60,43 +49,6 @@ private def case_arm_assignment_rhs_if_copy_name(
     node.block_parameters,
     node.header_span
   )
-end
-
-private def case_arm_assignment_rhs_if_copy_kind(
-  node : AdamasV2::SyntaxNode,
-  kind : AdamasV2::SyntaxNodeKind,
-) : AdamasV2::SyntaxNode
-  AdamasV2::SyntaxNode.new(
-    node.ref,
-    kind,
-    node.span,
-    node.name,
-    node.value,
-    node.children,
-    node.call_form,
-    node.name_span,
-    node.path_is_absolute,
-    node.is_struct,
-    node.is_abstract,
-    node.visibility,
-    node.end_span,
-    node.integer_literal,
-    node.block_parameters,
-    node.header_span
-  )
-end
-
-module AdamasV2
-  # Expose only the narrow result needed to adversarially exercise the private
-  # owner fact without widening production visibility.
-  def self.case_arm_assignment_rhs_if_owner_method_for_spec!(
-    nodes : Array(SyntaxNode),
-    assignment_index : Int32,
-    parents : Array(Int32),
-  ) : Int32?
-    fact = AssignmentRhsIfCaseArmOwnerFact.authenticate(nodes, assignment_index, parents)
-    fact ? fact.method_index : nil
-  end
 end
 
 describe "assignment RHS If in a direct-self Case arm" do
@@ -233,69 +185,6 @@ describe "assignment RHS If in a direct-self Case arm" do
     nested_else_case.kind.case?.should be_true
   end
 
-  it "requires the exact Case-arm owner chain and refuses forged or non-Case hops" do
-    direct_source = <<-CRYSTAL
-      class CaseArmAssignmentRhsIfOwnerProbe
-        def self.run(flag : Bool) : Int32
-          value = if flag
-            1
-          else
-            2
-          end
-          case flag
-          when true
-            arm_value = 3
-          else
-            4
-          end
-        end
-      end
-      CRYSTAL
-    direct_tree = case_arm_assignment_rhs_if_complete(direct_source, "owner-direct")
-    direct_nodes = direct_tree.nodes
-    direct_assignment = direct_nodes.find do |node|
-      next false unless node.kind.assign? && node.children.size == 2
-      direct_tree.resolve(node.children[0]).name == "arm_value"
-    end.not_nil!
-    direct_parents = case_arm_assignment_rhs_if_parent_indices(direct_tree)
-    direct_method = direct_nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
-    AdamasV2.case_arm_assignment_rhs_if_owner_method_for_spec!(
-      direct_nodes,
-      direct_assignment.ref.index.to_i32,
-      direct_parents
-    ).should eq(direct_method.ref.index.to_i32)
-
-    case_node = direct_nodes.find(&.kind.case?).not_nil!
-    if_node = direct_nodes.find(&.kind.if?).not_nil!
-    forged_parents = direct_parents.dup
-    forged_parents[case_node.ref.index.to_i32] = if_node.ref.index.to_i32
-    AdamasV2.case_arm_assignment_rhs_if_owner_method_for_spec!(
-      direct_nodes,
-      direct_assignment.ref.index.to_i32,
-      forged_parents
-    ).should be_nil
-
-    method_body = direct_tree.resolve(direct_method.children.last)
-    method_body.children.size.should eq(1)
-    expression_wrapper = direct_tree.resolve(method_body.children.first)
-    expression_wrapper.kind.expressions?.should be_true
-
-    # Helper-topology only: preserve the parsed Case edge and parent map while
-    # changing its enclosing wrapper kind. This is not a source-authentic
-    # candidate or a claim that the parser admits a Case under If.
-    forged_wrapper_nodes = direct_nodes.dup
-    forged_wrapper_node = case_arm_assignment_rhs_if_copy_kind(
-      expression_wrapper,
-      AdamasV2::SyntaxNodeKind::If
-    )
-    forged_wrapper_nodes[expression_wrapper.ref.index.to_i32] = forged_wrapper_node
-    AdamasV2.case_arm_assignment_rhs_if_owner_method_for_spec!(
-      forged_wrapper_nodes,
-      direct_assignment.ref.index.to_i32,
-      direct_parents
-    ).should be_nil
-  end
-
   it "keeps Case-arm assignment membership tied to its authored target" do
     source = <<-CRYSTAL
       class CaseArmAssignmentRhsIfSourceProbe
@@ -328,7 +217,7 @@ describe "assignment RHS If in a direct-self Case arm" do
     error.message.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
-  it "refuses Case-arm RHS If grants below generic control and callback owners" do
+  it "preserves the independent Case owner boundary below generic control and callback owners" do
     sources = {
       "if-owner" => <<-CRYSTAL,
         class CaseArmAssignmentRhsIfIfOwnerProbe

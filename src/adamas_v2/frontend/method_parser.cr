@@ -161,13 +161,7 @@ module AdamasV2
                            else
                              StatementSlot::DirectMethodBody
                            end
-          if statement_slot == StatementSlot::DirectSelfCaseMethodBody
-            @session.with_assignment_rhs_if_method_scope(keyword.span.start_byte) do
-              parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
-            end
-          else
-            parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
-          end
+          parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
         end
       end
     end

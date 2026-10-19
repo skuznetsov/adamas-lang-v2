@@ -65,61 +65,11 @@ private def assignment_rhs_if_owner_assignment(tree : AdamasV2::SyntaxTree) : Ad
   end.not_nil!
 end
 
-private def assignment_rhs_if_owner_rebase(
-  tree : AdamasV2::SyntaxTree,
-  subtree_root : AdamasV2::SyntaxNode,
-) : {AdamasV2::ArenaId, AdamasV2::NodeRef, Array(AdamasV2::SyntaxNode)}
-  original_nodes = tree.nodes
-  included = Set(Int32).new
-  pending = [subtree_root.ref.index.to_i32]
-  until pending.empty?
-    index = pending.pop
-    next if included.includes?(index)
-
-    included << index
-    original_nodes[index].children.each { |child| pending << child.index.to_i32 }
-  end
-
-  ordered = included.to_a.sort
-  arena = AdamasV2::ArenaId.create(tree.revision, "assignment-rhs-if-detached-owner-test")
-  refs = Hash(Int32, AdamasV2::NodeRef).new
-  ordered.each_with_index do |old_index, new_index|
-    refs[old_index] = AdamasV2::NodeRef.new(arena, new_index.to_i64)
-  end
-
-  rebased = ordered.map do |old_index|
-    node = original_nodes[old_index]
-    children = node.children.map do |child|
-      refs.fetch(child.index.to_i32) { raise "missing child while rebasing assignment RHS If subtree" }
-    end
-    ref = refs.fetch(old_index) { raise "missing node while rebasing assignment RHS If subtree" }
-    AdamasV2::SyntaxNode.new(
-      ref,
-      node.kind,
-      node.span,
-      node.name,
-      node.value,
-      children,
-      node.call_form,
-      node.name_span,
-      node.path_is_absolute,
-      node.is_struct,
-      node.is_abstract,
-      node.visibility,
-      node.end_span,
-      node.integer_literal,
-      node.block_parameters,
-      node.header_span
-    )
-  end
-  {arena, refs[subtree_root.ref.index.to_i32], rebased}
-end
-
 private def assignment_rhs_if_owner_rebase_with_source(
   tree : AdamasV2::SyntaxTree,
   source : String,
   label : String,
-  forged_node_index : Int32,
+  forged_node_index : Int32? = nil,
 ) : {AdamasV2::SourceRevision, AdamasV2::ArenaId, AdamasV2::NodeRef, Array(AdamasV2::SyntaxNode)}
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("assignment-rhs-if-owner-forged-#{label}", "mem://assignment-rhs-if-owner-forged/#{label}", "root"),
@@ -136,7 +86,7 @@ private def assignment_rhs_if_owner_rebase_with_source(
     ref = refs[index]
     span = span_for.call(node.span)
     children = node.children.map { |child| refs[child.index.to_i32] }
-    if index == forged_node_index
+    if forged_node_index == index
       AdamasV2::SyntaxNode.new(ref, AdamasV2::SyntaxNodeKind::Assign, span, nil, nil, children)
     else
       name_span = node.name_span.try { |candidate| span_for.call(candidate) }
@@ -286,18 +236,41 @@ describe "assignment RHS If ownership" do
     tree.assignment_rhs_if_member?(ordinary.ref).should be_false
   end
 
-  it "rejects a detached but locally source-authentic assignment subtree at the final method-owner seal" do
+  it "rejects a shape-valid tree that omits an appended source-authentic assignment edge" do
     fixture = File.join(__DIR__, "fixtures", "parser_source_span_assignment_rhs_if", "nested_class.cr")
-    parsed = assignment_rhs_if_owner_parse(File.read(fixture), "detached-subtree")
+    source = File.read(fixture)
+    parsed = assignment_rhs_if_owner_parse(source, "omitted-source-edge")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!
     assignment = assignment_rhs_if_owner_assignment(tree)
-    arena, detached_root, detached_nodes = assignment_rhs_if_owner_rebase(tree, assignment)
+    value_if = tree.resolve(assignment.children.last)
+
+    # Rebase the same nodes and source first. This proves the metadata remap is
+    # valid before the test adds an unrepresented source occurrence.
+    revision, arena, root, unchanged_nodes = assignment_rhs_if_owner_rebase_with_source(
+      tree,
+      source,
+      "unchanged-source-control"
+    )
+    unchanged_tree = AdamasV2::SyntaxTree.new(revision, arena, root, unchanged_nodes)
+    unchanged_assignment = assignment_rhs_if_owner_assignment(unchanged_tree)
+    unchanged_tree.assignment_rhs_if_member?(unchanged_tree.resolve(unchanged_assignment.children.last).ref).should be_true
+
+    # Literal subtree omission leaves source tokens in an Expressions gap and
+    # is correctly rejected by ordinary shape validation. Appending a complete
+    # occurrence instead isolates the reverse source-to-tree coverage check.
+    appended_source = source + "\nghost = if flag\n  6\nelse\n  7\nend\n"
+    rebased_revision, rebased_arena, rebased_root, rebased_nodes = assignment_rhs_if_owner_rebase_with_source(
+      tree,
+      appended_source,
+      "appended-source-occurrence"
+    )
 
     error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(tree.revision, arena, detached_root, detached_nodes)
+      AdamasV2::SyntaxTree.new(rebased_revision, rebased_arena, rebased_root, rebased_nodes)
     end
-    error.message.should eq("assignment RHS If must be owned by an admitted direct-self nominal method body")
+    error.message.should eq("assignment RHS If tree must match one complete source-authenticated assignment occurrence")
+    value_if.kind.if?.should be_true
   end
 
   it "rejects a forged target spelling even when its source span and all edges remain unchanged" do

@@ -911,6 +911,148 @@ owner and consumer-refusal boundaries**. This supersedes historical constant
 RHS kind restrictions, but adds no constant evaluation, whole-source AST
 parity, HIR/native initializer semantics, S1 or bootstrap result.
 
+## Shared assignment RHS prefix If
+
+Status: **VERIFIED within the bounded syntax, source/owner and consumer-refusal
+scope below**, in the atomic successor to `07de62b`. The source-closure capture above
+stops `local_require_discovery.cr` at `refs = if` in a method with generic
+parameter/result types. The parser already has a strict assignment-value If
+production, but admits it only through a prescanned direct-self-method grant
+whose eligibility depends on the Case signature policy. That couples an
+ordinary expression to an unrelated receiver/signature capability.
+
+The external RED test at
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/shared-prefix-if-red-01/result.json`
+(SHA-256 `ea9544393f14a76c2c3e8af49d1f71c27c3ad1638dd7a23901bb241bdd64a7fc`)
+executed one example with one failure and zero errors/pending at `07de62b`.
+The diagnostic was `keyword expression is outside the method expression
+slice`. Declared inputs stayed unchanged and owned external scratch was
+empty. The example contains both receiver and receiver-free methods, but the
+first failed assertion prevents claiming that both paths were exercised.
+
+Admit the existing strict prefix If production as the complete RHS of a
+simple local statement assignment in MethodBody and ProcBody contexts,
+including nominal methods, visibility-wrapped methods, method controls,
+callbacks and Proc bodies. The separate direct NominalBody local initializer
+route remains outside this slice. Receiver kind and signature type grammar must not grant this
+expression. Dispatch only after the ordinary assignment parser has consumed
+an authentic local target and `=`; remove the If prescan/grant plumbing. Keep
+Case and IsA eligibility unchanged. Remove the obsolete Case-arm-specific
+assignment-If owner adapter once the shared statement-role walk replaces it.
+Preserve the richer historical root and
+FunctionDef If-expression lane, including its existing arm sequences and
+post-expression operators.
+
+The common strict production still requires an explicit else and one
+expression per arm, with nested If admitted only as a whole arm. Missing
+else, empty/multiple-expression arms, elsif, unless, If arguments/defaults,
+assignments inside conditions/arms and operators following a completed strict
+If remain outside this measured slice unless a preexisting independent route
+already admits them. Existing expression-kind owner restrictions remain in
+force; supporting If inside a Proc body does not admit Proc literals in If
+arms. These are candidate admission limits, not a claim that
+the corresponding Crystal programs are malformed.
+
+Fresh pinned Crystal raw probe
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-prefix-if-raw-20261019-01/receipt.json`
+has SHA-256 `74ff9ecf010b6bba0af049eba6ac42d3127768916bae89b7dc36628d351f43c1`;
+raw stdout SHA-256 is
+`d34858e80b36b7f8e996a3e2c9e0123c3c1b9dd78f122ce13688e0dab0196df0`.
+Version/build/execution exited zero with drained process groups. Root matched
+the compiler, binary, driver, all 21 fixture bytes and raw stream hashes.
+Nineteen fixtures produced ASTs and two produced syntax errors. The ASTs show
+Assign[Var, If[condition, then, else]] across the tested owners; omitted/empty
+arms use Nop, multiple expressions use Expressions, elsif nests If, unless
+uses Unless, and a trailing operator calls on the completed If. This probe
+records classification and printed shape, not spans, whole-AST parity or a
+complete import/read closure.
+
+Publication must match every source-discovered local `= if` to its exact
+Assign/Var/If refs, target and equals spans, child order, condition/arm spans,
+else/end tokens and nested whole-arm links, with reverse tree coverage. A
+source-only legacy-owner guess is insufficient: choose the historical lane
+only when both source facts and actual root/FunctionDef ownership prove it.
+Proc preflight and public-tree validation must consume the same authenticated
+assignment-role facts; they must neither reject valid parser trees after
+Complete nor admit an arbitrary If argument through an owner exception.
+Preserve arena/revision, unique-parent, source omission, target rebasing,
+borrowed-end and expression-subtree forgery guards. The separately documented
+general public-tree binding limitation remains open.
+
+Risk: **CAUTION**. The strongest failure is partial admission: the parser
+accepts a new owner but a later owner validator throws ArgumentError, or a
+legacy/source heuristic bypasses strict source coverage. Guard every newly
+admitted owner through actual Parser.parse publication, retaining both
+historical-lane controls and coherent public-tree source/edge forgeries.
+Generic-signature and Proc/callback native consumers must refuse unsupported
+programs with UnsupportedSyntax, no executable and no staging artifacts;
+existing supported scalar If execution must retain its behavior.
+
+DoD: pinned `scripts/test.py` with owned external scratch passes the external
+RED, new owner/shape/span tests, existing If ownership and native controls,
+then the unfiltered suite with stable declared source/spec/runner inputs and
+the separately recorded fixture manifests. Pinned format checks pass the
+exact changed Crystal paths. Refresh the live source capture (189 units
+before removing the obsolete Case-arm adapter) to identify the next actual
+blocker. Rollback is the atomic parser,
+source-index, publication and test diff. Parser/context, owner/source facts,
+publication, consumer, pin or input changes invalidate the corresponding
+evidence; no S1 or bootstrap claim follows from parser gates.
+
+The implementation dispatches the existing strict production from the common
+assignment parser after consuming the local target and equals token. An
+explicit statement-position fact distinguishes statement dispatch from
+conditions and Case subjects; the Case signature policy no longer grants
+assignment-If parsing. The prescan grant, method-scope bookkeeping and
+Case-arm-specific owner adapter are removed. A shared structural owner walk
+authenticates MethodBody and ProcLiteralBody statement ownership. Proc
+preflight and public-tree validation independently obtain the same sealed If
+facts. A source-only historical-owner hint cannot bypass source coverage:
+the actual root or FunctionDef owner must also match.
+
+The final focused gate passed **312 examples**, including the original RED,
+the added generic/self/visibility/control/callback/Proc owners, a top-level
+Proc control, coherent source-omission forgery, existing ownership guards and
+native refusals. The unfiltered gate passed **2,530 examples** in 133.177
+seconds. Both had zero failures, errors or pending examples; their 607 and
+606 declared Crystal/runner inputs respectively remained stable, as did the
+two separately recorded JSON fixture manifests. Owned scratch was empty.
+The pinned format check passed the exact 14 changed existing Crystal paths.
+External evidence under
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/`:
+
+- `shared-assignment-if-focus-03/result.json`, SHA-256
+  `54f337340e5837eaa6da1dcb295efc5bcdb9ce76194acb5b8dde245714cc5316`;
+- `shared-assignment-if-full-01/result.json`, SHA-256
+  `3ba3efabacbae907da87c1b6b57f7301471204cfd7a55f8ea1a4d17d88825133`;
+- `shared-assignment-if-format-02/result.json`, SHA-256
+  `ec6677aa39baa9c97652d9e63530add3a4957d4a343a1233b848f03bf4555c6c`.
+
+Fresh direct CompileSession capture measured **188 units: 37 Complete,
+151 Unsupported, zero Rejected parse units**. Closure remains Rejected and
+readiness NotReady. All 186 local and two pinned require edges resolved; all
+151 diagnostics were retained without truncation. The inventory is one unit
+smaller because the obsolete adapter was deleted; the unchanged Complete
+count does not measure absence of grammar progress. In particular,
+`local_require_discovery.cr` advances from `refs = if` at `[829,831)` to a
+source-suffix refusal at `[917,1540)`. The pinned-source environment still
+stops at ordinary `.as` at `[3781,3783)`. These are observed first barriers,
+not semantic or whole-file compatibility results.
+
+Capture receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-assignment-if-capture-01/capture-01/receipt.json`,
+SHA-256 `18c0745e329addcc85ee86e9724164412492feb656aa3aa7d85ae4a3667b1ef4`;
+report/raw stdout SHA-256 is
+`6a46005373a1f7b54cda67a9bc5e883453eb388c02a0fa5197da537f3517d4ce`.
+Root independently checked all 202 declared live src/bin inputs, the 188
+actual source bytes, driver, runner, authority, compiler, pkg-config, built
+probe and all five stages' raw streams. Inputs remained stable and process
+groups drained. This capture invokes neither ProductCompiler nor native
+compilation. Root's adversarial verdict is **ROBUST within the exercised
+grammar, source/owner and consumer-refusal boundaries**. General public-tree
+binding authenticity, broader If syntax, execution of new owners and
+S1/bootstrap remain open.
+
 ## Open public-tree binding limitation
 
 An independent same-source forgery probe found a preexisting limitation in

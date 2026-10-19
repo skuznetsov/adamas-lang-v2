@@ -6,7 +6,7 @@ module AdamasV2
   # against exact immutable node geometry; this validator grants no parser
   # capability and never broadens an existing statement slot.
   private class AssignmentRhsIfOwnerValidator
-    OWNER_MESSAGE      = "assignment RHS If must be owned by an admitted direct-self nominal method body"
+    OWNER_MESSAGE      = "assignment RHS If must occupy an admitted statement-body slot"
     SOURCE_MESSAGE     = "assignment RHS If tree must match one complete source-authenticated assignment occurrence"
     EXPRESSION_MESSAGE = "assignment RHS If condition or arm contains an unadmitted assignment or control node"
 
@@ -37,6 +37,22 @@ module AdamasV2
       end
     end
 
+    # ParseSession uses this only as an untrusted Proc-literal subset preflight.
+    # SyntaxTreeValidator independently rebuilds the parent map and seal after
+    # the immutable arena's refs, topology, and shapes have been checked.
+    def preflight_members : Set(NodeRef)
+      parents = Array(Int32).new(@nodes.size, -1)
+      @nodes.each_with_index do |node, parent_index|
+        node.children.each do |child|
+          child_index = child.index.to_i32
+          raise ArgumentError.new("assignment RHS If preflight child ref is outside the syntax arena") unless child.owner == @root.owner && child_index >= 0 && child_index < @nodes.size
+          raise ArgumentError.new("assignment RHS If preflight child has multiple parents") unless parents[child_index] == -1
+          parents[child_index] = parent_index.to_i32
+        end
+      end
+      validate_ownership!(parents)
+    end
+
     def validate_ownership!(parents : Array(Int32)) : Set(NodeRef)
       raise ArgumentError.new("assignment RHS If parent map must match the syntax arena") unless parents.size == @nodes.size
 
@@ -55,6 +71,9 @@ module AdamasV2
       # source-authenticated separately. They preserve existing generic If
       # behavior, but never acquire nominal feature membership.
       @source_index.legacy_occurrences.each do |legacy|
+        candidates = @assignments_by_start[legacy.assignment_span.start_byte]?
+        next unless candidates && candidates.size == 1 &&
+                    actual_legacy_route?(candidates.first, legacy.function_body, parents)
         if legacy_starts.includes?(legacy.assignment_span.start_byte)
           raise ArgumentError.new(SOURCE_MESSAGE)
         end
@@ -173,7 +192,7 @@ module AdamasV2
         end
       end
 
-      validate_method_statement_owner!(assignment, parents)
+      validate_statement_owner!(assignment, parents)
       assignment
     end
 
@@ -397,7 +416,7 @@ module AdamasV2
 
     private def validate_candidate_expression_subtrees!(parents : Array(Int32)) : Nil
       @source_index.occurrences.each do |occurrence|
-        next if @source_index.legacy_occurrence_at(occurrence.assignment_span.start_byte)
+        next if actual_legacy_occurrence?(occurrence.assignment_span.start_byte, parents)
 
         control_facts = Hash(Int64, AssignmentRhsIfControlFact).new
         occurrence.controls.each do |control|
@@ -476,47 +495,137 @@ module AdamasV2
       )
     end
 
-    private def validate_method_statement_owner!(assignment : SyntaxNode, parents : Array(Int32)) : Nil
-      if case_arm_fact = AssignmentRhsIfCaseArmOwnerFact.authenticate(
-           @nodes,
-           assignment.ref.index.to_i32,
-           parents
-         )
-        unless DirectSelfNominalMethodOwnerValidator.new(@nodes, @layout).valid_for_case?(case_arm_fact.method_index, parents)
+    private def validate_statement_owner!(assignment : SyntaxNode, parents : Array(Int32)) : Nil
+      current_index = assignment.ref.index.to_i32
+      loop do
+        parent_index = parents[current_index]?
+        raise ArgumentError.new(OWNER_MESSAGE) unless parent_index && parent_index >= 0
+
+        parent = @nodes[parent_index]?
+        current = @nodes[current_index]?
+        raise ArgumentError.new(OWNER_MESSAGE) unless parent && current
+        slot = parent.children.index(current.ref)
+        raise ArgumentError.new(OWNER_MESSAGE) unless slot
+
+        case parent.kind
+        when .expressions?
+          current_index = parent_index
+        when .if?, .unless?
+          raise ArgumentError.new(OWNER_MESSAGE) unless slot.in?(1, 2)
+          current_index = parent_index
+        when .while?
+          raise ArgumentError.new(OWNER_MESSAGE) unless parent.children.size == 2 && slot == 1
+          current_index = parent_index
+        when .when_body?
+          raise ArgumentError.new(OWNER_MESSAGE) unless parent.children.includes?(current.ref)
+          current_index = parent_index
+        when .else_arm?
+          raise ArgumentError.new(OWNER_MESSAGE) unless parent.children.includes?(current.ref)
+          current_index = parent_index
+        when .when_arm?
+          raise ArgumentError.new(OWNER_MESSAGE) unless slot == 1 && current.kind.when_body?
+          current_index = parent_index
+        when .case?
+          unless slot > 0 && (current.kind.when_arm? || current.kind.else_arm?)
+            raise ArgumentError.new(OWNER_MESSAGE)
+          end
+          current_index = parent_index
+        when .block?
+          unless parent.children.includes?(current.ref) && valid_call_with_block_owner?(parent_index, parents)
+            raise ArgumentError.new(OWNER_MESSAGE)
+          end
+          current_index = parents[parent_index].to_i32
+        when .method_body?
+          unless parent.children.size == 1 && slot == 0 && valid_method_body_owner?(parent_index, parents)
+            raise ArgumentError.new(OWNER_MESSAGE)
+          end
+          return
+        when .proc_literal_body?
+          unless parent.children.includes?(current.ref) && valid_proc_literal_body_owner?(parent_index, parents)
+            raise ArgumentError.new(OWNER_MESSAGE)
+          end
+          return
+        else
           raise ArgumentError.new(OWNER_MESSAGE)
         end
-        return
+      end
+    end
+
+    private def valid_call_with_block_owner?(block_index : Int32, parents : Array(Int32)) : Bool
+      call_block_index = parents[block_index]?
+      return false unless call_block_index && call_block_index >= 0
+      call_block = @nodes[call_block_index]?
+      return false unless call_block && call_block.kind.call_with_block? && call_block.children.size == 2 &&
+                          call_block.children.last? == @nodes[block_index].ref
+      call = @nodes[call_block.children.first.index.to_i32]?
+      return false unless call && call.kind.call?
+
+      call.receiver_call_block_owner? || (call.call_form == CallForm::Implicit && call.children.empty?)
+    end
+
+    private def valid_method_body_owner?(body_index : Int32, parents : Array(Int32)) : Bool
+      body = @nodes[body_index]?
+      return false unless body && body.kind.method_body? && body.children.size == 1
+      method_index = parents[body_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]?
+      return false unless method && method.kind.method_def? && method.children.last? == body.ref
+
+      if method.children.size == 2
+        return ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+          .valid?(method_index, parents, allow_visibility_wrapper: true)
       end
 
-      assignment_index = assignment.ref.index.to_i32
-      statement_parent_index = parents[assignment_index]?
-      raise ArgumentError.new(OWNER_MESSAGE) unless statement_parent_index && statement_parent_index >= 0
+      return false unless method.children.size == 3
+      receiver = @nodes[method.children[0].index.to_i32]?
+      signature = @nodes[method.children[1].index.to_i32]?
+      !!(receiver && receiver.kind.method_self_receiver? && signature && signature.kind.method_signature?)
+    end
 
-      statement_parent = @nodes[statement_parent_index]?
-      raise ArgumentError.new(OWNER_MESSAGE) unless statement_parent
-      method_body_index = if statement_parent.kind.method_body?
-                            unless statement_parent.children.size == 1 && statement_parent.children.first == assignment.ref
-                              raise ArgumentError.new(OWNER_MESSAGE)
-                            end
-                            statement_parent_index
-                          elsif statement_parent.kind.expressions?
-                            body_index = parents[statement_parent_index]?
-                            body = body_index && body_index >= 0 ? @nodes[body_index]? : nil
-                            unless body && body.kind.method_body? && body.children.size == 1 &&
-                                   body.children.first == statement_parent.ref &&
-                                   statement_parent.children.includes?(assignment.ref)
-                              raise ArgumentError.new(OWNER_MESSAGE)
-                            end
-                            body_index.not_nil!
-                          else
-                            raise ArgumentError.new(OWNER_MESSAGE)
-                          end
+    private def valid_proc_literal_body_owner?(body_index : Int32, parents : Array(Int32)) : Bool
+      body = @nodes[body_index]?
+      return false unless body && body.kind.proc_literal_body?
+      proc_index = parents[body_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_literal = @nodes[proc_index]?
+      !!(proc_literal && proc_literal.kind.proc_literal? && proc_literal.children.last? == body.ref)
+    end
 
-      method_index = parents[method_body_index]?
-      unless method_index && method_index >= 0 &&
-             DirectSelfNominalMethodOwnerValidator.new(@nodes, @layout).valid_for_case?(method_index, parents)
-        raise ArgumentError.new(OWNER_MESSAGE)
+    private def actual_legacy_route?(
+      assignment : SyntaxNode,
+      function_body_expected : Bool,
+      parents : Array(Int32),
+    ) : Bool
+      return !function_body_expected if assignment.ref == @root
+
+      current_index = assignment.ref.index.to_i32
+      loop do
+        parent_index = parents[current_index]?
+        return false unless parent_index && parent_index >= 0
+        parent = @nodes[parent_index]?
+        current = @nodes[current_index]?
+        return false unless parent && current
+        slot = parent.children.index(current.ref)
+        return false unless slot
+
+        if parent.kind.function_body?
+          return function_body_expected && slot == 0 && valid_legacy_function_body_owner?(parent, parents)
+        end
+
+        return false unless legacy_expression_parent?(parent.kind)
+        return false if parent.kind.if? && !slot.in?(1, 2)
+        return false if parent.kind.while? && slot != 1
+
+        current_index = parent_index
+        return !function_body_expected if current_index == @root.index.to_i32
       end
+    end
+
+    private def actual_legacy_occurrence?(assignment_start_byte : Int64, parents : Array(Int32)) : Bool
+      legacy = @source_index.legacy_occurrence_at(assignment_start_byte)
+      return false unless legacy
+      candidates = @assignments_by_start[assignment_start_byte]?
+      !!(candidates && candidates.size == 1 && actual_legacy_route?(candidates.first, legacy.function_body, parents))
     end
 
     private def resolved_children(node : SyntaxNode) : Array(SyntaxNode)

@@ -20,6 +20,48 @@ private def assignment_rhs_if_assignment(tree : AdamasV2::SyntaxTree) : AdamasV2
   end.not_nil!
 end
 
+private def assignment_rhs_if_assert_shape!(
+  result : AdamasV2::ParseResult,
+  assignment : AdamasV2::SyntaxNode,
+  target_name : String,
+) : AdamasV2::SyntaxNode
+  tree = result.tree.not_nil!
+  assignment.kind.assign?.should be_true
+  assignment.children.size.should eq(2)
+
+  target = tree.resolve(assignment.children[0])
+  value = tree.resolve(assignment.children[1])
+  target.kind.var?.should be_true
+  target.name.should eq(target_name)
+  value.kind.if?.should be_true
+  value.children.size.should eq(3)
+  assignment.span.start_byte.should eq(target.span.start_byte)
+  assignment.span.end_byte.should eq(value.span.end_byte)
+  assignment_rhs_if_text(result.revision, target.span).should eq(target_name)
+  assignment_rhs_if_text(result.revision, value.span).should start_with("if ")
+  assignment_rhs_if_text(result.revision, value.span).should end_with("end")
+  assignment_rhs_if_text(result.revision, assignment.span).should start_with("#{target_name} = if ")
+  assignment_rhs_if_text(result.revision, assignment.span).should end_with("end")
+  tree.assignment_rhs_if_member?(value.ref).should be_true
+  value
+end
+
+private def assignment_rhs_if_has_ancestor_kind?(
+  tree : AdamasV2::SyntaxTree,
+  ref : AdamasV2::NodeRef,
+  expected_kind : AdamasV2::SyntaxNodeKind,
+) : Bool
+  current = ref
+  while current != tree.root
+    parent = tree.nodes.find { |node| node.children.includes?(current) }
+    return false unless parent
+    return true if parent.kind == expected_kind
+
+    current = parent.ref
+  end
+  false
+end
+
 private def assignment_rhs_if_assert_postfix_assignment!(
   result : AdamasV2::ParseResult,
   control_kind : AdamasV2::SyntaxNodeKind,
@@ -394,7 +436,7 @@ describe "assignment RHS prefix If values" do
     assignments.map { |node| tree.resolve(node.children[0]).name }.should eq(["first", "second", "value"])
   end
 
-  it "does not pass the method-scoped capability into a later ineligible method" do
+  it "admits assignment RHS If in both direct-self and receiver-free methods" do
     source = <<-CRYSTAL
       class AssignmentIfScopeEscapeProbe
         def self.eligible(flag : Bool) : Int32
@@ -414,13 +456,113 @@ describe "assignment RHS prefix If values" do
         end
       end
       CRYSTAL
-    result = assignment_rhs_if_fail(source, "scope-escape")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    second_if = source.index("value = if", source.index("def receiver_free").not_nil!).not_nil! + "value = ".bytesize
-    result.issue.not_nil!.range.start_byte.should eq(second_if.to_i64)
+    result = assignment_rhs_if_parse(source, "scope-escape")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    {"eligible", "receiver_free"}.each do |method_name|
+      method = tree.nodes.find do |node|
+        node.kind.method_def? && node.name == method_name
+      end.not_nil!
+      body = tree.resolve(method.children.last)
+      body.kind.method_body?.should be_true
+      assignments = tree.nodes.select do |node|
+        node.kind.assign? && node.children.size == 2 &&
+          tree.resolve(node.children[1]).kind.if? &&
+          node.span.start_byte >= body.span.start_byte && node.span.end_byte <= body.span.end_byte
+      end
+      assignments.size.should eq(1), method_name
+      assignment_rhs_if_assert_shape!(result, assignments.first, "value")
+    end
   end
 
-  it "keeps method-if condition assignments outside the RHS-If statement grant" do
+  it "admits assignment RHS If in existing control, callback, visibility, and signature owners" do
+    sources = {
+      "control-body" => <<-CRYSTAL,
+        class AssignmentIfControlBodyProbe
+          def self.run(flag : Bool) : Int32
+            if flag
+              value = if flag
+                1
+              else
+                2
+              end
+            else
+              3
+            end
+          end
+        end
+        CRYSTAL
+      "callback-body" => <<-CRYSTAL,
+        class AssignmentIfCallbackBodyProbe
+          def self.run(items : Array(Int32), flag : Bool) : Int32
+            items.each do |item|
+              value = if flag
+                item
+              else
+                0
+              end
+            end
+            0
+          end
+        end
+        CRYSTAL
+      "visibility-self-method" => <<-CRYSTAL,
+        class AssignmentIfVisibilityProbe
+          private def self.run(flag : Bool) : Int32
+            value = if flag
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+      "generic-nilable-direct-self-signature" => <<-CRYSTAL,
+        class AssignmentIfGenericNilableProbe
+          def self.run(values : Array(Int32)?) : Int32
+            value = if values
+              1
+            else
+              2
+            end
+          end
+        end
+        CRYSTAL
+    }
+
+    sources.each do |label, source|
+      result = assignment_rhs_if_parse(source, "previous-owner-negative-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      assignment = assignment_rhs_if_assignment(tree)
+      value = assignment_rhs_if_assert_shape!(result, assignment, "value")
+
+      if label == "control-body"
+        parent = tree.nodes.find { |node| node.children.includes?(assignment.ref) }.not_nil!
+        parent.kind.if?.should be_true
+        parent.children[1].should eq(assignment.ref)
+      elsif label == "callback-body"
+        assignment_rhs_if_has_ancestor_kind?(tree, assignment.ref, AdamasV2::SyntaxNodeKind::Block).should be_true
+      elsif label == "visibility-self-method"
+        method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+        method.visibility.should be_nil
+        wrapper = tree.nodes.find do |node|
+          node.kind.visibility_modifier? && node.children == [method.ref]
+        end.not_nil!
+        wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+        wrapper.children.should eq([method.ref])
+        assignment_rhs_if_text(result.revision, wrapper.span).should start_with("private def self.run")
+        tree.nodes.any? { |node| node.kind.nominal_body? && node.children.includes?(wrapper.ref) }.should be_true
+      else
+        tree.nodes.any?(&.kind.nilable_type?).should be_true
+      end
+
+      tree.resolve(assignment.children[1]).ref.should eq(value.ref)
+    end
+  end
+
+  it "keeps method-if condition assignments outside the assignment-RHS If expression slot" do
     source = <<-CRYSTAL
       class AssignmentIfConditionSlotProbe
         def self.value_for(flag : Bool) : Int32
@@ -583,7 +725,7 @@ describe "assignment RHS prefix If values" do
     end
   end
 
-  it "keeps value-If syntax out of unsupported arms and non-direct statement slots" do
+  it "keeps strict value-If arm shapes and non-RHS expression slots unsupported" do
     sources = {
       "empty-then-arm" => <<-CRYSTAL,
         class AssignmentIfEmptyArmProbe
@@ -674,57 +816,6 @@ describe "assignment RHS prefix If values" do
               2
             end) : Int32
             value
-          end
-        end
-        CRYSTAL
-      "control-body" => <<-CRYSTAL,
-        class AssignmentIfControlBodyProbe
-          def self.run(flag : Bool) : Int32
-            if flag
-              value = if flag
-                1
-              else
-                2
-              end
-            else
-              3
-            end
-          end
-        end
-        CRYSTAL
-      "callback-body" => <<-CRYSTAL,
-        class AssignmentIfCallbackBodyProbe
-          def self.run(items : Array(Int32), flag : Bool) : Int32
-            items.each do |item|
-              value = if flag
-                item
-              else
-                0
-              end
-            end
-            0
-          end
-        end
-        CRYSTAL
-      "visibility-self-method" => <<-CRYSTAL,
-        class AssignmentIfVisibilityProbe
-          private def self.run(flag : Bool) : Int32
-            value = if flag
-              1
-            else
-              2
-            end
-          end
-        end
-        CRYSTAL
-      "generic-nilable-direct-self-signature" => <<-CRYSTAL,
-        class AssignmentIfGenericNilableProbe
-          def self.run(values : Array(Int32)?) : Int32
-            value = if values
-              1
-            else
-              2
-            end
           end
         end
         CRYSTAL

@@ -34,7 +34,6 @@ module AdamasV2
     @loop_transfer_body_depth : Int32
     @loop_transfer_callback_depth : Int32
     @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
-    @assignment_rhs_if_method_start_byte : Int64?
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
       @cursor = TokenCursor.new(@revision)
@@ -66,7 +65,6 @@ module AdamasV2
       @loop_transfer_body_depth = 0
       @loop_transfer_callback_depth = 0
       @is_a_predicate_shape_validator = nil
-      @assignment_rhs_if_method_start_byte = nil
     end
 
     def current_item : ParseEvent?
@@ -379,10 +377,6 @@ module AdamasV2
       end
     end
 
-    def assignment_rhs_if_method_start_byte : Int64?
-      @assignment_rhs_if_method_start_byte
-    end
-
     def receiver_method_named_arguments_forbidden? : Bool
       @receiver_bearing_method_body_scopes.last? == true &&
         (@call_block_depth > 0 || @proc_literal_body_depth > 0)
@@ -403,16 +397,6 @@ module AdamasV2
         yield
       ensure
         @proc_literal_body_depth -= 1
-      end
-    end
-
-    def with_assignment_rhs_if_method_scope(method_start_byte : Int64, &block : -> T) : T forall T
-      previous = @assignment_rhs_if_method_start_byte
-      @assignment_rhs_if_method_start_byte = method_start_byte
-      begin
-        yield
-      ensure
-        @assignment_rhs_if_method_start_byte = previous
       end
     end
 
@@ -574,7 +558,19 @@ module AdamasV2
       end
 
       if @has_proc_literal_node
-        if offender = ProcLiteralOwnershipValidator.new(@revision, nodes, root, begin_rescue_owner).first_unadmitted
+        assignment_rhs_if_preflight = AssignmentRhsIfOwnerValidator.new(
+          @revision,
+          nodes,
+          root,
+          AssignmentRhsIfSourceIndex.new(@revision)
+        ).preflight_members
+        if offender = ProcLiteralOwnershipValidator.new(
+             @revision,
+             nodes,
+             root,
+             begin_rescue_owner,
+             assignment_rhs_if_preflight
+           ).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
         end
       end

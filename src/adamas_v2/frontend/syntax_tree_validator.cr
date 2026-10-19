@@ -141,8 +141,6 @@ module AdamasV2
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      ProcLiteralOwnershipValidator.new(@revision, @nodes, @root, begin_rescue_owner)
-        .validate_ownership!(parent_index)
       proc_body_brace_call_block_routes = ProcBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
         .validate_ownership!(parent_index)
       method_body_brace_call_block_owner = MethodBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
@@ -227,6 +225,13 @@ module AdamasV2
         @nodes,
         @root,
         AssignmentRhsIfSourceIndex.new(@revision)
+      ).validate_ownership!(parent_index)
+      ProcLiteralOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        begin_rescue_owner,
+        assignment_rhs_if_members
       ).validate_ownership!(parent_index)
 
       NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!

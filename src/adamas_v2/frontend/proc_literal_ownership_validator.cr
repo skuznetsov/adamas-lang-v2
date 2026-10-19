@@ -5,6 +5,7 @@ module AdamasV2
     @layout : SyntaxSourceLayout
     @block_parameter_validator : BlockParameterMetadataValidator
     @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @assignment_rhs_if_members : Set(NodeRef)
     @owner_parent_index : Array(Int32)
     @owner_parent_slot : Array(Int32)
     @owner_named_call_shape_cache : Hash(Int32, Bool)
@@ -14,7 +15,9 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+      assignment_rhs_if_members : Set(NodeRef) = Set(NodeRef).new,
     )
+      @assignment_rhs_if_members = assignment_rhs_if_members.dup
       @layout = SyntaxSourceLayout.new(@revision)
       @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
       @owner_parent_index = [] of Int32
@@ -446,6 +449,9 @@ module AdamasV2
           return false unless admitted_proc_body_named_argument?(node)
           pending << node.children.first
         when .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
+          node.children.each { |child| pending << child }
+        when .if?
+          return false unless @assignment_rhs_if_members.includes?(node.ref) && node.children.size == 3
           node.children.each { |child| pending << child }
         when .nilable_cast?, .is_a_predicate?
           receiver = node.children.first?
