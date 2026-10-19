@@ -1,6 +1,6 @@
 module AdamasV2
-  # Shared statement/separator loop for method and call-block bodies. The caller
-  # owns the matching closing keyword and supplies context-specific dispatch.
+  # Shared statement/separator loops. Callers own context-specific dispatch,
+  # terminators, and separator bookkeeping.
   private class StatementBodyParser
     @session : ParseSession
 
@@ -24,6 +24,29 @@ module AdamasV2
       parse_until(statements, construct, context, slot, StatementBodyTerminator::RightBrace)
     end
 
+    def parse_control_sequence(
+      stop_words : Array(String),
+      statements : StatementContinuation,
+      context : StatementContext,
+      slot : StatementSlot,
+      unexpected_trivia_message : String,
+      same_line_message : String,
+      other_form_message : String,
+      &consume_separators : -> Bool
+    ) : Array(NodeRef)
+      parse_sequence(
+        statements,
+        context,
+        slot,
+        nil,
+        stop_words,
+        false,
+        unexpected_trivia_message,
+        same_line_message,
+        other_form_message
+      ) { yield }
+    end
+
     private def parse_until(
       statements : StatementContinuation,
       construct : String,
@@ -31,18 +54,52 @@ module AdamasV2
       slot : StatementSlot,
       terminator : StatementBodyTerminator,
     ) : Array(NodeRef)
-      result = [] of NodeRef
       symbol_expression_entry = symbol_expression_entry?(context, slot)
       # MethodParser has already consumed the required header separator before
       # entering this loop. Call-block opening separators are handled by the
       # separate, ordinary-scan path above.
       consume_separators(symbol_expression_entry, initial_entry: true)
+      parse_sequence(
+        statements,
+        context,
+        slot,
+        terminator,
+        nil,
+        symbol_expression_entry,
+        "unexpected trivia after #{construct} statement",
+        "same-line #{construct} body syntax is outside the SourceSpan slice",
+        "#{construct} body syntax is outside the SourceSpan slice"
+      ) do
+        consume_separators(symbol_expression_entry)
+        true
+      end
+    end
+
+    private def parse_sequence(
+      statements : StatementContinuation,
+      context : StatementContext,
+      slot : StatementSlot,
+      terminator : StatementBodyTerminator?,
+      stop_words : Array(String)?,
+      symbol_expression_entry : Bool,
+      unexpected_trivia_message : String,
+      same_line_message : String,
+      other_form_message : String,
+      &consume_separators : -> Bool
+    ) : Array(NodeRef)
+      result = [] of NodeRef
       loop do
-        @session.skip_horizontal_and_comments
-        item = statement_entry_item(context, slot)
+        if symbol_expression_entry
+          @session.skip_horizontal_and_comments
+        end
+        item = if symbol_expression_entry
+                 statement_entry_item(context, slot)
+               else
+                 @session.current_item
+               end
         break unless item
         if token = item.as?(ParseToken)
-          break if terminates?(token, terminator)
+          break if terminates?(token, terminator, stop_words)
           if token.kind.keyword? && token.value.in?("else", "elsif", "then", "end")
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
           end
@@ -55,26 +112,37 @@ module AdamasV2
           break
         when ParseTrivia
           if item.kind.newline?
-            consume_separators(symbol_expression_entry)
+            yield
           else
-            @session.unsupported(item.span, "unexpected trivia after #{construct} statement")
+            @session.unsupported(item.span, unexpected_trivia_message)
           end
         when ParseToken
           if item.kind.semicolon?
-            consume_separators(symbol_expression_entry)
-          elsif terminates?(item, terminator)
+            yield
+          elsif terminates?(item, terminator, stop_words)
             break
+          elsif stop_words && item.kind.keyword? && item.value.in?("else", "elsif", "then", "end")
+            @session.reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
           else
-            @session.unsupported(item.span, "same-line #{construct} body syntax is outside the SourceSpan slice")
+            @session.unsupported(item.span, same_line_message)
           end
         else
-          @session.unsupported(item.span, "#{construct} body syntax is outside the SourceSpan slice")
+          @session.unsupported(item.span, other_form_message)
         end
       end
       result
     end
 
-    private def terminates?(token : ParseToken, terminator : StatementBodyTerminator) : Bool
+    private def terminates?(
+      token : ParseToken,
+      terminator : StatementBodyTerminator?,
+      stop_words : Array(String)?,
+    ) : Bool
+      if stop_words && token.kind.keyword? && stop_words.includes?(token.value)
+        return true
+      end
+      return false unless terminator
+
       case terminator
       when .end_keyword?
         token.kind.keyword? && token.value == "end"

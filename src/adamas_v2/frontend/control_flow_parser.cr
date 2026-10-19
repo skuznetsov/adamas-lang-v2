@@ -18,9 +18,11 @@ module AdamasV2
     end
 
     @session : ParseSession
+    @statement_body_parser : StatementBodyParser
     @case_control_states : Array(CaseControlState)
 
     def initialize(@session : ParseSession)
+      @statement_body_parser = StatementBodyParser.new(@session)
       @case_control_states = [] of CaseControlState
     end
 
@@ -425,44 +427,18 @@ module AdamasV2
       case_state : CaseControlState?,
       slot_override : StatementSlot? = nil,
     ) : Array(NodeRef)
-      result = [] of NodeRef
-      loop do
-        item = @session.current_item
-        break unless item
-        if token = item.as?(ParseToken)
-          break if token.kind.keyword? && stop_words.includes?(token.value)
-          if token.kind.keyword? && token.value.in?("then", "else", "elsif", "end")
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
-          end
-        end
-
-        body_slot = slot_override || (case_state ? StatementSlot::CaseControlThenBody : StatementSlot::ControlBody)
-        result << statements.call(StatementContext::MethodBody, body_slot)
-        @session.skip_horizontal_and_comments
-        case item = @session.current_item
-        when nil
-          break
-        when ParseTrivia
-          if item.kind.newline?
-            consume_separators(case_state)
-          else
-            @session.unsupported(item.span, "unexpected trivia after method control statement")
-          end
-        when ParseToken
-          if item.kind.semicolon?
-            consume_separators(case_state)
-          elsif item.kind.keyword? && stop_words.includes?(item.value)
-            break
-          elsif item.kind.keyword? && item.value.in?("else", "elsif", "end", "then")
-            @session.reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
-          else
-            @session.unsupported(item.span, "same-line method control body is outside the SourceSpan slice")
-          end
-        else
-          @session.unsupported(item.span, "method control body form is outside the SourceSpan slice")
-        end
+      body_slot = slot_override || (case_state ? StatementSlot::CaseControlThenBody : StatementSlot::ControlBody)
+      @statement_body_parser.parse_control_sequence(
+        stop_words,
+        statements,
+        StatementContext::MethodBody,
+        body_slot,
+        "unexpected trivia after method control statement",
+        "same-line method control body is outside the SourceSpan slice",
+        "method control body form is outside the SourceSpan slice"
+      ) do
+        consume_separators(case_state)
       end
-      result
     end
 
     private def consume_separators(case_state : CaseControlState? = nil) : Bool

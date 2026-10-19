@@ -1,8 +1,9 @@
-# Compositional Grammar Pilot: Shared Binary Operator Tiers
+# Compositional Grammar Migration
 
 **Status: VERIFIED within the shared comparison-fold extraction.** Both callers
 pass their characterization and the full-suite comparison adds no regressions.
 This refactor does not add language forms or claim Crystal compatibility.
+The statement-sequence extraction below has also passed its full-suite gate.
 
 ## Scope and implementation
 
@@ -84,3 +85,85 @@ semantic support, or lowering. A later precedence migration needs its own
 characterization of token boundaries and caller-specific callbacks before
 sharing code; this extraction alone is not evidence of general grammar
 coverage or bootstrap progress.
+
+## Statement-sequence grammar migration
+
+**Status: VERIFIED within the shared sequence-loop extraction.** Six
+characterization examples passed against the unchanged parser. The current
+seven-example characterization, directly affected specs, and unfiltered full
+suite pass. This extraction preserves the existing grammar boundaries.
+
+`StatementBodyParser#parse_sequence` is now the common statement/separator
+loop for the existing method/call-block/proc body adapters and the scalar
+`ParserRun#parse_control_body` and nominal `ControlFlowParser#parse_body`
+adapters. The control adapters return ordered statement references and leave
+their caller's stop word unconsumed, while preserving their distinct
+diagnostics and the nominal Case-control semicolon observer through
+caller-provided arguments and separator callbacks.
+
+The shared loop receives the existing statement continuation, context, slot,
+construct-specific diagnostics, caller-owned terminators, a lexical-entry
+choice, and a separator callback. It consumes inter-statement
+newline/semicolon separators and leaves `end`, `else`, `elsif`, or another
+selected stop word for the existing caller. It preserves the nominal
+Case-control observer's first-semicolon span and each caller's diagnostic
+classification. It returns the same ordered `Array(NodeRef)`; it does not
+construct body nodes or consume a closing token. The lexical-entry choice
+preserves the existing contextual symbol-expression path for nominal
+method-body adapters and ordinary `current_item` entry for control adapters.
+
+Callers continue to own header and condition separators, loop/case scopes,
+body-slot selection, matching-end consumption, empty-body policy, and AST
+packaging. The baseline accepts an empty scalar `FunctionBody`; it rejects an
+empty scalar `if` body, while a nominal method's empty `if` body is accepted
+and represented by `Nop`. The shared loop must not absorb or homogenize these
+caller policies. No new statement slot, owner grant, validator, or expression
+admission is part of this migration.
+
+The baseline also returns `Unsupported` for a nominal control body beginning
+with `:ready`, because its control loop enters through `current_item`; the
+shared nominal method-body loop has a contextual expression-start path. This
+is an observed legacy boundary for this extraction, not a language policy or
+a claim that symbols are invalid there. The characterization retains the
+result so the extraction cannot change it accidentally; a deliberate grammar
+change needs its own pinned discriminator.
+
+The unchanged-production public-Parser characterization passed 6 examples
+with 0 failures, 0 errors, and 0 pending. It covers
+semicolon- and newline-separated multiple statements in scalar function,
+nominal method, and nested control bodies; same-line adjacent statements;
+empty function and differing scalar/nominal control-body policies;
+Case-control semicolon behavior; and the nominal control-body symbol boundary.
+After extraction, the focused sequence spec plus directly affected control
+and body specs passed 164 examples with 0 failures, 0 errors, and 0 pending.
+The seventh example checks an unexpected same-line `then` after a parsed
+statement in scalar and nominal controls: both retain `Rejected`,
+`UnexpectedToken`, the diagnostic text, and the exact offending source span.
+Control adapters retain this distinction from the legacy method-body
+same-line `Unsupported` diagnostic; it is not a new admission flag.
+The exact pinned-launcher invocation was:
+
+```sh
+/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/test.py --temp-root /opt/mldata_ssd/adamas-v2/compositional-grammar-20261019-01/runs -- --error-trace spec/frontend/statement_sequence_grammar_spec.cr spec/frontend/case_when_control_spec.cr spec/frontend/case_when_control_ownership_spec.cr spec/frontend/case_when_while_body_spec.cr spec/frontend/elsif_chain_spec.cr spec/frontend/elsif_chain_ownership_spec.cr spec/frontend/method_while_spec.cr spec/frontend/begin_rescue_expression_spec.cr spec/frontend/begin_rescue_ownership_spec.cr spec/frontend/proc_body_statement_spec.cr
+```
+
+The root-run unfiltered full suite passed 2,427 examples, with zero failures,
+errors, or pending examples, in 138.792 seconds. It includes the separately
+reviewed source-integrity repair that closes the baseline's three IsA
+failures. All 597 captured Crystal source/spec and launcher hashes were
+unchanged during the run, and the owned scratch directory was empty after
+completion. The exact command, before/after hashes, status, and output are in
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/grammar-integrity-full-02/`
+(`result.json`, `stdout.log`, `stderr.log`). The pinned formatter also passed
+on the affected production and characterization files.
+
+Root adversary review returned ROBUST within this preservation scope: the
+adapters use one sequence loop, caller-owned stop words remain unconsumed,
+Case semicolon observation is retained, and the post-statement unexpected
+keyword discriminator passes. A change to the loop, adapters, or characterized
+policies makes this result stale and requires a fresh focused and unfiltered
+comparison. A mismatch in tree status, ordering, terminator position,
+caller-owned empty-body treatment, Case separator evidence, or issue
+classification blocks the refactor until explained. Rollback removes the two
+control-loop integrations together while retaining the characterized tests
+and existing method/block/proc adapters.

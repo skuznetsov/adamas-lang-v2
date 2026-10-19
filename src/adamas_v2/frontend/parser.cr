@@ -37,6 +37,7 @@ module AdamasV2
   private class ParserRun
     @session : ParseSession
     @binary_operator_tiers : BinaryOperatorTierParser
+    @statement_body_parser : StatementBodyParser
     @nominal_parser : NominalDeclarationParser
     @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
@@ -54,6 +55,7 @@ module AdamasV2
 
     def initialize(@session : ParseSession)
       @binary_operator_tiers = BinaryOperatorTierParser.new(@session)
+      @statement_body_parser = StatementBodyParser.new(@session)
       @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
       @expressions = ExpressionParser.new(
@@ -1566,46 +1568,19 @@ module AdamasV2
     end
 
     private def parse_control_body(stop_words : Array(String), context : StatementContext) : Array(NodeRef)
-      statements = [] of NodeRef
       skip_separators
-      loop do
-        item = current_item
-        break unless item
-
-        if token = item.as?(ParseToken)
-          break if token.kind.keyword? && stop_words.includes?(token.value)
-          if token.kind.keyword? && token.value.in?("else", "elsif", "end", "then")
-            reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
-          end
-        end
-
-        statements << parse_statement(context, StatementSlot::ControlBody)
-        skip_horizontal_and_comments
-        case item = current_item
-        when nil
-          break
-        when ParseTrivia
-          if item.kind.newline?
-            skip_separators
-          else
-            unsupported(item.span, "unexpected trivia after control expression")
-          end
-        when ParseToken
-          if item.kind.semicolon?
-            consume_item
-            skip_separators
-          elsif item.kind.keyword? && stop_words.includes?(item.value)
-            break
-          elsif item.kind.keyword? && item.value.in?("else", "elsif", "end", "then")
-            reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
-          else
-            unsupported(item.span, "valid same-line control-body syntax is outside the parser slice")
-          end
-        else
-          unsupported(item.span, "control-body syntax is outside the parser slice")
-        end
+      @statement_body_parser.parse_control_sequence(
+        stop_words,
+        statement_continuation,
+        context,
+        StatementSlot::ControlBody,
+        "unexpected trivia after control expression",
+        "valid same-line control-body syntax is outside the parser slice",
+        "control-body syntax is outside the parser slice"
+      ) do
+        skip_separators
+        true
       end
-      statements
     end
 
     private def control_keyword?(word : String) : Bool
