@@ -324,6 +324,20 @@ module AdamasV2
     end
 
     private def resolve_type(type_syntax : SyntaxNode) : ScalarValueType
+      if type_syntax.kind.nilable_type?
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "nilable function types are outside the scalar slice",
+          type_syntax.span
+        ))
+      elsif type_syntax.kind.generic_type? || type_syntax.kind.grouped_type? || type_syntax.kind.union_type?
+        raise ScalarCallResolutionError.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "composed function types are outside the scalar slice",
+          type_syntax.span
+        ))
+      end
+
       spelling = case type_syntax.kind
                  when .type_name?
                    type_syntax.value || invalid_type_tree!(type_syntax)
@@ -337,12 +351,6 @@ module AdamasV2
                    end
                    segment = @syntax_tree.resolve(type_syntax.children.first)
                    segment.name || invalid_type_tree!(segment)
-                 when .nilable_type?
-                   raise ScalarCallResolutionError.new(NativeDiagnostic.new(
-                     NativeDiagnosticCode::UnsupportedSyntax,
-                     "nilable function types are outside the scalar slice",
-                     type_syntax.span
-                   ))
                  else
                    invalid_type_tree!(type_syntax)
                  end

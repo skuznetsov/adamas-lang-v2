@@ -535,7 +535,27 @@ describe "public Proc-literal parser slice" do
     proc_literal_public_span_text(multiline_result, multiline_value.span).should eq("item")
 
     nested_generic = "->(item : Array(Int32)) { item }"
-    proc_literal_public_expect_unsupported(nested_generic)
+    nested_result = proc_literal_public_parse(nested_generic)
+    nested_result.status.should eq(AdamasV2::ParseStatus::Complete), nested_result.issue.try(&.message)
+    nested_tree = nested_result.tree.not_nil!
+    nested_literal = proc_literal_public_at(nested_tree, nested_generic, nested_generic)
+    nested_children = nested_literal.children.map { |ref| nested_tree.resolve(ref) }
+    nested_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+    nested_parameter = nested_children[1]
+    nested_parameter.name.should eq("item")
+    nested_type = nested_tree.resolve(nested_parameter.children.first)
+    nested_type.kind.to_s.should eq("GenericType")
+    proc_literal_public_span_text(nested_result, nested_type.span).should eq("Array(Int32)")
+    nested_type.children.map do |ref|
+      child = nested_tree.resolve(ref)
+      proc_literal_public_span_text(nested_result, child.span)
+    end.should eq(["Array", "Int32"])
+    nested_body = nested_children.last
+    nested_body.children.size.should eq(1)
+    nested_value = nested_tree.resolve(nested_body.children.first)
+    nested_value.kind.var?.should be_true
+    nested_value.name.should eq("item")
+    proc_literal_public_span_text(nested_result, nested_value.span).should eq("item")
 
     nested_function_pointer = "->(item : Int32) { ->byte_code }"
     proc_literal_public_expect_unsupported(nested_function_pointer)

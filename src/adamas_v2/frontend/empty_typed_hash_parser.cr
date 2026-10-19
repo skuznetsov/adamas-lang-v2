@@ -1,13 +1,13 @@
 module AdamasV2
   # Owns the narrow `{ } of Key => Value` expression grammar. The lexer
-  # decision is selected by ExpressionParser for this atom only; all source
-  # corridors are checked here before publishing a HashLiteral.
+  # decision is selected by ExpressionParser for this atom only; key/value
+  # types share the common recursive grammar while source corridors stay here.
   private class EmptyTypedHashParser
     @session : ParseSession
-    @paths : PathParser
+    @types : TypeParser
     @layout : SyntaxSourceLayout
 
-    def initialize(@session : ParseSession, @paths : PathParser)
+    def initialize(@session : ParseSession, @types : TypeParser)
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
@@ -28,22 +28,16 @@ module AdamasV2
         require_horizontal_corridor!(closing.span.end_byte, of_token.span.start_byte, "closing brace and of")
         @session.consume_item
 
-        key = @paths.parse("typed hash key")
+        key = @types.parse("typed hash key")
         key_span = @session.span_for(key)
-        unless @session.simple_relative_path?(key)
-          @session.unsupported(key_span, "typed hash key must be a relative single-segment constant path")
-        end
         require_horizontal_corridor!(of_token.span.end_byte, key_span.start_byte, "of and key", require_separator: true)
 
         arrow = current_marker("=>") { |token| token.kind.fat_arrow? }
         require_horizontal_corridor!(key_span.end_byte, arrow.span.start_byte, "key and =>")
         @session.consume_item
 
-        value = @paths.parse("typed hash value")
+        value = @types.parse("typed hash value")
         value_span = @session.span_for(value)
-        unless @session.simple_relative_path?(value)
-          @session.unsupported(value_span, "typed hash value must be a relative single-segment constant path")
-        end
         require_horizontal_corridor!(arrow.span.end_byte, value_span.start_byte, "=> and value")
 
         @session.append(

@@ -139,12 +139,21 @@ describe "measured union and grouped type syntax" do
     end
   end
 
-  it "keeps Generic applications outside private and protected method result positions" do
+  it "admits recursive Generic results under existing private and protected wrappers" do
     {
       {"private", "class C\n  private def f() : Array(Int32)\n  end\nend\n"},
       {"protected", "class C\n  protected def f() : Array(Int32)\n  end\nend\n"},
     }.each do |visibility, source|
-      union_type_syntax_expect_unsupported("#{visibility}_generic_result_remains_guarded", source)
+      tree = union_type_syntax_complete(union_type_syntax_result("#{visibility}_generic_result", source)).not_nil!
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+      wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+      wrapper.children.should eq([method.ref])
+      wrapper.visibility.to_s.downcase.should eq(visibility)
+      signature = tree.resolve(method.children.first)
+      generic = tree.resolve(signature.children.last)
+      generic.kind.to_s.should eq("GenericType")
+      generic.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+      union_type_syntax_assert_span(tree, source, generic, "Array(Int32)")
     end
   end
 
@@ -386,14 +395,28 @@ describe "measured union and grouped type syntax" do
 end
 
 describe "union owner and composition boundaries" do
-  it "keeps a Generic nested below a top-level Union outside the explicit-result function slot" do
+  it "admits a Generic recursively nested below a top-level parameter Union" do
     source = "def f(values : Array(Int32 | String) | Nil) : Int32\n  1\nend\n"
-    union_type_syntax_expect_unsupported("top_result_generic_nested_under_union", source)
+    result = union_type_syntax_result("top_result_generic_nested_under_union", source)
+    tree = union_type_syntax_complete(result).not_nil!
+    type = union_type_syntax_assert_parameter_type(tree, source, "values", "Parameter", "Array(Int32 | String) | Nil")
+    union_type_syntax_assert_union(tree, source, "Array(Int32 | String) | Nil", ["Array(Int32 | String)", "Nil"], ["GenericType", "Path"])
+    generic = tree.resolve(type.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+    tree.resolve(generic.children.last).kind.to_s.should eq("UnionType")
   end
 
-  it "keeps a grouped Generic outside the explicit-result function slot" do
+  it "admits grouped Generic composition in an existing function parameter slot" do
     source = "def f(values : ((Array(Int32 | String)))) : Int32\n  1\nend\n"
-    union_type_syntax_expect_unsupported("top_result_generic_nested_under_group", source)
+    result = union_type_syntax_result("top_result_generic_nested_under_group", source)
+    tree = union_type_syntax_complete(result).not_nil!
+    outer = union_type_syntax_assert_parameter_type(tree, source, "values", "Parameter", "((Array(Int32 | String)))")
+    outer.kind.to_s.should eq("GroupedType")
+    inner = tree.resolve(outer.children.first)
+    inner.kind.to_s.should eq("GroupedType")
+    generic = tree.resolve(inner.children.first)
+    generic.kind.to_s.should eq("GenericType")
+    tree.resolve(generic.children.last).kind.to_s.should eq("UnionType")
   end
 
   it "keeps Self composition outside nominal Union admission" do
@@ -401,41 +424,89 @@ describe "union owner and composition boundaries" do
     union_type_syntax_expect_unsupported("nominal_self_union_parameter", source)
   end
 
-  it "keeps a receiver-qualified nominal result Union outside the receiver-free corridor" do
+  it "admits a recursive result Union on a receiver-qualified nominal method" do
     source = "class C\n  def self.f() : Int32 | String\n    1\n  end\nend\n"
-    union_type_syntax_expect_unsupported("receiver_method_union_result", source)
+    result = union_type_syntax_result("receiver_method_union_result", source)
+    tree = union_type_syntax_complete(result).not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+    tree.resolve(signature.children.last).kind.to_s.should eq("UnionType")
   end
 
-  it "keeps grouped, nilable, Generic-arm, and Self-arm nominal result Unions outside this flat Path slice" do
-    [
-      "class C\n  def f() : (Int32 | String)\n  end\nend\n",
-      "class C\n  def f() : Int32 | String?\n  end\nend\n",
-      "class C\n  def f() : Int32 | Array(String)\n  end\nend\n",
-      "class C\n  def f() : Int32 | self\n  end\nend\n",
-      "class C\n  def f() : Array(Int32 | String)\n  end\nend\n",
-    ].each_with_index do |source, index|
-      union_type_syntax_expect_unsupported("nominal_result_union_retained_guard_#{index}", source)
+  it "admits Grouped, Nilable, and Generic children in existing nominal result slots" do
+    cases = [
+      {"class C\n  def f() : (Int32 | String)\n  end\nend\n", "(Int32 | String)", "GroupedType"},
+      {"class C\n  def f() : Int32 | String?\n  end\nend\n", "Int32 | String?", "UnionType"},
+      {"class C\n  def f() : Int32 | Array(String)\n  end\nend\n", "Int32 | Array(String)", "UnionType"},
+      {"class C\n  def f() : Array(Int32 | String)\n  end\nend\n", "Array(Int32 | String)", "GenericType"},
+    ]
+    cases.each_with_index do |row, index|
+      source, type_text, type_kind = row
+      tree = union_type_syntax_complete(union_type_syntax_result("nominal_recursive_result_#{index}", source)).not_nil!
+      type = union_type_syntax_expect_node(tree, type_kind, type_text)
+      union_type_syntax_assert_span(tree, source, type, type_text)
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+      method.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+        "MethodSignature", "MethodBody",
+      ])
+      signature = tree.resolve(method.children.first)
+      signature.kind.method_signature?.should be_true
+      signature.children.last.should eq(type.ref)
+      if type_kind == "UnionType"
+        type.children.size.should eq(2)
+        type.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(
+          index == 1 ? ["Path", "NilableType"] : ["Path", "GenericType"]
+        )
+      elsif type_kind == "GroupedType"
+        tree.resolve(type.children.first).kind.to_s.should eq("UnionType")
+      else
+        tree.resolve(type.children.last).kind.to_s.should eq("UnionType")
+      end
     end
   end
 
-  it "keeps a Generic nested below an instance-variable Union outside the admitted owner" do
+  it "admits a Generic recursively nested below an instance-variable Union" do
     source = "class C\n  def f(@value : Array(Int32 | String) | Nil)\n  end\nend\n"
-    union_type_syntax_expect_unsupported("nominal_ivar_generic_nested_under_union", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("nominal_ivar_generic_nested_under_union", source)).not_nil!
+    parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    union_type_syntax_assert_span(tree, source, parameter, "@value : Array(Int32 | String) | Nil")
+    union = tree.resolve(parameter.children.first)
+    union.kind.to_s.should eq("UnionType")
+    union.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["GenericType", "Path"])
+    generic = tree.resolve(union.children.first)
+    tree.resolve(generic.children.last).kind.to_s.should eq("UnionType")
   end
 
-  it "keeps a Union out of the explicit function result slot" do
+  it "admits a Union in an explicit free-function result slot" do
     source = "def f() : Int32 | String\n  1\nend\n"
-    union_type_syntax_expect_unsupported("top_result_union_return_type", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("top_result_union_return_type", source)).not_nil!
+    function = tree.resolve(tree.root)
+    signature = tree.resolve(function.children.first)
+    result_type = tree.resolve(signature.children.last)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+    result_type.kind.to_s.should eq("UnionType")
   end
 
-  it "keeps Property declarations outside direct type-slot Union admission" do
+  it "admits a Union in an existing Property TypeDeclaration" do
     source = "class C\n  property value : Int32 | String\nend\n"
-    union_type_syntax_expect_unsupported("property_union_declaration", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("property_union_declaration", source)).not_nil!
+    property = tree.nodes.find { |node| node.kind.call? && node.name == "property" }.not_nil!
+    declaration = tree.resolve(property.children.first)
+    declaration.kind.to_s.should eq("TypeDeclaration")
+    type = tree.resolve(declaration.children.last)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+    type.kind.to_s.should eq("UnionType")
   end
 
-  it "keeps nullable-arm stored-field unions outside flat Path-arm admission" do
+  it "admits a Nilable arm in a stored-field Union" do
     source = "class C\n  @value : Int32? | String\nend\n"
-    union_type_syntax_expect_unsupported("stored_field_nullable_union_declaration", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("stored_field_nullable_union_declaration", source)).not_nil!
+    declaration = tree.nodes.find(&.kind.type_declaration?).not_nil!
+    union = tree.resolve(declaration.children.last)
+    union_type_syntax_assert_union(tree, source, "Int32? | String", ["Int32?", "String"], ["NilableType", "Path"])
+    tree.resolve(union.children.first).kind.to_s.should eq("NilableType")
   end
 
   it "keeps NilableCast targets outside direct parameter Union admission" do
@@ -443,18 +514,34 @@ describe "union owner and composition boundaries" do
     union_type_syntax_expect_unsupported("cast_union_target", source)
   end
 
-  it "keeps receiver-qualified method parameter Unions outside the receiver-free corridor" do
+  it "admits a recursive Union in a receiver-qualified method parameter" do
     source = "class C\n  def self.f(value : Int32 | String) : Int32\n    1\n  end\nend\n"
-    union_type_syntax_expect_unsupported("receiver_method_union_parameter", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("receiver_method_union_parameter", source)).not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children[1])
+    parameter = tree.resolve(signature.children.first)
+    union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"])
+    tree.resolve(parameter.children.first).kind.to_s.should eq("UnionType")
   end
 
-  it "keeps a defaulted nominal Union parameter outside the measured composition" do
+  it "admits a recursive Union in a defaulted ordinary nominal parameter" do
     source = "class C\n  def f(value : Int32 | String = 1)\n  end\nend\n"
-    union_type_syntax_expect_unsupported("nominal_defaulted_union_parameter", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("nominal_defaulted_union_parameter", source)).not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    parameter = tree.resolve(signature.children.first)
+    tree.resolve(parameter.children.first).kind.to_s.should eq("UnionType")
+    tree.resolve(parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
   end
 
-  it "keeps visibility-wrapped nominal Union parameters outside the direct-member corridor" do
+  it "admits recursive Union parameters beneath existing visibility wrappers" do
     source = "class C\n  private def f(value : Int32 | String)\n  end\nend\n"
-    union_type_syntax_expect_unsupported("private_method_union_parameter", source)
+    tree = union_type_syntax_complete(union_type_syntax_result("private_method_union_parameter", source)).not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.children.should eq([method.ref])
+    signature = tree.resolve(method.children.first)
+    parameter = tree.resolve(signature.children.first)
+    tree.resolve(parameter.children.first).kind.to_s.should eq("UnionType")
   end
 end

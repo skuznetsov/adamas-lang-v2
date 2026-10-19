@@ -966,7 +966,7 @@ describe "parenthesized nominal method headers" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
     end
-    error.message.not_nil!.should eq("receiver-bearing MethodDef requires a Path, NilableType, SelfType, or GenericType result")
+    error.message.not_nil!.should eq("receiver-bearing MethodDef requires a recursive type or SelfType result")
   end
 
   it "rejects a forged defaulted receiver parameter before checking nominal ownership" do

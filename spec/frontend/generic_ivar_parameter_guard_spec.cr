@@ -229,13 +229,30 @@ private def generic_ivar_parameter_guard_forge_visibility_wrapper(
 end
 
 describe "Generic instance-variable parameter boundary guards" do
-  it "keeps a Nilable(Generic) instance-variable default rejected at its authored equals sign" do
+  it "admits a Nilable(Generic) instance-variable parameter default with exact source shape" do
     source = "class Box\n  def build(@items : Array(Int32)? = nil)\n  end\nend\n"
-    issue = generic_ivar_parameter_guard_expect_tree_free_unsupported(source)
-    range = issue.range.as(AdamasV2::SourceSpan)
-    equals = source.index(" = ").not_nil!.to_i64 + 1
-    range.start_byte.should eq(equals)
-    range.end_byte.should eq(equals + 1)
+    result = generic_ivar_parameter_guard_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "build" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariableParameter)
+    parameter.name.should eq("items")
+    parameter.children.size.should eq(2)
+    name_span = parameter.name_span.not_nil!
+    String.new(tree.revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq("@items")
+    nullable = tree.resolve(parameter.children.first)
+    nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    generic = tree.resolve(nullable.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    generic_ivar_parameter_guard_text(tree, generic).should eq("Array(Int32)")
+    tree.resolve(generic.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    generic_ivar_parameter_guard_text(tree, parameter).should eq("@items : Array(Int32)? = nil")
   end
 
   it "preserves an ordinary MethodParameter Nilable(Generic) default" do
@@ -293,15 +310,33 @@ describe "Generic instance-variable parameter boundary guards" do
     end
   end
 
-  it "keeps union and grouped Generic arguments outside the IVar composition slot" do
+  it "admits recursive Generic arguments in an IVar parameter type slot" do
     union_source = "class Box\n  def build(@items : Array(Int32 | String))\n  end\nend\n"
     grouped_source = "class Box\n  def build(@items : Array((Int32)))\n  end\nend\n"
 
-    generic_ivar_parameter_guard_expect_tree_free_unsupported(union_source)
-    generic_ivar_parameter_guard_expect_tree_free_unsupported(grouped_source)
+    union_result = generic_ivar_parameter_guard_parse(union_source)
+    union_result.status.should eq(AdamasV2::ParseStatus::Complete), union_result.issue.try(&.message)
+    union_tree = union_result.tree.not_nil!
+    union_parameter = union_tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    union_parameter.children.size.should eq(1)
+    union_generic = union_tree.resolve(union_parameter.children.first)
+    union_generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    union_tree.resolve(union_generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    generic_ivar_parameter_guard_text(union_tree, union_generic).should eq("Array(Int32 | String)")
+
+    grouped_result = generic_ivar_parameter_guard_parse(grouped_source)
+    grouped_result.status.should eq(AdamasV2::ParseStatus::Complete), grouped_result.issue.try(&.message)
+    grouped_tree = grouped_result.tree.not_nil!
+    grouped_parameter = grouped_tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    grouped_generic = grouped_tree.resolve(grouped_parameter.children.first)
+    grouped_generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    grouped = grouped_tree.resolve(grouped_generic.children.last)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    generic_ivar_parameter_guard_text(grouped_tree, grouped).should eq("(Int32)")
+    grouped_tree.resolve(grouped.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
-  it "rejects a source-authentic Generic-in-Grouped IVar mutation at composition ownership" do
+  it "accepts a source-authentic Grouped Generic IVar mutation with exact source spans" do
     donor_source = "class Box\n  def build(@items : Array(Int32))\n  end\nend\n"
     donor = generic_ivar_parameter_guard_parse(donor_source)
     donor.status.should eq(AdamasV2::ParseStatus::Complete), donor.issue.try(&.message)
@@ -309,13 +344,18 @@ describe "Generic instance-variable parameter boundary guards" do
     donor_tree.nodes.any? { |node| node.kind.instance_variable_parameter? }.should be_true
     donor_tree.nodes.any? { |node| node.kind.generic_type? }.should be_true
 
-    error = expect_raises(ArgumentError) do
-      generic_ivar_parameter_guard_forge_grouped_generic(donor_tree)
-    end
-    error.message.not_nil!.should eq("instance-variable UnionType/GroupedType composition requires a no-default Path-only restriction")
+    forged_tree = generic_ivar_parameter_guard_forge_grouped_generic(donor_tree)
+    forged_parameter = forged_tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    generic_ivar_parameter_guard_text(forged_tree, forged_parameter).should eq("@items : (Array(Int32))")
+    grouped = forged_tree.resolve(forged_parameter.children.first)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    generic = forged_tree.resolve(grouped.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    generic_ivar_parameter_guard_text(forged_tree, grouped).should eq("(Array(Int32))")
+    forged_tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
-  it "rejects Nilable(Generic) with a default at the sole-restriction owner check" do
+  it "accepts a source-authentic defaulted Nilable(Generic) IVar parameter tree" do
     source = "class Box\n  def take(value : Array(Int32)? = nil)\n  end\nend\n"
     donor = generic_ivar_parameter_guard_parse(source)
     donor.status.should eq(AdamasV2::ParseStatus::Complete), donor.issue.try(&.message)
@@ -330,10 +370,16 @@ describe "Generic instance-variable parameter boundary guards" do
     String.new(revision.bytes[parameter.name_span.not_nil!.start_byte.to_i...parameter.name_span.not_nil!.end_byte.to_i]).should eq("@value")
     nodes.any? { |node| node.kind.parameter_default? }.should be_true
 
-    error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
-    end
-    error.message.not_nil!.should eq("GenericType must be the sole restriction of an instance-variable MethodParameter")
+    tree = AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    parameter.name.should eq("value")
+    generic_ivar_parameter_guard_text(tree, parameter).should eq("@value : Array(Int32)? = nil")
+    nullable = tree.resolve(parameter.children.first)
+    nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    generic = tree.resolve(nullable.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    generic_ivar_parameter_guard_text(tree, generic).should eq("Array(Int32)")
+    tree.resolve(parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
   end
 
   it "admits a source-authentic visibility wrapper around a Generic IVar MethodDef" do
@@ -374,7 +420,7 @@ describe "Generic instance-variable parameter boundary guards" do
       error = expect_raises(ArgumentError) do
         AdamasV2::SyntaxTree.new(forged[0], forged[1], forged[2], forged[3])
       end
-      error.message.not_nil!.should contain("GenericType requires an admitted receiver-free nominal MethodDef owner")
+      error.message.not_nil!.should contain("recursive type constructors must occupy a type child slot")
     end
   end
 

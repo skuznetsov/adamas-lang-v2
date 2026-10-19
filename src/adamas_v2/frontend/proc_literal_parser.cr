@@ -114,11 +114,8 @@ module AdamasV2
           "Proc parameter type must follow its colon on the same line",
           ParseIssueCode::UnexpectedToken
         )
-        parsed_type = @types.parse_with_details("Proc parameter", TypeParsePosition::Default)
-        type_span = @session.span_for(parsed_type.ref)
-        unless @session.path_or_one_nilable_path?(parsed_type.ref)
-          @session.unsupported(type_span, "Proc parameter type must be a Path or one NilableType(Path)")
-        end
+        type = @types.parse("Proc parameter")
+        type_span = @session.span_for(type)
         unless valid_parameter_colon_layout?(token.span, colon.span, type_span)
           @session.unsupported(colon.span, "Proc parameter type annotation layout is outside the single-line slice")
         end
@@ -128,7 +125,7 @@ module AdamasV2
           SyntaxNodeKind::ProcLiteralParameter,
           parameter_span,
           name: token.value,
-          children: [parsed_type.ref],
+          children: [type],
           name_span: token.span
         )
 

@@ -174,17 +174,61 @@ describe "empty explicitly typed array atom" do
     end
   end
 
-  it "does not grant nonempty, named, or composite array forms" do
+  it "does not grant bare, nonempty, or named array forms" do
     sources = {
       {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
       {"class Probe\n  def value\n    [1, 2] of Int32\n  end\nend\n", "nonempty"},
       {"class Probe\n  def value\n    Array(Int32) { 3, 4 }\n  end\nend\n", "named-array"},
-      {"class Probe\n  def value\n    [] of Array(Int32)\n  end\nend\n", "generic-type"},
-      {"class Probe\n  def value\n    [] of Probe::Item\n  end\nend\n", "qualified-type"},
-      {"class Probe\n  def value\n    [] of Int32 | String\n  end\nend\n", "union-type"},
     }
     sources.each do |source, label|
       empty_typed_array_expect_unsupported(source, label)
+    end
+  end
+
+  it "publishes recursive type children in the existing empty-array source shape" do
+    cases = {
+      {"[] of Array(Int32)", "GenericType", "Array(Int32)"},
+      {"[] of Probe::Item", "Path", "Probe::Item"},
+      {"[] of Int32 | String", "UnionType", "Int32 | String"},
+      {"[] of Array(Int32)?", "NilableType", "Array(Int32)?"},
+      {"[] of (Int32 | String)", "GroupedType", "(Int32 | String)"},
+    }
+    source = "class RecursiveEmptyTypedArrayProbe\n"
+    cases.each_with_index do |(expression, _kind, _type_text), index|
+      source += "  def value#{index}\n    #{expression}\n  end\n"
+    end
+    source += "end\n"
+
+    revision, result = empty_typed_array_parse(source, "recursive-type-children")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+    arrays = empty_typed_array_nodes(tree)
+    arrays.size.should eq(cases.size)
+
+    arrays.each_with_index do |array, index|
+      expression, expected_kind, expected_text = cases[index]
+      array.span.validate_for!(revision)
+      empty_typed_array_text(revision, array.span).should eq(expression)
+      array.children.size.should eq(1)
+      type_node = tree.resolve(array.children.first)
+      type_node.kind.to_s.should eq(expected_kind)
+      empty_typed_array_text(revision, type_node.span).should eq(expected_text)
+
+      case expected_kind
+      when "GenericType"
+        type_node.children.size.should eq(2)
+        type_node.children.each { |child| tree.resolve(child).kind.should eq(AdamasV2::SyntaxNodeKind::Path) }
+      when "UnionType"
+        type_node.children.size.should eq(2)
+        type_node.children.each { |child| tree.resolve(child).kind.should eq(AdamasV2::SyntaxNodeKind::Path) }
+      when "NilableType"
+        type_node.children.size.should eq(1)
+        tree.resolve(type_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      when "GroupedType"
+        type_node.children.size.should eq(1)
+        tree.resolve(type_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+      end
     end
   end
 

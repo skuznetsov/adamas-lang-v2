@@ -726,6 +726,93 @@ the lexical cursor/decisions, named-key roles, parser guards, public tree
 validation or Crystal pin require the focused falsifiers, raw pinned
 classification replay and stable-input full/capture gates to be rerun.
 
+## Common recursive type grammar
+
+Status: **VERIFIED within the measured syntax, source-role, and consumer-refusal
+scope**. The implementation replaces the former
+fourteen-position `TypeParsePosition` and six-case
+`TypeCompositionPermission` policies with one recursive syntax family:
+`Path`, `GenericType` (ordered positional or named type-argument children),
+`NilableType`, `GroupedType`, and `UnionType`. It is admitted in actual
+type-bearing annotation and typed-literal slots. This is syntax composition,
+not type resolution or lowering.
+
+The same recursive family now covers free-function and proc annotations,
+nominal method parameters/results, IVar parameters/default annotations,
+stored fields, getters and properties, module-alias RHSs, typed locals, and
+typed array/hash children. `GenericApplication` remains a distinct expression
+root with positional recursive type arguments; named expression-application
+arguments remain unsupported. `IsA` remains a separate narrow grammar, and
+`NilableCast` retains its Path-through-Nilable target grammar. Existing
+standalone method `self` policy is preserved. Recursive `Self`, `typeof`,
+numeric/splat/tuple atoms and other unimplemented type forms remain
+Unsupported; malformed measured common forms are Rejected. No declaration,
+header, owner, or standalone Generic/Grouped/Union root form was added.
+
+The duplicate generic/composition owner-permission passes were removed. Common
+type children are checked against actual syntactic slots using the existing
+parent index; declaration owner proofs, defaults, source geometry and exact
+slot guards remain in place. Unique parentage, reachability, arena/revision
+identity, delimiters, opaque-source checks and literal-specific `[] of` and
+`{} of Key => Value` geometry are retained. The existing cursor source index
+now authenticates brace and bracket openers without a new index or validator
+layer; FatArrow lexing honors TypeSyntax, and typed-literal preflight is scoped
+per statement. The legacy standalone Path and Path-only Nilable fragment
+corridors remain bounded; source-valid FunctionSignature annotations are
+admitted only through their declaration slots. This does not establish a
+general public do-block binding contract.
+
+The initial pinned RED03 run executed eight examples: seven failures, zero
+errors and zero pending, reproducing free-function generic and typed-literal
+composition refusals against `bfa0460`. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/common-type-grammar-red-03/result.json`
+(SHA-256 `2d6c76a3f39695b3f1419521ddde1de02518bada979b4be5d60c403d977f264b`).
+Two earlier attempts stopped on spec-compilation mistakes and are not
+behavioral RED evidence.
+
+Raw Pin capture-05 is a 32-case syntax classification only: 22 Complete,
+7 Unsupported and 3 Rejected. Its stdout SHA-256 is
+`bbe2a3783a20ff22aa046b01a5c25a6a19e095080c214cb8b5edc7aee9dcc0cb` and
+receipt SHA-256 is
+`5bf4cfca7c8f88b6b7294be4c2b00507f19c2934d525383ed91eeed9e06c7c67` at
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/recursive-type-grammar-raw-01/capture-05/receipt.json`.
+It establishes no candidate/Pin AST parity. The integrated focus-07 gate
+passed 551 examples with zero failures, errors or pending; source and manifest
+inputs were unchanged. Fresh source-closure capture-07 reports 189 units:
+37 Complete, 152 Unsupported and 0 Rejected, with 187 local and 2 pinned
+edges resolved and 152 uncapped diagnostics. Its receipt SHA-256 is
+`0a5bbe9ba0dfb1724cc13ce49b07c4bdf6f9c4ae7fd043bcbd1247954d1f73a9`; report
+SHA-256 is
+`60e5a170cfaffb4953dc865a523e590c39659fe4d14a5d8729aedbdbce25694a`.
+These are bounded parser/source-closure observations, not whole-source AST
+parity. Native/HIR consumers still refuse unimplemented Generic/Grouped/Union
+semantics with UnsupportedSyntax and produce no executable native result.
+
+The final unfiltered `scripts/test.py --temp-root <owned-external-scratch> --
+--error-trace` suite passed 2,511 examples with zero failures, errors or pending
+in 142.919 seconds at base HEAD `bfa0460571ce6bd645fa18c23df3515af6a49eba`
+plus the common-type worktree. Its 606 declared source/spec/runner inputs and
+the separately captured fixture manifest were unchanged and match the final
+implementation. This is an input inventory, not a complete process-read
+closure. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/common-type-final-full-02/result.json`
+(SHA-256 `1509e6dfcad9ff54ca06d4266314b8216d5183ce41d2ee2efcf2db473023a958`).
+The final pinned format check passed all 53 changed/new Crystal paths; receipt
+`common-type-format-06/result.json` in the same verification root has SHA-256
+`5f3eff21bfb2e357f7443a20c5603416802633f7bac8202c4f9e2efe2f537ea4`.
+Both gates left their owned scratch directories empty. Root review returned
+**ROBUST within the exercised grammar, source-role, and refusal boundaries**;
+it does not establish general public-tree binding authenticity or bootstrap.
+The strongest failure mode is
+publishing an accepted type in a wrong child slot or dropping source/owner
+guards while removing duplicated policy. The focused shape, wrong-slot,
+source-rebasing, malformed-delimiter, depth-limit, GenericApplication, IsA and
+consumer-refusal cases guard that boundary. Rollback is the atomic parser,
+validator, source-index and test diff. Parser/type grammar, source
+authentication, publication, consumers, Crystal pin, tool, or input changes
+invalidate the corresponding RED, Pin, focus and source-closure evidence and
+require their discriminating gates to be rerun.
+
 ## Open public-tree binding limitation
 
 An independent same-source forgery probe found a preexisting limitation in

@@ -490,7 +490,7 @@ describe "Property nominal ownership guards" do
           tree, tree.root, nested_call.ref, nilable ? "Array(Int32)?" : "Array(Int32)", nilable, "nested-generic-#{index}"
         )
       end
-      error.message.not_nil!.should eq("GenericType is outside an admitted nominal annotation slot")
+      error.message.not_nil!.should eq("recursive type constructors must occupy a type child slot")
     end
   end
 

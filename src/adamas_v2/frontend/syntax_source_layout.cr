@@ -124,7 +124,8 @@ module AdamasV2
                           node.span.end_byte == value.span.end_byte &&
                           keyword_matches_at?(node.span.start_byte, "alias")
       return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1
-      return false unless value.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::UnionType)
+      return false unless value.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+                            SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
 
       keyword_end = node.span.start_byte + "alias".bytesize
       name_start = skip_horizontal_only(keyword_end, name.span.start_byte)
@@ -351,6 +352,22 @@ module AdamasV2
         return false unless pipe && pipe < following.span.start_byte && @revision.byte_at(pipe) == '|'.ord.to_u8
         return false if pipe + 1 < following.span.start_byte && @revision.byte_at(pipe + 1) == '|'.ord.to_u8
         return false unless skip_complete_syntax_trivia(pipe + 1, following.span.start_byte) == following.span.start_byte
+      end
+
+      true
+    end
+
+    # Common type unions use horizontal trivia around each separator. Check
+    # only the gaps between arms so multiline syntax contained within an arm
+    # remains independent of the separator grammar.
+    def valid_common_type_union_separator_gaps?(children : Array(SyntaxNode)) : Bool
+      return false if children.size < 2
+
+      children.each_with_index do |child, index|
+        next if index == children.size - 1
+
+        following = children[index + 1]
+        return false unless line_terminator_free?(child.span.end_byte, following.span.start_byte)
       end
 
       true

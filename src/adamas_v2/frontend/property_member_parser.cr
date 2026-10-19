@@ -74,7 +74,7 @@ module AdamasV2
       @session.skip_horizontal_and_comments
 
       if property_type_colon?
-        type = @expressions.parse_type("Property", TypeParsePosition::NominalProperty)
+        type = @expressions.parse_type("Property")
         target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
         children = [target, type]
         type_span = @session.span_for(type)

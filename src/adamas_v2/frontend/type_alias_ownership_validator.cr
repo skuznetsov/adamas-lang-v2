@@ -1,6 +1,6 @@
 module AdamasV2
-  # Every TypeAlias is rechecked against its complete-tree owner, regardless
-  # of whether its value is a single Path or a Path-arm UnionType.
+  # Every TypeAlias is rechecked against its complete-tree owner while its
+  # source layout remains local to the declaration node.
   private class TypeAliasOwnershipValidator
     def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
       @layout = SyntaxSourceLayout.new(@revision)
@@ -42,7 +42,7 @@ module AdamasV2
       unless neutral_type_alias_node?(node) && children.size == 2 &&
              valid_name_path?(children.first) && valid_alias_value?(children.last) &&
              @layout.valid_type_alias_layout?(node, children)
-        raise ArgumentError.new("TypeAlias source roles must be [one unqualified Path, Path-or-flat-Path-Union]")
+        raise ArgumentError.new("TypeAlias source roles must be [one unqualified Path, recursive type]")
       end
     end
 
@@ -53,14 +53,8 @@ module AdamasV2
 
     private def valid_alias_value?(node : SyntaxNode) : Bool
       return valid_path_node?(node) if node.kind.path?
-      return false unless neutral_type_node?(node) && node.kind.union_type? && node.children.size >= 2
-
-      arms = node.children.map do |ref|
-        child = node_for_ref(ref)
-        return false unless child && child.kind.path? && valid_path_node?(child)
-        child
-      end
-      @layout.valid_union_type_layout?(arms, node.span)
+      neutral_type_node?(node) && node.kind.in?(SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
     end
 
     private def valid_path_node?(node : SyntaxNode) : Bool

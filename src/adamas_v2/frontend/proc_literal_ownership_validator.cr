@@ -256,14 +256,8 @@ module AdamasV2
         case restriction.kind
         when .path?
           valid_path_node?(restriction)
-        when .nilable_type?
-          type_children = restriction.children
-          if type_children.size == 1
-            path = resolve_ref(type_children.first)
-            path ? valid_path_node?(path) : false
-          else
-            false
-          end
+        when .generic_type?, .nilable_type?, .grouped_type?, .union_type?
+          true
         else
           false
         end

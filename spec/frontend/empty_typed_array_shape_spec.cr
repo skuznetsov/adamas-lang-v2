@@ -230,14 +230,12 @@ describe "empty typed ArrayLiteral source shape" do
     empty_typed_array_shape_text(revision, path.span).should eq("ItemSuffix")
   end
 
-  it "rejects grammar outside the horizontal single-Path source corridor" do
+  it "rejects grammar outside the horizontal empty-array type corridor" do
     sources = {
       {"[]\nof Item", "newline-before-of"},
       {"[] of\nItem", "newline-before-type"},
       {"[] # comment\nof Item", "comment-corridor"},
       {"[ ] of Item", "nonadjacent-brackets"},
-      {"[] of ShapeProbe::Item", "qualified-path"},
-      {"[] of Array(Item)", "generic-path"},
     }
     sources.each do |expression, label|
       source = "class ShapeProbe\n  def value\n    #{expression}\n  end\nend\n"
@@ -247,6 +245,38 @@ describe "empty typed ArrayLiteral source shape" do
       result.root.should be_nil
       result.issue.should_not be_nil
     end
+  end
+
+  it "uses the common recursive type grammar for qualified and generic array elements" do
+    qualified_source = "class ShapeProbe\n  def value\n    [] of ShapeProbe::Item\n  end\nend\n"
+    qualified_revision, qualified_result = empty_typed_array_shape_parse(qualified_source, "qualified-path")
+    qualified_result.status.should eq(AdamasV2::ParseStatus::Complete), qualified_result.issue.try(&.message)
+    qualified_tree = qualified_result.tree.not_nil!
+    qualified_array = qualified_tree.nodes.find { |node| node.kind.to_s == "ArrayLiteral" }.not_nil!
+    empty_typed_array_shape_text(qualified_revision, qualified_array.span).should eq("[] of ShapeProbe::Item")
+    qualified_array.children.size.should eq(1)
+    qualified_path = qualified_tree.resolve(qualified_array.children.first)
+    qualified_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    empty_typed_array_shape_text(qualified_revision, qualified_path.span).should eq("ShapeProbe::Item")
+    qualified_path.children.map { |ref| qualified_tree.resolve(ref).name }.should eq(["ShapeProbe", "Item"] of String?)
+
+    generic_source = "class ShapeProbe\n  def value\n    [] of Array(Item)\n  end\nend\n"
+    generic_revision, generic_result = empty_typed_array_shape_parse(generic_source, "generic-path")
+    generic_result.status.should eq(AdamasV2::ParseStatus::Complete), generic_result.issue.try(&.message)
+    generic_tree = generic_result.tree.not_nil!
+    generic_array = generic_tree.nodes.find { |node| node.kind.to_s == "ArrayLiteral" }.not_nil!
+    empty_typed_array_shape_text(generic_revision, generic_array.span).should eq("[] of Array(Item)")
+    generic_array.children.size.should eq(1)
+    generic_type = generic_tree.resolve(generic_array.children.first)
+    generic_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    empty_typed_array_shape_text(generic_revision, generic_type.span).should eq("Array(Item)")
+    generic_type.children.size.should eq(2)
+    generic_type.children.map { |ref| generic_tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
+    generic_type.children.map { |ref| empty_typed_array_shape_text(generic_revision, generic_tree.resolve(ref).span) }
+      .should eq(["Array", "Item"])
   end
 
   it "publishes a full tree cloned onto a fresh source revision" do

@@ -843,7 +843,7 @@ private def union_type_guard_native_rejection(source : String, label : String, e
   lowered = AdamasV2::ScalarProgramLowerer.new(revision, tree).lower
   lowered.program.should be_nil
   diagnostic = lowered.diagnostic.not_nil!
-  diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+  diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   range = diagnostic.range.as(AdamasV2::SourceSpan)
   range.start_byte.should eq(type.span.start_byte)
   range.end_byte.should eq(type.span.end_byte)
@@ -878,7 +878,7 @@ describe "UnionType/GroupedType ownership guards" do
     end
   end
 
-  it "rejects a result Union forged as a top-level FunctionSignature result" do
+  it "admits a source-owned Union in an explicit free-function result slot" do
     source = "def f() : Int32 | String\n  value\nend\n"
     builder = UnionTypeGuardTreeBuilder.new(source, "top-level-result-union-forgery")
     union_start = source.index("Int32 | String").not_nil!.to_i64
@@ -892,21 +892,22 @@ describe "UnionType/GroupedType ownership guards" do
       ]
     )
     root = union_type_guard_explicit_function_root(builder, union)
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "UnionType/GroupedType composition is outside an admitted parameter or getter type slot"
-    )
+    tree = builder.finish(root)
+    function = tree.resolve(tree.root)
+    function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    signature = tree.resolve(function.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "rejects a direct result Union forged beneath a receiver-qualified MethodDef" do
+  it "admits a source-owned Union result beneath a receiver-qualified MethodDef" do
     source = "class C\n  def self.f() : Int32 | String\n  end\nend\n"
     builder, root = union_type_guard_nominal_result_tree(source, "receiver-method-result-union-donor", "receiver")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "receiver-bearing MethodDef requires a Path, NilableType, SelfType, or GenericType result"
-    )
+    tree = builder.finish(root)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
   it "rejects a result Union forgery when either separator gap contains a newline" do
@@ -922,24 +923,97 @@ describe "UnionType/GroupedType ownership guards" do
       union_type_guard_tree_error(
         builder,
         root,
-        "nominal MethodSignature result permits only a direct flat Path-arm UnionType"
+        "common type Union separators must not cross a line terminator"
       )
     end
   end
 
-  it "rejects a Generic first arm in a nominal method Union before publishing a tree" do
+  it "keeps multiline Generic arm contents outside common Union separator gaps" do
+    source = "def f() : Array(\nInt32\n) | String\n  value\nend\n"
+    builder = UnionTypeGuardTreeBuilder.new(source, "generic-arm-internal-newlines")
+    array_start = source.index("Array(").not_nil!.to_i64
+    array_name = union_type_guard_path(builder, "Array", array_start)
+    int32_start = source.index("Int32").not_nil!.to_i64
+    int32 = union_type_guard_path(builder, "Int32", int32_start)
+    generic_end = source.index(") | String").not_nil!.to_i64 + 1
+    generic = builder.append(
+      AdamasV2::SyntaxNodeKind::GenericType,
+      builder.span(array_start, generic_end),
+      [array_name, int32]
+    )
+    string_start = source.index("String").not_nil!.to_i64
+    string = union_type_guard_path(builder, "String", string_start)
+    union = builder.append(
+      AdamasV2::SyntaxNodeKind::UnionType,
+      builder.span(array_start, string_start + "String".bytesize.to_i64),
+      [generic, string]
+    )
+    root = union_type_guard_explicit_function_root(builder, union)
+
+    tree = builder.finish(root)
+    published_union = tree.nodes.find(&.kind.union_type?).not_nil!
+    tree.resolve(published_union.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+  end
+
+  it "preserves parenthesized IsA Path unions with newlines around the separator" do
+    source = "class C\n  def check(value)\n    value.is_a?(\n      Item\n      |\n      Other\n    )\n  end\nend\n"
+    _revision, result = union_type_guard_parse(source, "parenthesized-is-a-union-newline-gaps")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    predicate = tree.nodes.find { |node| node.kind.to_s == "IsAPredicate" }.not_nil!
+    union = tree.resolve(predicate.children[1])
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    tree.resolve(union.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(union.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  end
+
+  it "admits a Generic first arm in a nominal method Union with its recursive shape" do
     source = "class C\n  def f(values : Array(Array(Int32) | String))\n  end\nend\n"
-    union_type_guard_expect_unsupported(source, "generic-first-union-arm", AdamasV2::ParseIssueCode::UnsupportedSyntax, "|")
+    _revision, result = union_type_guard_parse(source, "generic-first-union-arm")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find { |node| node.kind.method_parameter? && node.name == "values" }.not_nil!
+    outer = tree.resolve(parameter.children.first)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    union = tree.resolve(outer.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    first = tree.resolve(union.children.first)
+    first.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(first.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(first.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(union.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
-  it "rejects a Generic later arm in a nominal method Union before publishing a tree" do
+  it "admits a Generic later arm in a nominal method Union with its recursive shape" do
     source = "class C\n  def f(values : Array(String | Array(Int32)))\n  end\nend\n"
-    union_type_guard_expect_unsupported(source, "generic-later-union-arm", AdamasV2::ParseIssueCode::UnsupportedSyntax, "(")
+    _revision, result = union_type_guard_parse(source, "generic-later-union-arm")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find { |node| node.kind.method_parameter? && node.name == "values" }.not_nil!
+    generic = tree.resolve(parameter.children.first)
+    union = tree.resolve(generic.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    tree.resolve(union.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    later = tree.resolve(union.children.last)
+    later.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(later.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(later.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
-  it "rejects a Nilable Generic argument containing composition before publishing a tree" do
+  it "admits composition nested below a Nilable Generic argument" do
     source = "class C\n  getter value : Array(Array(Int32 | String)?)\nend\n"
-    union_type_guard_expect_unsupported(source, "nilable-generic-composition", AdamasV2::ParseIssueCode::UnsupportedSyntax, "?")
+    _revision, result = union_type_guard_parse(source, "nilable-generic-composition")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+    declaration = tree.resolve(getter.children.first)
+    outer = tree.resolve(declaration.children.last)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    nullable = tree.resolve(outer.children.last)
+    nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    inner = tree.resolve(nullable.children.first)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(inner.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
   it "preserves an existing Nilable Generic getter without composition" do
@@ -995,7 +1069,7 @@ describe "UnionType/GroupedType ownership guards" do
     tree.resolve(group.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
   end
 
-  it "rejects a Nilable-separated nested singleton Group in a valid function owner tree" do
+  it "admits nested singleton Groups separated by NilableType" do
     source = "def f(value : ((Int32)?)?) : String\n  value\nend"
     builder = UnionTypeGuardTreeBuilder.new(source, "nilable-separated-groups")
     type_start = source.index("((Int32)?)?").not_nil!.to_i64
@@ -1006,10 +1080,20 @@ describe "UnionType/GroupedType ownership guards" do
     outer_nullable = builder.append(AdamasV2::SyntaxNodeKind::NilableType, builder.span(type_start, type_start + 11), [outer_group])
     root = union_type_guard_explicit_function_root(builder, outer_nullable, "value")
 
-    union_type_guard_tree_error(builder, root, "nested singleton grouping is outside the measured type slice")
+    tree = builder.finish(root)
+    function = tree.resolve(tree.root)
+    signature = tree.resolve(function.children.first)
+    parameter = tree.resolve(signature.children.first)
+    outer = tree.resolve(parameter.children.first)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    group = tree.resolve(outer.children.first)
+    group.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    nullable = tree.resolve(group.children.first)
+    nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tree.resolve(nullable.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
   end
 
-  it "rejects a source-valid Union transplanted into a FunctionSignature result slot" do
+  it "admits a source-valid Union in a FunctionSignature result slot" do
     source = "def f() : Int32 | String\n  value\nend"
     builder = UnionTypeGuardTreeBuilder.new(source, "function-result-union")
     first_start = source.index("Int32").not_nil!.to_i64
@@ -1019,11 +1103,9 @@ describe "UnionType/GroupedType ownership guards" do
     union = builder.append(AdamasV2::SyntaxNodeKind::UnionType, builder.span(first_start, second_start + 6), [first, second])
     root = union_type_guard_explicit_function_root(builder, union)
 
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "UnionType/GroupedType composition is outside an admitted parameter or getter type slot"
-    )
+    tree = builder.finish(root)
+    signature = tree.resolve(tree.resolve(tree.root).children.first)
+    tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
   it "accepts a source-valid direct nominal Generic-union donor tree" do
@@ -1046,14 +1128,17 @@ describe "UnionType/GroupedType ownership guards" do
     tree.nodes.any? { |node| node.kind.to_s == "UnionType" }.should be_true
   end
 
-  it "preserves the receiver-owner restriction on Generic parameters after an explicit result" do
+  it "admits recursive Generic parameters on receiver-qualified nominal methods" do
     source = "class C\n  def self.f(values : Array(Int32 | String)) : Int32\n  end\nend\n"
     builder, root = union_type_guard_nominal_method_tree(source, "nominal-union-receiver-route", "receiver")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "GenericType requires the exact ordinary parameter slot of a direct self-method owner"
-    )
+    tree = builder.finish(root)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    parameter = tree.resolve(signature.children.first)
+    generic = tree.resolve(parameter.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
   it "admits source-valid Generic-union parameters under a visibility wrapper" do
@@ -1086,20 +1171,24 @@ describe "UnionType/GroupedType ownership guards" do
     tree.nodes.any? { |node| node.kind.visibility_modifier? }.should be_true
   end
 
-  it "records existing default-slot rejection before no-Generic ivar Union ownership" do
+  it "admits an IVar Union restriction with its source-owned default slot" do
     source = "class C\n  def f(@value : Int32 | String = nil)\n  end\nend\n"
     builder, root = union_type_guard_nominal_ivar_method_tree(source, "ivar-union-default-preemption", "default")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "ParameterDefault must occupy the optional source-owned default slot of a valid method parameter"
-    )
+    tree = builder.finish(root)
+    parameter = tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    tree.resolve(parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    tree.resolve(parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
   end
 
-  it "rejects a source-valid nominal Union transplanted into a defaulted parameter" do
+  it "admits recursive types in a defaulted ordinary nominal parameter" do
     source = "class C\n  def f(values : Array(Int32 | String) = nil)\n  end\nend\n"
     builder, root = union_type_guard_nominal_method_tree(source, "nominal-union-default-route", "default")
-    union_type_guard_tree_error(builder, root, "nominal method UnionType/GroupedType composition requires an existing no-default Generic root")
+    tree = builder.finish(root)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    parameter = tree.resolve(signature.children.first)
+    tree.resolve(parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
   end
 
   it "admits a source-owned flat Path Union in a stored-field declaration" do
@@ -1125,7 +1214,7 @@ describe "UnionType/GroupedType ownership guards" do
     ])
   end
 
-  it "rejects a source-valid nominal Union in a Property TypeDeclaration at the existing Property owner gate" do
+  it "admits a recursive Union in a Property TypeDeclaration owner" do
     accepted_source = "class C\n  property value : Int32\nend\n"
     _revision, accepted = union_type_guard_parse(accepted_source, "property-type-donor-control")
     accepted.status.should eq(AdamasV2::ParseStatus::Complete), accepted.issue.try(&.message)
@@ -1134,78 +1223,94 @@ describe "UnionType/GroupedType ownership guards" do
     builder, root = union_type_guard_nominal_type_declaration_tree(
       source, "nominal-union-property-route", "value", true
     )
-    union_type_guard_tree_error(builder, root, "Property TypeDeclaration requires Var, type, and an optional initializer")
+    tree = builder.finish(root)
+    property = tree.nodes.find { |node| node.kind.call? && node.name == "property" }.not_nil!
+    declaration = tree.resolve(property.children.first)
+    declaration.kind.should eq(AdamasV2::SyntaxNodeKind::TypeDeclaration)
+    tree.resolve(declaration.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "keeps Generic applications out of ordinary function parameters and rejects a forged donor at the existing slot guard" do
+  it "admits recursive Generic types in ordinary function parameters" do
     source = "def f(values : Array(Int32 | String)) : Int32\n  values\nend\n"
     revision, result = union_type_guard_parse(source, "function-generic-union-parameter-source")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    range = issue.range.as(AdamasV2::SourceSpan)
-    String.new(revision.bytes[range.start_byte.to_i...range.end_byte.to_i]).should eq("(")
-    issue.message.should eq("generic type syntax is outside the parser slice")
-
-    baseline = "def f(values : Int32) : Int32\n  values\nend\n"
-    _baseline_revision, baseline_result = union_type_guard_parse(baseline, "function-parameter-donor-control")
-    baseline_result.status.should eq(AdamasV2::ParseStatus::Complete), baseline_result.issue.try(&.message)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.revision.id.should eq(revision.id)
+    function = tree.resolve(tree.root)
+    function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    signature = tree.resolve(function.children.first)
+    parameter = tree.resolve(signature.children.first)
+    generic = tree.resolve(parameter.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    union = tree.resolve(generic.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    union.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
 
     builder, root = union_type_guard_function_generic_parameter_tree(source, "function-generic-union-parameter-donor")
-    union_type_guard_tree_error(builder, root, "Parameter requires its exact name, type, and source span")
+    forged_tree = builder.finish(root)
+    forged_parameter = forged_tree.nodes.find { |node| node.kind.to_s == "Parameter" && node.name == "values" }.not_nil!
+    forged_generic = forged_tree.resolve(forged_parameter.children.first)
+    forged_tree.resolve(forged_generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "does not lend a nominal MethodSignature Generic result slot to a nested Union" do
+  it "admits a nested Union in a nominal MethodSignature Generic result" do
     baseline = "class C\n  def f() : Array(Int32)\n  end\nend\n"
     _baseline_revision, baseline_result = union_type_guard_parse(baseline, "method-generic-result-donor-control")
     baseline_result.status.should eq(AdamasV2::ParseStatus::Complete), baseline_result.issue.try(&.message)
 
     source = "class C\n  def f() : Array(Int32 | String)\n  end\nend\n"
     builder, root = union_type_guard_nominal_generic_result_tree(source, "method-generic-result-union-donor")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "nominal MethodSignature result permits only a direct flat Path-arm UnionType"
-    )
+    tree = builder.finish(root)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    generic = tree.resolve(signature.children.last)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "does not lend stored-field Generic ownership to a nested Union" do
+  it "admits a nested Union in a stored-field Generic type" do
     baseline = "class C\n  @value : Array(Int32)\nend\n"
     _baseline_revision, baseline_result = union_type_guard_parse(baseline, "field-generic-donor-control")
     baseline_result.status.should eq(AdamasV2::ParseStatus::Complete), baseline_result.issue.try(&.message)
 
     source = "class C\n  @value : Array(Int32 | String)\nend\n"
     builder, root = union_type_guard_generic_annotation_tree(source, "field-generic-union-donor", "@value", "field")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "stored-field union owner rejected the source or type corridor"
-    )
+    tree = builder.finish(root)
+    declaration = tree.nodes.find(&.kind.type_declaration?).not_nil!
+    generic = tree.resolve(declaration.children.last)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "does not lend Property Generic ownership to a nested Union" do
+  it "admits a nested Union in a Property Generic type" do
     baseline = "class C\n  property value : Array(Int32)\nend\n"
     _baseline_revision, baseline_result = union_type_guard_parse(baseline, "property-generic-donor-control")
     baseline_result.status.should eq(AdamasV2::ParseStatus::Complete), baseline_result.issue.try(&.message)
 
     source = "class C\n  property value : Array(Int32 | String)\nend\n"
     builder, root = union_type_guard_generic_annotation_tree(source, "property-generic-union-donor", "value", "property")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "getter UnionType/GroupedType composition requires its exact implicit getter Call"
-    )
+    tree = builder.finish(root)
+    property = tree.nodes.find { |node| node.kind.call? && node.name == "property" }.not_nil!
+    declaration = tree.resolve(property.children.first)
+    generic = tree.resolve(declaration.children.last)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "rejects Generic getter composition hidden beneath a GroupedType" do
+  it "admits Generic composition beneath a GroupedType in a getter" do
     source = "class C\n  getter value : (Array(Int32 | String))\nend\n"
     builder, root = union_type_guard_getter_grouped_generic_tree(source, "getter-grouped-generic-union-donor")
-    union_type_guard_tree_error(
-      builder,
-      root,
-      "getter Generic composition permits only a flat Path-arm Union in its recursive GenericArgument corridor"
-    )
+    tree = builder.finish(root)
+    getter = tree.nodes.find { |node| node.kind.call? && node.name == "getter" }.not_nil!
+    declaration = tree.resolve(getter.children.first)
+    group = tree.resolve(declaration.children.last)
+    group.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    generic = tree.resolve(group.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(generic.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
   it "rejects an ivar Union transplanted from a nominal owner to a bare MethodDef root" do
@@ -1221,7 +1326,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       builder,
       root,
-      "nominal UnionType/GroupedType composition requires an admitted receiver-free nominal MethodDef parameter"
+      "recursive type constructors must occupy a type child slot"
     )
   end
 
@@ -1404,7 +1509,7 @@ describe "UnionType/GroupedType ownership guards" do
     error = expect_raises(ArgumentError) do
       union_type_guard_wrap_root(tree, AdamasV2::SyntaxNodeKind::MethodBody, [definition.ref], definition.span)
     end
-    error.message.not_nil!.should contain("function UnionType/GroupedType composition requires a root-level FunctionDef")
+    error.message.not_nil!.should contain("recursive type constructors must occupy a type child slot")
   end
 
   it "rejects a FunctionDef under a nested Expressions owner" do

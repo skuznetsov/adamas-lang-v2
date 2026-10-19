@@ -47,9 +47,9 @@ module AdamasV2
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
       @exclusive_index_ranges = ExclusiveIndexRangeParser.new(@session)
-      @empty_typed_hashes = EmptyTypedHashParser.new(@session, @paths)
+      @empty_typed_hashes = EmptyTypedHashParser.new(@session, @types)
       @tuple_literals = TupleLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
-      @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @paths)
+      @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @types)
       @ternary_parser = TernaryParser.new(@session)
       @op_assignments = OpAssignmentParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
@@ -331,15 +331,8 @@ module AdamasV2
       @paths.parse(description, stop_at_nominal_compound_assignment, yield_before_floor_division)
     end
 
-    def parse_type(
-      description : String,
-      position : TypeParsePosition = TypeParsePosition::Default,
-    ) : NodeRef
-      @types.parse(description, position)
-    end
-
-    def parse_type_with_details(description : String, position : TypeParsePosition) : ParsedType
-      @types.parse_with_details(description, position)
+    def parse_type(description : String) : NodeRef
+      @types.parse(description)
     end
 
     # Property arguments use the same parse-time local binding classification

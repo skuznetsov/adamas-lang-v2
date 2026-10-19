@@ -22,7 +22,8 @@ module AdamasV2
         end
       when .union_type?
         unless no_payload && no_call_metadata && children.size >= 2 &&
-               children.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType)) &&
+               children.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
+                 SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType)) &&
                @layout.valid_union_type_layout?(children, node.span)
           raise ArgumentError.new("UnionType requires ordered non-Union arms and one exact single-pipe gap between each arm")
         end
@@ -120,7 +121,7 @@ module AdamasV2
         type = children[1]?
         initializer = children[2]?
         target_name = target.try(&.name)
-        valid_type_root = type && (type.kind.path? || (type.kind.nilable_type? && type.children.size == 1))
+        valid_type_root = type && type_node?(type.kind)
         valid_layout = target && type && initializer &&
                        node.span.start_byte == target.span.start_byte && node.span.end_byte == initializer.span.end_byte &&
                        @layout.line_terminator_free?(node.span.start_byte, node.span.end_byte) &&
@@ -130,13 +131,13 @@ module AdamasV2
                @layout.valid_identifier_spelling?(target_name, allow_suffix: false) && @layout.span_matches?(target.span, target_name) &&
                valid_type_root && initializer && typed_local_initializer_node?(initializer) && valid_layout &&
                no_payload && no_call_metadata
-          raise ArgumentError.new("TypedLocalDeclaration requires [Var, Path-or-NilableType, initializer] and exact same-line source layout")
+          raise ArgumentError.new("TypedLocalDeclaration requires [Var, recursive type, initializer] and exact same-line source layout")
         end
       when .type_alias?
         unless no_payload && no_call_metadata && children.size == 2 &&
-               children.first.kind.path? && children.last.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::UnionType) &&
+               children.first.kind.path? && type_node?(children.last.kind) &&
                @layout.valid_type_alias_layout?(node, children)
-          raise ArgumentError.new("TypeAlias requires [one unqualified name Path, Path-or-flat-UnionType value] and exact source layout")
+          raise ArgumentError.new("TypeAlias requires [one unqualified name Path, recursive type value] and exact source layout")
         end
       when .include?
         target = children.first?

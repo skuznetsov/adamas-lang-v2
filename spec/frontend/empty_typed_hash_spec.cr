@@ -23,7 +23,9 @@ private def empty_typed_hash_expect_complete(
   label : String,
   expected_key : String,
   expected_value : String,
-) : Nil
+  expected_key_kind : String = "Path",
+  expected_value_kind : String = "Path",
+) : AdamasV2::SyntaxTree
   revision, result = empty_typed_hash_parse(source, label)
   issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
   result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: status=#{result.status}, issue=#{issue}"
@@ -38,12 +40,19 @@ private def empty_typed_hash_expect_complete(
 
   key = tree.resolve(hash.children[0])
   value = tree.resolve(hash.children[1])
-  key.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
-  value.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
-  key.children.size.should eq(1)
-  value.children.size.should eq(1)
-  tree.resolve(key.children.first).name.should eq(expected_key)
-  tree.resolve(value.children.first).name.should eq(expected_value)
+  key.kind.to_s.should eq(expected_key_kind)
+  value.kind.to_s.should eq(expected_value_kind)
+  empty_typed_hash_source_text(revision, key.span).should eq(expected_key)
+  empty_typed_hash_source_text(revision, value.span).should eq(expected_value)
+  if expected_key_kind == "Path" && !expected_key.includes?("::")
+    key.children.size.should eq(1)
+    tree.resolve(key.children.first).name.should eq(expected_key)
+  end
+  if expected_value_kind == "Path" && !expected_value.includes?("::")
+    value.children.size.should eq(1)
+    tree.resolve(value.children.first).name.should eq(expected_value)
+  end
+  tree
 end
 
 private def empty_typed_hash_expect_unsupported(source : String, label : String) : Nil
@@ -220,19 +229,54 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "refuses composite or qualified key and value types" do
-    sources = {
-      {"{} of Array(Int32) => String", "generic-key"},
-      {"{} of Int32 => Array(String)", "generic-value"},
-      {"{} of Probe::Key => String", "qualified-key"},
-      {"{} of Int32 => Probe::Value", "qualified-value"},
-      {"{} of Int32 | String => Int32", "union-key"},
-      {"{} of Int32 => String?", "nilable-value"},
+  it "publishes recursive key and value type children in source order" do
+    cases = {
+      {"Array(Int32)", "String", "GenericType", "Path"},
+      {"Int32", "Hash(String, Symbol)", "Path", "GenericType"},
+      {"Probe::Key", "Probe::Value", "Path", "Path"},
+      {"Int32 | String", "String?", "UnionType", "NilableType"},
+      {"(Int32 | String)", "Array(String?)?", "GroupedType", "NilableType"},
     }
 
-    sources.each do |expression, label|
-      source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
-      empty_typed_hash_expect_unsupported(source, label)
+    cases.each_with_index do |(key_text, value_text, key_kind, value_kind), index|
+      source = "class RecursiveEmptyTypedHashProbe\n  def value#{index}\n    {} of #{key_text} => #{value_text}\n  end\nend\n"
+      tree = empty_typed_hash_expect_complete(
+        source,
+        "recursive-key-value-#{index}",
+        key_text,
+        value_text,
+        key_kind,
+        value_kind
+      )
+      hash = tree.nodes.find { |node| node.kind.to_s == "HashLiteral" }.not_nil!
+      key = tree.resolve(hash.children[0])
+      value = tree.resolve(hash.children[1])
+
+      case key_kind
+      when "GenericType"
+        key.children.size.should eq(2)
+        key.children.each { |child| tree.resolve(child).kind.should eq(AdamasV2::SyntaxNodeKind::Path) }
+      when "UnionType"
+        key.children.size.should eq(2)
+        key.children.each { |child| tree.resolve(child).kind.should eq(AdamasV2::SyntaxNodeKind::Path) }
+      when "GroupedType"
+        key.children.size.should eq(1)
+        tree.resolve(key.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+      end
+
+      case value_kind
+      when "GenericType"
+        value.children.size.should eq(3)
+        value.children.each { |child| tree.resolve(child).kind.should eq(AdamasV2::SyntaxNodeKind::Path) }
+      when "NilableType"
+        value.children.size.should eq(1)
+        inner = tree.resolve(value.children.first)
+        inner.kind.to_s.should eq(value_text == "String?" ? "Path" : "GenericType")
+        if value_text == "Array(String?)?"
+          inner.children.size.should eq(2)
+          tree.resolve(inner.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+        end
+      end
     end
   end
 

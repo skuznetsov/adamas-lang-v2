@@ -280,7 +280,7 @@ describe "ModuleDef TypeAlias ownership" do
     end
   end
 
-  it "preserves the getter Path-union admission and Default result-union denial" do
+  it "preserves the getter Path-union admission and admits a Default result Union" do
     getter_source = "struct AliasGetterControl\n  getter value : Int32 | String\nend\n"
     getter_result = module_alias_owner_result(getter_source, "getter_control")
     getter_result.status.should eq(AdamasV2::ParseStatus::Complete), getter_result.issue.try(&.message)
@@ -290,8 +290,21 @@ describe "ModuleDef TypeAlias ownership" do
 
     default_source = "def alias_default_control() : Int32 | String\n  1\nend\n"
     default_result = module_alias_owner_result(default_source, "default_control")
-    default_result.status.should eq(AdamasV2::ParseStatus::Unsupported), default_result.issue.try(&.message)
-    default_result.tree.should be_nil
+    default_result.status.should eq(AdamasV2::ParseStatus::Complete), default_result.issue.try(&.message)
+    default_tree = default_result.tree.not_nil!
+    function = default_tree.nodes.find do |node|
+      node.kind.to_s == "FunctionDef" && node.name == "alias_default_control"
+    end.not_nil!
+    signature = function.children.map { |ref| default_tree.resolve(ref) }
+      .find { |node| node.kind.to_s == "FunctionSignature" }.not_nil!
+    union = default_tree.nodes.find { |node| node.kind.to_s == "UnionType" }.not_nil!
+    signature.children.includes?(union.ref).should be_true
+    String.new(default_result.revision.bytes[union.span.start_byte.to_i...union.span.end_byte.to_i])
+      .should eq("Int32 | String")
+    union.children.map do |ref|
+      arm = default_tree.resolve(ref)
+      {arm.kind.to_s, String.new(default_result.revision.bytes[arm.span.start_byte.to_i...arm.span.end_byte.to_i])}
+    end.should eq([{"Path", "Int32"}, {"Path", "String"}])
   end
 
   it "keeps parser-level aliases denied in all non-Module owner corridors" do

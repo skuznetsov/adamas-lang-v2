@@ -1,0 +1,456 @@
+require "../spec_helper"
+
+private COMPOSITIONAL_TYPE_GRAMMAR      = "Envelope(path: String?, payload: Array((Int32 | Symbol)))?"
+private COMPOSITIONAL_TYPE_GRAMMAR_BASE = "Envelope(path: String?, payload: Array((Int32 | Symbol)))"
+
+private def compositional_type_grammar_parse(
+  source : String,
+  label : String,
+  budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+) : {AdamasV2::SourceRevision, AdamasV2::ParseResult}
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new(
+      "compositional-type-grammar",
+      "mem://compositional-type-grammar/#{label}",
+      "root"
+    ),
+    source.to_slice
+  )
+  {revision, AdamasV2::Parser.new(revision, budget).parse}
+end
+
+private def compositional_type_grammar_text(
+  revision : AdamasV2::SourceRevision,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def compositional_type_grammar_expect_complete(
+  source : String,
+  label : String,
+) : {AdamasV2::SourceRevision, AdamasV2::SyntaxTree}
+  revision, result = compositional_type_grammar_parse(source, label)
+  issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{issue}"
+  result.issue.should be_nil
+  tree = result.tree.not_nil!
+  tree.nodes.each { |node| node.span.validate_for!(revision) }
+  {revision, tree}
+end
+
+describe "context-independent recursive type grammar" do
+  it "composes Path, named GenericType, NilableType, GroupedType, and UnionType across declaration owners" do
+    cases = [
+      {
+        "free-function-parameter-and-result",
+        "def compose(value : #{COMPOSITIONAL_TYPE_GRAMMAR}) : #{COMPOSITIONAL_TYPE_GRAMMAR}\n  value\nend\n",
+        2,
+      },
+      {
+        "nominal-method-parameter-and-result",
+        "class RecursiveOwner\n  def compose(value : #{COMPOSITIONAL_TYPE_GRAMMAR}) : #{COMPOSITIONAL_TYPE_GRAMMAR}\n    value\n  end\nend\n",
+        2,
+      },
+      {
+        "module-type-alias",
+        "module RecursiveAliasOwner\n  alias EnvelopeType = #{COMPOSITIONAL_TYPE_GRAMMAR}\nend\n",
+        1,
+      },
+      {
+        "typed-local",
+        "class RecursiveLocalOwner\n  def value\n    result : #{COMPOSITIONAL_TYPE_GRAMMAR} = nil\n    result\n  end\nend\n",
+        1,
+      },
+      {
+        "proc-literal-parameter",
+        "class RecursiveProcOwner\n  def callback\n    ->(value : #{COMPOSITIONAL_TYPE_GRAMMAR}) { value }\n  end\nend\n",
+        1,
+      },
+      {
+        "property-field-and-getter",
+        "class RecursiveMemberOwner\n  @field : #{COMPOSITIONAL_TYPE_GRAMMAR}\n  property item : #{COMPOSITIONAL_TYPE_GRAMMAR}\n  getter reader : #{COMPOSITIONAL_TYPE_GRAMMAR}\nend\n",
+        3,
+      },
+      {
+        "nominal-defaulted-recursive-parameter",
+        "class RecursiveDefaultOwner\n  def collect(items : Array((Int32 | String)) = [] of Array((Int32 | String)))\n    items\n  end\nend\n",
+        0,
+      },
+    ]
+
+    cases.each do |label, source, expected_envelopes|
+      revision, tree = compositional_type_grammar_expect_complete(source, label)
+      envelopes = tree.nodes.select do |node|
+        node.kind.generic_type? &&
+          compositional_type_grammar_text(revision, node.span) == COMPOSITIONAL_TYPE_GRAMMAR_BASE
+      end
+      envelopes.size.should eq(expected_envelopes), label
+    end
+  end
+
+  it "preserves the recursive child shape and exact spans of named generic type arguments" do
+    source = "def compose(value : #{COMPOSITIONAL_TYPE_GRAMMAR}) : Int32\n  1\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "recursive-shape")
+
+    nullable = tree.nodes.find do |node|
+      node.kind.nilable_type? &&
+        compositional_type_grammar_text(revision, node.span) == COMPOSITIONAL_TYPE_GRAMMAR
+    end.not_nil!
+    nullable.children.size.should eq(1)
+    envelope = tree.resolve(nullable.children.first)
+    envelope.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    compositional_type_grammar_text(revision, envelope.span).should eq(COMPOSITIONAL_TYPE_GRAMMAR_BASE)
+    envelope.children.size.should eq(3)
+
+    base = tree.resolve(envelope.children.first)
+    base.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(base.children.first).name.should eq("Envelope")
+
+    path_argument = tree.resolve(envelope.children[1])
+    path_argument.kind.to_s.should eq("NamedTypeArgument")
+    path_argument.name.should eq("path")
+    path_argument.children.size.should eq(1)
+    path_nullable = tree.resolve(path_argument.children.first)
+    path_nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    compositional_type_grammar_text(revision, path_nullable.span).should eq("String?")
+    tree.resolve(path_nullable.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+    payload_argument = tree.resolve(envelope.children[2])
+    payload_argument.kind.to_s.should eq("NamedTypeArgument")
+    payload_argument.name.should eq("payload")
+    payload_argument.children.size.should eq(1)
+    array = tree.resolve(payload_argument.children.first)
+    array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    compositional_type_grammar_text(revision, array.span).should eq("Array((Int32 | Symbol))")
+    array.children.size.should eq(2)
+    tree.resolve(array.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+    grouped = tree.resolve(array.children.last)
+    grouped.kind.to_s.should eq("GroupedType")
+    compositional_type_grammar_text(revision, grouped.span).should eq("(Int32 | Symbol)")
+    grouped.children.size.should eq(1)
+    union = tree.resolve(grouped.children.first)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    compositional_type_grammar_text(revision, union.span).should eq("Int32 | Symbol")
+    union.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
+    union.children.map { |ref| compositional_type_grammar_text(revision, tree.resolve(ref).span) }
+      .should eq(["Int32", "Symbol"])
+  end
+
+  it "admits recursive typed-hash keys and nilable generic values at top, free, and nominal owners" do
+    hash_source = "{} of Hash(String, Symbol) => Array(Tuple(Int32, Int32))?"
+    cases = [
+      {"top-level", "#{hash_source}\n"},
+      {"free-function", "def typed_hash() : Int32\n  #{hash_source}\nend\n"},
+      {"nominal-method", "class TypedHashOwner\n  def typed_hash\n    #{hash_source}\n  end\nend\n"},
+    ]
+
+    cases.each do |label, source|
+      revision, tree = compositional_type_grammar_expect_complete(source, "typed-hash-#{label}")
+      hashes = tree.nodes.select { |node| node.kind.to_s == "HashLiteral" }
+      hashes.size.should eq(1), label
+      hash = hashes.first
+      compositional_type_grammar_text(revision, hash.span).should eq(hash_source)
+      hash.children.size.should eq(2)
+
+      key = tree.resolve(hash.children[0])
+      key.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      compositional_type_grammar_text(revision, key.span).should eq("Hash(String, Symbol)")
+      key.children.size.should eq(3)
+      tree.resolve(key.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      key.children.skip(1).map { |ref| tree.resolve(ref).kind }
+        .should eq([AdamasV2::SyntaxNodeKind::Path, AdamasV2::SyntaxNodeKind::Path])
+
+      nullable_value = tree.resolve(hash.children[1])
+      nullable_value.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+      compositional_type_grammar_text(revision, nullable_value.span).should eq("Array(Tuple(Int32, Int32))?")
+      nullable_value.children.size.should eq(1)
+      array = tree.resolve(nullable_value.children.first)
+      array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      array.children.size.should eq(2)
+      tuple = tree.resolve(array.children.last)
+      tuple.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      tuple.children.size.should eq(3)
+      tuple.children.skip(1).map { |ref| tree.resolve(ref).kind }
+        .should eq([AdamasV2::SyntaxNodeKind::Path, AdamasV2::SyntaxNodeKind::Path])
+    end
+  end
+
+  it "admits recursive empty-array element types while keeping them type-owned" do
+    source = "class TypedArrayOwner\n  def values\n    [] of Array(Hash(String, Symbol)?)?\n  end\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "typed-array-recursive")
+    arrays = tree.nodes.select { |node| node.kind.to_s == "ArrayLiteral" }
+    arrays.size.should eq(1)
+    array_literal = arrays.first
+    compositional_type_grammar_text(revision, array_literal.span).should eq("[] of Array(Hash(String, Symbol)?)?")
+    array_literal.children.size.should eq(1)
+    nullable = tree.resolve(array_literal.children.first)
+    nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    array_type = tree.resolve(nullable.children.first)
+    array_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    hash_type = tree.resolve(array_type.children.last)
+    hash_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tree.resolve(hash_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+  end
+
+  it "keeps GenericApplication values and IsA target types on distinct lanes" do
+    source = <<-CR
+      class TypeLaneOwner
+        def value
+          Array(Int32).new
+        end
+
+        def predicate(value : Int32)
+          value.is_a?(Array(Int32))
+        end
+      end
+      CR
+    revision, tree = compositional_type_grammar_expect_complete(source, "value-and-is-a-lanes")
+
+    applications = tree.nodes.select { |node| node.kind.to_s == "GenericApplication" }
+    applications.size.should eq(1)
+    compositional_type_grammar_text(revision, applications.first.span).should eq("Array(Int32)")
+
+    predicates = tree.nodes.select { |node| node.kind.to_s == "IsAPredicate" }
+    predicates.size.should eq(1)
+    predicate = predicates.first
+    predicate.children.size.should eq(2)
+    target = tree.resolve(predicate.children.last)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    compositional_type_grammar_text(revision, target.span).should eq("Array(Int32)")
+    tree.nodes.none? { |node| node.kind.to_s == "GenericApplication" && node.span == target.span }.should be_true
+  end
+
+  it "admits a grouped union argument in an expression GenericApplication" do
+    source = "class GroupedGenericApplicationOwner\n  def value\n    Array((Int32 | String)).new\n  end\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "generic-application-grouped-union")
+
+    applications = tree.nodes.select { |node| node.kind.to_s == "GenericApplication" }
+    applications.size.should eq(1)
+    application = applications.first
+    compositional_type_grammar_text(revision, application.span).should eq("Array((Int32 | String))")
+    application.children.size.should eq(2)
+
+    base = tree.resolve(application.children.first)
+    base.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    compositional_type_grammar_text(revision, base.span).should eq("Array")
+
+    grouped = tree.resolve(application.children.last)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    compositional_type_grammar_text(revision, grouped.span).should eq("(Int32 | String)")
+    grouped.children.size.should eq(1)
+    union = tree.resolve(grouped.children.first)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    compositional_type_grammar_text(revision, union.span).should eq("Int32 | String")
+    union.children.map { |ref| compositional_type_grammar_text(revision, tree.resolve(ref).span) }
+      .should eq(["Int32", "String"])
+  end
+
+  it "keeps nullable generic arguments outside the narrow IsA target grammar" do
+    source = "class TypeLaneOwner\n  def predicate(value : Int32)\n    value.is_a?(Array(Int32?))\n  end\nend\n"
+    _revision, result = compositional_type_grammar_parse(source, "is-a-nullable-target-unsupported")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.should_not be_nil
+  end
+
+  it "keeps malformed and non-type generic arguments tree-free" do
+    malformed = "def malformed(value : Envelope(path: String?, payload: Array((Int32 | Symbol)) : Int32\n  1\nend\n"
+    _revision, malformed_result = compositional_type_grammar_parse(malformed, "malformed-recursive-type")
+    malformed_result.status.complete?.should be_false
+    malformed_result.tree.should be_nil
+    malformed_result.root.should be_nil
+    malformed_result.issue.should_not be_nil
+
+    {
+      {"self", "Array(self)"},
+      {"typeof", "Array(typeof(value))"},
+      {"numeric", "Array(1)"},
+      {"splat", "Array(*Item)"},
+    }.each do |label, type_source|
+      source = "def unsupported(value : #{type_source}) : Int32\n  1\nend\n"
+      _revision, result = compositional_type_grammar_parse(source, "unsupported-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
+    end
+  end
+
+  it "keeps tuple type atoms unsupported and tree-free across shared type owners" do
+    cases = [
+      {
+        "free-function-result",
+        "def tuple_result() : {NodeRef, ParseToken}\n  nil\nend\n",
+      },
+      {
+        "free-function-parameter",
+        "def tuple_parameter(value : {NodeRef, ParseToken}) : Int32\n  1\nend\n",
+      },
+      {
+        "nominal-method-result",
+        "class TupleResultOwner\n  def tuple_result : {NodeRef, ParseToken}\n    nil\n  end\nend\n",
+      },
+      {
+        "nominal-method-parameter",
+        "class TupleParameterOwner\n  def tuple_parameter(value : {NodeRef, ParseToken}) : Int32\n    1\n  end\nend\n",
+      },
+      {
+        "nested-generic-argument",
+        "def nested_tuple(value : Array({NodeRef, ParseToken})) : Int32\n  1\nend\n",
+      },
+      {
+        "empty-typed-array-element",
+        "class TupleArrayOwner\n  def values\n    [] of {NodeRef, ParseToken}\n  end\nend\n",
+      },
+    ]
+
+    cases.each do |label, source|
+      _revision, result = compositional_type_grammar_parse(source, "tuple-type-unsupported-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
+    end
+  end
+
+  it "keeps malformed common generic and union syntax rejected" do
+    malformed_types = [
+      {"generic", "def bad(value : Array(Int32 : Int32\n  1\nend\n"},
+      {"union", "def bad(value : Int32 || String) : Int32\n  1\nend\n"},
+    ]
+
+    malformed_types.each do |label, source|
+      _revision, result = compositional_type_grammar_parse(source, "malformed-common-type-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
+    end
+  end
+
+  it "enforces the existing node budget on recursively nested type trees" do
+    nested_type = "Int32"
+    12.times { nested_type = "Array(#{nested_type})" }
+    source = "def nested(value : #{nested_type}) : Int32\n  1\nend\n"
+    revision, complete = compositional_type_grammar_parse(source, "recursive-type-budget-complete")
+    complete.status.should eq(AdamasV2::ParseStatus::Complete), complete.issue.try(&.message)
+    complete_tree = complete.tree.not_nil!
+    complete_tree.nodes.count(&.kind.generic_type?).should eq(12)
+
+    limited_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new(
+        "compositional-type-grammar",
+        "mem://compositional-type-grammar/recursive-type-budget-limited",
+        "root"
+      ),
+      revision.bytes
+    )
+    limited = AdamasV2::Parser.new(
+      limited_revision,
+      AdamasV2::ParseBudget.new(max_nodes: complete_tree.nodes.size - 1)
+    ).parse
+    limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    limited.tree.should be_nil
+    limited.root.should be_nil
+  end
+
+  it "enforces the existing nesting budget on recursively nested type trees" do
+    nested_type = "Int32"
+    12.times { nested_type = "Array(#{nested_type})" }
+    source = "def nested(value : #{nested_type}) : Int32\n  1\nend\n"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new(
+        "compositional-type-grammar",
+        "mem://compositional-type-grammar/recursive-type-nesting-limited",
+        "root"
+      ),
+      source.to_slice
+    )
+    limited = AdamasV2::Parser.new(
+      revision,
+      AdamasV2::ParseBudget.new(max_nesting: 4)
+    ).parse
+    limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    limited.tree.should be_nil
+    limited.root.should be_nil
+  end
+
+  it "classifies top-level typed literals once per statement and restores the next statement context" do
+    cases = [
+      {"array-first", "[] of Item\n", "ArrayLiteral", "[] of Item"},
+      {"hash-first", "{} of Key => Value\n", "HashLiteral", "{} of Key => Value"},
+      {"array-after-char", "'{'\n[] of Item\n", "ArrayLiteral", "[] of Item"},
+      {"hash-after-char", "'{'\n{} of Key => Value\n", "HashLiteral", "{} of Key => Value"},
+      {"array-after-floor-division", "4 // 2\n[] of Item\n", "ArrayLiteral", "[] of Item"},
+      {"hash-after-floor-division", "4 // 2\n{} of Key => Value\n", "HashLiteral", "{} of Key => Value"},
+      {"array-after-semicolon", "1; [] of Item\n", "ArrayLiteral", "[] of Item"},
+      {"hash-after-semicolon", "1; {} of Key => Value\n", "HashLiteral", "{} of Key => Value"},
+    ]
+
+    cases.each do |label, source, expected_kind, literal_text|
+      revision, tree = compositional_type_grammar_expect_complete(source, "top-level-#{label}")
+      literals = tree.nodes.select { |node| node.kind.to_s == expected_kind }
+      literals.size.should eq(1), label
+
+      literal = literals.first
+      start_byte = source.index(literal_text).not_nil!.to_i64
+      literal.span.start_byte.should eq(start_byte), label
+      literal.span.end_byte.should eq(start_byte + literal_text.bytesize.to_i64), label
+      compositional_type_grammar_text(revision, literal.span).should eq(literal_text), label
+
+      if expected_kind == "ArrayLiteral"
+        literal.children.size.should eq(1), label
+        element_type = tree.resolve(literal.children.first)
+        element_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path), label
+        compositional_type_grammar_text(revision, element_type.span).should eq("Item"), label
+      else
+        literal.children.size.should eq(2), label
+        ["Key", "Value"].each_with_index do |name, index|
+          type = tree.resolve(literal.children[index])
+          type.kind.should eq(AdamasV2::SyntaxNodeKind::Path), label
+          compositional_type_grammar_text(revision, type.span).should eq(name), label
+        end
+      end
+
+      if label.includes?("after-char")
+        chars = tree.nodes.select do |node|
+          node.kind.to_s == "CharLiteral" && compositional_type_grammar_text(revision, node.span) == "'{'"
+        end
+        chars.size.should eq(1), label
+      elsif label.includes?("after-floor-division")
+        divisions = tree.nodes.select do |node|
+          node.kind.to_s == "Call" && node.name == "//" &&
+            compositional_type_grammar_text(revision, node.span) == "4 // 2"
+        end
+        divisions.size.should eq(1), label
+      end
+    end
+
+    following_declarations = [
+      {"array-semicolon-before-function", "[] of Item; def f() : Int32; 1; end\n", "ArrayLiteral", "[] of Item"},
+      {"hash-newline-before-function", "{} of Key => Value\ndef f() : Int32; 1; end\n", "HashLiteral", "{} of Key => Value"},
+    ]
+
+    following_declarations.each do |label, source, expected_kind, literal_text|
+      revision, tree = compositional_type_grammar_expect_complete(source, "top-level-#{label}")
+      literal = tree.nodes.find { |node| node.kind.to_s == expected_kind }.not_nil!
+      start_byte = source.index(literal_text).not_nil!.to_i64
+      literal.span.start_byte.should eq(start_byte), label
+      compositional_type_grammar_text(revision, literal.span).should eq(literal_text), label
+
+      result_types = tree.nodes.select do |node|
+        node.kind.to_s == "Path" && compositional_type_grammar_text(revision, node.span) == "Int32"
+      end
+      result_types.size.should eq(1), label
+      result_type = result_types.first
+      result_type.span.start_byte.should eq(source.index("Int32").not_nil!.to_i64), label
+      result_type.span.end_byte.should eq(result_type.span.start_byte + 5_i64), label
+    end
+  end
+end

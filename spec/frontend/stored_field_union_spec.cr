@@ -217,14 +217,48 @@ describe "nominal stored-field flat unions" do
     end
   end
 
-  it "keeps double-pipe and stored generic-arm unions outside flat Path admission" do
-    {
-      {"double-pipe", "class Cell\n  @value : Int32 || String\nend\n"},
-      {"generic-arm", "class Cell\n  @items : Array(Int32 | String)\nend\n"},
-    }.each do |label, source|
-      _revision, result = stored_field_union_parse(source)
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
-      result.tree.should be_nil
+  it "rejects malformed double-pipe unions independently of recursive type admission" do
+    _revision, result = stored_field_union_parse("class Cell\n  @value : Int32 || String\nend\n")
+    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+  end
+
+  it "admits a union nested under a stored field generic type argument" do
+    source = "class Cell\n  @items : Array(Int32 | String)\nend\n"
+    revision, result = stored_field_union_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    owner = tree.resolve(tree.root)
+    owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    body = tree.resolve(owner.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    body.children.size.should eq(1)
+    declaration = tree.resolve(body.children.first)
+    declaration.kind.should eq(AdamasV2::SyntaxNodeKind::TypeDeclaration)
+    declaration.children.size.should eq(2)
+    stored_field_union_assert_span(tree, declaration, "@items : Array(Int32 | String)")
+
+    target = tree.resolve(declaration.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@items")
+    stored_field_union_assert_span(tree, target, "@items")
+
+    generic = tree.resolve(declaration.children.last)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    stored_field_union_assert_span(tree, generic, "Array(Int32 | String)")
+    generic.children.size.should eq(2)
+    stored_field_union_path_names(tree, generic.children.first).should eq(["Array"])
+    union = tree.resolve(generic.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    stored_field_union_assert_span(tree, union, "Int32 | String")
+    union.children.size.should eq(2)
+    ["Int32", "String"].each_with_index do |spelling, index|
+      arm = tree.resolve(union.children[index])
+      arm.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      stored_field_union_assert_span(tree, arm, spelling)
     end
+    tree.nodes.each { |node| node.span.validate_for!(revision) }
   end
 end

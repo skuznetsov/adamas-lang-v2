@@ -609,18 +609,58 @@ describe AdamasV2::Parser do
     tree.nodes.each { |node| node.span.validate_for!(result.revision) }
   end
 
-  it "keeps deferred union, generic, and grouped type syntax tree-free" do
-    sources = {
-      "def union_case(x : A | B) : A | B\n  x\nend\n",
-      "def generic_case(x : Array(A?)) : Array(A?)\n  x\nend\n",
-      "def grouped_case(x : (A)) : (A)\n  x\nend\n",
-    }
+  it "publishes recursive union, generic, and grouped types in free-function slots" do
+    cases = [
+      {
+        "union",
+        "def union_case(x : A | B) : A | B\n  x\nend\n",
+        "UnionType",
+        "A | B",
+        ["Path", "Path"],
+        ["A", "B"],
+      },
+      {
+        "generic",
+        "def generic_case(x : Array(A?)) : Array(A?)\n  x\nend\n",
+        "GenericType",
+        "Array(A?)",
+        ["Path", "NilableType"],
+        ["Array", "A?"],
+      },
+      {
+        "grouped",
+        "def grouped_case(x : (A)) : (A)\n  x\nend\n",
+        "GroupedType",
+        "(A)",
+        ["Path"],
+        ["A"],
+      },
+    ]
 
-    sources.each do |source|
+    cases.each do |label, source, expected_kind, expected_spelling, child_kinds, child_spellings|
       result = parser_slice_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      function = tree.resolve(tree.root)
+      function.kind.to_s.should eq("FunctionDef")
+      signature = tree.resolve(function.children.first)
+      signature.kind.to_s.should eq("FunctionSignature")
+      parameter = tree.resolve(signature.children.first)
+      parameter.kind.to_s.should eq("Parameter")
+      parameter_type = tree.resolve(parameter.children.first)
+      parameter_type.kind.to_s.should eq(expected_kind)
+      parser_span_text(parameter_type.span, result.revision).should eq(expected_spelling)
+      parameter_type.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(child_kinds)
+      parameter_type.children.map { |ref| parser_span_text(tree.resolve(ref).span, result.revision) }
+        .should eq(child_spellings)
+
+      result_type = tree.resolve(signature.children.last)
+      result_type.kind.to_s.should eq(expected_kind)
+      parser_span_text(result_type.span, result.revision).should eq(expected_spelling)
+      result_type.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(child_kinds)
+      result_type.children.map { |ref| parser_span_text(tree.resolve(ref).span, result.revision) }
+        .should eq(child_spellings)
+      tree.nodes.each { |node| node.span.validate_for!(result.revision) }
     end
   end
 

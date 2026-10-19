@@ -249,7 +249,7 @@ describe "generic annotation owner guards" do
     error = expect_raises(ArgumentError) do
       generic_annotation_owner_guard_getter_in_method_body("class Box\n  getter items : Array(NodeRef)\nend\n")
     end
-    error.message.not_nil!.should eq("GenericType getter Call must be a direct NominalBody member")
+    error.message.not_nil!.should eq("typed nominal declaration must be a direct NominalBody member")
   end
 
   it "rejects direct and Nilable generic fields transplanted beneath MethodBody" do
@@ -260,7 +260,7 @@ describe "generic annotation owner guards" do
       error = expect_raises(ArgumentError) do
         generic_annotation_owner_guard_field_in_method_body(source)
       end
-      error.message.not_nil!.should eq("GenericType field TypeDeclaration must be a direct NominalBody member")
+      error.message.not_nil!.should eq("typed nominal declaration must be a direct NominalBody member")
     end
   end
 
@@ -268,14 +268,14 @@ describe "generic annotation owner guards" do
     error = expect_raises(ArgumentError) do
       generic_annotation_owner_guard_getter_in_block("class Box\n  getter items : Array(NodeRef)\nend\n")
     end
-    error.message.not_nil!.should eq("GenericType getter Call must be a direct NominalBody member")
+    error.message.not_nil!.should eq("typed nominal declaration must be a direct NominalBody member")
   end
 
   it "walks through NilableType before rejecting a getter transplanted beneath MethodBody" do
     error = expect_raises(ArgumentError) do
       generic_annotation_owner_guard_getter_in_method_body("class Box\n  getter items : Array(NodeRef)?\nend\n")
     end
-    error.message.not_nil!.should eq("GenericType getter Call must be a direct NominalBody member")
+    error.message.not_nil!.should eq("typed nominal declaration must be a direct NominalBody member")
   end
 
   it "rejects setter-like, parenthesized, and receiver getter Calls as generic owners" do
@@ -288,7 +288,7 @@ describe "generic annotation owner guards" do
       error = expect_raises(ArgumentError) do
         generic_annotation_owner_guard_invalid_getter_call(form, name, prefix, suffix, receiver)
       end
-      error.message.not_nil!.should eq("GenericType getter TypeDeclaration requires an exact implicit receiver-free getter Call")
+      error.message.not_nil!.should eq("typed getter declaration requires one source-owned getter Call")
     end
   end
 

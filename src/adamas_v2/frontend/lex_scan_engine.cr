@@ -517,7 +517,11 @@ module AdamasV2
 
     private def scan_operator_run : Nil
       start = @position
-      if @context.base_decision.empty_typed_hash? && matches_ascii?(start, "=>")
+      # Recursive type parsing may inspect the enclosing typed-hash separator
+      # while looking for another union arm. The type parser only observes
+      # this token; EmptyTypedHashParser remains its sole consumer.
+      if (@context.base_decision.empty_typed_hash? || @context.base_decision.type_syntax?) &&
+         matches_ascii?(start, "=>")
         @position += 2
         add_token(LexTokenKind::FatArrow, "=>", start, @position)
         return

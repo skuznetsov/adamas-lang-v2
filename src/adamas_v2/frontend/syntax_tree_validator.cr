@@ -11,14 +11,9 @@ module AdamasV2
       @shape_validator = nil.as(SyntaxNodeShapeValidator?)
       @if_chain_source_index = nil.as(IfChainSourceIndex?)
       @layout = SyntaxSourceLayout.new(@revision)
-      @receiver_generic_owner_validator = ReceiverMethodGenericAnnotationOwnerValidator.new(@nodes, @layout)
-      @validated_receiver_generic_roots = Set(Int32).new
     end
 
     def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef))
-      # The dedup set is scoped to this validation pass. Clear it before any
-      # checks so a reused validator cannot carry owner success across passes.
-      @validated_receiver_generic_roots.clear
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("syntax tree root must be the final arena node") unless @root.index == @nodes.size.to_i64 - 1
@@ -112,7 +107,6 @@ module AdamasV2
 
       named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, @nodes)
       nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index)
-      stored_field_union_owner = StoredFieldUnionOwnerValidator.new(@revision, @nodes, nominal_body_source_owner_fact)
       if @nodes.any? { |node| node.kind.include? }
         IncludeOwnershipValidator.new(@revision, @nodes, named_call_source_index, nominal_body_source_owner_fact)
           .validate_ownership!(parent_index)
@@ -159,8 +153,7 @@ module AdamasV2
 
       # IsAPredicate owns only its exact type child and the measured
       # receiver-free expression corridor. Run this after the complete parent
-      # and reachability facts exist, before generic/composition routes inspect
-      # that child.
+      # and reachability facts exist, before recursive type slots are checked.
       IsAPredicateOwnershipValidator.new(
         @revision,
         @nodes,
@@ -178,6 +171,7 @@ module AdamasV2
         visibility_receiver_method_owner_facts
       ).validate_ownership!(parent_index)
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
+      validate_type_declaration_owners!(parent_index, nominal_body_source_owner_fact)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       generic_applications = GenericApplicationOwnershipValidator.new(
         @nodes,
@@ -185,8 +179,7 @@ module AdamasV2
         begin_rescue_owner
       ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
-      validate_generic_type_ownership!(parent_index, generic_applications)
-      TypeCompositionOwnershipValidator.new(@revision, @nodes, @root, stored_field_union_owner).validate_ownership!(parent_index)
+      validate_recursive_type_child_ownership!(parent_index, generic_applications)
       validate_call_block_ownership!(
         parent_index,
         visibility_receiver_method_owner_facts,
@@ -361,212 +354,248 @@ module AdamasV2
       end
     end
 
-    private def validate_generic_type_ownership!(parent_index : Array(Int32), generic_applications : Set(Int32)) : Nil
+    private def validate_recursive_type_child_ownership!(
+      parent_index : Array(Int32),
+      generic_applications : Set(Int32),
+    ) : Nil
       @nodes.each_with_index do |node, index|
-        next unless node.kind.generic_type?
+        next unless recursive_type_constructor?(node)
 
-        current_index = index
-        loop do
-          owner_index = parent_index[current_index]
-          unless owner_index >= 0
-            raise ArgumentError.new("GenericType requires an admitted nominal annotation slot")
+        owner_index = parent_index[index]
+        if node.kind.union_type? && !is_a_union_type_target?(node, owner_index)
+          union_children = node.children.map { |child| @nodes[child.index.to_i32] }
+          unless @layout.valid_common_type_union_separator_gaps?(union_children)
+            raise ArgumentError.new("common type Union separators must not cross a line terminator")
           end
-
-          owner = @nodes[owner_index]
-          child_slot = owner.children.index(@nodes[current_index].ref)
-          case owner.kind
-          when .nilable_type?
-            unless owner.children.size == 1 && child_slot == 0
-              raise ArgumentError.new("NilableType may wrap GenericType only in an admitted annotation type slot")
-            end
-            current_index = owner_index
-          when .grouped_type?
-            unless owner.children.size == 1 && child_slot == 0
-              raise ArgumentError.new("GroupedType may wrap GenericType only in one exact type child slot")
-            end
-            current_index = owner_index
-          when .union_type?
-            unless child_slot && child_slot >= 0
-              raise ArgumentError.new("UnionType may contain GenericType only in an ordered arm slot")
-            end
-            current_index = owner_index
-          when .generic_type?
-            unless child_slot && child_slot > 0
-              raise ArgumentError.new("GenericType may contain nested types only in ordered argument slots")
-            end
-            current_index = owner_index
-          when .named_type_argument?
-            unless child_slot == 0 && owner.children.size == 1
-              raise ArgumentError.new("NamedTypeArgument must own exactly one type value")
-            end
-            generic_index = parent_index[owner_index]
-            unless generic_index >= 0 && @nodes[generic_index].kind.generic_type? &&
-                   child_slot_for(@nodes[generic_index], owner_index).try { |slot| slot > 0 }
-              raise ArgumentError.new("NamedTypeArgument must occupy an authenticated GenericType argument slot")
-            end
-            current_index = generic_index
-          when .generic_application?
-            unless child_slot && child_slot > 0 && generic_applications.includes?(owner_index)
-              raise ArgumentError.new("GenericType may occupy only an authenticated GenericApplication argument slot")
-            end
-            break
-          when .method_parameter?
-            unless child_slot == 0
-              raise ArgumentError.new("GenericType must occupy the restriction slot of MethodParameter")
-            end
-            validate_generic_method_parameter_owner!(current_index, owner_index, parent_index)
-            break
-          when .instance_variable_parameter?
-            unless child_slot == 0 && owner.children.size == 1
-              raise ArgumentError.new("GenericType must be the sole restriction of an instance-variable MethodParameter")
-            end
-            validate_generic_method_owner!(owner_index, parent_index, allow_visibility_wrapper: true)
-            break
-          when .method_signature?
-            unless child_slot == owner.children.size - 1
-              raise ArgumentError.new("GenericType must occupy the result slot of MethodSignature")
-            end
-            validate_generic_method_result_owner!(current_index, owner_index, parent_index)
-            break
-          when .type_declaration?
-            unless child_slot == 1
-              raise ArgumentError.new("GenericType must occupy the type slot of TypeDeclaration")
-            end
-            validate_generic_annotation_owner!(owner_index, parent_index)
-            break
-          when .is_a_predicate?
-            target = @nodes[current_index]
-            unless child_slot == 1 && owner.children.size == 2 && owner.children[1] == target.ref &&
-                   target.kind.generic_type? && target.children.size >= 2 &&
-                   target.children.all? { |ref| @nodes[ref.index.to_i32].kind.path? }
-              raise ArgumentError.new("GenericType requires the direct Path-based type child of IsAPredicate")
-            end
-            break
-          else
-            raise ArgumentError.new("GenericType is outside an admitted nominal annotation slot")
-          end
+        end
+        root_path_only_nilable = index == @root.index.to_i32 && node.kind.nilable_type? && path_through_nilable?(index)
+        unless root_path_only_nilable || owner_index >= 0 &&
+               valid_recursive_type_child_edge?(index, owner_index, parent_index, generic_applications)
+          raise ArgumentError.new("recursive type constructors must occupy a type child slot")
         end
       end
     end
 
-    private def child_slot_for(parent : SyntaxNode, child_index : Int32) : Int32?
-      parent.children.index(@nodes[child_index].ref)
+    private def is_a_union_type_target?(node : SyntaxNode, owner_index : Int32) : Bool
+      return false if owner_index < 0
+
+      owner = @nodes[owner_index]
+      owner.kind.is_a_predicate? && owner.children.size == 2 && owner.children[1] == node.ref
     end
 
-    private def validate_generic_annotation_owner!(declaration_index : Int32, parent_index : Array(Int32)) : Nil
-      declaration = @nodes[declaration_index]
-      target = @nodes[declaration.children.first.index.to_i32]
-      body_index = -1
+    private def path_through_nilable?(index : Int32) : Bool
+      cursor = @nodes[index]?
+      return false unless cursor
+      loop do
+        return true if cursor.kind.path?
+        return false unless cursor.kind.nilable_type? && cursor.children.size == 1
+        child = @nodes[cursor.children.first.index.to_i32]?
+        return false unless child
+        cursor = child
+      end
+    end
 
-      if target.kind.instance_variable?
-        body_index = parent_index[declaration_index]
-        unless body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
-               @nodes[body_index].children.includes?(declaration.ref)
-          raise ArgumentError.new("GenericType field TypeDeclaration must be a direct NominalBody member")
-        end
-      elsif target.kind.var?
-        property_call_index = parent_index[declaration_index]
-        if property_call_index >= 0
-          property_call = @nodes[property_call_index]
-          if property_call.kind.call? && property_call.name == "property" &&
-             property_call.call_form.try(&.nominal_property?) == true
-            # Property ownership and source spelling were proved before this
-            # generic-slot walk; keep the existing getter route below intact.
-            return
-          end
-        end
+    private def recursive_type_constructor?(node : SyntaxNode) : Bool
+      node.kind.in?(SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+    end
 
-        target_name = target.name
-        unless target_name && @layout.valid_identifier_spelling?(target_name) && @layout.span_matches?(target.span, target_name)
-          raise ArgumentError.new("GenericType getter TypeDeclaration target must match one source-owned identifier")
-        end
-        call_index = parent_index[declaration_index]
-        unless call_index >= 0
-          raise ArgumentError.new("GenericType getter TypeDeclaration requires an exact implicit receiver-free getter Call")
-        end
-        call = @nodes[call_index]
-        unless call.kind.call? && call.name == "getter" && call.call_form.try(&.implicit_arguments?) == true &&
-               call.children.size == 1 && call.children.first == declaration.ref && !call.name_span.nil?
-          raise ArgumentError.new("GenericType getter TypeDeclaration requires an exact implicit receiver-free getter Call")
-        end
-        body_index = parent_index[call_index]
-        unless body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
-               @nodes[body_index].children.includes?(call.ref)
-          raise ArgumentError.new("GenericType getter Call must be a direct NominalBody member")
-        end
+    private def valid_recursive_type_child_edge?(
+      child_index : Int32,
+      owner_index : Int32,
+      parent_index : Array(Int32),
+      generic_applications : Set(Int32),
+    ) : Bool
+      child = @nodes[child_index]
+      owner = @nodes[owner_index]
+      slot = owner.children.index(child.ref)
+      return false unless slot
+
+      case owner.kind
+      when .nilable_type?, .grouped_type?
+        owner.children.size == 1 && slot == 0
+      when .union_type?
+        slot >= 0
+      when .generic_type?
+        slot > 0
+      when .named_type_argument?
+        return false unless owner.children.size == 1 && slot == 0
+        generic_index = parent_index[owner_index]?
+        return false unless generic_index && generic_index >= 0
+        generic = @nodes[generic_index]
+        generic.kind.generic_type? && generic.children.index(owner.ref).try { |generic_slot| generic_slot > 0 } == true
       else
-        raise ArgumentError.new("GenericType TypeDeclaration requires an instance-variable field or getter target")
+        valid_recursive_type_root_slot?(owner, slot, owner_index, parent_index, generic_applications)
       end
-
-      validate_generic_annotation_nominal_owner!(body_index, parent_index)
     end
 
-    private def validate_generic_annotation_nominal_owner!(body_index : Int32, parent_index : Array(Int32)) : Nil
-      owner_index = parent_index[body_index]
+    private def valid_recursive_type_root_slot?(
+      owner : SyntaxNode,
+      slot : Int32,
+      owner_index : Int32,
+      parent_index : Array(Int32),
+      generic_applications : Set(Int32),
+    ) : Bool
+      children = owner.children
+      case owner.kind
+      when .generic_application?
+        slot > 0 && generic_applications.includes?(owner_index)
+      when .is_a_predicate?
+        children.size == 2 && slot == 1
+      when .parameter?, .proc_literal_parameter?
+        children.size == 1 && slot == 0 &&
+          (owner.kind.parameter? ? valid_function_parameter_owner?(owner_index, parent_index) : valid_proc_literal_parameter_owner?(owner_index, parent_index))
+      when .method_parameter?
+        (children.size == 1 || children.size == 2 && @nodes[children[1].index.to_i32].kind.parameter_default?) && slot == 0 &&
+          valid_method_parameter_owner?(owner_index, parent_index)
+      when .instance_variable_parameter?
+        (children.size == 1 || children.size == 2 && @nodes[children[1].index.to_i32].kind.parameter_default?) && slot == 0 &&
+          valid_method_parameter_owner?(owner_index, parent_index)
+      when .function_signature?
+        !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
+      when .method_signature?
+        !children.empty? && slot == children.size - 1 && valid_method_signature_owner?(owner_index, parent_index)
+      when .type_declaration?
+        (children.size == 2 || children.size == 3) && slot == 1
+      when .typed_local_declaration?
+        children.size == 3 && slot == 1
+      when .type_alias?
+        children.size == 2 && slot == 1
+      when .array_literal?
+        children.size == 1 && slot == 0
+      when .hash_literal?
+        children.size == 2 && slot.in?(0, 1)
+      when .nilable_cast?
+        children.size == 2 && slot == 1 && path_through_nilable?(children[slot].index.to_i32)
+      else
+        false
+      end
+    end
+
+    private def valid_function_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
+      signature_index = parent_index[parameter_index]?
+      return false unless signature_index && signature_index >= 0
+      signature = @nodes[signature_index]
+      return false unless signature.kind.function_signature?
+      slot = signature.children.index(@nodes[parameter_index].ref)
+      return false unless slot && slot < signature.children.size - 1
+      valid_function_signature_owner?(signature_index, parent_index)
+    end
+
+    private def valid_function_signature_owner?(signature_index : Int32, parent_index : Array(Int32)) : Bool
+      function_index = parent_index[signature_index]?
+      return false unless function_index && function_index >= 0
+      function = @nodes[function_index]
+      return false unless function.kind.function_def? && function.children.size == 2 &&
+                          function.children.first == @nodes[signature_index].ref &&
+                          @nodes[function.children[1].index.to_i32].kind.function_body?
+
+      root_index = @root.index.to_i32
+      function_parent = parent_index[function_index]?
+      return false unless function_parent
+
+      function_index == root_index ||
+        (function_parent == root_index && @nodes[root_index].kind.expressions?)
+    end
+
+    private def valid_proc_literal_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
+      proc_index = parent_index[parameter_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_literal = @nodes[proc_index]
+      return false unless proc_literal.kind.proc_literal?
+      slot = proc_literal.children.index(@nodes[parameter_index].ref)
+      return false unless slot
+      slot > 0 && slot < proc_literal.children.size - 1
+    end
+
+    private def valid_method_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
+      signature_index = parent_index[parameter_index]?
+      return false unless signature_index && signature_index >= 0
+      signature = @nodes[signature_index]
+      return false unless signature.kind.method_signature?
+      slot = signature.children.index(@nodes[parameter_index].ref)
+      return false unless slot && slot < method_signature_parameter_limit(signature)
+      valid_method_signature_owner?(signature_index, parent_index)
+    end
+
+    private def method_signature_parameter_limit(signature : SyntaxNode) : Int32
+      last_ref = signature.children.last?
+      has_result = if last_ref
+                     @nodes[last_ref.index.to_i32].kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
+                       SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::SelfType)
+                   else
+                     false
+                   end
+      signature.children.size - (has_result ? 1 : 0)
+    end
+
+    private def valid_method_signature_owner?(signature_index : Int32, parent_index : Array(Int32)) : Bool
+      method_index = parent_index[signature_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]
+      return false unless method.kind.method_def?
+      receiver_bearing = receiver_bearing_method?(method)
+      signature_slot = receiver_bearing ? 1 : 0
+      return false unless method.children[signature_slot]? == @nodes[signature_index].ref
+      return true if receiver_bearing # Receiver-bearing ownership was authenticated above.
+
+      ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+        .valid?(method_index, parent_index, allow_visibility_wrapper: true)
+    end
+
+    private def validate_type_declaration_owners!(
+      parent_index : Array(Int32),
+      source_owner_fact : NominalBodySourceOwnerFact,
+    ) : Nil
+      @nodes.each_with_index do |declaration, index|
+        next unless declaration.kind.type_declaration?
+
+        target_ref = declaration.children.first?
+        target = target_ref ? @nodes[target_ref.index.to_i32] : nil
+        next unless target
+
+        if target.kind.instance_variable?
+          validate_type_declaration_member_owner!(index, parent_index, source_owner_fact)
+          next
+        end
+        next unless target.kind.var?
+
+        call_index = parent_index[index]
+        call = call_index >= 0 ? @nodes[call_index] : nil
+        if call && call.kind.call? && call.call_form.try(&.nominal_property?) == true
+          # PropertyMemberOwnershipValidator has already authenticated this edge.
+          next
+        end
+
+        name = target.name
+        unless name && @layout.valid_identifier_spelling?(name) && @layout.span_matches?(target.span, name) &&
+               call && call.kind.call? && call.name == "getter" &&
+               call.call_form.try(&.implicit_arguments?) == true && call.children.size == 1 &&
+               call.children.first == declaration.ref && !call.name_span.nil?
+          raise ArgumentError.new("typed getter declaration requires one source-owned getter Call")
+        end
+        validate_type_declaration_member_owner!(call_index, parent_index, source_owner_fact)
+      end
+    end
+
+    private def validate_type_declaration_member_owner!(
+      member_index : Int32,
+      parent_index : Array(Int32),
+      source_owner_fact : NominalBodySourceOwnerFact,
+    ) : Nil
+      member = @nodes[member_index]
+      body_index = parent_index[member_index]?
+      unless body_index && body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
+             @nodes[body_index].children.includes?(member.ref)
+        raise ArgumentError.new("typed nominal declaration must be a direct NominalBody member")
+      end
+
       body = @nodes[body_index]
-      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-             @nodes[owner_index].children.last? == body.ref
-        raise ArgumentError.new("GenericType requires the final NominalBody of a ModuleDef/ClassDef owner")
+      owner_index = parent_index[body_index]?
+      unless owner_index && owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
+             @nodes[owner_index].children.last? == body.ref && source_owner_fact.valid_owner?(owner_index.to_i32)
+        raise ArgumentError.new("typed nominal declaration requires the authenticated final NominalBody of a ClassDef/ModuleDef")
       end
-    end
-
-    private def validate_generic_method_owner!(slot_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Nil
-      signature_index = if @nodes[slot_index].kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
-                          parent_index[slot_index]
-                        else
-                          slot_index
-                        end
-      unless signature_index >= 0 && @nodes[signature_index].kind.method_signature?
-        raise ArgumentError.new("GenericType requires a MethodSignature owner")
-      end
-
-      method_index = parent_index[signature_index]
-      unless method_index >= 0
-        raise ArgumentError.new("GenericType requires a direct receiver-free nominal MethodDef")
-      end
-      owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
-      unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper)
-        raise ArgumentError.new("GenericType requires an admitted receiver-free nominal MethodDef owner")
-      end
-    end
-
-    private def validate_generic_method_parameter_owner!(
-      root_index : Int32,
-      parameter_index : Int32,
-      parent_index : Array(Int32),
-    ) : Nil
-      signature_index = parent_index[parameter_index]
-      method_index = signature_index >= 0 ? parent_index[signature_index] : -1
-      if method_index >= 0 && method_index < @nodes.size && receiver_bearing_method?(@nodes[method_index])
-        unless @validated_receiver_generic_roots.includes?(root_index)
-          unless @receiver_generic_owner_validator.valid_parameter_root?(root_index, parameter_index, signature_index, method_index, parent_index)
-            raise ArgumentError.new("GenericType requires the exact ordinary parameter slot of a direct self-method owner")
-          end
-          @validated_receiver_generic_roots << root_index
-        end
-        return
-      end
-
-      validate_generic_method_owner!(parameter_index, parent_index, allow_visibility_wrapper: true)
-    end
-
-    private def validate_generic_method_result_owner!(
-      root_index : Int32,
-      signature_index : Int32,
-      parent_index : Array(Int32),
-    ) : Nil
-      method_index = parent_index[signature_index]
-      if method_index >= 0 && method_index < @nodes.size && receiver_bearing_method?(@nodes[method_index])
-        unless @validated_receiver_generic_roots.includes?(root_index)
-          unless @receiver_generic_owner_validator.valid_result_root?(root_index, signature_index, method_index, parent_index)
-            raise ArgumentError.new("GenericType requires the final result slot of a direct self-method owner")
-          end
-          @validated_receiver_generic_roots << root_index
-        end
-        return
-      end
-
-      validate_generic_method_owner!(signature_index, parent_index, allow_visibility_wrapper: false)
     end
 
     private def typed_parameter_default_slot?(children : Array(NodeRef), default_ref : NodeRef, allow_self_type : Bool) : Bool
@@ -574,9 +603,11 @@ module AdamasV2
 
       restriction = @nodes[children.first.index.to_i32]
       allowed = if allow_self_type
-                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
+                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
+                    SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
                 else
-                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType)
+                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
+                    SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
                 end
       allowed
     end
@@ -727,8 +758,9 @@ module AdamasV2
       end
 
       result = @nodes[signature.children.last.index.to_i32]
-      unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
-        raise ArgumentError.new("receiver-bearing MethodDef requires a Path, NilableType, SelfType, or GenericType result")
+      unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
+               SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+        raise ArgumentError.new("receiver-bearing MethodDef requires a recursive type or SelfType result")
       end
 
       parameter_refs = signature.children[0...-1]
@@ -738,8 +770,9 @@ module AdamasV2
           raise ArgumentError.new("receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults")
         end
         restriction = @nodes[parameter.children.first.index.to_i32]
-        unless restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType)
-          raise ArgumentError.new("receiver-bearing MethodDef parameters require one Path, NilableType, or GenericType restriction")
+        unless restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
+                 SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+          raise ArgumentError.new("receiver-bearing MethodDef parameters require one recursive type restriction")
         end
       end
     end

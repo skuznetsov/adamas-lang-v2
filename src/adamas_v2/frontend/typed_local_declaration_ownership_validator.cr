@@ -49,16 +49,10 @@ module AdamasV2
         raise ArgumentError.new("TypedLocalDeclaration requires exactly three ordered slots")
       end
       type = @nodes[refs[1].index.to_i32]
-      valid = if type.kind.path?
-                true
-              elsif type.kind.nilable_type? && type.children.size == 1
-                child = @nodes[type.children.first.index.to_i32]
-                child.kind.path?
-              else
-                false
-              end
+      valid = type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
       unless valid
-        raise ArgumentError.new("TypedLocalDeclaration type must be Path or one NilableType(Path)")
+        raise ArgumentError.new("TypedLocalDeclaration type must be a recursive type")
       end
     end
   end

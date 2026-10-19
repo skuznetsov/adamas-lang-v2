@@ -41,6 +41,40 @@ module AdamasV2
       lexed.reconstruct(revision).should eq(revision.bytes)
     end
 
+    it "lets TypeSyntax observe but not consume an owning typed-hash arrow" do
+      source = "Key=>Value"
+      revision = LexScanCursorSpecHelpers.revision(source)
+      cursor = TokenCursor.new(revision)
+      cursor.current_token.not_nil!.value.should eq("Key")
+      cursor.advance_raw(1)
+      before_arrow = cursor.committed_checkpoint
+      before_arrow.position.should eq(3)
+
+      observed = cursor.with_decision(LexScanDecision::TypeSyntax) do
+        token = cursor.current_token.not_nil!
+        token.kind.should eq(LexTokenKind::FatArrow)
+        token
+      end
+      observed.span.start_byte.should eq(3_i64)
+      observed.span.end_byte.should eq(5_i64)
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.committed_checkpoint.same?(before_arrow).should be_true
+
+      legacy = cursor.raw_item_at(0).as(ParseUnsupported)
+      legacy.span.start_byte.should eq(3_i64)
+      cursor.committed_checkpoint.same?(before_arrow).should be_true
+
+      owner = cursor.with_decision(LexScanDecision::EmptyTypedHash) do
+        token = cursor.current_token.not_nil!
+        token.kind.should eq(LexTokenKind::FatArrow)
+        cursor.advance_raw(1)
+        token
+      end
+      owner.span.start_byte.should eq(3_i64)
+      cursor.decision.should eq(LexScanDecision::Legacy)
+      cursor.current_token.not_nil!.value.should eq("Value")
+    end
+
     it "rescans a TypeColon when consume switches back to NotTypeColon" do
       revision = LexScanCursorSpecHelpers.revision("x : T")
       cursor = LexScanCursor.new(revision)

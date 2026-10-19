@@ -36,11 +36,6 @@ module AdamasV2
           statements,
           allow_self_receiver: true,
           allow_self_parameter: true,
-          parameter_type_position: TypeParsePosition::NominalMethodParameter,
-          instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
-          result_type_position: TypeParsePosition::NominalMethodResult,
-          receiver_parameter_type_position: TypeParsePosition::ReceiverMethodParameter,
-          receiver_result_type_position: TypeParsePosition::ReceiverMethodResult,
           allow_multiline_typed_header: true,
           allow_direct_self_case: true
         )
@@ -252,9 +247,6 @@ module AdamasV2
                  @methods.parse_definition(
                    declaration,
                    visibility_method_body_statements(selected_statements),
-                   parameter_type_position: TypeParsePosition::NominalMethodParameter,
-                   instance_variable_parameter_type_position: TypeParsePosition::NominalInstanceVariableParameter,
-                   result_type_position: TypeParsePosition::VisibilityNominalMethodResult,
                    allow_multiline_typed_header: true
                  )
                end
@@ -329,14 +321,8 @@ module AdamasV2
       end
       @session.consume_item
       @session.skip_horizontal_space
-      value = @expressions.parse_type("module type-alias RHS", TypeParsePosition::ModuleAlias)
+      value = @expressions.parse_type("module type-alias RHS")
       value_node = @session.node_for(value)
-      valid_value = value_node.kind.path? ||
-                    value_node.kind.union_type? && value_node.children.size >= 2 &&
-                    value_node.children.all? { |arm| @session.node_for(arm).kind.path? }
-      unless valid_value
-        @session.unsupported(value_node.span, "module type-alias RHS must be a Path or flat Path union")
-      end
 
       @session.append(
         SyntaxNodeKind::TypeAlias,
@@ -374,7 +360,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      path = @expressions.parse_type("instance-variable", TypeParsePosition::NominalStoredField)
+      path = @expressions.parse_type("instance-variable")
       target = @session.append(SyntaxNodeKind::InstanceVariable, variable.span, name: variable.value)
       @session.append(
         SyntaxNodeKind::TypeDeclaration,
@@ -496,7 +482,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      type = @expressions.parse_type("getter", TypeParsePosition::NominalGetter)
+      type = @expressions.parse_type("getter")
       type_span = @session.span_for(type)
       target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
       declaration = @session.append(

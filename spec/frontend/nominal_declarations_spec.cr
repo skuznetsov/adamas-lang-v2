@@ -1480,13 +1480,44 @@ describe AdamasV2::Parser do
     unsupported_sources = [
       "module A :: B\nend",
       "if true\n  module A\n  end\nelse\n  1\nend",
-      "def generic(x : Array(Int32)) : Int32\n  1\nend",
       "def union(x : Int32 | String) : Int32\n  1\nend",
     ]
     unsupported_sources.each do |source|
       result = nominal_parser_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
       result.tree.should be_nil
+    end
+
+    admitted_function_types = [
+      {"generic-parameter", "def generic(x : Array(Int32)) : Int32\n  1\nend", "GenericType", "Array(Int32)", ["Array", "Int32"]},
+      {"union-parameter", "def union_parameter(x : Int32 | String) : Int32\n  1\nend", "UnionType", "Int32 | String", ["Int32", "String"]},
+    ]
+    admitted_function_types.each do |label, source, expected_kind, expected_type, expected_children|
+      result = nominal_parser_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      function = tree.resolve(tree.root)
+      function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+      signature = tree.resolve(function.children.first)
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+      parameter = tree.resolve(signature.children.first)
+      parameter.kind.should eq(AdamasV2::SyntaxNodeKind::Parameter)
+      parameter_type = tree.resolve(parameter.children.first)
+      parameter_type.kind.to_s.should eq(expected_kind)
+      parameter_type.span.validate_for!(result.revision)
+      String.new(result.revision.bytes[parameter_type.span.start_byte.to_i...parameter_type.span.end_byte.to_i])
+        .should eq(expected_type)
+      parameter_type.children.size.should eq(2)
+      parameter_type.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+      parameter_type.children.map do |ref|
+        path = tree.resolve(ref)
+        path.children.size.should eq(1)
+        tree.resolve(path.children.first).name
+      end.should eq(expected_children)
+      result_type = tree.resolve(signature.children.last)
+      result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      result_type.children.size.should eq(1)
+      tree.resolve(result_type.children.first).name.should eq("Int32")
     end
 
     qualified_value = nominal_parser_result("Foo::Bar")

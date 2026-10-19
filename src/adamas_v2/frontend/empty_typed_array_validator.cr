@@ -2,12 +2,13 @@ require "set"
 
 module AdamasV2
   # Rechecks the exact source-backed ArrayLiteral shape at publication. This
-  # is intentionally independent of HashLiteral validation and recognizes no
-  # other bracket form.
+  # remains independent of HashLiteral shape validation.
   private class EmptyTypedArrayValidator
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
-      @source_index = EmptyTypedArraySourceIndex.new(@revision)
-      @source_text = String.new(@revision.bytes)
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      @source_index : TypedLiteralSourceIndex,
+    )
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
@@ -18,15 +19,25 @@ module AdamasV2
 
       unless input.revision.id == @revision.id && node.kind.array_literal? &&
              valid_metadata_absence?(node) && children.size == 1 && refs.size == 1 &&
-             children.first.ref == refs.first && children.first.kind.path?
-        raise ArgumentError.new("ArrayLiteral requires exactly one ordered element Path child and no metadata")
+             children.first.ref == refs.first && valid_type_child?(children.first)
+        raise ArgumentError.new("ArrayLiteral requires exactly one ordered recursive type child and no metadata")
       end
 
-      type_path = children.first
-      type_path.span.validate_for!(@revision)
-      unless valid_relative_path?(type_path) && type_path.span.start_byte >= node.span.start_byte &&
-             type_path.span.end_byte == node.span.end_byte && valid_array_source_layout?(node, type_path)
-        raise ArgumentError.new("ArrayLiteral requires source-owned adjacent brackets, of, and one relative Path")
+      type_node = children.first
+      type_node.span.validate_for!(@revision)
+      unless type_node.span.start_byte >= node.span.start_byte &&
+             type_node.span.end_byte == node.span.end_byte && valid_type_source_span?(type_node) &&
+             valid_array_source_layout?(node, type_node)
+        raise ArgumentError.new("ArrayLiteral requires source-owned adjacent brackets, of, and one recursive type")
+      end
+    end
+
+    private def valid_type_child?(node : SyntaxNode) : Bool
+      case node.kind.to_s
+      when "Path", "GenericType", "NilableType", "GroupedType", "UnionType"
+        true
+      else
+        false
       end
     end
 
@@ -36,27 +47,24 @@ module AdamasV2
         node.end_span.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty?
     end
 
-    private def valid_relative_path?(path : SyntaxNode) : Bool
-      return false unless path.kind.path? && path.children.size == 1 && !path.path_is_absolute &&
-                          valid_metadata_absence?(path)
-
-      spelling = @source_text.byte_slice(path.span.start_byte.to_i, (path.span.end_byte - path.span.start_byte).to_i)
-      @layout.keyword_span_matches?(path.span, spelling)
+    private def valid_type_source_span?(type_node : SyntaxNode) : Bool
+      spelling = String.new(@revision.bytes[type_node.span.start_byte.to_i...type_node.span.end_byte.to_i])
+      @layout.keyword_span_matches?(type_node.span, spelling)
     end
 
-    private def valid_array_source_layout?(node : SyntaxNode, type_path : SyntaxNode) : Bool
+    private def valid_array_source_layout?(node : SyntaxNode, type_node : SyntaxNode) : Bool
       start_byte = node.span.start_byte
       finish_byte = node.span.end_byte
       return false unless start_byte < finish_byte && @layout.span_matches_at?(start_byte, "[]") &&
-                          type_path.span.end_byte == finish_byte && @source_index.authored_open_bracket?(start_byte)
+                          type_node.span.end_byte == finish_byte && @source_index.authored_open_bracket?(start_byte)
 
       close = start_byte + 1
-      of_start = next_horizontal_marker(close + 1, type_path.span.start_byte, "of")
+      of_start = next_horizontal_marker(close + 1, type_node.span.start_byte, "of")
       return false unless of_start
       after_of = of_start + 2
 
-      horizontal_only?(close + 1, of_start) && after_of < type_path.span.start_byte &&
-        horizontal_only?(after_of, type_path.span.start_byte)
+      horizontal_only?(close + 1, of_start) && after_of < type_node.span.start_byte &&
+        horizontal_only?(after_of, type_node.span.start_byte)
     end
 
     private def next_horizontal_marker(start_byte : Int64, finish_byte : Int64, marker : String) : Int64?
@@ -169,9 +177,10 @@ module AdamasV2
   # This index uses the shared scanner to authenticate opening brackets in
   # already admitted source. Opaque constructs and scanner events outside
   # this lexical slice stop the walk instead of exposing their contents.
-  private class EmptyTypedArraySourceIndex
+  private class TypedLiteralSourceIndex
     @bytes : Bytes
     @open_brackets : Set(Int64)
+    @open_braces : Set(Int64)
     @cursor : LexScanCursor?
     @ordinary_context : LexScanContext
     @type_syntax_context : LexScanContext
@@ -181,6 +190,7 @@ module AdamasV2
     def initialize(@revision : SourceRevision)
       @bytes = @revision.bytes
       @open_brackets = Set(Int64).new
+      @open_braces = Set(Int64).new
       @lexical_roles = EmptyTypedArrayLexicalRoles.new
       @stopped = !@revision.valid_utf8?
       @cursor = LexScanCursor.new(@revision) unless @stopped
@@ -201,6 +211,12 @@ module AdamasV2
       return false if offset < 0 || offset >= @revision.byte_size
       index_through(offset) unless @stopped
       @open_brackets.includes?(offset)
+    end
+
+    def authored_open_brace?(offset : Int64) : Bool
+      return false if offset < 0 || offset >= @revision.byte_size
+      index_through(offset) unless @stopped
+      @open_braces.includes?(offset)
     end
 
     private def index_through(offset : Int64) : Nil
@@ -232,8 +248,12 @@ module AdamasV2
 
         case candidate.event_kind
         when .token?
-          if candidate.token_kind.try(&.left_bracket?)
-            @open_brackets << candidate.start_byte.to_i64
+          if token_kind = candidate.token_kind
+            if token_kind.left_bracket?
+              @open_brackets << candidate.start_byte.to_i64
+            elsif token_kind.left_brace?
+              @open_braces << candidate.start_byte.to_i64
+            end
           end
         when .trivia?
         else
@@ -269,19 +289,31 @@ module AdamasV2
     private def opaque_prefix_boundary_at?(position : Int32) : Bool
       return false if position < 0 || position >= @bytes.size
 
-      if @bytes[position] == 0x7b_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x7b_u8
+      byte = @bytes[position]
+      return true if byte == 0x00_u8
+      return true if location_directive_at?(position)
+
+      if byte == 0x7b_u8 && position + 1 < @bytes.size && @bytes[position + 1].in?(0x7b_u8, 0x25_u8)
         return true
       end
 
-      # The scanner's bounded symbol alphabet does not include :[]; admit its
-      # brackets only when the preceding colon has an authenticated role.
-      if @bytes[position] == 0x3a_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x5b_u8
+      # The scanner's bounded symbol alphabet does not include :[] or :{};
+      # admit their delimiters only when the preceding colon is a named key.
+      if byte == 0x3a_u8 && position + 1 < @bytes.size && @bytes[position + 1].in?(0x5b_u8, 0x7b_u8)
         return !@lexical_roles.source_colon_allowed?
       end
 
-      return false unless @bytes[position] == 0x3c_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x3c_u8
+      return true if byte.in?(0x25_u8, 0x5c_u8, 0x60_u8)
+      return false unless byte == 0x3c_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x3c_u8
       shift_operand = position + 2
       shift_operand >= @bytes.size || !@bytes[shift_operand].in?(0x20_u8, 0x09_u8)
+    end
+
+    private def location_directive_at?(position : Int32) : Bool
+      return false unless @bytes[position] == 0x23_u8 && position + 5 < @bytes.size
+      @bytes[position + 1] == 0x3c_u8 && @bytes[position + 2] == 0x6c_u8 &&
+        @bytes[position + 3] == 0x6f_u8 && @bytes[position + 4] == 0x63_u8 &&
+        @bytes[position + 5] == 0x3a_u8
     end
   end
 end

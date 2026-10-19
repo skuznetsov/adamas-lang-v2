@@ -112,11 +112,24 @@ module AdamasV2
       end
       @session.consume_item
 
+      unless path_through_nilable_target?(target)
+        @session.unsupported(@session.span_for(target), "nilable cast targets require a Path optionally wrapped in NilableType")
+      end
+
       @session.append(
         SyntaxNodeKind::NilableCast,
         @session.source_span(receiver_span.start_byte, closing.span.end_byte),
         children: [receiver, target]
       )
+    end
+
+    private def path_through_nilable_target?(target : NodeRef) : Bool
+      node = @session.node_for(target)
+      loop do
+        return true if node.kind.path?
+        return false unless node.kind.nilable_type? && node.children.size == 1
+        node = @session.node_for(node.children.first)
+      end
     end
 
     private def parse_type_target : NodeRef

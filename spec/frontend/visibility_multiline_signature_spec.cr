@@ -54,7 +54,7 @@ describe "receiver-free visibility multiline signatures" do
         methods = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef)
         methods.size.should eq(1), id
         method = methods.first
-        method.name.should eq("build") if id.in?("multiline_generic_ordinary_private", "singleline_generic_ivar_private", "multiline_ivar_top_union_private", "multiline_generic_ivar_nested_union_private")
+        method.name.should eq("build") if id.in?("multiline_generic_ordinary_private", "singleline_generic_ivar_private", "multiline_ivar_top_union_private", "multiline_generic_ivar_nested_union_private", "generic_result_private", "generic_ivar_default_private")
         method.name.should eq("initialize") if id.in?("mixed_direct_multiline_int_ivar_int", "mixed_private_multiline_int_ivar_int", "protected_unqualified_multiline_ivar_guard") || id.starts_with?("nominal_") || id == "scalar_emission_plan_initialize" || id == "project_nominal_snapshot_initialize"
         method.name.should eq("fetch") if id == "private_unqualified_multiline_default_guard"
         method.children.size.should eq(2), id
@@ -124,14 +124,95 @@ describe "receiver-free visibility multiline signatures" do
     tree.resolve(second_parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
   end
 
-  it "keeps generic results, self parameters, unsupported layouts, and nested ivar unions refused" do
+  it "publishes source-owned nested ivar unions, generic defaults, and generic method results" do
+    nested_id = "multiline_generic_ivar_nested_union_private"
+    nested_row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == nested_id }.not_nil!
+    nested_source = visibility_multiline_signature_source(nested_row)
+    nested_result = visibility_multiline_signature_parse(nested_source, nested_id)
+    nested_tree = nested_result.tree.not_nil!
+    ivar_parameter = visibility_multiline_signature_nodes(nested_tree, AdamasV2::SyntaxNodeKind::InstanceVariableParameter).first
+    nested_type = nested_tree.resolve(ivar_parameter.children.first)
+    nested_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    nested_type.span.validate_for!(nested_result.revision)
+    nested_source.byte_slice(
+      nested_type.span.start_byte.to_i32,
+      (nested_type.span.end_byte - nested_type.span.start_byte).to_i32
+    ).should eq("Array(Int32 | String)")
+    nested_tree.resolve(nested_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    union = nested_tree.resolve(nested_type.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    union.span.validate_for!(nested_result.revision)
+    nested_source.byte_slice(
+      union.span.start_byte.to_i32,
+      (union.span.end_byte - union.span.start_byte).to_i32
+    ).should eq("Int32 | String")
+    union.children.each do |arm_ref|
+      arm = nested_tree.resolve(arm_ref)
+      arm.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      arm.span.validate_for!(nested_result.revision)
+    end
+
+    default_id = "generic_ivar_default_private"
+    default_row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == default_id }.not_nil!
+    default_source = visibility_multiline_signature_source(default_row)
+    default_result = visibility_multiline_signature_parse(default_source, default_id)
+    default_tree = default_result.tree.not_nil!
+    ivar_parameter = visibility_multiline_signature_nodes(default_tree, AdamasV2::SyntaxNodeKind::InstanceVariableParameter).first
+    ivar_parameter.children.size.should eq(2)
+    restriction = default_tree.resolve(ivar_parameter.children.first)
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    restriction.span.validate_for!(default_result.revision)
+    default_source.byte_slice(
+      restriction.span.start_byte.to_i32,
+      (restriction.span.end_byte - restriction.span.start_byte).to_i32
+    ).should eq("Array(Int32)")
+    restriction.children.each do |child_ref|
+      child = default_tree.resolve(child_ref)
+      child.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      child.span.validate_for!(default_result.revision)
+    end
+    parameter_default = default_tree.resolve(ivar_parameter.children.last)
+    parameter_default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    parameter_default.span.validate_for!(default_result.revision)
+    default_source.byte_slice(
+      parameter_default.span.start_byte.to_i32,
+      (parameter_default.span.end_byte - parameter_default.span.start_byte).to_i32
+    ).should eq("= [] of Int32")
+    parameter_default.children.size.should eq(1)
+    default_literal = default_tree.resolve(parameter_default.children.first)
+    default_literal.kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+    default_literal.span.validate_for!(default_result.revision)
+    default_source.byte_slice(
+      default_literal.span.start_byte.to_i32,
+      (default_literal.span.end_byte - default_literal.span.start_byte).to_i32
+    ).should eq("[] of Int32")
+
+    result_id = "generic_result_private"
+    result_row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == result_id }.not_nil!
+    result_source = visibility_multiline_signature_source(result_row)
+    result = visibility_multiline_signature_parse(result_source, result_id)
+    tree = result.tree.not_nil!
+    method = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef).first
+    signature = tree.resolve(method.children.first)
+    generic_result = tree.resolve(signature.children.last)
+    generic_result.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    generic_result.span.validate_for!(result.revision)
+    result_source.byte_slice(
+      generic_result.span.start_byte.to_i32,
+      (generic_result.span.end_byte - generic_result.span.start_byte).to_i32
+    ).should eq("Array(Int32)")
+    generic_result.children.each do |child_ref|
+      child = tree.resolve(child_ref)
+      child.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      child.span.validate_for!(result.revision)
+    end
+  end
+
+  it "keeps self parameters, unsupported layouts, and root visibility wrappers refused" do
     {
-      "generic_result_private",
       "self_parameter_private",
       "untyped_multiline_private",
       "default_rhs_linebreak_private",
-      "generic_ivar_default_private",
-      "multiline_generic_ivar_nested_union_private",
       "root_visibility_wrapper",
     }.each do |id|
       row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == id }.not_nil!

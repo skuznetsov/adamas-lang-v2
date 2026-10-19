@@ -99,7 +99,7 @@ module AdamasV2
              name && parameter_name_valid?(name) && name_span && @layout.span_matches?(name_span, name) &&
              node.span.start_byte == name_span.start_byte && node.span.end_byte == restriction.span.end_byte &&
              valid_proc_parameter_type?(restriction) && valid_parameter_type_gap?(name_span, restriction.span)
-        raise ArgumentError.new("ProcLiteralParameter requires one exact ordinary name and Path or Nilable(Path) restriction")
+        raise ArgumentError.new("ProcLiteralParameter requires one exact ordinary name and recursive type restriction")
       end
     end
 
@@ -154,20 +154,8 @@ module AdamasV2
     end
 
     private def valid_proc_parameter_type?(node : SyntaxNode) : Bool
-      case node.kind
-      when .path?
-        valid_path?(node)
-      when .nilable_type?
-        # The completed-tree owner validator resolves this one child and
-        # narrows it to Path. Here we check the local single-child form only.
-        node.children.size == 1
-      else
-        false
-      end
-    end
-
-    private def valid_path?(node : SyntaxNode) : Bool
-      node.kind.path? && !node.children.empty?
+      node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
     end
 
     private def valid_parameter_type_gap?(name_span : SourceSpan, restriction_span : SourceSpan) : Bool

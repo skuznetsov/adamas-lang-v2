@@ -69,9 +69,9 @@ module AdamasV2
         default = children.find { |child| child.kind.parameter_default? }
         valid_restriction = if restriction
                               if node.kind.method_parameter?
-                                restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType)
+                                restriction.kind.self_type? || type_node?(restriction.kind)
                               else
-                                type_node?(restriction.kind) || restriction.kind.generic_type?
+                                type_node?(restriction.kind)
                               end
                             else
                               node.kind.method_parameter?
@@ -137,7 +137,8 @@ module AdamasV2
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType)
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
     end
 
     private def valid_method_definition_layout?(
@@ -190,7 +191,7 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
-      has_result = children.last?.try(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType)) || false
+      has_result = children.last?.try { |child| child.kind.self_type? || type_node?(child.kind) } || false
       elements = has_result ? children[0...-1] : children
       return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
                             SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter))

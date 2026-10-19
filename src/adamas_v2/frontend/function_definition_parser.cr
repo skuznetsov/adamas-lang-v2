@@ -77,7 +77,7 @@ module AdamasV2
             token
           end
           skip_signature_trivia
-          parameter_type = @expressions.parse_type("parameter", TypeParsePosition::FunctionParameter)
+          parameter_type = @expressions.parse_type("parameter")
           parameter_type_span = @session.span_for(parameter_type)
           parameter_span = @session.source_span(parameter_name.span.start_byte, parameter_type_span.end_byte)
           parameters << @session.append(

@@ -196,7 +196,7 @@ describe "generic type syntax guards" do
     gap_error.message.not_nil!.should contain("adjacent")
   end
 
-  it "keeps unadmitted annotation owners tree-free Unsupported" do
+  it "admits recursive function-parameter types while preserving header and cast boundaries" do
     nullable_admitted_owners = [
       {"nominal field through NilableType", "class Box\n  @items : Array(Int32)?\nend\n"},
       {"getter through NilableType", "class Box\n  getter items : Array(Int32)?\nend\n"},
@@ -212,8 +212,24 @@ describe "generic type syntax guards" do
       tree.nodes.count { |node| node.kind.nilable_type? }.should eq(1), label
     end
 
+    function_source = "def f(values : Array(Int32)) : Int32\n  1\nend\n"
+    function_result = generic_type_guard_parse(function_source)
+    function_result.status.should eq(AdamasV2::ParseStatus::Complete), function_result.issue.try(&.message)
+    function_tree = function_result.tree.not_nil!
+    function = function_tree.nodes.find { |node| node.kind.function_def? && node.name == "f" }.not_nil!
+    function.children.size.should eq(2)
+    signature = function_tree.resolve(function.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    signature.children.size.should eq(2)
+    parameter = function_tree.resolve(signature.children.first)
+    parameter.kind.to_s.should eq("Parameter")
+    parameter.name.should eq("values")
+    generic = function_tree.resolve(parameter.children.first)
+    generic.kind.to_s.should eq("GenericType")
+    generic.children.map { |ref| function_tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+    generic_type_guard_text(function_tree, generic).should eq("Array(Int32)")
+
     denied_owners = [
-      {"function parameter", "def f(values : Array(Int32)) : Int32\n  1\nend\n"},
       {"function result through NilableType", "def f : Array(Int32)?\n  1\nend\n"},
       {"nilable cast target through NilableType", "class Box\n  def f(value : Int32)\n    value.as?(Array(Int32)?)\n  end\nend\n"},
     ]
@@ -277,7 +293,7 @@ describe "generic type syntax guards" do
     tree.nodes.count { |node| node.kind.to_s == "GenericType" }.should eq(0)
   end
 
-  it "rejects a forged FunctionSignature that places GenericType in a denied owner slot" do
+  it "rejects a standalone FunctionSignature root even when its result type is recursive" do
     source = "(): Array(Int32)?"
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("generic-type-guard-forged-signature", "mem://generic-type-guard/forged-signature", "root"),

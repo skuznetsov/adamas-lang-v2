@@ -113,24 +113,33 @@ module AdamasV2
 
     private def parse_file : NodeRef
       statements = [] of NodeRef
-      skip_separators
 
-      while current_item
-        statements << parse_statement(StatementContext::TopLevel, StatementSlot::TopLevel)
+      loop do
+        statement = @session.with_empty_typed_hash_preflight do
+          skip_separators
+          if current_item
+            parse_statement(StatementContext::TopLevel, StatementSlot::TopLevel)
+          else
+            nil
+          end
+        end
+        break unless statement
+        statements << statement
+
         skip_horizontal_and_comments
         case item = current_item
         when nil
           break
         when ParseTrivia
           if item.kind.newline?
-            skip_separators
+            # The next statement start is classified by the next scoped preflight.
           else
             unsupported(item.span, "unexpected trivia after expression")
           end
         when ParseToken
           if item.kind.semicolon?
             consume_item
-            skip_separators
+            # The next statement start is classified by the next scoped preflight.
           elsif item.kind.right_paren?
             reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected ')' outside a grouped expression")
           elsif item.kind.keyword? && item.value.in?("end", "then", "else", "elsif")

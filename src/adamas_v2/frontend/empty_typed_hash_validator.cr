@@ -1,14 +1,14 @@
-require "set"
-
 module AdamasV2
   # Source-shape validator for the deliberately narrow empty typed-hash atom.
   # Parser admission and this tree validator share the same captured revision;
-  # a per-revision lexical index also prevents borrowing the opening brace
-  # from a comment or a string literal.
+  # the shared literal source index prevents borrowing its opening brace from
+  # an opaque source region.
   private class EmptyTypedHashValidator
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
-      @source_index = EmptyTypedHashSourceIndex.new(@revision)
-      @source_text = String.new(@revision.bytes)
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      @source_index : TypedLiteralSourceIndex,
+    )
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
@@ -20,8 +20,8 @@ module AdamasV2
       unless input.revision.id == @revision.id &&
              node.kind.hash_literal? && valid_metadata_absence?(node) &&
              children.size == 2 && refs.size == 2 &&
-             children.each_with_index.all? { |child, index| child.ref == refs[index] && child.kind.path? }
-        raise ArgumentError.new("HashLiteral requires exactly ordered key and value Path children with no metadata")
+             children.each_with_index.all? { |child, index| child.ref == refs[index] && valid_type_child?(child) }
+        raise ArgumentError.new("HashLiteral requires exactly ordered recursive key and value type children with no metadata")
       end
 
       key = children[0]
@@ -30,9 +30,18 @@ module AdamasV2
       value.span.validate_for!(@revision)
       unless key.span.start_byte >= node.span.start_byte && key.span.end_byte <= value.span.start_byte &&
              value.span.start_byte >= key.span.end_byte && value.span.end_byte == node.span.end_byte &&
-             valid_relative_path?(key) && valid_relative_path?(value) &&
+             valid_type_source_span?(key) && valid_type_source_span?(value) &&
              valid_hash_source_layout?(node, key, value)
-        raise ArgumentError.new("HashLiteral requires source-owned braces, of/arrow markers, and relative single-segment paths")
+        raise ArgumentError.new("HashLiteral requires source-owned braces, of/arrow markers, and ordered type spans")
+      end
+    end
+
+    private def valid_type_child?(node : SyntaxNode) : Bool
+      case node.kind.to_s
+      when "Path", "GenericType", "NilableType", "GroupedType", "UnionType"
+        true
+      else
+        false
       end
     end
 
@@ -42,17 +51,9 @@ module AdamasV2
         node.end_span.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty?
     end
 
-    private def valid_relative_path?(path : SyntaxNode) : Bool
-      # Path nodes are earlier arena entries than their HashLiteral parent, so
-      # their shape dispatch has already authenticated exactly one source-owned
-      # PathSegment and the full path spelling. Recheck the complete source
-      # span as one token: a forged Path may otherwise cover only the `Value`
-      # prefix of `ValueSuffix`.
-      return false unless path.kind.path? && path.children.size == 1 && !path.path_is_absolute &&
-                          valid_metadata_absence?(path)
-
-      spelling = @source_text.byte_slice(path.span.start_byte.to_i, (path.span.end_byte - path.span.start_byte).to_i)
-      @layout.keyword_span_matches?(path.span, spelling)
+    private def valid_type_source_span?(type_node : SyntaxNode) : Bool
+      spelling = String.new(@revision.bytes[type_node.span.start_byte.to_i...type_node.span.end_byte.to_i])
+      @layout.keyword_span_matches?(type_node.span, spelling)
     end
 
     private def valid_hash_source_layout?(node : SyntaxNode, key : SyntaxNode, value : SyntaxNode) : Bool
@@ -92,140 +93,6 @@ module AdamasV2
     private def horizontal_only?(start : Int64, finish : Int64) : Bool
       cursor = @layout.skip_horizontal_only(start, finish)
       cursor == finish
-    end
-  end
-
-  # This is a bounded lexical-origin check, not a second parser. It indexes
-  # opening braces outside comments and the scanner's admitted plain strings;
-  # ambiguous literal forms stop the index so later source cannot borrow a
-  # brace through syntax this validator does not understand.
-  private class EmptyTypedHashSourceIndex
-    @open_braces : Set(Int64)
-    @cursor : Int64
-    @stopped : Bool
-
-    def initialize(@revision : SourceRevision)
-      @open_braces = Set(Int64).new
-      @cursor = 0_i64
-      @stopped = !@revision.valid_utf8?
-    end
-
-    def authored_open_brace?(offset : Int64) : Bool
-      return false if offset < 0 || offset >= @revision.byte_size
-      index_through(offset) unless @stopped
-      @open_braces.includes?(offset)
-    end
-
-    private def index_through(offset : Int64) : Nil
-      while !@stopped && @cursor <= offset && @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        case byte
-        when 0x23_u8
-          if location_directive_at?(@cursor)
-            @stopped = true
-          else
-            skip_comment
-          end
-        when 0x22_u8
-          skip_plain_string
-        when 0x27_u8, 0x25_u8, 0x2f_u8, 0x5c_u8, 0x60_u8
-          # Character, percent, regex, escaped, and command literals are not
-          # part of this captured parser slice; fail closed past their start.
-          @stopped = true
-        when 0x3c_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x3c_u8
-            # Heredoc bodies can contain arbitrary brace bytes.
-            @stopped = true
-          else
-            @cursor += 1
-          end
-        when 0x7b_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x7b_u8
-            # Crystal macro expressions use `{{ ... }}` and may contain bytes
-            # that look like ordinary source tokens. This slice does not
-            # classify macro bodies, so do not authenticate braces after one.
-            @stopped = true
-          else
-            @open_braces << @cursor
-            @cursor += 1
-          end
-        when 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @cursor += 2
-          else
-            @stopped = true
-          end
-        when 0x00_u8
-          @stopped = true
-        else
-          @cursor += codepoint_width_at(@cursor)
-        end
-      end
-    end
-
-    private def skip_comment : Nil
-      while @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        if byte == 0x0a_u8
-          @cursor += 1
-          return
-        elsif byte == 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @cursor += 2
-            return
-          end
-          @stopped = true
-          return
-        elsif byte == 0x00_u8
-          @stopped = true
-          return
-        else
-          @cursor += codepoint_width_at(@cursor)
-        end
-      end
-    end
-
-    private def skip_plain_string : Nil
-      cursor = @cursor + 1
-      while cursor < @revision.byte_size
-        byte = @revision.byte_at(cursor)
-        if byte == 0x22_u8
-          @cursor = cursor + 1
-          return
-        elsif byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x5c_u8)
-          @stopped = true
-          return
-        elsif byte == 0x23_u8 && cursor + 1 < @revision.byte_size &&
-              @revision.byte_at(cursor + 1).in?(0x7b_u8, 0x40_u8, 0x24_u8)
-          # Interpolated strings contain another language and are outside the
-          # parser slice. Do not scan their contents for source-owned braces.
-          @stopped = true
-          return
-        else
-          cursor += codepoint_width_at(cursor)
-        end
-      end
-      @stopped = true
-    end
-
-    private def location_directive_at?(offset : Int64) : Bool
-      return false if offset + 6 > @revision.byte_size
-      @revision.byte_at(offset) == 0x23_u8 && @revision.byte_at(offset + 1) == 0x3c_u8 &&
-        @revision.byte_at(offset + 2) == 0x6c_u8 && @revision.byte_at(offset + 3) == 0x6f_u8 &&
-        @revision.byte_at(offset + 4) == 0x63_u8 && @revision.byte_at(offset + 5) == 0x3a_u8
-    end
-
-    private def codepoint_width_at(offset : Int64) : Int64
-      first = @revision.byte_at(offset)
-      if first < 0x80_u8
-        1_i64
-      elsif first < 0xe0_u8
-        2_i64
-      elsif first < 0xf0_u8
-        3_i64
-      else
-        4_i64
-      end
     end
   end
 end

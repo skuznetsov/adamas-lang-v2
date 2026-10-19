@@ -95,50 +95,6 @@ module AdamasV2
       ).nil?
     end
 
-    def self.parameter_root_valid?(tree : SyntaxTree, method_ref : NodeRef) : Bool
-      nodes = tree.nodes
-      parents = parents(nodes)
-      method_index = method_ref.index.to_i32
-      method = nodes[method_index]
-      signature_index = method.children[1].index.to_i32
-      signature = nodes[signature_index]
-      parameter_ref = signature.children.find { |ref| nodes[ref.index.to_i32].kind.method_parameter? }
-      return false unless parameter_ref
-      parameter_index = parameter_ref.index.to_i32
-      root_index = nodes[parameter_index].children.first.index.to_i32
-      ReceiverMethodGenericAnnotationOwnerValidator.new(nodes, SyntaxSourceLayout.new(tree.revision))
-        .valid_parameter_root?(root_index, parameter_index, signature_index, method_index, parents)
-    end
-
-    def self.result_root_valid?(tree : SyntaxTree, method_ref : NodeRef) : Bool
-      nodes = tree.nodes
-      parents = parents(nodes)
-      method_index = method_ref.index.to_i32
-      method = nodes[method_index]
-      signature_index = method.children[1].index.to_i32
-      signature = nodes[signature_index]
-      root_index = signature.children.last.index.to_i32
-      ReceiverMethodGenericAnnotationOwnerValidator.new(nodes, SyntaxSourceLayout.new(tree.revision))
-        .valid_result_root?(root_index, signature_index, method_index, parents)
-    end
-
-    def self.result_root_rejects_nonfinal_generic?(tree : SyntaxTree, method_ref : NodeRef) : Bool
-      nodes = tree.nodes
-      parents = parents(nodes)
-      method_index = method_ref.index.to_i32
-      method = nodes[method_index]
-      signature_index = method.children[1].index.to_i32
-      signature = nodes[signature_index]
-      parameter_ref = signature.children.find { |ref| nodes[ref.index.to_i32].kind.method_parameter? }
-      return false unless parameter_ref
-      generic_index = nodes[parameter_ref.index.to_i32].children.first.index.to_i32
-      # Model the proposed wrong-slot route for the helper call. The signature
-      # does not contain this Generic as its final child, which must fail closed.
-      parents[generic_index] = signature_index
-      !ReceiverMethodGenericAnnotationOwnerValidator.new(nodes, SyntaxSourceLayout.new(tree.revision))
-        .valid_result_root?(generic_index, signature_index, method_index, parents)
-    end
-
     def self.value_application_owner_valid?(tree : SyntaxTree, application_ref : NodeRef) : Bool
       nodes = tree.nodes
       GenericApplicationOwnershipValidator.new(nodes)
@@ -214,19 +170,15 @@ describe "direct self Generic owner guards" do
     end
   end
 
-  it "keeps visibility, defaults, ivar parameters, and composition denied" do
+  it "keeps independent receiver-method restrictions while admitting recursive type slots across visibility wrappers" do
     denied = [
       {"top-level parameter", "def self.take(values : Array(Int32)) : Int32\n  1\nend\n"},
       {"top-level result", "def self.rows : Array(Int32)\n  1\nend\n"},
-      {"visibility-parameter", "class Box\n  private def self.take(values : Array(Int32)) : Int32\n    1\n  end\nend\n"},
-      {"visibility-result", "class Box\n  private def self.rows : Array(Int32)\n    1\n  end\nend\n"},
       {"default", "class Box\n  def self.take(values : Array(Int32) = 1) : Int32\n    1\n  end\nend\n"},
       {"untyped", "class Box\n  def self.take(values) : Int32\n    1\n  end\nend\n"},
       {"ivar", "class Box\n  def self.take(@values : Array(Int32)) : Int32\n    1\n  end\nend\n"},
       {"self pseudo-type generic argument", "class Box\n  def self.take(values : Array(self)) : Int32\n    1\n  end\nend\n"},
       {"cast target", "class Box\n  def self.take(value : Int32) : Int32\n    value.as?(Array(Int32))\n  end\nend\n"},
-      {"union", "class Box\n  def self.take(values : Array(Int32 | String)) : Int32\n    1\n  end\nend\n"},
-      {"group", "class Box\n  def self.rows : Array((Int32 | String))\n    1\n  end\nend\n"},
     ]
 
     denied.each do |label, source|
@@ -235,6 +187,72 @@ describe "direct self Generic owner guards" do
       result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
       result.tree.should be_nil, label
       result.root.should be_nil, label
+    end
+
+    parameter_source = "class Box\n  def self.take(values : Array(Int32 | String)) : Int32\n    1\n  end\nend\n"
+    parameter_result = receiver_generic_owner_guard_parse(parameter_source, "recursive-receiver-parameter")
+    parameter_result.status.should eq(AdamasV2::ParseStatus::Complete), parameter_result.issue.try(&.message)
+    parameter_tree = parameter_result.tree.not_nil!
+    parameter_method = parameter_tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
+    parameter_tree.resolve(parameter_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    parameter_signature = parameter_tree.resolve(parameter_method.children[1])
+    method_parameter = parameter_tree.resolve(parameter_signature.children.first)
+    method_parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    generic = parameter_tree.resolve(method_parameter.children.first)
+    generic.kind.to_s.should eq("GenericType")
+    union = parameter_tree.resolve(generic.children.last)
+    union.kind.to_s.should eq("UnionType")
+    union.children.map { |ref| receiver_generic_owner_guard_text(parameter_source, parameter_tree.resolve(ref)) }
+      .should eq(["Int32", "String"])
+
+    result_source = "class Box\n  def self.rows : Array((Int32 | String))\n    1\n  end\nend\n"
+    result = receiver_generic_owner_guard_parse(result_source, "recursive-receiver-result")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result_tree = result.tree.not_nil!
+    result_method = result_tree.nodes.find { |node| node.kind.method_def? && node.name == "rows" }.not_nil!
+    result_tree.resolve(result_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    result_signature = result_tree.resolve(result_method.children[1])
+    result_type = result_tree.resolve(result_signature.children.last)
+    result_type.kind.to_s.should eq("GenericType")
+    grouped = result_tree.resolve(result_type.children.last)
+    grouped.kind.to_s.should eq("GroupedType")
+    result_tree.resolve(grouped.children.first).kind.to_s.should eq("UnionType")
+
+    visibility_cases = [
+      {"take", "class Box\n  private def self.take(values : Int32) : Int32\n    1\n  end\nend\n", "parameter", "Path", "Int32"},
+      {"take", "class Box\n  private def self.take(values : Array(Int32)) : Int32\n    1\n  end\nend\n", "parameter", "GenericType", "Array(Int32)"},
+      {"rows", "class Box\n  private def self.rows : Int32\n    1\n  end\nend\n", "result", "Path", "Int32"},
+      {"rows", "class Box\n  private def self.rows : Array(Int32)\n    1\n  end\nend\n", "result", "GenericType", "Array(Int32)"},
+    ]
+    visibility_cases.each do |name, source, slot, type_kind, type_text|
+      visible_result = receiver_generic_owner_guard_parse(source, "visibility-#{slot}-#{type_kind}")
+      visible_result.status.should eq(AdamasV2::ParseStatus::Complete), visible_result.issue.try(&.message)
+      visible_tree = visible_result.tree.not_nil!
+      wrapper = visible_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+      wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+      wrapper.children.size.should eq(1)
+      method = visible_tree.resolve(wrapper.children.first)
+      method.kind.method_def?.should be_true
+      method.name.should eq(name)
+      method.children.map { |ref| visible_tree.resolve(ref).kind.to_s }.should eq([
+        "MethodSelfReceiver", "MethodSignature", "MethodBody",
+      ])
+      signature = visible_tree.resolve(method.children[1])
+      target_type = if slot == "parameter"
+                      parameter = visible_tree.resolve(signature.children.first)
+                      parameter.kind.to_s.should eq("MethodParameter")
+                      visible_tree.resolve(parameter.children.first)
+                    else
+                      visible_tree.resolve(signature.children.last)
+                    end
+      target_type.kind.to_s.should eq(type_kind)
+      receiver_generic_owner_guard_text(source, target_type).should eq(type_text)
+      if slot == "parameter"
+        visible_tree.resolve(signature.children.first).children.should eq([target_type.ref])
+      end
+      if type_kind == "GenericType"
+        target_type.children.map { |ref| visible_tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+      end
     end
   end
 
@@ -287,15 +305,34 @@ describe "direct self Generic owner guards" do
     parameter_result.status.should eq(AdamasV2::ParseStatus::Complete), parameter_result.issue.try(&.message)
     parameter_tree = parameter_result.tree.not_nil!
     parameter_method = parameter_tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
-    AdamasV2::ReceiverGenericOwnerGuardProbe.parameter_root_valid?(parameter_tree, parameter_method.ref).should be_true
-    AdamasV2::ReceiverGenericOwnerGuardProbe.result_root_rejects_nonfinal_generic?(parameter_tree, parameter_method.ref).should be_true
+    parameter_method.children.size.should be >= 2
+    parameter_tree.resolve(parameter_method.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    parameter_signature = parameter_tree.resolve(parameter_method.children[1])
+    parameter_signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    parameter_signature.children.size.should eq(2)
+    parameter = parameter_tree.resolve(parameter_signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.children.size.should eq(1)
+    parameter_generic = parameter_tree.resolve(parameter.children.first)
+    parameter_generic.kind.to_s.should eq("GenericType")
+    receiver_generic_owner_guard_text(parameter_source, parameter_generic).should eq("Array(Int32)")
+    parameter_result_type = parameter_tree.resolve(parameter_signature.children.last)
+    parameter_result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver_generic_owner_guard_text(parameter_source, parameter_result_type).should eq("Int32")
 
     result_source = "class Box\n  def self.rows : Array(Int32)\n    1\n  end\nend\n"
     result = receiver_generic_owner_guard_parse(result_source, "result-owner-probe")
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     result_tree = result.tree.not_nil!
     result_method = result_tree.nodes.find { |node| node.kind.method_def? && node.name == "rows" }.not_nil!
-    AdamasV2::ReceiverGenericOwnerGuardProbe.result_root_valid?(result_tree, result_method.ref).should be_true
+    result_method.children.size.should be >= 2
+    result_tree.resolve(result_method.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    result_signature = result_tree.resolve(result_method.children[1])
+    result_signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    result_signature.children.size.should eq(1)
+    result_generic = result_tree.resolve(result_signature.children.last)
+    result_generic.kind.to_s.should eq("GenericType")
+    receiver_generic_owner_guard_text(result_source, result_generic).should eq("Array(Int32)")
   end
 
   it "preserves receiver-free Generic annotations and the Path-only IsA target corridor" do

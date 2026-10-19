@@ -53,7 +53,7 @@
       "file": "multiline_generic_ivar_nested_union_private.cr",
       "source_bytes": 81,
       "source_sha256": "ea25b1794ef14112814b82afd6b515b89f5420a33e6023e7284debc37fe64d7e",
-      "expected_candidate_status": "unsupported",
+      "expected_candidate_status": "complete",
       "provenance": "pin-corpus-20261007-05",
       "pin_case_id": "multiline_generic_ivar_nested_union_private"
     },
@@ -145,7 +145,7 @@
       "file": "generic_result_private.cr",
       "source_bytes": 86,
       "source_sha256": "89f906903e99ba2c7fab2676f82cc21ef8fe9f9388b496617c1d5a9238300387",
-      "expected_candidate_status": "unsupported",
+      "expected_candidate_status": "complete",
       "provenance": "authored-negative-control"
     },
     {
@@ -177,7 +177,7 @@
       "file": "generic_ivar_default_private.cr",
       "source_bytes": 77,
       "source_sha256": "def822cc9300d8935b455365b7655de6a99df3f70b0cbc936987fff70e2a7e74",
-      "expected_candidate_status": "unsupported",
+      "expected_candidate_status": "complete",
       "provenance": "authored-negative-control"
     },
     {

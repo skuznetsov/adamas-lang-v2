@@ -188,14 +188,43 @@ describe "typed local owner and type escapes" do
     expect_typed_local_denied("class Probe\n  def run\n    case 1\n    when 1\n      value : Int32 = 1\n    end\n  end\nend\n", "case-arm")
   end
 
-  it "rejects implicit-block and non-Path type escapes" do
+  it "admits recursive typed-local types while rejecting unrelated owner and layout escapes" do
+    {
+      {"Array(Int32)", "GenericType"},
+      {"Int32 | String", "UnionType"},
+      {"(Int32)", "GroupedType"},
+      {"Int32??", "NilableType"},
+    }.each_with_index do |row, index|
+      type_text, expected_kind = row
+      source = "class Probe\n  def run\n    value : #{type_text} = 1\n  end\nend\n"
+      result = typed_local_guard_result(source, "recursive-type-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      declaration = tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+      declaration.children.size.should eq(3)
+      type = tree.resolve(declaration.children[1])
+      type.kind.to_s.should eq(expected_kind)
+      type.span.validate_for!(tree.revision)
+      String.new(tree.revision.bytes[type.span.start_byte.to_i...type.span.end_byte.to_i]).should eq(type_text)
+      initializer = tree.resolve(declaration.children[2])
+      initializer.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      tree.resolve(declaration.children.first).name.should eq("value")
+      if expected_kind == "GenericType"
+        type.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+      elsif expected_kind == "UnionType"
+        type.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+      elsif expected_kind == "GroupedType"
+        tree.resolve(type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      else
+        inner = tree.resolve(type.children.first)
+        inner.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+        tree.resolve(inner.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      end
+    end
+
     [
       {"class Probe\n  def run\n    receiver.call do\n      value : Int32 = 1\n    end\n  end\nend\n", "call-block"},
-      {"class Probe\n  def run\n    value : Array(Int32) = []\n  end\nend\n", "generic"},
-      {"class Probe\n  def run\n    value : Int32 | String = 1\n  end\nend\n", "union"},
-      {"class Probe\n  def run\n    value : (Int32) = 1\n  end\nend\n", "grouped"},
       {"class Probe\n  def run\n    value : Self = self\n  end\nend\n", "self"},
-      {"class Probe\n  def run\n    value : Int32?? = nil\n  end\nend\n", "nested-nilable"},
       {"class Probe\n  def run\n    @value : Int32 = 1\n  end\nend\n", "ivar-target"},
       {"class Probe\n  def run\n    value : Int32\n  end\nend\n", "missing-initializer"},
       {"class Probe\n  def run\n    value : Int32 =\n      1\n  end\nend\n", "multiline-initializer"},

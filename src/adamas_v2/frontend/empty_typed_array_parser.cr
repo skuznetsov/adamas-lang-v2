@@ -1,14 +1,14 @@
 module AdamasV2
   # Owns the measured `[] of Type` atom. The scanner decision is selected by
   # ParseSession only when an otherwise unsupported `[` begins an expression;
-  # this parser admits adjacent brackets, horizontal marker spacing, and one
-  # relative constant path.
+  # this parser admits adjacent brackets and horizontal marker spacing while
+  # sharing the common recursive type grammar for its element.
   private class EmptyTypedArrayParser
     @session : ParseSession
-    @paths : PathParser
+    @types : TypeParser
     @layout : SyntaxSourceLayout
 
-    def initialize(@session : ParseSession, @paths : PathParser)
+    def initialize(@session : ParseSession, @types : TypeParser)
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
@@ -32,17 +32,14 @@ module AdamasV2
           require_horizontal_corridor!(closing.span.end_byte, of_token.span.start_byte, "closing bracket and of")
           @session.consume_item
 
-          type_path = @paths.parse("typed array element")
-          type_span = @session.span_for(type_path)
-          unless @session.simple_relative_path?(type_path)
-            @session.unsupported(type_span, "typed array element must be one relative constant path segment")
-          end
+          type = @types.parse("typed array element")
+          type_span = @session.span_for(type)
           require_horizontal_corridor!(of_token.span.end_byte, type_span.start_byte, "of and element type", require_separator: true)
 
           @session.append(
             SyntaxNodeKind::ArrayLiteral,
             @session.source_span(opening.span.start_byte, type_span.end_byte),
-            children: [type_path]
+            children: [type]
           )
         end
       end

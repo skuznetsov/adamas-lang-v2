@@ -267,15 +267,55 @@ describe "direct ModuleDef type-alias syntax" do
     end
   end
 
-  it "keeps alias names unqualified and rejects unsupported RHS compositions" do
+  it "admits recursive types in existing direct ModuleAlias RHS slots" do
+    cases = [
+      {"generic", "Array(Path)", "GenericType", ["Path", "Path"] of String},
+      {"nilable", "Path?", "NilableType", ["Path"] of String},
+      {"grouped", "(Path | String)", "GroupedType", ["UnionType"] of String},
+      {"nested_union_arm", "A | (B | C)", "UnionType", ["Path", "GroupedType"] of String},
+    ]
+    cases.each do |key, rhs_text, rhs_kind, child_kinds|
+      source = "module AliasOwner\n  alias Local = #{rhs_text}\nend\n"
+      result = module_alias_syntax_result(source, "recursive_rhs_#{key}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      owner = tree.resolve(tree.root)
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ModuleDef), key
+      body = tree.resolve(owner.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody), key
+      body.children.size.should eq(1), key
+      declaration = tree.resolve(body.children.first)
+      declaration.kind.to_s.should eq("TypeAlias"), key
+      declaration.children.size.should eq(2), key
+      module_alias_syntax_assert_path(tree, source, declaration.children.first, "Local", key)
+      rhs = tree.resolve(declaration.children.last)
+      rhs.kind.to_s.should eq(rhs_kind), key
+      module_alias_syntax_assert_span(tree, source, declaration, "alias Local = #{rhs_text}", key)
+      module_alias_syntax_assert_span(tree, source, rhs, rhs_text, key)
+      rhs.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(child_kinds), key
+      if key == "generic"
+        rhs.children.each do |ref|
+          tree.resolve(ref).kind.should eq(AdamasV2::SyntaxNodeKind::Path), key
+        end
+      elsif key == "nilable"
+        tree.resolve(rhs.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path), key
+      elsif key == "grouped"
+        nested = tree.resolve(rhs.children.first)
+        nested.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"]), key
+      else
+        nested_group = tree.resolve(rhs.children.last)
+        nested_union = tree.resolve(nested_group.children.first)
+        nested_union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType), key
+        nested_union.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"]), key
+      end
+    end
+  end
+
+  it "keeps alias names unqualified and rejects unsupported RHS forms" do
     cases = [
       {"qualified_name", "module AliasOwner\n  alias Nested::Local = Path\nend\n"},
       {"absolute_name", "module AliasOwner\n  alias ::Local = Path\nend\n"},
-      {"generic_rhs", "module AliasOwner\n  alias Local = Array(Path)\nend\n"},
       {"self_rhs", "module AliasOwner\n  alias Local = self\nend\n"},
-      {"nilable_rhs", "module AliasOwner\n  alias Local = Path?\nend\n"},
-      {"grouped_rhs", "module AliasOwner\n  alias Local = (Path | String)\nend\n"},
-      {"nested_grouped_arm", "module AliasOwner\n  alias Local = A | (B | C)\nend\n"},
       {"double_pipe_rhs", "module AliasOwner\n  alias Local = Path || String\nend\n"},
       {"triple_pipe_rhs", "module AliasOwner\n  alias Local = Path ||| String\nend\n"},
     ]
@@ -327,7 +367,7 @@ describe "direct ModuleDef type-alias syntax" do
       .should be_false
   end
 
-  it "preserves the existing getter union and Default result-union denials" do
+  it "preserves getter unions and admits a recursive free-function result union" do
     getter_source = "struct AliasGetterControl\n  getter value : Int32 | String\nend\n"
     getter_result = module_alias_syntax_result(getter_source, "getter_union_control")
     getter_result.status.should eq(AdamasV2::ParseStatus::Complete), getter_result.issue.try(&.message)
@@ -335,9 +375,18 @@ describe "direct ModuleDef type-alias syntax" do
     getter_tree.nodes.any? { |node| node.kind.to_s == "UnionType" }.should be_true
     getter_tree.nodes.any? { |node| node.kind.to_s == "TypeAlias" }.should be_false
 
-    default_source = "def alias_default_control() : Int32 | String\n  1\nend\n"
-    default_result = module_alias_syntax_result(default_source, "default_result_union_denial")
-    default_result.status.should eq(AdamasV2::ParseStatus::Unsupported), default_result.issue.try(&.message)
-    default_result.tree.should be_nil
+    function_source = "def alias_default_control() : Int32 | String\n  1\nend\n"
+    function_result = module_alias_syntax_result(function_source, "free_function_result_union")
+    function_result.status.should eq(AdamasV2::ParseStatus::Complete), function_result.issue.try(&.message)
+    function_tree = function_result.tree.not_nil!
+    function = function_tree.resolve(function_tree.root)
+    function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    function.name.should eq("alias_default_control")
+    signature = function_tree.resolve(function.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    result_type = function_tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    result_type.children.map { |ref| function_tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
+    module_alias_syntax_assert_span(function_tree, function_source, result_type, "Int32 | String", "free_function_result")
   end
 end

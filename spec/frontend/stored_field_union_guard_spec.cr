@@ -109,7 +109,7 @@ private def stored_field_union_guard_rejects_owner_route(
 ) : Nil
   builder, root = stored_field_union_guard_tree(source, label)
   error = expect_raises(ArgumentError) { builder.finish(root) }
-  error.message.not_nil!.should contain("stored-field union owner rejected the source or type corridor")
+  error.message.not_nil!.should contain("typed nominal declaration requires the authenticated final NominalBody of a ClassDef/ModuleDef")
 end
 
 private def stored_field_union_guard_parse(source : String, label : String) : AdamasV2::ParseResult
@@ -151,15 +151,26 @@ describe "nominal stored-field flat Union source guards" do
     stored_field_union_guard_rejects_tree(source, "arm-order", reverse_arms: true)
   end
 
-  it "keeps nullable and compound stored-field arms outside the flat Path route" do
+  it "admits nullable, compound, and grouped stored-field types through common type slots" do
     {
-      {"nullable-arm", "class Cell\n  @value : Int32? | String\nend\n"},
-      {"compound-arm", "class Cell\n  @value : Array(Int32) | String\nend\n"},
-      {"grouped-union", "class Cell\n  @value : (Int32 | String)\nend\n"},
-    }.each do |label, source|
+      {"nullable-arm", "class Cell\n  @value : Int32? | String\nend\n", AdamasV2::SyntaxNodeKind::UnionType, AdamasV2::SyntaxNodeKind::NilableType},
+      {"compound-arm", "class Cell\n  @value : Array(Int32) | String\nend\n", AdamasV2::SyntaxNodeKind::UnionType, AdamasV2::SyntaxNodeKind::GenericType},
+      {"grouped-union", "class Cell\n  @value : (Int32 | String)\nend\n", AdamasV2::SyntaxNodeKind::GroupedType, AdamasV2::SyntaxNodeKind::UnionType},
+    }.each do |label, source, expected_root_kind, expected_nested_kind|
       result = stored_field_union_guard_parse(source, label)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.tree.should be_nil
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      owner = tree.resolve(tree.root)
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      body = tree.resolve(owner.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+      declaration = tree.resolve(body.children.first)
+      declaration.kind.should eq(AdamasV2::SyntaxNodeKind::TypeDeclaration)
+      tree.resolve(declaration.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+      type = tree.resolve(declaration.children.last)
+      type.kind.should eq(expected_root_kind)
+      nested = tree.resolve(type.children.first)
+      nested.kind.should eq(expected_nested_kind)
     end
   end
 end

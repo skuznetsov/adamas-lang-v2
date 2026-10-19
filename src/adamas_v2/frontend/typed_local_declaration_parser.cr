@@ -34,10 +34,7 @@ module AdamasV2
         @session.consume_item
       end
 
-      type = @expressions.parse_type("local declaration", TypeParsePosition::LocalDeclaration)
-      unless @session.path_or_one_nilable_path?(type)
-        @session.unsupported(@session.span_for(type), "typed local declaration type must be Path or one NilableType(Path)")
-      end
+      type = @expressions.parse_type("local declaration")
 
       @session.skip_horizontal_and_comments
       assign = @session.current_item.as?(ParseToken)

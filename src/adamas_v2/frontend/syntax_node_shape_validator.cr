@@ -15,6 +15,7 @@ module AdamasV2
 
     def initialize(revision : SourceRevision, nodes : Array(SyntaxNode))
       layout = SyntaxSourceLayout.new(revision)
+      typed_literal_source_index = TypedLiteralSourceIndex.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
       @proc_literal_validator = ProcLiteralShapeValidator.new(revision)
@@ -28,8 +29,8 @@ module AdamasV2
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
       @ternary_validator = TernaryShapeValidator.new(revision, layout)
       @case_validator = CaseWhenOwnershipValidator.new(revision)
-      @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout)
-      @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout)
+      @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
+      @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout, typed_literal_source_index)
       @tuple_literal_validator = TupleLiteralValidator.new(revision)
       @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout, nodes)
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
