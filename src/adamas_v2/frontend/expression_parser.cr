@@ -10,7 +10,7 @@ module AdamasV2
     @generic_applications : GenericApplicationParser
     @is_a_predicates : IsAPredicateParser
     @nil_predicates : NilPredicateParser
-    @nilable_casts : NilableCastParser
+    @casts : CastParser
     @index_accesses : IndexAccessParser
     @index_reads : IndexReadParser
     @index_writes : IndexWriteParser
@@ -42,7 +42,7 @@ module AdamasV2
       @generic_applications = GenericApplicationParser.new(@session, @types)
       @is_a_predicates = IsAPredicateParser.new(@session, @types)
       @nil_predicates = NilPredicateParser.new(@session)
-      @nilable_casts = NilableCastParser.new(@session, @types)
+      @casts = CastParser.new(@session, @types)
       @index_accesses = IndexAccessParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
@@ -630,7 +630,7 @@ module AdamasV2
           next
         end
 
-        if cast = @nilable_casts.parse_after(expression)
+        if cast = @casts.parse_after(expression)
           expression = cast
           next
         end

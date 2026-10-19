@@ -94,6 +94,7 @@ module AdamasV2
     Yield
     BeginEnsure
     EnsureArm
+    Cast
   end
 
   enum CallForm

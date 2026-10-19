@@ -472,6 +472,8 @@ module AdamasV2
         children.size == 2 && slot.in?(0, 1)
       when .nilable_cast?
         children.size == 2 && slot == 1 && path_through_nilable?(children[slot].index.to_i32)
+      when .cast?
+        children.size == 2 && slot == 1
       else
         false
       end

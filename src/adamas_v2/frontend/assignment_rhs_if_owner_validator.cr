@@ -390,6 +390,7 @@ module AdamasV2
         SyntaxNodeKind::NilLiteral,
         SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast,
+        SyntaxNodeKind::Cast,
         SyntaxNodeKind::CharLiteral,
         SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral,

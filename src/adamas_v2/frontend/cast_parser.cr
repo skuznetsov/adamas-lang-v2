@@ -1,5 +1,5 @@
 module AdamasV2
-  private struct NilableCastTriviaRun
+  private struct CastTriviaRun
     getter end_byte : Int64
     getter event_count : Int32
     getter has_newline_or_comment : Bool
@@ -8,10 +8,10 @@ module AdamasV2
     end
   end
 
-  # Recognizes the measured receiver-owned `.as? (Type)` postfix. Lookahead
-  # reads private raw events only; ParseSession demand commits a recognized
-  # suffix before TypeParser enters TypeSyntax for its target.
-  private class NilableCastParser
+  # Recognizes parenthesized receiver-owned `.as(Type)` and `.as?(Type)`
+  # postfixes. Lookahead reads private raw events only; ParseSession demand
+  # commits a recognized suffix before TypeParser enters TypeSyntax.
+  private class CastParser
     @session : ParseSession
     @types : TypeParser
     @layout : SyntaxSourceLayout
@@ -34,28 +34,23 @@ module AdamasV2
                         @layout.skip_complete_syntax_trivia(dot.span.end_byte, keyword.span.start_byte) == keyword.span.start_byte
 
       if keyword.kind.keyword? && keyword.value == "as" && @layout.keyword_span_matches?(keyword.span, "as")
-        return guard_ordinary_as(keyword_offset, keyword)
+        if opening_offset = parenthesized_target_opening(keyword_offset, keyword)
+          return parse_parenthesized(
+            receiver,
+            receiver_span,
+            opening_offset,
+            SyntaxNodeKind::Cast,
+            "cast target",
+            false
+          )
+        end
+        return nil
       end
 
       return nil unless keyword.kind.keyword? && keyword.value == "as?" &&
                         @layout.keyword_span_matches?(keyword.span, "as?")
 
       parse_nilable_cast(receiver, receiver_span, keyword_offset, keyword)
-    end
-
-    private def guard_ordinary_as(keyword_offset : Int32, keyword : ParseToken) : NodeRef?
-      after_keyword = keyword_offset + 1
-      trivia = source_trivia_run(keyword.span.end_byte)
-      return nil unless trivia && !trivia.has_newline_or_comment &&
-                        trivia.end_byte < @session.revision.byte_size &&
-                        @session.revision.byte_at(trivia.end_byte) == '('.ord.to_u8
-      opening_offset = after_keyword + trivia.event_count
-      opening = @session.raw_item_at(opening_offset).try(&.as?(ParseToken))
-      return nil unless opening && opening.kind.left_paren? && opening.span.start_byte == trivia.end_byte
-
-      # Deliberately do not demand or parse the ordinary cast target.
-      @session.advance_raw(after_keyword)
-      @session.unsupported(keyword.span, "ordinary as casts are outside the nilable-cast expression slice")
     end
 
     private def parse_nilable_cast(
@@ -66,15 +61,18 @@ module AdamasV2
     ) : NodeRef
       after_keyword = keyword_offset + 1
 
-      trivia = source_trivia_run(keyword.span.end_byte)
-      if trivia && !trivia.has_newline_or_comment && trivia.end_byte < @session.revision.byte_size &&
-         @session.revision.byte_at(trivia.end_byte) == '('.ord.to_u8
-        opening_offset = after_keyword + trivia.event_count
-        opening = @session.raw_item_at(opening_offset).try(&.as?(ParseToken))
-        if opening && opening.kind.left_paren? && opening.span.start_byte == trivia.end_byte
-          return parse_parenthesized(receiver, receiver_span, opening_offset)
-        end
+      if opening_offset = parenthesized_target_opening(keyword_offset, keyword)
+        return parse_parenthesized(
+          receiver,
+          receiver_span,
+          opening_offset,
+          SyntaxNodeKind::NilableCast,
+          "nilable cast target",
+          true
+        )
       end
+
+      trivia = source_trivia_run(keyword.span.end_byte)
 
       # A line break or complete comment before `(` is the pin's malformed
       # separator, not a cast argument list. Demand it in source order before
@@ -92,7 +90,7 @@ module AdamasV2
       # Pin-valid bare targets remain unimplemented. Do not demand the first
       # target event until TypeParser has selected TypeSyntax.
       @session.advance_raw(after_keyword)
-      target = parse_type_target
+      target = parse_type_target("nilable cast target")
       @session.unsupported(@session.span_for(target), "bare nilable cast targets are outside the parenthesized slice")
     end
 
@@ -100,27 +98,42 @@ module AdamasV2
       receiver : NodeRef,
       receiver_span : SourceSpan,
       opening_offset : Int32,
+      kind : SyntaxNodeKind,
+      target_description : String,
+      require_path_through_nilable : Bool,
     ) : NodeRef
       @session.advance_raw(opening_offset + 1)
-      target = parse_type_target
+      target = parse_type_target(target_description)
 
       advance_syntax_trivia
       closing = @session.current_token
       unless closing && closing.kind.right_paren?
         item = @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after nilable cast target")
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after #{target_description}")
       end
       @session.consume_item
 
-      unless path_through_nilable_target?(target)
+      if require_path_through_nilable && !path_through_nilable_target?(target)
         @session.unsupported(@session.span_for(target), "nilable cast targets require a Path optionally wrapped in NilableType")
       end
 
       @session.append(
-        SyntaxNodeKind::NilableCast,
+        kind,
         @session.source_span(receiver_span.start_byte, closing.span.end_byte),
         children: [receiver, target]
       )
+    end
+
+    private def parenthesized_target_opening(keyword_offset : Int32, keyword : ParseToken) : Int32?
+      after_keyword = keyword_offset + 1
+      trivia = source_trivia_run(keyword.span.end_byte)
+      return nil unless trivia && !trivia.has_newline_or_comment &&
+                        trivia.end_byte < @session.revision.byte_size &&
+                        @session.revision.byte_at(trivia.end_byte) == '('.ord.to_u8
+
+      opening_offset = after_keyword + trivia.event_count
+      opening = @session.raw_item_at(opening_offset).try(&.as?(ParseToken))
+      opening_offset if opening && opening.kind.left_paren? && opening.span.start_byte == trivia.end_byte
     end
 
     private def path_through_nilable_target?(target : NodeRef) : Bool
@@ -132,13 +145,13 @@ module AdamasV2
       end
     end
 
-    private def parse_type_target : NodeRef
+    private def parse_type_target(description : String) : NodeRef
       # TypeParser owns all target-token demand. This surrounding scope lets
       # the cast helper consume measured newlines/comments before the type
       # root without first scanning them under the legacy expression policy.
       @session.with_scan_decision(LexScanDecision::TypeSyntax) do
         advance_syntax_trivia
-        @types.parse("nilable cast target")
+        @types.parse(description)
       end
     end
 
@@ -157,7 +170,7 @@ module AdamasV2
       cursor
     end
 
-    private def source_trivia_run(start_byte : Int64) : NilableCastTriviaRun?
+    private def source_trivia_run(start_byte : Int64) : CastTriviaRun?
       cursor = start_byte
       events = 0
       newline_or_comment = false
@@ -195,7 +208,7 @@ module AdamasV2
         end
       end
 
-      NilableCastTriviaRun.new(cursor, events, newline_or_comment)
+      CastTriviaRun.new(cursor, events, newline_or_comment)
     end
   end
 end

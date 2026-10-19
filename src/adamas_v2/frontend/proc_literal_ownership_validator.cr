@@ -453,6 +453,14 @@ module AdamasV2
         when .if?
           return false unless @assignment_rhs_if_members.includes?(node.ref) && node.children.size == 3
           node.children.each { |child| pending << child }
+        when .cast?
+          receiver = node.children.first?
+          type_ref = node.children.last?
+          return false unless receiver && type_ref
+          type = resolve_ref(type_ref)
+          return false unless type && type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
+                                SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+          pending << receiver
         when .nilable_cast?, .is_a_predicate?
           receiver = node.children.first?
           type_ref = node.children.last?

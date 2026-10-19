@@ -1,13 +1,14 @@
 # Compositional Grammar Migration
 
-**Current status: VERIFIED within the common ordinary-expression and assignment
-integration described below.** The final combined unfiltered gate passed
-2,468 examples with zero failures/errors/pending. Prefix Begin/rescue, Case,
-explicit RHS If and brace-call assignment adapters remain a subsequent grammar
-frontier; this is not complete Crystal grammar, semantics or bootstrap.
-The comparison and statement-sequence pilots below retain their historical
-evidence scopes. See the combined integration gate and open binding limitation
-for the current claim boundary.
+**Current status: VERIFIED within the measured common-expression, assignment,
+recursive-TYPE, constant-RHS, assignment-If and ordinary-postfix-Cast slices
+described below.** The latest unfiltered gate passed 2,547 examples with zero
+failures/errors/pending. Fresh direct source capture is Stable but remains
+Rejected/NotReady: 188 units, 37 Complete and 151 Unsupported. Statement/body
+separators, broader control expressions, callback ownership and typed literals
+still block source closure. This is not complete Crystal grammar, semantics or
+bootstrap. Earlier pilots retain their historical evidence scopes; the open
+public-tree binding limitation remains separate from the measured syntax claim.
 
 ## Historical comparison pilot: scope and implementation
 
@@ -1052,6 +1053,149 @@ compilation. Root's adversarial verdict is **ROBUST within the exercised
 grammar, source/owner and consumer-refusal boundaries**. General public-tree
 binding authenticity, broader If syntax, execution of new owners and
 S1/bootstrap remain open.
+
+After audit, owned capture products were removed: 43,812,142 bytes, including
+1,154 `.bc` and 1,154 `.o` files. Root rechecked all 18 retained evidence
+entries and the absence of the five owned product directories. The sibling
+`cleanup-capture-01-20261019.json` has SHA-256
+`c62c514c370af3490581efb9acde9d85ffb892201cdbd27fe87dd001a0be402b`.
+
+## Shared ordinary postfix Cast
+
+Status: **VERIFIED within measured syntax, source/owner and native-refusal
+scope**, based on `da40651` plus this atomic slice. The preceding 188-unit capture
+stops `pinned_crystal_source_environment.cr` at `authority.as(Bytes)`, with
+the `as` token at `[3781,3783)`. Ten captured units report the same ordinary
+cast refusal. The shared postfix loop already handles `.as?(Type)` through
+one helper, but deliberately refuses ordinary `.as(Type)` before parsing its
+target. Reuse that postfix production and the common recursive TYPE parser;
+do not introduce a receiver/signature permission matrix.
+
+The external four-example RED at
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/shared-postfix-cast-red-01/result.json`
+has SHA-256 `9d18075c7ba84cb82e542c6a08a97cebc36dfc47f10a4da1e1e2c9e827b1b550`.
+All four assertions fail with the ordinary-cast Unsupported diagnostic at
+`da4065193a86baa0da6e736cc46c0114274022eb`; there are zero errors or pending
+examples. Root checked the raw streams and all 606 declared input hashes;
+inputs were stable and owned scratch was empty. The examples cover the
+witnessed generic self method, a private generic-target method, a file-root
+cast and both arms of a method control.
+
+Pinned Crystal raw AST evidence:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-postfix-cast-20261019-01/receipt.json`,
+SHA-256 `ecd1d7f1fcdd7189c1deadcac462b421c8b87c73f0987cd7ae905410206d8413`;
+raw stdout SHA-256 is
+`407291ff0d529ce0e8d9cddfa429ad1f01e9139fd26e74fbe0bf789130913739`.
+Root checked the 19 fixtures, driver, compiler, binary and raw streams.
+Fifteen fixtures yield ASTs and four yield syntax errors. Ordinary casts
+produce Cast[receiver, type], distinct from NilableCast; recursive generic,
+union, nullable and grouped targets are observed. The printed trees do not
+prove spans, candidate equality, runtime behavior or a complete process read
+closure. Recursive `.as?` targets that Crystal accepts do not expand the
+candidate's existing narrower NilableCast policy.
+
+The raw-probe cleanup removed 33,537,902 bytes, including 633 `.bc` and 633
+`.o` files, after all process groups drained. Root rechecked all 28 retained
+evidence files and the absence of the five owned product directories.
+`cleanup-receipt.json` in the same directory has SHA-256
+`497566098421597db65c1c15350b2825a77d5055831d0b471ff1b0811c8cdccf`.
+
+Admit parenthesized ordinary `.as(Type)` through the shared postfix chain in
+existing ordinary-expression slots, with a distinct appended `Cast` kind and
+exactly two ordered children: expression receiver and recursive type target.
+The existing shorthand parser delegates its implicit receiver to this same
+postfix production; `.as(Type)` composes there without a new owner grant.
+Targets reuse Path, GenericType, NilableType, GroupedType and UnionType with
+their existing source/role checks. Preserve prior enum values. Source shape
+must authenticate receiver boundaries, dot, the exact `as` keyword,
+parentheses and complete target trivia; the type slot must not authorize a
+type node in the receiver position. Ordinary casts and NilableCast must not
+authenticate each other's keyword. Existing `as?` target limits, lexical
+priority, budgets and owner restrictions remain intact. Bare targets and
+additional type forms are outside this measured parenthesized slice.
+
+Risk: **CAUTION**. The strongest failure is parser success followed by a
+publication exception in an expression-owner allowlist, or a forged tree
+borrowing a valid type/delimiter from another source position. Exercise actual
+publication across existing owner families, recursive targets and postfix
+chains, plus unchanged rebased controls and source/child-role forgeries.
+Keep the parser helper modular and share the delimiter recognizer; preserve
+separate target-admission policies for ordinary and nilable casts. Do not
+extend wire profiles or semantic/native consumers as a side effect. A cast
+followed by supported scalar code must refuse with UnsupportedSyntax and no
+executable or staging products, rather than silently discard the cast.
+
+DoD: pinned `scripts/test.py` with owned external scratch passes the original
+RED, ordinary-cast owner/shape/span/forgery tests, existing NilableCast and
+recursive-type regressions, native refusal controls, then the unfiltered
+suite with stable declared input and JSON fixture manifests. Pinned format
+checks pass the exact changed existing Crystal paths. Refresh direct
+CompileSession capture against frozen production to measure the next actual
+barrier; do not equate a changed first diagnostic with whole-file support.
+Rollback is the atomic postfix/parser-kind/source-role/owner/test diff.
+Changes to those inputs, the pin, publication, or consumers invalidate the
+corresponding checks. No cast semantics, whole-AST parity, full Crystal
+compatibility or S1/bootstrap claim follows from this syntax slice.
+
+The first root-run integration check produced 146 examples, one failure and
+zero errors/pending in 10.635 seconds, with stable declared inputs and empty
+owned scratch. The new `receiver.is_a?(Int32).as(Bool)` composition was
+Unsupported at the existing IsA owner walk; its Cast receiver shape also
+omitted IsAPredicate. This is a concrete missing postfix edge, not evidence
+to widen IsA receivers, targets or final method/Proc owners. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/shared-postfix-cast-focus-01/result.json`.
+
+The missing edge is repaired only for the exact Cast receiver child. The
+final root-run focused gate passed 208 examples, zero failures/errors/pending,
+including the original four RED controls and four persistent public-tree
+forgery tests. Separate IsA and GenericApplication receiver controls prevent
+one composition from masking the other. Cast/NilableCast keyword substitution,
+borrowed or clipped delimiters, and receiver/type child swaps are rejected;
+unchanged metadata-rebased controls remain accepted. The unfiltered suite
+passed 2,547 examples, zero failures/errors/pending, in 140.478 seconds of
+wrapper time. Declared before/after inputs (610 focused, 609 full) and both
+JSON fixture hashes were stable; owned scratch was empty. These manifests do
+not establish complete process-read closure. Root also checked the pinned
+format result for all 30 changed existing Crystal paths.
+
+Final receipts under
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/`:
+
+- `shared-postfix-cast-focus-02/result.json`, SHA-256
+  `87d91820b2d84d79d3ca03b7a3b2abecb1449a47b0ee1a434eff72737d1018dc`;
+- `shared-postfix-cast-full-01/result.json`, SHA-256
+  `78f4e4da14f58696d5daaa82afad732f471e3f6d989dda4a81d5c215f84a6c0f`;
+- `shared-postfix-cast-format-02/result.json`, SHA-256
+  `08d5af896bfc886b43394a8dbbcb6382321d57e609061fd04c3821ff6b2c618e`.
+
+The fresh direct CompileSession capture at
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-postfix-cast-capture-01/capture-01/`
+is Stable, Rejected and NotReady, with 188 units, 37 Complete, 151 Unsupported
+and 151 uncapped ParseFailure diagnostics. All 186 local and two pinned require
+edges resolve. Root checked the 202 actual repository source inputs, all 188
+captured unit byte/hash pairs, exact compiler/authority/driver/runner/pkg-config
+inputs, binary and ten raw streams. Before/after inputs match, all five stages
+exit zero and their process groups drain. Receipt SHA-256:
+`c9397acad7003da0ee945dc90a256e968c2932d1962988bbbc35dce00d7f2e71`;
+report/raw-stdout SHA-256:
+`d6855375343c5bada3f548b9b2feb54f59a3c15103a482aef5c6be2ddca5893c`.
+The ten previous ordinary-cast diagnostics disappear, but each affected unit
+remains Unsupported at a subsequent barrier. The 37/151 count therefore does
+not show whole-file progress, and this diagnostic capture invokes neither
+ProductCompiler nor native compilation. No S1 exists.
+
+After root checked the binary, cleanup removed only the five owned generated
+directories, totaling 43,782,508 bytes in 2,308 files (1,152 `.bc` and 1,152
+`.o`). Root rehashed all 16 retained evidence files and checked that the five
+directories were absent. The sibling `cleanup-receipt.json` has SHA-256
+`197ee1ec9077169237c4eb5de7333c348278a7f8de32b24b9e628d5f559ff54a`.
+
+Root's adversary verdict is **ROBUST within the exercised Cast syntax,
+source/child-role, preserved owner boundaries and pre-output native-refusal
+scope**. The separate public-tree binding limitation below remains open.
+Changes to the frozen sources, grammar/publication policies, consumer paths or
+pinned toolchain require the affected checks to be refreshed; preserved logs
+are historical evidence, not a readiness certificate for later revisions.
 
 ## Open public-tree binding limitation
 

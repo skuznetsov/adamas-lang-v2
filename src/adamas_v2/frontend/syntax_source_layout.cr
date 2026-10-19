@@ -184,7 +184,8 @@ module AdamasV2
       close == node_span.end_byte - 1
     end
 
-    def valid_nilable_cast_layout?(receiver_span : SourceSpan, target_span : SourceSpan, node_span : SourceSpan) : Bool
+    def valid_type_cast_layout?(receiver_span : SourceSpan, target_span : SourceSpan, node_span : SourceSpan, keyword_spelling : String) : Bool
+      return false unless keyword_spelling.in?("as", "as?")
       return false unless node_span.start_byte == receiver_span.start_byte &&
                           receiver_span.end_byte < target_span.start_byte &&
                           target_span.end_byte < node_span.end_byte &&
@@ -194,9 +195,10 @@ module AdamasV2
       return false unless dot && dot < node_span.end_byte && @revision.byte_at(dot) == '.'.ord.to_u8
 
       keyword = skip_complete_syntax_trivia(dot + 1, node_span.end_byte)
-      return false unless keyword && keyword + 3 < node_span.end_byte && keyword_matches_at?(keyword, "as?")
+      return false unless keyword && keyword + keyword_spelling.bytesize.to_i64 < node_span.end_byte &&
+                          keyword_matches_at?(keyword, keyword_spelling)
 
-      opening = skip_horizontal_only(keyword + 3, target_span.start_byte)
+      opening = skip_horizontal_only(keyword + keyword_spelling.bytesize.to_i64, target_span.start_byte)
       return false unless opening && opening < target_span.start_byte && @revision.byte_at(opening) == '('.ord.to_u8
 
       closing = node_span.end_byte - 1

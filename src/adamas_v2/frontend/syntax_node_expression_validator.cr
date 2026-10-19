@@ -108,8 +108,21 @@ module AdamasV2
                target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType) &&
                target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
-               @layout.valid_nilable_cast_layout?(receiver.span, target.span, node.span)
+               @layout.valid_type_cast_layout?(receiver.span, target.span, node.span, "as?")
           raise ArgumentError.new("NilableCast requires one expression receiver, one Path/NilableType target, exact source delimiters, and no metadata")
+        end
+      when .cast?
+        receiver = children[0]?
+        target = children[1]?
+        receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
+        receiver_is_expression = receiver.try { |candidate| (and_expression_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
+        unless children.size == 2 && receiver && target && (receiver_is_expression || receiver_is_point) &&
+               target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+                 SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType) &&
+               target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
+               node.span.start_byte == receiver.span.start_byte &&
+               @layout.valid_type_cast_layout?(receiver.span, target.span, node.span, "as")
+          raise ArgumentError.new("Cast requires one expression receiver, one common TYPE target, exact as delimiters, and no metadata")
         end
       when .var?
         name = node.name
@@ -148,7 +161,7 @@ module AdamasV2
                @revision.byte_at(node.span.start_byte) == '&'.ord.to_u8 &&
                @revision.byte_at(node.span.start_byte + 1) == '.'.ord.to_u8 &&
                children.first.span.start_byte < children.first.span.end_byte &&
-               children.first.kind.in?(SyntaxNodeKind::Call, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast)
+               children.first.kind.in?(SyntaxNodeKind::Call, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast)
           raise ArgumentError.new("ShorthandBlock requires one source-owned receiver suffix body and no metadata")
         end
       when .implicit_block_receiver?
@@ -903,7 +916,7 @@ module AdamasV2
 
     private def and_expression_operand?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
+        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,

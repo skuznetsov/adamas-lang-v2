@@ -168,7 +168,7 @@ module AdamasV2
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block,
         SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or,
+        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Or,
         SyntaxNodeKind::And, SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::Return,
         SyntaxNodeKind::Ternary, SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral,
         SyntaxNodeKind::TupleLiteral)
@@ -207,7 +207,7 @@ module AdamasV2
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate,
-        SyntaxNodeKind::NilableCast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not,
+        SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral)
     end
 

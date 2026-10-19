@@ -186,6 +186,8 @@ module AdamasV2
       case owner.kind
       when .expressions_paren?, .nil_predicate?, .not?
         owner.children.size == 1 && slot == 0
+      when .cast?
+        owner.children.size == 2 && slot == 0
       when .expressions?
         valid_method_body_aggregate?(owner_index, slot, parents)
       when .block?

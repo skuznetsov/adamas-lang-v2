@@ -95,6 +95,11 @@ module AdamasV2
             return "GenericApplication NilPredicate edge must be its exact value child"
           end
           current_index = owner_index
+        when .cast?
+          unless owner.children.size == 2 && slot == 0
+            return "GenericApplication Cast edge must be its exact expression receiver child"
+          end
+          current_index = owner_index
         when .assign?
           unless slot == 1 && valid_assignment_rhs_root?(owner, current)
             return "GenericApplication Assign edge must be a measured local or instance-variable initializer RHS"

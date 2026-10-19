@@ -157,6 +157,8 @@ module AdamasV2
         slot < 3 && parent.children.size == 3
       when .nilable_cast?, .is_a_predicate?
         slot == 0 && parent.children.size == 2 && type_child?(nodes, parent.children[1])
+      when .cast?
+        slot == 0 && parent.children.size == 2 && common_type_child?(nodes, parent.children[1])
       when .read_instance_var?, .nil_predicate?
         slot < parent.children.size
       else
@@ -259,6 +261,12 @@ module AdamasV2
     private def self.type_child?(nodes : Array(SyntaxNode), ref : NodeRef) : Bool
       type = resolve(nodes, ref)
       !!(type && (type.kind.path? || type.kind.nilable_type?))
+    end
+
+    private def self.common_type_child?(nodes : Array(SyntaxNode), ref : NodeRef) : Bool
+      type = resolve(nodes, ref)
+      !!(type && type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType))
     end
 
     private def self.span_contains?(parent : SyntaxNode, child : SyntaxNode) : Bool

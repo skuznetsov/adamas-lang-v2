@@ -304,7 +304,7 @@ module AdamasV2
         SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call,
         SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
         SyntaxNodeKind::SymbolLiteral,
-        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::StringLiteral,
+        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::StringLiteral,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::CharLiteral,
@@ -464,7 +464,7 @@ module AdamasV2
         SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Path, SyntaxNodeKind::Var,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::Call, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not,
-        SyntaxNodeKind::Ternary, SyntaxNodeKind::NilableCast, SyntaxNodeKind::IsAPredicate)
+        SyntaxNodeKind::Ternary, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::IsAPredicate)
     end
 
     private def direct_method_body_owner?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool

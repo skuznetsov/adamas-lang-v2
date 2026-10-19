@@ -105,13 +105,24 @@ describe "receiver nilable cast syntax" do
       {"value.as? String", AdamasV2::ParseStatus::Unsupported},
       {"value.as?(Array(Int32))", AdamasV2::ParseStatus::Unsupported},
       {"value.as?((Int32))", AdamasV2::ParseStatus::Unsupported},
-      {"value.as(Int32)", AdamasV2::ParseStatus::Unsupported},
     }.each_with_index do |(body, status), index|
       result = parse_nilable_cast_probe(nilable_cast_method_source(body))
       result.status.should eq(status), "case #{index}: #{result.issue.try(&.message)}"
       result.tree.should be_nil
       result.issue.should_not be_nil
     end
+  end
+
+  it "keeps ordinary as on the distinct Cast lane" do
+    source = nilable_cast_method_source("value.as(Int32)")
+    result = parse_nilable_cast_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    ordinary = tree.nodes.find { |node| node.kind.to_s == "Cast" }.not_nil!
+    ordinary.children.size.should eq(2)
+    tree.resolve(ordinary.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    tree.resolve(ordinary.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.nodes.none? { |node| node.kind.to_s == "NilableCast" }.should be_true
   end
 
   it "leaves nonmatching method slots and invalid UTF-8 precedence intact" do

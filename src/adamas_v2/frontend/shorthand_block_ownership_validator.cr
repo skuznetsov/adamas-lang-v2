@@ -110,7 +110,7 @@ module AdamasV2
                            end
                            return nil unless node.children.any?
                            node.children.first.index.to_i32
-                         when .nil_predicate?, .nilable_cast?
+                         when .nil_predicate?, .nilable_cast?, .cast?
                            return nil unless node.children.any?
                            node.children.first.index.to_i32
                          when .not?
@@ -178,7 +178,7 @@ module AdamasV2
           unless slot == 0 && valid_group_owner_edge?(container)
             raise ArgumentError.new("ShorthandBlock requires an exact source-owned parenthesized expression")
           end
-        when .nil_predicate?, .nilable_cast?
+        when .nil_predicate?, .nilable_cast?, .cast?
           unless slot == 0
             raise ArgumentError.new("ShorthandBlock requires a direct method-body receiver-expression path")
           end

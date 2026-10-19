@@ -197,10 +197,23 @@ describe "contextual keyword receiver members" do
     return_tree.nodes.any? { |node| node.kind.call? && node.name == "return" }.should be_false
   end
 
-  it "preserves dedicated special suffix paths and keeps other special suffixes fail-closed" do
+  it "preserves dedicated special suffix paths and keeps suffix syntax lanes distinct" do
     as_cast = keyword_member_v2_parse(keyword_member_v2_source("special_as", "receiver.as(KeywordMemberReceiverProbe)"), "special_as")
-    as_cast.status.should eq(AdamasV2::ParseStatus::Unsupported), as_cast.issue.try(&.message)
-    as_cast.tree.should be_nil
+    as_cast.status.should eq(AdamasV2::ParseStatus::Complete), as_cast.issue.try(&.message)
+    as_cast_tree = as_cast.tree.not_nil!
+    as_cast_nodes = as_cast_tree.nodes.select { |node| node.kind.to_s == "Cast" }
+    as_cast_nodes.size.should eq(1)
+    as_cast_node = as_cast_nodes.first
+    as_cast_node.children.size.should eq(2)
+    as_cast_node.name.should be_nil
+    as_cast_node.name_span.should be_nil
+    as_cast_node.call_form.should be_nil
+    as_cast_receiver = as_cast_tree.resolve(as_cast_node.children.first)
+    as_cast_target = as_cast_tree.resolve(as_cast_node.children.last)
+    as_cast_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    keyword_member_v2_text(as_cast_tree, as_cast_receiver.span).should eq("receiver")
+    keyword_member_v2_text(as_cast_tree, as_cast_target.span).should eq("KeywordMemberReceiverProbe")
+    as_cast_tree.nodes.any? { |node| node.kind.call? && node.name == "as" }.should be_false
 
     as_question = keyword_member_v2_parse(keyword_member_v2_source("special_as_question", "receiver.as?(KeywordMemberReceiverProbe)"), "special_as_question")
     as_question.status.should eq(AdamasV2::ParseStatus::Complete), as_question.issue.try(&.message)

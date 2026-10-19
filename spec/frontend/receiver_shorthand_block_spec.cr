@@ -77,7 +77,7 @@ private def receiver_shorthand_block_assert_positive!(
     receiver.children.should be_empty
 
     direct_suffixes = tree.nodes.select do |node|
-      (node.kind.call? || node.kind.nil_predicate? || node.kind.nilable_cast?) &&
+      (node.kind.call? || node.kind.nil_predicate? || node.kind.nilable_cast? || node.kind.to_s == "Cast") &&
         node.children.first? == receiver.ref
     end
     direct_suffixes.size.should eq(1)
@@ -262,10 +262,29 @@ describe "receiver shorthand block syntax" do
     receiver_shorthand_block_assert_unsupported!(line_broken, "amp-linebreak-dot-control")
   end
 
-  it "keeps the measured is_a?, as, and responds_to? suffix guards tree-free" do
+  it "composes ordinary Cast with the source-owned shorthand receiver" do
+    source = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&.as(Array(String))).size\n  end\nend\n"
+    tree = receiver_shorthand_block_assert_positive!(source, "shorthand-ordinary-cast", 1)
+    cast_nodes = tree.nodes.select { |node| node.kind.to_s == "Cast" }
+    cast_nodes.size.should eq(1)
+    cast = cast_nodes.first
+    cast.children.size.should eq(2)
+    cast.name.should be_nil
+    cast.name_span.should be_nil
+    cast.call_form.should be_nil
+
+    receiver = tree.resolve(cast.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    target = tree.resolve(cast.children.last)
+    target.kind.to_s.should eq("GenericType")
+    receiver_shorthand_block_text(tree, cast.span).should eq(".as(Array(String))")
+    receiver_shorthand_block_text(tree, target.span).should eq("Array(String)")
+    tree.nodes.any? { |node| node.kind.call? && node.name == "as" }.should be_false
+  end
+
+  it "keeps the measured is_a? and responds_to? suffix guards tree-free" do
     controls = [
       {"is_a", "@values.select(&.is_a?(String)).size"},
-      {"as", "@values.map(&.as(String)).size"},
       {"responds_to", "@values.select(&.responds_to?(:size)).size"},
     ]
     controls.each do |control|
