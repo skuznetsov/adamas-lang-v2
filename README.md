@@ -12,7 +12,11 @@ This is a compiler development project, not a general-purpose Crystal compiler. 
 
 ## Development
 
-Run the suite with `crystal spec` or target a spec file with `crystal spec path/to/spec.cr`. Check formatting for changed Crystal files with `crystal tool format --check path/to/file.cr`.
+Run the full Crystal spec suite with `python3 scripts/test.py`. To run selected specs, pass Crystal arguments after `--`, for example `python3 scripts/test.py -- spec/frontend/source_closure_candidate_tree_io_spec.cr`. The launcher prints the exact command, rejects Crystal versions other than 1.21.1 before running specs, and returns the spec process's exit code. It uses the repository's pinned oracle by default; `--crystal PATH` selects another executable with the same exact-version check. Per-run `HOME`, temporary files, and Crystal caches live in a private directory under `.cache/test-runs` by default; use `--temp-root DIR` or `ADAMAS_TEST_ROOT` to choose a different parent.
+
+For formatting, use the same pinned Crystal executable shown by the launcher, for example `<pinned-crystal> tool format --check path/to/file.cr`.
+
+Run the launcher's fake-Crystal tests with `python3 -B -m unittest discover -s scripts -p test_launcher_test.py`. These tests verify version rejection, argument and exit-code handling, external scratch placement, and signal cleanup without compiling Crystal code; their scratch defaults to `.cache/test-launcher-tests` or can be set with `ADAMAS_TEST_ROOT`.
 
 The current development goal remains full Crystal 1.21.1 compatibility and bootstrap. Follow the ordered source-closure and semantic frontiers in [BOOTSTRAP_SDD.md](docs/BOOTSTRAP_SDD.md); the bounded Case visibility work and its verification are recorded in the [Case visibility evidence packet](.landmark/evidence/case-when-visibility-method.json).
 
