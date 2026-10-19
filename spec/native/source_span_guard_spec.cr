@@ -538,7 +538,7 @@ describe "SourceSpan lowering and native guard" do
     lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
-  it "rejects direct ScalarLowerer ClassVariable Assign roots as InvalidScalarTree" do
+  it "keeps direct ScalarLowerer ClassVariable Assign roots outside scalar lowering" do
     source = "class A\n  @@value = 1\nend\n"
     revision, tree = source_span_guard_parse(source, "class-variable-assignment-lowering")
     assignment = tree.nodes.find do |node|
@@ -549,10 +549,10 @@ describe "SourceSpan lowering and native guard" do
 
     lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
     lowering.tree.should be_nil
-    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+    lowering.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
-  it "keeps a newly admitted private InstanceVariable Assign outside scalar and native lowering" do
+  it "keeps a private InstanceVariable Assign outside scalar and native lowering" do
     source = "class InstanceVariableAssignmentNativeGuard\n  private def set\n    @value = 1\n  end\nend\n"
     output = source_span_guard_output("instance-variable-assignment")
     FileUtils.rm_rf(output)
@@ -572,7 +572,7 @@ describe "SourceSpan lowering and native guard" do
     lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
     lowering.tree.should be_nil
     diagnostic = lowering.diagnostic.not_nil!
-    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
     range = diagnostic.range.not_nil!.as(AdamasV2::SourceSpan)
     range.start_byte.should eq(assignment.span.start_byte)
     range.end_byte.should eq(assignment.span.end_byte)

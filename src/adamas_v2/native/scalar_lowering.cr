@@ -220,6 +220,13 @@ module AdamasV2
       syntax_children = syntax_node.children
       target = syntax_tree.resolve(syntax_children.first)
       unless target.kind.var?
+        if target.kind.instance_variable? || target.kind.class_variable? || target.kind.path?
+          fail_lowering(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "nonlocal assignment targets are outside the scalar lowering slice",
+            syntax_node.span
+          )
+        end
         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target is not a local", syntax_node.span)
       end
       name = target.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "assignment target has no name", target.span)

@@ -243,6 +243,15 @@ qualified, global, and nilable annotations remain outside the native slice.
 This does not provide general type resolution or inference,
 general method dispatch, exception unwinding, or general LLVM correctness.
 
+Scalar lowering distinguishes valid nonlocal Assign syntax from malformed
+input: InstanceVariable, ClassVariable, and constant Path targets return
+`UnsupportedSyntax`; invalid references retain `InvalidScalarTree`. The root
+gate passed 54 examples with stable source digests and cleaned scratch,
+including local mutation and native publication refusal guards. This changes
+diagnostic classification only. [Tests](spec/native/nonlocal_assignment_profile_spec.cr),
+[native guards](spec/native/source_span_guard_spec.cr),
+[receipt](</opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/nonlocal-assignment-green-01/result.json>).
+
 Project require-graph emission is **VERIFIED only** for the internal
 `ParsedSourceSnapshot` API and measured scalar profile. The exact two-unit
 increment witness compiled; a separate harness printed `VALUE 42\n`, and a
