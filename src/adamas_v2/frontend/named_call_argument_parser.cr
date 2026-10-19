@@ -27,21 +27,9 @@ module AdamasV2
       key = @session.current_token
       return false unless key && key.kind.identifier?
 
-      # Expression parsing keeps ternary delimiters active around its
-      # operands. In that context the scanner has already admitted a single
-      # colon as a ParseToken; in the legacy context the same source byte can
-      # remain an unsupported hint until TypeColon is selected below.
-      colon_candidate = @session.peek_after_ignored(1)
-      colon_start = case colon_candidate
-                    when ParseUnsupported
-                      colon_candidate.span.start_byte
-                    when ParseToken
-                      return false unless colon_candidate.kind.colon?
-                      colon_candidate.span.start_byte
-                    else
-                      return false
-                    end
-
+      # Crystal recognizes a named key only when its colon starts immediately
+      # after the identifier. Select TypeColon later, after this source check.
+      colon_start = key.span.end_byte
       return false if colon_start >= @session.revision.byte_size
       return false unless @session.revision.byte_at(colon_start) == ':'.ord.to_u8
       return false if colon_start + 1 < @session.revision.byte_size &&

@@ -72,18 +72,129 @@ module AdamasV2
     end
   end
 
-  # This index authenticates opening brackets outside comments and the plain
-  # strings already recognized by the scanner. It stops at syntax whose body
-  # can contain arbitrary source-like bytes instead of claiming to lex it.
+  private class EmptyTypedArrayLexicalFrame
+    property closer : LexTokenKind?, call_arguments : Bool, argument_slot : Bool
+    property named_key_pending : Bool
+
+    def initialize(@closer : LexTokenKind? = nil, @call_arguments : Bool = false)
+      @argument_slot = @call_arguments
+      @named_key_pending = false
+    end
+  end
+
+  private class EmptyTypedArrayLexicalRoles
+    @frames = [EmptyTypedArrayLexicalFrame.new]
+    @last_kind : LexTokenKind?
+    @last_value : String?
+    @gap_horizontal = false
+    @method_paren_pending = false
+    @trusted = true
+
+    def source_colon_allowed? : Bool
+      return false unless @trusted
+      frame = @frames.last
+      frame.call_arguments && frame.named_key_pending && !@gap_horizontal &&
+        @last_kind.try(&.identifier?) == true
+    end
+
+    def consume(candidate : LexScanCandidate) : Nil
+      if candidate.event_kind.trivia?
+        if candidate.trivia_kind.try(&.newline?)
+          @frames.last.named_key_pending = false
+          @last_kind = @last_value = nil
+          @gap_horizontal = @method_paren_pending = false
+        elsif candidate.trivia_kind.try(&.horizontal_space?)
+          @gap_horizontal = true
+        end
+        return
+      end
+      return unless candidate.event_kind.token?
+      kind = candidate.token_kind
+      return unless kind
+      value = candidate.token_value || ""
+      frame = @frames.last
+      label_colon = kind.colon? && frame.call_arguments && frame.named_key_pending &&
+                    !@gap_horizontal && @last_kind.try(&.identifier?) == true
+
+      if kind.keyword? && value == "def"
+        frame.named_key_pending = false
+        @method_paren_pending = true
+      elsif (kind.keyword? && value == "end") || kind.semicolon?
+        frame.named_key_pending = false
+        @method_paren_pending = false
+      end
+
+      if frame.call_arguments
+        if kind.comma?
+          frame.named_key_pending = false
+          frame.argument_slot = true
+        elsif !label_colon
+          frame.named_key_pending = false if frame.named_key_pending
+          if frame.argument_slot
+            frame.argument_slot = false
+            frame.named_key_pending = kind.identifier?
+          end
+        end
+      end
+
+      if label_colon
+        frame.named_key_pending = false
+      elsif kind.left_paren? || kind.left_bracket? || kind.left_brace?
+        call_arguments = kind.left_paren? && !@method_paren_pending &&
+                         call_parenthesis_target?(@last_kind, @last_value)
+        closer = kind.left_paren? ? LexTokenKind::RightParen : kind.left_bracket? ? LexTokenKind::RightBracket : LexTokenKind::RightBrace
+        @frames << EmptyTypedArrayLexicalFrame.new(closer, call_arguments)
+        @method_paren_pending = false if kind.left_paren?
+      elsif kind.right_paren? || kind.right_bracket? || kind.right_brace?
+        if @frames.size <= 1 || @frames.last.closer != kind
+          @trusted = false
+        else
+          @frames.pop
+        end
+      end
+
+      @last_kind = kind
+      @last_value = value
+      @gap_horizontal = false
+    end
+
+    private def call_parenthesis_target?(kind : LexTokenKind?, value : String?) : Bool
+      return false unless kind
+      return true if kind.identifier? || kind.constant? || kind.integer_literal? || kind.instance_variable? || kind.class_variable? ||
+                     kind.string_literal? || kind.char_literal? || kind.right_paren? || kind.right_bracket? || kind.right_brace?
+      kind.keyword? && value.try(&.in?("false", "nil", "self", "super", "true")) == true
+    end
+  end
+
+  # This index uses the shared scanner to authenticate opening brackets in
+  # already admitted source. Opaque constructs and scanner events outside
+  # this lexical slice stop the walk instead of exposing their contents.
   private class EmptyTypedArraySourceIndex
+    @bytes : Bytes
     @open_brackets : Set(Int64)
-    @cursor : Int64
+    @cursor : LexScanCursor?
+    @ordinary_context : LexScanContext
+    @type_syntax_context : LexScanContext
+    @lexical_roles : EmptyTypedArrayLexicalRoles
     @stopped : Bool
 
     def initialize(@revision : SourceRevision)
+      @bytes = @revision.bytes
       @open_brackets = Set(Int64).new
-      @cursor = 0_i64
+      @lexical_roles = EmptyTypedArrayLexicalRoles.new
       @stopped = !@revision.valid_utf8?
+      @cursor = LexScanCursor.new(@revision) unless @stopped
+
+      # These contexts recognize lexical provenance only; parser grammar and
+      # the array shape/owner checks still control admission.
+      ordinary_context = LexScanContext.new(LexScanDecision::EmptyTypedHash)
+      ordinary_context = ordinary_context.with_ternary_delimiters
+      ordinary_context = ordinary_context.with_brace_call_block_tokens
+      ordinary_context = ordinary_context.with_floor_division_tokens
+      ordinary_context = ordinary_context.with_exclusive_index_range_delimiter_tokens
+      ordinary_context = ordinary_context.with_symbol_literals
+      @ordinary_context = ordinary_context
+      @type_syntax_context = ordinary_context.with_base_decision(LexScanDecision::TypeSyntax)
     end
 
     def authored_open_bracket?(offset : Int64) : Bool
@@ -93,109 +204,84 @@ module AdamasV2
     end
 
     private def index_through(offset : Int64) : Nil
-      while !@stopped && @cursor <= offset && @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        case byte
-        when 0x23_u8
-          if location_directive_at?(@cursor)
-            @stopped = true
-          else
-            skip_comment
-          end
-        when 0x22_u8
-          skip_plain_string
-        when 0x27_u8, 0x25_u8, 0x2f_u8, 0x5c_u8, 0x60_u8
+      return if @stopped
+
+      cursor = @cursor
+      return unless cursor
+
+      loop do
+        checkpoint = cursor.checkpoint
+        position = checkpoint.position
+        return if position.to_i64 > offset
+        if position.to_i64 >= @revision.byte_size
           @stopped = true
-        when 0x3c_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x3c_u8
-            @stopped = true
-          else
-            @cursor += 1
-          end
-        when 0x7b_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x7b_u8
-            @stopped = true
-          else
-            @cursor += 1
-          end
-        when 0x5b_u8
-          @open_brackets << @cursor
-          @cursor += 1
-        when 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @cursor += 2
-          else
-            @stopped = true
-          end
-        when 0x00_u8
-          @stopped = true
-        else
-          @cursor += codepoint_width_at(@cursor)
+          return
         end
+
+        if opaque_prefix_boundary_at?(position)
+          @stopped = true
+          return
+        end
+
+        context = scan_context_at(position)
+        candidate = cursor.peek(context)
+        unless candidate
+          @stopped = true
+          return
+        end
+
+        case candidate.event_kind
+        when .token?
+          if candidate.token_kind.try(&.left_bracket?)
+            @open_brackets << candidate.start_byte.to_i64
+          end
+        when .trivia?
+        else
+          @stopped = true
+          return
+        end
+
+        committed = cursor.consume(context)
+        unless committed && committed.start_byte == position && committed.finish_byte > position
+          @stopped = true
+          return
+        end
+        @lexical_roles.consume(committed)
+
+        return if committed.finish_byte.to_i64 > offset
       end
     end
 
-    private def skip_comment : Nil
-      while @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        if byte == 0x0a_u8
-          @cursor += 1
-          return
-        elsif byte == 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @cursor += 2
-            return
-          end
-          @stopped = true
-          return
-        elsif byte == 0x00_u8
-          @stopped = true
-          return
-        else
-          @cursor += codepoint_width_at(@cursor)
-        end
-      end
-    end
-
-    private def skip_plain_string : Nil
-      cursor = @cursor + 1
-      while cursor < @revision.byte_size
-        byte = @revision.byte_at(cursor)
-        if byte == 0x22_u8
-          @cursor = cursor + 1
-          return
-        elsif byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x5c_u8)
-          @stopped = true
-          return
-        elsif byte == 0x23_u8 && cursor + 1 < @revision.byte_size &&
-              @revision.byte_at(cursor + 1).in?(0x7b_u8, 0x40_u8, 0x24_u8)
-          @stopped = true
-          return
-        else
-          cursor += codepoint_width_at(cursor)
-        end
-      end
-      @stopped = true
-    end
-
-    private def location_directive_at?(offset : Int64) : Bool
-      return false if offset + 6 > @revision.byte_size
-      @revision.byte_at(offset) == 0x23_u8 && @revision.byte_at(offset + 1) == 0x3c_u8 &&
-        @revision.byte_at(offset + 2) == 0x6c_u8 && @revision.byte_at(offset + 3) == 0x6f_u8 &&
-        @revision.byte_at(offset + 4) == 0x63_u8 && @revision.byte_at(offset + 5) == 0x3a_u8
-    end
-
-    private def codepoint_width_at(offset : Int64) : Int64
-      first = @revision.byte_at(offset)
-      if first < 0x80_u8
-        1_i64
-      elsif first < 0xe0_u8
-        2_i64
-      elsif first < 0xf0_u8
-        3_i64
+    private def scan_context_at(position : Int32) : LexScanContext
+      byte = @bytes[position]
+      if byte == 0x7c_u8 && !pipe_is_compound_at?(position)
+        @type_syntax_context
       else
-        4_i64
+        @ordinary_context
       end
+    end
+
+    private def pipe_is_compound_at?(position : Int32) : Bool
+      next_position = position + 1
+      next_position < @bytes.size && @bytes[next_position].in?(0x7c_u8, 0x3d_u8)
+    end
+
+    private def opaque_prefix_boundary_at?(position : Int32) : Bool
+      return false if position < 0 || position >= @bytes.size
+
+      if @bytes[position] == 0x7b_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x7b_u8
+        return true
+      end
+
+      # The scanner's bounded symbol alphabet does not include :[]; admit its
+      # brackets only when the preceding colon has an authenticated role.
+      if @bytes[position] == 0x3a_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x5b_u8
+        return !@lexical_roles.source_colon_allowed?
+      end
+
+      return false unless @bytes[position] == 0x3c_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x3c_u8
+      shift_operand = position + 2
+      shift_operand >= @bytes.size || !@bytes[shift_operand].in?(0x20_u8, 0x09_u8)
     end
   end
 end

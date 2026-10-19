@@ -27,9 +27,13 @@ module AdamasV2
             item = @session.current_item
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected ':' after the true arm of a ternary expression")
           end
-          if reject_unspaced_symbol_fallback && colon.span.end_byte < @session.revision.byte_size &&
-             SymbolLiteralSourceShape.ascii_start_byte?(@session.revision.byte_at(colon.span.end_byte))
-            @session.unsupported(colon.span, "unspaced ternary fallback is outside the symbol-literal expression slice")
+          if reject_unspaced_symbol_fallback && colon.span.end_byte < @session.revision.byte_size
+            fallback_start = @session.revision.byte_at(colon.span.end_byte)
+            if SymbolLiteralSourceShape.ascii_start_byte?(fallback_start)
+              @session.unsupported(colon.span, "unspaced ternary fallback is outside the symbol-literal expression slice")
+            elsif fallback_start == '['.ord.to_u8
+              @session.unsupported(colon.span, "unspaced typed-array fallback is outside the expression slice")
+            end
           end
           @session.consume_item
           skip_continuation_newlines!

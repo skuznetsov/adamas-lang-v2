@@ -569,6 +569,163 @@ Changes to the shared parser, scanner/binding state, relevant validators,
 characterized expectations or Crystal pin invalidate this result; rerun the
 affected falsifiers and the unfiltered stable-input gate before promotion.
 
+## Typed-array lexical composition repair
+
+Status: **VERIFIED within the parser/publication regression scope below**.
+The source-closure capture at `c9dc5cc` reached
+`src/adamas_v2/frontend/tuple_literal_parser.cr` and raised an uncaught
+`ArgumentError` while publishing its `children = [] of NodeRef` expression.
+The preceding authored character literal `'{'` makes the private
+`EmptyTypedArraySourceIndex` stop permanently before that real array opener.
+This is a publication failure, not a measured unsupported grammar boundary.
+The instrumented Compile Session capture is
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/capture-03/receipt.json`
+(SHA-256 `df22bd65d5d75ba5b7d40f150804eb5fd11e60bc919360a0f632a28a8f1deb22`).
+Its build passed, execution exited 1, and no JSON closure report was produced;
+there is no new whole-source coverage count or S1 result from that attempt.
+
+The root-run four-example composition spec distinguishes the cause from an
+array-layout failure. The baseline and forged comment/plain-string checks
+pass, while an earlier legal character literal and an earlier legal `4 // 2`
+each trigger the same publication exception. All 603 captured inputs remained
+unchanged and owned scratch was removed. RED receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/typed-array-composition-red-02/result.json`
+(SHA-256 `2570a322d50c657867507e4da7c7a26de1996a81b8370c3f9f4345bee330eb31`).
+The first draft's single-slash division example was unsupported by the current
+parser and is not evidence for this repair; it was replaced before the second
+RED gate.
+
+The CAUTION change replaces the index's duplicate byte scanner with
+the shared lexical cursor. A cached opening-bracket offset must come from a
+real token event at that exact byte. Supported scanner contexts must compose
+across earlier annotations, characters and floor division. Unsupported/error
+events and opaque macro/literal prefixes must stop authentication, rather than
+exposing source-like bytes inside them. Existing revision, arena, Path, span
+and horizontal `[] of` layout checks remain mandatory. Rollback is the exact
+validator diff; this repair does not change the public tree representation.
+The index keeps one immutable byte copy and an incremental token cursor;
+every encountered real opener is cached, including when public nodes are
+allocated in reverse source order.
+
+The strongest likely failure is falsely authenticating an opener inside an
+opaque literal or macro after enabling additional scanner contexts. Guard
+checks therefore need real positive fragments and forged comment, string,
+regex, percent, heredoc and macro bodies, plus valid earlier lexical forms.
+DoD is the composition/shape specs passing through `scripts/test.py`, the
+unfiltered stable-input suite, and a fresh unchanged-input Compile Session
+capture that parses the original unit without that exception. A later closure
+barrier remains a separate frontier. No repair is verified until those gates
+run; scanner, parser, validator or Crystal-pin changes invalidate the result.
+
+The unchanged-input replay now completes without the exception. Capture 04
+records 192 units and 192 parse results: 36 Complete and 156 Unsupported, with
+190 resolved local and two resolved pinned require edges. The original
+`tuple_literal_parser.cr` unit is Complete. The root audit checked all 206
+local input digests, all 192 captured unit digests and every raw child stream;
+both build and probe exited 0 with no surviving owned processes. Receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/capture-04/receipt.json`
+(SHA-256 `3de71119bc31b0f3eb2673dfc1a0c1d11e4032ee9b233e4ac5ace54693925ece`).
+The report has SHA-256
+`09bc4568733ce6a24024215ae5377a4bbb4f951691e0406fc18adc706798397f`.
+Compile Session reports Stable capture but Rejected closure and NotReady;
+its 156 uncapped diagnostics describe remaining unsupported syntax. This
+does not invoke ProductCompiler or native lowering and produces no S1.
+
+The first repair is VULNERABLE despite its 2,477-example green full gate.
+A root-requested pinned discriminator accepts the nominal method expression
+`collect(items:[] of Item)`, while the candidate raises the publication
+exception. The new blanket opaque guard for `:[]` also makes the candidate's
+previously accepted `true ? 1:[] of Item` raise instead of returning a parse
+result. That second case was initially misclassified as compatible syntax;
+the pinned replay below rejects it. The root-run focused RED
+gate records 30 examples with two errors; both spaced controls pass, and the
+operator-symbol fragment decoys remain rejected. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/typed-array-colon-red-02/result.json`
+(SHA-256 `7aa7b34984561362ee8cf0f5ed275288281a2930321fc80a51ef7abfd8ae1a88`).
+The repair must distinguish delimiter and operator-symbol contexts before
+promotion; full-suite green alone did not cover this composition. Capture 04
+is evidence for the original character-literal failure only, not closure of
+this newly falsified route.
+
+The actual raw pinned AST replay corrects that assumption: adjacent named
+`collect(items:[] of Item)` is valid, but `true ? 1:[] of Item` and
+`collect(items :[] of Item)` both raise Crystal SyntaxException. The candidate
+instead publishes Complete trees for both invalid forms. The 12-case replay
+is an execution diagnostic, not an automatic parity verdict; root inspected
+the raw ASTs and exceptions. Receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/colon-array-symbol-compat-02/receipt.json`
+(SHA-256 `acbf1e8a2e16f5e068a007ebbc6024a18cd60d68c59902d92c50bb08600d4cf3`).
+The corrected repository test gate has 31 examples, two failures and no
+errors: both incompatible forms incorrectly return Complete. RED receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/typed-array-pin-invalid-red-01/result.json`
+(SHA-256 `ad4f9d338f8e7a9056852ee48176e9d9dc6c61dca82ece7a9aca0f120600d4a8`).
+
+The revised CAUTION scope includes the existing named-argument lookahead and
+ternary parser. Require the named key to touch its colon, and preserve the
+operator-symbol boundary after a ternary colon. Remove the speculative
+ternary-question grammar from the source index; only real adjacent named-key
+separators need their bracket provenance preserved. No extra owner grants,
+validator classes or source-index layer are admitted. Keep the real spaced
+ternary and adjacent named-argument controls, opaque-decoy refusals and
+reverse-source allocation checks. The same focused/full/capture DoD applies;
+rollback includes the parser guards and validator together.
+
+The final unchanged-input replay, Capture 05, preserves the 192-unit result:
+36 Complete, 156 Unsupported, 190 resolved local and two resolved pinned
+require edges. The original tuple parser unit is Complete, with no publication
+exception. Root rechecked all 206 local input digests, all 192 captured unit
+digests, the executable and every child stream. Receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/capture-05/receipt.json`
+(SHA-256 `f6f9c5c4f85358ae7f17dd9e2f83f2539b8e0c4f36160a7e6e89ac6521a6c922`).
+The report has SHA-256
+`a3a6614018ba0b80bdeedabc8ce4eec03387652b445c575cd0c38b2947b7e2fc`.
+Capture remains Stable, closure Rejected, readiness NotReady; these are parser
+diagnostics, with no ProductCompiler, native compilation or S1 invocation.
+
+The final 17-case raw pinned replay keeps adjacent and spaced nominal named
+arguments, spaced numeric and symbol-arm ternaries, a typed default, a nested
+named call and nested spaced ternaries valid. Invalid adjacent ternaries,
+space-before-key-colon and operator-symbol suffixes return tree-free
+Unsupported without throwing. The existing top-level named-call limitation
+remains. This is an inspected syntax classification diagnostic, not full AST
+parity. Receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/colon-array-symbol-compat-03/receipt.json`
+(SHA-256 `70fce8ec8cb689790371c870b0c92a52ce743bf1bf603a6cdbd6e6a6a9dabfb0`).
+Its raw stdout has SHA-256
+`e601dff7b24f669274f81c841c74c6398031a59077a4b8add609fcfb84af26cd`.
+After auditing hashes, absent owned process groups and open-file checks, root
+removed the two captures' private build/cache/home/tmp/xdg directories:
+106,011,212 bytes including 2,400 `.bc` and 2,400 `.o` files. Sources, raw
+streams, reports and receipts remain. Cleanup receipts are the sibling
+`capture-05-root-cleanup.json` and
+`colon-array-symbol-compat-03-root-cleanup.json`, with SHA-256
+`e93c2fc7775b47f8300b4e12adf904706f0685474e0e575ea555e87cb9c034b0`
+and `b19e4ce2f1dd499d0d4cfcaeb484bfffd577bfc965b38591e56bfb0d848b16e9`.
+
+The final focused gate passed 46 examples with zero failures, errors or pending
+and 603 unchanged inputs. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/typed-array-pin-invalid-green-01/result.json`
+(SHA-256 `efac82f3bece165b4c419316dd2b5d8b09c2044d73a0b400598a9739198b2a7a`).
+Pinned formatting passed the three production files and composition spec
+without changing them; format receipt SHA-256 is
+`04528b9e3639304e5a6e2f4169b84b0f48dee72bde35303b2a5f156b3cf13158`.
+The unfiltered `scripts/test.py -- --error-trace` gate passed 2,482 examples
+with zero failures, errors or pending in 321.576 seconds. Root rechecked all
+603 captured source/launcher digests; inputs were unchanged and owned scratch
+was empty. Full receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/typed-array-final-full-02/result.json`
+(SHA-256 `e67b955f8a974bdb3fb20a5384678cacef40bdf4e100b654247c99f283ccf77a`).
+
+The proportionate adversary verdict is ROBUST for the original Char/floor-
+division publication failure and the measured colon classifications. The
+checked counterexamples include opaque literal/macro forgeries, reverse
+source allocation, real adjacent named arguments, valid spaced ternaries and
+Pin-invalid colon forms. This does not establish a general lexical-role
+parser, all typed-literal compositions or whole-source AST parity. Changes to
+the lexical cursor/decisions, named-key roles, parser guards, public tree
+validation or Crystal pin require the focused falsifiers, raw pinned
+classification replay and stable-input full/capture gates to be rerun.
+
 ## Open public-tree binding limitation
 
 An independent same-source forgery probe found a preexisting limitation in
