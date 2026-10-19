@@ -251,10 +251,11 @@ describe "typed local owner and type escapes" do
     typed.tree.should be_nil
     issue = typed.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    brace = issue.range.as(AdamasV2::SourceSpan)
-    brace.start_byte.should eq(typed_source.index("{").not_nil!.to_i64)
-    brace.end_byte.should be > brace.start_byte
-    String.new(typed.revision.bytes[brace.start_byte.to_i...brace.end_byte.to_i]).should start_with("{")
+    wrapper_span = issue.range.as(AdamasV2::SourceSpan)
+    wrapper_start = typed_source.index(brace_rhs).not_nil!.to_i64
+    wrapper_span.start_byte.should eq(wrapper_start)
+    wrapper_span.end_byte.should eq(wrapper_start + brace_rhs.bytesize)
+    String.new(typed.revision.bytes[wrapper_span.start_byte.to_i...wrapper_span.end_byte.to_i]).should eq(brace_rhs)
   end
 
   it "preserves fresh-binding and self-initialization behavior" do

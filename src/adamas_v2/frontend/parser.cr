@@ -351,11 +351,6 @@ module AdamasV2
                                 (context.method_body? && instance_variable_assignments && instance_variable_assignment_ahead?(token))
 
       if assignment_target_ahead
-        call_block_body_brace_grant = if token.kind.identifier? && context.method_body? && slot.call_block_body?
-                                        if enclosing_block_start = @session.current_call_block_body_opening_start?
-                                          CallBlockBodyAssignmentBraceGrant.new(token.span.start_byte, enclosing_block_start)
-                                        end
-                                      end
         parse_body_expression_slot(context, slot) do
           assignment_rhs_expression = if context.method_body?
                                         method_statement_expression_continuation(
@@ -372,7 +367,6 @@ module AdamasV2
               assignment_context,
               allow_specialized_assignments,
               allow_class_variable_op_assignments: class_variable_op_assignments,
-              call_block_body_brace_grant: call_block_body_brace_grant,
               statement_slot: slot,
               statement_position: true,
               rhs_expression: assignment_rhs_expression
@@ -396,55 +390,16 @@ module AdamasV2
                             else
                               nil
                             end
-        method_body_brace_call_block_grant = if context.method_body? &&
-                                                (slot.direct_method_body? || slot == StatementSlot::DirectVisibilityMethodBody)
-                                               MethodBodyBraceCallBlockGrant.new(token.span.start_byte)
-                                             else
-                                               nil
-                                             end
-        proc_body_brace_call_block_grant = if context.proc_body? && slot == StatementSlot::ProcLiteralBody
-                                             ProcBodyBraceCallBlockGrant.new(token.span.start_byte)
-                                           end
-        expression = if grant = proc_body_brace_call_block_grant
-                       @session.with_brace_call_block_tokens do
-                         parsed_expression = parse_body_expression_slot(context, slot) do
-                           parse_expression(
-                             context,
-                             allow_specialized_assignments,
-                             true,
-                             instance_variable_assignments,
-                             class_variable_op_assignments,
-                             index_write_grant: index_write_grant
-                           )
-                         end
-                         @expressions.attach_proc_body_brace_call_block(parsed_expression, context, grant)
-                       end
-                     elsif grant = method_body_brace_call_block_grant
-                       @session.with_brace_call_block_tokens do
-                         parsed_expression = parse_body_expression_slot(context, slot) do
-                           parse_expression(
-                             context,
-                             allow_specialized_assignments,
-                             true,
-                             instance_variable_assignments,
-                             class_variable_op_assignments,
-                             index_write_grant: index_write_grant
-                           )
-                         end
-                         @expressions.attach_method_body_brace_call_block(parsed_expression, context, grant)
-                       end
-                     else
-                       parse_body_expression_slot(context, slot) do
-                         parse_expression(
-                           context,
-                           allow_specialized_assignments,
-                           true,
-                           instance_variable_assignments,
-                           class_variable_op_assignments,
-                           index_write_grant: index_write_grant
-                         )
-                       end
-                     end
+        expression = parse_body_expression_slot(context, slot) do
+          parse_expression(
+            context,
+            allow_specialized_assignments,
+            true,
+            instance_variable_assignments,
+            class_variable_op_assignments,
+            index_write_grant: index_write_grant
+          )
+        end
         if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
           @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
         end
@@ -512,7 +467,6 @@ module AdamasV2
       allow_specialized_assignments : Bool,
       allow_call_block : Bool = true,
       allow_class_variable_op_assignments : Bool? = nil,
-      call_block_body_brace_grant : CallBlockBodyAssignmentBraceGrant? = nil,
       statement_slot : StatementSlot = StatementSlot::Disabled,
       statement_position : Bool = false,
       rhs_expression : ExpressionContinuation? = nil,
@@ -550,10 +504,6 @@ module AdamasV2
       if current_item.nil?
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
-      proc_body_brace_call_block_grant = if target.kind.identifier? && context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
-                                           rhs = current_token || reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-                                           ProcBodyBraceCallBlockGrant.new(rhs.span.start_byte)
-                                         end
 
       if begin_token = current_token
         if target.kind.identifier? && begin_token.kind.keyword? && begin_token.value == "begin"
@@ -602,47 +552,8 @@ module AdamasV2
         end
       end
 
-      if grant = call_block_body_brace_grant
-        rhs_token = current_token
-        if rhs_token
-          grant.bind_rhs!(
-            target.span.start_byte,
-            @session.current_call_block_body_opening_start? || -1_i64,
-            rhs_token.span.start_byte
-          )
-        end
-      end
-
       value = if target.kind.identifier? && assignment_rhs_if_statement?(context, statement_slot, statement_position) && assignment_rhs_if_keyword?
                 @assignment_rhs_if_expressions.parse(context)
-              elsif grant = call_block_body_brace_grant
-                @session.with_brace_call_block_tokens do
-                  expression = if continuation = rhs_expression
-                                 continuation.call(context)
-                               else
-                                 parse_expression(
-                                   context,
-                                   allow_specialized_assignments,
-                                   allow_call_block,
-                                   allow_class_variable_op_assignments: allow_class_variable_op_assignments
-                                 )
-                               end
-                  @expressions.attach_assignment_brace_call_block(expression, context, grant)
-                end
-              elsif grant = proc_body_brace_call_block_grant
-                @session.with_brace_call_block_tokens do
-                  expression = if continuation = rhs_expression
-                                 continuation.call(context)
-                               else
-                                 parse_expression(
-                                   context,
-                                   allow_specialized_assignments,
-                                   allow_call_block,
-                                   allow_class_variable_op_assignments: allow_class_variable_op_assignments
-                                 )
-                               end
-                  @expressions.attach_proc_body_brace_call_block(expression, context, grant)
-                end
               else
                 if continuation = rhs_expression
                   continuation.call(context)

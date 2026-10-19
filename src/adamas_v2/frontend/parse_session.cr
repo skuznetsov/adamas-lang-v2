@@ -564,34 +564,27 @@ module AdamasV2
           root,
           AssignmentRhsIfSourceIndex.new(@revision)
         ).preflight_members
+      else
+        assignment_rhs_if_preflight = Set(NodeRef).new
+      end
+
+      brace_call_block_owner = BraceCallBlockOwnerValidator.new(@revision, nodes, root)
+      if offender = brace_call_block_owner.first_unadmitted
+        unsupported(offender.span, BraceCallBlockOwnerValidator::OWNER_REFUSAL)
+      end
+      authenticated_brace_call_block_routes = brace_call_block_owner.admitted_route_mask
+
+      if @has_proc_literal_node
         if offender = ProcLiteralOwnershipValidator.new(
              @revision,
              nodes,
              root,
              begin_rescue_owner,
-             assignment_rhs_if_preflight
+             assignment_rhs_if_preflight,
+             authenticated_brace_call_block_routes
            ).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
         end
-      end
-      proc_body_brace_call_block_owner = ProcBodyBraceCallBlockOwnerValidator.new(@revision, nodes, root)
-      if offender = proc_body_brace_call_block_owner.first_unadmitted
-        unsupported(
-          offender.span,
-          ProcBodyBraceCallBlockOwnerValidator::OWNER_REFUSAL
-        )
-      end
-      proc_body_brace_call_block_routes = proc_body_brace_call_block_owner.admitted_route_mask
-      method_body_brace_call_block_owner = MethodBodyBraceCallBlockOwnerValidator.new(@revision, nodes, root)
-      if offender = method_body_brace_call_block_owner.first_unadmitted
-        unsupported(
-          offender.span,
-          MethodBodyBraceCallBlockOwnerValidator::OWNER_REFUSAL
-        )
-      end
-      method_body_brace_call_block_routes = method_body_brace_call_block_owner.admitted_route_mask
-      authenticated_brace_call_block_routes = Array(Bool).new(nodes.size) do |index|
-        proc_body_brace_call_block_routes[index] || method_body_brace_call_block_routes[index]
       end
       if @has_is_a_predicate
         if offender = IsAPredicateOwnershipValidator.new(

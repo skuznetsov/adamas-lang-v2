@@ -141,13 +141,13 @@ module AdamasV2
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      proc_body_brace_call_block_routes = ProcBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
-        .validate_ownership!(parent_index)
-      method_body_brace_call_block_owner = MethodBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
-      method_body_brace_call_block_routes = method_body_brace_call_block_owner.validate_ownership!(parent_index)
-      authenticated_brace_call_block_routes = Array(Bool).new(@nodes.size) do |index|
-        proc_body_brace_call_block_routes[index] || method_body_brace_call_block_routes[index]
-      end
+      brace_call_block_owner = BraceCallBlockOwnerValidator.new(
+        @revision,
+        @nodes,
+        @root
+      )
+      authenticated_brace_call_block_routes = brace_call_block_owner.validate_ownership!(parent_index)
+      method_body_brace_call_block_routes = brace_call_block_owner.method_body_route_mask
 
       # IsAPredicate owns only its exact type child and the measured
       # receiver-free expression corridor. Run this after the complete parent
@@ -180,7 +180,6 @@ module AdamasV2
       validate_recursive_type_child_ownership!(parent_index, generic_applications)
       validate_call_block_ownership!(
         parent_index,
-        visibility_receiver_method_owner_facts,
         authenticated_brace_call_block_routes
       )
       CaseWhenOwnershipValidator.new(
@@ -231,7 +230,8 @@ module AdamasV2
         @nodes,
         @root,
         begin_rescue_owner,
-        assignment_rhs_if_members
+        assignment_rhs_if_members,
+        authenticated_brace_call_block_routes
       ).validate_ownership!(parent_index)
 
       NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!
@@ -240,7 +240,7 @@ module AdamasV2
         @nodes,
         @root,
         begin_rescue_owner,
-        method_body_brace_call_block_owner.parameter_names_by_method,
+        brace_call_block_owner.parameter_names_by_method,
         method_body_brace_call_block_routes
       ).validate!
 
@@ -249,8 +249,7 @@ module AdamasV2
 
     private def validate_call_block_ownership!(
       parent_index : Array(Int32),
-      visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
-      proc_body_brace_call_block_routes : Array(Bool),
+      brace_call_block_routes : Array(Bool),
     ) : Nil
       @nodes.each_with_index do |node, index|
         next unless node.kind.block?
@@ -262,22 +261,18 @@ module AdamasV2
         end
       end
 
-      brace_owner_validator = ParenthesizedBraceCallBlockOwnerValidator.new(
-        @revision,
-        @nodes,
-        visibility_receiver_method_owner_facts
-      )
       @nodes.each_with_index do |node, call_block_index|
         next unless node.kind.call_with_block?
-        next if proc_body_brace_call_block_routes[call_block_index]
 
         call_ref = node.children.first
         call = @nodes[call_ref.index.to_i32]
         block = @nodes[node.children.last.index.to_i32]
-        if brace_owner_validator.brace_block?(block)
+        if block.span.start_byte < @revision.byte_size &&
+           @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8
           next if postfix_receiver_brace_condition?(call_block_index, parent_index)
-
-          brace_owner_validator.validate!(node, call, block, call_block_index, parent_index)
+          unless brace_call_block_routes[call_block_index]?
+            raise ArgumentError.new(BraceCallBlockOwnerValidator::OWNER_REFUSAL)
+          end
           next
         end
         next if call.receiver_call_block_owner?

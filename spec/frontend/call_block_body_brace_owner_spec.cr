@@ -316,34 +316,43 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     end
   end
 
-  it "does not mint the brace permission for nested, grouped, condition, or default slots" do
+  it "keeps grouped and nested-argument wrappers outside the admitted do-body route" do
     nested_sources = {
-      {"grouped-rhs", "closing = (current_marker(\"}\") { |token| token.kind.right_brace? })"},
-      {"rhs-call-argument", "closing = consume(current_marker(\"}\") { |token| token.kind.right_brace? })"},
+      {
+        "grouped-rhs",
+        "closing = (current_marker(\"}\") { |token| token.kind.right_brace? })",
+        "current_marker(\"}\") { |token| token.kind.right_brace? }",
+      },
+      {
+        "rhs-call-argument",
+        "closing = consume(current_marker(\"}\") { |token| token.kind.right_brace? })",
+        "current_marker(\"}\") { |token| token.kind.right_brace? }",
+      },
     }
-    nested_sources.each do |label, statement|
+    nested_sources.each do |label, statement, wrapper_source|
       source = call_block_body_brace_probe(statement)
       result = call_block_body_brace_refusal(source, label)
       span = result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
       span.validate_for!(result.revision)
-      brace_start = source.index("{").not_nil!.to_i64
-      span.start_byte.should eq(brace_start)
-      span.end_byte.should be > span.start_byte
-      call_block_body_brace_text(result.revision, span).starts_with?("{").should be_true
+      wrapper_start = source.index(wrapper_source).not_nil!.to_i64
+      span.start_byte.should eq(wrapper_start)
+      call_block_body_brace_text(result.revision, span).should eq(wrapper_source)
     end
 
     condition_source = call_block_body_brace_probe(
       "if current_marker(\"}\") { |token| token.kind.right_brace? }\n  closing = fallback()\nend"
     )
-    call_block_body_brace_refusal(condition_source, "condition", "{")
+    wrapper_source = "current_marker(\"}\") { |token| token.kind.right_brace? }"
+    call_block_body_brace_refusal(condition_source, "condition", wrapper_source)
 
     default_source = "class BraceCallBlockProbe\n  def run(value = current_marker(\"}\") { |token| token.kind.right_brace? })\n    value\n  end\nend\n"
     default_result = call_block_body_brace_refusal(default_source, "method-default")
     default_span = default_result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
     default_span.validate_for!(default_result.revision)
-    default_span.start_byte.should eq(default_source.index("{").not_nil!.to_i64)
-    default_span.end_byte.should be > default_span.start_byte
-    call_block_body_brace_text(default_result.revision, default_span).starts_with?("{").should be_true
+    default_wrapper_start = default_source.index(wrapper_source).not_nil!.to_i64
+    default_span.start_byte.should eq(default_wrapper_start)
+    default_span.end_byte.should eq(default_wrapper_start + wrapper_source.bytesize)
+    call_block_body_brace_text(default_result.revision, default_span).should eq(wrapper_source)
   end
 
   it "rejects zero-argument and two-argument calls at the brace owner" do
@@ -372,8 +381,18 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
 
   it "rejects non-Call, empty, multiline, and recursive brace bodies without publishing a tree" do
     {
-      {"variable-body", "current_marker(nil) { |token| token }", "token", "brace call block body must be one Call expression"},
-      {"literal-body", "current_marker(nil) { |token| 1 }", "1", "brace call block body must be one Call expression"},
+      {
+        "variable-body",
+        "current_marker(nil) { |token| token }",
+        "current_marker(nil) { |token| token }",
+        "brace CallWithBlock is outside an admitted expression body",
+      },
+      {
+        "literal-body",
+        "current_marker(nil) { |token| 1 }",
+        "current_marker(nil) { |token| 1 }",
+        "brace CallWithBlock is outside an admitted expression body",
+      },
       {"empty-body", "current_marker(nil) { |token| }", "}", nil},
       {"multiline-body", "current_marker(nil) { |token|\n predicate()\n}", nil, nil},
       {"nested-brace-body", "current_marker(nil) { |token| nested(nil) { |inner| predicate() } }", nil, nil},
@@ -414,12 +433,12 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     call_block_body_brace_refusal(source, "parenthesized-direct-do", "do")
   end
 
-  it "rejects a source-authentic forged argument-owned brace call block" do
+  it "rejects a source-authentic brace call block under a nested argument owner" do
     source = "class BraceCallBlockProbe\ndef run()\nreceiver.work() do\n  consume(mark(nil) { |token| predicate() })\nend\nend\nend\n"
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, false)
     end
-    error.message.should eq("brace ParenthesizedDirect CallWithBlock must be the complete RHS of a simple local Assign")
+    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects a source-authentic Assign nested under consume instead of directly under the Block" do
@@ -427,7 +446,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, true)
     end
-    error.message.should eq("brace ParenthesizedDirect assignment must belong directly to an existing do/end Block")
+    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects a source-authentic top-level forged owner without a MethodBody ancestor" do
@@ -435,7 +454,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, false, method_owner: false, direct_assignment: true)
     end
-    error.message.should eq("brace ParenthesizedDirect assignment requires a source-authenticated nominal MethodDef owner")
+    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects a source-authentic direct assignment under an ownerless root MethodDef" do
@@ -443,7 +462,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, false, direct_assignment: true, nominal_owner: false)
     end
-    error.message.should eq("brace ParenthesizedDirect assignment requires a source-authenticated nominal MethodDef owner")
+    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
   end
 
   it "keeps the public top-level receiver do form outside the brace corridor" do

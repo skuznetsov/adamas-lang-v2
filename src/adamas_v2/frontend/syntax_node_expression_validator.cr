@@ -258,6 +258,7 @@ module AdamasV2
         validate_control_shape!(node, children, "unless", input.if_chain_source_member)
       when .or?
         unless children.size == 2 && no_payload && no_call_metadata &&
+               children.none? { |child| child.kind.call_with_block? && !brace_call_block_expression?(child) } &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                valid_logical_layout?("||", children.first.span, children.last.span)
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
@@ -920,7 +921,17 @@ module AdamasV2
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::GenericApplication)
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
+    end
+
+    # Only brace CallWithBlock is an ordinary postfix expression operand here.
+    # The owner validator later authenticates its full source and parent route;
+    # do/end blocks stay on their existing statement-owner path.
+    private def brace_call_block_expression?(node : SyntaxNode) : Bool
+      return false unless node.kind.call_with_block? && node.children.size == 2
+      block = endpoint_node_for(node.children.last)
+      return false unless block && block.kind.block? && block.span.start_byte < @revision.byte_size
+      @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8
     end
   end
 end

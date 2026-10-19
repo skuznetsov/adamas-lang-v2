@@ -23,9 +23,8 @@ module AdamasV2
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
-    @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
-    @proc_body_brace_call_blocks : ProcBodyBraceCallBlockParser
-    @method_body_brace_call_blocks : MethodBodyBraceCallBlockParser
+    @brace_call_blocks : BraceCallBlockSyntaxParser
+    @brace_call_block_suppression_depth : Int32
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
     @proc_body_statements : StatementContinuation
@@ -54,9 +53,8 @@ module AdamasV2
       @op_assignments = OpAssignmentParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
-      @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
-      @proc_body_brace_call_blocks = ProcBodyBraceCallBlockParser.new(@session, @block_parameter_parser)
-      @method_body_brace_call_blocks = MethodBodyBraceCallBlockParser.new(@session, @block_parameter_parser)
+      @brace_call_blocks = BraceCallBlockSyntaxParser.new(@session, @block_parameter_parser)
+      @brace_call_block_suppression_depth = 0
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, @proc_body_statements)
       @arithmetic = NominalArithmeticParser.new(
@@ -78,23 +76,25 @@ module AdamasV2
       grant : IndexWriteStatementGrant? = nil,
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
-      @session.with_empty_typed_hash_preflight do
-        expression = @ternary_parser.parse(
-          -> { parse_or(context, grant, not_operand_finisher) },
-          -> { parse_ternary_arm(context) },
-          reject_unspaced_symbol_fallback: true
-        )
-        if operator = @op_assignments.operator_after_ignored
-          expression = @op_assignments.parse(
-            expression,
-            operator,
-            OpAssignmentTargetPolicy::LocalVariable,
-            context,
-            ->(rhs_context : StatementContext) { parse(rhs_context) }
+      @session.with_brace_call_block_tokens do
+        @session.with_empty_typed_hash_preflight do
+          expression = @ternary_parser.parse(
+            -> { parse_or(context, grant, not_operand_finisher) },
+            -> { parse_ternary_arm(context) },
+            reject_unspaced_symbol_fallback: true
           )
+          if operator = @op_assignments.operator_after_ignored
+            expression = @op_assignments.parse(
+              expression,
+              operator,
+              OpAssignmentTargetPolicy::LocalVariable,
+              context,
+              ->(rhs_context : StatementContext) { parse(rhs_context) }
+            )
+          end
+          reject_empty_typed_collection_operator_composition!(expression)
+          expression
         end
-        reject_empty_typed_collection_operator_composition!(expression)
-        expression
       end
     end
 
@@ -255,51 +255,17 @@ module AdamasV2
             not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
           end
         end
-        expression = parse(context, nil, not_operand_finisher)
-        braced = @receiver_brace_postfix_controls.attach(expression, context, allow_call_block) { |body_context| parse(body_context) }
+        expression = with_brace_call_blocks_suppressed do
+          parse(context, nil, not_operand_finisher)
+        end
+        braced = @receiver_brace_postfix_controls.attach(expression, context, allow_call_block) do |body_context|
+          with_brace_call_blocks_suppressed { parse(body_context) }
+        end
         if braced != expression
           braced
         else
           attach_call_block(expression, statements, allow_call_block)
         end
-      end
-    end
-
-    # Delegate the separately scoped assignment-root brace route to its
-    # focused parser collaborator. The callback preserves this parser's body
-    # expression grammar without moving it into the collaborator.
-    def attach_assignment_brace_call_block(
-      expression : NodeRef,
-      context : StatementContext,
-      grant : CallBlockBodyAssignmentBraceGrant,
-    ) : NodeRef
-      @assignment_brace_call_blocks.attach(expression, context, grant) do |body_context|
-        parse(body_context)
-      end
-    end
-
-    # Attach one brace block to the complete expression selected by the
-    # Proc-body statement parser. The collaborator owns only this statement
-    # route; expression parsing remains here.
-    def attach_proc_body_brace_call_block(
-      expression : NodeRef,
-      context : StatementContext,
-      grant : ProcBodyBraceCallBlockGrant,
-    ) : NodeRef
-      @proc_body_brace_call_blocks.attach(expression, context, grant) do |body_context|
-        parse(body_context)
-      end
-    end
-
-    # Attach one brace block to the expression selected by a direct
-    # MethodBody statement grant. Expression grammar remains in this class.
-    def attach_method_body_brace_call_block(
-      expression : NodeRef,
-      context : StatementContext,
-      grant : MethodBodyBraceCallBlockGrant,
-    ) : NodeRef
-      @method_body_brace_call_blocks.attach(expression, context, grant) do |body_context|
-        parse(body_context)
       end
     end
 
@@ -635,6 +601,27 @@ module AdamasV2
           next
         end
 
+        unless @brace_call_block_suppression_depth > 0
+          if opening = @session.current_token
+            if opening.kind.left_brace?
+              unless valid_brace_call_callee?(expression)
+                @session.unsupported(opening.span, "brace CallWithBlock requires an admitted call callee")
+              end
+
+              call_span = @session.span_for(expression)
+              layout = SyntaxSourceLayout.new(@session.revision)
+              unless layout.skip_horizontal_only(call_span.end_byte, opening.span.start_byte) == opening.span.start_byte
+                @session.unsupported(opening.span, "brace CallWithBlock must follow its callee on the same line")
+              end
+
+              expression = @brace_call_blocks.parse(expression, opening, context) do |body_context|
+                with_brace_call_blocks_suppressed { parse(body_context) }
+              end
+              next
+            end
+          end
+        end
+
         dot = @session.current_token
         break unless dot && dot.kind.dot?
         @session.consume_item
@@ -710,6 +697,38 @@ module AdamasV2
         )
       end
       expression
+    end
+
+    private def valid_brace_call_callee?(expression : NodeRef) : Bool
+      call = @session.node_for(expression)
+      return false unless call.kind.call?
+
+      form = call.call_form
+      return false unless form
+
+      receiver_slot = case form
+                      when CallForm::Receiver, CallForm::ReceiverParenthesized
+                        return false if call.children.empty?
+                        1
+                      when CallForm::ParenthesizedDirect
+                        return false unless @session.parenthesized_direct_call_with_one_argument?(expression)
+                        0
+                      else
+                        return false
+                      end
+
+      call.children.skip(receiver_slot).none? do |argument_ref|
+        @session.node_for(argument_ref).kind.named_argument?
+      end
+    end
+
+    private def with_brace_call_blocks_suppressed(&block : -> NodeRef) : NodeRef
+      @brace_call_block_suppression_depth += 1
+      begin
+        yield
+      ensure
+        @brace_call_block_suppression_depth -= 1
+      end
     end
 
     private def reject_empty_typed_hash_postfix!(expression : NodeRef) : Nil

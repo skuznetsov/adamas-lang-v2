@@ -186,6 +186,55 @@ describe "receiver brace call blocks in direct method bodies" do
     body.name.should eq("x")
   end
 
+  it "admits a direct receiver brace call as a local assignment RHS" do
+    source = <<-CRYSTAL
+      class MethodBodyBraceCallProbe
+        def assign(receiver : Receiver) : Receiver
+          result = receiver.each { |item| item }
+        end
+      end
+      CRYSTAL
+
+    result = method_body_brace_call_block_parse(source, "assignment-rhs")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find(&.kind.assign?).not_nil!
+    assignment.children.size.should eq(2)
+    method_body_brace_call_block_text(result.revision, assignment.span).should eq(
+      "result = receiver.each { |item| item }"
+    )
+
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("result")
+    method_body_brace_call_block_text(result.revision, target.span).should eq("result")
+
+    wrapper = tree.resolve(assignment.children.last)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    method_body_brace_call_block_text(result.revision, wrapper.span).should eq(
+      "receiver.each { |item| item }"
+    )
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("each")
+    method_body_brace_call_block_text(result.revision, call.span).should eq("receiver.each")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("receiver")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["item"])
+    method_body_brace_call_block_text(result.revision, block.header_span.not_nil!).should eq("|item|")
+    method_body_brace_call_block_text(result.revision, block.end_span.not_nil!).should eq("}")
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body.name.should eq("item")
+    method_body_brace_call_block_text(result.revision, body.span).should eq("item")
+  end
+
   it "replays method, rescue, and block bindings only within their owning scopes" do
     source = <<-CRYSTAL
       class MethodBodyBraceCallBindingProbe
@@ -382,7 +431,6 @@ describe "receiver brace call blocks in direct method bodies" do
       {"multiple-body-expressions", "receiver.each { |item| item; item }"},
       {"multiline-header", "receiver.each {\n |item| item }"},
       {"multiline-body", "receiver.each { |item|\n item }"},
-      {"assignment-rhs", "result = receiver.each { |item| item }"},
     }.each do |label, statement|
       body = statement.split("\n").map { |line| "        #{line}" }.join("\n")
       source = "class MethodBodyBraceCallProbe\n" +
@@ -393,7 +441,7 @@ describe "receiver brace call blocks in direct method bodies" do
     end
   end
 
-  it "does not grant a brace block nested inside a call argument" do
+  it "admits a receiver brace block nested inside a direct call argument" do
     source = <<-CRYSTAL
       class MethodBodyBraceCallProbe
         def nested(receiver : Receiver) : Int32
@@ -402,7 +450,41 @@ describe "receiver brace call blocks in direct method bodies" do
       end
       CRYSTAL
 
-    method_body_brace_call_block_refusal(source, "nested-call-argument")
+    result = method_body_brace_call_block_parse(source, "nested-call-argument")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    consume = tree.nodes.find do |node|
+      node.kind.call? && node.name == "consume"
+    end.not_nil!
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    consume.children.size.should eq(1)
+    method_body_brace_call_block_text(result.revision, consume.span).should eq(
+      "consume(receiver.each { |x| x + 1 })"
+    )
+
+    wrapper = tree.resolve(consume.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    method_body_brace_call_block_text(result.revision, wrapper.span).should eq(
+      "receiver.each { |x| x + 1 }"
+    )
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("each")
+    method_body_brace_call_block_text(result.revision, call.span).should eq("receiver.each")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["x"])
+    method_body_brace_call_block_text(result.revision, block.header_span.not_nil!).should eq("|x|")
+    method_body_brace_call_block_text(result.revision, block.end_span.not_nil!).should eq("}")
+    block.children.size.should eq(1)
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body.call_form.should eq(AdamasV2::CallForm::Operator)
+    method_body_brace_call_block_text(result.revision, body.span).should eq("x + 1")
+    tree.resolve(body.children.first).name.should eq("x")
   end
 
   it "keeps brace blocks in prefix control conditions outside the method-body grant" do

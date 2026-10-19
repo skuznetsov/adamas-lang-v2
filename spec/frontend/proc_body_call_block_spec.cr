@@ -525,7 +525,7 @@ describe "brace call blocks in typed Proc bodies" do
     error.message.not_nil!.should contain("Proc body binding")
   end
 
-  it "rejects a source-authentic CallWithBlock transplanted under a Proc call argument" do
+  it "accepts a source-authentic CallWithBlock transplanted under a Proc call argument" do
     source = "->(input : Int32) { receiver.transform(input) { |item| item } }"
     _result, tree, _body = proc_body_call_block_complete!(source, "call-block-under-argument-donor")
     unchanged = proc_body_call_block_rebind_tree(
@@ -534,20 +534,44 @@ describe "brace call blocks in typed Proc bodies" do
       "call-block-under-argument-unchanged-control"
     )
     unchanged.root.index.should eq(unchanged.nodes.size.to_i64 - 1)
-    error = expect_raises(ArgumentError) do
-      proc_body_call_block_transplant_under_argument(tree)
-    end
-    message = error.message.not_nil!
-    denied_by_owner = message.includes?(
-      "Proc-body brace CallWithBlock requires a direct statement or complete local assignment RHS"
+    transplanted = proc_body_call_block_transplant_under_argument(tree)
+    transplanted.root.index.should eq(transplanted.nodes.size.to_i64 - 1)
+    String.new(transplanted.revision.bytes).should eq(
+      "->(input : Int32) { consume(receiver.transform(input) { |item| item }) }"
     )
-    denied_by_family = message.includes?("ProcLiteral is outside an admitted expression owner")
-    # The Proc helper validator can reject first because it validates the
-    # complete body against the bounded expression-family allowlist. This
-    # exact refusal is substantive; malformed refs, arenas, and raw failures
-    # remain outside the accepted outcomes.
-    denied_by_helper_family = message == "ProcLiteral helper nodes require their exact ProcLiteral parent and slot"
-    (denied_by_owner || denied_by_family || denied_by_helper_family).should be_true, message
+
+    result, parsed, body = proc_body_call_block_complete!(
+      String.new(transplanted.revision.bytes),
+      "call-block-under-argument-complete"
+    )
+    body.children.size.should eq(1)
+    consume = parsed.resolve(body.children.first)
+    consume.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    consume.name.should eq("consume")
+    consume.children.size.should eq(1)
+    proc_body_call_block_text(result, consume.span).should eq(
+      "consume(receiver.transform(input) { |item| item })"
+    )
+
+    wrapper = parsed.resolve(consume.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_body_call_block_text(result, wrapper.span).should eq(
+      "receiver.transform(input) { |item| item }"
+    )
+    call = parsed.resolve(wrapper.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("transform")
+    call.children.size.should eq(2)
+    block = parsed.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    proc_body_call_block_text(result, block.header_span.not_nil!).should eq("|item|")
+    proc_body_call_block_text(result, block.end_span.not_nil!).should eq("}")
+    block.children.size.should eq(1)
+    item = parsed.resolve(block.children.first)
+    item.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item.name.should eq("item")
+    proc_body_call_block_text(result, item.span).should eq("item")
   end
 
   it "accepts unchanged rebuilds and source rebinds as controls for the transplant forgery" do
@@ -651,18 +675,51 @@ describe "brace call blocks in typed Proc bodies" do
     end
   end
 
-  it "keeps a CallWithBlock nested under another call argument tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { consume(receiver.try { |item| item }) }",
-      "nested-call-argument"
+  it "admits a receiver CallWithBlock nested under another call argument" do
+    source = "->(seed : Int32) { consume(receiver.try { |item| item }) }"
+    result, tree, body = proc_body_call_block_complete!(source, "nested-call-argument")
+    body.children.size.should eq(1)
+    consume = tree.resolve(body.children.first)
+    consume.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    consume.name.should eq("consume")
+    consume.children.size.should eq(1)
+    proc_body_call_block_text(result, consume.span).should eq(
+      "consume(receiver.try { |item| item })"
     )
+
+    wrapper = tree.resolve(consume.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_body_call_block_text(result, wrapper.span).should eq("receiver.try { |item| item }")
+    call = tree.resolve(wrapper.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("try")
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    proc_body_call_block_text(result, block.header_span.not_nil!).should eq("|item|")
+    proc_body_call_block_text(result, block.end_span.not_nil!).should eq("}")
+    item = tree.resolve(block.children.first)
+    item.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item.name.should eq("item")
+    proc_body_call_block_text(result, item.span).should eq("item")
   end
 
-  it "keeps a parenthesized CallWithBlock wrapper tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { (receiver.try { |item| item }) }",
-      "parenthesized-call-block"
-    )
+  it "admits a parenthesized receiver CallWithBlock with its wrapper span" do
+    source = "->(seed : Int32) { (receiver.try { |item| item }) }"
+    result, tree, body = proc_body_call_block_complete!(source, "parenthesized-call-block")
+    body.children.size.should eq(1)
+    grouping = tree.resolve(body.children.first)
+    grouping.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    proc_body_call_block_text(result, grouping.span).should eq("(receiver.try { |item| item })")
+    grouping.children.size.should eq(1)
+    wrapper = tree.resolve(grouping.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_body_call_block_text(result, wrapper.span).should eq("receiver.try { |item| item }")
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    body_expression = tree.resolve(block.children.first)
+    body_expression.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_expression.name.should eq("item")
   end
 
   it "keeps a receiver-free brace call block tree-free Unsupported" do
@@ -735,11 +792,28 @@ describe "brace call blocks in typed Proc bodies" do
     )
   end
 
-  it "keeps an operator-wrapped brace CallWithBlock tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| item } + seed }",
-      "operator-wrapped-call-block"
+  it "admits a receiver CallWithBlock as a binary operator operand" do
+    source = "->(seed : Int32) { receiver.try { |item| item } + seed }"
+    result, tree, body = proc_body_call_block_complete!(source, "operator-wrapped-call-block")
+    body.children.size.should eq(1)
+    operator = tree.resolve(body.children.first)
+    operator.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    operator.call_form.should eq(AdamasV2::CallForm::Operator)
+    proc_body_call_block_text(result, operator.span).should eq(
+      "receiver.try { |item| item } + seed"
     )
+    operator.children.size.should eq(2)
+    wrapper = tree.resolve(operator.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_body_call_block_text(result, wrapper.span).should eq("receiver.try { |item| item }")
+    right = tree.resolve(operator.children.last)
+    right.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    right.name.should eq("seed")
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    item = tree.resolve(block.children.first)
+    item.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item.name.should eq("item")
   end
 
   it "keeps a multiline receiver brace block tree-free Unsupported" do
