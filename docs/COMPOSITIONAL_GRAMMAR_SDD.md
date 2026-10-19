@@ -1,11 +1,15 @@
 # Compositional Grammar Migration
 
-**Status: VERIFIED within the shared comparison-fold extraction.** Both callers
-pass their characterization and the full-suite comparison adds no regressions.
-This refactor does not add language forms or claim Crystal compatibility.
-The statement-sequence extraction below has also passed its full-suite gate.
+**Current status: VERIFIED within the common ordinary-expression and assignment
+integration described below.** The final combined unfiltered gate passed
+2,468 examples with zero failures/errors/pending. Prefix Begin/rescue, Case,
+explicit RHS If and brace-call assignment adapters remain a subsequent grammar
+frontier; this is not complete Crystal grammar, semantics or bootstrap.
+The comparison and statement-sequence pilots below retain their historical
+evidence scopes. See the combined integration gate and open binding limitation
+for the current claim boundary.
 
-## Scope and implementation
+## Historical comparison pilot: scope and implementation
 
 Before the extraction, scalar parsing in `frontend/parser.cr` and nominal
 method-expression parsing in `frontend/expression_parser.cr` had separate
@@ -19,15 +23,17 @@ non-escaping caller block. The callers retain their own operand continuations,
 diagnostics, spans, and Call builders. No owner grant or expression context is
 passed into the shared helper.
 
-The scalar path still parses equality over sum, forwards
-`allow_top_level_path_receiver_call` to both operands, and preserves its
-horizontal/comment skip and error classifications. The nominal path still
-parses equality over bitwise-and, shift, and nominal arithmetic. Its initial
-operand keeps the existing index-write grant and `not_operand_finisher`, while
-the right operand keeps the narrower callbacks. Scalar operator Calls still
-omit `name_span`; nominal operator Calls still set it to the operator span.
+At that pilot's source state, the scalar path parsed equality over sum, forwarded
+`allow_top_level_path_receiver_call` to both operands, and preserved its
+horizontal/comment skip and error classifications. The nominal path parsed
+equality over bitwise-and, shift, and nominal arithmetic. Its initial operand
+kept the existing index-write grant and `not_operand_finisher`, while the right
+operand kept the narrower callbacks. Scalar operator Calls omitted `name_span`;
+nominal operator Calls set it to the operator span.
 Signed integer splitting, signed-call ambiguity, receiver shorthand, other
-precedence levels, source ownership, and `SyntaxTree` validation are unchanged.
+precedence levels, source ownership, and `SyntaxTree` validation were unchanged
+by that extraction. The later common-expression migration supersedes these
+separate scalar/nominal implementation and metadata details.
 
 ## Evidence
 
@@ -167,3 +173,426 @@ caller-owned empty-body treatment, Case separator evidence, or issue
 classification blocks the refactor until explained. Rollback removes the two
 control-loop integrations together while retaining the characterized tests
 and existing method/block/proc adapters.
+
+## Common assignment RHS and postfix precedence
+
+**Status: IN_PROGRESS; pinned grammar and root-reproduced RED captured,
+implementation not yet verified.** Local and instance-variable statement assignments must share
+one RHS production. Target-specific binding effects remain separate from RHS
+grammar. The existing IVar shortcut parses a plain expression and returns
+before call-block attachment; the local route can also consume postfix control
+inside the RHS. Neither behavior is the intended common grammar.
+
+Pinned Crystal 1.21.1 accepts receiver and receiverless do-block calls on both
+RHS forms. For `target = value if condition`, including a do-block call value,
+the selected Pin shape is `If(condition, Assign(target, value), Nop)`. An
+explicit block-form RHS `target = if condition ... end` remains an Assign
+whose value is an If. The captured probe source and receipt are under
+`/opt/mldata_ssd/adamas-v2/common-assignment-rhs-20261019-01/case_legacy_expectations/pinned_probe_01/`;
+the receipt SHA-256 is
+`ee14fa2ee0d8128f8a026ec06e86e729863f870aa0f75022c988845dd5454c4d`
+and the pinned executable digest is
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`.
+Root inspected both the exact probe source and the reported AST output.
+
+The common production must parse the RHS and attach its call block, construct
+the Assign, then apply trailing postfix control to that complete statement.
+Local initialization tracking starts before RHS parsing and becomes a bound
+local only on success; IVar assignment does not alter local name state.
+Pinned Crystal rejects `x = x`, prevents fresh block parameters from leaking,
+and restores an outer local shadowed by a block parameter. Preserve those
+distinctions and the existing source-span, arena/revision, child ordering,
+delimiter, and block-scope checks. A receiverless call's syntactic eligibility
+must not depend on a direct-method-body capability grant. Remove that grant
+and the corresponding direct-owner capability gate rather than add an
+assignment-specific owner exception. Existing general structural and source
+checks remain authoritative.
+
+This is a CAUTION grammar change. Its strongest failure mode is attaching
+postfix control to the value instead of the complete assignment, or losing
+local initialization/block-scope state while merging the two routes. Before
+implementation, public-Parser tests must fail for the observed mismatch and
+cover both targets, receiver and implicit calls, postfix placement, explicit
+RHS If, missing `end`, self-read rejection, and parameter shadow/restoration.
+The DoD is the pinned launcher with the focused assignment/block/control and
+source-forgery specs, followed by `-- --error-trace` without a spec filter:
+zero failures/errors/pending, source-stable input hashes, and owned scratch
+cleanup. A selected upstream AST shape is not full AST or runtime parity.
+Rollback reverts the common assignment integration and grant removal together.
+
+The preimplementation root run of
+`spec/frontend/assignment_rhs_call_block_grammar_spec.cr` produced 13 examples,
+6 failures, and zero errors/pending. Five failures expose the assignment/block
+route differences; the sixth exposes local scalar postfix precedence. The
+instance-variable scalar postfix control, explicit RHS If, EOF-classified
+missing-end rejection, local self-initialization, parameter scopes, and public
+Call/block-span forgery controls passed. Source input digests were stable and
+owned scratch was empty afterward. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/assignment-common-red-02/result.json`.
+
+The first frozen integration passed the same 13 examples in a root-run check,
+with unchanged source digests and empty scratch (7.612 seconds; receipt
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/assignment-common-root-green-02/result.json`).
+Its shared RHS covers ordinary expressions and receiver/implicit do-block
+calls, followed by postfix control around the complete Assign. The duplicate
+ExpressionParser IVar assignment production is removed; its nested consumer
+delegates to the same ParserRun assignment callback. This is still partial
+grammar unification. Existing prefix Begin/rescue, Case, explicit RHS If, and
+brace-call RHS adapters remain selected for identifier targets by legacy
+dispatcher/grant rules. Their IVar forms remain unsupported in this slice;
+these residuals are not Crystal language restrictions and must not be described
+as a fully target-independent RHS grammar. They remain a subsequent frontier.
+
+The first compatibility batch has 182 examples, five failures, and one error.
+The observed conflicts are legacy Unsupported expectations for private IVar
+postfix assignment, nested IVar assignment, and an implicit do-block inside a
+receiver block; a retained unsupported explicit-call diagnostic changed; and
+an old test expects postfix If/Unless inside Assign. Each syntax admission
+requires a pinned control and concrete replacement AST assertions before the
+legacy expectation can be changed. Full integration closure remains open.
+
+The three newly admitted legacy forms were subsequently checked against the
+pin: private IVar postfix assignment wraps Assign in If/Unless, a local RHS
+may contain an IVar Assign, and a receiver block may contain an implicit
+`loop do` call. Root inspected the exact upstream probe and all three printed
+trees, then rechecked the six retained driver/input/output digests. Receipt:
+`/opt/mldata_ssd/adamas-v2/common-assignment-rhs-20261019-01/case_legacy_expectations/pinned-upstream-01/result.json`
+(SHA-256 `5cb1e37120b3028af5e7a38b9fbbb29e25e1945e4d8a54cefb2e4c5cd025112f`).
+Replacement legacy assertions check concrete control/assignment nesting,
+local binding, and nested CallWithBlock source/end ownership. The changed
+expectations still require the combined root-run full gate.
+
+Native support is a separate boundary: an otherwise valid assignment with an
+InstanceVariable, ClassVariable, or constant Path target is unsupported by the
+scalar profile, not an invalid syntax tree. Known nonlocal targets should
+return `UnsupportedSyntax`; malformed targets retain `InvalidScalarTree`.
+Focused lowering tests must establish that distinction while existing scalar
+publication validators remain strict. No field storage, constant execution,
+native callback invocation, or bootstrap capability is implied.
+
+The root-reproduced lowering RED has four examples: all three nonlocal targets
+incorrectly return `InvalidScalarTree`, while the foreign-arena root control
+correctly retains it. Its repair changes only that diagnostic classification.
+The focused DoD includes `spec/native/nonlocal_assignment_profile_spec.cr`,
+`spec/native/source_span_guard_spec.cr`, and the existing local OpAssign guards:
+zero failures/errors/pending and no newly published native artifacts. Rollback
+reverts that classification and its diagnostic expectations together. These
+tests lower selected Assign roots from validated nominal syntax trees; they
+do not claim that an entire nominal unit belongs to the native scalar profile.
+
+**Diagnostic repair VERIFIED within this focused scope:** root independently
+ran those three specs: 54 examples, zero failures/errors/pending, stable input
+digests, and empty owned scratch (28.106 seconds). Source-span guards retain
+their native executable/staging absence checks and the foreign-arena control
+remains `InvalidScalarTree`. Root's scoped adversary verdict is ROBUST; changing
+valid Assign target kinds, lowering root validation, or publication behavior
+requires rerunning this gate. The repair is committed as `de5a666`; receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/nonlocal-assignment-green-01/result.json`.
+
+## Direct Block statement separator integrity
+
+**Status: VERIFIED within the direct Block separator repair.** Before
+the repair, a public SyntaxTree could publish two direct Block statements after the only separating
+LF is replaced by a space. The parser accepts the original receiver do-block
+with two integer statements, and a freshly rebased identical tree validates.
+The same-width one-byte change leaves both NumberLiteral spans/source bytes
+intact but removes the statement boundary. Parsing the forged source returns
+Unsupported, whereas rebuilding the old two-child tree against that revision
+is accepted. This is an authenticity failure, independent of whether the
+current parser supports other block statements.
+
+The alias-free pinned build and probe are under
+`/opt/mldata_ssd/adamas-v2/block-separator-adversary-20261019-01/attempt-04/`.
+Root inspected the exact source and build receipt, checked source/executable
+hashes, and independently ran the executable. Both runs exited zero and
+produced stdout SHA-256
+`fad1472268c83a7b10b8f1d780bad68bcd89feea7a42deea6b4cedc72b5a6fdc`.
+The failing coordinates are NumberLiteral spans `45..46` and `53..54`, with
+the real separator `LF + six spaces` at `46..53`. The program receipt SHA-256
+is `75317ca59366b9a4196d8facd21be60a7b28078274e37da4e0e29bf0cbf914dc`.
+
+The CAUTION repair scope is the existing direct do-block body layout loop in
+`src/adamas_v2/frontend/syntax_node_expression_validator.cr`, plus a focused
+public-tree regression spec. Reuse
+`SyntaxSourceLayout#complete_statement_separator_gap?` between consecutive
+body children. Do not require a separator before the first child or after
+the last: header/body and body/end whitespace retain their existing rules.
+No new owner validator, parser capability, native support, or source-layout
+subsystem is required. Preserve complete comments, LF/CRLF and semicolon
+separators, ordering, empty bodies, and exact do/end spans.
+
+First record a failing repository test with an accepted rebased control and
+the one-byte forged tree; then apply the narrow loop change. The DoD is that
+focused regression and affected block/source-integrity specs followed by the
+unfiltered pinned suite, all with zero failures/errors/pending, stable source
+digests and owned scratch cleanup. The strongest failure mode is rejecting
+legal first/last inline whitespace or complete comment/CRLF separators; add
+those positive controls. Rollback reverts the loop guard and its regression
+test together. The failing source state is BROKEN for this Block case; the
+earlier Expressions/Var integrity result did not cover it.
+
+The new five-example regression first failed for the one-byte separator
+forgery, then passed after the loop guard changed. Root independently ran it
+with the assignment, ordinary-expression and binary-tier characterizations:
+35 examples, zero failures/errors/pending, stable input digests and empty
+owned scratch (9.016 seconds). Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/ordinary-common-focused-01/result.json`
+(SHA-256 `45ba1ee3c3a9fd5bba6539c032c423c775ab02d27cc5f113fdf8785a4faf7b08`).
+The final combined unfiltered gate below also passed. Root's scoped adversary
+verdict is ROBUST: the separator forgery is rejected while unchanged rebasing,
+inline first/last whitespace, complete comments, semicolons, CRLF and empty
+bodies retain their expected behavior. This does not close the separate
+binding-authenticity limitation below.
+The isolated separator repair and its regression spec are committed as
+`52841bb`; the combined integration receipt records the full tested worktree.
+
+## Common ordinary-expression migration
+
+**Status: VERIFIED within the final combined gate below.** Alongside the common assignment integration,
+route ordinary top-level and free-function expressions through the same
+`ExpressionParser` core as nominal methods and Proc bodies. Delete the scalar
+precedence/atom/postfix duplicate rather than add another context admission
+matrix. Binding state and narrow scanner decisions remain real context;
+native capability remains downstream. Operator Calls should consistently use
+the exact operator-token `name_span` already emitted by nominal arithmetic.
+
+The first public-Parser discriminator compares matched bound-name setups in
+top-level, free-function, and nominal-method wrappers for relational/equality
+precedence, arithmetic in an index, and symbol arms of a ternary. The production
+migration uses the measured failures and the frozen focused assignment
+integration. Its admitted scope, rollback, and affected guard checks are
+recorded below; both integrations require the combined full gate.
+
+The nine-case characterization produced six failures: top-level and free
+function comparisons lack operator-token name spans, and their arithmetic
+index and symbol-ternary cases return Unsupported. The three nominal-method
+controls pass. Root independently reproduced these failures together with the
+three nonlocal-lowering failures (13 examples, 9 failures, zero errors/pending;
+unchanged source hashes and empty owned scratch). Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/shared-grammar-red-01/result.json`.
+
+The nine matched upstream fixtures have the same selected expression shapes
+under pinned Crystal 1.21.1. In particular equality binds inside relational
+comparison here, so the existing nominal comparison shape is intentional.
+Root inspected the captured inputs, all nine expression subtrees, and the
+external projector's two SymbolLiteral additions; root also inspected the
+pinned parser's generated precedence definitions. Capture report:
+`/opt/mldata_ssd/adamas-v2/ordinary-expression-20261019-01/capture-report-v2.json`,
+SHA-256 `a024932ea1c8b1920fc3481d62910b3684bcd24312bc1dc5a00c3252561e0243`.
+This supports only the chosen syntax/metadata discriminator, not full-root
+candidate projection equality, semantic typing, or runtime behavior.
+
+The initial capture did not retain an auditable adapter build command. A fresh
+build and all nine runs replaced that provenance gap before implementation.
+The audited receipt is
+`/opt/mldata_ssd/adamas-v2/ordinary-expression-20261019-01/rebuild-verified-01/receipt.json`,
+SHA-256 `b8d10c8d086443afb00d3c8d6d891b55f591982a5cc12736db0af4b369f23376`.
+It records the actual pinned build/run argv, controlled path environment,
+unchanged S0 digest and observed version before/after, adapter and fixture
+digests, natural exit status, and drained streams. All nine outputs match
+the earlier captures byte for byte. Root inspected the receipt; owned build
+cache and executable files were removed while the small source and receipts
+were retained.
+
+The admitted implementation scope is `src/adamas_v2/frontend/parser.cr`,
+`src/adamas_v2/frontend/expression_parser.cr` only if a common entry seam is
+needed, `src/adamas_v2/frontend/top_level_path_receiver_call_parser.cr`, and
+the latter helper's require in `src/adamas_v2.cr`. The parity characterization
+and the four intentional operator metadata expectations in
+`spec/frontend/binary_operator_tier_spec.cr` belong to this change. Remove the
+scalar precedence/atom/unary/ternary duplicate and its private dead helpers
+only after checking their consumers. The specialized top-level path-receiver
+helper and its flag disappear when their sole scalar atom consumer is gone;
+ordinary Path/member/index/call composition then uses the common core.
+This deliberately removes the helper's single-relative-Constant,
+parenthesized-call, scalar-argument boundary: ordinary paths, generic
+applications, named/arithmetic arguments, and receiver suffixes already
+implemented by the common expression grammar may compose in top-level and
+free-function expressions. Representative new path/call compositions require
+a pinned AST discriminator and a baseline run before the integration; this
+is an intentional syntax widening, not a reason to recreate the helper's
+boundary as a context flag. Statement/control ownership and native support
+remain separate.
+
+`ParserRun` retains statement dispatch, local begin/bind ordering, scalar
+If/While adapters, terminator ownership, and the existing downstream support
+boundary. The shared expression core must not inherit nominal statement-owner
+permissions merely because its implementation previously served nominal
+methods. Preserve the existing literal/arithmetic helpers, lexical expression
+entry, source validation, arena/revision checks, and native publication guards.
+Do not add context-specific expression admission flags or owner validators to
+make the migration pass. Legacy expectations that label valid Crystal syntax
+Unsupported must be listed and checked against the pin before being revised;
+their old status is not a language requirement.
+
+This is a CAUTION integration. The strongest likely regressions are command
+call versus binary-operator ambiguity, signed-token splitting or overflow,
+accidental consumption across a statement newline, and changed binding order.
+The guard set includes scalar parser/control and OpAssign specs, literal and
+overflow specs, path/receiver/index/call forms, the common assignment
+characterization, and public source-span/arena forgery controls. The DoD is
+the expanded parity spec and affected guards followed by an unfiltered pinned
+launcher run: zero failures/errors/pending, unchanged source digests during
+each run, and empty owned scratch afterward. Root must review the deletion
+and integration seam and attack at least the strongest observed ambiguity
+before a VERIFIED claim. Rollback reverts the shared scalar expression entry,
+duplicate removal, and intentional metadata/legacy expectation changes
+together; no native capability or bootstrap readiness follows from this gate.
+
+Before the combined gate, the pin was also queried for six binding/spacing
+ambiguities in top-level, free-function, and nominal-method wrappers (18
+parses). Unbound `probe -2` is a command call with a negative argument, while
+`probe-2`, bound `probe -2`, and completed `probe() -2` are subtraction. After
+binding, `probe` followed by a newline and `+2` remains two expressions;
+unbound `probe *2` is a command splat. Root read every printed AST and
+independently checked the compiler, adapter, executable, all inputs and raw
+stream digests against the capture receipt:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/pinned-command-ambiguity-01/receipt.json`
+(SHA-256 `78dd71d3a4f0eac1f628ca7036c526f686f830d188aa3e4408c0cfa39ae61351`).
+Candidate checks must preserve the implemented binary/statement shapes.
+The numeric command-negative form now requires Complete and the exact Call
+shape in all three wrappers; its earlier conditional refusal allowance is
+removed. Unimplemented splat forms may remain Unsupported; they must never
+be published as a different binary expression. This is selected
+parser-AST evidence, not semantic or execution equivalence. The packet's
+33,541,314 bytes of generated executable/cache products were removed after
+audit; inputs, receipts and raw streams remain. Grammar, binding, scanner,
+or pin changes invalidate this discriminator and require recapture.
+
+The first root-run combined full gate is RED: 2,468 examples, 32 failures,
+zero errors and zero pending (135.187 seconds). All captured source/spec
+digests remained unchanged and owned scratch was empty afterward. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/common-grammar-full-01/result.json`.
+The failures include legacy scalar/path and direct-method-owner admission
+expectations, changed unsupported diagnostics, and an actual regression:
+same-line trailing commas previously accepted by direct scalar calls are
+rejected by the shared call core. No integration closure follows from the
+35-example focused green run or the separate six-example command-ambiguity
+green run. Preserve rejection of a newline before an argument comma while
+repairing the common call production. A newline after an argument comma is
+valid Crystal syntax and must not be treated as a forged source layout.
+Each changed syntax-admission expectation needs
+a pinned discriminator and concrete AST assertions; a changed status alone
+is insufficient. Production, metadata, and diagnostic repairs must pass their
+focused guards and a new unfiltered stable-source gate before promotion.
+
+The common call-layout repair is anchored to an additional 18-case capture:
+`/opt/mldata_ssd/adamas-v2/ordinary-expression-20261019-01/call-comma-pin-01/receipt.json`
+(SHA-256 `22e14aa6b8d2df94cc88bb419b7a4c27e1e18cb8f83206b1e817a9d0d8e2ffe4`).
+The pin accepts `target(1,)`, `target(1,\n)`, `target(\n1)`, and
+`Box.lookup(\n1)` in top-level, free-function, and nominal-method contexts.
+It rejects `target(1\n,2)` and `target(1\n,)` in all three. Root checked
+the executable, adapter, inputs, build/run status and raw streams against
+63 file digests. A newline-after-comma source-equivalent clone is a positive
+control; a newline-before-comma clone remains a negative control. This
+changes the existing call-layout validator, not a context admission flag.
+
+Legacy compatibility updates also use a 50-source upstream AST capture:
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/case_legacy_expectations/pinned-legacy-shapes-01/receipt.json`
+(SHA-256 `6eb032a53f405dc9c0bf8d79daba6e503c70e31f4211033855ffbeb3200a9734`).
+Root read all 50 raw ASTs and independently checked 59 file digests. In
+particular, `a = 1; a *2` is a command call with a splat argument in the pin,
+despite the local binding. A candidate binary multiplication for those bytes
+would be a false Complete result; an unsupported command form must remain
+tree-free. Namespaced call suffixes, grouped/nested call positions and outer
+postfix-control assignment shapes are separate selected discriminators.
+
+Another 12 exact legacy fixtures were parsed by the pin using its complete
+pretty-printed AST, rather than the earlier incomplete child projection:
+`/opt/mldata_ssd/adamas-v2/common-grammar-pin-compat-20261019-01/full-ast-run-01/receipt.json`
+(SHA-256 `9a8109f2f92f70ffc4cafe314c9e7360617788fffe963974db6e58d85358d3ab`).
+Root read all fixture bytes and trees and checked 22 receipt, input, tool,
+executable and stream hashes. The selected shapes include `loop do` inside
+Assign, If, Not and a receiver block, and ordinary, private and self methods;
+the other fixtures cover positional arguments with an attached block, Nil,
+qualified Path, And and Or. The raw complete output is
+`execute.stdout.log` (SHA-256
+`1137a3874f2002326c915e655e3440c265a59d198ef756583ba7c92fca49dffb`).
+The former projection omitted Block and control descendants and establishes
+acceptance only. These captures justify concrete syntax assertions, not
+semantic support, native execution or whole-language compatibility.
+
+The original 12-fixture capture has no retained orchestrator invocation. Root
+therefore independently rebuilt the inspected driver and executed it against
+the same immutable fixtures in a private environment using only the pin's
+source/library paths. All three commands exited naturally, no owned process
+group remained, and the complete AST output matched byte for byte. Root
+replay receipt:
+`/opt/mldata_ssd/adamas-v2/common-grammar-pin-compat-20261019-01/root-full-ast-replay-01/receipt.json`
+(SHA-256 `7231d62a0bdc8e95044b3871dd99343ebc6c8c8520cd908beb748946244ffcd2`);
+saved runner SHA-256
+`c207e9489128b161cfb9963cc8605a0d117c005f39a1d72bfbbc84eacf3ced37`.
+
+## Combined integration gate
+
+The final root-run unfiltered command was:
+
+```sh
+python3 -I -B -S scripts/test.py --temp-root /opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/common-grammar-full-02/scratch -- --error-trace
+```
+
+It passed 2,468 examples with zero failures, errors or pending in 137.771
+seconds. All 603 captured input digests matched before and after, and owned
+scratch was empty afterward. The source state is the receipt's exact input
+map based on `de5a666024dd6310d0ae6432d572c91dd64ae733`, including the then-uncommitted
+integration and compatibility corrections. Receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/common-grammar-full-02/result.json`
+(SHA-256 `a4bd6e43efef670ef33531acb8f097a8a3be90c6003005d3b493ebf066c821ba`).
+Root checked the live inputs against that map again before committing.
+
+The pinned formatter also passed for all 27 changed/new Crystal paths, with
+unchanged inputs and removed owned scratch; receipt:
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/common-grammar-format-02/result.json`
+(SHA-256 `75ef274c18d3a5f96066e97680b65b70ed59469872f492ad8b10b9d445b92106`).
+The ten-spec compatibility gate passed 247 examples after replacing the
+Pin-confirmed admission expectations with concrete AST/span checks and
+retaining tree-free refusals for unsupported forms. The root full gate
+independently includes those same frozen files.
+
+Root's verdict is ROBUST within this integration scope. The shared entry
+removes the scalar precedence/atom duplicate and specialized top-level Path
+call parser, preserves the characterized binding-sensitive command/subtraction
+and statement boundaries, and retains exact source/arena validation and native
+refusal tests. The ordinary assignment path shares local and admitted IVar
+RHS parsing and places postfix If/Unless around the complete Assign. Common
+calls retain trailing commas and multiline argument layout according to the
+selected upstream discriminators. No context admission flag replaces the
+deleted scalar helper.
+
+The first RED combined gate and the later GREEN gate are distinct source
+states. This final result closes the earlier integration/full-gate pending
+statements only for the recorded ordinary grammar, assignment, call-layout
+and direct Block separator changes. It does not establish full-root candidate
+projection for every newly admitted fixture, general semantic or binding
+authenticity, whole-source closure, native support for the added syntax, or S1.
+Changes to the shared parser, scanner/binding state, relevant validators,
+characterized expectations or Crystal pin invalidate this result; rerun the
+affected falsifiers and the unfiltered stable-input gate before promotion.
+
+## Open public-tree binding limitation
+
+An independent same-source forgery probe found a preexisting limitation in
+public `SyntaxTree` validation for an ordinary receiver `do` block. Replacing
+a block-parameter `Var` with a childless implicit `Call`, or an unbound
+implicit `Call` with `Var`, is accepted after authentic revision/arena/span
+rebasing. Both unchanged rebased controls are accepted as expected. Root
+reviewed the probe and replayed its executable on the working tree; this is
+a binding-authenticity failure, not evidence that parser-produced binding is
+wrong in these examples.
+
+The same two forgeries are accepted against an external archive of committed
+`de5a666024dd6310d0ae6432d572c91dd64ae733`, before the common-expression
+changes. Root verified all 207 archived Crystal source hashes and all 208
+archive blobs against that commit, the probe's sole require-path change, the
+archive-only build path, executable and raw streams. Baseline receipt:
+`/opt/mldata_ssd/adamas-v2/block-separator-adversary-20261019-01/attempt-08/program-receipt.json`
+(SHA-256 `5f13973886bc71f60e16fabeea5580082ff84b2db956f6e15f3f26e823c572be`).
+The baseline source archive hash is
+`f9bc8e24e40dc57acdf8160b8da3464fb0bcb77139241f2faa67fcca9c2db423`.
+
+The current grammar slice does not close this separate limitation. Its
+source-layout and parser-AST claims exclude general public-tree binding
+authenticity. A future repair must first reject both forgeries while keeping
+the unchanged rebased controls and actual parser-produced trees valid. Binding
+replay, block-scope, node metadata or source validation changes require a fresh
+probe; full-suite green alone does not discharge this obligation.

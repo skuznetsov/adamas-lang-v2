@@ -155,12 +155,10 @@ describe "multiline parenthesized call arguments" do
       multiline_call_argument_method("target(1,\n)"),
       "trailing-comma-after-newline"
     )
-    trailing_after_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    trailing_after_newline.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    trailing_after_newline.issue.not_nil!.range.as(AdamasV2::SourceSpan).start_byte.should eq(
-      multiline_call_argument_method("target(1,\n)").index(')').not_nil!.to_i64
-    )
-    trailing_after_newline.tree.should be_nil
+    trailing_after_newline.status.should eq(AdamasV2::ParseStatus::Complete), trailing_after_newline.issue.try(&.message)
+    trailing_call = multiline_call_argument_call(trailing_after_newline.tree.not_nil!)
+    trailing_call.children.size.should eq(1)
+    multiline_call_argument_text(trailing_after_newline.revision, trailing_call.span).should eq("target(1,\n)")
 
     missing_comma_source = multiline_call_argument_method("target(\n  1\n  2\n)")
     multiline_call_argument_expect_rejected_at(
@@ -187,15 +185,16 @@ describe "multiline parenthesized call arguments" do
     )
   end
 
-  it "preserves empty, same-line trailing-comma, shorthand, header, and separate call paths" do
+  it "preserves empty, trailing-comma, shorthand, header, and separate call paths" do
     empty = multiline_call_argument_parse(multiline_call_argument_method("target()"), "empty")
     empty.status.should eq(AdamasV2::ParseStatus::Complete), empty.issue.try(&.message)
     multiline_call_argument_call(empty.tree.not_nil!).children.should be_empty
 
     trailing = multiline_call_argument_parse(multiline_call_argument_method("target(1,)"), "expression-trailing-comma")
-    trailing.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    trailing.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    trailing.tree.should be_nil
+    trailing.status.should eq(AdamasV2::ParseStatus::Complete), trailing.issue.try(&.message)
+    trailing_call = multiline_call_argument_call(trailing.tree.not_nil!)
+    trailing_call.children.size.should eq(1)
+    multiline_call_argument_text(trailing.revision, trailing_call.span).should eq("target(1,)")
 
     shorthand = multiline_call_argument_parse(
       "class MultilineCallShorthand\n  def evaluate(values : Array(Int32)) : Array(Bool)\n    values.map(&.positive?)\n  end\nend\n",
@@ -247,11 +246,25 @@ describe "multiline parenthesized call arguments" do
 
     direct_same_line = multiline_call_argument_parse("target(1,)\n", "parser-run-trailing-comma")
     direct_same_line.status.should eq(AdamasV2::ParseStatus::Complete), direct_same_line.issue.try(&.message)
-    multiline_call_argument_expect_unsupported("target(\n1)\n", "parser-run-newline")
+    direct_open_newline = multiline_call_argument_parse("target(\n1)\n", "parser-run-newline")
+    direct_open_newline.status.should eq(AdamasV2::ParseStatus::Complete), direct_open_newline.issue.try(&.message)
+    direct_open_call = multiline_call_argument_call(direct_open_newline.tree.not_nil!)
+    direct_open_call.children.size.should eq(1)
+    multiline_call_argument_text(direct_open_newline.revision, direct_open_call.span).should eq("target(\n1)")
 
     path_call = multiline_call_argument_parse("Box.lookup(1)\n", "top-level-path-call")
     path_call.status.should eq(AdamasV2::ParseStatus::Complete), path_call.issue.try(&.message)
-    multiline_call_argument_expect_unsupported("Box.lookup(\n1)\n", "top-level-path-call-newline")
+    path_call_newline = multiline_call_argument_parse("Box.lookup(\n1)\n", "top-level-path-call-newline")
+    path_call_newline.status.should eq(AdamasV2::ParseStatus::Complete), path_call_newline.issue.try(&.message)
+    path_call_tree = path_call_newline.tree.not_nil!
+    path_call_node = path_call_tree.nodes.find do |node|
+      node.kind.call? && node.name == "lookup"
+    end.not_nil!
+    path_call_node.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    path_call_node.children.size.should eq(2)
+    path_call_tree.resolve(path_call_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    path_call_tree.resolve(path_call_node.children.last).value.should eq("1")
+    multiline_call_argument_text(path_call_newline.revision, path_call_node.span).should eq("Box.lookup(\n1)")
 
     grouped = multiline_call_argument_parse(multiline_call_argument_method("target((1\n))"), "grouping")
     grouped.status.should eq(AdamasV2::ParseStatus::Unsupported)
@@ -279,7 +292,7 @@ describe "multiline parenthesized call arguments" do
     end
   end
 
-  it "rejects a forged trailing comma that follows a newline" do
+  it "accepts newline-after-comma and rejects newline-before-comma in source and copied trees" do
     original_source = "target(1, )\n"
     original = multiline_call_argument_parse(original_source, "forged-trailing-comma-control")
     original.status.should eq(AdamasV2::ParseStatus::Complete), original.issue.try(&.message)
@@ -310,8 +323,12 @@ describe "multiline parenthesized call arguments" do
       "forged-newline-after-trailing-comma"
     )
 
-    expect_raises(ArgumentError) do
-      multiline_call_argument_clone_tree(original_tree, newline_after_comma_revision, newline_after_comma_arena)
-    end
+    accepted_copy = multiline_call_argument_clone_tree(original_tree, newline_after_comma_revision, newline_after_comma_arena)
+    accepted_copy.nodes.size.should eq(original_tree.nodes.size)
+
+    parsed = multiline_call_argument_parse(newline_after_comma_source, "source-newline-after-trailing-comma")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed_call = multiline_call_argument_call(parsed.tree.not_nil!)
+    multiline_call_argument_text(parsed.revision, parsed_call.span).should eq("target(1,\n)")
   end
 end

@@ -20,6 +20,34 @@ private def assignment_rhs_if_assignment(tree : AdamasV2::SyntaxTree) : AdamasV2
   end.not_nil!
 end
 
+private def assignment_rhs_if_assert_postfix_assignment!(
+  result : AdamasV2::ParseResult,
+  control_kind : AdamasV2::SyntaxNodeKind,
+  source_text : String,
+) : Nil
+  tree = result.tree.not_nil!
+  control = tree.nodes.find(&.kind.==(control_kind)).not_nil!
+  control.children.size.should eq(3)
+  control.end_span.should be_nil
+  assignment_rhs_if_text(result.revision, control.span).should eq(source_text)
+  tree.assignment_rhs_if_member?(control.ref).should be_false
+
+  condition = tree.resolve(control.children[0])
+  condition.kind.var?.should be_true
+  condition.name.should eq("flag")
+
+  assignment = tree.resolve(control.children[1])
+  assignment.kind.assign?.should be_true
+  assignment.children.size.should eq(2)
+  target = tree.resolve(assignment.children[0])
+  target.kind.var?.should be_true
+  target.name.should eq("value")
+  value = tree.resolve(assignment.children[1])
+  value.kind.var?.should be_true
+  value.name.should eq("flag")
+  tree.resolve(control.children[2]).kind.nop?.should be_true
+end
+
 private def assignment_rhs_if_depth(tree : AdamasV2::SyntaxTree, ref : AdamasV2::NodeRef) : Int32
   node = tree.resolve(ref)
   children = node.children
@@ -90,7 +118,7 @@ describe "assignment RHS prefix If values" do
     tree.resolve(assignment.children.last).kind.if?.should be_true
   end
 
-  it "preserves existing postfix If and Unless assignment RHS values without sealing them as prefix members" do
+  it "wraps completed local assignments in shared postfix If and Unless control nodes" do
     source = <<-CRYSTAL
       class AssignmentIfPostfixCompatibilityProbe
         def self.run(flag : Bool) : Bool
@@ -103,24 +131,17 @@ describe "assignment RHS prefix If values" do
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
 
     tree = result.tree.not_nil!
-    assignments = tree.nodes.select { |node| node.kind.assign? && node.children.size == 2 }
-    assignments.size.should eq(2)
-
-    postfix_if_assignment = assignments.find do |node|
-      tree.resolve(node.children[1]).kind.if?
-    end.not_nil!
-    postfix_if = tree.resolve(postfix_if_assignment.children[1])
-    postfix_if.end_span.should be_nil
-    assignment_rhs_if_text(result.revision, postfix_if.span).should eq("flag if flag")
-    tree.assignment_rhs_if_member?(postfix_if.ref).should be_false
-
-    postfix_unless_assignment = assignments.find do |node|
-      tree.resolve(node.children[1]).kind.unless?
-    end.not_nil!
-    postfix_unless = tree.resolve(postfix_unless_assignment.children[1])
-    postfix_unless.end_span.should be_nil
-    assignment_rhs_if_text(result.revision, postfix_unless.span).should eq("flag unless flag")
-    tree.assignment_rhs_if_member?(postfix_unless.ref).should be_false
+    tree.nodes.count { |node| node.kind.if? || node.kind.unless? }.should eq(2)
+    assignment_rhs_if_assert_postfix_assignment!(
+      result,
+      AdamasV2::SyntaxNodeKind::If,
+      "value = flag if flag"
+    )
+    assignment_rhs_if_assert_postfix_assignment!(
+      result,
+      AdamasV2::SyntaxNodeKind::Unless,
+      "value = flag unless flag"
+    )
   end
 
   it "keeps following statement If chains and sibling method chains correctly separated" do

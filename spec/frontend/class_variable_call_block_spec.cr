@@ -115,6 +115,7 @@ end
 private def class_variable_call_block_assert_implicit_do_shape!(
   result : AdamasV2::ParseResult,
   multi_statement_body : Bool,
+  receiver_bearing : Bool = false,
 ) : Nil
   tree = result.tree.not_nil!
   tree.nodes.count(&.kind.call_with_block?).should eq(1)
@@ -133,8 +134,16 @@ private def class_variable_call_block_assert_implicit_do_shape!(
   call_with_block.span.end_byte.should eq(block.span.end_byte)
 
   method = tree.nodes.find(&.kind.method_def?).not_nil!
-  method.children.size.should eq(2)
-  method_body = tree.resolve(method.children.last)
+  method.children.size.should eq(receiver_bearing ? 3 : 2)
+  body_slot = if receiver_bearing
+                tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+                tree.resolve(method.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+                2
+              else
+                tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+                1
+              end
+  method_body = tree.resolve(method.children[body_slot])
   method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
   method_body.children.size.should eq(1)
   body_statement = tree.resolve(method_body.children.first)
@@ -391,18 +400,30 @@ describe "class-variable compound assignment in receiver-call blocks" do
     tree.resolve(wrapper.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
   end
 
-  it "keeps receiver methods outside the receiver-free direct do-block grant" do
+  it "admits the measured explicit-self method do block" do
+    source = "class LoopOwner\n  def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n"
+    result = class_variable_call_block_complete!(source, "explicit-self direct implicit do block")
+    class_variable_call_block_assert_implicit_do_shape!(result, false, receiver_bearing: true)
+  end
+
+  it "admits visibility-modified explicit-self methods with exact block ownership" do
     sources = [
-      "class LoopOwner\n  def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n",
       "class LoopOwner\n  private def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n",
       "class LoopOwner\n  protected def self.run : Int32\n    loop do\n      1\n    end\n  end\nend\n",
     ]
     sources.each_with_index do |source, index|
-      class_variable_call_block_unsupported_at_do!(source, "receiver method do position #{index}")
+      result = class_variable_call_block_complete!(source, "visibility-modified receiver method do position #{index}")
+      class_variable_call_block_assert_implicit_do_shape!(result, false, receiver_bearing: true)
+      tree = result.tree.not_nil!
+      wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+      expected_visibility = index == 0 ? AdamasV2::DeclarationVisibility::Private : AdamasV2::DeclarationVisibility::Protected
+      wrapper.visibility.should eq(expected_visibility)
+      wrapper.children.size.should eq(1)
+      tree.resolve(wrapper.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
     end
   end
 
-  it "does not pass the direct do-block grant through admitted nested if bodies" do
+  it "admits a measured nested if receiver block while retaining visibility controls" do
     method_headers = [
       "def run : Int32",
       "private def run : Int32",
@@ -414,10 +435,34 @@ describe "class-variable compound assignment in receiver-call blocks" do
     method_headers.each_with_index do |method_header, method_index|
       positive_source = "class LoopOwner\n  #{method_header}\n    #{positive_if}\n  end\nend\n"
       class_variable_call_block_complete!(positive_source, "nested if baseline #{method_index}")
-
-      source = "class LoopOwner\n  #{method_header}\n    #{nested_if}\n  end\nend\n"
-      class_variable_call_block_unsupported_at_do!(source, "nested if do position #{method_index}")
     end
+
+    positive_source = "class LoopOwner\n  def run : Int32\n    #{nested_if}\n  end\nend\n"
+    result = class_variable_call_block_complete!(positive_source, "nested if with receiver block")
+    tree = result.tree.not_nil!
+    if_node = tree.nodes.find(&.kind.if?).not_nil!
+    if_node.children.size.should eq(3)
+    tree.resolve(if_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    then_branch = tree.resolve(if_node.children[1])
+    then_branch.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.resolve(if_node.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    class_variable_call_block_text(result.revision, then_branch.span).should eq("loop do\n        1\n      end")
+
+    method_headers[1..].each_with_index do |method_header, method_index|
+      source = "class LoopOwner\n  #{method_header}\n    #{nested_if}\n  end\nend\n"
+      result = class_variable_call_block_complete!(source, "visibility-modified nested if do position #{method_index}")
+      tree = result.tree.not_nil!
+      tree.nodes.count(&.kind.call_with_block?).should eq(1)
+      if_node = tree.nodes.find(&.kind.if?).not_nil!
+      if_node.children.size.should eq(3)
+      tree.resolve(if_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+      tree.resolve(if_node.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      tree.resolve(if_node.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    end
+
+    baseline_source = "class LoopOwner\n  def run : Int32\n    #{positive_if}\n  end\nend\n"
+    class_variable_call_block_complete!(baseline_source, "nested if baseline")
   end
 
   it "parses bounded method while statements with nested control and local updates" do
@@ -533,9 +578,25 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_unsupported!(source, "bound local cannot receive the direct implicit-call grant")
   end
 
-  it "does not pass the direct-method grant into a receiver call block body" do
+  it "admits a receiver call block containing a nested implicit loop block" do
     source = "class LoopOwner\n  def run : Int32\n    @@mutex.synchronize do\n      loop do\n        1\n      end\n    end\n  end\nend\n"
-    class_variable_call_block_unsupported!(source, "nested CallBlockBody has no direct-method grant")
+    result = class_variable_call_block_complete!(source, "nested receiver and implicit call blocks")
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.call_with_block?).should eq(2)
+    outer = tree.nodes.find do |node|
+      node.kind.call_with_block? && tree.resolve(node.children.first).name == "synchronize"
+    end.not_nil!
+    outer_call = tree.resolve(outer.children.first)
+    outer_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    outer_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    tree.resolve(outer_call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    outer_block = tree.resolve(outer.children.last)
+    outer_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    outer_block.children.size.should eq(1)
+    nested_call_block = tree.resolve(outer_block.children.first)
+    nested_call_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.resolve(nested_call_block.children.first).name.should eq("loop")
+    class_variable_call_block_text(result.revision, outer_block.end_span.not_nil!).should eq("end")
   end
 
   it "does not pass the direct-method grant into a control condition" do
@@ -543,15 +604,27 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_unsupported!(source, "control condition has no direct-method grant")
   end
 
-  it "does not pass the direct-method grant through assignment, unary, or call arguments" do
-    sources = [
-      "class LoopOwner\n  def run : Int32\n    result = loop do\n      1\n    end\n  end\nend\n",
-      "class LoopOwner\n  def run : Int32\n    !loop do\n      1\n    end\n  end\nend\n",
-      "class LoopOwner\n  def run : Int32\n    consume(1) do\n      1\n    end\n  end\nend\n",
-    ]
-    sources.each_with_index do |source, index|
-      class_variable_call_block_unsupported!(source, "non-statement do position #{index}")
-    end
+  it "admits measured assignment and unary block expressions but keeps call arguments guarded" do
+    assignment_source = "class LoopOwner\n  def run : Int32\n    result = loop do\n      1\n    end\n  end\nend\n"
+    assignment_result = class_variable_call_block_complete!(assignment_source, "assignment RHS block")
+    assignment_tree = assignment_result.tree.not_nil!
+    assignment = assignment_tree.nodes.find(&.kind.assign?).not_nil!
+    assignment.children.size.should eq(2)
+    assignment_tree.resolve(assignment.children.first).name.should eq("result")
+    assignment_value = assignment_tree.resolve(assignment.children.last)
+    assignment_value.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    class_variable_call_block_text(assignment_result.revision, assignment.span).should eq("result = loop do\n      1\n    end")
+
+    unary_source = "class LoopOwner\n  def run : Int32\n    !loop do\n      1\n    end\n  end\nend\n"
+    unary_result = class_variable_call_block_complete!(unary_source, "unary operand block")
+    unary_tree = unary_result.tree.not_nil!
+    unary = unary_tree.nodes.find(&.kind.not?).not_nil!
+    unary.children.size.should eq(1)
+    unary_tree.resolve(unary.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    class_variable_call_block_text(unary_result.revision, unary.span).should eq("!loop do\n      1\n    end")
+
+    argument_source = "class LoopOwner\n  def run : Int32\n    consume(1) do\n      1\n    end\n  end\nend\n"
+    class_variable_call_block_unsupported!(argument_source, "call argument block")
   end
 
   it "keeps a missing enclosing method or nominal terminator tree-free" do

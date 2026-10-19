@@ -634,7 +634,7 @@ describe "nominal constant tree ownership and native boundary" do
     lowering = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
     lowering.tree.should be_nil
     diagnostic = lowering.diagnostic.not_nil!
-    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidScalarTree)
-    diagnostic.message.should eq("assignment target is not a local")
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("nonlocal assignment targets are outside the scalar lowering slice")
   end
 end

@@ -39,11 +39,11 @@ describe "shared binary operator tiers" do
     top_outer = top_tree.resolve(top.root.not_nil!)
     top_outer.name.should eq("<")
     top_outer.call_form.should eq(AdamasV2::CallForm::Operator)
-    top_outer.name_span.should be_nil
+    binary_operator_tier_text(top, top_outer.name_span.not_nil!).should eq("<")
     binary_operator_tier_text(top, top_outer.span).should eq(top_source)
     top_inner = top_tree.resolve(top_outer.children.last)
     top_inner.name.should eq("==")
-    top_inner.name_span.should be_nil
+    binary_operator_tier_text(top, top_inner.name_span.not_nil!).should eq("==")
     top_tree.resolve(top_inner.children.first).value.should eq("2")
     top_tree.resolve(top_inner.children.last).value.should eq("3")
 
@@ -53,11 +53,11 @@ describe "shared binary operator tiers" do
     function_tree = function.tree.not_nil!
     function_outer = binary_operator_tier_function_expression(function)
     function_outer.name.should eq("<")
-    function_outer.name_span.should be_nil
+    binary_operator_tier_text(function, function_outer.name_span.not_nil!).should eq("<")
     binary_operator_tier_text(function, function_outer.span).should eq("1 < 2 == 3")
     function_inner = function_tree.resolve(function_outer.children.last)
     function_inner.name.should eq("==")
-    function_inner.name_span.should be_nil
+    binary_operator_tier_text(function, function_inner.name_span.not_nil!).should eq("==")
   end
 
   it "preserves nominal relational-over-equality precedence and operator name spans" do
@@ -112,22 +112,23 @@ describe "shared binary operator tiers" do
     grouped_tree.resolve(left_group.children.first).name.should eq("<")
   end
 
-  it "retains the scalar and nominal malformed-operand classifications" do
+  it "uses the shared malformed-operand classifications in scalar and nominal contexts" do
     scalar_newline = binary_operator_tier_parse("1 <\n 2")
     scalar_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    scalar_newline.issue.not_nil!.message.should eq("valid line continuation after < is outside the parser slice")
 
     nominal_newline = binary_operator_tier_parse("class Compare\n  def value\n    1 <\n      2\n  end\nend\n")
     nominal_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
     nominal_newline.issue.not_nil!.message.should eq("line continuation after < is outside the SourceSpan slice")
+    scalar_newline.issue.not_nil!.message.should eq(nominal_newline.issue.not_nil!.message)
 
     scalar_repeated = binary_operator_tier_parse("1 < == 2")
-    scalar_repeated.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    scalar_repeated.issue.not_nil!.message.should eq("unary or repeated operator syntax is outside the parser slice")
+    scalar_repeated.status.should eq(AdamasV2::ParseStatus::Rejected)
+    scalar_repeated.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
 
     nominal_repeated = binary_operator_tier_parse("class Compare\n  def value\n    1 < == 2\n  end\nend\n")
     nominal_repeated.status.should eq(AdamasV2::ParseStatus::Rejected)
     nominal_repeated.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    scalar_repeated.issue.not_nil!.message.should eq(nominal_repeated.issue.not_nil!.message)
 
     scalar_eof = binary_operator_tier_parse("1 <")
     scalar_eof.status.should eq(AdamasV2::ParseStatus::Rejected)

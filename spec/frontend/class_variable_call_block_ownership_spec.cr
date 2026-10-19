@@ -705,40 +705,48 @@ describe "independently constructed implicit call-block ownership" do
     )
   end
 
-  it "rejects an implicit call block under a receiver-bearing MethodDef" do
+  it "admits an implicit call block under a source-authentic receiver-bearing MethodDef" do
     source = "class Owner\n  def self.work : Int32\n    loop do\n      1\n    end\n  end\nend\n"
     builder, root = class_variable_call_block_implicit_do_tree(source, :single, receiver_bearing: true)
-    class_variable_call_block_expect_implicit_do_owner_error(
-      builder,
-      root,
-      "implicit CallWithBlock requires a receiver-free nominal MethodDef owner"
-    )
+    tree = builder.finish(root)
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    tree.resolve(method_body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
   end
 
-  it "rejects a nested Expressions path between the method body and implicit call block" do
+  it "admits the measured nested Expressions path to an implicit call block" do
     source = "class Owner\n  def work\n    3\n    2\n    loop do\n      1\n    end\n  end\nend\n"
     builder, root = class_variable_call_block_implicit_do_tree(source, :nested)
-    class_variable_call_block_expect_implicit_do_owner_error(
-      builder,
-      root,
-      "implicit CallWithBlock must be an immediate MethodBody Expressions statement"
-    )
+    tree = builder.finish(root)
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method_body = tree.resolve(method.children.last)
+    outer = tree.resolve(method_body.children.first)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    outer.children.size.should eq(2)
+    inner = tree.resolve(outer.children.last)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    inner.children.size.should eq(2)
+    tree.resolve(inner.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
   end
 
-  it "rejects root and FunctionBody implicit call blocks" do
+  it "admits root and FunctionBody implicit call blocks" do
     builder, root = class_variable_call_block_unowned_implicit_do_tree(:root)
-    class_variable_call_block_expect_implicit_do_owner_error(
-      builder,
-      root,
-      "implicit CallWithBlock must be owned by a direct MethodBody statement"
-    )
+    root_tree = builder.finish(root)
+    root_tree.root.should eq(root)
+    root_tree.resolve(root_tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    root_tree.nodes.count(&.kind.call_with_block?).should eq(1)
 
     builder, root = class_variable_call_block_unowned_implicit_do_tree(:function_body)
-    class_variable_call_block_expect_implicit_do_owner_error(
-      builder,
-      root,
-      "implicit CallWithBlock must be a direct MethodBody statement"
-    )
+    function_tree = builder.finish(root)
+    function_body = function_tree.resolve(function_tree.root)
+    function_body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    function_body.children.size.should eq(1)
+    function_tree.resolve(function_body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
   end
 end
 

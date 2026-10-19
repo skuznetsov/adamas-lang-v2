@@ -1,8 +1,9 @@
 module AdamasV2
-  # Expression grammar used by nominal method bodies. The pre-existing scalar
-  # expression parser stays on ParserRun so its bounded profile is unchanged.
+  # Shared ordinary expression grammar. ParserRun supplies scalar control
+  # forms where that legacy statement adapter remains responsible for bodies.
   private class ExpressionParser
     @session : ParseSession
+    @scalar_control_expression : Proc(ParseToken, StatementContext, NodeRef?)?
     @binary_operator_tiers : BinaryOperatorTierParser
     @paths : PathParser
     @types : TypeParser
@@ -29,7 +30,11 @@ module AdamasV2
     @proc_literals : ProcLiteralParser
     @proc_body_statements : StatementContinuation
 
-    def initialize(@session : ParseSession, proc_body_statements : StatementContinuation? = nil)
+    def initialize(
+      @session : ParseSession,
+      proc_body_statements : StatementContinuation? = nil,
+      @scalar_control_expression : Proc(ParseToken, StatementContext, NodeRef?)? = nil,
+    )
       @proc_body_statements = proc_body_statements || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @binary_operator_tiers = BinaryOperatorTierParser.new(@session)
       @paths = PathParser.new(@session)
@@ -178,6 +183,10 @@ module AdamasV2
       @proc_literals.parse(token, context)
     end
 
+    def parse_admitted_super_call(token : ParseToken, context : StatementContext) : NodeRef
+      parse_direct_call(token, context)
+    end
+
     def parse_statement(
       context : StatementContext,
       statements : StatementContinuation,
@@ -186,7 +195,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool = false,
       allow_class_variable_op_assignments : Bool? = nil,
       index_write_grant : IndexWriteStatementGrant? = nil,
-      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
+      instance_variable_assignment : Proc(ParseToken, StatementContext, NodeRef)? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
                                         allow_specialized_assignments
@@ -199,15 +208,9 @@ module AdamasV2
           return parse_class_variable_op_assignment(target, operator, context)
         end
         if allow_instance_variable_assignments && target.kind.instance_variable? && assignment_ahead?
-          assignment = parse_instance_variable_assignment(target, context)
-          if !allow_specialized_assignments
-            if postfix = @session.current_token
-              if postfix.kind.keyword? && postfix.value.in?("if", "unless")
-                @session.unsupported(postfix.span, "postfix control cannot wrap a direct visibility instance-variable assignment")
-              end
-            end
+          if assignment = instance_variable_assignment
+            return assignment.call(target, context)
           end
-          return assignment
         end
       end
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
@@ -231,7 +234,7 @@ module AdamasV2
       end
       return expression unless context.method_body?
 
-      attach_call_block(expression, statements, allow_call_block, direct_method_body_call_block_grant)
+      attach_call_block(expression, statements, allow_call_block)
     end
 
     def validate_statement_root!(root : NodeRef) : Nil
@@ -304,7 +307,6 @@ module AdamasV2
       expression : NodeRef,
       statements : StatementContinuation,
       allow_call_block : Bool,
-      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
     ) : NodeRef
       @session.skip_horizontal_and_comments
       opening = @session.current_token
@@ -313,11 +315,8 @@ module AdamasV2
         @session.unsupported(opening.span, "call blocks after receiver shorthand are outside the method expression slice")
       end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
-      unless @session.receiver_call?(expression)
-        unless @session.implicit_call_without_arguments?(expression) &&
-               direct_method_body_call_block_grant.try(&.claim!(@session.span_for(expression).start_byte)) == true
-          @session.unsupported(opening.span, "do block requires a receiver call or a direct implicit method-body call")
-        end
+      unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression)
+        @session.unsupported(opening.span, "do block requires a receiver call or a childless implicit call")
       end
 
       parse_call_block(expression, opening, statements)
@@ -580,6 +579,13 @@ module AdamasV2
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)
         else
+          if token.value.in?("if", "while")
+            if control_expression = @scalar_control_expression
+              if expression = control_expression.call(token, context)
+                return expression
+              end
+            end
+          end
           @session.unsupported(token.span, "keyword expression is outside the method expression slice")
         end
       when .and?
@@ -862,11 +868,7 @@ module AdamasV2
             @session.consume_item
             skip_argument_layout
             if @session.current_token.try(&.kind.right_paren?)
-              if named_argument_parser.last_argument_named?
-                break
-              else
-                @session.unsupported(@session.current_token.not_nil!.span, "trailing call comma is outside the SourceSpan slice")
-              end
+              break
             end
           elsif item.kind.right_paren?
             break
@@ -1023,23 +1025,6 @@ module AdamasV2
       else
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
       end
-    end
-
-    private def parse_instance_variable_assignment(target : ParseToken, context : StatementContext) : NodeRef
-      @session.consume_item
-      assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected '=' after instance variable")
-      @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected '=' after instance variable") unless assign.kind.assign?
-      @session.consume_item
-      @session.skip_horizontal_and_comments
-      if item = @session.current_item
-        @session.unsupported(item.span, "line continuation after '=' is outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-      end
-      value = parse(context)
-      target_ref = @session.append(SyntaxNodeKind::InstanceVariable, target.span, name: target.value)
-      value_span = @session.span_for(value)
-      @session.append(SyntaxNodeKind::Assign, @session.source_span(target.span.start_byte, value_span.end_byte), children: [target_ref, value])
     end
 
     private def assignment_ahead? : Bool

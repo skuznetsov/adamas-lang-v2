@@ -180,10 +180,21 @@ describe "logical OR line continuation" do
     body.children.size.should eq(2)
   end
 
-  it "leaves top-level OR outside the current admitted expression route" do
+  it "admits a top-level OR expression across a line continuation" do
     result = logical_or_continuation_result("true ||\n false")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+    root.children.size.should eq(2)
+    left = tree.resolve(root.children[0])
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    left.value.should eq("true")
+    right = tree.resolve(root.children[1])
+    right.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    right.value.should eq("false")
+    root.span.start_byte.should eq(0)
+    root.span.end_byte.should eq("true ||\n false".bytesize)
+    String.new(result.revision.bytes[root.span.start_byte.to_i...root.span.end_byte.to_i]).should eq("true ||\n false")
   end
 end

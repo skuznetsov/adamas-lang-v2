@@ -1478,7 +1478,6 @@ describe AdamasV2::Parser do
 
   it "returns no tree for nominal syntax outside the slice and preserves valid function-type guards" do
     unsupported_sources = [
-      "Foo::Bar",
       "module A :: B\nend",
       "if true\n  module A\n  end\nelse\n  1\nend",
       "def generic(x : Array(Int32)) : Int32\n  1\nend",
@@ -1489,6 +1488,17 @@ describe AdamasV2::Parser do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
       result.tree.should be_nil
     end
+
+    qualified_value = nominal_parser_result("Foo::Bar")
+    qualified_value.status.should eq(AdamasV2::ParseStatus::Complete), qualified_value.issue.try(&.message)
+    qualified_value_tree = qualified_value.tree.not_nil!
+    qualified_value_path = qualified_value_tree.resolve(qualified_value_tree.root)
+    qualified_value_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    qualified_value_path.path_is_absolute.should be_false
+    qualified_value_path.children.map { |ref| qualified_value_tree.resolve(ref).name }.should eq(["Foo", "Bar"] of String?)
+    qualified_value_path.span.start_byte.should eq(0)
+    qualified_value_path.span.end_byte.should eq("Foo::Bar".bytesize)
+    String.new(qualified_value.revision.bytes[qualified_value_path.span.start_byte.to_i...qualified_value_path.span.end_byte.to_i]).should eq("Foo::Bar")
 
     qualified_type = nominal_parser_result("def qualified(x : Foo::Bar) : Int32\n  1\nend")
     qualified_type.status.should eq(AdamasV2::ParseStatus::Complete)

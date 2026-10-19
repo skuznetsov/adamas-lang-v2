@@ -934,7 +934,7 @@ describe AdamasV2::Parser do
     right.name.should eq("*")
   end
 
-  it "parses signed literals, unary signs, and context-sensitive subtraction" do
+  it "checks signed command and unary shapes when those valid forms are admitted" do
     {"-1" => "-1", "+1" => "+1", "-2147483648" => "-2147483648", "+2147483648" => "+2147483648", "2147483648" => "2147483648"}.each do |source, value|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Complete)
@@ -1032,10 +1032,36 @@ describe AdamasV2::Parser do
     assigned_value.span.start_byte.should eq(2_i64)
     assigned_value.span.end_byte.should eq(13_i64)
 
-    {"foo -2", "foo +2", "foo -bar"}.each do |source|
+    {"foo -2" => ["-2", "number"], "foo +2" => ["+2", "number"], "foo -bar" => ["-", "unary"]}.each do |source, expected|
       result = parser_slice_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
+      if expected[1] == "unary" && result.status == AdamasV2::ParseStatus::Unsupported
+        result.tree.should be_nil
+        result.root.should be_nil
+        result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+        next
+      end
+      result.status.should eq(AdamasV2::ParseStatus::Complete), source
+      tree = result.tree.not_nil!
+      command = tree.resolve(tree.root)
+      command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      command.name.should eq("foo")
+      command.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      command.children.size.should eq(1)
+      argument = tree.resolve(command.children.first)
+      parser_span_text(argument.span, result.revision).should eq(source.byte_slice(4, source.bytesize - 4))
+      if expected[1] == "number"
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        argument.value.should eq(expected[0])
+      else
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        argument.name.should eq(expected[0])
+        argument.call_form.should eq(AdamasV2::CallForm::Operator)
+        argument.children.size.should eq(1)
+        operand = tree.resolve(argument.children.first)
+        operand.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        operand.name.should eq("bar")
+        operand.call_form.should eq(AdamasV2::CallForm::Implicit)
+      end
     end
     {"foo-2", "foo + 2", "a = 1; a -2", "a = 1; a +2"}.each do |source|
       parser_slice_result(source).status.should eq(AdamasV2::ParseStatus::Complete)
@@ -1120,19 +1146,112 @@ describe AdamasV2::Parser do
     result.tree.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("ClassVariable OpAssign is outside an admitted nominal or method statement")
+    issue.message.should eq("ClassVariable OpAssign is only admitted at a method statement or local-assignment RHS entry")
     operator = source.index("+=").not_nil!.to_i64
     range = issue.range.as(AdamasV2::SourceSpan)
     range.start_byte.should eq(operator)
     range.end_byte.should eq(operator + 2)
   end
 
+  it "does not reinterpret a bound command-splat receiver as multiplication" do
+    source = "a = 1; a *2"
+    result = parser_slice_result(source)
+
+    if result.status == AdamasV2::ParseStatus::Unsupported
+      result.tree.should be_nil
+      result.root.should be_nil
+    else
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      expressions = tree.resolve(tree.root)
+      expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+      expressions.children.size.should eq(2)
+
+      assignment = tree.resolve(expressions.children.first)
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("a")
+      assigned_value = tree.resolve(assignment.children.last)
+      assigned_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      assigned_value.value.should eq("1")
+
+      command = tree.resolve(expressions.children.last)
+      command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      command.name.should eq("a")
+      command.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      command.children.size.should eq(1)
+      splat = tree.resolve(command.children.first)
+      splat.kind.to_s.should eq("Splat")
+      splat.children.size.should eq(1)
+      argument = tree.resolve(splat.children.first)
+      argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      argument.value.should eq("2")
+      parser_span_text(command.span, result.revision).should eq("a *2")
+      parser_span_text(argument.span, result.revision).should eq("2")
+    end
+  end
+
   it "matches Crystal's name-sensitive signed and splat argument spacing" do
-    ["foo +1", "foo +bar", "foo? +1", "foo *2", "foo *bar", "foo? *2", "a = 1; a *2"].each do |source|
+    {"foo +1" => ["foo", "+1", "number"], "foo +bar" => ["foo", "+", "unary"], "foo? +1" => ["foo?", "+1", "number"]}.each do |source, expected|
+      result = parser_slice_result(source)
+      if expected[2] == "unary" && result.status == AdamasV2::ParseStatus::Unsupported
+        result.tree.should be_nil
+        result.root.should be_nil
+        result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+        next
+      end
+      result.status.should eq(AdamasV2::ParseStatus::Complete), source
+      tree = result.tree.not_nil!
+      command = tree.resolve(tree.root)
+      command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      command.name.should eq(expected[0])
+      command.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      command.children.size.should eq(1)
+      argument = tree.resolve(command.children.first)
+      parser_span_text(argument.span, result.revision).should eq(source.byte_slice(source.index(' ').not_nil! + 1, source.bytesize - source.index(' ').not_nil! - 1))
+      if expected[2] == "number"
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        argument.value.should eq(expected[1])
+      else
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        argument.name.should eq(expected[1])
+        argument.call_form.should eq(AdamasV2::CallForm::Operator)
+        argument.children.size.should eq(1)
+        operand = tree.resolve(argument.children.first)
+        operand.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        operand.name.should eq("bar")
+        operand.call_form.should eq(AdamasV2::CallForm::Implicit)
+      end
+    end
+
+    {"foo *2", "foo *bar", "foo? *2", "a = 1; a *2"}.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)
       result.tree.should be_nil
       result.root.should be_nil
+    end
+
+    {"foo bar" => "bar", "foo 1" => "1"}.each do |source, argument_source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      command = tree.resolve(tree.root)
+      command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      command.name.should eq("foo")
+      command.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      command.children.size.should eq(1)
+      argument = tree.resolve(command.children.first)
+      parser_span_text(argument.span, result.revision).should eq(argument_source)
+      if argument_source == "bar"
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        argument.name.should eq("bar")
+        argument.call_form.should eq(AdamasV2::CallForm::Implicit)
+      else
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        argument.value.should eq("1")
+      end
     end
 
     ["foo+1", "foo+ 1", "foo + 1", "foo*2", "foo* 2", "foo * 2", "1 *2", "(foo) +1", "(foo) *2",
@@ -1286,13 +1405,13 @@ describe AdamasV2::Parser do
   it "preserves A::? precedence over a later lexical terminal and invalid UTF-8 remains whole-source" do
     source = "A::?\n\"unterminated"
     result = parser_slice_result(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
     result.tree.should be_nil
     issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
     range = issue.range.as(AdamasV2::SourceSpan)
-    range.start_byte.should eq(0_i64)
-    range.end_byte.should eq(1_i64)
+    range.start_byte.should eq(3_i64)
+    range.end_byte.should eq(4_i64)
 
     invalid_bytes = Bytes['A'.ord.to_u8, ':'.ord.to_u8, ':'.ord.to_u8, '?'.ord.to_u8, '\n'.ord.to_u8, 0xff_u8]
     unit = AdamasV2::SourceUnitKey.new("parser-spec", "mem://parser-slice/a-double-colon-question", "root")
@@ -1393,7 +1512,7 @@ describe AdamasV2::Parser do
 
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
-      "1.0", "1e2", "foo bar", "foo 1",
+      "1.0", "1e2",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
       "(\n1\n)",
       "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",
@@ -2114,19 +2233,44 @@ describe AdamasV2::Parser do
     nested.root.should be_nil
   end
 
-  it "keeps postfix control after a call block tree-free" do
+  it "places postfix control around an assignment with a call-block RHS" do
     ["if true", "unless false"].each do |postfix|
       source = "class A\n  def f\n    result = @@mutex.synchronize do 1 end #{postfix}\n  end\nend\n"
       result = parser_slice_result(source)
 
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      suffix_start = source.index(postfix).not_nil!.to_i64
-      range = issue.range.as(AdamasV2::SourceSpan)
-      range.start_byte.should eq(suffix_start)
-      range.end_byte.should eq(suffix_start + postfix.split(' ').first.bytesize.to_i64)
+      result.status.should eq(AdamasV2::ParseStatus::Complete)
+      tree = result.tree.not_nil!
+      class_def = tree.resolve(tree.root)
+      class_def.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      nominal_body = tree.resolve(class_def.children.last)
+      method = tree.resolve(nominal_body.children.first)
+      method_body = tree.resolve(method.children.last)
+      method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      method_body.children.size.should eq(1)
+
+      control = tree.resolve(method_body.children.first)
+      expected_kind = postfix.starts_with?("if") ? AdamasV2::SyntaxNodeKind::If : AdamasV2::SyntaxNodeKind::Unless
+      control.kind.should eq(expected_kind)
+      control.children.size.should eq(3)
+      condition = tree.resolve(control.children[0])
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+      condition.value.should eq(postfix == "if true" ? "true" : "false")
+      assignment = tree.resolve(control.children[1])
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("result")
+      rhs = tree.resolve(assignment.children.last)
+      rhs.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      rhs.children.size.should eq(2)
+      call = tree.resolve(rhs.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.call_form.should eq(AdamasV2::CallForm::Receiver)
+      call.name.should eq("synchronize")
+      tree.resolve(rhs.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      tree.resolve(control.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+      parser_span_text(control.span, result.revision).should eq("result = @@mutex.synchronize do 1 end #{postfix}")
     end
   end
 

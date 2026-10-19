@@ -871,17 +871,13 @@ module AdamasV2
       tail = @layout.skip_complete_syntax_trivia(cursor, close_byte)
       return true if tail == close_byte
 
-      # The scalar/direct parser retains same-line trailing commas only. Keep
-      # that source-authenticated form without admitting a newline before or
-      # after the comma.
+      # A trailing comma may be followed by complete syntax trivia, including
+      # a line break. The comma itself must remain on the argument's line;
+      # otherwise a later comma could retroactively join a new statement.
       trailing_comma = @layout.skip_horizontal_only(cursor, close_byte)
       return false unless trailing_comma && trailing_comma < close_byte && @revision.byte_at(trailing_comma) == ','.ord.to_u8
 
-      if children.last.kind.named_argument?
-        @layout.skip_complete_syntax_trivia(trailing_comma + 1, close_byte) == close_byte
-      else
-        @layout.skip_horizontal_only(trailing_comma + 1, close_byte) == close_byte
-      end
+      @layout.skip_complete_syntax_trivia(trailing_comma + 1, close_byte) == close_byte
     end
 
     private def valid_binary_call_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool

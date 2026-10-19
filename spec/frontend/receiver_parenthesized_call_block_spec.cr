@@ -112,6 +112,49 @@ private def receiver_parenthesized_block_assert_shape!(
   {call, block, tree}
 end
 
+private def receiver_parenthesized_block_assert_nested_implicit_loop!(result : AdamasV2::ParseResult) : Nil
+  tree = result.tree.not_nil!
+  wrappers = tree.nodes.select(&.kind.call_with_block?)
+  wrappers.size.should eq(2)
+
+  outer = wrappers.find do |wrapper|
+    call = tree.resolve(wrapper.children.first)
+    call.kind == AdamasV2::SyntaxNodeKind::Call && call.name == "work"
+  end.not_nil!
+  outer.children.size.should eq(2)
+  outer_call = tree.resolve(outer.children.first)
+  outer_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+  outer_call.name.should eq("work")
+  outer_call.children.size.should eq(1)
+  receiver = tree.resolve(outer_call.children.first)
+  receiver.kind.instance_variable?.should be_true
+  receiver.name.should eq("@receiver")
+
+  outer_block = tree.resolve(outer.children.last)
+  outer_block.kind.block?.should be_true
+  outer_block.children.size.should eq(1)
+  outer_block.end_span.should_not be_nil
+  receiver_parenthesized_block_source_text(result.revision, outer_block.end_span.not_nil!).should eq("end")
+
+  inner = tree.resolve(outer_block.children.first)
+  inner.kind.call_with_block?.should be_true
+  inner.children.size.should eq(2)
+  inner_call = tree.resolve(inner.children.first)
+  inner_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+  inner_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+  inner_call.name.should eq("loop")
+  inner_call.children.should be_empty
+
+  inner_block = tree.resolve(inner.children.last)
+  inner_block.kind.block?.should be_true
+  inner_block.children.size.should eq(1)
+  inner_block.end_span.should_not be_nil
+  receiver_parenthesized_block_source_text(result.revision, inner_block.end_span.not_nil!).should eq("end")
+  value = tree.resolve(inner_block.children.first)
+  value.kind.number_literal?.should be_true
+  receiver_parenthesized_block_source_text(result.revision, value.span).should eq("1")
+end
+
 private def receiver_parenthesized_block_assert_parameter_and_body!(
   result : AdamasV2::ParseResult,
   block : AdamasV2::SyntaxNode,
@@ -336,7 +379,7 @@ describe "parenthesized receiver call-attached do blocks" do
       source,
       "parenthesized-direct-call",
       "helper() ",
-      "do block requires a receiver call or a direct implicit method-body call"
+      "do block requires a receiver call or a childless implicit call"
     )
   end
 
@@ -360,14 +403,10 @@ describe "parenthesized receiver call-attached do blocks" do
     )
   end
 
-  it "does not propagate the direct method-body loop grant into an admitted receiver block" do
+  it "admits a childless implicit loop block inside an admitted receiver block" do
     source = "class NestedLoopBlockProbe\n  def run : Int32\n    @receiver.work() do\n      loop do\n        1\n      end\n    end\n  end\nend\n"
-    receiver_parenthesized_block_unsupported_at_do!(
-      source,
-      "nested-loop-call-block-no-grant",
-      "loop ",
-      "do block requires a receiver call or a direct implicit method-body call"
-    )
+    result = receiver_parenthesized_block_complete!(source, "nested-implicit-loop-call-block")
+    receiver_parenthesized_block_assert_nested_implicit_loop!(result)
   end
 
   it "rejects forged wrapper order, Block token ownership, and source-revision rebinding" do

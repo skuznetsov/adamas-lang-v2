@@ -65,26 +65,6 @@ module AdamasV2
     end
   end
 
-  # One statement-local permission for an already-classified implicit call to
-  # own a following do block. It is minted only at a direct MethodBody
-  # statement and can be consumed only by the call at that statement's start.
-  private class DirectMethodBodyCallBlockGrant
-    getter origin_start_byte : Int64
-
-    @consumed : Bool
-
-    def initialize(@origin_start_byte : Int64)
-      @consumed = false
-    end
-
-    def claim!(call_start_byte : Int64) : Bool
-      return false if @consumed || call_start_byte != @origin_start_byte
-
-      @consumed = true
-      true
-    end
-  end
-
   # One-shot permission for a ParenthesizedDirect brace call block used as the
   # complete RHS of a local assignment statement in an existing CallBlockBody.
   # The assignment parser binds the RHS start after '='; the expression parser

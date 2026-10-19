@@ -381,7 +381,7 @@ describe "explicit decimal Int64 literals" do
       parsed.root.should be_nil
       issue = parsed.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.message.should eq("top-level receiver call argument syntax is outside the parser slice")
+      issue.message.should eq("named call arguments require one direct nominal do-block owner")
     end
   end
 

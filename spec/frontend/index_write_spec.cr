@@ -24,13 +24,19 @@ private def index_write_expect_unsupported(source : String, label : String) : Ni
   result.root.should be_nil, "#{label}: an unsupported source published a root"
 end
 
-private def index_write_expect_unsupported_at(source : String, label : String, marker : String) : Nil
+private def index_write_expect_unsupported_at(
+  source : String,
+  label : String,
+  marker : String,
+  expected_message : String? = nil,
+) : Nil
   result = index_write_parse(source)
   result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
   issue = result.issue.not_nil!
   issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
   result.tree.should be_nil, "#{label}: an unsupported source published a partial tree"
   result.root.should be_nil, "#{label}: an unsupported source published a root"
+  expected_message.try { |message| issue.message.should eq(message), label }
 
   marker_start = source.index(marker).not_nil!.to_i64
   assignment_start = marker_start + "items[0] ".bytesize.to_i64
@@ -38,22 +44,6 @@ private def index_write_expect_unsupported_at(source : String, label : String, m
   issue_span.validate_for!(result.revision)
   issue_span.start_byte.should eq(assignment_start), "#{label}: expected '=' at byte #{assignment_start}, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
   issue_span.end_byte.should eq(assignment_start + 1), "#{label}: expected one-byte '=' span, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
-end
-
-private def index_write_expect_unsupported_suffix(source : String, label : String, suffix_marker : String) : Nil
-  result = index_write_parse(source)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
-  issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-  result.tree.should be_nil, "#{label}: an unsupported source published a partial tree"
-  result.root.should be_nil, "#{label}: an unsupported source published a root"
-
-  suffix_start = source.index(suffix_marker).not_nil!.to_i64
-  issue_span = issue.range.as(AdamasV2::SourceSpan)
-  issue_span.validate_for!(result.revision)
-  issue.message.should eq("source suffix is outside the parser slice"), label
-  issue_span.start_byte.should eq(suffix_start), "#{label}: expected unsupported suffix at byte #{suffix_start}, got [#{issue_span.start_byte}, #{issue_span.end_byte})"
-  issue_span.end_byte.should eq(source.bytesize), "#{label}: expected unsupported suffix through EOF, got [#{issue_span.start_byte}, #{issue_span.end_byte})"
 end
 
 private def index_write_copy_node(
@@ -293,10 +283,11 @@ describe "source-owned indexed writes" do
       index_write_expect_unsupported(entry[1], entry[0])
     end
 
-    index_write_expect_unsupported_suffix(
+    index_write_expect_unsupported_at(
       "def write(items : Int32, value : Int32) : Int32\n  items[0] = value\nend\n",
       "receiver-free function body lacks indexed postfix grammar",
-      "[0] = value"
+      "items[0] = value",
+      "indexed writes are outside this statement slot"
     )
     index_write_expect_unsupported_at(
       "class IndexWriteSelfReceiverSpec\n  def self.write(items : Int32, value : Int32) : Int32\n    items[0] = value\n  end\nend\n",

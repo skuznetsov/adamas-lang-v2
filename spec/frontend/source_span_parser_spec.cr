@@ -602,7 +602,7 @@ describe "SourceSpan whole-unit syntax contract" do
     end
   end
 
-  it "rejects malformed logical And only on the admitted nominal expression route" do
+  it "rejects malformed logical And and preserves the admitted function expression route" do
     malformed_nominal = [
       "class Probe\n  def truth\n    true &&\n  end\nend\n",
       "class Probe\n  def truth\n    && false\n  end\nend\n",
@@ -628,9 +628,22 @@ describe "SourceSpan whole-unit syntax contract" do
     function_scalar_control.tree.should_not be_nil
 
     deferred_function = parse_source_span_probe("def truth() : Bool\n  true && false\nend\n")
-    deferred_function.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    deferred_function.tree.should be_nil
-    deferred_function.root.should be_nil
+    deferred_function.status.should eq(AdamasV2::ParseStatus::Complete), deferred_function.issue.try(&.message)
+    deferred_function_tree = deferred_function.tree.not_nil!
+    function_body = deferred_function_tree.nodes.find(&.kind.function_body?).not_nil!
+    function_body.children.size.should eq(1)
+    deferred_function_root = deferred_function_tree.resolve(function_body.children.first)
+    deferred_function_root.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    deferred_function_root.children.size.should eq(2)
+    deferred_function_left = deferred_function_tree.resolve(deferred_function_root.children[0])
+    deferred_function_left.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    deferred_function_left.value.should eq("true")
+    deferred_function_right = deferred_function_tree.resolve(deferred_function_root.children[1])
+    deferred_function_right.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    deferred_function_right.value.should eq("false")
+    deferred_function_root.span.start_byte.should eq("def truth() : Bool\n  ".bytesize)
+    deferred_function_root.span.end_byte.should eq(deferred_function_root.span.start_byte + "true && false".bytesize)
+    String.new(deferred_function.revision.bytes[deferred_function_root.span.start_byte.to_i...deferred_function_root.span.end_byte.to_i]).should eq("true && false")
 
     untyped_receiver = parse_source_span_probe(
       "class Probe\n  def self.truth\n    true && false\n  end\nend\n"
@@ -871,10 +884,25 @@ describe "SourceSpan whole-unit syntax contract" do
     tree.nodes.count(&.kind.method_def?).should eq(2)
   end
 
-  it "keeps valid call forms outside this slice unsupported and tree-free" do
+  it "preserves a receiver call with a trailing argument comma" do
     result = parse_source_span_probe("class Probe\n  def call\n    obj.foo(1,)\n  end\nend\n")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.nodes.find { |node| node.kind.call? && node.name == "foo" }.not_nil!
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.children.size.should eq(2)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+    receiver.name.should eq("obj")
+    receiver.children.should be_empty
+    argument = tree.resolve(call.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    argument.value.should eq("1")
+    call.span.start_byte.should eq("class Probe\n  def call\n    ".bytesize)
+    call.span.end_byte.should eq(call.span.start_byte + "obj.foo(1,)".bytesize)
+    String.new(result.revision.bytes[call.span.start_byte.to_i...call.span.end_byte.to_i]).should eq("obj.foo(1,)")
+    String.new(result.revision.bytes[call.name_span.not_nil!.start_byte.to_i...call.name_span.not_nil!.end_byte.to_i]).should eq("foo")
   end
 
   it "preserves source-owned explicit if/else branches inside nominal methods" do

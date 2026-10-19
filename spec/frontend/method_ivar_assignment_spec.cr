@@ -52,6 +52,36 @@ private def method_ivar_nodes_named(
   tree.nodes.select { |node| node.kind == kind && node.name == name }
 end
 
+private def method_ivar_assert_postfix_assignment!(
+  result : AdamasV2::ParseResult,
+  control_kind : AdamasV2::SyntaxNodeKind,
+  condition_source : String,
+) : Nil
+  tree = result.tree.not_nil!
+  method = tree.nodes.find { |node| node.kind.method_def? && node.name == "set" }.not_nil!
+  body = tree.resolve(method.children.last)
+  body.kind.method_body?.should be_true
+  body.children.size.should eq(1)
+
+  control = tree.resolve(body.children.first)
+  control.kind.should eq(control_kind)
+  control.children.size.should eq(3)
+
+  condition = tree.resolve(control.children[0])
+  String.new(result.revision.bytes[condition.span.start_byte.to_i...condition.span.end_byte.to_i]).should eq(condition_source)
+
+  assignment = tree.resolve(control.children[1])
+  assignment.kind.assign?.should be_true
+  assignment.children.size.should eq(2)
+  target = tree.resolve(assignment.children[0])
+  target.kind.instance_variable?.should be_true
+  target.name.should eq("@value")
+  value = tree.resolve(assignment.children[1])
+  value.kind.number_literal?.should be_true
+  String.new(result.revision.bytes[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("1")
+  tree.resolve(control.children[2]).kind.nop?.should be_true
+end
+
 private def method_ivar_assert_status(
   source : String,
   name : String,
@@ -134,14 +164,20 @@ describe "method-body instance-variable assignment" do
     method_ivar_assert_status(private_block, "private_call_block_body", AdamasV2::ParseStatus::Unsupported)
   end
 
-  it "keeps private postfix if assignments outside the direct IVar permission" do
+  it "uses the shared postfix If shape for private IVar assignments" do
     private_if = "class Holder\n  private def set\n    @value = 1 if true\n  end\nend\n"
-    method_ivar_assert_status(private_if, "private_postfix_if", AdamasV2::ParseStatus::Unsupported)
+    result = method_ivar_assignment_parse(private_if, "private_postfix_if")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    method_ivar_assert_postfix_assignment!(result, AdamasV2::SyntaxNodeKind::If, "true")
   end
 
-  it "keeps private postfix unless assignments outside the direct IVar permission" do
+  it "uses the shared postfix Unless shape for private IVar assignments" do
     private_unless = "class Holder\n  private def set\n    @value = 1 unless false\n  end\nend\n"
-    method_ivar_assert_status(private_unless, "private_postfix_unless", AdamasV2::ParseStatus::Unsupported)
+    result = method_ivar_assignment_parse(private_unless, "private_postfix_unless")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    method_ivar_assert_postfix_assignment!(result, AdamasV2::SyntaxNodeKind::Unless, "false")
   end
 
   it "preserves public postfix if assignments" do
@@ -154,12 +190,27 @@ describe "method-body instance-variable assignment" do
     method_ivar_assert_status(public_unless, "public_postfix_unless_preservation", AdamasV2::ParseStatus::Complete)
   end
 
-  it "keeps ClassVar compound assignment and nested assignment expressions outside the permission" do
+  it "keeps ClassVar compound assignment outside the permission and nests IVar assignment RHS" do
     private_classvar = "class Holder\n  private def bump : Int32\n    @@value += 1\n    1\n  end\nend\n"
     nested_local_rhs = "class Holder\n  private def set\n    local = @value = 1\n    local\n  end\nend\n"
     nested_call_block_rhs = "class Holder\n  private def set\n    result = values.tap do\n      @field = value\n    end\n    result\n  end\nend\n"
     method_ivar_assert_status(private_classvar, "private_classvar_compound", AdamasV2::ParseStatus::Unsupported)
-    method_ivar_assert_status(nested_local_rhs, "nested_ivar_assignment_rhs", AdamasV2::ParseStatus::Unsupported)
+    tree = method_ivar_assert_status(nested_local_rhs, "nested_ivar_assignment_rhs", AdamasV2::ParseStatus::Complete).not_nil!
+    outer = tree.nodes.find do |node|
+      next false unless node.kind.assign? && node.children.size == 2
+      target = tree.resolve(node.children[0])
+      target.kind.var? && target.name == "local"
+    end.not_nil!
+    inner = tree.resolve(outer.children[1])
+    inner.kind.assign?.should be_true
+    inner.children.size.should eq(2)
+    inner_target = tree.resolve(inner.children[0])
+    inner_target.kind.instance_variable?.should be_true
+    inner_target.name.should eq("@value")
+    inner_value = tree.resolve(inner.children[1])
+    inner_value.kind.number_literal?.should be_true
+    method_ivar_nodes_named(tree, AdamasV2::SyntaxNodeKind::Var, "local").size.should eq(2)
+    method_ivar_assignment_targets(tree).should eq(["@value"])
     method_ivar_assert_status(nested_call_block_rhs, "nested_call_block_rhs", AdamasV2::ParseStatus::Unsupported)
   end
 end

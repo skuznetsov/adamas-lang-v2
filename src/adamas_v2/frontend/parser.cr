@@ -36,16 +36,12 @@ module AdamasV2
 
   private class ParserRun
     @session : ParseSession
-    @binary_operator_tiers : BinaryOperatorTierParser
     @statement_body_parser : StatementBodyParser
     @nominal_parser : NominalDeclarationParser
-    @top_level_path_receiver_call_parser : TopLevelPathReceiverCallParser
     @expressions : ExpressionParser
     @function_definition_parser : FunctionDefinitionParser
-    @op_assignments : OpAssignmentParser
     @assignment_rhs_if_expressions : AssignmentRhsIfExpressionParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
-    @ternary_parser : TernaryParser
     @control_flow : ControlFlowParser
     @begin_rescue_body_parser : BeginRescueBodyParser
     @case_parser : CaseParser
@@ -54,19 +50,26 @@ module AdamasV2
     @yield_statement_parser : YieldStatementParser
 
     def initialize(@session : ParseSession)
-      @binary_operator_tiers = BinaryOperatorTierParser.new(@session)
       @statement_body_parser = StatementBodyParser.new(@session)
-      @top_level_path_receiver_call_parser = TopLevelPathReceiverCallParser.new(@session)
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
-      @expressions = ExpressionParser.new(
-        @session,
-        proc_body_statements
-      )
+      scalar_control_expression = ->(token : ParseToken, context : StatementContext) do
+        if context.top_level? || context.function_body? || context.control_body?
+          case token.value
+          when "if"
+            parse_if(token, context)
+          when "while"
+            parse_while(token, context)
+          else
+            nil
+          end
+        else
+          nil
+        end
+      end
+      @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
       @function_definition_parser = FunctionDefinitionParser.new(@session, @expressions, -> { parse_function_body })
-      @op_assignments = OpAssignmentParser.new(@session)
       @assignment_rhs_if_expressions = AssignmentRhsIfExpressionParser.new(@session, @expressions)
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
-      @ternary_parser = TernaryParser.new(@session)
       @control_flow = ControlFlowParser.new(@session)
       @case_parser = CaseParser.new(@session)
       @begin_rescue_parser = BeginRescueParser.new(@session)
@@ -239,7 +242,7 @@ module AdamasV2
                SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(token.span.end_byte, opening.span.start_byte) == opening.span.start_byte
           unsupported(token.span, "only parenthesized super calls with a horizontal name-to-parenthesis gap are admitted")
         end
-        return parse_direct_call(token, context)
+        return @expressions.parse_admitted_super_call(token, context)
       end
 
       if token.kind.keyword? && token.value == "yield"
@@ -330,8 +333,16 @@ module AdamasV2
         end
       end
 
-      if assignment_ahead?(token)
-        call_block_body_brace_grant = if context.method_body? && slot.call_block_body?
+      instance_variable_assignments = if allow_instance_variable_assignments.nil?
+                                        allow_specialized_assignments
+                                      else
+                                        allow_instance_variable_assignments.not_nil!
+                                      end
+      assignment_target_ahead = assignment_ahead?(token) ||
+                                (context.method_body? && instance_variable_assignments && instance_variable_assignment_ahead?(token))
+
+      if assignment_target_ahead
+        call_block_body_brace_grant = if token.kind.identifier? && context.method_body? && slot.call_block_body?
                                         if enclosing_block_start = @session.current_call_block_body_opening_start?
                                           CallBlockBodyAssignmentBraceGrant.new(token.span.start_byte, enclosing_block_start)
                                         end
@@ -355,34 +366,45 @@ module AdamasV2
           end
         end
         parse_body_expression_slot(context, slot) do
-          parse_assignment(
-            token,
-            context,
-            allow_specialized_assignments,
-            allow_class_variable_op_assignments: class_variable_op_assignments,
-            call_block_body_brace_grant: call_block_body_brace_grant,
-            assignment_rhs_if_grant: assignment_rhs_if_grant,
-            statement_slot: slot
-          )
+          assignment_rhs_expression = if context.method_body?
+                                        method_statement_expression_continuation(
+                                          allow_specialized_assignments,
+                                          true,
+                                          instance_variable_assignments,
+                                          class_variable_op_assignments,
+                                          nil
+                                        )
+                                      end
+          assignment = ->(assignment_context : StatementContext) do
+            parse_assignment(
+              token,
+              assignment_context,
+              allow_specialized_assignments,
+              allow_class_variable_op_assignments: class_variable_op_assignments,
+              call_block_body_brace_grant: call_block_body_brace_grant,
+              assignment_rhs_if_grant: assignment_rhs_if_grant,
+              statement_slot: slot,
+              rhs_expression: assignment_rhs_expression
+            )
+          end
+          if context.method_body?
+            @control_flow.parse_expression(
+              context,
+              assignment,
+              expression_continuation,
+              method_call_block_condition_continuation(true)
+            )
+          else
+            assignment.call(context)
+          end
         end
       else
-        instance_variable_assignments = if allow_instance_variable_assignments.nil?
-                                          allow_specialized_assignments
-                                        else
-                                          allow_instance_variable_assignments.not_nil!
-                                        end
         index_write_grant = if context.method_body? &&
                                (slot.direct_method_body? || (slot.call_block_body? && allow_index_write_statement))
                               IndexWriteStatementGrant.new(token.span.start_byte, slot.direct_method_body?)
                             else
                               nil
                             end
-        direct_method_body_call_block_grant = if context.method_body? &&
-                                                 (slot.direct_method_body? || slot == StatementSlot::DirectVisibilityMethodBody)
-                                                DirectMethodBodyCallBlockGrant.new(token.span.start_byte)
-                                              else
-                                                nil
-                                              end
         method_body_brace_call_block_grant = if context.method_body? &&
                                                 (slot.direct_method_body? || slot == StatementSlot::DirectVisibilityMethodBody)
                                                MethodBodyBraceCallBlockGrant.new(token.span.start_byte)
@@ -401,9 +423,7 @@ module AdamasV2
                              true,
                              instance_variable_assignments,
                              class_variable_op_assignments,
-                             allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
-                             index_write_grant: index_write_grant,
-                             direct_method_body_call_block_grant: direct_method_body_call_block_grant
+                             index_write_grant: index_write_grant
                            )
                          end
                          @expressions.attach_proc_body_brace_call_block(parsed_expression, context, grant)
@@ -417,9 +437,7 @@ module AdamasV2
                              true,
                              instance_variable_assignments,
                              class_variable_op_assignments,
-                             allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
-                             index_write_grant: index_write_grant,
-                             direct_method_body_call_block_grant: direct_method_body_call_block_grant
+                             index_write_grant: index_write_grant
                            )
                          end
                          @expressions.attach_method_body_brace_call_block(parsed_expression, context, grant)
@@ -432,9 +450,7 @@ module AdamasV2
                            true,
                            instance_variable_assignments,
                            class_variable_op_assignments,
-                           allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
-                           index_write_grant: index_write_grant,
-                           direct_method_body_call_block_grant: direct_method_body_call_block_grant
+                           index_write_grant: index_write_grant
                          )
                        end
                      end
@@ -487,6 +503,13 @@ module AdamasV2
 
     private def assignment_ahead?(target : ParseToken) : Bool
       return false unless target.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore)
+
+      following_item = @session.peek_after_ignored(1)
+      following_item.is_a?(ParseToken) && following_item.kind.assign?
+    end
+
+    private def instance_variable_assignment_ahead?(target : ParseToken) : Bool
+      return false unless target.kind.instance_variable?
 
       following_item = @session.peek_after_ignored(1)
       following_item.is_a?(ParseToken) && following_item.kind.assign?
@@ -556,11 +579,13 @@ module AdamasV2
       skip_horizontal_and_comments
       consume_item # '='
 
-      previous = @session.binding_state(target.value)
-      if previous.nil?
-        @session.begin_binding(target.value)
-      elsif previous.initializing?
-        reject(target.span, ParseIssueCode::SelfInitialization, "#{target.value} is still initializing")
+      if target.kind.identifier?
+        previous = @session.binding_state(target.value)
+        if previous.nil?
+          @session.begin_binding(target.value)
+        elsif previous.initializing?
+          reject(target.span, ParseIssueCode::SelfInitialization, "#{target.value} is still initializing")
+        end
       end
 
       skip_horizontal_and_comments
@@ -571,13 +596,13 @@ module AdamasV2
       if current_item.nil?
         reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
-      proc_body_brace_call_block_grant = if context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
+      proc_body_brace_call_block_grant = if target.kind.identifier? && context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
                                            rhs = current_token || reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
                                            ProcBodyBraceCallBlockGrant.new(rhs.span.start_byte)
                                          end
 
       if begin_token = current_token
-        if begin_token.kind.keyword? && begin_token.value == "begin"
+        if target.kind.identifier? && begin_token.kind.keyword? && begin_token.value == "begin"
           opening = @session.current_call_block_body_opening_start?
           proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
           callback_body = context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
@@ -638,22 +663,30 @@ module AdamasV2
                 @assignment_rhs_if_expressions.parse(grant, target.span.start_byte, target.value, context)
               elsif grant = call_block_body_brace_grant
                 @session.with_brace_call_block_tokens do
-                  expression = parse_expression(
-                    context,
-                    allow_specialized_assignments,
-                    allow_call_block,
-                    allow_class_variable_op_assignments: allow_class_variable_op_assignments
-                  )
+                  expression = if continuation = rhs_expression
+                                 continuation.call(context)
+                               else
+                                 parse_expression(
+                                   context,
+                                   allow_specialized_assignments,
+                                   allow_call_block,
+                                   allow_class_variable_op_assignments: allow_class_variable_op_assignments
+                                 )
+                               end
                   @expressions.attach_assignment_brace_call_block(expression, context, grant)
                 end
               elsif grant = proc_body_brace_call_block_grant
                 @session.with_brace_call_block_tokens do
-                  expression = parse_expression(
-                    context,
-                    allow_specialized_assignments,
-                    allow_call_block,
-                    allow_class_variable_op_assignments: allow_class_variable_op_assignments
-                  )
+                  expression = if continuation = rhs_expression
+                                 continuation.call(context)
+                               else
+                                 parse_expression(
+                                   context,
+                                   allow_specialized_assignments,
+                                   allow_call_block,
+                                   allow_class_variable_op_assignments: allow_class_variable_op_assignments
+                                 )
+                               end
                   @expressions.attach_proc_body_brace_call_block(expression, context, grant)
                 end
               else
@@ -668,8 +701,9 @@ module AdamasV2
                   )
                 end
               end
-      @session.bind(target.value)
-      target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
+      @session.bind(target.value) if target.kind.identifier?
+      target_kind = target.kind.instance_variable? ? SyntaxNodeKind::InstanceVariable : SyntaxNodeKind::Var
+      target_ref = @session.append(target_kind, target.span, name: target.value)
       value_span = @session.span_for(value)
       span = source_span(target.span.start_byte, value_span.end_byte)
       @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
@@ -681,9 +715,7 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
-      allow_top_level_path_receiver_call : Bool = false,
       index_write_grant : IndexWriteStatementGrant? = nil,
-      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant? = nil,
     ) : NodeRef
       # Proc bodies share ExpressionParser's source-owned atom, suffix, and
       # arithmetic rules. The Proc-body owner validator narrows the resulting
@@ -709,39 +741,13 @@ module AdamasV2
             allow_call_block,
             instance_variable_assignments,
             class_variable_op_assignments,
-            index_write_grant,
-            direct_method_body_call_block_grant
+            index_write_grant
           ),
           expression_continuation,
           method_call_block_condition_continuation(allow_call_block)
         )
       end
-      expression = @ternary_parser.parse(
-        -> { parse_relational(context, allow_top_level_path_receiver_call) },
-        -> { parse_ternary_arm(context, allow_top_level_path_receiver_call) }
-      )
-      if operator = @op_assignments.operator_after_ignored
-        expression = @op_assignments.parse(
-          expression,
-          operator,
-          OpAssignmentTargetPolicy::LocalVariable,
-          context,
-          ->(rhs_context : StatementContext) do
-            parse_expression(rhs_context, allow_top_level_path_receiver_call: allow_top_level_path_receiver_call)
-          end
-        )
-      end
-      expression
-    end
-
-    private def parse_ternary_arm(
-      context : StatementContext,
-      allow_top_level_path_receiver_call : Bool = false,
-    ) : NodeRef
-      @ternary_parser.parse(
-        -> { parse_relational(context, allow_top_level_path_receiver_call) },
-        -> { parse_ternary_arm(context, allow_top_level_path_receiver_call) }
-      )
+      @expressions.parse(context, index_write_grant)
     end
 
     private def expression_continuation : ExpressionContinuation
@@ -800,7 +806,6 @@ module AdamasV2
       allow_instance_variable_assignments : Bool,
       allow_class_variable_op_assignments : Bool,
       index_write_grant : IndexWriteStatementGrant?,
-      direct_method_body_call_block_grant : DirectMethodBodyCallBlockGrant?,
     ) : ExpressionContinuation
       # Nested callbacks inherit the old specialized/IVar policy separately
       # from the explicit visibility-self ClassVariable permission.
@@ -810,6 +815,25 @@ module AdamasV2
         allow_index_write_statement: index_write_grant.try(&.allows_call_block_body) == true
       )
       ->(context : StatementContext) do
+        assignment_rhs_expression = ->(rhs_context : StatementContext) do
+          method_statement_expression_continuation(
+            allow_specialized_assignments,
+            allow_call_block,
+            allow_instance_variable_assignments,
+            allow_class_variable_op_assignments,
+            index_write_grant
+          ).call(rhs_context)
+        end
+        instance_variable_assignment = ->(target : ParseToken, assignment_context : StatementContext) do
+          parse_assignment(
+            target,
+            assignment_context,
+            allow_specialized_assignments,
+            allow_call_block,
+            allow_class_variable_op_assignments: allow_class_variable_op_assignments,
+            rhs_expression: assignment_rhs_expression
+          )
+        end
         @expressions.parse_statement(
           context,
           statements,
@@ -818,7 +842,7 @@ module AdamasV2
           allow_instance_variable_assignments,
           allow_class_variable_op_assignments,
           index_write_grant,
-          direct_method_body_call_block_grant
+          instance_variable_assignment: instance_variable_assignment
         )
       end
     end
@@ -992,480 +1016,10 @@ module AdamasV2
       )
     end
 
-    private def parse_equality(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
-      expression = parse_sum(context, allow_top_level_path_receiver_call)
-      @binary_operator_tiers.parse(expression, BinaryOperatorTier::Equality) do |operation|
-        operator = operation[0]
-        left = operation[1]
-        skip_horizontal_and_comments
-        ensure_operand_after_operator(operator.value)
-        right = parse_sum(context, allow_top_level_path_receiver_call)
-        left_span = @session.span_for(left)
-        right_span = @session.span_for(right)
-        @session.append(
-          SyntaxNodeKind::Call,
-          source_span(left_span.start_byte, right_span.end_byte),
-          name: operator.value,
-          children: [left, right],
-          call_form: CallForm::Operator
-        )
-      end
-    end
-
-    private def parse_relational(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
-      expression = parse_equality(context, allow_top_level_path_receiver_call)
-      @binary_operator_tiers.parse(expression, BinaryOperatorTier::Relational) do |operation|
-        operator = operation[0]
-        left = operation[1]
-        skip_horizontal_and_comments
-        ensure_operand_after_operator(operator.value)
-        right = parse_equality(context, allow_top_level_path_receiver_call)
-        left_span = @session.span_for(left)
-        right_span = @session.span_for(right)
-        @session.append(
-          SyntaxNodeKind::Call,
-          source_span(left_span.start_byte, right_span.end_byte),
-          name: operator.value,
-          children: [left, right],
-          call_form: CallForm::Operator
-        )
-      end
-    end
-
-    private def parse_sum(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
-      expression = parse_product(context, allow_top_level_path_receiver_call)
-      loop do
-        token = current_token
-        break unless token
-
-        if token.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
-          operator = token.value
-          consume_item
-          skip_horizontal_and_comments
-          ensure_operand_after_operator(operator)
-          right = parse_product(context, allow_top_level_path_receiver_call)
-          left_span = @session.span_for(expression)
-          right_span = @session.span_for(right)
-          if @session.bare_call?(expression) && left_span.end_byte < token.span.start_byte && token.span.end_byte == right_span.start_byte
-            unsupported(token.span, "signed argument call syntax is outside the parser slice")
-          end
-          expression = append_binary_call(operator, expression, right, left_span, right_span)
-        elsif signed_integer_token?(token)
-          sign = token.value.byte_slice(0, 1)
-          sign_span = source_span(token.span.start_byte, token.span.start_byte + 1)
-          left_span = @session.span_for(expression)
-          if @session.bare_call?(expression) && left_span.end_byte < token.span.start_byte
-            unsupported(sign_span, "signed argument call syntax is outside the parser slice")
-          end
-          consume_item
-          right = parse_product_tail(unsigned_signed_integer(token), context, allow_top_level_path_receiver_call)
-          right_span = @session.span_for(right)
-          expression = append_binary_call(sign, expression, right, left_span, right_span)
-        else
-          break
-        end
-      end
-      expression
-    end
-
-    private def parse_product(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
-      parse_product_tail(parse_atom(context, allow_top_level_path_receiver_call), context, allow_top_level_path_receiver_call)
-    end
-
-    private def parse_product_tail(
-      initial : NodeRef,
-      context : StatementContext,
-      allow_top_level_path_receiver_call : Bool = false,
-    ) : NodeRef
-      expression = initial
-      while token = current_token
-        break unless token.kind.star?
-
-        operator = token
-
-        consume_item
-        skip_horizontal_and_comments
-        ensure_operand_after_operator("*")
-        right = parse_atom(context, allow_top_level_path_receiver_call)
-        left_span = @session.span_for(expression)
-        right_span = @session.span_for(right)
-        splat_call_receiver = @session.bare_call?(expression) || @session.local_variable?(expression)
-        if splat_call_receiver && !@session.parenthesized_expression?(expression) &&
-           left_span.end_byte < operator.span.start_byte && operator.span.end_byte == right_span.start_byte
-          unsupported(operator.span, "splat argument call syntax is outside the parser slice")
-        end
-        expression = @session.append(
-          SyntaxNodeKind::Call,
-          source_span(left_span.start_byte, right_span.end_byte),
-          name: "*",
-          children: [expression, right],
-          call_form: CallForm::Operator
-        )
-      end
-      expression
-    end
-
-    private def ensure_operand_after_operator(operator : String) : Nil
-      if item = current_item
-        if item.is_a?(ParseTrivia) && item.kind.newline?
-          unsupported(item.span, "valid line continuation after #{operator} is outside the parser slice")
-        end
-        if token = item.as?(ParseToken)
-          if token.kind.in?(LexTokenKind::Star,
-               LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater,
-               LexTokenKind::GreaterEqual, LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
-            unsupported(token.span, "unary or repeated operator syntax is outside the parser slice")
-          end
-        end
-      else
-        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator}")
-      end
-    end
-
-    private def parse_atom(context : StatementContext, allow_top_level_path_receiver_call : Bool = false) : NodeRef
-      skip_horizontal_and_comments
-      item = current_item
-      unless token = item.as?(ParseToken)
-        if item
-          if item.is_a?(ParseTrivia) && item.kind.newline?
-            reject(item.span, ParseIssueCode::ExpectedExpression, "expected an expression before newline")
-          end
-          unsupported(item.span, "expression form is outside the parser slice")
-        end
-        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression")
-      end
-
-      case token.kind
-      when .proc_arrow?
-        @expressions.parse_proc_literal_atom(token, context)
-      when .char_literal?
-        consume_item
-        @session.append(SyntaxNodeKind::CharLiteral, token.span, value: token.value)
-      when .integer_literal?
-        consume_item
-        parse_integer(token)
-      when .string_literal?
-        consume_item
-        @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
-      when .class_variable?
-        name = @expressions.validated_class_variable_name(token)
-        if operator = @session.peek_after_ignored(1).as?(ParseToken)
-          if operator.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
-            unsupported(operator.span, "ClassVariable OpAssign is outside an admitted nominal or method statement")
-          end
-        end
-        consume_item
-        @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
-      when .identifier?
-        if parenthesized_call_ahead?
-          parse_direct_call(token, context)
-        else
-          consume_item
-          parse_name(token)
-        end
-      when .constant?
-        if allow_top_level_path_receiver_call && top_level_path_receiver_call_ahead?(token)
-          @top_level_path_receiver_call_parser.parse(token) { parse_expression(context) }
-        else
-          unsupported(token.span, "expression token is outside the parser slice")
-        end
-      when .left_paren?
-        parse_parenthesized(token, context)
-      when .bang?
-        parse_not(token, context, allow_top_level_path_receiver_call)
-      when .keyword?
-        case token.value
-        when "true", "false"
-          consume_item
-          @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
-        when "if"
-          parse_if(token, context)
-        when "while"
-          parse_while(token, context)
-        when "end", "then", "else", "elsif"
-          reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{token.value}")
-        else
-          unsupported(token.span, "keyword expression is outside the parser slice")
-        end
-      when .plus?
-        parse_unary(token, context)
-      when .minus?
-        parse_unary(token, context)
-      when .right_paren?
-        reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
-      else
-        unsupported(token.span, "expression token is outside the parser slice")
-      end
-    end
-
-    private def parse_integer(token : ParseToken) : NodeRef
-      spelling = token.value
-      int64_result = DecimalInt64Literal.inspect(spelling)
-      if int64_result.status.valid?
-        append_decimal_int64(spelling, token.span, int64_result)
-      elsif int64_result.status.out_of_range?
-        unsupported(token.span, "integer is outside the admitted Int64 range")
-      elsif uint64 = DecimalUInt64Literal.decode(spelling)
-        payload = IntegerLiteralPayload.new(spelling, uint64, IntegerLiteralKind::DecimalUInt64)
-        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: uint64.to_s, integer_literal: payload)
-      elsif spelling.ends_with?(DecimalUInt64Literal::SUFFIX)
-        unsupported(token.span, "malformed decimal UInt64 literal")
-      elsif spelling.starts_with?("0x") || spelling.starts_with?("0X")
-        digits = spelling.byte_slice(2, spelling.bytesize - 5)
-        value = digits.to_i64?(16)
-        unsupported(token.span, "hexadecimal integer is outside the admitted UInt8 range") unless value && value <= 255
-        payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::HexUInt8)
-        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: value.not_nil!.to_s, integer_literal: payload)
-      elsif uint8 = DecimalUInt8Literal.decode(spelling)
-        payload = IntegerLiteralPayload.new(spelling, uint8, IntegerLiteralKind::DecimalUInt8)
-        @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: uint8.to_s, integer_literal: payload)
-      else
-        bare_result = DecimalBareInt64Literal.inspect(spelling)
-        if bare_result.status.valid?
-          append_decimal_int64(spelling, token.span, bare_result)
-        elsif bare_result.status.out_of_range?
-          raise ParserAbort.new(
-            ParseStatus::Unsupported,
-            ParseIssue.new(ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range", token.span)
-          )
-        else
-          parsed_value = spelling.to_i64?
-          unsupported(token.span, "integer is outside the admitted Int64 range") unless parsed_value
-          payload = IntegerLiteralPayload.new(spelling, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
-          @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: spelling, integer_literal: payload)
-        end
-      end
-    end
-
-    private def parse_unary(operator : ParseToken, context : StatementContext) : NodeRef
-      @session.with_nesting(operator.span, "unary") do
-        consume_item
-        skip_horizontal_and_comments
-        ensure_operand_after_operator(operator.value)
-        operand = parse_atom(context)
-        operand_span = @session.span_for(operand)
-        @session.append(
-          SyntaxNodeKind::Call,
-          source_span(operator.span.start_byte, operand_span.end_byte),
-          name: operator.value,
-          children: [operand],
-          call_form: CallForm::Operator
-        )
-      end
-    end
-
-    private def parse_not(operator : ParseToken, context : StatementContext, allow_top_level_path_receiver_call : Bool) : NodeRef
-      @session.with_nesting(operator.span, "unary not") do
-        consume_item
-        skip_not_operand_gap
-        ensure_not_operand_after!(operator)
-        operand = parse_atom(context, allow_top_level_path_receiver_call)
-        operand_span = @session.span_for(operand)
-        @session.append(
-          SyntaxNodeKind::Not,
-          source_span(operator.span.start_byte, operand_span.end_byte),
-          children: [operand]
-        )
-      end
-    end
-
-    private def skip_not_operand_gap : Nil
-      loop do
-        item = current_item
-        break unless item.is_a?(ParseTrivia) && item.kind.newline?
-        consume_item
-      end
-    end
-
-    private def ensure_not_operand_after!(operator : ParseToken) : Nil
-      if item = current_item
-        if token = item.as?(ParseToken)
-          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
-               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd,
-               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
-               LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
-            reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
-          end
-        end
-      else
-        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
-      end
-    end
-
-    private def signed_integer_token?(token : ParseToken) : Bool
-      token.kind.integer_literal? && token.value.bytesize > 1 &&
-        token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
-    end
-
-    private def unsigned_signed_integer(token : ParseToken) : NodeRef
-      digits = token.value.byte_slice(1, token.value.bytesize - 1)
-      span = source_span(token.span.start_byte + 1, token.span.end_byte)
-      int64_result = DecimalInt64Literal.inspect(digits)
-      if int64_result.status.valid?
-        return append_decimal_int64(digits, span, int64_result)
-      elsif int64_result.status.out_of_range?
-        reject(span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
-      end
-
-      bare_result = DecimalBareInt64Literal.inspect(digits)
-      if bare_result.status.valid?
-        return append_decimal_int64(digits, span, bare_result)
-      elsif bare_result.status.out_of_range?
-        reject(span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
-      end
-
-      parsed_value = digits.to_i64?
-      unsupported(span, "integer is outside the admitted Int64 range") unless parsed_value
-      payload = IntegerLiteralPayload.new(digits, parsed_value.not_nil!, IntegerLiteralKind::Decimal)
-      @session.append(SyntaxNodeKind::NumberLiteral, span, value: digits, integer_literal: payload)
-    end
-
-    private def append_decimal_int64(spelling : String, span : SourceSpan, result : DecimalInt64LiteralResult) : NodeRef
-      value = result.value || raise ArgumentError.new("valid decimal Int64 result requires a value")
-      normalized = result.normalized_value || raise ArgumentError.new("valid decimal Int64 result requires normalized text")
-      payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
-      @session.append(SyntaxNodeKind::NumberLiteral, span, value: normalized, integer_literal: payload)
-    end
-
-    private def append_binary_call(operator : String, left : NodeRef, right : NodeRef, left_span : SourceSpan, right_span : SourceSpan) : NodeRef
-      @session.append(
-        SyntaxNodeKind::Call,
-        source_span(left_span.start_byte, right_span.end_byte),
-        name: operator,
-        children: [left, right],
-        call_form: CallForm::Operator
-      )
-    end
-
-    private def parse_name(token : ParseToken) : NodeRef
-      state = @session.binding_state(token.value)
-      if state.try(&.initializing?)
-        reject(token.span, ParseIssueCode::SelfInitialization, "#{token.value} is read before initialization")
-      elsif state.try(&.bound?)
-        @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
-      else
-        @session.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
-      end
-    end
-
-    private def parenthesized_call_ahead? : Bool
-      item = @session.peek_after_ignored(1)
-      item.is_a?(ParseToken) && item.kind.left_paren?
-    end
-
-    private def top_level_path_receiver_call_ahead?(owner : ParseToken) : Bool
-      dot = @session.raw_item_at(1).as?(ParseToken)
-      dot ? dot.kind.dot? && dot.span.start_byte == owner.span.end_byte : false
-    end
-
-    private def parse_direct_call(name : ParseToken, context : StatementContext) : NodeRef
-      consume_item
-      skip_horizontal_and_comments
-      opening = current_item.as?(ParseToken) || reject(name.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name")
-      reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' after method name") unless opening.kind.left_paren?
-      consume_item
-      @session.with_nesting(name.span, "call") do
-        arguments = [] of NodeRef
-        skip_horizontal_and_comments
-        if item = current_item
-          unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-        end
-
-        unless current_item.as?(ParseToken).try(&.kind.right_paren?)
-          if current_item.nil?
-            reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
-          end
-          loop do
-            argument = parse_expression(context)
-            arguments << argument
-            skip_horizontal_and_comments
-            item = current_item
-            case item
-            when ParseToken
-              if item.kind.comma?
-                consume_item
-                skip_horizontal_and_comments
-                if newline = current_item.as?(ParseTrivia)
-                  unsupported(newline.span, "multiline parenthesized calls are outside the parser slice") if newline.kind.newline?
-                end
-                break if current_item.as?(ParseToken).try(&.kind.right_paren?)
-              elsif item.kind.right_paren?
-                break
-              else
-                unsupported(item.span, "direct-call argument syntax is outside the parser slice")
-              end
-            when ParseTrivia
-              unsupported(item.span, "multiline parenthesized calls are outside the parser slice") if item.kind.newline?
-              unsupported(item.span, "direct-call argument syntax is outside the parser slice")
-            when nil
-              reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
-            else
-              unsupported(item.span, "direct-call argument syntax is outside the parser slice")
-            end
-
-            break if current_item.as?(ParseToken).try(&.kind.right_paren?)
-          end
-        end
-
-        closing = current_item.as?(ParseToken)
-        reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call") unless closing
-        reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' to close call") unless closing.kind.right_paren?
-        consume_item
-        @session.append(
-          SyntaxNodeKind::Call,
-          source_span(name.span.start_byte, closing.span.end_byte),
-          name: name.value,
-          children: arguments,
-          call_form: CallForm::ParenthesizedDirect,
-          name_span: name.span
-        )
-      end
-    end
-
     private def parse_function_body : Tuple(NodeRef?, ParseToken)
       body_statements = parse_control_body(["end"], StatementContext::FunctionBody)
       terminator = consume_control_end!("def")
       {body_node(body_statements), terminator}
-    end
-
-    private def parse_parenthesized(open : ParseToken, context : StatementContext) : NodeRef
-      consume_item
-      @session.with_nesting(open.span, "parenthesis") do
-        skip_horizontal_and_comments
-        if item = current_item
-          if item.is_a?(ParseTrivia) && item.kind.newline?
-            unsupported(item.span, "multiline parentheses are outside the parser slice")
-          end
-        end
-        inner = parse_expression(context)
-        skip_horizontal_and_comments
-        case item = current_item
-        when ParseToken
-          if item.kind.right_paren?
-            consume_item
-            inner_span = @session.span_for(inner)
-            @session.append(
-              SyntaxNodeKind::ExpressionsParen,
-              source_span(open.span.start_byte, item.span.end_byte),
-              children: [inner]
-            )
-          elsif item.kind.semicolon?
-            unsupported(item.span, "grouped statement sequences are outside the parser slice")
-          else
-            unsupported(item.span, "parenthesized expression form is outside the parser slice")
-          end
-        when ParseTrivia
-          if item.kind.newline?
-            unsupported(item.span, "multiline parentheses are outside the parser slice")
-          else
-            unsupported(item.span, "parenthesized expression form is outside the parser slice")
-          end
-        when nil
-          reject(eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close group")
-        else
-          unsupported(item.span, "parenthesized expression form is outside the parser slice")
-        end
-      end
     end
 
     private def parse_if(open : ParseToken, context : StatementContext) : NodeRef

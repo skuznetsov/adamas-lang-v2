@@ -356,7 +356,7 @@ describe "typed method parameter defaults" do
     end
   end
 
-  it "admits nil through representative method-expression callers but leaves the top-level scalar corridor unchanged" do
+  it "admits nil through representative method-expression callers and at top level" do
     sources = [
       "class Probe\n  def value\n    nil\n  end\nend\n",
       "class Probe\n  def value\n    item = nil\n  end\nend\n",
@@ -371,8 +371,13 @@ describe "typed method parameter defaults" do
     end
 
     top_level = typed_parameter_default_result("nil\n")
-    top_level.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    top_level.tree.should be_nil
+    top_level.status.should eq(AdamasV2::ParseStatus::Complete), top_level.issue.try(&.message)
+    top_level_tree = top_level.tree.not_nil!
+    top_level_root = top_level_tree.resolve(top_level_tree.root)
+    top_level_root.kind.should eq(AdamasV2::SyntaxNodeKind::NilLiteral)
+    top_level_root.span.start_byte.should eq(0)
+    top_level_root.span.end_byte.should eq(3)
+    String.new(top_level.revision.bytes[top_level_root.span.start_byte.to_i...top_level_root.span.end_byte.to_i]).should eq("nil")
   end
 
   it "charges defaults to the existing node and AST-depth budgets" do

@@ -315,7 +315,7 @@ describe "Path receiver calls on nominal local-assignment RHS" do
     result.root.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("top-level receiver call argument syntax is outside the parser slice")
+    issue.message.should eq("ProcLiteral is outside an admitted expression owner")
   end
 
   it "does not grant the nominal RHS Proc owner to a method-local assignment" do
