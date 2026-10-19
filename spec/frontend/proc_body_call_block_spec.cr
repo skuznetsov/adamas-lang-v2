@@ -563,7 +563,7 @@ describe "brace call blocks in typed Proc bodies" do
     rebound.root.index.should eq(rebound.nodes.size.to_i64 - 1)
   end
 
-  it "keeps receiver brace CallWithBlock outside the Proc owner route in a method body" do
+  it "admits receiver brace CallWithBlock through the direct nominal MethodBody owner route" do
     source = <<-CR
       class ProcBodyMethodBraceProbe
         def run(input : Int32)
@@ -571,7 +571,39 @@ describe "brace call blocks in typed Proc bodies" do
         end
       end
     CR
-    proc_body_call_block_expect_unsupported!(source, "method-body-brace-control")
+    result = proc_body_call_block_parse(source, "method-body-brace-owner")
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    tree.nodes.select(&.kind.proc_literal?).should be_empty
+    tree.nodes.select(&.kind.proc_literal_body?).should be_empty
+
+    wrappers = tree.nodes.select(&.kind.call_with_block?)
+    wrappers.size.should eq(1)
+    wrapper = wrappers.first
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    block = tree.resolve(wrapper.children.last)
+
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("transform")
+    call.children.size.should eq(2)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("input")
+    argument = tree.resolve(call.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument.name.should eq("input")
+
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.header_span.should_not be_nil
+    proc_body_call_block_text(result, block.header_span.not_nil!).should eq("|item|")
+    block.children.size.should eq(1)
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body.name.should eq("item")
+    proc_body_call_block_text(result, wrapper.span).should eq("input.transform(input) { |item| item }")
   end
 
   it "rejects a receiver CallWithBlock tree rebound to a changed pipe byte" do

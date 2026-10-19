@@ -151,6 +151,11 @@ module AdamasV2
         .validate_ownership!(parent_index)
       proc_body_brace_call_block_routes = ProcBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
         .validate_ownership!(parent_index)
+      method_body_brace_call_block_owner = MethodBodyBraceCallBlockOwnerValidator.new(@revision, @nodes, @root)
+      method_body_brace_call_block_routes = method_body_brace_call_block_owner.validate_ownership!(parent_index)
+      authenticated_brace_call_block_routes = Array(Bool).new(@nodes.size) do |index|
+        proc_body_brace_call_block_routes[index] || method_body_brace_call_block_routes[index]
+      end
 
       # IsAPredicate owns only its exact type child and the measured
       # receiver-free expression corridor. Run this after the complete parent
@@ -160,7 +165,7 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        proc_body_brace_call_block_routes,
+        authenticated_brace_call_block_routes,
         begin_rescue_owner
       ).validate_ownership!(parent_index)
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
@@ -176,7 +181,7 @@ module AdamasV2
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       generic_applications = GenericApplicationOwnershipValidator.new(
         @nodes,
-        proc_body_brace_call_block_routes,
+        authenticated_brace_call_block_routes,
         begin_rescue_owner
       ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
@@ -185,7 +190,7 @@ module AdamasV2
       validate_call_block_ownership!(
         parent_index,
         visibility_receiver_method_owner_facts,
-        proc_body_brace_call_block_routes
+        authenticated_brace_call_block_routes
       )
       CaseWhenOwnershipValidator.new(
         @revision,
@@ -221,7 +226,7 @@ module AdamasV2
         @if_chain_source_index.not_nil!,
         if_chain_members,
         visibility_receiver_method_owner_facts,
-        proc_body_brace_call_block_routes
+        authenticated_brace_call_block_routes
       ).validate_ownership!(parent_index)
 
       assignment_rhs_if_members = AssignmentRhsIfOwnerValidator.new(
@@ -232,7 +237,14 @@ module AdamasV2
       ).validate_ownership!(parent_index)
 
       NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!
-      ProcLiteralBodyBindingValidator.new(@revision, @nodes, @root, begin_rescue_owner).validate!
+      ProcLiteralBodyBindingValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        begin_rescue_owner,
+        method_body_brace_call_block_owner.parameter_names_by_method,
+        method_body_brace_call_block_routes
+      ).validate!
 
       {if_chain_members, receiver_brace_members, assignment_rhs_if_members, named_call_argument_members}
     end

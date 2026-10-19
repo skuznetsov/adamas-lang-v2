@@ -3,9 +3,10 @@ module AdamasV2
   # supplies the ordinary body-expression parser as a callback.
   private class AssignmentBraceCallBlockParser
     @session : ParseSession
-    @block_parameter_parser : BlockParameterParser
+    @syntax_parser : BraceCallBlockSyntaxParser
 
-    def initialize(@session : ParseSession, @block_parameter_parser : BlockParameterParser)
+    def initialize(@session : ParseSession, block_parameter_parser : BlockParameterParser)
+      @syntax_parser = BraceCallBlockSyntaxParser.new(@session, block_parameter_parser)
     end
 
     def attach(
@@ -41,53 +42,12 @@ module AdamasV2
         @session.unsupported(opening.span, "brace call block requires the assigned ParenthesizedDirect RHS in its original CallBlockBody statement")
       end
 
-      parse_brace_call_block(expression, opening, context) { |body_context| parse_body.call(body_context) }
-    end
-
-    private def parse_brace_call_block(call_ref : NodeRef, opening : ParseToken, context : StatementContext, &parse_body : StatementContext -> NodeRef) : NodeRef
-      @session.consume_item
-      @session.with_nesting(opening.span, "brace call block") do
-        parameters, header_span = @block_parameter_parser.parse_after_brace
-        unless parameters.size == 1 && header_span
-          @session.unsupported(opening.span, "brace call block requires one simple identifier parameter")
+      @syntax_parser.parse(expression, opening, context, BraceCallBlockSyntaxRoute::AssignmentRhs) do |body_context|
+        body = parse_body.call(body_context)
+        unless @session.call_expression?(body)
+          @session.unsupported(@session.span_for(body), "brace call block body must be one Call expression")
         end
-
-        body, ending = @session.with_call_block_binding_scope(parameters) do
-          @session.skip_horizontal_and_comments
-          if @session.current_item.as?(ParseTrivia).try(&.kind.newline?)
-            @session.unsupported(@session.current_item.not_nil!.span, "brace call block body must stay on one line")
-          end
-          body = parse_body.call(context)
-          unless @session.call_expression?(body)
-            @session.unsupported(@session.span_for(body), "brace call block body must be one Call expression")
-          end
-          @session.skip_horizontal_and_comments
-          closing = @session.current_token
-          unless closing && closing.kind.right_brace?
-            span = @session.current_item.try(&.span) || @session.eof_span
-            @session.unsupported(span, "brace call block requires its source-owned '}'")
-          end
-          unless SyntaxSourceLayout.new(@session.revision).line_terminator_free?(opening.span.start_byte, closing.span.end_byte)
-            @session.unsupported(closing.span, "brace call block header and body must stay on one line")
-          end
-          @session.consume_item
-          {body, closing}
-        end
-
-        block = @session.append(
-          SyntaxNodeKind::Block,
-          @session.source_span(opening.span.start_byte, ending.span.end_byte),
-          children: [body],
-          end_span: ending.span,
-          block_parameters: parameters,
-          header_span: header_span
-        )
-        call_span = @session.span_for(call_ref)
-        @session.append(
-          SyntaxNodeKind::CallWithBlock,
-          @session.source_span(call_span.start_byte, ending.span.end_byte),
-          children: [call_ref, block]
-        )
+        body
       end
     end
   end

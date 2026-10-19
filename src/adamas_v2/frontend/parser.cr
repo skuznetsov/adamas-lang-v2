@@ -379,6 +379,12 @@ module AdamasV2
                                               else
                                                 nil
                                               end
+        method_body_brace_call_block_grant = if context.method_body? &&
+                                                (slot.direct_method_body? || slot == StatementSlot::DirectVisibilityMethodBody)
+                                               MethodBodyBraceCallBlockGrant.new(token.span.start_byte)
+                                             else
+                                               nil
+                                             end
         proc_body_brace_call_block_grant = if context.proc_body? && slot == StatementSlot::ProcLiteralBody
                                              ProcBodyBraceCallBlockGrant.new(token.span.start_byte)
                                            end
@@ -397,6 +403,22 @@ module AdamasV2
                            )
                          end
                          @expressions.attach_proc_body_brace_call_block(parsed_expression, context, grant)
+                       end
+                     elsif grant = method_body_brace_call_block_grant
+                       @session.with_brace_call_block_tokens do
+                         parsed_expression = parse_body_expression_slot(context, slot) do
+                           parse_expression(
+                             context,
+                             allow_specialized_assignments,
+                             true,
+                             instance_variable_assignments,
+                             class_variable_op_assignments,
+                             allow_top_level_path_receiver_call: context.top_level? && slot.top_level?,
+                             index_write_grant: index_write_grant,
+                             direct_method_body_call_block_grant: direct_method_body_call_block_grant
+                           )
+                         end
+                         @expressions.attach_method_body_brace_call_block(parsed_expression, context, grant)
                        end
                      else
                        parse_body_expression_slot(context, slot) do

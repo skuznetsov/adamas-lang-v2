@@ -4,8 +4,8 @@ module AdamasV2
     Bound
   end
 
-  # Replays lexical bindings once in source order and authenticates only the
-  # Var/implicit-Call decisions inside admitted Proc body statements.
+  # Replays lexical bindings in source order, authenticating Var/implicit-Call
+  # decisions inside Proc statements and bounded MethodBody brace call blocks.
   private class ProcLiteralBodyBindingValidator
     @layout : SyntaxSourceLayout
     @bindings : Hash(String, ProcLiteralBindingState)
@@ -13,18 +13,24 @@ module AdamasV2
     @method_depth : Int32
     @function_depth : Int32
     @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @method_body_brace_parameter_names : Hash(Int32, Set(String))
+    @method_body_brace_routes : Array(Bool)
+    @active_method_body_brace_parameter_names : Set(String)?
 
     def initialize(
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+      @method_body_brace_parameter_names : Hash(Int32, Set(String)) = {} of Int32 => Set(String),
+      @method_body_brace_routes : Array(Bool) = [] of Bool,
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @bindings = {} of String => ProcLiteralBindingState
       @nominal_depth = 0
       @method_depth = 0
       @function_depth = 0
+      @active_method_body_brace_parameter_names = nil
     end
 
     def validate! : Nil
@@ -41,6 +47,10 @@ module AdamasV2
         walk_method(node)
       when .function_def?
         walk_function(node)
+      when .var?
+        if projected_method_body_brace_name?(node.name)
+          validate_local_read!(node, "MethodBody brace CallWithBlock binding: ")
+        end
       when .proc_literal?
         walk_proc_literal(node)
       when .assign?
@@ -52,7 +62,26 @@ module AdamasV2
       when .type_declaration?
         walk_type_declaration_initializer(node)
       when .call_with_block?
-        walk_call_with_block(node)
+        if method_body_brace_route?(node)
+          walk_method_body_brace_call_block(node)
+        else
+          walk_call_with_block(node)
+        end
+      when .call?
+        if node.call_form == CallForm::Implicit && projected_method_body_brace_name?(node.name)
+          validate_implicit_name!(node, "MethodBody brace CallWithBlock binding: ")
+        else
+          node.children.each { |child| walk_source(node_for(child)) }
+        end
+      when .begin_rescue?
+        if active_method_body_brace_projection?
+          unless authenticated_begin_rescue_family?
+            raise ArgumentError.new("MethodBody brace CallWithBlock binding: Begin/rescue owner is not admitted")
+          end
+          walk_method_begin_rescue(node)
+        else
+          node.children.each { |child| walk_source(node_for(child)) }
+        end
       when .block?
         with_copied_bindings do
           node.children.each { |child| walk_source(node_for(child)) }
@@ -174,7 +203,9 @@ module AdamasV2
 
     private def walk_method(method : SyntaxNode) : Nil
       outer = @bindings
+      outer_projection = @active_method_body_brace_parameter_names
       @bindings = {} of String => ProcLiteralBindingState
+      @active_method_body_brace_parameter_names = @method_body_brace_parameter_names[method.ref.index.to_i32]?
       @method_depth += 1
       begin
         signature = method.children.find { |ref| node_for(ref).kind.method_signature? }
@@ -199,12 +230,15 @@ module AdamasV2
       ensure
         @method_depth -= 1
         @bindings = outer
+        @active_method_body_brace_parameter_names = outer_projection
       end
     end
 
     private def walk_function(function : SyntaxNode) : Nil
       outer = @bindings
+      outer_projection = @active_method_body_brace_parameter_names
       @bindings = {} of String => ProcLiteralBindingState
+      @active_method_body_brace_parameter_names = nil
       @function_depth += 1
       begin
         signature = function.children.first?
@@ -219,7 +253,55 @@ module AdamasV2
       ensure
         @function_depth -= 1
         @bindings = outer
+        @active_method_body_brace_parameter_names = outer_projection
       end
+    end
+
+    private def walk_method_body_brace_call_block(call_block : SyntaxNode) : Nil
+      walk_proc_call_with_block(
+        call_block,
+        "MethodBody brace CallWithBlock binding: "
+      )
+    end
+
+    private def walk_method_begin_rescue(begin_node : SyntaxNode) : Nil
+      unless authenticated_begin_rescue_family? && begin_node.kind.begin_rescue? && begin_node.children.size >= 2
+        raise ArgumentError.new("MethodBody brace CallWithBlock binding: Begin/rescue has no admitted source owner")
+      end
+
+      # The BeginRescue owner has already authenticated the complete source
+      # family. Child order is protected expression followed by rescue arms,
+      # matching the parser's binder-before-arm-body replay.
+      walk_source(node_for(begin_node.children.first))
+      begin_node.children.skip(1).each do |arm_ref|
+        arm = node_for(arm_ref)
+        name = arm.name
+        body_ref = arm.children[1]?
+        unless arm.kind.rescue_arm? && name && name != "_" && body_ref
+          raise ArgumentError.new("MethodBody brace CallWithBlock binding: RescueArm has no source-owned binder and body")
+        end
+        @bindings[name] = ProcLiteralBindingState::Bound
+        walk_source(node_for(body_ref))
+      end
+    end
+
+    private def authenticated_begin_rescue_family? : Bool
+      owner = @begin_rescue_owner
+      !!(owner && owner.first_unadmitted.nil? && owner.first_unadmitted_span?.nil?)
+    end
+
+    private def active_method_body_brace_projection? : Bool
+      @method_depth > 0 && @function_depth == 0 && !!@active_method_body_brace_parameter_names
+    end
+
+    private def projected_method_body_brace_name?(name : String?) : Bool
+      return false unless active_method_body_brace_projection?
+      !!(name && @active_method_body_brace_parameter_names.try(&.includes?(name)))
+    end
+
+    private def method_body_brace_route?(node : SyntaxNode) : Bool
+      index = node.ref.index.to_i32
+      index >= 0 && index < @method_body_brace_routes.size && @method_body_brace_routes[index]
     end
 
     private def walk_call_with_block(call : SyntaxNode) : Nil
@@ -316,40 +398,46 @@ module AdamasV2
       end
     end
 
-    private def walk_proc_expression(node : SyntaxNode) : Nil
+    private def walk_proc_expression(
+      node : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
       case node.kind
       when .var?
-        validate_local_read!(node)
+        validate_local_read!(node, diagnostic_prefix)
       when .call?
         if node.call_form == CallForm::Implicit
-          validate_implicit_name!(node)
+          validate_implicit_name!(node, diagnostic_prefix)
         else
-          node.children.each { |child| walk_proc_expression(node_for(child)) }
+          node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
         end
       when .call_with_block?
-        walk_proc_call_with_block(node)
+        walk_proc_call_with_block(node, diagnostic_prefix)
       when .begin_rescue?
-        raise ArgumentError.new("Proc body binding: Begin/rescue requires a complete assignment RHS")
+        raise ArgumentError.new("#{diagnostic_prefix}Begin/rescue requires a complete assignment RHS")
       when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
         # Type operands are not lexical value reads.
       else
-        node.children.each { |child| walk_proc_expression(node_for(child)) }
+        node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
       end
     end
 
-    private def walk_proc_call_with_block(call_block : SyntaxNode) : Nil
+    private def walk_proc_call_with_block(
+      call_block : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
       unless call_block.children.size == 2
-        raise ArgumentError.new("Proc body binding: CallWithBlock must have one Call and one Block")
+        raise ArgumentError.new("#{diagnostic_prefix}CallWithBlock must have one Call and one Block")
       end
       call = node_for(call_block.children[0])
       block = node_for(call_block.children[1])
       unless call.kind.call? && block.kind.block? && block.children.size == 1
-        raise ArgumentError.new("Proc body binding: CallWithBlock children are outside the admitted brace form")
+        raise ArgumentError.new("#{diagnostic_prefix}CallWithBlock children are outside the admitted brace form")
       end
 
       # Receiver and positional arguments are evaluated before the block's
       # parameter scope is installed.
-      call.children.each { |child| walk_proc_expression(node_for(child)) }
+      call.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
 
       outer = @bindings
       @bindings = @bindings.dup
@@ -358,48 +446,48 @@ module AdamasV2
         @bindings[name] = ProcLiteralBindingState::Bound
       end
       begin
-        block.children.each { |child| walk_proc_expression(node_for(child)) }
+        block.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
       ensure
         @bindings = outer
       end
     end
 
-    private def validate_local_read!(node : SyntaxNode) : Nil
-      name = local_name!(node)
+    private def validate_local_read!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : Nil
+      name = local_name!(node, diagnostic_prefix)
       case @bindings[name]?
       when ProcLiteralBindingState::Bound
         # A source-owned Var exactly records a binding available at this point.
       when ProcLiteralBindingState::Initializing
-        raise ArgumentError.new("Proc body binding: Var read of #{name} while initializing")
+        raise ArgumentError.new("#{diagnostic_prefix}Var read of #{name} while initializing")
       else
-        raise ArgumentError.new("Proc body binding: Var read of unbound local #{name}")
+        raise ArgumentError.new("#{diagnostic_prefix}Var read of unbound local #{name}")
       end
     end
 
-    private def validate_implicit_name!(node : SyntaxNode) : Nil
+    private def validate_implicit_name!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : Nil
       name = node.name
       name_span = node.name_span
       unless name && name_span && node.children.empty? && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
              @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
              @layout.span_matches?(name_span, name) && @layout.span_matches?(node.span, name)
-        raise ArgumentError.new("Proc body binding: implicit Call name is not source-owned")
+        raise ArgumentError.new("#{diagnostic_prefix}implicit Call name is not source-owned")
       end
 
       case @bindings[name]?
       when ProcLiteralBindingState::Bound
-        raise ArgumentError.new("Proc body binding: implicit Call for bound local #{name} must be a Var")
+        raise ArgumentError.new("#{diagnostic_prefix}implicit Call for bound local #{name} must be a Var")
       when ProcLiteralBindingState::Initializing
-        raise ArgumentError.new("Proc body binding: local #{name} is still initializing")
+        raise ArgumentError.new("#{diagnostic_prefix}local #{name} is still initializing")
       else
         # An unbound bare name is the source representation of an implicit call.
       end
     end
 
-    private def local_name!(node : SyntaxNode) : String
+    private def local_name!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : String
       name = node.name
       unless node.kind.var? && node.children.empty? && name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
              @layout.valid_identifier_spelling?(name, allow_suffix: false) && @layout.span_matches?(node.span, name)
-        raise ArgumentError.new("Proc body binding: Var name is not source-owned")
+        raise ArgumentError.new("#{diagnostic_prefix}Var name is not source-owned")
       end
       name
     end

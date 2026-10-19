@@ -33,18 +33,26 @@ module AdamasV2
       owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) && owner.children.last? == body.ref
     end
 
-    # Case admission also needs reverse coverage for a visibility modifier in
-    # source when a candidate graph omits the corresponding wrapper. Keep this
-    # stricter check local to Case; other consumers retain valid?'s existing
-    # receiver-free nominal ownership rules.
+    # Case and direct MethodBody brace admission need reverse coverage for a
+    # visibility modifier in source when a candidate graph omits the
+    # corresponding wrapper. Keep topology and source-prefix proof separate
+    # so callers can reuse the latter without duplicating its scan.
     def valid_for_case?(method_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Bool
       return false unless valid?(method_index, parent_index, allow_visibility_wrapper)
 
-      method = @nodes[method_index]
+      valid_source_prefix?(method_index, parent_index, allow_visibility_wrapper)
+    end
+
+    def valid_source_prefix?(method_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Bool
+      return false unless method_index >= 0
+      method = @nodes[method_index]?
+      return false unless method && method.kind.method_def?
+
       member_index = method_index
       method_parent = parent_index[method_index]?
       return false unless method_parent
       if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
+        return false unless allow_visibility_wrapper
         member_index = method_parent
       end
 

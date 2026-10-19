@@ -590,12 +590,23 @@ module AdamasV2
         )
       end
       proc_body_brace_call_block_routes = proc_body_brace_call_block_owner.admitted_route_mask
+      method_body_brace_call_block_owner = MethodBodyBraceCallBlockOwnerValidator.new(@revision, nodes, root)
+      if offender = method_body_brace_call_block_owner.first_unadmitted
+        unsupported(
+          offender.span,
+          MethodBodyBraceCallBlockOwnerValidator::OWNER_REFUSAL
+        )
+      end
+      method_body_brace_call_block_routes = method_body_brace_call_block_owner.admitted_route_mask
+      authenticated_brace_call_block_routes = Array(Bool).new(nodes.size) do |index|
+        proc_body_brace_call_block_routes[index] || method_body_brace_call_block_routes[index]
+      end
       if @has_is_a_predicate
         if offender = IsAPredicateOwnershipValidator.new(
              @revision,
              nodes_snapshot,
              root,
-             proc_body_brace_call_block_routes,
+             authenticated_brace_call_block_routes,
              begin_rescue_owner
            ).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
@@ -631,7 +642,7 @@ module AdamasV2
       if @has_generic_application_node
         if failure = GenericApplicationOwnershipValidator.new(
              nodes,
-             proc_body_brace_call_block_routes,
+             authenticated_brace_call_block_routes,
              begin_rescue_owner
            )
              .first_unadmitted_with_error(root)

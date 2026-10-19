@@ -23,6 +23,7 @@ module AdamasV2
     @block_parameter_parser : BlockParameterParser
     @assignment_brace_call_blocks : AssignmentBraceCallBlockParser
     @proc_body_brace_call_blocks : ProcBodyBraceCallBlockParser
+    @method_body_brace_call_blocks : MethodBodyBraceCallBlockParser
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
     @proc_body_statements : StatementContinuation
@@ -48,6 +49,7 @@ module AdamasV2
       @block_parameter_parser = BlockParameterParser.new(@session)
       @assignment_brace_call_blocks = AssignmentBraceCallBlockParser.new(@session, @block_parameter_parser)
       @proc_body_brace_call_blocks = ProcBodyBraceCallBlockParser.new(@session, @block_parameter_parser)
+      @method_body_brace_call_blocks = MethodBodyBraceCallBlockParser.new(@session, @block_parameter_parser)
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, @proc_body_statements)
       @arithmetic = NominalArithmeticParser.new(
@@ -280,6 +282,18 @@ module AdamasV2
       grant : ProcBodyBraceCallBlockGrant,
     ) : NodeRef
       @proc_body_brace_call_blocks.attach(expression, context, grant) do |body_context|
+        parse(body_context)
+      end
+    end
+
+    # Attach one brace block to the expression selected by a direct
+    # MethodBody statement grant. Expression grammar remains in this class.
+    def attach_method_body_brace_call_block(
+      expression : NodeRef,
+      context : StatementContext,
+      grant : MethodBodyBraceCallBlockGrant,
+    ) : NodeRef
+      @method_body_brace_call_blocks.attach(expression, context, grant) do |body_context|
         parse(body_context)
       end
     end
