@@ -77,6 +77,8 @@ module AdamasV2
             elsif byte == '['.ord.to_u8 && unsupported.span.start_byte + 1 < @revision.byte_size &&
                   @revision.byte_at(unsupported.span.start_byte + 1) == ']'.ord.to_u8
               @cursor.select_decision(LexScanDecision::EmptyTypedArray)
+            elsif byte == '['.ord.to_u8
+              @cursor.select_decision(LexScanDecision::NonemptyArray)
             end
           end
         end

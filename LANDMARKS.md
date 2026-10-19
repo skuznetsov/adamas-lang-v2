@@ -212,6 +212,31 @@ Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal me
 
 ## Current frontier and return pointer
 
+Common nonempty array elements are **VERIFIED only within the parser,
+source-ownership, immutable-tree adversary, and native/V4/V5 refusal scope**
+([SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#common-nonempty-array-elements)).
+Focus-06 passed 225 examples and Full-02 passed 2,592 examples with zero
+failures, errors, or pending; Format-04 passed the exact 26-path check. The full
+gate used pinned Crystal 1.21.1 commit
+`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, binary SHA-256
+`0fbbf5525be2735361d085caddab74bf4bf81d64f76eb99d9d137ff106dcb3b8`; the
+exact command and run hashes are recorded in the SDD. Root review was
+**ROBUST within this local syntax/source-provenance and refusal scope**. The
+direct capture remains Stable / Rejected / NotReady at 186 units (38 Complete,
+148 Unsupported). Relative to the prior 183-unit capture, only three modules
+were added and all prior statuses stayed unchanged; this is not an existing
+source-closure gain. The pinned raw probe used 24 fixtures and recorded 20 ASTs
+and four syntax exceptions (receipt
+`650e98a6717e2c4680a4f582884d2c2e93d0eeab1bd5300227bc23f5ce13351a`); this is
+syntax classification, not normalized AST parity. Native output and frozen
+wire projection remain refused for the new kind. The capture's five owned
+runtime directories were removed after ownership/process/open-file checks:
+2,294 files / 43,723,497 logical bytes, including 1,145 `.bc` and 1,145 `.o`
+files. Evidence is tied to the recorded repository, fixtures, runner and
+compiler bytes; changes to these inputs require the relevant gates and capture
+to be rerun. This slice adds no allocation, element typing, runtime, general
+Crystal compatibility, or S0–S3 bootstrap claim.
+
 Ordinary tuple literal support is **VERIFIED within the bounded parser/source-owner, two selected Pin comparisons, tuple-selected projection, private V5 wire, and regression scope**. The focused parser/source-owner gate passed 12 examples; selected Pin parity passed for `pin_values` (31 nodes / 44 candidate refs) and the exact `LexerKeywords` source (68 / 71). Prefix, typed-hash, macro, and CRLF controls remain parser/ownership evidence rather than Pin parity. The refreshed 82-kind V5 map preserves the prior 81 kind ordinals and appends `TupleLiteral`; its loader reported one positive, 35 typed refusals, and zero unexpected outcomes. The current Parser plus unmodified `MemberSerializer` emitted a 19,397-byte artifact accepted by `publicwire.validate_artifact_bytes` with seven tuple rows and 44 nodes; wrong epoch and foreign child controls refused. That wire probe is scoped to `private_probe_only`, without `VerifiedView` or `CaptureRunner` provenance. Six final-commit-input Python gates passed after a one-byte EOF normalization whose AST with locations and compiled code are equal. The 153-spec Crystal 1.21.1 roster passed 1,868 examples on unchanged Crystal inputs. Root rehashed the 1,365-row final-commit manifest with zero mismatches. Tuple runtime/indexing/typing/lowering, broader Pin composition, whole-file compatibility, and S0–S3 bootstrap remain open. The evidence packet records both manifest identities and gate-specific source scope. See the [tuple SDD](docs/TUPLE_LITERAL_SDD.md) and [evidence packet](.landmark/evidence/tuple-literal.json).
 
 The earlier receiver-free nominal `: self` slice and its original zero-parameter receiver coverage are documented as historical in [the prior SDD](docs/SELF_RESULT_TYPE_SDD.md); the parameterized receiver-method slice superseded that frontier. That slice passed focused (108 examples), native fail-closed, and full public (154 specs / 1,882 examples) gates; the -02 replay matched seven full ASTs (61 Pin nodes), rejected seven guard mutants, and root review was ROBUST within its bounded scope. Its 169-source inventory and `LexScanCandidate.token` barrier at `[10574,10575)` are historical. The current source frontier is the grouped receiver-shorthand corridor described below. This work establishes no Self semantics/native code generation, full-source compatibility, or S1 progress. See the [current SDD](docs/RECEIVER_SELF_RESULT_TYPE_SDD.md), [historical SDD](docs/SELF_RESULT_TYPE_SDD.md), [Pin projection verifier](</Volumes/Nata's Data/MLData/adamas-v2/receiver-self-result-type-projection-20261016-02/reports/verification.json>), and [artifact replay lineage](</Volumes/Nata's Data/MLData/adamas-v2/receiver-self-result-type-projection-20261016-02/reports/artifact-replay-lineage.json>).

@@ -112,14 +112,18 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5b_u8
-        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? || @context.base_decision.empty_typed_array?
+        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
+           @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
+           @context.base_decision.delimited_list_index?
           add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5d_u8
-        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? || @context.base_decision.empty_typed_array?
+        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
+           @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
+           @context.base_decision.type_syntax? || @context.base_decision.delimited_list_index?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
           @position += 1
         else
@@ -217,6 +221,8 @@ module AdamasV2
         @legacy_policy.colon_annotation_context?(@history, @position)
       when .type_colon?
         true
+      when .delimited_list_index?
+        true
       else
         false
       end
@@ -224,15 +230,16 @@ module AdamasV2
 
     private def question_token_context? : Bool
       decision = @context.base_decision
-      decision.type_syntax? || ternary_delimiters_active? ||
-        ((decision.index_read? || decision.empty_typed_hash?) &&
+      decision.type_syntax? || decision.delimited_list_index? || ternary_delimiters_active? ||
+        ((decision.index_read? || decision.empty_typed_hash? || decision.nonempty_array?) &&
           @position > 0 && @bytes[@position - 1] == 0x5d_u8)
     end
 
     private def ternary_delimiters_active? : Bool
       @context.ternary_delimiters_enabled? &&
         @context.base_decision.in?(LexScanDecision::Legacy, LexScanDecision::IndexRead,
-          LexScanDecision::EmptyTypedHash, LexScanDecision::EmptyTypedArray)
+          LexScanDecision::EmptyTypedHash, LexScanDecision::EmptyTypedArray, LexScanDecision::NonemptyArray,
+          LexScanDecision::DelimitedListIndex)
     end
 
     private def scan_comment : Nil
@@ -517,10 +524,11 @@ module AdamasV2
 
     private def scan_operator_run : Nil
       start = @position
-      # Recursive type parsing may inspect the enclosing typed-hash separator
-      # while looking for another union arm. The type parser only observes
-      # this token; EmptyTypedHashParser remains its sole consumer.
-      if (@context.base_decision.empty_typed_hash? || @context.base_decision.type_syntax?) &&
+      # Recursive type parsing may inspect an enclosing typed-hash separator
+      # while looking for another union arm. The delimiter index also records
+      # this as a lexical event, but does not interpret or admit its grammar.
+      if (@context.base_decision.empty_typed_hash? || @context.base_decision.type_syntax? ||
+         @context.base_decision.delimited_list_index?) &&
          matches_ascii?(start, "=>")
         @position += 2
         add_token(LexTokenKind::FatArrow, "=>", start, @position)
@@ -565,7 +573,8 @@ module AdamasV2
                          {"||", LexTokenKind::Or}
                        elsif matches_ascii?(start, "&&")
                          {"&&", LexTokenKind::And}
-                       elsif @context.base_decision.type_syntax? && matches_ascii?(start, "|")
+                       elsif (@context.base_decision.type_syntax? || @context.base_decision.delimited_list_index?) &&
+                             matches_ascii?(start, "|")
                          {"|", LexTokenKind::Pipe}
                        else
                          case @bytes[start]

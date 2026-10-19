@@ -18,6 +18,7 @@ module AdamasV2
     @empty_typed_hashes : EmptyTypedHashParser
     @tuple_literals : TupleLiteralParser
     @empty_typed_arrays : EmptyTypedArrayParser
+    @nonempty_arrays : NonemptyArrayLiteralParser
     @ternary_parser : TernaryParser
     @op_assignments : OpAssignmentParser
     @shorthand_blocks : ShorthandBlockParser
@@ -49,6 +50,7 @@ module AdamasV2
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @types)
       @tuple_literals = TupleLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @types)
+      @nonempty_arrays = NonemptyArrayLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
       @ternary_parser = TernaryParser.new(@session)
       @op_assignments = OpAssignmentParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
@@ -528,7 +530,11 @@ module AdamasV2
           @tuple_literals.parse(token, context)
         end
       when .left_bracket?
-        @empty_typed_arrays.parse(token)
+        if token.span.end_byte < @session.revision.byte_size && @session.revision.byte_at(token.span.end_byte) == ']'.ord.to_u8
+          @empty_typed_arrays.parse(token)
+        else
+          @nonempty_arrays.parse(token, context)
+        end
       when .keyword?
         case token.value
         when "true", "false"

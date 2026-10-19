@@ -41,6 +41,7 @@ module AdamasV2
         SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or,
         SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
+        SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver)
     end
   end

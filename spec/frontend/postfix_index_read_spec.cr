@@ -231,17 +231,52 @@ describe "source-owned postfix index reads" do
     nested.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
   end
 
-  it "keeps separated brackets and type brackets outside the read slice" do
-    bodies = [
-      "items [0]",
-      "items\n[0]",
-      "items # receiver comment\n[0]",
-    ]
-    bodies.each_with_index do |body, index|
-      result = postfix_index_read_parse(postfix_index_read_method(body))
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete), "case #{index} unexpectedly parsed"
-      result.tree.should be_nil
-      result.issue.should_not be_nil
+  it "treats newline-separated brackets as a second statement and keeps same-line brackets outside the read slice" do
+    same_line = postfix_index_read_parse(postfix_index_read_method("items [0]"))
+    same_line.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    same_line.tree.should be_nil
+    same_line.issue.should_not be_nil
+
+    {"items\n[0]", "items # receiver comment\n[0]"}.each do |body|
+      source = postfix_index_read_method(body)
+      result = postfix_index_read_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+      method_body.children.size.should eq(1)
+
+      statements = tree.resolve(method_body.children.first)
+      statements.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+      statements.children.size.should eq(2)
+      variable = tree.resolve(statements.children[0])
+      array = tree.resolve(statements.children[1])
+      variable.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      variable.name.should eq("items")
+      array.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyArrayLiteral)
+      array.children.size.should eq(1)
+      element = tree.resolve(array.children.first)
+      element.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+      source.byte_slice(
+        statements.span.start_byte.to_i32,
+        (statements.span.end_byte - statements.span.start_byte).to_i32
+      ).should eq(body)
+      source.byte_slice(
+        variable.span.start_byte.to_i32,
+        (variable.span.end_byte - variable.span.start_byte).to_i32
+      ).should eq("items")
+      source.byte_slice(
+        array.span.start_byte.to_i32,
+        (array.span.end_byte - array.span.start_byte).to_i32
+      ).should eq("[0]")
+      source.byte_slice(
+        element.span.start_byte.to_i32,
+        (element.span.end_byte - element.span.start_byte).to_i32
+      ).should eq("0")
+      variable.span.end_byte.should be < array.span.start_byte
+      tree.nodes.none? do |node|
+        node.kind.call? && (node.call_form == AdamasV2::CallForm::IndexRead || node.call_form == AdamasV2::CallForm::IndexReadSafe)
+      end.should be_true
     end
 
     out_of_slice = ["items[]", "items[0, 1]", "items[0] += 1"]

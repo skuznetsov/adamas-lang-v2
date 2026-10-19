@@ -210,6 +210,8 @@ module AdamasV2
     IndexRead
     EmptyTypedHash
     EmptyTypedArray
+    NonemptyArray
+    DelimitedListIndex
   end
 
   # The base scanner grammar and expression delimiter permissions compose

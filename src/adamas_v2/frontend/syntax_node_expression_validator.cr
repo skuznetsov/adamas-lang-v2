@@ -921,7 +921,7 @@ module AdamasV2
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
     end
 
     # Only brace CallWithBlock is an ordinary postfix expression operand here.

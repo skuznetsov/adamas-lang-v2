@@ -1,14 +1,18 @@
 # Compositional Grammar Migration
 
 **Current status: VERIFIED within the measured common-expression, assignment,
-recursive-TYPE, constant-RHS, assignment-If and ordinary-postfix-Cast slices
-described below.** The latest unfiltered gate passed 2,547 examples with zero
-failures/errors/pending. Fresh direct source capture is Stable but remains
-Rejected/NotReady: 188 units, 37 Complete and 151 Unsupported. Statement/body
-separators, broader control expressions, callback ownership and typed literals
-still block source closure. This is not complete Crystal grammar, semantics or
-bootstrap. Earlier pilots retain their historical evidence scopes; the open
-public-tree binding limitation remains separate from the measured syntax claim.
+recursive-TYPE, constant-RHS, assignment-If, ordinary-postfix-Cast and
+common-nonempty-array slices described below.** The latest unfiltered gate
+passed 2,592 examples with zero failures/errors/pending on stable declared
+inputs and fixture maps. The direct source capture remains
+Stable / Rejected / NotReady: 186 units, 38 Complete and 148 Unsupported.
+Compared with the preceding brace-block capture, only three modules were
+added; all 183 prior statuses are unchanged, so the one additional Complete
+module is not an existing-source closure gain. Broader control expressions,
+callback ownership and other typed literals still block source closure. This
+is not complete Crystal grammar, semantics or bootstrap. Earlier pilots retain
+their historical evidence scopes; the open public-tree binding limitation
+remains separate from the measured syntax claim.
 
 ## Historical comparison pilot: scope and implementation
 
@@ -1383,6 +1387,193 @@ checks, 2,288 owned temporary files (43,583,189 bytes, including 1,142 `.bc`
 and 1,142 `.o` files) were removed; all 14 retained files stayed unchanged.
 Cleanup receipt SHA-256:
 `013deecc80c29f0d03c3efbdfa700cee10b4d2340112ef3a3dc55183fd1e4cd3`.
+
+## Common nonempty array elements
+
+Status: **VERIFIED within the measured parser and refusal scope**, based on
+`4cc1e22`. The pre-change direct capture had
+14 first barriers involving array-primary syntax: seven suffix refusals at
+`[` and seven `expected ]` diagnostics when the empty-typed-array parser sees
+an element. This is a first-barrier inventory, not a prediction that 14 whole
+files would become Complete. `ExpressionParser` dispatched a primary `[` only
+to `EmptyTypedArrayParser`; postfix index reads have a separate existing path.
+
+Root ran the frozen four-example candidate at
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-array-elements-next-01/nonempty_array_elements_red_spec.cr`.
+Three examples fail on nonempty arrays and the empty-typed-array/IndexRead
+control passes, with zero errors/pending, 613 stable declared entries, both
+JSON fixtures unchanged and empty owned scratch. Result SHA-256:
+`d517c812c2f7aa62ecf574ae83bc1c65d0861f0919dbd7b813d173086d9fc0b0`.
+The candidate avoids assuming a final enum tag; it checks exact wrapper spans,
+ordered element children, assignment and nested-call roles, and nested arrays
+as a receiver. Its source hash is
+`d3630acb0817e5f0ae8ccb20698fb3e054092b4420c88e60cc6227bcc5928f8e`.
+
+The raw original-Crystal probe at `shared-array-elements-next-01` observes
+20 ASTs and four syntax exceptions from 24 stable fixtures. The pin accepts
+nonempty arrays at root, free-function, nominal, assignment, positional and
+named-call positions, nested arrays and receiver continuation. It also accepts
+trailing commas, multiline nesting and an explicit `of Int32` on a nonempty
+array. Missing commas are rejected. The existing adjacent/spaced named and
+ternary colon controls, Char and floor-division controls retain their measured
+outcomes. Acceptance alone does not admit all these forms in this slice.
+Receipt SHA-256:
+`650e98a6717e2c4680a4f582884d2c2e93d0eeab1bd5300227bc23f5ce13351a`.
+Root independently checked the 25 fixture/driver inputs, runner, compiler,
+built probe, three process groups and six raw streams, then read the output;
+audit `05603201f8ec2b53de1e5c47343d7f53c915399f634ad41b6bcc0dd4a08544c3`.
+After drained-group, canonical-path, device, ownership and lsof checks, 1,270
+owned build files (33,547,511 bytes) were removed, preserving 36 evidence files;
+cleanup `a35956694ce4d7046029d2008296178bb989b8ddcb7c1f695795a7c79c692c71`.
+This is raw syntax association evidence, not full normalized AST/span parity,
+runtime semantics or process read-closure evidence.
+
+Risk: **CAUTION**. The existing `ArrayLiteral` has exactly one TYPE child for
+an empty typed literal. Nonempty expression children must have a distinct,
+explicit representation; widening that old contract would confuse types and
+values at publication and consumer boundaries. Common primary parsing must
+reuse real bracket provenance and existing expression composition, preserving
+IndexRead, typed-empty, named-colon, opaque-source and lexical guards. Do not
+add owner-specific array adapters. Source validation must reject reordered or
+duplicated elements, missing/false commas, and delimiters borrowed from a
+comment or string. New syntax must remain refused before native output and
+outside existing wire/lowering contracts until those consumers are extended.
+Rollback is this slice's atomic parser/validation/tests diff.
+
+The admitted representation is an appended `NonemptyArrayLiteral` kind with
+one or more ordered ordinary-expression children. Existing enum ordinals and
+the one-TYPE-child `ArrayLiteral` contract stay intact. Its shared primary
+parser admits nested nonempty arrays, ordinary expression composition,
+trailing commas and multiline list trivia; `[] of Type` and postfix IndexRead
+retain their existing paths. Nonempty `of Type` and splatted elements remain
+tree-free Unsupported. Add the new kind only to existing ordinary-expression
+roles, without granting new declaration or statement owners.
+
+Tuple and nonempty-array source validation share one incremental delimited-list
+source index per revision. Authentic scanner events establish paired brackets
+and braces, ordered element spans and comma/trivia gaps; nested delimiter
+matching must reject crossed pairs. This removes per-array whole-source
+rescans without making a measured performance claim. Primary bracket scanning
+must also compose with statement-entry preflight, while preserving the existing
+colon-spacing and opaque-source guards. Native and wire consumers still reject
+the distinct new kind.
+
+A root-run adversary found that inferring scanner TYPE corridors from empty
+typed-literal prefixes is insufficient: a valid earlier union parameter or
+alias makes the index stop at `|`, then array/tuple publication raises an
+`ArgumentError`. The four-cell diagnostic separates a Complete union-parameter
+control from three failing literal cases. Two persistent regression examples
+also reproduce the failure (14 examples, zero failures, two errors); result
+`0d926513b23495cf3de0c7675fb38e6d9c624b031563447e7b3329c7043c3e10`
+is retained under `shared-array-prior-type-persistent-red-01` in the external
+repro-test-runner directory.
+
+The selected repair replaces inferred TYPE corridors with a private
+`DelimitedListIndex` scanner decision. It exposes supported punctuation events
+for delimiter indexing, including `|` and `=>`, without changing parser scan
+contexts. The index proves only local lexical delimiter and comma provenance;
+it does not validate whole-source prefix grammar or semantics of arbitrary
+public-tree children. Child grammar, metadata and ownership retain their own
+validators. Pipe/FatArrow tokens in element gaps must still be rejected because
+they are not trivia or a comma. Opaque strings/regexp/percent/heredoc constructs,
+macro bodies and crossed delimiters must still stop indexing. The strongest
+new risk is accidental use of this lexical superset as a parser context; its
+only production caller must remain this private index. Roll back the index and
+scanner decision together if those guards fail.
+
+DoD: persistent parser and public-tree tests select `NonemptyArrayLiteral` by
+kind and assert exact source/child roles; lexical and forgery guards pass
+alongside existing typed-array and IndexRead controls; a native-admitted
+top-level route refuses the new literal without output. Pinned format and the
+unfiltered suite must pass with stable source/fixture manifests. Refresh direct
+source capture to measure actual first-barrier changes. Allocation, element
+typing, native arrays, general Crystal compatibility and S1/bootstrap remain
+open.
+
+### Current measured implementation status
+
+`shared-array-primary-focus-06` passed 225 examples with zero failures, errors
+or pending examples in 11.753 seconds. The 618 declared inputs and two fixture
+maps were stable; all 20 cross-family, union and block-pipe diagnostic rows
+were Complete. Result SHA-256
+`79420aa897ec33e61cca1e9618c4ff26628c674010f4f9475dd698a0ff0ae5c2`, stdout
+SHA-256 `3e89be0f4913829ccec45108a742228481fbde88a62fcc0d6b447bf5aa91df2a`, and
+root audit SHA-256
+`e6774c24efd36ba1a87ba833309f98f1a888ba38c3f08291a9bbdfe2a9fc5ed3` bind the
+focused run. Format-04 passed the exact 26-path Crystal formatter check with
+unchanged source bytes (result SHA-256
+`cafb737ac9837df31a0f9653a9e1633a0080ef44b833a574ed16fa6559cef455`; root
+audit SHA-256
+`4279fc3a9f73e8ea78fd22486b9a718085dfa2c1ea6bd583f1ca29d886037ba8`).
+
+Full-02 passed 2,592 examples with zero failures, errors or pending in 144.945
+seconds. Its 614 declared inputs matched before and after, both fixture maps
+were stable, and owned scratch was empty. The executed DoD command was:
+
+```sh
+/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/test.py --temp-root "/Volumes/Nata's Data/MLData/adamas-v2/repro-test-runner-20261019-01/shared-array-primary-full-02/scratch" -- --error-trace
+```
+
+It ran from the repository root with `ADAMAS_CRYSTAL` set to the pinned Crystal
+1.21.1 binary at
+`/Volumes/Nata's Data/MLData/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal`
+(commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, SHA-256
+`0fbbf5525be2735361d085caddab74bf4bf81d64f76eb99d9d137ff106dcb3b8`). The
+root wrapper ran this command with before/after snapshots. Full-02 result
+SHA-256 `a1f760a9c4b33cfd7f640b6e809865d2d495b36abf265d79f4cf1ddbf45f2448`,
+stdout SHA-256
+`425c233265252c7fe83fbccb0c662c1e1c20e40d9369aa6b59f94989771a156d`, stderr
+SHA-256 `69a04d858bc260d98febc5930b27b2dcdf630c0224120ebbb34c8cc219cd4d95`, and
+root audit SHA-256
+`814a269c52e24cdc2dad3ccc3b81f93ebf458a4738c9393421509af01cbab7b1` bind the
+gate.
+
+At `/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-array-primary-capture-01/capture-01`,
+the post-change direct capture is `Stable / Rejected / NotReady`: 186 units
+(38 Complete, 148 Unsupported),
+with 184 local and two pinned require edges resolved and 148 uncapped
+diagnostics. Compared with the preceding brace-block capture (183 units, 37
+Complete, 146 Unsupported), the only change is three newly observed modules:
+the array parser is Complete, while the index and validator are Unsupported;
+all 183 prior unit statuses are unchanged. This is a parser-module observation,
+not an improvement to existing source closure. Receipt SHA-256
+`f22839742b895ae57a75b16d8d798c15c474b5fdb31de50571e4ab6e3fe761b7`, report
+SHA-256 `a9c4e9d5ddf5ce664aec5c8a0a505f9e0cd85d99cdcc5b028e59b488e33fd332`, and
+root audit SHA-256
+`93ed22d94c602af1522dba62f20222c19a57c879f959fad70476ceab9fe1e09a` bind the
+capture. After process, canonical-path, device, ownership and open-file checks,
+the five owned runtime directories were removed: 2,294 files / 43,723,497
+logical bytes, including 1,145 `.bc` and 1,145 `.o` files. Cleanup receipt
+SHA-256 `5e419b4dbbf909b238a3d00b42e594eff40006ffb21a9a6ffc6992b117269af6`.
+These counts are logical file bytes, not measured physical space reclaimed.
+
+The pinned raw syntax probe at
+`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-array-elements-next-01`
+recorded 20 ASTs and four syntax exceptions from 24 fixtures. Its receipt SHA-256
+is `650e98a6717e2c4680a4f582884d2c2e93d0eeab1bd5300227bc23f5ce13351a`.
+The probe used the same pinned Crystal 1.21.1 source commit and binary hash
+above; it classifies selected Pin syntax only and does not establish normalized
+AST/span parity. These gates and captures are tied to the recorded repository,
+fixture-map, runner and compiler bytes. Changes to those inputs decay the
+evidence and require rerunning the relevant focused, format, full-suite or
+capture operation.
+
+The source-index repair uses private `DelimitedListIndex` lexical ownership,
+not inferred TYPE-owner corridors. Earlier union annotations/aliases and a
+brace-block parameter pipe both reproduced uncaught source-authentication
+`ArgumentError`s before the fix; the persistent parser regressions now cover
+those contexts for arrays and tuples. The original external RED helper selected
+nodes by span alone, so a same-span wrapper could make its structural result
+ambiguous. A corrected copy selects by both `NonemptyArrayLiteral` kind and
+span; the original RED remains behavioral lineage, not the sole structural
+evidence. The repository tests assert kind and source spans directly.
+
+This slice admits only the appended `NonemptyArrayLiteral` with ordered
+ordinary-expression children. Empty typed `ArrayLiteral` keeps its one-TYPE
+child shape; typed nonempty arrays and splatted elements remain tree-free
+Unsupported. Native output and frozen V4/V5 candidate-wire projection remain
+refused for the new kind. No element evaluation/typing, native array support,
+general Pin AST parity, full Crystal compatibility, or S1/bootstrap is claimed.
 
 ## Open public-tree binding limitation
 

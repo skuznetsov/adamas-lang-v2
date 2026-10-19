@@ -95,6 +95,7 @@ module AdamasV2
     BeginEnsure
     EnsureArm
     Cast
+    NonemptyArrayLiteral
   end
 
   enum CallForm
