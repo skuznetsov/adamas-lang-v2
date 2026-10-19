@@ -763,9 +763,13 @@ module AdamasV2
 
     private def valid_call_block_body_layout?(children : Array(SyntaxNode), opening_end : Int64, ending_start : Int64) : Bool
       cursor = opening_end
-      children.each do |child|
-        return false unless child.span.start_byte >= cursor &&
-                            @layout.skip_complete_control_separators(cursor, child.span.start_byte) == child.span.start_byte
+      children.each_with_index do |child, index|
+        return false unless child.span.start_byte >= cursor
+        if index > 0
+          return false unless @layout.complete_statement_separator_gap?(cursor, child.span.start_byte)
+        else
+          return false unless @layout.skip_complete_control_separators(cursor, child.span.start_byte) == child.span.start_byte
+        end
         cursor = child.span.end_byte
       end
       @layout.skip_complete_control_separators(cursor, ending_start) == ending_start
