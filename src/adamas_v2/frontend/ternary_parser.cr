@@ -15,41 +15,57 @@ module AdamasV2
     ) : NodeRef
       @session.with_ternary_delimiters do
         condition = operand_parser.call
-        question = @session.current_token
-        if question && question.kind.question?
-          @session.consume_item
-          skip_continuation_newlines!
-          true_arm = expression_parser.call
-          skip_continuation_newlines!
+        parse_after_condition_inner(condition, expression_parser, reject_unspaced_symbol_fallback)
+      end
+    end
 
-          colon = @session.current_token
-          unless colon && colon.kind.colon?
-            item = @session.current_item
-            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected ':' after the true arm of a ternary expression")
-          end
-          if reject_unspaced_symbol_fallback && colon.span.end_byte < @session.revision.byte_size
-            fallback_start = @session.revision.byte_at(colon.span.end_byte)
-            if SymbolLiteralSourceShape.ascii_start_byte?(fallback_start)
-              @session.unsupported(colon.span, "unspaced ternary fallback is outside the symbol-literal expression slice")
-            elsif fallback_start == '['.ord.to_u8
-              @session.unsupported(colon.span, "unspaced typed-array fallback is outside the expression slice")
-            end
-          end
-          @session.consume_item
-          skip_continuation_newlines!
-          false_arm = expression_parser.call
+    def parse_after_condition(
+      condition : NodeRef,
+      expression_parser : Proc(NodeRef),
+      reject_unspaced_symbol_fallback : Bool = false,
+    ) : NodeRef
+      @session.with_ternary_delimiters do
+        parse_after_condition_inner(condition, expression_parser, reject_unspaced_symbol_fallback)
+      end
+    end
 
-          condition_span = @session.span_for(condition)
-          false_span = @session.span_for(false_arm)
-          @session.append(
-            SyntaxNodeKind::Ternary,
-            @session.source_span(condition_span.start_byte, false_span.end_byte),
-            children: [condition, true_arm, false_arm]
-          )
-        else
-          condition
+    private def parse_after_condition_inner(
+      condition : NodeRef,
+      expression_parser : Proc(NodeRef),
+      reject_unspaced_symbol_fallback : Bool,
+    ) : NodeRef
+      question = @session.current_token
+      return condition unless question && question.kind.question?
+
+      @session.consume_item
+      skip_continuation_newlines!
+      true_arm = expression_parser.call
+      skip_continuation_newlines!
+
+      colon = @session.current_token
+      unless colon && colon.kind.colon?
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected ':' after the true arm of a ternary expression")
+      end
+      if reject_unspaced_symbol_fallback && colon.span.end_byte < @session.revision.byte_size
+        fallback_start = @session.revision.byte_at(colon.span.end_byte)
+        if SymbolLiteralSourceShape.ascii_start_byte?(fallback_start)
+          @session.unsupported(colon.span, "unspaced ternary fallback is outside the symbol-literal expression slice")
+        elsif fallback_start == '['.ord.to_u8
+          @session.unsupported(colon.span, "unspaced typed-array fallback is outside the expression slice")
         end
       end
+      @session.consume_item
+      skip_continuation_newlines!
+      false_arm = expression_parser.call
+
+      condition_span = @session.span_for(condition)
+      false_span = @session.span_for(false_arm)
+      @session.append(
+        SyntaxNodeKind::Ternary,
+        @session.source_span(condition_span.start_byte, false_span.end_byte),
+        children: [condition, true_arm, false_arm]
+      )
     end
 
     private def skip_continuation_newlines! : Nil

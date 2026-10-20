@@ -346,14 +346,102 @@ describe "call-attached do-block parameters" do
     block_parameter_unsupported!(source, "prefix-control-disabled")
   end
 
-  it "does not widen nested instance-variable writes in visibility receiver blocks" do
+  it "publishes an instance-variable write in a visibility-wrapped receiver block" do
     source = "class Box\n private def self.bump : Int32\n  @@outer.synchronize do |value|\n   @value = 1\n  end\n end\nend\n"
-    block_parameter_unsupported!(source, "visibility-receiver-block-ivar-write")
+    tree = block_parameter_complete!(source, "visibility-receiver-block-ivar-write")
+
+    class_def = tree.nodes.find(&.kind.class_def?).not_nil!
+    nominal_body = tree.resolve(class_def.children.last)
+    visibility = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    visibility.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    nominal_body.children.should eq([visibility.ref])
+    visibility.children.size.should eq(1)
+    method = tree.resolve(visibility.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("bump")
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+
+    call_with_block = tree.resolve(method_body.children.first)
+    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(call_with_block.children.first)
+    call.name.should eq("synchronize")
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    receiver.name.should eq("@@outer")
+    block = tree.resolve(call_with_block.children.last)
+    block.block_parameters.map(&.name).should eq(["value"])
+    parameter_span = block.block_parameters.first.name_span
+    String.new(tree.revision.bytes[parameter_span.start_byte.to_i...parameter_span.end_byte.to_i]).should eq("value")
+
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@value")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    String.new(tree.revision.bytes[target.span.start_byte.to_i...target.span.end_byte.to_i]).should eq("@value")
+    String.new(tree.revision.bytes[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("1")
+    String.new(tree.revision.bytes[assignment.span.start_byte.to_i...assignment.span.end_byte.to_i]).should eq("@value = 1")
+    String.new(tree.revision.bytes[call_with_block.span.start_byte.to_i...call_with_block.span.end_byte.to_i])
+      .should eq("@@outer.synchronize do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[block.span.start_byte.to_i...block.span.end_byte.to_i])
+      .should eq("do |value|\n   @value = 1\n  end")
   end
 
-  it "preserves the disabled instance-variable policy in Return-postfix blocks" do
+  it "admits an instance-variable assignment in a Return postfix call-block condition" do
     source = "class Box\n private def self.bump : Int32\n  return 1 if @@outer.all? do |value|\n   @value = 1\n  end\n end\nend\n"
-    block_parameter_unsupported!(source, "return-postfix-block-ivar-write")
+    tree = block_parameter_complete!(source, "return-postfix-block-ivar-write")
+
+    class_def = tree.resolve(tree.root)
+    nominal_body = tree.resolve(class_def.children.last)
+    visibility = tree.resolve(nominal_body.children.first)
+    visibility.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+    method = tree.resolve(visibility.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body.children.size.should eq(1)
+    control = tree.resolve(method_body.children.first)
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    control.children.size.should eq(3)
+    call_with_block = tree.resolve(control.children.first)
+    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(call_with_block.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("all?")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    receiver.name.should eq("@@outer")
+    block = tree.resolve(call_with_block.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["value"])
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@value")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    String.new(tree.revision.bytes[target.span.start_byte.to_i...target.span.end_byte.to_i]).should eq("@value")
+    String.new(tree.revision.bytes[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("1")
+    return_node = tree.resolve(control.children[1])
+    return_node.kind.should eq(AdamasV2::SyntaxNodeKind::Return)
+    tree.resolve(return_node.children.first).value.should eq("1")
+    tree.resolve(control.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    String.new(tree.revision.bytes[control.span.start_byte.to_i...control.span.end_byte.to_i])
+      .should eq("return 1 if @@outer.all? do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[call_with_block.span.start_byte.to_i...call_with_block.span.end_byte.to_i])
+      .should eq("@@outer.all? do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[block.span.start_byte.to_i...block.span.end_byte.to_i])
+      .should eq("do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[assignment.span.start_byte.to_i...assignment.span.end_byte.to_i])
+      .should eq("@value = 1")
   end
 
   it "keeps ClassVariable OpAssign outside an ordinary postfix-condition block" do
@@ -371,8 +459,54 @@ describe "call-attached do-block parameters" do
     block_parameter_unsupported!(source, "nested-postfix-condition-block-classvar-write")
   end
 
-  it "does not admit specialized IVar writes under the postfix-if receiver body" do
+  it "admits an instance-variable assignment in a postfix-if call-block condition" do
     source = "class Box\n private def self.bump : Int32\n  1 if @@outer.all? do |value|\n   @value = 1\n  end\n end\nend\n"
-    block_parameter_unsupported!(source, "postfix-if-condition-block-ivar-write")
+    tree = block_parameter_complete!(source, "postfix-if-condition-block-ivar-write")
+
+    class_def = tree.resolve(tree.root)
+    nominal_body = tree.resolve(class_def.children.last)
+    visibility = tree.resolve(nominal_body.children.first)
+    visibility.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+    method = tree.resolve(visibility.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body.children.size.should eq(1)
+    control = tree.resolve(method_body.children.first)
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    control.children.size.should eq(3)
+    call_with_block = tree.resolve(control.children.first)
+    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(call_with_block.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("all?")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    receiver.name.should eq("@@outer")
+    block = tree.resolve(call_with_block.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["value"])
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@value")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    String.new(tree.revision.bytes[target.span.start_byte.to_i...target.span.end_byte.to_i]).should eq("@value")
+    String.new(tree.revision.bytes[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("1")
+    body_value = tree.resolve(control.children[1])
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    body_value.value.should eq("1")
+    tree.resolve(control.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    String.new(tree.revision.bytes[control.span.start_byte.to_i...control.span.end_byte.to_i])
+      .should eq("1 if @@outer.all? do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[call_with_block.span.start_byte.to_i...call_with_block.span.end_byte.to_i])
+      .should eq("@@outer.all? do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[block.span.start_byte.to_i...block.span.end_byte.to_i])
+      .should eq("do |value|\n   @value = 1\n  end")
+    String.new(tree.revision.bytes[assignment.span.start_byte.to_i...assignment.span.end_byte.to_i])
+      .should eq("@value = 1")
   end
 end

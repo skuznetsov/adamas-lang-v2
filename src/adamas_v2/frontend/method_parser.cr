@@ -17,6 +17,30 @@ module AdamasV2
       allow_direct_self_case : Bool = false,
       allow_visibility_self_case : Bool = false,
     ) : NodeRef
+      @session.with_definition_scope do
+        @session.with_bindings(Set(String).new) do
+          parse_definition_in_scope(
+            keyword,
+            statements,
+            allow_self_receiver,
+            allow_self_parameter,
+            allow_multiline_typed_header,
+            allow_direct_self_case,
+            allow_visibility_self_case
+          )
+        end
+      end
+    end
+
+    private def parse_definition_in_scope(
+      keyword : ParseToken,
+      statements : StatementContinuation,
+      allow_self_receiver : Bool,
+      allow_self_parameter : Bool,
+      allow_multiline_typed_header : Bool,
+      allow_direct_self_case : Bool,
+      allow_visibility_self_case : Bool,
+    ) : NodeRef
       @session.consume_item
       receiver_ref : NodeRef? = nil
       name = @session.current_token
@@ -77,15 +101,13 @@ module AdamasV2
         if opening.kind.left_paren?
           has_parentheses = true
           signature_start = opening.span.start_byte
-          closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter = @session.with_bindings(Set(String).new) do
-            parse_parameters(
-              opening,
-              names,
-              allow_self_parameter && receiver_ref.nil?,
-              !receiver_ref.nil?,
-              allow_multiline_typed_header
-            )
-          end
+          closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter = parse_parameters(
+            opening,
+            names,
+            allow_self_parameter && receiver_ref.nil?,
+            !receiver_ref.nil?,
+            allow_multiline_typed_header
+          )
           signature_end = closing.span.end_byte
           @session.skip_horizontal_and_comments
         end
@@ -139,30 +161,28 @@ module AdamasV2
       @session.with_empty_typed_hash_preflight do
         consume_body_separator!(keyword)
 
-        @session.with_bindings(names) do
-          statement_slot = if receiver_ref
-                             if allow_visibility_self_case
-                               signature_node = @session.node_for(signature)
-                               if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
-                                 StatementSlot::VisibilitySelfCaseMethodBody
-                               else
-                                 StatementSlot::Disabled
-                               end
-                             elsif allow_direct_self_case
-                               signature_node = @session.node_for(signature)
-                               if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
-                                 StatementSlot::DirectSelfCaseMethodBody
-                               else
-                                 StatementSlot::Disabled
-                               end
+        statement_slot = if receiver_ref
+                           if allow_visibility_self_case
+                             signature_node = @session.node_for(signature)
+                             if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
+                               StatementSlot::VisibilitySelfCaseMethodBody
+                             else
+                               StatementSlot::Disabled
+                             end
+                           elsif allow_direct_self_case
+                             signature_node = @session.node_for(signature)
+                             if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
+                               StatementSlot::DirectSelfCaseMethodBody
                              else
                                StatementSlot::Disabled
                              end
                            else
-                             StatementSlot::DirectMethodBody
+                             StatementSlot::Disabled
                            end
-          parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
-        end
+                         else
+                           StatementSlot::DirectMethodBody
+                         end
+        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
       end
     end
 

@@ -15,6 +15,12 @@ module AdamasV2
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
+      @session.with_definition_scope do
+        parse_definition(open, context)
+      end
+    end
+
+    private def parse_definition(open : ParseToken, context : StatementContext) : NodeRef
       unless context.top_level?
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
       end

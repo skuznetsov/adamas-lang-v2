@@ -171,7 +171,6 @@ module AdamasV2
       allow_specialized_assignments : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
-      allow_index_write_statement : Bool = false,
     ) : NodeRef
       direct_range_statement = context.method_body? && @session.exclusive_index_range_direct_statement?
       parse = -> {
@@ -182,8 +181,7 @@ module AdamasV2
               slot,
               allow_specialized_assignments,
               allow_instance_variable_assignments,
-              allow_class_variable_op_assignments,
-              allow_index_write_statement
+              allow_class_variable_op_assignments
             )
           end
         else
@@ -192,8 +190,7 @@ module AdamasV2
             slot,
             allow_specialized_assignments,
             allow_instance_variable_assignments,
-            allow_class_variable_op_assignments,
-            allow_index_write_statement
+            allow_class_variable_op_assignments
           )
         end
       }
@@ -223,7 +220,6 @@ module AdamasV2
       allow_specialized_assignments : Bool,
       allow_instance_variable_assignments : Bool?,
       allow_class_variable_op_assignments : Bool?,
-      allow_index_write_statement : Bool,
     ) : NodeRef
       skip_horizontal_and_comments
       item = @session.expression_start_item(context)
@@ -354,8 +350,7 @@ module AdamasV2
                                         allow_specialized_assignments,
                                         true,
                                         instance_variable_assignments,
-                                        class_variable_op_assignments,
-                                        nil
+                                        class_variable_op_assignments
                                       )
                                     end
         assignment = ->(assignment_context : StatementContext) do
@@ -380,19 +375,12 @@ module AdamasV2
           assignment.call(context)
         end
       else
-        index_write_grant = if context.method_body? &&
-                               (slot.direct_method_body? || (slot.call_block_body? && allow_index_write_statement))
-                              IndexWriteStatementGrant.new(token.span.start_byte, slot.direct_method_body?)
-                            else
-                              nil
-                            end
         expression = parse_expression(
           context,
           allow_specialized_assignments,
           true,
           instance_variable_assignments,
-          class_variable_op_assignments,
-          index_write_grant: index_write_grant
+          class_variable_op_assignments
         )
         if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
           @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
@@ -457,107 +445,59 @@ module AdamasV2
       statement_position : Bool = false,
       rhs_expression : ExpressionContinuation? = nil,
     ) : NodeRef
-      assign = @session.peek_after_ignored(1).as?(ParseToken) || reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
-      unless assign.kind.assign?
-        reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
-      end
+      @expressions.parse_plain_assignment(target, context) do |assignment_target, _assignment, rhs_context|
+        target_token = assignment_target.token || raise ArgumentError.new("statement assignment target has no token")
 
-      if target.kind.underscore?
-        unsupported(target.span, "discard assignment is outside the parser slice")
-      end
-      if target.value.ends_with?('?') || target.value.ends_with?('!')
-        reject(assign.span, ParseIssueCode::InvalidAssignmentTarget, "suffix method names cannot be assignment targets")
-      end
+        if begin_token = current_token
+          if target_token.kind.identifier? && begin_token.kind.keyword? && begin_token.value == "begin"
+            opening = @session.current_call_block_body_opening_start?
+            proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
+            callback_body = context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
+                            @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
+                            @session.loop_transfer_statement_authorized?(statement_slot)
+            unless proc_body || callback_body
+              unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
+            end
 
-      consume_item # assignment target
-      skip_horizontal_and_comments
-      consume_item # '='
-
-      if target.kind.identifier?
-        previous = @session.binding_state(target.value)
-        if previous.nil?
-          @session.begin_binding(target.value)
-        elsif previous.initializing?
-          reject(target.span, ParseIssueCode::SelfInitialization, "#{target.value} is still initializing")
-        end
-      end
-
-      skip_horizontal_and_comments
-      if current_item.as?(ParseTrivia).try(&.kind.newline?)
-        item = current_item.as(ParseTrivia)
-        unsupported(item.span, "line continuation after '=' is outside the parser slice")
-      end
-      if current_item.nil?
-        reject(eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-      end
-
-      if begin_token = current_token
-        if target.kind.identifier? && begin_token.kind.keyword? && begin_token.value == "begin"
-          opening = @session.current_call_block_body_opening_start?
-          proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
-          callback_body = context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
-                          @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
-                          @session.loop_transfer_statement_authorized?(statement_slot)
-          unless proc_body || callback_body
-            unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
-          end
-
-          entry = BeginRescueEntry.new(
-            proc_body ? BeginRescueEntryKind::ProcAssignmentRhs : BeginRescueEntryKind::CallBlockAssignmentRhs,
-            begin_token.span.start_byte,
-            target.span.start_byte,
-            statement_slot,
-            target.value,
-            proc_body ? nil : opening
-          )
-          value = @begin_rescue_parser.parse(
-            begin_token,
-            entry,
-            begin_rescue_protected_expression_continuation,
-            begin_rescue_return_continuation,
-            expression_continuation
-          )
-          @session.bind(target.value)
-          target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
-          value_span = @session.span_for(value)
-          span = source_span(target.span.start_byte, value_span.end_byte)
-          return @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
-        end
-      end
-
-      if context.method_body? && case_assignment_rhs_slot?(statement_slot) && target.kind.identifier?
-        if case_token = current_token
-          if case_token.kind.keyword? && case_token.value == "case"
-            value = parse_case_statement(case_token, context, statement_slot)
-            @session.bind(target.value)
-            target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
-            value_span = @session.span_for(value)
-            span = source_span(target.span.start_byte, value_span.end_byte)
-            return @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+            entry = BeginRescueEntry.new(
+              proc_body ? BeginRescueEntryKind::ProcAssignmentRhs : BeginRescueEntryKind::CallBlockAssignmentRhs,
+              begin_token.span.start_byte,
+              target_token.span.start_byte,
+              statement_slot,
+              target_token.value,
+              proc_body ? nil : opening
+            )
+            next @begin_rescue_parser.parse(
+              begin_token,
+              entry,
+              begin_rescue_protected_expression_continuation,
+              begin_rescue_return_continuation,
+              expression_continuation
+            )
           end
         end
-      end
 
-      value = if target.kind.identifier? && assignment_rhs_if_statement?(context, statement_slot, statement_position) && assignment_rhs_if_keyword?
-                @assignment_rhs_if_expressions.parse(context)
-              else
-                if continuation = rhs_expression
-                  continuation.call(context)
-                else
-                  parse_expression(
-                    context,
-                    allow_specialized_assignments,
-                    allow_call_block,
-                    allow_class_variable_op_assignments: allow_class_variable_op_assignments
-                  )
-                end
-              end
-      @session.bind(target.value) if target.kind.identifier?
-      target_kind = target.kind.instance_variable? ? SyntaxNodeKind::InstanceVariable : SyntaxNodeKind::Var
-      target_ref = @session.append(target_kind, target.span, name: target.value)
-      value_span = @session.span_for(value)
-      span = source_span(target.span.start_byte, value_span.end_byte)
-      @session.append(SyntaxNodeKind::Assign, span, children: [target_ref, value])
+        if context.method_body? && case_assignment_rhs_slot?(statement_slot) && target_token.kind.identifier?
+          if case_token = current_token
+            if case_token.kind.keyword? && case_token.value == "case"
+              next parse_case_statement(case_token, context, statement_slot)
+            end
+          end
+        end
+
+        if target_token.kind.identifier? && assignment_rhs_if_statement?(context, statement_slot, statement_position) && assignment_rhs_if_keyword?
+          @assignment_rhs_if_expressions.parse(rhs_context)
+        elsif continuation = rhs_expression
+          continuation.call(rhs_context)
+        else
+          parse_expression(
+            rhs_context,
+            allow_specialized_assignments,
+            allow_call_block,
+            allow_class_variable_op_assignments: allow_class_variable_op_assignments
+          )
+        end
+      end
     end
 
     private def assignment_rhs_if_statement?(context : StatementContext, slot : StatementSlot, statement_position : Bool) : Bool
@@ -578,7 +518,6 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
-      index_write_grant : IndexWriteStatementGrant? = nil,
     ) : NodeRef
       # Proc bodies share ExpressionParser's source-owned atom, suffix, and
       # arithmetic rules. The Proc-body owner validator narrows the resulting
@@ -603,14 +542,13 @@ module AdamasV2
             allow_specialized_assignments,
             allow_call_block,
             instance_variable_assignments,
-            class_variable_op_assignments,
-            index_write_grant
+            class_variable_op_assignments
           ),
           expression_continuation,
           method_call_block_condition_continuation(allow_call_block)
         )
       end
-      @expressions.parse(context, index_write_grant)
+      @expressions.parse(context)
     end
 
     private def expression_continuation : ExpressionContinuation
@@ -668,14 +606,13 @@ module AdamasV2
       allow_call_block : Bool,
       allow_instance_variable_assignments : Bool,
       allow_class_variable_op_assignments : Bool,
-      index_write_grant : IndexWriteStatementGrant?,
     ) : ExpressionContinuation
-      # Nested callbacks inherit the old specialized/IVar policy separately
-      # from the explicit visibility-self ClassVariable permission.
+      # Nested callbacks retain the independently selected local, IVar, and
+      # visibility-self ClassVariable policies.
       statements = method_statement_continuation(
         allow_specialized_assignments,
         allow_class_variable_op_assignments,
-        allow_index_write_statement: index_write_grant.try(&.allows_call_block_body) == true
+        allow_instance_variable_assignments
       )
       ->(context : StatementContext) do
         assignment_rhs_expression = ->(rhs_context : StatementContext) do
@@ -683,8 +620,7 @@ module AdamasV2
             allow_specialized_assignments,
             allow_call_block,
             allow_instance_variable_assignments,
-            allow_class_variable_op_assignments,
-            index_write_grant
+            allow_class_variable_op_assignments
           ).call(rhs_context)
         end
         instance_variable_assignment = ->(target : ParseToken, assignment_context : StatementContext) do
@@ -704,7 +640,6 @@ module AdamasV2
           allow_call_block,
           allow_instance_variable_assignments,
           allow_class_variable_op_assignments,
-          index_write_grant,
           instance_variable_assignment: instance_variable_assignment
         )
       end
@@ -813,7 +748,6 @@ module AdamasV2
       allow_specialized_assignments : Bool,
       allow_class_variable_op_assignments : Bool? = nil,
       allow_instance_variable_assignments : Bool? = nil,
-      allow_index_write_statement : Bool = false,
     ) : StatementContinuation
       ->(context : StatementContext, slot : StatementSlot) do
         parse_statement(
@@ -821,8 +755,7 @@ module AdamasV2
           slot,
           allow_specialized_assignments,
           allow_instance_variable_assignments,
-          allow_class_variable_op_assignments: allow_class_variable_op_assignments,
-          allow_index_write_statement: allow_index_write_statement
+          allow_class_variable_op_assignments: allow_class_variable_op_assignments
         )
       end
     end

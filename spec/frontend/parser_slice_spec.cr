@@ -1570,10 +1570,29 @@ describe AdamasV2::Parser do
     key.span.end_byte.should be <= value.span.start_byte
   end
 
+  it "parses assignment continuations across newline and comment trivia" do
+    {"a =\n1", "a = #comment\n1"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+      tree = result.tree.not_nil!
+      assignment = tree.resolve(tree.root)
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      assignment.children.size.should eq(2)
+      target, value = assignment.children.map { |ref| tree.resolve(ref) }
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("a")
+      value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      parser_span_text(target.span, result.revision).should eq("a")
+      parser_span_text(value.span, result.revision).should eq("1")
+      parser_span_text(assignment.span, result.revision).should eq(source)
+    end
+  end
+
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
       "1.0", "1e2",
-      "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
+      "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2",
       "(\n1\n)",
       "2 ** 3", "1 === 1", "if true\n1\nend", "return",
     }.each do |source|
@@ -2262,7 +2281,7 @@ describe AdamasV2::Parser do
     body.value.should eq("1")
   end
 
-  it "attaches blocks to statements nested in if bodies without opening their write corridor" do
+  it "attaches blocks to nested if statements and keeps compound class-variable writes unsupported" do
     source = "class A\n  def f\n    result = @@mutex.synchronize do\n      if true\n        @@mutex.synchronize do\n          1\n        end\n      end\n    end\n  end\nend\n"
     result = parser_slice_result(source)
 
@@ -2272,7 +2291,6 @@ describe AdamasV2::Parser do
 
     [
       "class A\n  def f\n    if true\n      @@counter += 1\n    end\n  end\nend\n",
-      "class A\n  def f\n    if true\n      @counter = 1\n    end\n  end\nend\n",
     ].each do |excluded_write|
       rejected = parser_slice_result(excluded_write)
       rejected.status.should eq(AdamasV2::ParseStatus::Unsupported)
@@ -2280,7 +2298,42 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "preserves the specialized-assignment policy of the block's enclosing statement context" do
+  it "admits an instance-variable assignment in a method if body" do
+    source = "class A\n  def f\n    if true\n      @counter = 1\n    end\n  end\nend\n"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    tree = result.tree.not_nil!
+    class_def = tree.resolve(tree.root)
+    class_def.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    nominal_body = tree.resolve(class_def.children.last)
+    method = tree.resolve(nominal_body.children.first)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body.children.size.should eq(1)
+
+    control = tree.resolve(method_body.children.first)
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    condition.value.should eq("true")
+    assignment = tree.resolve(control.children[1])
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.children.size.should eq(2)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@counter")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    tree.resolve(control.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    parser_span_text(control.span, result.revision).should eq("if true\n      @counter = 1\n    end")
+    parser_span_text(assignment.span, result.revision).should eq("@counter = 1")
+    parser_span_text(target.span, result.revision).should eq("@counter")
+    parser_span_text(value.span, result.revision).should eq("1")
+  end
+
+  it "admits an instance-variable assignment under a call block in a method if body" do
     direct_method_block = "class A\n  def f\n    result = @@mutex.synchronize do\n      @counter = 1\n    end\n  end\nend\n"
     direct = parser_slice_result(direct_method_block)
     direct.status.should eq(AdamasV2::ParseStatus::Complete)
@@ -2288,9 +2341,45 @@ describe AdamasV2::Parser do
 
     nested_control_block = "class A\n  def f\n    if true\n      @@mutex.synchronize do\n        @counter = 1\n      end\n    end\n  end\nend\n"
     nested = parser_slice_result(nested_control_block)
-    nested.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    nested.tree.should be_nil
-    nested.root.should be_nil
+    nested.status.should eq(AdamasV2::ParseStatus::Complete), nested.issue.try(&.message)
+    nested_tree = nested.tree.not_nil!
+    nested_class = nested_tree.resolve(nested_tree.root)
+    nested_nominal_body = nested_tree.resolve(nested_class.children.last)
+    nested_method = nested_tree.resolve(nested_nominal_body.children.first)
+    nested_method_body = nested_tree.resolve(nested_method.children.last)
+    nested_method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    nested_method_body.children.size.should eq(1)
+    nested_if = nested_tree.resolve(nested_method_body.children.first)
+    nested_if.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    nested_if.children.size.should eq(3)
+    nested_tree.resolve(nested_if.children.first).value.should eq("true")
+    call_with_block = nested_tree.resolve(nested_if.children[1])
+    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call_with_block.children.size.should eq(2)
+    call = nested_tree.resolve(call_with_block.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("synchronize")
+    receiver = nested_tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    receiver.name.should eq("@@mutex")
+    block = nested_tree.resolve(call_with_block.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    assignment = nested_tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| nested_tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@counter")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    nested_tree.resolve(nested_if.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    parser_span_text(nested_if.span, nested.revision).should eq("if true\n      @@mutex.synchronize do\n        @counter = 1\n      end\n    end")
+    parser_span_text(call_with_block.span, nested.revision).should eq("@@mutex.synchronize do\n        @counter = 1\n      end")
+    parser_span_text(block.span, nested.revision).should eq("do\n        @counter = 1\n      end")
+    parser_span_text(assignment.span, nested.revision).should eq("@counter = 1")
+    parser_span_text(target.span, nested.revision).should eq("@counter")
+    parser_span_text(value.span, nested.revision).should eq("1")
   end
 
   it "places postfix control around an assignment with a call-block RHS" do

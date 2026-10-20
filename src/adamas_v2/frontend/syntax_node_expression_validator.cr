@@ -54,9 +54,11 @@ module AdamasV2
           raise ArgumentError.new("Expressions nodes require multiple source-separated children and no payload")
         end
       when .expressions_paren?
-        unless children.size == 1 && SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) && no_payload && no_call_metadata &&
+        unless children.size == 1 &&
+               (SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) || children.first.kind.assign?) &&
+               no_payload && no_call_metadata &&
                valid_parenthesized_expression_layout?(node.span, children.first.span)
-          raise ArgumentError.new("parenthesized Expressions nodes require one ordinary expression child and no payload")
+          raise ArgumentError.new("parenthesized Expressions nodes require one expression child and no payload")
         end
       when .number_literal?
         payload = node.integer_literal
@@ -596,7 +598,7 @@ module AdamasV2
                             value = children[2]
                             name == "[]=" && name_span && name_span.start_byte == name_span.end_byte &&
                               node.integer_literal.nil? && and_expression_operand?(receiver) &&
-                              and_expression_operand?(index) && and_expression_operand?(value) &&
+                              and_expression_operand?(index) && assignment_value_operand?(value) &&
                               @layout.valid_index_write_layout?(receiver.span, index.span, name_span, node.span, value.span)
                           else
                             false
@@ -998,6 +1000,13 @@ module AdamasV2
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
+    end
+
+    # Assignment RHS slots admit the existing typed-empty collection atoms.
+    # Keep that extension local: their operator-composition rules remain
+    # narrower in receiver, index, and binary-expression positions.
+    private def assignment_value_operand?(node : SyntaxNode) : Bool
+      and_expression_operand?(node) || node.kind.array_literal? || node.kind.hash_literal?
     end
 
     # Only brace CallWithBlock is an ordinary postfix expression operand here.

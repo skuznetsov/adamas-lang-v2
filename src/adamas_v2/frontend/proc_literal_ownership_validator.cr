@@ -421,7 +421,7 @@ module AdamasV2
           if form = node.call_form
             unless form.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect,
                      CallForm::Receiver, CallForm::ReceiverParenthesized, CallForm::Operator,
-                     CallForm::IndexRead, CallForm::IndexReadSafe)
+                     CallForm::IndexRead, CallForm::IndexReadSafe, CallForm::IndexWrite)
               return false
             end
           else
@@ -494,7 +494,7 @@ module AdamasV2
       when .implicit?
         node.children.empty?
       when .implicit_arguments?, .parenthesized_direct?, .receiver?, .receiver_parenthesized?, .operator?,
-           .index_read?, .index_read_safe?
+           .index_read?, .index_read_safe?, .index_write?
         true
       else
         false

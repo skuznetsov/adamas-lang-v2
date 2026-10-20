@@ -786,7 +786,7 @@ describe "bare yield and explicit begin/ensure" do
         "ordinary"
       )
     end
-    error.message.not_nil!.should contain("parenthesized Expressions nodes require one ordinary expression child and no payload")
+    error.message.not_nil!.should contain("parenthesized Expressions nodes require one expression child and no payload")
   end
 
   it "rejects trivia in place of each source statement boundary" do

@@ -282,9 +282,33 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_unsupported!(source, "parenthesized expression")
   end
 
-  it "keeps a plain class-variable assignment outside the compound-assignment corridor" do
+  it "publishes a plain class-variable assignment inside an admitted receiver block" do
     source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter = 1_u64\n  end\n end\nend\n"
-    class_variable_call_block_unsupported!(source, "plain class-variable assignment")
+    result = class_variable_call_block_complete!(source, "plain-class-variable-assignment")
+    tree = result.tree.not_nil!
+
+    method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+    call_with_block = tree.resolve(method_body.children.first)
+    call_with_block.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(call_with_block.children.first)
+    block = tree.resolve(call_with_block.children.last)
+    call.name.should eq("synchronize")
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    receiver.name.should eq("@@mutex")
+
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@counter")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::DecimalUInt64)
+    class_variable_call_block_text(result.revision, target.span).should eq("@@counter")
+    class_variable_call_block_text(result.revision, value.span).should eq("1_u64")
+    class_variable_call_block_text(result.revision, assignment.span).should eq("@@counter = 1_u64")
+    class_variable_call_block_text(result.revision, call_with_block.span).should eq("@@mutex.synchronize do\n   @@counter = 1_u64\n  end")
   end
 
   it "keeps a visibility-wrapped method outside the direct nominal method endpoint" do

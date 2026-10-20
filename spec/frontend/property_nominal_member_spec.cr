@@ -225,6 +225,35 @@ private def property_nominal_assert_ordinary_call(row : JSON::Any, tree : Adamas
   end
 end
 
+private def property_nominal_assert_method_body_local_binding(
+  row : JSON::Any,
+  result : AdamasV2::ParseResult,
+  tree : AdamasV2::SyntaxTree,
+) : Nil
+  name = row["name"].as_s
+  expected_call = row["pin_property_calls"].as_a.first
+  calls = tree.nodes.select { |node| node.kind.call? && node.name == "property" }
+  calls.size.should eq(1), name
+  call = calls.first
+  property_nominal_assert_pin_span(expected_call["span"], call.span, tree, "#{name} property call")
+  property_nominal_assert_pin_span(expected_call["name_span"], call.name_span.not_nil!, tree, "#{name} property name")
+  property_nominal_source_slice(tree, call.name_span.not_nil!).should eq("property"), name
+  call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments), name
+  call.children.size.should eq(1), name
+  property_nominal_assert_pin_node(expected_call["arguments"].as_a.first, tree.resolve(call.children.first), tree, name)
+
+  method = tree.nodes.find { |node| node.kind.method_def? && node.name == "read" }.not_nil!
+  body = tree.resolve(method.children.last)
+  (body.span.start_byte <= call.span.start_byte).should be_true, name
+  (call.span.end_byte <= body.span.end_byte).should be_true, name
+  body_local = tree.nodes.find do |node|
+    node.kind.var? && node.name == "enabled" && node.span.start_byte > call.span.end_byte &&
+      node.span.end_byte <= body.span.end_byte
+  end.not_nil!
+  property_nominal_source_slice(tree, body_local.span).should eq("enabled"), name
+  body_local.span.validate_for!(result.revision)
+end
+
 describe "property as a direct nominal member" do
   property_nominal_main_rows.each do |row|
     name = row["name"].as_s
@@ -232,12 +261,18 @@ describe "property as a direct nominal member" do
       source = row["source"].as_s
       Digest::SHA256.hexdigest(source).should eq(row["source_sha256"].as_s), name
       result = property_nominal_parse(source, name)
-      expected = property_nominal_expected_status(row["candidate_status"].as_s)
+      expected = if name == "default_local_binding"
+                   AdamasV2::ParseStatus::Complete
+                 else
+                   property_nominal_expected_status(row["candidate_status"].as_s)
+                 end
       result.status.should eq(expected), "#{name}: #{result.issue.try(&.message)}"
 
       if expected.complete?
         tree = result.tree.not_nil!
-        if row["classification"].as_s == "ordinary-call-preservation"
+        if name == "default_local_binding"
+          property_nominal_assert_method_body_local_binding(row, result, tree)
+        elsif row["classification"].as_s == "ordinary-call-preservation"
           property_nominal_assert_ordinary_call(row, tree)
         else
           property_nominal_assert_target_shape(row, tree)

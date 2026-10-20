@@ -23,6 +23,7 @@ module AdamasV2
       @session.consume_item
       @session.with_nesting(keyword.span, "assignment RHS If") do
         condition = @expressions.parse(context)
+        reject_unadmitted_expression_nodes!(condition)
         consume_required_separators!(keyword, "condition")
 
         then_value = parse_arm_value(context)
@@ -62,7 +63,31 @@ module AdamasV2
       if keyword && keyword.kind.keyword? && keyword.value == "if"
         parse_value_if(keyword, context)
       else
-        @expressions.parse(context)
+        value = @expressions.parse(context)
+        reject_unadmitted_expression_nodes!(value)
+        value
+      end
+    end
+
+    private def reject_unadmitted_expression_nodes!(root : NodeRef) : Nil
+      pending = [root]
+      until pending.empty?
+        ref = pending.pop
+        node = @session.node_for(ref)
+        if node.kind.in?(
+             SyntaxNodeKind::Assign,
+             SyntaxNodeKind::OpAssign,
+             SyntaxNodeKind::If,
+             SyntaxNodeKind::Unless,
+             SyntaxNodeKind::While,
+             SyntaxNodeKind::Case,
+             SyntaxNodeKind::Return,
+             SyntaxNodeKind::Break,
+             SyntaxNodeKind::Next,
+           ) || (node.kind.call? && node.call_form.try(&.index_write?) == true)
+          @session.unsupported(node.span, "assignment RHS If condition or arm contains an unadmitted assignment or control node")
+        end
+        node.children.each { |child| pending << child }
       end
     end
 

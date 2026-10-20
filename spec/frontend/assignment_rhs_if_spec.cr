@@ -106,6 +106,27 @@ private def assignment_rhs_if_fail(source : String, label : String) : AdamasV2::
   result
 end
 
+private def assignment_rhs_if_rejects_nested_assignment(
+  source : String,
+  label : String,
+  assignment_source : String,
+) : AdamasV2::ParseResult
+  result = assignment_rhs_if_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+  result.tree.should be_nil
+  result.root.should be_nil
+
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  issue.message.should eq("assignment RHS If condition or arm contains an unadmitted assignment or control node")
+  range = issue.range.as(AdamasV2::SourceSpan)
+  assignment_start = source.index(assignment_source).not_nil!.to_i64
+  range.start_byte.should eq(assignment_start)
+  range.end_byte.should eq(assignment_start + assignment_source.bytesize.to_i64)
+  assignment_rhs_if_text(result.revision, range).should eq(assignment_source)
+  result
+end
+
 describe "assignment RHS prefix If values" do
   it "parses the retained nested ClassDef fixture with complete If values in a direct Expressions member" do
     path = File.join(__DIR__, "fixtures", "parser_source_span_assignment_rhs_if", "nested_class.cr")
@@ -621,6 +642,112 @@ describe "assignment RHS prefix If values" do
     }
 
     sources.each { |label, source| assignment_rhs_if_fail(source, label) }
+  end
+
+  it "returns tree-free UnsupportedSyntax for assignments nested in conditions and ordinary arms" do
+    condition_call = <<-CRYSTAL
+      class AssignmentIfConditionCallAssignmentProbe
+        def self.run(flag : Bool) : Int32
+          value = if predicate(selected = flag)
+            1
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(condition_call, "condition-call-assignment", "selected = flag")
+
+    condition_index = <<-CRYSTAL
+      class AssignmentIfConditionIndexAssignmentProbe
+        def self.run(values : Array(Int32)) : Int32
+          value = if values[selected = 0]
+            1
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(condition_index, "condition-index-assignment", "selected = 0")
+
+    condition_index_write = <<-CRYSTAL
+      class AssignmentIfConditionIndexWriteProbe
+        def self.run(values : Array(Int32), flag : Bool) : Int32
+          value = if values[0] = flag
+            1
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(condition_index_write, "condition-index-write", "values[0] = flag")
+
+    then_assignment = <<-CRYSTAL
+      class AssignmentIfThenAssignmentProbe
+        def self.run(flag : Bool) : Int32
+          value = if flag
+            selected = 1
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(then_assignment, "then-assignment", "selected = 1")
+
+    then_call = <<-CRYSTAL
+      class AssignmentIfThenCallAssignmentProbe
+        def self.run(flag : Bool) : Int32
+          value = if flag
+            consume(selected = 1)
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(then_call, "then-call-assignment", "selected = 1")
+
+    else_assignment = <<-CRYSTAL
+      class AssignmentIfElseAssignmentProbe
+        def self.run(flag : Bool) : Int32
+          value = if flag
+            1
+          else
+            selected = 2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(else_assignment, "else-assignment", "selected = 2")
+
+    else_index = <<-CRYSTAL
+      class AssignmentIfElseIndexAssignmentProbe
+        def self.run(flag : Bool, values : Array(Int32)) : Int32
+          value = if flag
+            1
+          else
+            values[selected = 2]
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(else_index, "else-index-assignment", "selected = 2")
+
+    then_index_write = <<-CRYSTAL
+      class AssignmentIfThenIndexWriteProbe
+        def self.run(flag : Bool, values : Array(Int32)) : Int32
+          value = if flag
+            values[0] = 1
+          else
+            2
+          end
+        end
+      end
+      CRYSTAL
+    assignment_rhs_if_rejects_nested_assignment(then_index_write, "then-index-write", "values[0] = 1")
   end
 
   it "preserves historical root assignment-RHS If syntax without feature membership" do

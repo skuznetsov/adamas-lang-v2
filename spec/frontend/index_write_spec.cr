@@ -24,26 +24,28 @@ private def index_write_expect_unsupported(source : String, label : String) : Ni
   result.root.should be_nil, "#{label}: an unsupported source published a root"
 end
 
-private def index_write_expect_unsupported_at(
-  source : String,
-  label : String,
-  marker : String,
-  expected_message : String? = nil,
-) : Nil
+private def index_write_expect_rejected_at(source : String, label : String, marker : String) : Nil
   result = index_write_parse(source)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{label}: #{result.issue.try(&.message)}"
   issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-  result.tree.should be_nil, "#{label}: an unsupported source published a partial tree"
-  result.root.should be_nil, "#{label}: an unsupported source published a root"
-  expected_message.try { |message| issue.message.should eq(message), label }
+  result.tree.should be_nil, "#{label}: rejected source published a partial tree"
+  result.root.should be_nil, "#{label}: rejected source published a root"
 
   marker_start = source.index(marker).not_nil!.to_i64
-  assignment_start = marker_start + "items[0] ".bytesize.to_i64
   issue_span = issue.range.as(AdamasV2::SourceSpan)
   issue_span.validate_for!(result.revision)
-  issue_span.start_byte.should eq(assignment_start), "#{label}: expected '=' at byte #{assignment_start}, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
-  issue_span.end_byte.should eq(assignment_start + 1), "#{label}: expected one-byte '=' span, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
+  issue_span.start_byte.should eq(marker_start), "#{label}: expected '#{marker}' at byte #{marker_start}, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
+  issue_span.end_byte.should eq(marker_start + marker.bytesize), "#{label}: expected '#{marker}' span, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
+end
+
+private def index_write_node(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
+  tree.nodes.find do |node|
+    node.kind.call? && node.call_form.try(&.index_write?) == true
+  end.not_nil!
+end
+
+private def index_write_text(revision : AdamasV2::SourceRevision, node : AdamasV2::SyntaxNode) : String
+  String.new(revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
 end
 
 private def index_write_copy_node(
@@ -70,19 +72,6 @@ private def index_write_copy_node(
     node.block_parameters,
     node.header_span
   )
-end
-
-module AdamasV2
-  def self.validate_index_write_ownership_for_spec!(nodes : Array(SyntaxNode)) : Nil
-    parents = Array(Int32).new(nodes.size, -1)
-    nodes.each_with_index do |node, parent_index|
-      node.children.each do |child|
-        child_index = child.index.to_i32
-        parents[child_index] = parent_index.to_i32
-      end
-    end
-    IndexWriteOwnershipValidator.new(nodes, parents).validate_ownership!
-  end
 end
 
 describe "source-owned indexed writes" do
@@ -114,7 +103,7 @@ describe "source-owned indexed writes" do
     end
   end
 
-  it "grants a fresh indexed-write permission to each direct statement" do
+  it "parses sibling indexed writes through the shared statement grammar" do
     source = index_write_method("items[0] = value\n    items[1] = value")
     result = index_write_parse(source)
 
@@ -147,33 +136,6 @@ describe "source-owned indexed writes" do
     end
   end
 
-  it "rejects a forged receiver-bearing method owner independently of parser admission" do
-    parsed = index_write_parse(index_write_method("items[0] = value"))
-    tree = parsed.tree.not_nil!
-    nodes = tree.nodes
-    method_index = nodes.index! { |node| node.kind.method_def? }
-    method = nodes[method_index]
-    receiver_ref = AdamasV2::NodeRef.new(tree.arena_id, nodes.size.to_i64)
-    nodes << AdamasV2::SyntaxNode.new(
-      receiver_ref,
-      AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
-      method.span,
-      nil,
-      nil,
-      [] of AdamasV2::NodeRef
-    )
-    nodes[method_index] = index_write_copy_node(
-      method,
-      children: [receiver_ref] + method.children,
-      integer_literal: method.integer_literal
-    )
-
-    error = expect_raises(ArgumentError) do
-      AdamasV2.validate_index_write_ownership_for_spec!(nodes)
-    end
-    error.message.not_nil!.should contain("receiver-free")
-  end
-
   it "rejects an IndexWrite carrying an integer-literal payload" do
     parsed = index_write_parse(index_write_method("items[0] = value"))
     tree = parsed.tree.not_nil!
@@ -188,7 +150,7 @@ describe "source-owned indexed writes" do
     end
   end
 
-  it "grants a fresh indexed-write permission to each direct statement in one block" do
+  it "parses sibling indexed writes inside an existing callback body" do
     source = "class IndexWriteBlockSequenceSpec\n  def write(items : Array(Int32), value : Int32) : Int32\n    items.each do |index|\n      items[index] = value\n      items[0] = value\n    end\n    value\n  end\nend\n"
     result = index_write_parse(source)
 
@@ -201,32 +163,81 @@ describe "source-owned indexed writes" do
     end
   end
 
-  it "does not leak statement permission into an operator operand" do
-    index_write_expect_unsupported(
+  it "rejects an indexed assignment target after an ungrouped operator" do
+    index_write_expect_rejected_at(
       index_write_method("items[0] + items[1] = value"),
-      "indexed write as an operator operand"
+      "ungrouped operator before indexed assignment",
+      "="
     )
   end
 
-  it "does not leak statement permission into the assignment RHS" do
-    index_write_expect_unsupported(
-      index_write_method("items[0] = items[1] = value"),
-      "chained indexed assignment in the RHS"
-    )
+  it "rejects grouped indexed and binary assignment targets" do
+    {
+      {"grouped index target", "(items[0]) = value"},
+      {"grouped binary target", "(items[0] + items[1]) = value"},
+    }.each do |label, body|
+      index_write_expect_rejected_at(index_write_method(body), label, "=")
+    end
   end
 
-  it "does not treat a parenthesized indexed assignment as a direct statement" do
-    index_write_expect_unsupported(
-      index_write_method("(items[0] = value)"),
-      "parenthesized indexed assignment"
-    )
+  it "preserves right-associative indexed assignment without publishing an index-read intermediate" do
+    source = index_write_method("items[0] = items[1] = value")
+    result = index_write_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    if tree = result.tree
+      writes = tree.nodes.select { |node| node.kind.call? && node.call_form.try(&.index_write?) == true }
+      writes.size.should eq(2)
+      outer = writes.find { |node| node.span.start_byte == source.index("items[0] =").not_nil!.to_i64 }.not_nil!
+      inner = writes.find { |node| node.span.start_byte == source.index("items[1] =").not_nil!.to_i64 }.not_nil!
+      outer.children.size.should eq(3)
+      inner.children.size.should eq(3)
+      tree.resolve(outer.children[0]).name.should eq("items")
+      tree.resolve(outer.children[1]).value.should eq("0")
+      tree.resolve(outer.children[2]).ref.should eq(inner.ref)
+      tree.resolve(inner.children[0]).name.should eq("items")
+      tree.resolve(inner.children[1]).value.should eq("1")
+      tree.resolve(inner.children[2]).name.should eq("value")
+      index_write_text(result.revision, outer).should eq("items[0] = items[1] = value")
+      index_write_text(result.revision, inner).should eq("items[1] = value")
+      tree.nodes.none? { |node| node.call_form.try(&.index_read?) == true }.should be_true
+    end
   end
 
-  it "does not admit an indexed write as a postfix modifier operand" do
-    index_write_expect_unsupported(
-      index_write_method("items[0] = value if true"),
-      "indexed write under a postfix modifier"
-    )
+  it "keeps a grouped assignment operand distinct from its indexed target" do
+    source = index_write_method("items[0] + (items[1] = value)")
+    result = index_write_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    if tree = result.tree
+      write = index_write_node(tree)
+      operator = tree.nodes.find { |node| node.kind.call? && node.call_form.try(&.operator?) == true && node.name == "+" }.not_nil!
+      grouped = tree.nodes.find(&.kind.expressions_paren?).not_nil!
+      write.span.start_byte.should eq(source.index("items[1] = value").not_nil!.to_i64)
+      tree.resolve(operator.children.last).ref.should eq(grouped.ref)
+      tree.resolve(grouped.children.first).ref.should eq(write.ref)
+      index_write_text(result.revision, write).should eq("items[1] = value")
+      reads = tree.nodes.select { |node| node.call_form.try(&.index_read?) == true }
+      reads.size.should eq(1)
+      index_write_text(result.revision, reads.first).should eq("items[0]")
+      index_write_text(result.revision, grouped).should eq("(items[1] = value)")
+    end
+  end
+
+  it "wraps a completed indexed assignment in its postfix If control" do
+    source = index_write_method("items[0] = value if true")
+    result = index_write_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    if tree = result.tree
+      write = index_write_node(tree)
+      postfix = tree.nodes.find do |node|
+        node.kind.if? && node.children.size == 3 && node.children[1] == write.ref
+      end.not_nil!
+      tree.resolve(postfix.children[0]).kind.bool_literal?.should be_true
+      tree.resolve(postfix.children[2]).kind.nop?.should be_true
+      index_write_text(result.revision, postfix).should eq("items[0] = value if true")
+    end
   end
 
   it "keeps exclusive ranges out of indexed assignment and op-assignment targets" do
@@ -242,9 +253,19 @@ describe "source-owned indexed writes" do
     end
   end
 
-  it "keeps visibility-wrapped method bodies outside the write owner corridor" do
+  it "admits an indexed assignment in an existing visibility-wrapped method body" do
     source = "class IndexWritePrivateSpec\n  private def write(items : Array(Int32), value : Int32) : Int32\n    items[0] = value\n  end\nend\n"
-    index_write_expect_unsupported(source, "visibility-wrapped method indexed write")
+    result = index_write_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    if tree = result.tree
+      write = index_write_node(tree)
+      wrapper = tree.nodes.find { |node| node.kind.visibility_modifier? && node.children.includes?(tree.nodes.find(&.kind.method_def?).not_nil!.ref) }.not_nil!
+      wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+      wrapper.children.size.should eq(1)
+      tree.resolve(wrapper.children.first).kind.method_def?.should be_true
+      index_write_text(result.revision, write).should eq("items[0] = value")
+    end
   end
 
   it "does not attach a call block to an indexed-write result" do
@@ -257,7 +278,7 @@ describe "source-owned indexed writes" do
     index_write_expect_unsupported(source, "call-block write under a postfix modifier")
   end
 
-  it "keeps write permission out of nested expressions, control slots, and other owners" do
+  it "uses the shared assignment production in measured expression and body positions" do
     admitted_controls = {
       {"function body", "def write(items : Int32, value : Int32) : Int32\n  0\nend\n"},
       {"self receiver method", "class IndexWriteSelfReceiverControlSpec\n  def self.write(items : Int32, value : Int32) : Int32\n    0\n  end\nend\n"},
@@ -268,31 +289,50 @@ describe "source-owned indexed writes" do
       result.tree.should_not be_nil, "#{entry[0]} control did not publish a tree"
     end
 
-    cases = [
-      {"local assignment RHS", index_write_method("result = items[0] = value")},
-      {"call argument", index_write_method("consume(items[0] = value)")},
-      {"if condition", index_write_method("if items[0] = value\n      value\n    else\n      value\n    end")},
-      {"if body", index_write_method("if true\n      items[0] = value\n    else\n      value\n    end")},
-      {"while condition", index_write_method("while items[0] = value\n      value\n    end")},
-      {"while body", index_write_method("while true\n      items[0] = value\n    end")},
-      {"deeper call block", index_write_method("items.each do |outer|\n      items.each do |inner|\n        items[inner] = value\n      end\n    end")},
-      {"top-level statement", "items[0] = value\n"},
+    positive_cases = [
+      {"local RHS", index_write_method("result = items[0] = value"), "items[0] = value"},
+      {"parenthesized call argument", index_write_method("consume(items[0] = value)"), "items[0] = value"},
+      {"index argument", index_write_method("items[index = 0] = value"), "items[index = 0] = value"},
+      {"if body", index_write_method("if true\n      items[0] = value\n    else\n      value\n    end"), "items[0] = value"},
+      {"receiver-free function body", "def write(items : Int32, value : Int32) : Int32\n  items[0] = value\nend\n", "items[0] = value"},
+      {"self receiver method body", "class IndexWriteSelfReceiverSpec\n  def self.write(items : Int32, value : Int32) : Int32\n    items[0] = value\n  end\nend\n", "items[0] = value"},
     ]
 
-    cases.each do |entry|
-      index_write_expect_unsupported(entry[1], entry[0])
-    end
+    positive_cases.each do |label, source, expected_write|
+      result = index_write_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      if tree = result.tree
+        write = index_write_node(tree)
+        index_write_text(result.revision, write).should eq(expected_write), label
 
-    index_write_expect_unsupported_at(
-      "def write(items : Int32, value : Int32) : Int32\n  items[0] = value\nend\n",
-      "receiver-free function body lacks indexed postfix grammar",
-      "items[0] = value",
-      "indexed writes are outside this statement slot"
-    )
-    index_write_expect_unsupported_at(
-      "class IndexWriteSelfReceiverSpec\n  def self.write(items : Int32, value : Int32) : Int32\n    items[0] = value\n  end\nend\n",
-      "self receiver method",
-      "items[0] = value"
-    )
+        case label
+        when "local RHS"
+          local = tree.nodes.find do |node|
+            node.kind.assign? && tree.resolve(node.children.first).kind.var? &&
+              tree.resolve(node.children.first).name == "result"
+          end.not_nil!
+          tree.resolve(local.children.last).ref.should eq(write.ref)
+        when "parenthesized call argument"
+          consume = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+          consume.children.should contain(write.ref)
+        when "index argument"
+          target = tree.resolve(write.children[1])
+          target.kind.assign?.should be_true
+          tree.resolve(target.children.first).name.should eq("index")
+          tree.resolve(target.children.last).value.should eq("0")
+        when "if body"
+          conditional = tree.nodes.find do |node|
+            node.kind.if? && node.children.size == 3 && node.children[1] == write.ref
+          end
+          conditional.should_not be_nil
+        when "receiver-free function body"
+          function_body = tree.nodes.find(&.kind.function_body?).not_nil!
+          function_body.children.should contain(write.ref)
+        when "self receiver method body"
+          method_body = tree.nodes.find(&.kind.method_body?).not_nil!
+          method_body.children.should contain(write.ref)
+        end
+      end
+    end
   end
 end

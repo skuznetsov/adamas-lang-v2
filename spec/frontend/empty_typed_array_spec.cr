@@ -301,14 +301,64 @@ describe "empty explicitly typed array atom" do
     tree.resolve(type_path.children.first).name.should eq("Int32")
   end
 
-  it "keeps class-variable, untyped Property, and Case slots outside this grant" do
+  it "admits a direct method-body ClassVariable assignment with a typed array" do
+    source = "class Probe\n  def value\n    @@values = [] of Int32\n  end\nend\n"
+    revision, result = empty_typed_array_parse(source, "method-class-variable-assign-rhs")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.first).kind == AdamasV2::SyntaxNodeKind::ClassVariable
+    end.not_nil!
+    assignment.children.size.should eq(2)
+    empty_typed_array_text(revision, assignment.span).should eq("@@values = [] of Int32")
+    target = tree.resolve(assignment.children.first)
+    target.name.should eq("@@values")
+    empty_typed_array_text(revision, target.span).should eq("@@values")
+    array = tree.resolve(assignment.children.last)
+    array.kind.to_s.should eq("ArrayLiteral")
+    array.children.size.should eq(1)
+    empty_typed_array_text(revision, array.span).should eq("[] of Int32")
+    type_path = tree.resolve(array.children.first)
+    type_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    empty_typed_array_text(revision, type_path.span).should eq("Int32")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "value" }.not_nil!
+    body = tree.resolve(method.children.last)
+    (body.span.start_byte <= assignment.span.start_byte).should be_true
+    (assignment.span.end_byte <= body.span.end_byte).should be_true
+  end
+
+  it "admits a grouped typed array in a direct method-body ClassVariable assignment" do
+    source = "class Probe\n  def value\n    @@values = ([] of Int32)\n  end\nend\n"
+    revision, result = empty_typed_array_parse(source, "grouped-method-class-variable-assign-rhs")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.first).kind == AdamasV2::SyntaxNodeKind::ClassVariable
+    end.not_nil!
+    empty_typed_array_text(revision, assignment.span).should eq("@@values = ([] of Int32)")
+
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    empty_typed_array_text(revision, target.span).should eq("@@values")
+    grouped = tree.resolve(assignment.children.last)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    empty_typed_array_text(revision, grouped.span).should eq("([] of Int32)")
+    grouped.children.size.should eq(1)
+    array = tree.resolve(grouped.children.first)
+    array.kind.to_s.should eq("ArrayLiteral")
+    array.children.size.should eq(1)
+    empty_typed_array_text(revision, array.span).should eq("[] of Int32")
+    type_path = tree.resolve(array.children.first)
+    type_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    empty_typed_array_text(revision, type_path.span).should eq("Int32")
+  end
+
+  it "keeps nominal ClassVariable, compound, untyped Property, and Case slots outside the supported slice" do
     sources = {
       {"class Probe\n  @@values = [] of Int32\nend\n", "class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-class-variable-rhs"},
       {"class Probe\n  @@values += [] of Int32\nend\n", "class-variable-op-assign-rhs"},
       {"class Probe\n  @@values += ([] of Int32)\nend\n", "grouped-class-variable-op-assign-rhs"},
-      {"class Probe\n  def value\n    @@values = [] of Int32\n  end\nend\n", "method-class-variable-assign-rhs"},
-      {"class Probe\n  def value\n    @@values = ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-assign-rhs"},
       {"class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "method-class-variable-op-assign-rhs"},
       {"class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-op-assign-rhs"},
       {"class Probe\n  property values = [] of Int32\nend\n", "untyped-property-rhs"},

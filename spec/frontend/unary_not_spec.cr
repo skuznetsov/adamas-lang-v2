@@ -446,10 +446,26 @@ describe "prefix not" do
     direct_write = unary_not_result("class PrefixNot\n  def write(items : Array(Int32), value : Int32) : Int32\n    items[0] = value\n  end\nend\n")
     direct_write.status.should eq(AdamasV2::ParseStatus::Complete), direct_write.issue.try(&.message)
 
-    assignment = unary_not_result("class PrefixNot\n  def write(items : Array(Int32), value : Int32) : Int32\n    !(items[0] = value)\n  end\nend\n")
-    assignment.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    assignment.tree.should be_nil
-    assignment.root.should be_nil
+    assignment_source = "class PrefixNot\n  def write(items : Array(Int32), value : Int32) : Int32\n    !(items[0] = value)\n  end\nend\n"
+    assignment = unary_not_result(assignment_source)
+    assignment.status.should eq(AdamasV2::ParseStatus::Complete), assignment.issue.try(&.message)
+    assignment_tree = assignment.tree.not_nil!
+    not_node = assignment_tree.nodes.find { |node| node.kind.to_s == "Not" }.not_nil!
+    grouped_write = assignment_tree.resolve(not_node.children.first)
+    grouped_write.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_write.children.size.should eq(1)
+    write = assignment_tree.resolve(grouped_write.children.first)
+    write.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    write.call_form.should eq(AdamasV2::CallForm::IndexWrite)
+    write.children.size.should eq(3)
+    target, index, value = write.children.map { |ref| assignment_tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("items")
+    index.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    value.name.should eq("value")
+    unary_not_text(assignment, write).should eq("items[0] = value")
+    unary_not_text(assignment, grouped_write).should eq("(items[0] = value)")
 
     not_match = unary_not_result("value !~ pattern")
     not_match.status.should eq(AdamasV2::ParseStatus::Unsupported)

@@ -17,6 +17,16 @@ private def nominal_constant_parse(source : String, name : String) : AdamasV2::P
 end
 
 private def nominal_constant_expected_status(row : JSON::Any) : AdamasV2::ParseStatus
+  name = row["name"].as_s
+  case name
+  when "rhs_local_assignment_then_name"
+    return AdamasV2::ParseStatus::Complete
+  when "rhs_local_self_read", "method_constant_rejection", "nested_constant_rhs_rejection"
+    return AdamasV2::ParseStatus::Rejected
+  when "top_level_constant_control"
+    return AdamasV2::ParseStatus::Unsupported
+  end
+
   case row["proposed_candidate_status"].as_s
   when "Complete"
     AdamasV2::ParseStatus::Complete
@@ -141,6 +151,32 @@ describe "direct nominal constant assignment" do
         tree = nominal_constant_assert_complete_tree(result, name)
         if row["proposed_classification"].as_s == "admit"
           nominal_constant_assert_path_assignments(tree, name)
+        end
+        if name == "rhs_local_assignment_then_name"
+          assignments = nominal_constant_assert_path_assignments(tree, name)
+          assignments.size.should eq(1), name
+          outer = assignments.first
+          nominal_constant_source_text(outer.span, result.revision).should eq("VALUE = (temporary = 1)"), name
+          rhs = tree.resolve(outer.children[1])
+          rhs.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen), name
+          nominal_constant_source_text(rhs.span, result.revision).should eq("(temporary = 1)"), name
+          rhs.children.size.should eq(1), name
+          local_assignment = tree.resolve(rhs.children.first)
+          local_assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign), name
+          nominal_constant_source_text(local_assignment.span, result.revision).should eq("temporary = 1"), name
+          local_target = tree.resolve(local_assignment.children.first)
+          local_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var), name
+          local_target.name.should eq("temporary"), name
+          nominal_constant_source_text(local_target.span, result.revision).should eq("temporary"), name
+          local_value = tree.resolve(local_assignment.children.last)
+          local_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), name
+          nominal_constant_source_text(local_value.span, result.revision).should eq("1"), name
+
+          after_constant = tree.nodes.find do |node|
+            node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit && node.name == "temporary" &&
+              node.span.start_byte > outer.span.end_byte
+          end.not_nil!
+          nominal_constant_source_text(after_constant.span, result.revision).should eq("temporary"), name
         end
         if name == "binary_rhs"
           assignments = nominal_constant_assert_path_assignments(tree, name)

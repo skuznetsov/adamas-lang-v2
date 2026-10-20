@@ -228,10 +228,19 @@ by the corrected focus and full gates, not counted as passes.
 The public-tree binding limitation remains open. `::Configure` Proc context is
 still Unsupported; native semantics, general Crystal compatibility, normalized
 Pin AST parity and S0–S3 bootstrap remain open. Refresh this evidence after parser,
-validator, source, fixture, launcher or pinned compiler changes. The next frontier
-is common assignment grammar, including indexed targets; an external design and
-14 indexed-write slot refusals guide prioritization only, with no closure gain
-predicted.
+validator, source, fixture, launcher or pinned compiler changes. Common plain
+assignment grammar is **VERIFIED within the measured syntax,
+source-association, refusal, and regression scope**. Focus-08 passed 739
+examples, Full-03 passed 2,739 with no failures, errors, or pending examples,
+and Format-07 passed the exact 42-path check. Capture-05 is Stable / NotReady /
+Rejected at 190 units (46 Complete / 144 Unsupported / 0 Rejected); no surviving
+prior Complete unit regressed, and one prior Unsupported parser unit advanced. The
+valid receiver-property setter remains tree-free Unsupported. Capture-04's
+setter misclassification is retained as a failed historical gate, not a current
+result. See the [assignment SDD](docs/COMMON_ASSIGNMENT_GRAMMAR_SDD.md) for
+exact gate lineage and source-association limits. This slice adds no assignment
+evaluation, native/wire support, full Crystal compatibility, or bootstrap
+evidence. The next bounded frontier is common Case expression grammar.
 
 Common nonempty array elements are **VERIFIED only within the parser,
 source-ownership, immutable-tree adversary, and native/V4/V5 refusal scope**

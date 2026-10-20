@@ -282,7 +282,43 @@ describe "visibility-wrapped self ClassVariable OpAssign slice" do
     issue.range.end_byte.should eq(forbidden_operator_start + 2)
   end
 
-  it "keeps receiver-free visibility, body-self, argument, control, postfix, and nested IVar writes tree-free" do
+  it "publishes a nested IVar assignment through two admitted receiver blocks" do
+    source = "class Box\n  private def self.bump : Int32\n    @@outer.synchronize do\n      @@inner.synchronize do\n        @count = 1\n      end\n    end\n  end\nend\n"
+    result = visibility_receiver_classvar_parse(source, "wrapped-nested-ivar-write")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    visibility_receiver_classvar_assert_wrapped_owner!(tree, "bump", AdamasV2::DeclarationVisibility::Private, AdamasV2::SyntaxNodeKind::ClassDef)
+
+    wrappers = tree.nodes.select(&.kind.call_with_block?)
+    wrappers.size.should eq(2)
+    outer_wrapper = wrappers.find do |wrapper|
+      outer_call = tree.resolve(wrapper.children.first)
+      outer_call.name == "synchronize" && tree.resolve(outer_call.children.first).name == "@@outer"
+    end.not_nil!
+    inner_wrapper = wrappers.find do |wrapper|
+      inner_call = tree.resolve(wrapper.children.first)
+      inner_call.name == "synchronize" && tree.resolve(inner_call.children.first).name == "@@inner"
+    end.not_nil!
+
+    outer_call = tree.resolve(outer_wrapper.children.first)
+    outer_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    outer_block = tree.resolve(outer_wrapper.children.last)
+    outer_block.children.should eq([inner_wrapper.ref])
+    inner_call = tree.resolve(inner_wrapper.children.first)
+    inner_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    inner_block = tree.resolve(inner_wrapper.children.last)
+    assignment = tree.resolve(inner_block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@count")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    visibility_receiver_classvar_source_text(tree, assignment.span).should eq("@count = 1")
+    visibility_receiver_classvar_source_text(tree, inner_wrapper.span).should eq("@@inner.synchronize do\n        @count = 1\n      end")
+    visibility_receiver_classvar_source_text(tree, outer_wrapper.span).should eq("@@outer.synchronize do\n      @@inner.synchronize do\n        @count = 1\n      end\n    end")
+  end
+
+  it "keeps receiver-free visibility, body-self, argument, control, postfix, and nested RHS writes tree-free" do
     negatives = {
       {"ordinary-private-direct", "class Box\n  private def bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"},
       {"ordinary-private-block", "class Box\n  private def bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n    end\n  end\nend\n"},
@@ -293,7 +329,6 @@ describe "visibility-wrapped self ClassVariable OpAssign slice" do
       {"wrapped-call-block-in-control-body", "class Box\n  private def self.bump : UInt64\n    if true\n      @@mutex.synchronize do\n        @@counter += 1_u64\n      end\n    end\n  end\nend\n"},
       {"wrapped-postfix-write", "class Box\n  private def self.bump : UInt64\n    @@counter += 1_u64 if true\n  end\nend\n"},
       {"wrapped-postfix-call-block", "class Box\n  private def self.bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n    end if true\n  end\nend\n"},
-      {"wrapped-nested-ivar-write", "class Box\n  private def self.bump : Int32\n    @@outer.synchronize do\n      @@inner.synchronize do\n        @count = 1\n      end\n    end\n  end\nend\n"},
       {"wrapped-second-local-rhs-layer", "class Box\n  private def self.bump : UInt64\n    @@mutex.synchronize do\n      outer = inner = @@counter += 1_u64\n    end\n  end\nend\n"},
       {"wrapped-nonself-receiver", "class Box\n  private def Box.bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"},
       {"top-level-visibility-receiver", "private def self.bump : UInt64\n  @@counter += 1_u64\nend\n"},

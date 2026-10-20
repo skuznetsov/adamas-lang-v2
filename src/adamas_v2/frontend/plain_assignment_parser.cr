@@ -1,0 +1,138 @@
+module AdamasV2
+  private alias PlainAssignmentRhs = Proc(PlainAssignmentTarget, ParseToken, StatementContext, NodeRef)
+
+  # Owns the one low-precedence assignment production shared by statements and
+  # ordinary expression slots. Callers choose an RHS adapter when a legacy
+  # control form needs a distinct continuation; target consumption, binding,
+  # and AST publication stay here.
+  private class PlainAssignmentParser
+    @session : ParseSession
+    @index_writes : IndexWriteParser
+
+    def initialize(@session : ParseSession)
+      @index_writes = IndexWriteParser.new(@session)
+    end
+
+    def parse(
+      target : PlainAssignmentTarget,
+      context : StatementContext,
+      &parse_rhs : PlainAssignmentRhs
+    ) : NodeRef
+      target_token = target.token
+      unless target.prefix_consumed
+        token = @session.current_token
+        unless target_token && token && token.same_occurrence?(target_token)
+          @session.reject(target.span, ParseIssueCode::InvalidAssignmentTarget, "assignment target is not at the current source position")
+        end
+        @session.consume_item
+      end
+
+      @session.skip_horizontal_and_comments
+      assignment = @session.current_token
+      unless assignment && assignment.kind.assign?
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::InvalidAssignmentTarget, "expected '=' after assignment target")
+      end
+      validate_target!(target, assignment)
+      @session.consume_item
+
+      begin_local_binding!(target, assignment)
+      skip_assignment_rhs_layout
+      unless @session.current_item
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      end
+
+      value = @session.with_nesting(assignment.span, "assignment RHS") do
+        yield target, assignment, context
+      end
+      bind_local!(target)
+
+      if access = target.index_access
+        @index_writes.publish(access, assignment, value)
+      else
+        target_ref = publish_target(target)
+        value_span = @session.span_for(value)
+        @session.append(
+          SyntaxNodeKind::Assign,
+          @session.source_span(target.span.start_byte, value_span.end_byte),
+          children: [target_ref, value]
+        )
+      end
+    end
+
+    private def validate_target!(target : PlainAssignmentTarget, assignment : ParseToken) : Nil
+      token = target.token
+      case target.kind
+      when .local?
+        unless token
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "local assignment target is missing")
+        end
+        if token.kind.underscore?
+          @session.unsupported(token.span, "discard assignment is outside the parser slice")
+        end
+        if token.value.ends_with?('?') || token.value.ends_with?('!')
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "suffix method names cannot be assignment targets")
+        end
+      when .instance_variable?
+        unless token && token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid instance-variable assignment target")
+        end
+      when .class_variable?
+        unless token && token.kind.class_variable? && SyntaxSourceLayout.new(@session.revision).valid_class_variable_spelling?(token.value)
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid class-variable assignment target")
+        end
+      when .index?
+        access = target.index_access || raise ArgumentError.new("indexed assignment target is missing access metadata")
+        if @session.node_for(access.index).kind.range_literal?
+          @session.unsupported(assignment.span, "exclusive index ranges cannot be indexed-write targets")
+        end
+        if access.safe?
+          @session.unsupported(assignment.span, "safe index access cannot be an assignment target")
+        end
+      end
+    end
+
+    private def begin_local_binding!(target : PlainAssignmentTarget, assignment : ParseToken) : Nil
+      return unless target.kind.local?
+      name = target.token.try(&.value) || raise ArgumentError.new("local assignment target has no name")
+      if previous = @session.binding_state(name)
+        if previous.initializing?
+          @session.reject(target.span, ParseIssueCode::SelfInitialization, "#{name} is still initializing")
+        end
+      else
+        @session.begin_binding(name)
+      end
+    end
+
+    private def bind_local!(target : PlainAssignmentTarget) : Nil
+      return unless target.kind.local?
+      @session.bind(target.token.try(&.value) || raise ArgumentError.new("local assignment target has no name"))
+    end
+
+    private def skip_assignment_rhs_layout : Nil
+      # Pin admits a newline after '='. Keep this exact ordinary trivia
+      # corridor in the shared production; the expression parser still owns
+      # comments and token authentication at the RHS entry.
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        @session.consume_item
+      end
+    end
+
+    private def publish_target(target : PlainAssignmentTarget) : NodeRef
+      token = target.token || raise ArgumentError.new("token assignment target has no source token")
+      case target.kind
+      when .local?
+        @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+      when .instance_variable?
+        @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
+      when .class_variable?
+        @session.append(SyntaxNodeKind::ClassVariable, token.span, name: token.value)
+      else
+        raise ArgumentError.new("indexed assignment target must use IndexWrite publication")
+      end
+    end
+  end
+end

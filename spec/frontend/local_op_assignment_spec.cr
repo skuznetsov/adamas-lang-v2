@@ -170,7 +170,7 @@ describe "local compound assignment syntax" do
     end
   end
 
-  it "does not forward a nominal statement index-write grant into ternary arms" do
+  it "rejects ungrouped indexed assignments in ternary arms" do
     {
       {"true-arm", "true ? items[0] = value : left"},
       {"false-arm", "true ? left : items[0] = value"},
@@ -178,12 +178,11 @@ describe "local compound assignment syntax" do
       source = "class Probe\n  def update(left : Int32, items : Array(Int32), value : Int32)\n    #{expression}\n  end\nend\n"
       result = local_op_assignment_result(source)
 
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{arm}: #{result.issue.try(&.message)}"
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{arm}: #{result.issue.try(&.message)}"
       result.tree.should be_nil, "#{arm} published a tree"
       result.root.should be_nil, "#{arm} published a root"
       issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), arm
-      issue.message.should eq("indexed writes are outside this statement slot"), arm
+      issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget), arm
 
       assignment_start = source.index("items[0] = value").not_nil!.to_i64 + "items[0] ".bytesize
       span = issue.range.as(AdamasV2::SourceSpan)

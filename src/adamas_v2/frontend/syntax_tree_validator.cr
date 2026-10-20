@@ -189,8 +189,8 @@ module AdamasV2
       ).validate_ownership!(@nodes, parent_index)
       LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      validate_class_variable_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
-      IndexWriteOwnershipValidator.new(@nodes, parent_index).validate_ownership!
+      validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
+      AssignmentSourceAssociationValidator.new(@nodes, parent_index).validate!
       if_chain_members = IfChainOwnershipValidator.new(
         @revision,
         @nodes,
@@ -648,7 +648,7 @@ module AdamasV2
       end
     end
 
-    private def validate_class_variable_assignment_ownership!(
+    private def validate_class_variable_op_assignment_ownership!(
       parent_index : Array(Int32),
       visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
     ) : Nil
@@ -658,26 +658,11 @@ module AdamasV2
         visibility_receiver_method_owner_facts
       )
       @nodes.each_with_index do |node, index|
-        next unless node.kind.assign? || node.kind.op_assign?
+        next unless node.kind.op_assign?
         target_ref = node.children.first?
         next unless target_ref && @nodes[target_ref.index.to_i32].kind.class_variable?
 
-        if node.kind.op_assign?
-          op_assignment_validator.validate!(node, index)
-          next
-        end
-
-        parent = parent_index[index]
-        unless parent >= 0 && @nodes[parent].kind.nominal_body?
-          raise ArgumentError.new("ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody")
-        end
-
-        body = @nodes[parent]
-        owner = parent_index[parent]
-        unless owner >= 0 && @nodes[owner].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-               @nodes[owner].children.last? == body.ref
-          raise ArgumentError.new("ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody")
-        end
+        op_assignment_validator.validate!(node, index)
       end
     end
 

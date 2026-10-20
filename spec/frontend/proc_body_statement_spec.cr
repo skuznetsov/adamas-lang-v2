@@ -800,8 +800,31 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { self }")
   end
 
-  it "refuses index writes in a Proc body" do
-    proc_body_statement_expect_unsupported("->(values : Array, value : Int32) { values[0] = value }")
+  it "admits indexed assignment in a Proc body with ordered target and value children" do
+    source = "->(values : Array, value : Int32) { values[0] = value }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+
+    write = tree.resolve(body.children.first)
+    write.kind.call?.should be_true
+    write.call_form.should eq(AdamasV2::CallForm::IndexWrite)
+    write.name.should eq("[]=")
+    write.children.size.should eq(3)
+    proc_body_statement_text(result, write.span).should eq("values[0] = value")
+
+    receiver = tree.resolve(write.children[0])
+    receiver.kind.var?.should be_true
+    receiver.name.should eq("values")
+    index = tree.resolve(write.children[1])
+    index.kind.number_literal?.should be_true
+    proc_body_statement_text(result, index.span).should eq("0")
+    value = tree.resolve(write.children[2])
+    value.kind.var?.should be_true
+    value.name.should eq("value")
+    proc_body_statement_text(result, value.span).should eq("value")
   end
 
   it "refuses multi-assignment in a Proc body" do

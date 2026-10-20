@@ -109,44 +109,11 @@ module AdamasV2
     end
 
     private def parse_local_assignment(target : ParseToken) : NodeRef
-      if target.value.ends_with?('?') || target.value.ends_with?('!')
-        assign = @session.peek_after_ignored(1).as?(ParseToken)
-        @session.reject(assign ? assign.span : target.span, ParseIssueCode::InvalidAssignmentTarget, "suffix method names cannot be assignment targets")
+      @expressions.parse_plain_assignment(target, StatementContext::NominalBody) do |_assignment_target, _assignment, rhs_context|
+        value = @expressions.parse(rhs_context)
+        ensure_admitted_nominal_expression!(value, allow_root_path_receiver_call: true)
+        value
       end
-
-      @session.consume_item
-      @session.skip_horizontal_and_comments
-      assign = @session.current_token
-      unless assign && assign.kind.assign?
-        @session.reject(target.span, ParseIssueCode::UnexpectedToken, "expected '='")
-      end
-      @session.consume_item
-
-      previous = @session.binding_state(target.value)
-      if previous.nil?
-        @session.begin_binding(target.value)
-      elsif previous.initializing?
-        @session.reject(target.span, ParseIssueCode::SelfInitialization, "#{target.value} is still initializing")
-      end
-
-      @session.skip_horizontal_and_comments
-      if item = @session.current_item
-        if item.is_a?(ParseTrivia) && item.kind.newline?
-          @session.unsupported(item.span, "line continuation after '=' is outside the ordinary local-statement slice")
-        end
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-      end
-
-      value = @expressions.parse(StatementContext::NominalBody)
-      ensure_admitted_nominal_expression!(value, allow_root_path_receiver_call: true)
-      @session.bind(target.value)
-      target_ref = @session.append(SyntaxNodeKind::Var, target.span, name: target.value)
-      @session.append(
-        SyntaxNodeKind::Assign,
-        @session.source_span(target.span.start_byte, @session.span_for(value).end_byte),
-        children: [target_ref, value]
-      )
     end
 
     private def parse_ordinary_expression_statement(statements : StatementContinuation) : NodeRef
@@ -386,13 +353,14 @@ module AdamasV2
         @session.unsupported(variable.span, "nominal ClassVariable continuations are outside the parser slice")
       end
 
-      @session.consume_item
-      assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected '=' after class variable")
-      unless assign.kind.assign? || assign.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
-        @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected an assignment operator after class variable")
-      end
+      assign = following
 
       if @op_assignments.operator_name(assign)
+        @session.consume_item
+        assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an assignment operator after class variable")
+        unless assign.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
+          @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected an assignment operator after class variable")
+        end
         target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
         return @op_assignments.parse(
           target,
@@ -423,34 +391,29 @@ module AdamasV2
         )
       end
 
-      @session.consume_item
-      skip_class_variable_initializer_trivia
-      if item = @session.current_item
-        if token = item.as?(ParseToken)
-          if token.kind.keyword? && token.value == "end"
-            @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+      @expressions.parse_plain_assignment(variable, StatementContext::NominalBody) do |_target, assignment, rhs_context|
+        skip_class_variable_initializer_trivia
+        if item = @session.current_item
+          if token = item.as?(ParseToken)
+            if token.kind.keyword? && token.value == "end"
+              @session.reject(assignment.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+            end
           end
+        else
+          @session.reject(assignment.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
         end
-      else
-        @session.reject(assign.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-      end
 
-      value = @session.with_bindings(Set(String).new) do
-        @expressions.parse(StatementContext::NominalBody)
+        value = @session.with_bindings(Set(String).new) do
+          @expressions.parse(rhs_context)
+        end
+        if @session.empty_typed_hash_expression?(value)
+          @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
+        end
+        if @session.empty_typed_array_expression?(value)
+          @session.unsupported(@session.span_for(value), "empty typed arrays are outside nominal class-variable initializer slots")
+        end
+        value
       end
-      if @session.empty_typed_hash_expression?(value)
-        @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
-      end
-      if @session.empty_typed_array_expression?(value)
-        @session.unsupported(@session.span_for(value), "empty typed arrays are outside nominal class-variable initializer slots")
-      end
-      target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
-      value_span = @session.span_for(value)
-      @session.append(
-        SyntaxNodeKind::Assign,
-        @session.source_span(variable.span.start_byte, value_span.end_byte),
-        children: [target, value]
-      )
     end
 
     private def skip_class_variable_initializer_trivia : Nil

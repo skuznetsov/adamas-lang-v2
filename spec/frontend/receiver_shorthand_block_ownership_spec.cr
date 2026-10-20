@@ -672,7 +672,7 @@ describe "independent receiver shorthand owner validation" do
   it "rejects a group whose child skips authored operator syntax" do
     builder, root = receiver_shorthand_owner_tree(:hidden_operator_gap)
     error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("parenthesized Expressions nodes require one ordinary expression child and no payload")
+    error.message.should eq("parenthesized Expressions nodes require one expression child and no payload")
   end
 
   it "rejects forged group spans, operator spellings, and operand references" do

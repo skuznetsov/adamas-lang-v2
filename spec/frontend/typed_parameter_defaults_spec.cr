@@ -151,6 +151,80 @@ describe "typed method parameter defaults" do
     later_default.name.should eq("first")
   end
 
+  it "keeps a grouped default-local binding visible in the measured method body" do
+    source = "class Probe\n  def value(item : Int32 = (other = 1)) : Int32\n    other\n  end\nend\n"
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find { |node| node.kind.method_parameter? && node.name == "item" }.not_nil!
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    grouped = tree.resolve(default.children.first)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    typed_parameter_default_text(result, grouped.span).should eq("(other = 1)")
+    grouped.children.size.should eq(1)
+    default_expression = tree.resolve(grouped.children.first)
+    default_expression.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    typed_parameter_default_text(result, default_expression.span).should eq("other = 1")
+    default_target = tree.resolve(default_expression.children.first)
+    default_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    default_target.name.should eq("other")
+    typed_parameter_default_text(result, default_target.span).should eq("other")
+    default_value = tree.resolve(default_expression.children.last)
+    default_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    typed_parameter_default_text(result, default_value.span).should eq("1")
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "value" }.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    body_value = tree.resolve(body.children.first)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_value.name.should eq("other")
+    typed_parameter_default_text(result, body_value.span).should eq("other")
+  end
+
+  it "keeps a default-local binding visible to a later default and the measured body" do
+    source = "class Probe\n  def value(first : Int32 = other = 1, second : Int32 = other) : Int32\n    other\n  end\nend\n"
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameters = tree.nodes.select(&.kind.method_parameter?)
+    parameters.size.should eq(2)
+    first_default = tree.resolve(tree.resolve(parameters[0].children.last).children.first)
+    first_default.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    typed_parameter_default_text(result, first_default.span).should eq("other = 1")
+    second_default = tree.resolve(tree.resolve(parameters[1].children.last).children.first)
+    second_default.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    second_default.name.should eq("other")
+    typed_parameter_default_text(result, second_default.span).should eq("other")
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "value" }.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    value_local = tree.resolve(body.children.first)
+    value_local.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    value_local.name.should eq("other")
+    typed_parameter_default_text(result, value_local.span).should eq("other")
+  end
+
+  it "restores the default-local binding scope after the method definition" do
+    source = "class DefaultLocalRestoreProbe\n  def value(item : Int32 = other = 1)\n    other\n  end\n\n  def separate\n    other\n  end\nend\n"
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    separate = tree.nodes.find { |node| node.kind.method_def? && node.name == "separate" }.not_nil!
+    separate_body = tree.resolve(separate.children.last)
+    separate_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    separate_body.children.size.should eq(1)
+    separate_local = tree.resolve(separate_body.children.first)
+    separate_local.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    separate_local.call_form.should eq(AdamasV2::CallForm::Implicit)
+    separate_local.name.should eq("other")
+    typed_parameter_default_text(result, separate_local.span).should eq("other")
+  end
+
   it "does not import enclosing locals into the method-header default scope" do
     source = <<-CRYSTAL
       outer = 9
@@ -315,9 +389,8 @@ describe "typed method parameter defaults" do
     end
   end
 
-  it "keeps valid but unadmitted assignment, conditional, and super defaults tree-free" do
+  it "keeps valid but unadmitted conditional and super defaults tree-free" do
     sources = [
-      "class Probe\n  def value(item : Int32 = other = 1)\n  end\nend\n",
       "class Probe\n  def value(item : Int32 = if true\n    1\n  else\n    2\n  end)\n  end\nend\n",
       "class Probe\n  def value(item : Int32 = super)\n  end\nend\n",
     ]
@@ -327,6 +400,27 @@ describe "typed method parameter defaults" do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{result.issue.try(&.message)}"
       result.tree.should be_nil
     end
+  end
+
+  it "admits an assignment expression in a typed parameter default" do
+    source = "class Probe\n  def value(item : Int32 = other = 1)\n  end\nend\n"
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find { |node| node.kind.method_parameter? && node.name == "item" }.not_nil!
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    expression = tree.resolve(default.children.first)
+    expression.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    typed_parameter_default_text(result, expression.span).should eq("other = 1")
+    target = tree.resolve(expression.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("other")
+    typed_parameter_default_text(result, target.span).should eq("other")
+    value = tree.resolve(expression.children.last)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    typed_parameter_default_text(result, value.span).should eq("1")
   end
 
   it "admits shared arithmetic in a typed parameter default" do

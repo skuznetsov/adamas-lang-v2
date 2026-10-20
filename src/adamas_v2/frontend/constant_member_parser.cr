@@ -34,11 +34,13 @@ module AdamasV2
         @session.unsupported(rhs_token.span, "nominal constant assignment value must follow '=' with horizontal spacing")
       end
 
-      value = @session.with_bindings(Set(String).new) do
-        if rhs_token.kind.double_colon?
-          @expressions.parse_path("nominal constant value")
-        else
-          @expressions.parse(StatementContext::NominalBody)
+      value = @session.with_constant_assignment_rhs_scope do
+        @session.with_bindings(Set(String).new) do
+          if rhs_token.kind.double_colon?
+            @expressions.parse_path("nominal constant value")
+          else
+            @expressions.parse(StatementContext::NominalBody)
+          end
         end
       end
       value_span = @session.span_for(value)

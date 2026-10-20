@@ -261,15 +261,8 @@ describe "nominal block-if assignment conditions" do
 
   it "rejects valid but out-of-slice assignment forms without publishing a tree" do
     cases = [
-      {"instance-variable target", "@selected = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"discard target", "_ = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"class-variable target", "@@selected = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"indexed target", "items[0] = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"compound target", "other += image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"chained RHS assignment", "selected = other = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"parenthesized assignment", "(selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"assignment in call argument", "identity(selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
-      {"assignment in operator operand", "image + (selected = image)", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
     ]
 
     cases.each do |label, condition, expected_status, expected_code|
@@ -280,6 +273,99 @@ describe "nominal block-if assignment conditions" do
       issue.code.should eq(expected_code), label
       result.tree.should be_nil
       result.root.should be_nil
+    end
+  end
+
+  it "publishes measured assignment forms in block-if condition slots" do
+    cases = [
+      {"instance-variable target", "@selected = image", "plain", "@selected = image", "@selected", "image", "InstanceVariable"},
+      {"class-variable target", "@@selected = image", "plain", "@@selected = image", "@@selected", "image", "ClassVariable"},
+      {"indexed target", "items[0] = image", "index", "items[0] = image", "items[0]", "image", "Call"},
+      {"chained RHS assignment", "selected = other = image", "plain", "selected = other = image", "selected", "other = image", "Var"},
+      {"parenthesized assignment", "(selected = image)", "paren", "selected = image", "selected", "image", "Var"},
+      {"assignment in call argument", "identity(selected = image)", "call", "selected = image", "selected", "image", "Var"},
+      {"assignment in operator operand", "image + (selected = image)", "operator", "selected = image", "selected", "image", "Var"},
+    ]
+
+    cases.each do |label, condition_source, form, assignment_source, target_source, value_source, target_kind|
+      source = nominal_if_assignment_method(nominal_if_assignment_block_body(condition_source))
+      result = nominal_if_assignment_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+
+      tree = result.tree.not_nil!
+      control = tree.nodes.find(&.kind.if?).not_nil!
+      condition = tree.resolve(control.children.first)
+      assignment = case form
+                   when "plain"
+                     condition
+                   when "index"
+                     condition.kind.call?.should be_true
+                     condition.call_form.try(&.to_s).should eq("IndexWrite")
+                     condition.name.should eq("[]=")
+                     condition
+                   when "paren"
+                     condition.kind.to_s.should eq("ExpressionsParen")
+                     condition.children.size.should eq(1)
+                     tree.resolve(condition.children.first)
+                   when "call"
+                     condition.kind.call?.should be_true
+                     condition.name.should eq("identity")
+                     condition.children.size.should eq(1)
+                     tree.resolve(condition.children.first)
+                   when "operator"
+                     condition.kind.call?.should be_true
+                     condition.name.should eq("+")
+                     condition.children.size.should eq(2)
+                     rhs = tree.resolve(condition.children[1])
+                     rhs.kind.to_s.should eq("ExpressionsParen")
+                     rhs.children.size.should eq(1)
+                     tree.resolve(rhs.children.first)
+                   else
+                     raise "unexpected assignment condition form #{form}"
+                   end
+
+      nominal_if_assignment_source_text(result.revision, condition.span).should eq(condition_source)
+      nominal_if_assignment_source_text(result.revision, assignment.span).should eq(assignment_source)
+      assignment_start = source.index(assignment_source, source.index("    if ").not_nil!).not_nil!.to_i64
+      assignment.span.start_byte.should eq(assignment_start)
+      assignment.span.end_byte.should eq(assignment_start + assignment_source.bytesize)
+
+      if form == "index"
+        assignment.children.size.should eq(3)
+        receiver, index, value = assignment.children.map { |ref| tree.resolve(ref) }
+        receiver.kind.to_s.should eq("Var")
+        receiver.name.should eq("items")
+        nominal_if_assignment_source_text(result.revision, receiver.span).should eq("items")
+        index.kind.to_s.should eq("NumberLiteral")
+        nominal_if_assignment_source_text(result.revision, index.span).should eq("0")
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        value.name.should eq("image")
+        nominal_if_assignment_source_text(result.revision, value.span).should eq(value_source)
+      else
+        assignment.kind.assign?.should be_true
+        assignment.children.size.should eq(2)
+        target, value = assignment.children.map { |ref| tree.resolve(ref) }
+        target.kind.to_s.should eq(target_kind)
+        nominal_if_assignment_source_text(result.revision, target.span).should eq(target_source)
+        nominal_if_assignment_source_text(result.revision, value.span).should eq(value_source)
+
+        if label == "chained RHS assignment"
+          value.kind.assign?.should be_true
+          nested_target, nested_value = value.children.map { |ref| tree.resolve(ref) }
+          nested_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+          nested_target.name.should eq("other")
+          nested_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+          nested_value.name.should eq("image")
+          nominal_if_assignment_source_text(result.revision, nested_target.span).should eq("other")
+          nominal_if_assignment_source_text(result.revision, nested_value.span).should eq("image")
+        else
+          value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+          value.name.should eq("image")
+        end
+      end
+
+      tree.resolve(control.children[1]).kind.number_literal?.should be_true
+      tree.resolve(control.children[2]).kind.number_literal?.should be_true
     end
   end
 
@@ -346,14 +432,24 @@ describe "nominal block-if assignment conditions" do
     missing_end.root.should be_nil
   end
 
-  it "keeps assignment out of return condition slots" do
+  it "admits a plain assignment in an existing Return value slot" do
     return_assignment = nominal_if_assignment_parse(
       nominal_if_assignment_method("    return fresh = image")
     )
-    return_assignment.status.should eq(AdamasV2::ParseStatus::Unsupported), return_assignment.issue.try(&.message)
-    return_assignment.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    return_assignment.tree.should be_nil
-    return_assignment.root.should be_nil
+    return_assignment.status.should eq(AdamasV2::ParseStatus::Complete), return_assignment.issue.try(&.message)
+
+    tree = return_assignment.tree.not_nil!
+    return_node = tree.nodes.find(&.kind.return?).not_nil!
+    return_node.children.size.should eq(1)
+    assignment = tree.resolve(return_node.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("fresh")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    value.name.should eq("image")
+    nominal_if_assignment_source_text(return_assignment.revision, assignment.span).should eq("fresh = image")
+    nominal_if_assignment_source_text(return_assignment.revision, return_node.span).should eq("return fresh = image")
   end
 
   it "admits a simple local assignment in a middle elsif condition slot" do
@@ -382,20 +478,72 @@ describe "nominal block-if assignment conditions" do
     nominal_if_assignment_source_text(result.revision, following.span).should start_with("elsif other")
   end
 
-  it "keeps assignment in postfix and function-condition slots outside this statement grant" do
+  it "keeps a call-block condition outside the common condition assignment grammar" do
+    source = "class Probe\n  def run(image : Int32) : Int32\n    if selected = image.each do\n      1\n    end\n      1\n    else\n      2\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "publishes assignments in admitted Unless, postfix If, and function If conditions" do
     sources = [
-      "class Probe\n  def run(image : Int32) : Int32\n    if selected = image.each do\n      1\n    end\n      1\n    else\n      2\n    end\n  end\nend\n",
-      "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    end\n  end\nend\n",
-      "class Probe\n  def run(image : Int32) : Int32\n    1 if selected = image\n  end\nend\n",
-      "def function() : Int32\n  if selected = 1\n    1\n  else\n    2\n  end\nend\n",
+      {
+        "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    end\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::Unless,
+        "selected = image",
+      },
+      {
+        "class Probe\n  def run(image : Int32) : Int32\n    1 if selected = image\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::If,
+        "selected = image",
+      },
+      {
+        "def function() : Int32\n  if selected = 1\n    1\n  else\n    2\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::If,
+        "selected = 1",
+      },
     ]
 
-    sources.each do |source|
+    sources.each do |fixture|
+      source = fixture[0]
+      control_kind = fixture[1]
+      condition_source = fixture[2]
       result = nominal_if_assignment_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      result.tree.should be_nil
-      result.root.should be_nil
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      control = tree.nodes.find do |node|
+        node.kind == control_kind && !node.children.empty? && tree.resolve(node.children.first).kind.assign?
+      end.not_nil!
+      assignment = tree.resolve(control.children.first)
+      target, value = assignment.children.map { |ref| tree.resolve(ref) }
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("selected")
+      nominal_if_assignment_source_text(result.revision, assignment.span).should eq(condition_source)
+
+      case control_kind
+      when AdamasV2::SyntaxNodeKind::Unless
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        value.name.should eq("image")
+        tree.resolve(control.children[1]).kind.number_literal?.should be_true
+        tree.resolve(control.children[2]).kind.nop?.should be_true
+      when AdamasV2::SyntaxNodeKind::If
+        if source.starts_with?("def function")
+          value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+          tree.resolve(control.children[1]).kind.number_literal?.should be_true
+          tree.resolve(control.children[2]).kind.number_literal?.should be_true
+          function_body = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::FunctionBody }.not_nil!
+          function_body.children.should contain(control.ref)
+        else
+          value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+          value.name.should eq("image")
+          tree.resolve(control.children[1]).kind.number_literal?.should be_true
+          tree.resolve(control.children[2]).kind.nop?.should be_true
+        end
+      else
+        raise "unexpected condition kind #{control_kind}"
+      end
     end
   end
 
@@ -427,6 +575,26 @@ describe "nominal block-if assignment conditions" do
       result.revision,
       AdamasV2::SourceSpan.new(result.revision, then_body.span.end_byte, else_body.span.start_byte)
     ).should contain("else")
+  end
+
+  it "publishes a local assignment in an explicit-else unless condition" do
+    source = "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    else\n      2\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.unless?).not_nil!
+    assignment = tree.resolve(control.children.first)
+    assignment.kind.assign?.should be_true
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.to_s.should eq("Var")
+    value.kind.to_s.should eq("Var")
+    nominal_if_assignment_source_text(result.revision, target.span).should eq("selected")
+    nominal_if_assignment_source_text(result.revision, value.span).should eq("image")
+    nominal_if_assignment_source_text(result.revision, assignment.span).should eq("selected = image")
+    nominal_if_assignment_source_text(result.revision, control.span).should eq("unless selected = image\n      1\n    else\n      2\n    end")
+    tree.resolve(control.children[1]).kind.number_literal?.should be_true
+    tree.resolve(control.children[2]).kind.number_literal?.should be_true
   end
 
   it "anchors an empty unless then branch at else and accepts CRLF nesting" do
@@ -490,7 +658,6 @@ describe "nominal block-if assignment conditions" do
     sources = [
       "class Probe\n  def run : Int32\n    unless true\n      1\n    elsif false\n      2\n    else\n      3\n    end\n  end\nend\n",
       "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n    end\n  end\nend\n",
-      "class Probe\n  def run(image : Int32) : Int32\n    unless selected = image\n      1\n    else\n      2\n    end\n  end\nend\n",
       "def function() : Int32\n  unless true\n    1\n  else\n    2\n  end\nend\n",
       "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n      case 1\n      when 1\n        2\n      end\n    end\n  end\nend\n",
     ]

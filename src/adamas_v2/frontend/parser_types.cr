@@ -40,31 +40,6 @@ module AdamasV2
     RightBrace
   end
 
-  # One statement-local permission to select an indexed write instead of an
-  # indexed read. It is minted at ParserRun.parse_statement's actual entry,
-  # never by a recursive expression callback at its current cursor position.
-  private class IndexWriteStatementGrant
-    getter origin_start_byte : Int64
-    getter allows_call_block_body : Bool
-
-    @consumed : Bool
-
-    def initialize(@origin_start_byte : Int64, @allows_call_block_body : Bool)
-      @consumed = false
-    end
-
-    def claim!(receiver_start_byte : Int64) : Bool
-      return false if @consumed || receiver_start_byte != @origin_start_byte
-
-      @consumed = true
-      true
-    end
-
-    def consumed? : Bool
-      @consumed
-    end
-  end
-
   private alias StatementContinuation = Proc(StatementContext, StatementSlot, NodeRef)
   private alias ExpressionContinuation = Proc(StatementContext, NodeRef)
   private alias CaseSubjectContinuation = Proc(StatementContext, NodeRef)

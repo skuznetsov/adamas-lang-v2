@@ -206,16 +206,58 @@ describe "plain local assignment in a While condition" do
     result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
   end
 
-  it "does not grant specialized targets or nested assignment" do
-    fixtures = {
-      "instance-variable target" => "class C\n  def run : Bool\n    while @flag = false\n      true\n    end\n  end\nend\n",
-      "parenthesized assignment" => "class C\n  def run : Bool\n    while (flag = true)\n      flag\n    end\n  end\nend\n",
-    }
-    fixtures.each do |label, source|
-      result = while_condition_assignment_parse(source, label)
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
-      result.tree.should be_nil, label
-    end
+  it "admits an instance-variable assignment in an existing While condition" do
+    source = "class C\n  def run : Bool\n    while @flag = false\n      true\n    end\n  end\nend\n"
+    result = while_condition_assignment_parse(source, "instance-variable-target")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    loop_node = while_condition_assignment_node(tree)
+    condition = tree.resolve(loop_node.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = condition.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@flag")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    while_condition_assignment_text(result.revision, condition.span).should eq("@flag = false")
+    tree.resolve(loop_node.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+  end
+
+  it "publishes a parenthesized assignment in a While condition" do
+    source = "class C\n  def run : Bool\n    while (flag = true)\n      flag\n    end\n  end\nend\n"
+    result = while_condition_assignment_parse(source, "parenthesized-assignment")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    loop_node = while_condition_assignment_node(tree)
+    condition, body = loop_node.children.map { |ref| tree.resolve(ref) }
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    condition.span.start_byte.should eq(35)
+    condition.span.end_byte.should eq(48)
+    while_condition_assignment_text(result.revision, condition.span).should eq("(flag = true)")
+
+    assignment = tree.resolve(condition.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.span.start_byte.should eq(36)
+    assignment.span.end_byte.should eq(47)
+    while_condition_assignment_text(result.revision, assignment.span).should eq("flag = true")
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("flag")
+    target.span.start_byte.should eq(36)
+    target.span.end_byte.should eq(40)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    value.value.should eq("true")
+    value.span.start_byte.should eq(43)
+    value.span.end_byte.should eq(47)
+
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body.name.should eq("flag")
+    body.span.start_byte.should eq(55)
+    body.span.end_byte.should eq(59)
+    loop_node.span.start_byte.should eq(29)
+    loop_node.span.end_byte.should eq(67)
+    while_condition_assignment_text(result.revision, loop_node.span).should eq("while (flag = true)\n      flag\n    end")
   end
 
   it "preserves compound assignment to a pre-bound local in the While condition" do

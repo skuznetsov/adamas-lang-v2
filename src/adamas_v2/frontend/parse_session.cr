@@ -13,6 +13,8 @@ module AdamasV2
     @call_block_body_opening_starts : Array(Int64?)
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
+    @definition_scope_depth : Int32
+    @constant_assignment_rhs_scope_depth : Int32
     @exclusive_index_range_method_scopes : Array(Bool)
     @exclusive_index_range_bound_names : Array(Set(String))
     @exclusive_index_range_statement_depth : Int32
@@ -40,6 +42,8 @@ module AdamasV2
       @call_block_body_opening_starts = [] of Int64?
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
+      @definition_scope_depth = 0
+      @constant_assignment_rhs_scope_depth = 0
       @exclusive_index_range_method_scopes = [] of Bool
       @exclusive_index_range_bound_names = [] of Set(String)
       @exclusive_index_range_statement_depth = 0
@@ -205,6 +209,37 @@ module AdamasV2
       ensure
         @empty_typed_hash_preflight_depth -= 1
         @cursor.select_context(previous)
+      end
+    end
+
+    # Tracks admitted Crystal `def` syntax while parsing its complete
+    # signature and body. This is lexical parser state, independent of
+    # statement ownership and local bindings.
+    def definition_scope? : Bool
+      @definition_scope_depth > 0
+    end
+
+    def with_definition_scope(&block : -> T) : T forall T
+      @definition_scope_depth += 1
+      begin
+        yield
+      ensure
+        @definition_scope_depth -= 1
+      end
+    end
+
+    # Constant initializer expressions have a separate lexical restriction:
+    # a nested Path assignment is rejected even outside a method definition.
+    def constant_assignment_rhs? : Bool
+      @constant_assignment_rhs_scope_depth > 0
+    end
+
+    def with_constant_assignment_rhs_scope(&block : -> T) : T forall T
+      @constant_assignment_rhs_scope_depth += 1
+      begin
+        yield
+      ensure
+        @constant_assignment_rhs_scope_depth -= 1
       end
     end
 

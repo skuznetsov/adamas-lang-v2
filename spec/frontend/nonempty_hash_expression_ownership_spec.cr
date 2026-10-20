@@ -320,7 +320,7 @@ describe "nonempty hash immutable ownership" do
           expected_hash_child_text: role_text
         )
       end
-      rejection.message.not_nil!.should eq("parenthesized Expressions nodes require one ordinary expression child and no payload")
+      rejection.message.not_nil!.should eq("parenthesized Expressions nodes require one expression child and no payload")
     end
   end
 
@@ -343,7 +343,7 @@ describe "nonempty hash immutable ownership" do
           expected_hash_child_text: role_text
         )
       end
-      rejection.message.not_nil!.should eq("parenthesized Expressions nodes require one ordinary expression child and no payload")
+      rejection.message.not_nil!.should eq("parenthesized Expressions nodes require one expression child and no payload")
     end
   end
 

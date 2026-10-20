@@ -925,17 +925,35 @@ describe AdamasV2::Parser do
     exhausted_issue = exhausted.issue.not_nil!
     exhausted_issue.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
     exhausted_range = exhausted_issue.range.as(AdamasV2::SourceSpan)
-    exhausted_range.start_byte.should eq(18_i64)
-    exhausted_range.end_byte.should eq(19_i64)
+    exhausted_range.start_byte.should eq(20_i64)
+    exhausted_range.end_byte.should eq(20_i64)
   end
 
-  it "rejects malformed class variables and keeps writes outside nominal members unsupported" do
+  it "admits plain class-variable assignment in a method expression body" do
+    source = "class A\n  def value\n    @@lock = 1\n  end\nend\n"
+    result = nominal_parser_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find(&.kind.assign?).not_nil!
+    nominal_source_text(assignment.span, result.revision).should eq("@@lock = 1")
+    assignment.children.size.should eq(2)
+
+    target = tree.resolve(assignment.children[0])
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@lock")
+    nominal_source_text(target.span, result.revision).should eq("@@lock")
+
+    value = tree.resolve(assignment.children[1])
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_source_text(value.span, result.revision).should eq("1")
+  end
+
+  it "rejects malformed class variables and unsupported typed declarations" do
     {
-      "class A\n  @@\nend\n"                               => AdamasV2::ParseStatus::Rejected,
-      "class A\n  @@9bad = 1\nend\n"                       => AdamasV2::ParseStatus::Rejected,
-      "class A\n  @@value =\nend\n"                        => AdamasV2::ParseStatus::Rejected,
-      "class A\n  @@lock : Int32\nend\n"                   => AdamasV2::ParseStatus::Unsupported,
-      "class A\n  def value\n    @@lock = 1\n  end\nend\n" => AdamasV2::ParseStatus::Unsupported,
+      "class A\n  @@\nend\n"             => AdamasV2::ParseStatus::Rejected,
+      "class A\n  @@9bad = 1\nend\n"     => AdamasV2::ParseStatus::Rejected,
+      "class A\n  @@value =\nend\n"      => AdamasV2::ParseStatus::Rejected,
+      "class A\n  @@lock : Int32\nend\n" => AdamasV2::ParseStatus::Unsupported,
     }.each do |source, status|
       result = nominal_parser_result(source)
       result.status.should eq(status), source
@@ -1118,17 +1136,30 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "rejects ClassVariable assignments outside a uniquely owned nominal body after valid local shapes" do
-    context_error = "ClassVariable Assign must be a direct member of a uniquely owned ModuleDef/ClassDef NominalBody"
-    [
-      {"@@value = 1", AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", AdamasV2::SyntaxNodeKind::Assign},
-      {"@@value = 1", AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", AdamasV2::SyntaxNodeKind::MethodBody},
-      {"@@value = 1", AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", AdamasV2::SyntaxNodeKind::NominalBody},
-    ].each do |source, target_kind, target_name, root_kind|
-      error = expect_raises(ArgumentError) do
-        forged_assignment_tree(source, target_kind, target_name, root_kind)
+  it "validates ClassVariable assignment shape without a nominal-owner permission" do
+    source = "@@value = 1"
+    [AdamasV2::SyntaxNodeKind::Assign, AdamasV2::SyntaxNodeKind::MethodBody, AdamasV2::SyntaxNodeKind::NominalBody].each do |root_kind|
+      tree = forged_assignment_tree(source, AdamasV2::SyntaxNodeKind::ClassVariable, "@@value", root_kind)
+      root = tree.resolve(tree.root)
+      if root_kind == AdamasV2::SyntaxNodeKind::Assign
+        root.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+        assignment = root
+      else
+        root.kind.should eq(root_kind)
+        root.children.size.should eq(1)
+        assignment = tree.resolve(root.children.first)
+        assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
       end
-      error.message.should eq(context_error)
+
+      nominal_source_text(assignment.span, tree.revision).should eq(source)
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+      target.name.should eq("@@value")
+      nominal_source_text(target.span, tree.revision).should eq("@@value")
+      value = tree.resolve(assignment.children.last)
+      value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      nominal_source_text(value.span, tree.revision).should eq("1")
     end
   end
 
@@ -1676,5 +1707,16 @@ describe AdamasV2::Parser do
     result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
     result.tree.should be_nil
     result.root.should be_nil
+  end
+
+  it "bounds recursive right-associative assignment nesting" do
+    short = nominal_parser_result("value = 1\n", AdamasV2::ParseBudget.new(max_nesting: 1))
+    short.status.should eq(AdamasV2::ParseStatus::Complete)
+    short.tree.should_not be_nil
+
+    chain = nominal_parser_result("outer = inner = 1\n", AdamasV2::ParseBudget.new(max_nesting: 1))
+    chain.status.should eq(AdamasV2::ParseStatus::BudgetExceeded)
+    chain.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NestingLimit)
+    chain.tree.should be_nil
   end
 end
