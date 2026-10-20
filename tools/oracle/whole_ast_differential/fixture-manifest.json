@@ -1,0 +1,161 @@
+{
+  "schema": "common-control-ast-diff/v1",
+  "status": "FROZEN_FIXTURE_CORPUS",
+  "purpose": "Fixed 15-fixture corpus for per-run whole-root normalized AST comparison. Fixture source_repo_path fields are provenance only; runtime reads only the vendored fixture bytes.",
+  "projection_schema": "common-control-ast-normalized/v1",
+  "comparison_root": {
+    "pin_strategy": "parser_return_value",
+    "candidate_strategy": "syntax_tree_root",
+    "wrapper_tag": "root"
+  },
+  "pin_authority": {
+    "crystal_version": "1.21.1",
+    "crystal_sha256": "0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8",
+    "parser_source_sha256": "547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8",
+    "lexer_source_sha256": "613421a39cd73bb47d251e9b3fff98768d5e3a9be0977a1c3b802385e5cf144d",
+    "ast_source_sha256": "4d66c0ea89fed790eae6955a810633c446ab9fc3a5e277785b6a83ee6582a912"
+  },
+  "candidate_preparation_anchor": {
+    "git_head": "fb708f6cd9668ba7eb3beeedc2c6a874aa4acce7",
+    "source_sha256": {
+      "src/adamas_v2.cr": "beda8c18411aa2d1b5259615fbb048ee91b8fa96dfc2716464d7307ea915bd9f",
+      "src/adamas_v2/frontend/parser.cr": "42be20ce922928255892d35494755302a5d4e99863a9507c6966d669f7e49c02",
+      "src/adamas_v2/frontend/parser_types.cr": "a64d7e2c0688a8287ceb5f91bc4dc5b4bad974c5f3901fceb2985b5c5904e8c0",
+      "src/adamas_v2/frontend/source_revision.cr": "76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f",
+      "src/adamas_v2/frontend/source_span_syntax_payloads.cr": "dff047553072ca660485da7ac711b1e70fb96b3797f1be86fd9ef9b3236cfcb8",
+      "src/adamas_v2/frontend/syntax_node.cr": "83794b8b1e32a633e217735a5464b58194af468d279a81125cc6f5d42c9a691c",
+      "src/adamas_v2/frontend/syntax_tree.cr": "f135faf14a4e4a2754dc17667703e8c414ac048d181787eaaaa072bf252c2a7d",
+      "src/adamas_v2/frontend/case_parser.cr": "9be732d7780e64201b813f0a7353e7bf32c86d489e72a121142a2532cb30d179",
+      "src/adamas_v2/frontend/prefix_conditional_parser.cr": "00f7ed4caa9e282bd33010c6152b1c9effa02907081996b38dd37d753d2f1cbc"
+    },
+    "refresh_before_execution": true
+  },
+  "fixtures": [
+    {
+      "id": "01-case-subject-if",
+      "path": "fixtures/01-case-subject-if.cr",
+      "bytes": 56,
+      "sha256": "3d19b916ec34cf61f390979df5e923882214413d3eaa2e7bec42329631b356ed",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "spec/frontend/fixtures/common_if/08-top-level-case-subject-if.cr"
+    },
+    {
+      "id": "02-empty-then-if",
+      "path": "fixtures/02-empty-then-if.cr",
+      "bytes": 21,
+      "sha256": "7ba6d63bf2affb4a9238a195c9be7dd4f758813767e8c64681312b5c4f8e33c5",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "spec/frontend/fixtures/common_if/14-pin-only-empty-then.cr"
+    },
+    {
+      "id": "03-empty-else-if",
+      "path": "fixtures/03-empty-else-if.cr",
+      "bytes": 21,
+      "sha256": "7110daf1cf72bc9ce2c807e37673e315ef9fa17eb2db6866fad1ea67aaeaeffe",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "spec/frontend/fixtures/common_if/15-pin-only-empty-else.cr"
+    },
+    {
+      "id": "04-if-explicit-else",
+      "path": "fixtures/04-if-explicit-else.cr",
+      "bytes": 25,
+      "sha256": "f16b54b4dcd09a4121b18549ee4ae067b685af5161bf0d2a0297c4ed07759243",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/04-if-explicit-else.cr"
+    },
+    {
+      "id": "05-if-missing-else",
+      "path": "fixtures/05-if-missing-else.cr",
+      "bytes": 16,
+      "sha256": "468a7396ffaf521449d68c1b369d78f05793c0bbb6bbed53f3227a111c233ed1",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/05-if-missing-else.cr"
+    },
+    {
+      "id": "06-unless-explicit-else",
+      "path": "fixtures/06-unless-explicit-else.cr",
+      "bytes": 29,
+      "sha256": "32ef606cff198422aae59e58e9aeabd75cdb5cfdaa60e0f63ecaf5129109c76b",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/06-unless-explicit-else.cr"
+    },
+    {
+      "id": "07-if-elsif-chain",
+      "path": "fixtures/07-if-elsif-chain.cr",
+      "bytes": 43,
+      "sha256": "8de2b7d685f36dc0fb1eddf559b394fefbeb606c99b146c91ea37978ac4b3dd2",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/07-if-elsif-chain.cr"
+    },
+    {
+      "id": "08-nested-if-condition",
+      "path": "fixtures/08-nested-if-condition.cr",
+      "bytes": 54,
+      "sha256": "83df185ce9010084c8f8fe0e08249efdd26e4c9d1cd48ac1121c9a64f1724981",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/08-nested-if-condition.cr"
+    },
+    {
+      "id": "09-nested-unless-arm",
+      "path": "fixtures/09-nested-unless-arm.cr",
+      "bytes": 61,
+      "sha256": "0740e425a888721996562603f1ed61ea031cc8953892ae4f4f6f18f5249dc601",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/09-nested-unless-arm.cr"
+    },
+    {
+      "id": "10-parenthesized-if-root",
+      "path": "fixtures/10-parenthesized-if-root.cr",
+      "bytes": 39,
+      "sha256": "2d5fc14449da8b6f61d1c653743f55c22cd18bf8dee510518ceb0fe204099755",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/10-parenthesized-if-root.cr"
+    },
+    {
+      "id": "11-bare-call-implicit",
+      "path": "fixtures/11-bare-call-implicit.cr",
+      "bytes": 7,
+      "sha256": "d4169ac586761c1e922c624e2655466dea2b3266c3c9af4c88b08908f8a12ce8",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/11-bare-call-implicit.cr"
+    },
+    {
+      "id": "12-bare-call-parenthesized",
+      "path": "fixtures/12-bare-call-parenthesized.cr",
+      "bytes": 9,
+      "sha256": "305ca7afd4caccbaa84df972da4d40ec8fefc5201ad35860000472a0595f2c2d",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/12-bare-call-parenthesized.cr"
+    },
+    {
+      "id": "13-case-ordered-conditions-and-arms",
+      "path": "fixtures/13-case-ordered-conditions-and-arms.cr",
+      "bytes": 49,
+      "sha256": "f0fbee180235de910b0f37cd9b137df618c33467fec4aa68e760ca8ab04d4908",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/13-case-ordered-conditions-and-arms.cr"
+    },
+    {
+      "id": "14-if-ordered-statement-bodies",
+      "path": "fixtures/14-if-ordered-statement-bodies.cr",
+      "bytes": 44,
+      "sha256": "1a5c43d4d6602033f4cc1627e62f1feeca903c00682d6e84e6e1be45ac480b58",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/14-if-ordered-statement-bodies.cr"
+    },
+    {
+      "id": "15-case-ordered-statement-bodies",
+      "path": "fixtures/15-case-ordered-statement-bodies.cr",
+      "bytes": 64,
+      "sha256": "db6515915603683bbd183e9b4bcd28bc9d293d3d4e1fc0a8b58a28d63d8c7be5",
+      "expected_pin_parser_status": "ast",
+      "source_repo_path": "proposed/spec/frontend/fixtures/common_control_ast_corpus/15-case-ordered-statement-bodies.cr"
+    }
+  ],
+  "proposed_repository_paths": [],
+  "reused_repository_paths": [
+    "spec/frontend/fixtures/common_if/08-top-level-case-subject-if.cr",
+    "spec/frontend/fixtures/common_if/14-pin-only-empty-then.cr",
+    "spec/frontend/fixtures/common_if/15-pin-only-empty-else.cr"
+  ]
+}

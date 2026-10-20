@@ -1,0 +1,316 @@
+"""Pure-stdlib falsifiers for the offline normalized-AST comparator contract."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import compare_normalized_ast as diff
+
+
+SOURCE = b"case if flag\n  1\nelse\n  2\nend\nwhen 1\n  10\nelse\n  20\nend\n"
+FIXTURE_ID = "case-subject-if-08"
+
+
+def number(text):
+    return {"tag": "number", "text": text, "kind": "i32"}
+
+
+def var(name):
+    return {"tag": "var", "name": name}
+
+
+def if_node(condition=None, then=None, otherwise=None):
+    return {
+        "tag": "if",
+        "condition": condition if condition is not None else var("flag"),
+        "then": then if then is not None else number("1"),
+        "else": otherwise if otherwise is not None else number("2"),
+    }
+
+
+def when(condition, body):
+    return {"tag": "when", "conditions": [condition], "body": body}
+
+
+def case_node(subject=None, whens=None, otherwise=None):
+    return {
+        "tag": "case",
+        "subject": subject if subject is not None else if_node(),
+        "whens": whens if whens is not None else [when(number("1"), number("10"))],
+        "else": otherwise if otherwise is not None else number("20"),
+    }
+
+
+def root(value=None, kind="case"):
+    return {"tag": "root", "kind": kind, "value": value if value is not None else case_node()}
+
+
+def fixture_manifest(source=SOURCE):
+    digest = hashlib.sha256(source).hexdigest()
+    return {
+        "schema": "common-control-ast-diff/v1",
+        "status": "FROZEN_FIXTURE_CORPUS",
+        "purpose": "one authenticated structural differential",
+        "projection_schema": "common-control-ast-normalized/v1",
+        "comparison_root": {
+            "pin_strategy": "parser_return_value",
+            "candidate_strategy": "syntax_tree_root",
+            "wrapper_tag": "root",
+        },
+        "pin_authority": {
+            "crystal_version": "1.21.1",
+            "crystal_sha256": "0" * 64,
+            "parser_source_sha256": "1" * 64,
+            "lexer_source_sha256": "2" * 64,
+            "ast_source_sha256": "3" * 64,
+        },
+        "candidate_preparation_anchor": {
+            "git_head": "a" * 40,
+            "source_sha256": {"src/adamas_v2.cr": "4" * 64},
+            "refresh_before_execution": True,
+        },
+        "fixtures": [{
+            "id": FIXTURE_ID,
+            "path": "fixtures/08-top-level-case-subject-if.cr",
+            "bytes": len(source),
+            "sha256": digest,
+            "expected_pin_parser_status": "ast",
+            "source_repo_path": "spec/frontend/fixtures/common_if/08-top-level-case-subject-if.cr",
+        }],
+        "proposed_repository_paths": [],
+        "reused_repository_paths": ["spec/frontend/common_if_grammar_spec.cr"],
+    }
+
+
+def pin_record(normalized=None, **overrides):
+    record = {
+        "schema": diff.RECORD_SCHEMA,
+        "fixture": FIXTURE_ID,
+        "parser_status": "ast",
+        "source_sha256": hashlib.sha256(SOURCE).hexdigest(),
+        "projection_status": "mapped",
+        "normalized": copy.deepcopy(root() if normalized is None else normalized),
+    }
+    record.update(overrides)
+    return record
+
+
+def candidate_record(normalized=None, status="complete", **overrides):
+    record = {
+        "schema": diff.RECORD_SCHEMA,
+        "fixture": FIXTURE_ID,
+        "parser_status": status,
+        "source_sha256": hashlib.sha256(SOURCE).hexdigest(),
+        "projection_status": "mapped",
+        "normalized": copy.deepcopy(root() if normalized is None else normalized),
+    }
+    if status in {"unsupported", "rejected", "budgetexceeded"}:
+        record.pop("projection_status")
+        record.pop("normalized")
+        record["issue"] = {
+            "tag": "issue",
+            "code": "UnsupportedSyntax",
+            "message": "outside slice",
+            "range": {"tag": "range", "start_byte": 0, "end_byte": 1},
+        }
+    record.update(overrides)
+    return record
+
+
+class ComparatorContractTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "fixtures").mkdir()
+        (self.root / "fixtures/08-top-level-case-subject-if.cr").write_bytes(SOURCE)
+        self.manifest = fixture_manifest()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def assert_contract_error(self, action, fragment=None):
+        with self.assertRaises(diff.ContractError) as caught:
+            action()
+        if fragment:
+            self.assertIn(fragment, str(caught.exception))
+
+    def compare(self, pin=None, candidate=None, manifest=None):
+        manifest = self.manifest if manifest is None else manifest
+        pin = [pin_record()] if pin is None else pin
+        candidate = [candidate_record()] if candidate is None else candidate
+        return diff.compare_records(manifest, self.root, pin, candidate)
+
+    def test_positive_exact_root_match(self):
+        result = self.compare()
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+    def test_nested_node_mismatch_reports_path(self):
+        altered = root()
+        altered["value"]["subject"]["condition"] = var("other")
+        result = self.compare(candidate=[candidate_record(altered)])
+        row = result["results"][0]
+        self.assertEqual(row["outcome"], "ast_shape_mismatch")
+        self.assertEqual(row["difference"]["path"], "$.value.subject.condition.name")
+
+    def test_ordered_children_are_not_sorted(self):
+        expected = root({"tag": "seq", "items": [var("first"), var("second")]}, kind="seq")
+        actual = root({"tag": "seq", "items": [var("second"), var("first")]}, kind="seq")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(actual)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.items[0].name")
+
+    def test_candidate_must_compare_actual_root_not_find_case_descendant(self):
+        actual_root = root({"tag": "seq", "items": [case_node()]}, kind="seq")
+        result = self.compare(candidate=[candidate_record(actual_root)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.kind")
+
+    def test_mapped_records_require_the_outer_root_wrapper(self):
+        malformed = case_node()
+        self.assert_contract_error(
+            lambda: self.compare(pin=[pin_record(malformed)]),
+            "outer root wrapper",
+        )
+        self.assert_contract_error(
+            lambda: self.compare(candidate=[candidate_record(malformed)]),
+            "outer root wrapper",
+        )
+
+    def test_root_wrapper_cannot_be_smuggled_into_a_descendant(self):
+        malformed = root()
+        malformed["value"]["subject"] = root(var("nested"), kind="var")
+        self.assert_contract_error(
+            lambda: self.compare(candidate=[candidate_record(malformed)]),
+            "reserved tag 'root'",
+        )
+
+    def test_when_node_is_allowed_only_in_case_whens(self):
+        malformed = root(case_node(otherwise=when(var("flag"), number("1"))))
+        self.assert_contract_error(
+            lambda: self.compare(candidate=[candidate_record(malformed)]),
+            "reserved tag 'when'",
+        )
+
+    def test_fixture_source_tampering_is_rejected(self):
+        path = self.root / "fixtures/08-top-level-case-subject-if.cr"
+        path.write_bytes(SOURCE + b"\n")
+        self.assert_contract_error(lambda: diff.authenticate_fixtures(self.manifest, self.root), "authentication failed")
+
+    def test_probe_source_digest_must_match_authenticated_bytes(self):
+        bad = pin_record(source_sha256="f" * 64)
+        self.assert_contract_error(lambda: self.compare(pin=[bad]), "source hash")
+
+    def test_empty_manifest_fixtures_are_rejected(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["fixtures"] = []
+        self.assert_contract_error(lambda: diff.validate_manifest(manifest), "nonempty")
+
+    def test_empty_or_duplicate_fixture_ids_are_rejected(self):
+        for ids in (("",), (FIXTURE_ID, FIXTURE_ID)):
+            manifest = copy.deepcopy(self.manifest)
+            first = manifest["fixtures"][0]
+            first["id"] = ids[0]
+            if len(ids) == 2:
+                second = copy.deepcopy(first)
+                second["path"] = "fixtures/other.cr"
+                second["id"] = ids[1]
+                manifest["fixtures"].append(second)
+            self.assert_contract_error(lambda m=manifest: diff.validate_manifest(m))
+
+    def test_mapped_record_without_normalized_tree_is_rejected(self):
+        pin = pin_record()
+        del pin["normalized"]
+        candidate = candidate_record()
+        del candidate["normalized"]
+        self.assert_contract_error(lambda: self.compare(pin=[pin]), "keys differ")
+        self.assert_contract_error(lambda: self.compare(candidate=[candidate]), "keys differ")
+
+    def test_incomparable_record_cannot_smuggle_normalized_tree(self):
+        row = pin_record(projection_status="incomparable", projection_error="unsupported")
+        self.assert_contract_error(lambda: self.compare(pin=[row]), "keys differ")
+
+    def test_unknown_node_fields_and_tags_are_rejected(self):
+        row = pin_record()
+        row["normalized"]["value"]["surprise"] = True
+        self.assert_contract_error(lambda: self.compare(pin=[row]), "keys differ")
+        row = pin_record()
+        row["normalized"]["value"]["tag"] = "hidden-case-descendant"
+        self.assert_contract_error(lambda: self.compare(pin=[row]), "unknown")
+
+    def test_numeric_kind_loss_is_rejected(self):
+        row = pin_record()
+        row["normalized"]["value"]["subject"]["then"]["kind"] = "i64"
+        self.assert_contract_error(lambda: self.compare(pin=[row]), "decimal i32")
+
+    def test_unknown_and_input_error_statuses_are_rejected(self):
+        for status in ("input_error", "future_status"):
+            row = pin_record(parser_status=status)
+            self.assert_contract_error(lambda r=row: self.compare(pin=[r]), "unsupported parser status")
+
+    def test_candidate_unknown_status_is_rejected(self):
+        for status in ("accepted", "input_error"):
+            row = candidate_record(status=status)
+            self.assert_contract_error(lambda r=row: self.compare(candidate=[r]), "unknown parser status")
+
+    def test_unknown_projection_status_is_rejected(self):
+        row = pin_record(projection_status="maybe")
+        self.assert_contract_error(lambda: self.compare(pin=[row]), "unknown or missing projection status")
+
+    def test_invalid_candidate_issue_range_is_rejected(self):
+        row = candidate_record(status="rejected")
+        row["issue"]["range"]["end_byte"] = len(SOURCE) + 1
+        self.assert_contract_error(lambda: self.compare(candidate=[row]), "invalid byte bounds")
+
+    def test_path_traversal_is_rejected(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["fixtures"][0]["path"] = "../outside.cr"
+        self.assert_contract_error(lambda: diff.validate_manifest(manifest), "relative POSIX path")
+
+    def test_record_count_and_order_must_exactly_match(self):
+        self.assert_contract_error(lambda: self.compare(pin=[]), "row count/order")
+        duplicate = [pin_record(), pin_record()]
+        self.assert_contract_error(lambda: self.compare(pin=duplicate), "row count/order")
+        extra = pin_record()
+        extra["fixture"] = "unlisted-fixture"
+        self.assert_contract_error(lambda: self.compare(pin=[extra]), "row count/order")
+
+    def test_unsupported_and_rejected_remain_distinct(self):
+        pin = pin_record()
+        unsupported = candidate_record(status="unsupported")
+        rejected = candidate_record(status="rejected")
+        self.assertEqual(diff.classify(pin, unsupported)["outcome"], "unsupported_gap")
+        self.assertEqual(diff.classify(pin, rejected)["outcome"], "rejection_disagreement")
+
+    def test_pin_syntax_error_and_candidate_acceptance_is_not_a_match(self):
+        pin = {
+            "schema": diff.RECORD_SCHEMA,
+            "fixture": FIXTURE_ID,
+            "parser_status": "syntax_error",
+            "source_sha256": hashlib.sha256(SOURCE).hexdigest(),
+            "message": "syntax error",
+            "line": 1,
+            "column": 1,
+        }
+        manifest = copy.deepcopy(self.manifest)
+        manifest["fixtures"][0]["expected_pin_parser_status"] = "syntax_error"
+        result = self.compare(pin=[pin], candidate=[candidate_record()], manifest=manifest)
+        self.assertEqual(result["results"][0]["outcome"], "candidate_accepts_pin_syntax_error")
+
+    def test_duplicate_json_object_keys_are_rejected(self):
+        path = self.root / "records.jsonl"
+        path.write_text('{"fixture":"x","fixture":"y"}\n', encoding="utf-8")
+        self.assert_contract_error(lambda: diff.load_jsonl(path, "test"), "duplicate JSON object key")
+
+    def test_symlink_fixture_is_rejected(self):
+        path = self.root / "fixtures/08-top-level-case-subject-if.cr"
+        real = self.root / "fixtures/real.cr"
+        path.rename(real)
+        path.symlink_to(real.name)
+        self.assert_contract_error(lambda: diff.authenticate_fixtures(self.manifest, self.root), "symlink")
+
+
+if __name__ == "__main__":
+    unittest.main()
