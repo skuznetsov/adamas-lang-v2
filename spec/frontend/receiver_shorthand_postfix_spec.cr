@@ -1,0 +1,313 @@
+require "../spec_helper"
+
+private def receiver_shorthand_postfix_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("receiver-shorthand-postfix", "mem://receiver-shorthand-postfix/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def receiver_shorthand_postfix_text(tree : AdamasV2::SyntaxTree, span : AdamasV2::SourceSpan) : String
+  String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def receiver_shorthand_postfix_descends_from?(
+  tree : AdamasV2::SyntaxTree,
+  root : AdamasV2::NodeRef,
+  target : AdamasV2::NodeRef,
+) : Bool
+  return true if root == target
+
+  tree.resolve(root).children.any? do |child|
+    receiver_shorthand_postfix_descends_from?(tree, child, target)
+  end
+end
+
+private def receiver_shorthand_postfix_tree(source : String, label : String) : AdamasV2::SyntaxTree
+  result = receiver_shorthand_postfix_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+  result.issue.should be_nil, label
+  result.tree.not_nil!
+end
+
+private def receiver_shorthand_postfix_assert_call!(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  method_name : String,
+  expected_form : AdamasV2::CallForm,
+  expected_prefix_kinds : Array(String),
+  expected_prefix_texts : Array(String),
+  has_receiver : Bool,
+) : AdamasV2::SyntaxNode
+  expected_prefix_kinds.size.should eq(expected_prefix_texts.size)
+  matches = tree.nodes.select do |node|
+    node.kind.call? && node.name == method_name && node.call_form == expected_form
+  end
+  matches.size.should eq(1), "expected one #{expected_form} call named #{method_name}"
+  call = matches.first
+  receiver_offset = has_receiver ? 1 : 0
+  call.children.size.should eq(receiver_offset + expected_prefix_kinds.size + 1)
+
+  if has_receiver
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("values")
+  end
+
+  prefix_refs = call.children[receiver_offset...call.children.size - 1]
+  prefix_nodes = prefix_refs.map { |ref| tree.resolve(ref) }
+  prefix_nodes.map(&.kind.to_s).should eq(expected_prefix_kinds)
+  prefix_nodes.map { |node| receiver_shorthand_postfix_text(tree, node.span) }.should eq(expected_prefix_texts)
+
+  block = tree.resolve(call.children.last)
+  block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+  block.name.should be_nil
+  block.value.should be_nil
+  block.name_span.should be_nil
+  block.call_form.should be_nil
+  block.children.size.should eq(1)
+  marker_start = source.index("&.").not_nil!.to_i64
+  block.span.start_byte.should eq(marker_start)
+
+  body_ref = block.children.first
+  body = tree.resolve(body_ref)
+  body.span.start_byte.should eq(marker_start + 1)
+  body.span.end_byte.should eq(block.span.end_byte)
+  receiver_placeholders = tree.nodes.select do |node|
+    node.kind.implicit_block_receiver? &&
+      receiver_shorthand_postfix_descends_from?(tree, body_ref, node.ref)
+  end
+  receiver_placeholders.size.should eq(1)
+  placeholder = receiver_placeholders.first
+  placeholder.name.should be_nil
+  placeholder.value.should be_nil
+  placeholder.name_span.should be_nil
+  placeholder.call_form.should be_nil
+  placeholder.children.should be_empty
+  placeholder.span.start_byte.should eq(marker_start + 1)
+  placeholder.span.end_byte.should eq(marker_start + 1)
+
+  body_suffix = tree.nodes.select do |node|
+    node.kind.call? && node.name == "name" && node.call_form == AdamasV2::CallForm::Receiver
+  end
+  body_suffix.size.should eq(1)
+  body_suffix.first.children.first.should eq(placeholder.ref)
+
+  call.name.should eq(method_name)
+  name_span = call.name_span.not_nil!
+  receiver_shorthand_postfix_text(tree, name_span).should eq(method_name)
+  expected_start = if has_receiver
+                     tree.resolve(call.children.first).span.start_byte
+                   else
+                     name_span.start_byte
+                   end
+  call.span.start_byte.should eq(expected_start)
+  call.span.end_byte.should be > block.span.end_byte
+  receiver_shorthand_postfix_text(tree, call.span).should end_with(")")
+  receiver_shorthand_postfix_text(tree, block.span).should start_with("&.")
+
+  tree.nodes.any? do |node|
+    node.kind.var? && node.name.try(&.matches?(/^__arg[0-9]+$/)) == true
+  end.should be_false, "the source contains no authored synthetic shorthand argument"
+  call
+end
+
+private def receiver_shorthand_postfix_method_source(expression : String) : String
+  [
+    "class ReceiverShorthandPostfixProbe\n",
+    "  def run(values : Array(Int32), fallback : Int32) : Int32\n",
+    "    #{expression}\n",
+    "  end\n",
+    "end\n",
+  ].join
+end
+
+private def receiver_shorthand_postfix_assert_not_published!(source : String, label : String) : Nil
+  result = receiver_shorthand_postfix_parse(source, label)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+  result.tree.should be_nil, label
+  result.root.should be_nil, label
+  result.issue.should_not be_nil, label
+end
+
+describe "receiver shorthand as a postfix call argument" do
+  it "publishes direct shorthand calls with zero, one, and multiple positional prefixes" do
+    {
+      {"direct-zero-prefix", "map(&.name)", [] of String, [] of String},
+      {"direct-one-prefix", "map(1, &.name)", ["NumberLiteral"], ["1"]},
+      {"direct-two-prefixes", "map(1, 2, &.name)", ["NumberLiteral", "NumberLiteral"], ["1", "2"]},
+    }.each do |(label, expression, kinds, texts)|
+      source = receiver_shorthand_postfix_method_source(expression)
+      tree = receiver_shorthand_postfix_tree(source, label)
+      receiver_shorthand_postfix_assert_call!(
+        tree,
+        source,
+        "map",
+        AdamasV2::CallForm::ParenthesizedDirectShorthand,
+        kinds,
+        texts,
+        false
+      )
+    end
+  end
+
+  it "preserves the legacy receiver-only form and publishes receiver calls with prefixes" do
+    legacy_source = receiver_shorthand_postfix_method_source("values.map(&.name)")
+    legacy_tree = receiver_shorthand_postfix_tree(legacy_source, "receiver-legacy-zero-prefix")
+    legacy_calls = legacy_tree.nodes.select do |node|
+      node.kind.call? && node.name == "map" && node.call_form == AdamasV2::CallForm::ReceiverParenthesizedShorthand
+    end
+    legacy_calls.size.should eq(1)
+    legacy_calls.first.children.size.should eq(2)
+    legacy_tree.resolve(legacy_calls.first.children.first).name.should eq("values")
+
+    {
+      {"receiver-one-prefix", "values.map(1, &.name)", ["NumberLiteral"], ["1"]},
+      {"receiver-two-prefixes", "values.map(1, 2, &.name)", ["NumberLiteral", "NumberLiteral"], ["1", "2"]},
+    }.each do |(label, expression, kinds, texts)|
+      source = receiver_shorthand_postfix_method_source(expression)
+      tree = receiver_shorthand_postfix_tree(source, label)
+      receiver_shorthand_postfix_assert_call!(
+        tree,
+        source,
+        "map",
+        AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments,
+        kinds,
+        texts,
+        true
+      )
+    end
+  end
+
+  it "admits a line break after the prefix comma" do
+    expression = "values.map(1,\n      &.name)"
+    source = receiver_shorthand_postfix_method_source(expression)
+    tree = receiver_shorthand_postfix_tree(source, "prefix-comma-newline")
+    receiver_shorthand_postfix_assert_call!(
+      tree,
+      source,
+      "map",
+      AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments,
+      ["NumberLiteral"],
+      ["1"],
+      true
+    )
+  end
+
+  it "admits a comment and line break after the prefix comma" do
+    expression = "values.map(1, # positional prefix\n      &.name)"
+    source = receiver_shorthand_postfix_method_source(expression)
+    tree = receiver_shorthand_postfix_tree(source, "prefix-comma-comment-newline")
+    receiver_shorthand_postfix_assert_call!(
+      tree,
+      source,
+      "map",
+      AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments,
+      ["NumberLiteral"],
+      ["1"],
+      true
+    )
+  end
+
+  it "composes with common positional expression forms" do
+    {
+      {"array-prefix", "map([1, 2], &.name)", "NonemptyArrayLiteral", "[1, 2]", false},
+      {"tuple-prefix", "values.map({1, 2}, &.name)", "TupleLiteral", "{1, 2}", true},
+      {"call-prefix", "map(render(1), &.name)", "Call", "render(1)", false},
+      {"grouped-prefix", "map((1 + 2), &.name)", "ExpressionsParen", "(1 + 2)", false},
+      {"index-read-prefix", "values.map(values[0], &.name)", "Call", "values[0]", true},
+    }.each do |(label, expression, prefix_kind, prefix_text, has_receiver)|
+      source = receiver_shorthand_postfix_method_source(expression)
+      tree = receiver_shorthand_postfix_tree(source, label)
+      expected_form = if has_receiver
+                        AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments
+                      else
+                        AdamasV2::CallForm::ParenthesizedDirectShorthand
+                      end
+      receiver_shorthand_postfix_assert_call!(
+        tree,
+        source,
+        "map",
+        expected_form,
+        [prefix_kind],
+        [prefix_text],
+        has_receiver
+      )
+
+      if label == "index-read-prefix"
+        map_call = tree.nodes.find do |node|
+          node.kind.call? && node.name == "map" && node.call_form == expected_form
+        end.not_nil!
+        prefix = tree.resolve(map_call.children[1])
+        prefix.kind.call?.should be_true
+        prefix.call_form.should eq(AdamasV2::CallForm::IndexRead)
+        prefix.name.should eq("[]")
+        receiver_shorthand_postfix_text(tree, prefix.span).should eq("values[0]")
+        prefix.children.size.should eq(2)
+        tree.resolve(prefix.children[0]).name.should eq("values")
+
+        index = tree.resolve(prefix.children[1])
+        index.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        receiver_shorthand_postfix_text(tree, index.span).should eq("0")
+      end
+    end
+  end
+
+  it "continues receiver chaining, grouping, and assignment around a prefixed shorthand" do
+    chained_source = receiver_shorthand_postfix_method_source("values.map(1, &.name).first")
+    chained_tree = receiver_shorthand_postfix_tree(chained_source, "receiver-chain-after-shorthand")
+    map_call = receiver_shorthand_postfix_assert_call!(
+      chained_tree,
+      chained_source,
+      "map",
+      AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments,
+      ["NumberLiteral"],
+      ["1"],
+      true
+    )
+    first_calls = chained_tree.nodes.select do |node|
+      node.kind.call? && node.name == "first" && node.call_form == AdamasV2::CallForm::Receiver
+    end
+    first_calls.size.should eq(1)
+    first_calls.first.children.first.should eq(map_call.ref)
+
+    grouped_source = receiver_shorthand_postfix_method_source("(values.map(1, &.name))")
+    grouped_tree = receiver_shorthand_postfix_tree(grouped_source, "grouped-shorthand-call")
+    grouped = grouped_tree.nodes.select(&.kind.expressions_paren?)
+    grouped.size.should eq(1)
+    grouped.first.children.size.should eq(1)
+    grouped_call = grouped_tree.resolve(grouped.first.children.first)
+    grouped_call.kind.call?.should be_true
+    grouped_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments)
+
+    assignment_source = receiver_shorthand_postfix_method_source("result = values.map(1, &.name)")
+    assignment_tree = receiver_shorthand_postfix_tree(assignment_source, "assigned-shorthand-call")
+    assignments = assignment_tree.nodes.select(&.kind.assign?)
+    assignments.size.should eq(1)
+    assignments.first.children.size.should eq(2)
+    assigned_call = assignment_tree.resolve(assignments.first.children.last)
+    assigned_call.kind.call?.should be_true
+    assigned_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments)
+  end
+
+  it "keeps named and nested shorthand prefixes unpublished in this slice" do
+    named = receiver_shorthand_postfix_method_source("values.map(label: 1, &.name)")
+    nested = receiver_shorthand_postfix_method_source("map(values.map(&.inner), &.name)")
+    receiver_shorthand_postfix_assert_not_published!(named, "named-prefix-guard")
+    receiver_shorthand_postfix_assert_not_published!(nested, "nested-shorthand-prefix-guard")
+  end
+
+  it "does not publish malformed postfix block argument layouts" do
+    malformed = [
+      {"argument-after-block", "values.map(1, &.name, 2)"},
+      {"trailing-comma-after-block", "values.map(1, &.name,)"},
+      {"separated-amp-dot", "values.map(1, & .name)"},
+      {"newline-without-prefix-comma", "values.map(1\n      &.name)"},
+    ]
+    malformed.each do |(label, expression)|
+      source = receiver_shorthand_postfix_method_source(expression)
+      receiver_shorthand_postfix_assert_not_published!(source, label)
+    end
+  end
+end

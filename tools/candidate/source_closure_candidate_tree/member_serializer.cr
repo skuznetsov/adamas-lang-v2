@@ -91,7 +91,11 @@ module CandidateSourceClosureTree
       WhenBody ElseArm UnionType GroupedType Not HashLiteral ArrayLiteral IsAPredicate CharLiteral
       MethodKeywordSeparator ProcLiteral ProcLiteralArrow ProcLiteralParameter ProcLiteralBody Break Next
     )
-    V5_SYNTAX_NODE_KINDS                          = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
+    V5_SYNTAX_NODE_KINDS    = V4_SYNTAX_NODE_KINDS + ["NamedArgument", "TypeAlias"]
+    FROZEN_V4_V5_CALL_FORMS = %w(
+      Operator Implicit ParenthesizedDirect ImplicitArguments NominalProperty Receiver
+      ReceiverParenthesized ReceiverParenthesizedShorthand IndexRead IndexReadSafe IndexWrite
+    )
     BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     BEGIN_RESCUE_GUARD_MESSAGE                    = "Begin/Rescue transport is guard-only in this V5 wire profile"
     BEGIN_RESCUE_SYNTAX_NODE_KINDS                = %w(BeginRescue RescueArm RescueTypeList)
@@ -196,6 +200,15 @@ module CandidateSourceClosureTree
                       else
                         raise ProjectionRejected.new("selected candidate schema has no frozen SyntaxNodeKind domain")
                       end
+      if tree.nodes.any? do |node|
+           if form = node.call_form
+             !FROZEN_V4_V5_CALL_FORMS.includes?(form.to_s)
+           else
+             false
+           end
+         end
+        raise ProjectionRejected.new("syntax tree contains a CallForm outside the selected candidate schema domain")
+      end
       if tree.nodes.any? { |node| !allowed_kinds.includes?(node.kind.to_s) }
         raise ProjectionRejected.new("syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain")
       end

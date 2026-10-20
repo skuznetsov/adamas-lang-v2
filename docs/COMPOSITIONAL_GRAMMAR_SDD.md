@@ -1602,3 +1602,215 @@ authenticity. A future repair must first reject both forgeries while keeping
 the unchanged rebased controls and actual parser-produced trees valid. Binding
 replay, block-scope, node metadata or source validation changes require a fresh
 probe; full-suite green alone does not discharge this obligation.
+
+## Expanded parenthesized final-`&` shorthand
+
+Status: **VERIFIED within the measured parser, immediate receiver-kind, source-ownership, and native/frozen-wire refusal scope**. The bounded change expands the existing parenthesized
+shorthand-call forms to accept ordinary positional arguments before one final
+`&.` shorthand block. It does not add a new call owner or change how existing
+method bodies are activated. Keep the existing
+`ReceiverParenthesizedShorthand[receiver, block]` form and its ordinal intact;
+append `ParenthesizedDirectShorthand[0+ ordinary positional arguments, final
+block]` and
+`ReceiverParenthesizedShorthandWithArguments[receiver, 1+ ordinary positional
+arguments, final block]`. The ampersand and dot must remain contiguous. Bind the
+single implicit placeholder to the shorthand body spine, and keep the block as
+the final child. Positional expressions use the already admitted expression
+grammar, including nested call arguments. A newline or comment after a prefix
+comma is admitted where measured by the pin. An ordinary call such as
+`render(1)` inside the shorthand body is an existing positive control, not a
+new body grammar grant.
+
+The accepted implementation boundary is six existing production files:
+
+- `syntax_node.cr` appends the two call forms without renumbering existing
+  forms;
+- `expression_parser.cr` reuses the common argument parser;
+- `shorthand_block_parser.cr` generalizes only the parser-level direct and
+  receiver-prefixed slots;
+- `syntax_node_expression_validator.cr` checks exact source and child
+  geometry;
+- `shorthand_block_ownership_validator.cr` authenticates the new direct and
+  receiver-prefixed edges against the existing MethodBody and receiver-spine
+  rules;
+- `tools/candidate/source_closure_candidate_tree/member_serializer.cr` checks
+  the shared frozen V4/V5 CallForm domain before publication. The root-owned
+  `receiver-shorthand-projection-status-01` probe observed `Complete` for a new
+  direct call form absent from both wire domains. This is a producer boundary
+  defect, not permission to widen either schema. Refuse out-of-domain forms
+  through the existing typed Rejected/tree-free path.
+
+Do not change ParseSession or parser owner activation. Do not widen defaults,
+signatures, named arguments, splats, arguments after the block, a trailing
+comma after the final shorthand block, separated `&` and `.`, nested
+shorthand, or shorthand bodies/owners. Keep unsupported cases as parser
+refusals or tree-free Unsupported according to their existing barrier. HIR,
+native lowering, projection and frozen wire profiles remain closed; neither
+new call form may silently disappear before a following supported scalar
+expression.
+
+Risk: **CAUTION**. The main failure mode is admitting an argument list while
+losing the exact `&.` marker, placeholder binding, final-block position, or
+source-authenticated owner edge. Falsifiers should cover missing/forged commas,
+marker substitution, duplicate or reordered children, a non-final block,
+wrong owner/default/signature context, and valid allocation reordering. Keep
+the legacy no-prefix receiver form and ordinary nested-call body control
+unchanged. Rollback is the atomic six-file production, regression-spec and SDD
+diff; no existing call form is reinterpreted.
+
+The root-corrected RED is at
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-expanded-corrected-red-01`.
+It ran 12 examples with six failures and zero errors in 8.75 seconds; 615
+declared inputs and both fixture maps were stable, and owned scratch was empty.
+The legacy single-call control, ordinary nested-body control and four guard
+cases passed. Result SHA-256
+`f88ab56a00cd82407a8eab3931f691c2a001654c351047ebd964e43920c22c58`, root
+audit SHA-256
+`51a5a5aa736785bdfbbde85d3fab4ad731871609ba58620efc37f4aa1dd06a57`; the
+selected matrix SHA-256 is
+`00e6fdf21f832bfb07910d3b47967c35136235e637cbcbe5bedf11696d2cc19a`. An
+earlier 12-example RED placed the candidate in a free-function owner outside
+this admitted slice. That result is an invalid probe for this feature and is
+retained only as failed-probe lineage; it is not evidence of a parser defect
+or of the corrected RED.
+
+The pinned Crystal 1.21.1 probe used 16 fixtures and observed 12 ASTs and four
+syntax exceptions. Its receipt SHA-256 is
+`45ca9f52d113b6cb74dc7c7bb2b2d3ad74f9fb44948396aebb46bd2fecd6a09c`, with root
+audit SHA-256
+`a01de18f37851844363710630ac47dbaffe042f41be9b160e70a9e41e027b736`. Named
+prefix and nested shorthand examples are Pin-valid but remain guard-only for
+this entire slice; admitting either later requires a separate grammar and
+owner contract. Pin fixtures do not bind the outer `values` parameter, so its
+receiver is an unbound Call; the corrected candidate fixture binds
+`values : Array(Int32)` as a Var. That outer receiver is distinct from the one
+implicit placeholder on the shorthand block's body spine. This is
+classification and shape-design evidence, not normalized AST parity or
+runtime evidence. The probe roster and 1,707 input hashes were stable.
+
+DoD: rerun the corrected focused spec against the same root-owned Pin and
+scratch profile; the six target failures become green while legacy controls
+remain green. Add persistent parser, layout, source-forgery, owner, native
+no-output and frozen-wire refusal checks. Run the exact-path formatter and
+unfiltered suite with stable declared inputs and fixture maps, then refresh the
+direct source capture to report actual unit counts and first barriers. Root
+review must be ROBUST only for the measured parser/publication and refusal
+scope. Changes to the six production paths, source fixtures, runner or pin
+invalidate the corresponding result and require refresh. No HIR/native
+execution, new wire support, normalized Pin AST parity, full Crystal
+compatibility, or S0–S3 bootstrap follows from this slice.
+
+### Receiver-edge authenticity regression
+
+The public immutable-tree boundary has a separate measured defect. A
+source-coherent, reverse-allocated tree was built from an unchanged parsed
+control, then its receiver child was wrapped in a same-span `MethodBody`. The
+six accepted mutations covered the receiver-with-prefix shorthand call, the
+legacy receiver-only shorthand call, and an ordinary parenthesized receiver
+call, each with either the original bound `Var` child or a source-matching
+implicit `Call(value)` child. The unchanged rehomed tree and all tail-child
+controls passed. The external result is
+`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-receiver-wrapper-red-01/result.json`
+(SHA-256 `0c43e914f463b315fa939a7a33f80c814adee19e3781dfb8b487e4925a44478b`,
+root audit SHA-256 `b2afc286dba3ebc9daed2ec2df47edfc407ed3dac5ff7d6b3ff8aa9f5ecce213`).
+This establishes an immutable receiver-kind hole, not a parser acceptance or
+Pin-compatibility claim.
+
+The shared receiver-edge invariant must require an ordinary expression, or
+one of the two existing source-point receiver sentinels whose independent
+validators authenticate the exact dot and legal owner: `ImplicitBlockReceiver`
+or `WhenImplicitReceiver`. Keep the `WhenImplicitReceiver` call-layout check
+and its direct `WhenHeader` ownership. A `ShorthandBlock` owner's own receiver
+must be an ordinary expression; the sentinels are legal in their existing
+receiver positions elsewhere, including the implicit-block body spine. This
+does not widen owner admission or parser syntax. Add same-span
+`MethodBody`/`FunctionBody` receiver-wrapper forgeries for all four regular
+receiver call forms (`Receiver`, `ReceiverParenthesized`, legacy
+`ReceiverParenthesizedShorthand`, and
+`ReceiverParenthesizedShorthandWithArguments`) using a fully rehomed arena.
+Keep unchanged rehoming controls, the existing implicit-block receiver
+positive, the direct `WhenHeader` positive, and the source/owner forgeries.
+
+Risk remains **CAUTION**: accepting a statement wrapper as a call receiver can
+hide an implicit `Call` from the owning method's name-binding replay. The
+strongest discriminator is that same-span wrapper substitution while keeping
+all original descendants, spans, revision identity, and topological refs
+valid; a rejection caused only by malformed arena metadata is not sufficient.
+Rollback is limited to the receiver-kind predicates and the shorthand-owner
+receiver check, their shape-guard spec, and this SDD section. Do not alter the
+four call forms or their wire meanings.
+
+Updated DoD: the expanded-shorthand focused set rejects each of the eight
+wrapper mutations across the four receiver forms while unchanged rebases and
+the existing `WhenImplicitReceiver` and shorthand-body placeholder controls
+remain valid. Run the focused set including
+`spec/frontend/when_implicit_receiver_spec.cr` and
+`spec/frontend/case_assignment_rhs_spec.cr`, then the unfiltered suite with
+stable inputs. Re-review the actual rejection path to confirm it is the
+receiver-kind/ownership invariant, not a broken tree. This remains distinct
+from parser support, native lowering, serialization support, or general
+binding validation.
+
+
+### Final measured shorthand gate
+
+The final source state preserves the legacy receiver-only form and appends the
+new direct/prefixed forms. The immediate receiver-kind check rejects all eight
+persistent MethodBody/FunctionBody wrapper mutations while keeping the existing
+implicit-block and WhenHeader receiver controls valid. A missing receiver edge
+still reaches the pre-existing bounded-form/arity diagnostic. Full-02 exposed
+that diagnostic-order regression (2,615 examples, one failure, zero errors;
+result SHA-256 `76e4ffc6fd27720186c04748f2dcb759b4fde021cfb5d57e59a966b5f8b0285c`, root audit
+`c122523e8573a48f83173e6fa3e7df3c77c5a5bd5130889477eda1ad1314a076`); the minimal repair classifies a receiver only
+when that child exists. The old regression expectation was retained.
+
+The root-owned launcher was invoked as
+`/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S /opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/root_shorthand_check.py receiver-shorthand-primary-full-03`.
+It ran the unfiltered `scripts/test.py --temp-root <owned scratch> -- --error-trace`
+command with pinned Crystal 1.21.1 commit
+`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, executable SHA-256
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`.
+The wrapper inherits non-overridden environment values; this is a pinned local
+profile with isolated test scratch, not a hermetic operating-system image.
+
+- Focus-07 passed 119 examples with zero failures, errors or pending, including
+  the missing-receiver diagnostic regression, receiver wrapper attacks and
+  existing WhenHeader controls. Result SHA-256
+  `0ca8d6c26422727542f7c3596f03c62c9a6db6bfb03c6fb2382c01ff7db7a9ba`, root audit
+  `089d55fbd32256f8e72b858534df132f12abb6faaad2bc867eb9d0212c69b569`. The preceding Focus-06 had also passed the
+  corrected 12-example capability RED and six-example external MethodBody RED
+  within its 177-example set; the final full gate covers the persistent native,
+  wire, shape and ownership regressions.
+- Full-03 passed 2,615 examples with zero failures, errors or pending in
+  141.268 seconds. All 618 declared inputs, ten producer/tool inputs and both
+  fixture maps were unchanged; owned scratch was empty. Result SHA-256
+  `1c15c5838da3fafd7e7adb9b3a2b78b904da269b0be057a64820935c0e9205cd`, root audit
+  `74c314b2895e383b41412878f24625eb950a5e4e64264a319ea041fbac8cf069`.
+- Format-05 passed the exact eleven changed Crystal paths without mutation.
+  Result SHA-256 `abb56880738a33b11170a4c03615d4321a662d778dd4c08d7fea076e7dcdf6c7`, root audit
+  `b3d49f7d4d826ee0da3b71b03dc5618e8f3f3ec25f431fc11199e5e32d9505f9`.
+- Direct source capture-03 was Stable / Rejected / NotReady at 186 units:
+  38 Complete and 148 Unsupported, with 184 local and two pinned require edges
+  resolved and all 148 diagnostics retained. The root rehashed 200 src/bin
+  Crystal inputs, all 186 captured unit bytes, tool/probe inputs and raw stage
+  streams. Relative to capture-02 there were no unit, parse-status or issue
+  location changes. This is no existing-file source-closure gain. Receipt
+  SHA-256 `b28b252e984251e6f573720237a00fac2d6f82908de85a9570df1b4bb5665901`, report
+  `0ee46d85c327d79cf79bf1761057309c72b59ec5e108b73bdd736c63b12897c9`, root audit
+  `e2fc577f2dc0c1895d6beab1ed012cc7299f94e8bbe62ee1ef7a786efe0c585e`.
+- Capture cleanup removed only its five guarded runtime directories: 2,294
+  files / 43,850,909 logical bytes, including 1,145 `.bc` and 1,145 `.o` files.
+  All process groups had drained; retained evidence hashes stayed unchanged.
+  Cleanup SHA-256 `09654f0c4d0dcb596139f76857bcecb5c4a8f1336f720ffe93c55239a21c197b`. A preceding baseline-hash typo
+  failed preflight before any build and is retained as failed-probe lineage.
+
+Root adversary verdict: **ROBUST within the measured parser/source-ownership,
+immediate receiver-kind and native/frozen-profile refusal scope**. The native
+checks reject the new call nodes without output, and frozen V4/V5 serialization
+returns typed Rejected/tree-free results. General public-tree binding
+validation remains open; this receiver-kind repair does not close every
+possible statement wrapper or owner replay. No normalized Pin AST parity,
+general Crystal compatibility, HIR/native execution or S0–S3 bootstrap follows.
+The evidence decays when the recorded parser, validator, consumer, fixture,
+launcher or pinned compiler inputs change; rerun the affected gate and source
+capture before extending the claim.

@@ -227,10 +227,49 @@ describe "receiver shorthand block syntax" do
     end
   end
 
-  it "rejects preceding and trailing ordinary sibling arguments around the shorthand" do
+  it "admits a preceding positional argument but rejects one after the shorthand" do
     preceding = "class ShorthandProbe\n  def probe : Int32\n    @values.map(0, &.positive?).size\n  end\nend\n"
     trailing = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&.positive?, 0).size\n  end\nend\n"
-    receiver_shorthand_block_assert_unsupported!(preceding, "ordinary-argument-before-shorthand")
+
+    result = receiver_shorthand_block_parse(preceding, "ordinary-argument-before-shorthand")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    owners = tree.nodes.select do |node|
+      node.kind.call? && node.name == "map" && node.call_form == AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments
+    end
+    owners.size.should eq(1)
+    owner = owners.first
+    owner.children.size.should eq(3)
+
+    receiver = tree.resolve(owner.children[0])
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    receiver.name.should eq("@values")
+    receiver_shorthand_block_text(tree, receiver.span).should eq("@values")
+
+    prefix = tree.resolve(owner.children[1])
+    prefix.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    receiver_shorthand_block_text(tree, prefix.span).should eq("0")
+
+    block = tree.resolve(owner.children[2])
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    block.span.start_byte.should eq(preceding.index("&.").not_nil!.to_i64)
+    receiver_shorthand_block_text(tree, block.span).should eq("&.positive?")
+    block.children.size.should eq(1)
+    body = tree.resolve(block.children.first)
+    body.kind.call?.should be_true
+    body.name.should eq("positive?")
+    body.call_form.should eq(AdamasV2::CallForm::Receiver)
+    body.children.size.should eq(1)
+    implicit_receiver = tree.resolve(body.children.first)
+    implicit_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    implicit_receiver.span.start_byte.should eq(block.span.start_byte + 1)
+    implicit_receiver.span.end_byte.should eq(implicit_receiver.span.start_byte)
+
+    owner.name_span.not_nil!.start_byte.should eq(preceding.index("map").not_nil!.to_i64)
+    receiver_shorthand_block_text(tree, owner.span).should eq("@values.map(0, &.positive?)")
+    owner.span.end_byte.should eq(block.span.end_byte + 1)
+
     receiver_shorthand_block_assert_unsupported!(trailing, "ordinary-argument-after-shorthand")
   end
 

@@ -110,6 +110,8 @@ module AdamasV2
     IndexRead
     IndexReadSafe
     IndexWrite
+    ParenthesizedDirectShorthand
+    ReceiverParenthesizedShorthandWithArguments
   end
 
   enum DeclarationVisibility

@@ -1,16 +1,16 @@
 module AdamasV2
-  # Parser-only proof for the one parenthesized receiver-argument slot that
-  # may own a shorthand block. It is intentionally absent from the AST/wire.
-  private struct ReceiverArgumentSlot
-    getter receiver : NodeRef
-    getter receiver_span : SourceSpan
+  # Parser-only proof for a parenthesized call-argument slot that may own a
+  # shorthand block. It is intentionally absent from the AST/wire.
+  private struct ShorthandArgumentSlot
+    getter receiver : NodeRef?
+    getter receiver_span : SourceSpan?
     getter name : String
     getter name_span : SourceSpan
     getter opening_span : SourceSpan
 
     def initialize(
-      @receiver : NodeRef,
-      @receiver_span : SourceSpan,
+      @receiver : NodeRef?,
+      @receiver_span : SourceSpan?,
       @name : String,
       @name_span : SourceSpan,
       @opening_span : SourceSpan,
@@ -26,7 +26,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
-    def argument_slot(receiver : NodeRef, name : ParseToken, opening : ParseToken) : ReceiverArgumentSlot?
+    def receiver_argument_slot(receiver : NodeRef, name : ParseToken, opening : ParseToken) : ShorthandArgumentSlot?
       return nil unless @session.receiver_shorthand_context_active?
       return nil unless opening.kind.left_paren? && name.kind.in?(LexTokenKind::Identifier, LexTokenKind::Keyword)
 
@@ -39,17 +39,20 @@ module AdamasV2
                         @layout.skip_syntax_trivia(name.span.end_byte, opening.span.start_byte) == opening.span.start_byte &&
                         @session.revision.byte_at(opening.span.start_byte) == '('.ord.to_u8
 
-      ReceiverArgumentSlot.new(receiver, receiver_span, name.value, name.span, opening.span)
+      ShorthandArgumentSlot.new(receiver, receiver_span, name.value, name.span, opening.span)
     end
 
-    def adjacent_marker?(slot : ReceiverArgumentSlot, opening : ParseToken) : Bool
-      amp = @session.current_token
-      return false unless amp && valid_slot_prefix?(slot, opening.span, amp)
-      dot = @session.raw_item_at(1).try(&.as?(ParseToken))
-      return false unless dot && dot.kind.dot? && amp.span.end_byte == dot.span.start_byte
-      return false unless @session.revision.byte_at(amp.span.start_byte) == '&'.ord.to_u8 &&
-                          @session.revision.byte_at(dot.span.start_byte) == '.'.ord.to_u8
-      @layout.skip_syntax_trivia(opening.span.end_byte, amp.span.start_byte) == amp.span.start_byte
+    def direct_argument_slot(name : ParseToken, opening : ParseToken) : ShorthandArgumentSlot?
+      return nil unless @session.receiver_shorthand_context_active?
+      return nil unless opening.kind.left_paren? && name.kind.in?(LexTokenKind::Identifier, LexTokenKind::Keyword)
+
+      name.span.validate_for!(@session.revision)
+      opening.span.validate_for!(@session.revision)
+      return nil unless @layout.span_matches?(name.span, name.value) &&
+                        @layout.skip_syntax_trivia(name.span.end_byte, opening.span.start_byte) == opening.span.start_byte &&
+                        @session.revision.byte_at(opening.span.start_byte) == '('.ord.to_u8
+
+      ShorthandArgumentSlot.new(nil, nil, name.value, name.span, opening.span)
     end
 
     def marker_at_argument_start? : Bool
@@ -61,10 +64,14 @@ module AdamasV2
         @session.revision.byte_at(dot.span.start_byte) == '.'.ord.to_u8
     end
 
-    def parse(slot : ReceiverArgumentSlot, &parse_body : NodeRef -> NodeRef) : NodeRef
+    def parse(
+      slot : ShorthandArgumentSlot,
+      prefix_arguments : Array(NodeRef),
+      &parse_body : NodeRef -> NodeRef
+    ) : NodeRef
       amp = @session.current_token
       slot.opening_span.validate_for!(@session.revision)
-      unless amp && valid_slot_prefix?(slot, slot.opening_span, amp) && marker_at_argument_start?
+      unless amp && valid_slot_prefix?(slot, slot.opening_span, amp, prefix_arguments) && marker_at_argument_start?
         @session.unsupported(@session.current_item.try(&.span) || @session.eof_span, "expected an adjacent '&.' receiver shorthand")
       end
       dot = @session.raw_item_at(1).try(&.as?(ParseToken))
@@ -97,20 +104,64 @@ module AdamasV2
       @layout.skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
     end
 
-    private def valid_slot_prefix?(slot : ReceiverArgumentSlot, opening_span : SourceSpan, amp : ParseToken) : Bool
-      slot.receiver_span.validate_for!(@session.revision)
+    private def valid_slot_prefix?(
+      slot : ShorthandArgumentSlot,
+      opening_span : SourceSpan,
+      amp : ParseToken,
+      prefix_arguments : Array(NodeRef),
+    ) : Bool
       slot.name_span.validate_for!(@session.revision)
       slot.opening_span.validate_for!(@session.revision)
       opening_span.validate_for!(@session.revision)
       amp.span.validate_for!(@session.revision)
-      @session.receiver_shorthand_context_active? &&
-        same_span?(slot.opening_span, opening_span) &&
-        same_span?(slot.receiver_span, @session.span_for(slot.receiver)) &&
-        valid_receiver_name_layout?(slot.receiver_span, slot.name_span) &&
+      return false unless @session.receiver_shorthand_context_active? &&
+                          same_span?(slot.opening_span, opening_span) &&
+                          @layout.span_matches?(slot.name_span, slot.name) &&
+                          @layout.skip_syntax_trivia(slot.name_span.end_byte, opening_span.start_byte) == opening_span.start_byte
+
+      receiver_layout = if receiver = slot.receiver
+                          receiver_span = slot.receiver_span
+                          return false unless receiver_span
+                          receiver_span.validate_for!(@session.revision)
+                          same_span?(receiver_span, @session.span_for(receiver)) &&
+                            valid_receiver_name_layout?(receiver_span, slot.name_span)
+                        else
+                          slot.receiver_span.nil?
+                        end
+
+      receiver_layout &&
         @layout.span_matches?(slot.name_span, slot.name) &&
         @session.revision.byte_at(opening_span.start_byte) == '('.ord.to_u8 &&
-        @layout.skip_syntax_trivia(slot.name_span.end_byte, opening_span.start_byte) == opening_span.start_byte &&
-        @layout.skip_syntax_trivia(opening_span.end_byte, amp.span.start_byte) == amp.span.start_byte
+        valid_prefix_argument_layout?(opening_span.end_byte, amp.span.start_byte, prefix_arguments)
+    end
+
+    private def valid_prefix_argument_layout?(
+      opening_end : Int64,
+      amp_start : Int64,
+      prefix_arguments : Array(NodeRef),
+    ) : Bool
+      return false if opening_end > amp_start
+
+      if prefix_arguments.empty?
+        return @layout.skip_complete_syntax_trivia(opening_end, amp_start) == amp_start
+      end
+
+      cursor = opening_end
+      index = 0
+      while index < prefix_arguments.size
+        argument = prefix_arguments[index]
+        argument_span = @session.span_for(argument)
+        argument_span.validate_for!(@session.revision)
+        return false unless cursor <= argument_span.start_byte && argument_span.start_byte < argument_span.end_byte && argument_span.end_byte < amp_start
+        return false unless @layout.skip_complete_syntax_trivia(cursor, argument_span.start_byte) == argument_span.start_byte
+
+        comma = @layout.skip_complete_syntax_trivia(argument_span.end_byte, amp_start)
+        return false unless comma && comma < amp_start && @session.revision.byte_at(comma) == ','.ord.to_u8
+        cursor = comma + 1
+        index += 1
+      end
+
+      @layout.skip_complete_syntax_trivia(cursor, amp_start) == amp_start
     end
 
     private def same_span?(left : SourceSpan, right : SourceSpan) : Bool

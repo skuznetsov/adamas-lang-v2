@@ -676,15 +676,20 @@ module AdamasV2
         unless @session.floor_division_candidate_after?(name.span.end_byte)
           if opening = @session.current_token
             if opening.kind.left_paren?
-              slot = @shorthand_blocks.argument_slot(expression, name, opening)
-              arguments, closing, shorthand = parse_arguments(opening, context, receiver_slot: slot)
+              slot = @shorthand_blocks.receiver_argument_slot(expression, name, opening)
+              arguments, closing, shorthand = parse_arguments(opening, context, shorthand_slot: slot)
               receiver_span = @session.span_for(expression)
+              call_form = if shorthand
+                            arguments.size == 1 ? CallForm::ReceiverParenthesizedShorthand : CallForm::ReceiverParenthesizedShorthandWithArguments
+                          else
+                            CallForm::ReceiverParenthesized
+                          end
               expression = @session.append(
                 SyntaxNodeKind::Call,
                 @session.source_span(receiver_span.start_byte, closing.span.end_byte),
                 name: name.value,
                 children: [expression] + arguments,
-                call_form: shorthand ? CallForm::ReceiverParenthesizedShorthand : CallForm::ReceiverParenthesized,
+                call_form: call_form,
                 name_span: name.span
               )
               next
@@ -783,13 +788,14 @@ module AdamasV2
     private def parse_direct_call(name : ParseToken, context : StatementContext) : NodeRef
       @session.consume_item
       opening = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '(' after method name")
-      arguments, closing, _ = parse_arguments(opening, context)
+      slot = name.value == "super" ? nil : @shorthand_blocks.direct_argument_slot(name, opening)
+      arguments, closing, shorthand = parse_arguments(opening, context, shorthand_slot: slot)
       @session.append(
         SyntaxNodeKind::Call,
         @session.source_span(name.span.start_byte, closing.span.end_byte),
         name: name.value,
         children: arguments,
-        call_form: CallForm::ParenthesizedDirect,
+        call_form: shorthand ? CallForm::ParenthesizedDirectShorthand : CallForm::ParenthesizedDirect,
         name_span: name.span
       )
     end
@@ -811,7 +817,7 @@ module AdamasV2
     private def parse_arguments(
       opening : ParseToken,
       context : StatementContext,
-      receiver_slot : ReceiverArgumentSlot? = nil,
+      shorthand_slot : ShorthandArgumentSlot? = nil,
     ) : Tuple(Array(NodeRef), ParseToken, Bool)
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
@@ -821,25 +827,7 @@ module AdamasV2
         arguments = [] of NodeRef
         shorthand = false
         unless @session.current_token.try(&.kind.right_paren?)
-          if slot = receiver_slot
-            if @shorthand_blocks.adjacent_marker?(slot, opening)
-              arguments << @shorthand_blocks.parse(slot) do |receiver|
-                @session.with_receiver_shorthand_suppressed do
-                  parse_receiver_postfix(receiver, context)
-                end
-              end
-              shorthand = true
-              skip_argument_layout
-              item = @session.current_item
-              unless item.as?(ParseToken).try(&.kind.right_paren?)
-                @session.unsupported(item ? item.span : @session.eof_span, "shorthand block must be the sole receiver-call argument")
-              end
-            else
-              parse_regular_arguments(arguments, context, named_argument_parser)
-            end
-          else
-            parse_regular_arguments(arguments, context, named_argument_parser)
-          end
+          shorthand = parse_regular_arguments(arguments, context, named_argument_parser, shorthand_slot)
         end
 
         closing = @session.current_token
@@ -854,14 +842,40 @@ module AdamasV2
       arguments : Array(NodeRef),
       context : StatementContext,
       named_argument_parser : NamedCallArgumentParser,
-    ) : Nil
+      shorthand_slot : ShorthandArgumentSlot?,
+    ) : Bool
+      shorthand = false
       loop do
+        if @shorthand_blocks.marker_at_argument_start?
+          slot = shorthand_slot || @session.unsupported(
+            @session.current_token.try(&.span) || @session.eof_span,
+            "receiver shorthand is outside an authorized receiver-call argument slot"
+          )
+          if named_argument_parser.saw_named_arguments?
+            @session.unsupported(@session.current_token.try(&.span) || @session.eof_span, "receiver shorthand cannot follow named call arguments")
+          end
+          arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
+            @session.with_receiver_shorthand_suppressed do
+              parse_receiver_postfix(receiver, context)
+            end
+          end
+          shorthand = true
+          skip_argument_layout
+          item = @session.current_item
+          unless item.as?(ParseToken).try(&.kind.right_paren?)
+            message = if slot.receiver != nil && arguments.size == 1
+                        "shorthand block must be the sole receiver-call argument"
+                      else
+                        "shorthand block must be the final parenthesized call argument"
+                      end
+            @session.unsupported(item ? item.span : @session.eof_span, message)
+          end
+          break
+        end
+
         if token = @session.current_token
           if token.kind.comma? || token.kind.right_paren?
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
-          end
-          if @shorthand_blocks.marker_at_argument_start?
-            @session.unsupported(token.span, "receiver shorthand is outside an authorized receiver-call argument slot")
           end
           if named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
@@ -914,6 +928,7 @@ module AdamasV2
         end
         break if @session.current_token.try(&.kind.right_paren?)
       end
+      shorthand
     end
 
     # Newlines are admitted only at the explicit argument-list boundaries.

@@ -1,6 +1,6 @@
 module AdamasV2
-  # Reconstructs the source-backed receiver-slot proof from the final immutable
-  # tree. Parse-time ReceiverArgumentSlot is intentionally not serialized.
+  # Reconstructs the source-backed call-slot proof from the final immutable
+  # tree. Parse-time ShorthandArgumentSlot is intentionally not serialized.
   private class ShorthandBlockOwnershipValidator
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
@@ -16,7 +16,13 @@ module AdamasV2
       @nodes.each_with_index do |node, index|
         case node.kind
         when .call?
-          validate_shorthand_call_owner!(index) if node.call_form.try(&.receiver_parenthesized_shorthand?) == true
+          if form = node.call_form
+            if form.in?(CallForm::ParenthesizedDirectShorthand,
+                 CallForm::ReceiverParenthesizedShorthand,
+                 CallForm::ReceiverParenthesizedShorthandWithArguments)
+              validate_shorthand_call_owner!(index)
+            end
+          end
         when .shorthand_block?
           validate_block_owner!(index, parent_index, owned_receivers)
         end
@@ -33,13 +39,51 @@ module AdamasV2
     private def validate_shorthand_call_owner!(call_index : Int32) : Nil
       call = @nodes[call_index]
       children = call.children
-      unless children.size == 2 && @nodes[children[1].index.to_i32].kind.shorthand_block?
-        raise ArgumentError.new("ReceiverParenthesizedShorthand must own exactly [receiver, ShorthandBlock]")
+      form = call.call_form || raise ArgumentError.new("ShorthandBlock call must carry its exact parenthesized form")
+      if form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?
+        receiver = children.first?
+        unless receiver && SyntaxNodeExpressionValidator.ordinary_expression_kind?(@nodes[receiver.index.to_i32].kind)
+          raise ArgumentError.new("ShorthandBlock owner receiver must be an ordinary expression")
+        end
       end
-      block = @nodes[children[1].index.to_i32]
+      block_slot = case form
+                   when CallForm::ParenthesizedDirectShorthand
+                     unless !children.empty? && valid_ordinary_argument_prefix?(children, 0, children.size - 1)
+                       raise ArgumentError.new("ParenthesizedDirectShorthand must own ordinary positional arguments followed by ShorthandBlock")
+                     end
+                     children.size - 1
+                   when CallForm::ReceiverParenthesizedShorthand
+                     unless children.size == 2
+                       raise ArgumentError.new("ReceiverParenthesizedShorthand must own exactly [receiver, ShorthandBlock]")
+                     end
+                     1
+                   when CallForm::ReceiverParenthesizedShorthandWithArguments
+                     unless children.size >= 3 && valid_ordinary_argument_prefix?(children, 1, children.size - 1)
+                       raise ArgumentError.new("ReceiverParenthesizedShorthandWithArguments must own a receiver, positional arguments, and ShorthandBlock")
+                     end
+                     children.size - 1
+                   else
+                     raise ArgumentError.new("ShorthandBlock call must carry its exact parenthesized form")
+                   end
+      unless @nodes[children[block_slot].index.to_i32].kind.shorthand_block?
+        raise ArgumentError.new("ShorthandBlock must be the final parenthesized call child")
+      end
+      block = @nodes[children[block_slot].index.to_i32]
       unless block.span.start_byte > call.span.start_byte && block.span.end_byte < call.span.end_byte
-        raise ArgumentError.new("ShorthandBlock must occupy the source-owned sole argument of its receiver Call")
+        raise ArgumentError.new("ShorthandBlock must occupy the source-owned final argument of its parenthesized Call")
       end
+    end
+
+    private def valid_ordinary_argument_prefix?(children : Array(NodeRef), start_index : Int32, final_block_index : Int32) : Bool
+      return false unless start_index >= 0 && final_block_index >= start_index && final_block_index < children.size
+
+      index = start_index
+      while index < final_block_index
+        kind = @nodes[children[index].index.to_i32].kind
+        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind)
+        index += 1
+      end
+      true
     end
 
     private def validate_block_owner!(
@@ -55,8 +99,14 @@ module AdamasV2
 
       owner = @nodes[parent]
       owner_children = owner.children
-      unless owner.kind.call? && owner.call_form.try(&.receiver_parenthesized_shorthand?) == true &&
-             owner_children.size == 2 && owner_children[1].index == block_index
+      form = owner.call_form
+      direct_owner = owner.kind.call? && form.try(&.parenthesized_direct_shorthand?) == true &&
+                     !owner_children.empty? && owner_children.last?.try(&.index) == block_index
+      receiver_owner = owner.kind.call? && form.try(&.receiver_parenthesized_shorthand?) == true &&
+                       owner_children.size == 2 && owner_children[1].index == block_index
+      receiver_arguments_owner = owner.kind.call? && form.try(&.receiver_parenthesized_shorthand_with_arguments?) == true &&
+                                 owner_children.size >= 3 && owner_children.last?.try(&.index) == block_index
+      unless direct_owner || receiver_owner || receiver_arguments_owner
         raise ArgumentError.new("ShorthandBlock requires a direct ReceiverParenthesizedShorthand owner")
       end
 
@@ -166,7 +216,8 @@ module AdamasV2
             end
           else
             unless slot == 0 && form &&
-                   (form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand?)
+                   (form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand? ||
+                   form.receiver_parenthesized_shorthand_with_arguments?)
               raise ArgumentError.new("ShorthandBlock requires a direct method-body receiver-expression path")
             end
           end

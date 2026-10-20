@@ -16,6 +16,24 @@ module AdamasV2
       then_body.span.start_byte == node.span.start_byte && condition.span.start_byte > then_body.span.start_byte
     end
 
+    def self.ordinary_expression_kind?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
+        SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
+        SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral,
+        SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
+        SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
+        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
+        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
+        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
+        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral)
+    end
+
+    def self.receiver_expression_kind?(kind : SyntaxNodeKind) : Bool
+      ordinary_expression_kind?(kind) || kind.implicit_block_receiver? || kind.when_implicit_receiver?
+    end
+
     def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
       node = input.node
       children = input.children
@@ -500,6 +518,18 @@ module AdamasV2
       end
       raise ArgumentError.new("Call nodes cannot carry declaration metadata") unless !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
 
+      if form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand? ||
+         form.receiver_parenthesized_shorthand_with_arguments?
+        # A missing receiver is an arity failure handled by the bounded-form
+        # check below. This guard only classifies a receiver edge that exists.
+        unless children.empty?
+          receiver = children.first
+          unless SyntaxNodeExpressionValidator.receiver_expression_kind?(receiver.kind)
+            raise ArgumentError.new("Receiver call child must be an expression or authenticated receiver sentinel")
+          end
+        end
+      end
+
       operator = name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=", "<<")
       unary = name.in?("+", "-") && children.size == 1
       valid_binary = operator && name != "<<" && children.size == 2 && form.operator? && valid_operator_span?(name, name_span, children.first.span, children.last.span) &&
@@ -519,6 +549,10 @@ module AdamasV2
       valid_implicit = !operator && valid_named && form.implicit? && children.empty? &&
                        node.span.start_byte == name_span.not_nil!.start_byte && node.span.end_byte == name_span.not_nil!.end_byte
       valid_direct = !operator && valid_named && form.parenthesized_direct? && valid_direct_call_span?(node.span, name_span.not_nil!, children)
+      valid_direct_shorthand = !operator && valid_named && form.parenthesized_direct_shorthand? &&
+                               children.any? && children.last.kind.shorthand_block? &&
+                               valid_ordinary_call_argument_prefix?(children, 0, children.size - 1) &&
+                               valid_direct_call_span?(node.span, name_span.not_nil!, children, allow_trailing_comma: false)
       valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && children.size == 1 &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
                                  valid_implicit_arguments_layout?(node.span, name_span.not_nil!, children.first.span)
@@ -536,7 +570,13 @@ module AdamasV2
                                                children.size == 2 && children.last.kind.shorthand_block? &&
                                                node.span.start_byte == children.first.span.start_byte &&
                                                valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
-                                               valid_direct_call_tail?(node.span, name_span.not_nil!, [children.last])
+                                               valid_direct_call_tail?(node.span, name_span.not_nil!, [children.last], allow_trailing_comma: false)
+      valid_receiver_parenthesized_shorthand_with_arguments = !operator && valid_named && form.receiver_parenthesized_shorthand_with_arguments? &&
+                                                              children.size >= 3 && children.last.kind.shorthand_block? &&
+                                                              node.span.start_byte == children.first.span.start_byte &&
+                                                              valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
+                                                              valid_ordinary_call_argument_prefix?(children, 1, children.size - 1) &&
+                                                              valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
       index_read = form.index_read? || form.index_read_safe?
       safe_index_read = form.index_read_safe?
       valid_index_read = if index_read && children.size == 2 && !operator
@@ -564,7 +604,7 @@ module AdamasV2
                           else
                             false
                           end
-      unless valid_binary || valid_shift_left || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_index_read || valid_index_write
+      unless valid_binary || valid_shift_left || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_index_read || valid_index_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end
@@ -822,12 +862,22 @@ module AdamasV2
       @layout.skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
     end
 
-    private def valid_direct_call_tail?(span : SourceSpan, name_span : SourceSpan, arguments : Array(SyntaxNode)) : Bool
+    private def valid_direct_call_tail?(
+      span : SourceSpan,
+      name_span : SourceSpan,
+      arguments : Array(SyntaxNode),
+      allow_trailing_comma : Bool = true,
+    ) : Bool
       call_span = SourceSpan.new(@revision, name_span.start_byte, span.end_byte)
-      valid_direct_call_span?(call_span, name_span, arguments)
+      valid_direct_call_span?(call_span, name_span, arguments, allow_trailing_comma)
     end
 
-    private def valid_direct_call_span?(span : SourceSpan, name_span : SourceSpan, children : Array(SyntaxNode)) : Bool
+    private def valid_direct_call_span?(
+      span : SourceSpan,
+      name_span : SourceSpan,
+      children : Array(SyntaxNode),
+      allow_trailing_comma : Bool = true,
+    ) : Bool
       return false unless span.start_byte == name_span.start_byte && name_span.end_byte <= span.end_byte - 2
       return false unless @revision.byte_at(span.end_byte - 1) == ')'.ord.to_u8
 
@@ -870,10 +920,27 @@ module AdamasV2
       # A trailing comma may be followed by complete syntax trivia, including
       # a line break. The comma itself must remain on the argument's line;
       # otherwise a later comma could retroactively join a new statement.
+      return false unless allow_trailing_comma
       trailing_comma = @layout.skip_horizontal_only(cursor, close_byte)
       return false unless trailing_comma && trailing_comma < close_byte && @revision.byte_at(trailing_comma) == ','.ord.to_u8
 
       @layout.skip_complete_syntax_trivia(trailing_comma + 1, close_byte) == close_byte
+    end
+
+    private def valid_ordinary_call_argument_prefix?(
+      children : Array(SyntaxNode),
+      start_index : Int32,
+      final_block_index : Int32,
+    ) : Bool
+      return false unless start_index >= 0 && final_block_index >= start_index && final_block_index < children.size
+
+      index = start_index
+      while index < final_block_index
+        kind = children[index].kind
+        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind)
+        index += 1
+      end
+      true
     end
 
     private def valid_binary_call_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool

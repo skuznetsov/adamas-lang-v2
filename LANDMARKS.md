@@ -212,6 +212,32 @@ Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal me
 
 ## Current frontier and return pointer
 
+Parenthesized final `&.` shorthand composition is **VERIFIED only within the
+bounded parser/source-ownership, immediate receiver-kind and native/frozen-wire
+refusal scope** ([SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#expanded-parenthesized-final--shorthand)).
+Direct and receiver calls may place ordinary positional arguments before the
+final shorthand block; the legacy receiver-only form is unchanged. Eight
+persistent MethodBody/FunctionBody receiver-wrapper attacks are rejected,
+existing implicit/WhenHeader receivers remain valid, and missing receiver edges
+retain the prior arity diagnostic. Focus-07 passed 119 examples, Full-03 passed
+2,615 with zero failures/errors/pending, and Format-05 passed eleven exact paths.
+The root rehashed all declared inputs and raw outputs; full result SHA-256
+`1c15c5838da3fafd7e7adb9b3a2b78b904da269b0be057a64820935c0e9205cd`, audit
+`74c314b2895e383b41412878f24625eb950a5e4e64264a319ea041fbac8cf069`. Capture-03 remains Stable / Rejected / NotReady
+at 186 units (38 Complete / 148 Unsupported); all prior unit statuses and issue
+locations are unchanged. Its receipt SHA-256 is
+`b28b252e984251e6f573720237a00fac2d6f82908de85a9570df1b4bb5665901` and root audit
+`e2fc577f2dc0c1895d6beab1ed012cc7299f94e8bbe62ee1ef7a786efe0c585e`. Five owned runtime directories were removed,
+including 1,145 `.bc` and 1,145 `.o` files; 43,850,909 logical bytes were removed
+while evidence hashes stayed stable. Root review was **ROBUST only within the
+measured syntax, source and refusal scope**. Named prefixes and nested shorthand,
+general public-tree binding, native support, frozen-profile transport and S0–S3
+bootstrap remain open. Refresh affected evidence after parser/validator,
+consumer, fixture, launcher or compiler changes. The next grammar discriminator
+is the unchanged 17-fixture nonempty-hash RED (ten capability failures and seven
+passing guards/controls); preserve typed-empty hash and tuple contracts while
+sharing the ordinary brace grammar.
+
 Common nonempty array elements are **VERIFIED only within the parser,
 source-ownership, immutable-tree adversary, and native/V4/V5 refusal scope**
 ([SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#common-nonempty-array-elements)).
