@@ -527,7 +527,8 @@ module AdamasV2
       # Recursive type parsing may inspect an enclosing typed-hash separator
       # while looking for another union arm. The delimiter index also records
       # this as a lexical event, but does not interpret or admit its grammar.
-      if (@context.base_decision.empty_typed_hash? || @context.base_decision.type_syntax? ||
+      if (@context.common_brace_fat_arrow_tokens_enabled? ||
+         @context.base_decision.empty_typed_hash? || @context.base_decision.type_syntax? ||
          @context.base_decision.delimited_list_index?) &&
          matches_ascii?(start, "=>")
         @position += 2

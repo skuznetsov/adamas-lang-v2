@@ -25,7 +25,7 @@ module AdamasV2
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
+        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral)
     end
@@ -54,12 +54,12 @@ module AdamasV2
           raise ArgumentError.new("Expressions nodes require multiple source-separated children and no payload")
         end
       when .expressions_paren?
-        unless children.size == 1 && no_payload && no_call_metadata &&
+        unless children.size == 1 && SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) && no_payload && no_call_metadata &&
                node.span.start_byte < children.first.span.start_byte &&
                node.span.end_byte > children.first.span.end_byte &&
                @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
                @revision.byte_at(node.span.end_byte - 1) == ')'.ord.to_u8
-          raise ArgumentError.new("parenthesized Expressions nodes require one child and no payload")
+          raise ArgumentError.new("parenthesized Expressions nodes require one ordinary expression child and no payload")
         end
       when .number_literal?
         payload = node.integer_literal
@@ -988,7 +988,8 @@ module AdamasV2
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
+        SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
     end
 
     # Only brace CallWithBlock is an ordinary postfix expression operand here.

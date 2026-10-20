@@ -54,7 +54,7 @@ module AdamasV2
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
+        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
         SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ShorthandBlock,
         SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,

@@ -404,9 +404,38 @@ describe "ordinary tuple literal syntax" do
     tuple_literal_text(revision, argument).should eq("3")
   end
 
-  it "refuses hash, named-tuple, splat, and newline-before-comma forms without a partial tree" do
+  it "dispatches ordinary fat-arrow braces to NonemptyHashLiteral, not TupleLiteral" do
+    source = "class Probe\n  def value\n    {\"x\" => 1}\n  end\nend\n"
+    revision, result = tuple_literal_parse(source, "ordinary-hash-dispatch")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    hashes = tree.nodes.select { |node| node.kind.to_s == "NonemptyHashLiteral" }
+    hashes.size.should eq(1)
+    tuple_literal_nodes(tree).should be_empty
+
+    hash = hashes.first
+    hash_start = tuple_literal_byte_index(source, "{\"x\" => 1}").not_nil!.to_i64
+    hash.span.start_byte.should eq(hash_start)
+    hash.span.end_byte.should eq(hash_start + "{\"x\" => 1}".bytesize.to_i64)
+    hash.children.size.should eq(2)
+
+    key = tree.resolve(hash.children[0])
+    key.kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+    tuple_literal_text(revision, key).should eq("\"x\"")
+    key.span.start_byte.should eq(tuple_literal_byte_index(source, "\"x\"").not_nil!.to_i64)
+    key.span.end_byte.should eq(key.span.start_byte + "\"x\"".bytesize.to_i64)
+
+    value = tree.resolve(hash.children[1])
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    tuple_literal_text(revision, value).should eq("1")
+    value.span.start_byte.should eq(tuple_literal_byte_index(source, "=> 1").not_nil!.to_i64 + 3)
+    value.span.end_byte.should eq(value.span.start_byte + 1)
+  end
+
+  it "refuses named-tuple, splat, and newline-before-comma forms without a partial tree" do
     sources = [
-      {"hash", "class Probe\n  def value\n    {\"x\" => 1}\n  end\nend\n"},
       {"named-tuple", "class Probe\n  def value\n    {label: 1}\n  end\nend\n"},
       {"splat", "class Probe\n  def value\n    {*1}\n  end\nend\n"},
       {"newline-before-comma", "class Probe\n  def value\n    {1\n    , 2}\n  end\nend\n"},

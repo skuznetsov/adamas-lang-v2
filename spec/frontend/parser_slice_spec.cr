@@ -1550,12 +1550,32 @@ describe AdamasV2::Parser do
     zero_range.end_byte.should eq(1_i64)
   end
 
+  it "publishes a nonempty hash expression instead of a tuple" do
+    source = "{1 => 2}"
+    result = parser_slice_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    hash = tree.resolve(tree.root)
+    hash.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyHashLiteral)
+    parser_span_text(hash.span, result.revision).should eq(source)
+    hash.children.size.should eq(2)
+
+    key = tree.resolve(hash.children[0])
+    key.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    parser_span_text(key.span, result.revision).should eq("1")
+    value = tree.resolve(hash.children[1])
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    parser_span_text(value.span, result.revision).should eq("2")
+    key.span.end_byte.should be <= value.span.start_byte
+  end
+
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
       "1.0", "1e2",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2", "a =\n1", "a = #comment\n1",
       "(\n1\n)",
-      "2 ** 3", "1 === 1", "{1 => 2}", "if true\n1\nend", "return",
+      "2 ** 3", "1 === 1", "if true\n1\nend", "return",
     }.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)

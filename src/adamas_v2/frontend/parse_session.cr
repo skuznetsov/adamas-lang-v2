@@ -199,6 +199,12 @@ module AdamasV2
       end
     end
 
+    def with_common_brace_fat_arrow_tokens(&block : -> T) : T forall T
+      @cursor.with_common_brace_fat_arrow_tokens do
+        yield
+      end
+    end
+
     def with_empty_typed_hash_preflight(&block : -> T) : T forall T
       previous = @cursor.context
       @empty_typed_hash_preflight_depth += 1

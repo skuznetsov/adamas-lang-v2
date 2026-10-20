@@ -223,6 +223,7 @@ module AdamasV2
     getter floor_division_tokens_enabled : Bool
     getter exclusive_index_range_delimiter_tokens_enabled : Bool
     getter symbol_literals_enabled : Bool
+    getter common_brace_fat_arrow_tokens_enabled : Bool
 
     def initialize(
       @base_decision : LexScanDecision,
@@ -231,6 +232,7 @@ module AdamasV2
       @floor_division_tokens_enabled : Bool = false,
       @exclusive_index_range_delimiter_tokens_enabled : Bool = false,
       @symbol_literals_enabled : Bool = false,
+      @common_brace_fat_arrow_tokens_enabled : Bool = false,
     )
     end
 
@@ -254,28 +256,36 @@ module AdamasV2
       @symbol_literals_enabled
     end
 
+    def common_brace_fat_arrow_tokens_enabled? : Bool
+      @common_brace_fat_arrow_tokens_enabled
+    end
+
     def with_base_decision(decision : LexScanDecision) : self
-      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled)
+      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_ternary_delimiters(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled)
+      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_brace_call_block_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_floor_division_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_exclusive_index_range_delimiter_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled, @symbol_literals_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_symbol_literals(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, enabled, @common_brace_fat_arrow_tokens_enabled)
+    end
+
+    def with_common_brace_fat_arrow_tokens(enabled : Bool = true) : self
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @exclusive_index_range_delimiter_tokens_enabled, @symbol_literals_enabled, enabled)
     end
 
     def ==(other : self) : Bool
@@ -284,7 +294,8 @@ module AdamasV2
         @brace_call_block_tokens_enabled == other.brace_call_block_tokens_enabled &&
         @floor_division_tokens_enabled == other.floor_division_tokens_enabled &&
         @exclusive_index_range_delimiter_tokens_enabled == other.exclusive_index_range_delimiter_tokens_enabled &&
-        @symbol_literals_enabled == other.symbol_literals_enabled
+        @symbol_literals_enabled == other.symbol_literals_enabled &&
+        @common_brace_fat_arrow_tokens_enabled == other.common_brace_fat_arrow_tokens_enabled
     end
   end
 

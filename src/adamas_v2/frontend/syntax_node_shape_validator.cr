@@ -13,6 +13,7 @@ module AdamasV2
     @generic_application_validator : GenericApplicationShapeValidator
     @method_block_parameter_validator : MethodBlockParameterShapeValidator
     @nonempty_array_validator : NonemptyArrayLiteralValidator
+    @nonempty_hash_validator : NonemptyHashLiteralValidator
 
     def initialize(revision : SourceRevision, nodes : Array(SyntaxNode))
       layout = SyntaxSourceLayout.new(revision)
@@ -35,6 +36,7 @@ module AdamasV2
       delimited_list_source_index = DelimitedListSourceIndex.new(revision)
       @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index)
       @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index)
+      @nonempty_hash_validator = NonemptyHashLiteralValidator.new(revision, delimited_list_source_index)
       @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout, nodes)
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout)
@@ -72,6 +74,8 @@ module AdamasV2
         @tuple_literal_validator.validate!(input)
       when SyntaxNodeKind::NonemptyArrayLiteral
         @nonempty_array_validator.validate!(input)
+      when SyntaxNodeKind::NonemptyHashLiteral
+        @nonempty_hash_validator.validate!(input)
       when SyntaxNodeKind::GenericApplication
         @generic_application_validator.validate!(input)
       when SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::ProcTypeInputs, SyntaxNodeKind::WildcardType

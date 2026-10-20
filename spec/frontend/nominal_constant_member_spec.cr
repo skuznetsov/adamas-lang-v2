@@ -162,6 +162,26 @@ describe "direct nominal constant assignment" do
           right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), name
           nominal_constant_source_text(right.span, result.revision).should eq("2"), name
         end
+        if name == "hash_rhs"
+          assignments = nominal_constant_assert_path_assignments(tree, name)
+          assignments.size.should eq(1), name
+          assignment = assignments.first
+          target = tree.resolve(assignment.children.first)
+          target.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["VALUE"]), name
+
+          hash = tree.resolve(assignment.children[1])
+          hash.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyHashLiteral), name
+          nominal_constant_source_text(hash.span, result.revision).should eq("{\"key\" => 1}"), name
+          hash.children.size.should eq(2), name
+
+          key = tree.resolve(hash.children[0])
+          key.kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral), name
+          nominal_constant_source_text(key.span, result.revision).should eq("\"key\""), name
+          value = tree.resolve(hash.children[1])
+          value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), name
+          nominal_constant_source_text(value.span, result.revision).should eq("1"), name
+          key.span.end_byte.should be <= value.span.start_byte
+        end
         if name == "property_untyped_rhs_binding_order"
           assignments = nominal_constant_assert_path_assignments(tree, name)
           value_assignment = assignments.find do |assignment|

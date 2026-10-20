@@ -394,6 +394,7 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral,
         SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral,
+        SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::ArrayLiteral,
         SyntaxNodeKind::TupleLiteral,
         SyntaxNodeKind::NonemptyArrayLiteral,

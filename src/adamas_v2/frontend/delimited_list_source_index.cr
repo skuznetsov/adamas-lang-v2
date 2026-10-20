@@ -90,6 +90,35 @@ module AdamasV2
       end
     end
 
+    # A hash pair separator must be one scanner-authenticated FatArrow token
+    # surrounded only by source trivia. Raw `=>` text in a string/comment, or
+    # a nested arrow borrowed from a child span, cannot satisfy this gap.
+    def fat_arrow_gap?(start_byte : Int64, finish_byte : Int64, allow_newline_before_arrow : Bool) : Bool
+      return false if start_byte > finish_byte
+      index_through(finish_byte)
+      events = corridor_events(start_byte, finish_byte)
+      return false unless events
+
+      arrow_index = -1
+      events.each_with_index do |candidate, index|
+        if candidate.event_kind.token? && candidate.token_kind.try(&.fat_arrow?) == true
+          return false unless arrow_index == -1
+          arrow_index = index
+        end
+      end
+      return false if arrow_index == -1
+
+      events.each_with_index.all? do |candidate, index|
+        if index == arrow_index
+          candidate.event_kind.token? && candidate.token_kind.try(&.fat_arrow?) == true
+        elsif candidate.event_kind.trivia?
+          allow_newline_before_arrow || index >= arrow_index || candidate.trivia_kind.try(&.newline?) != true
+        else
+          false
+        end
+      end
+    end
+
     private def corridor_events(start_byte : Int64, finish_byte : Int64) : Array(LexScanCandidate)?
       return [] of LexScanCandidate if start_byte == finish_byte
       selected = [] of LexScanCandidate

@@ -234,9 +234,10 @@ measured syntax, source and refusal scope**. Named prefixes and nested shorthand
 general public-tree binding, native support, frozen-profile transport and S0–S3
 bootstrap remain open. Refresh affected evidence after parser/validator,
 consumer, fixture, launcher or compiler changes. The next grammar discriminator
-is the unchanged 17-fixture nonempty-hash RED (ten capability failures and seven
-passing guards/controls); preserve typed-empty hash and tuple contracts while
-sharing the ordinary brace grammar.
+is unified `&.` shorthand composition independent of statement ancestry. Its
+fresh Pin matrix has not yet been measured; source-capture first diagnostics
+show 25 units blocked at receiver-shorthand slot authorization, but later
+barriers are unknown and no closure gain is predicted.
 
 Common nonempty array elements are **VERIFIED only within the parser,
 source-ownership, immutable-tree adversary, and native/V4/V5 refusal scope**
@@ -245,7 +246,7 @@ Focus-06 passed 225 examples and Full-02 passed 2,592 examples with zero
 failures, errors, or pending; Format-04 passed the exact 26-path check. The full
 gate used pinned Crystal 1.21.1 commit
 `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`, binary SHA-256
-`0fbbf5525be2735361d085caddab74bf4bf81d64f76eb99d9d137ff106dcb3b8`; the
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`; the
 exact command and run hashes are recorded in the SDD. Root review was
 **ROBUST within this local syntax/source-provenance and refusal scope**. The
 direct capture remains Stable / Rejected / NotReady at 186 units (38 Complete,
@@ -262,6 +263,24 @@ files. Evidence is tied to the recorded repository, fixtures, runner and
 compiler bytes; changes to these inputs require the relevant gates and capture
 to be rerun. This slice adds no allocation, element typing, runtime, general
 Crystal compatibility, or S0–S3 bootstrap claim.
+
+Common nonempty hash expressions are **VERIFIED within measured syntax,
+source ownership, immutable-tree adversary and native/V4/V5 refusal scope**.
+The focused gate passed 390 examples, Format-03 passed 33 exact Crystal paths,
+and Full-02 passed 2,633 examples with zero failures/errors/pending. Root review
+was ROBUST within this scope. The implementation appends
+`NonemptyHashLiteral` with flat ordered key/value expression children; the
+existing typed-empty `HashLiteral` ordinal and two-TYPE-child contract remain
+unchanged. Capture-01 is Stable / Rejected / NotReady at 189 units (40 Complete
+/ 149 Unsupported); three parser modules were added, but all 186 prior unit
+statuses remain unchanged, so this is module discovery rather than an
+existing-source closure gain. Native lowering and frozen V4/V5 consumers return
+typed tree-free refusals. Hash semantics, native execution, normalized Pin AST
+parity, general Crystal compatibility and S0–S3 bootstrap remain open. The
+[Hash SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#common-nonempty-hash-expressions)
+records gate hashes, source-capture evidence and scope. The next frontier is
+unified `&.` shorthand composition; its fresh Pin matrix is not yet measured,
+and the 25 source-capture first diagnostics do not predict later barriers.
 
 Ordinary tuple literal support is **VERIFIED within the bounded parser/source-owner, two selected Pin comparisons, tuple-selected projection, private V5 wire, and regression scope**. The focused parser/source-owner gate passed 12 examples; selected Pin parity passed for `pin_values` (31 nodes / 44 candidate refs) and the exact `LexerKeywords` source (68 / 71). Prefix, typed-hash, macro, and CRLF controls remain parser/ownership evidence rather than Pin parity. The refreshed 82-kind V5 map preserves the prior 81 kind ordinals and appends `TupleLiteral`; its loader reported one positive, 35 typed refusals, and zero unexpected outcomes. The current Parser plus unmodified `MemberSerializer` emitted a 19,397-byte artifact accepted by `publicwire.validate_artifact_bytes` with seven tuple rows and 44 nodes; wrong epoch and foreign child controls refused. That wire probe is scoped to `private_probe_only`, without `VerifiedView` or `CaptureRunner` provenance. Six final-commit-input Python gates passed after a one-byte EOF normalization whose AST with locations and compiled code are equal. The 153-spec Crystal 1.21.1 roster passed 1,868 examples on unchanged Crystal inputs. Root rehashed the 1,365-row final-commit manifest with zero mismatches. Tuple runtime/indexing/typing/lowering, broader Pin composition, whole-file compatibility, and S0–S3 bootstrap remain open. The evidence packet records both manifest identities and gate-specific source scope. See the [tuple SDD](docs/TUPLE_LITERAL_SDD.md) and [evidence packet](.landmark/evidence/tuple-literal.json).
 

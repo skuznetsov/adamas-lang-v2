@@ -16,7 +16,7 @@ module AdamasV2
     @index_writes : IndexWriteParser
     @exclusive_index_ranges : ExclusiveIndexRangeParser
     @empty_typed_hashes : EmptyTypedHashParser
-    @tuple_literals : TupleLiteralParser
+    @brace_literals : BraceLiteralParser
     @empty_typed_arrays : EmptyTypedArrayParser
     @nonempty_arrays : NonemptyArrayLiteralParser
     @ternary_parser : TernaryParser
@@ -48,7 +48,8 @@ module AdamasV2
       @index_writes = IndexWriteParser.new(@session)
       @exclusive_index_ranges = ExclusiveIndexRangeParser.new(@session)
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @types)
-      @tuple_literals = TupleLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
+      parse_expression = ->(body_context : StatementContext) { parse(body_context) }
+      @brace_literals = BraceLiteralParser.new(@session, parse_expression)
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @types)
       @nonempty_arrays = NonemptyArrayLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
       @ternary_parser = TernaryParser.new(@session)
@@ -524,10 +525,10 @@ module AdamasV2
           if next_token.kind.right_brace?
             @empty_typed_hashes.parse(token)
           else
-            @tuple_literals.parse(token, context)
+            @brace_literals.parse(token, context)
           end
         else
-          @tuple_literals.parse(token, context)
+          @brace_literals.parse(token, context)
         end
       when .left_bracket?
         if token.span.end_byte < @session.revision.byte_size && @session.revision.byte_at(token.span.end_byte) == ']'.ord.to_u8
