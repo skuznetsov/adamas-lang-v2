@@ -21,7 +21,7 @@ private CASE_RED_FIXTURES     = [
   {"02-file-top-level.cr", "3fbaa2f08169545d1ef876106ed0f8457c6e8080def7bbdb4ffeb17e7937543d", "Pin AST", "Complete", 1},
   {"03-free-function.cr", "67c8ff33cb207bbe8dca1b75e37954aaa333948559a039ef35620d700cf76022", "Pin AST", "Unsupported", 0},
   {"04-each-do-body.cr", "9c875fd44c3119e878b887140de5cf848afdc3755a24319135e97891dbfdaa18", "Pin AST", "Unsupported", 0},
-  {"05-if-body.cr", "cefa7f33c1370c938e9b9e47954e1c569a5d9323f4fb0a8f3cf382f2b5bb9389", "Pin AST", "Unsupported", 0},
+  {"05-if-body.cr", "cefa7f33c1370c938e9b9e47954e1c569a5d9323f4fb0a8f3cf382f2b5bb9389", "Pin AST", "Complete", 1},
   {"06-local-assignment-rhs.cr", "bfee8ec656a145c967a6d619e221d0bf45b68145961fff3e453eb35639f43e64", "Pin AST", "Complete", 1},
   {"07-direct-call-argument.cr", "1c853e2f5e19fe66d588eeb3bf81384f8644a650350099e2ae108fa0ed89db91", "Pin AST", "Complete", 1},
   {"08-nested-case-in-when-body.cr", "e5c94cbba7e22bd93e6420bccc42dafb762da319941d2559ecb23f6497e6a1f0", "Pin AST", "Complete", 2},
@@ -128,6 +128,28 @@ describe "ordinary subject-bearing Case grammar" do
         case fixture_name
         when "01-nominal-method.cr"
           case_red_assert_subject!(revision, tree, case_nodes.first, AdamasV2::SyntaxNodeKind::Var, "value", "value", fixture_name)
+        when "05-if-body.cr"
+          control = tree.resolve(tree.root)
+          control.kind.should eq(AdamasV2::SyntaxNodeKind::If), fixture_name
+          control.children.size.should eq(3), fixture_name
+          control.span.start_byte.should eq(0_i64), fixture_name
+          case_red_text(revision, control.span).should eq(source.chomp("\n")), fixture_name
+          control_end = control.end_span.not_nil!
+          case_red_text(revision, control_end).should eq("end"), fixture_name
+          control.span.end_byte.should eq(control_end.end_byte), fixture_name
+          condition = tree.resolve(control.children[0])
+          condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral), fixture_name
+          case_red_text(revision, condition.span).should eq("true"), fixture_name
+          tree.resolve(control.children[1]).ref.should eq(case_nodes.first.ref), fixture_name
+          case_red_assert_subject!(revision, tree, case_nodes.first, AdamasV2::SyntaxNodeKind::NumberLiteral, "1", nil, fixture_name)
+          case_red_text(revision, case_nodes.first.span).should eq("case 1\n  when 1\n    2\n  else\n    3\n  end"), fixture_name
+          otherwise = tree.resolve(control.children[2])
+          otherwise.kind.should eq(AdamasV2::SyntaxNodeKind::Nop), fixture_name
+          otherwise.children.should be_empty, fixture_name
+          otherwise.span.start_byte.should eq(control_end.start_byte), fixture_name
+          otherwise.span.end_byte.should eq(control_end.start_byte), fixture_name
+          parent = tree.nodes.find { |node| node.children.includes?(case_nodes.first.ref) }.not_nil!
+          parent.ref.should eq(control.ref), fixture_name
         when "02-file-top-level.cr", "06-local-assignment-rhs.cr", "07-direct-call-argument.cr", "09-inline-when-then.cr"
           case_red_assert_subject!(revision, tree, case_nodes.first, AdamasV2::SyntaxNodeKind::NumberLiteral, "1", nil, fixture_name)
         when "08-nested-case-in-when-body.cr"
@@ -188,15 +210,6 @@ describe "ordinary subject-bearing Case grammar" do
         result.issue.should_not be_nil
         result.tree.should be_nil
         result.root.should be_nil
-        if fixture_name == "05-if-body.cr"
-          unsupported = result.issue.not_nil!
-          unsupported.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-          unsupported.message.should eq("this valid if form is outside the bounded control slice")
-          range = unsupported.range.as(AdamasV2::SourceSpan)
-          range.start_byte.should eq(0_i64)
-          range.end_byte.should eq(54_i64)
-          case_red_text(revision, range).should eq(source.chomp("\n"))
-        end
       when "Tree-free refusal"
         result.status.should_not eq(AdamasV2::ParseStatus::Complete), issue
         result.issue.should_not be_nil

@@ -257,11 +257,33 @@ S1 evidence. Its original runner exited one on a stale cleanup path guard;
 the immutable capture receipt and separate audited cleanup recovery are
 retained. Full input audit: `85598572c862cbf87ebe869448609ba9a1f81625dd2f67881371c2c48b823ea1`.
 See the [Case SDD](docs/COMMON_CASE_GRAMMAR_SDD.md) for command, lineage,
-recovery evidence, decay trigger, and remaining token-coverage limits. The
-next grammar frontier is common If/Unless: Pin25 has 22 ASTs and three
-SyntaxErrors; the candidate baseline has 12 passes, eight failures, and five
-end-span assertion errors, alongside 74 passing legacy checks. Case semantics,
-native/wire support, full Crystal compatibility, and bootstrap remain open.
+recovery evidence, decay trigger, and remaining token-coverage limits.
+
+Common If/Unless grammar is **VERIFIED within measured syntax, source ownership,
+refusal, and regression scope** at base HEAD `40a0e03` plus the audited feature
+bytes. One prefix parser composes ordinary conditions and arm statement
+sequences; three assignment-RHS parser/owner modules were retired. Source-linked
+elsif/end checks, the single-expression Assign boundary, real transfer context,
+and narrow Proc projection remain independent guards. Focus08 passed 650
+examples, Format06 checked 34 paths, and unfiltered Full02 passed 2,924 examples
+with zero failures/errors/pending. Full root audit:
+`6f76d80eea8a707a7a6e6c0610067984952d1dc737775a5b18306d8b0447dc3d`.
+Capture02 observed Stable / Rejected / NotReady: 189 units, 47 Complete and
+142 Unsupported. All surviving prior Complete units were retained; only
+`block_parameter_metadata.cr` advanced Unsupported to Complete. The roster
+adds two helpers and retires three Unsupported modules. Capture root audit:
+`e3b94b489265cf437cff2fae12457aeddb82d0a8bc71f7543faa239bb5938ea6`.
+Owned runtime cleanup removed 2,180 files, including all 1,088 `.bc` and 1,088
+`.o`; retained reports and receipts are unchanged. See the [conditional
+SDD](docs/COMMON_IF_GRAMMAR_SDD.md) for exact DoD, falsifiers and lineage.
+Root adversary review was ROBUST within the measured source/context guards;
+the proposed `<<-` heredoc scanner witness cannot reach sealing because its
+opener is Unsupported. Full literal compatibility is unproven. Next, build a
+strict normalized-AST differential harness, then widen shared grammar using
+actual capture frontiers. Parser, validator, fixture, profile, runner, or tool
+changes decay dependent results and require the affected gate to be refreshed.
+Semantics, native/wire support, full Crystal compatibility, and bootstrap remain
+open; no S1 was produced.
 
 Common nonempty array elements are **VERIFIED only within the parser,
 source-ownership, immutable-tree adversary, and native/V4/V5 refusal scope**

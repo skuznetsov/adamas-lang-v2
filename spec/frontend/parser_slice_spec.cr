@@ -10,6 +10,102 @@ private def parser_span_text(span : AdamasV2::SourceSpan, revision : AdamasV2::S
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def parser_slice_assert_prefix_if_without_else(source : String) : Nil
+  result = parser_slice_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  result.issue.should be_nil
+
+  tree = result.tree.not_nil!
+  result.root.should eq(tree.root)
+  control = tree.resolve(tree.root)
+  control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+  control.span.start_byte.should eq(0_i64)
+  control.span.end_byte.should eq(source.bytesize.to_i64)
+  parser_span_text(control.span, result.revision).should eq(source)
+  control.children.size.should eq(3)
+
+  condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+  condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+  condition.value.should eq("true")
+  parser_span_text(condition.span, result.revision).should eq("true")
+  then_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  then_body.value.should eq("1")
+  parser_span_text(then_body.span, result.revision).should eq("1")
+  else_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+  else_body.children.should be_empty
+
+  ending = control.end_span.not_nil!
+  parser_span_text(ending, result.revision).should eq("end")
+  control.span.end_byte.should eq(ending.end_byte)
+  else_body.span.start_byte.should eq(ending.start_byte)
+  else_body.span.end_byte.should eq(ending.start_byte)
+end
+
+private def parser_slice_assert_prefix_if_empty_then_with_else(source : String) : Nil
+  result = parser_slice_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  result.issue.should be_nil
+
+  tree = result.tree.not_nil!
+  result.root.should eq(tree.root)
+  control = tree.resolve(tree.root)
+  control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+  control.span.start_byte.should eq(0_i64)
+  control.span.end_byte.should eq(source.bytesize.to_i64)
+  parser_span_text(control.span, result.revision).should eq(source)
+  control.children.size.should eq(3)
+
+  condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+  condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+  condition.value.should eq("true")
+  parser_span_text(condition.span, result.revision).should eq("true")
+  then_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+  then_body.children.should be_empty
+  else_start = source.index("else").not_nil!.to_i64
+  then_body.span.start_byte.should eq(else_start)
+  then_body.span.end_byte.should eq(else_start)
+  else_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  else_body.value.should eq("2")
+  parser_span_text(else_body.span, result.revision).should eq("2")
+
+  ending = control.end_span.not_nil!
+  parser_span_text(ending, result.revision).should eq("end")
+  control.span.end_byte.should eq(ending.end_byte)
+end
+
+private def parser_slice_assert_prefix_if_with_both_arms_empty(source : String) : Nil
+  result = parser_slice_result(source)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  result.issue.should be_nil
+
+  tree = result.tree.not_nil!
+  result.root.should eq(tree.root)
+  control = tree.resolve(tree.root)
+  control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+  control.span.start_byte.should eq(0_i64)
+  control.span.end_byte.should eq(source.bytesize.to_i64)
+  parser_span_text(control.span, result.revision).should eq(source)
+  control.children.size.should eq(3)
+
+  condition, then_body, else_body = control.children.map { |ref| tree.resolve(ref) }
+  condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+  condition.value.should eq("true")
+  parser_span_text(condition.span, result.revision).should eq("true")
+  then_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+  then_body.children.should be_empty
+  else_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+  else_body.children.should be_empty
+  ending = control.end_span.not_nil!
+  ending_start = ending.start_byte
+  then_body.span.start_byte.should eq(ending_start)
+  then_body.span.end_byte.should eq(ending_start)
+  else_body.span.start_byte.should eq(ending_start)
+  else_body.span.end_byte.should eq(ending_start)
+  parser_span_text(ending, result.revision).should eq("end")
+  control.span.end_byte.should eq(ending.end_byte)
+  source.includes?("else").should be_false
+end
+
 private def reject_forged_call_block_keyword(
   source : String,
   do_start : Int64,
@@ -914,15 +1010,25 @@ describe AdamasV2::Parser do
     factorial_tree.nodes.each { |node| node.span.validate_for!(factorial_result.revision) }
   end
 
+  it "publishes a prefix If without else in semicolon and newline forms" do
+    parser_slice_assert_prefix_if_without_else("if true; 1; end")
+    parser_slice_assert_prefix_if_without_else("if true\n1\nend")
+  end
+
+  it "publishes an explicit empty then arm before an else arm" do
+    parser_slice_assert_prefix_if_empty_then_with_else("if true; else; 2; end")
+  end
+
+  it "publishes an If with both arms empty when no else arm is written" do
+    parser_slice_assert_prefix_if_with_both_arms_empty("if true; end")
+  end
+
   it "rejects missing terminators before classifying valid unsupported control forms" do
     {
       "if true; 1"                     => AdamasV2::ParseStatus::Rejected,
       "if true; else; 2"               => AdamasV2::ParseStatus::Rejected,
       "while false; 1"                 => AdamasV2::ParseStatus::Rejected,
       "if true; then; 1; else; 2; end" => AdamasV2::ParseStatus::Rejected,
-      "if true; 1; end"                => AdamasV2::ParseStatus::Unsupported,
-      "if true; else; 2; end"          => AdamasV2::ParseStatus::Unsupported,
-      "if true; end"                   => AdamasV2::ParseStatus::Unsupported,
       "while false; end"               => AdamasV2::ParseStatus::Unsupported,
       "if true 1 else 2 end"           => AdamasV2::ParseStatus::Unsupported,
     }.each do |source, expected_status|
@@ -1594,7 +1700,7 @@ describe AdamasV2::Parser do
       "1.0", "1e2",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2",
       "(\n1\n)",
-      "2 ** 3", "1 === 1", "if true\n1\nend", "return",
+      "2 ** 3", "1 === 1", "return",
     }.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)

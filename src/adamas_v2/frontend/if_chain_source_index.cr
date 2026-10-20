@@ -209,6 +209,7 @@ module AdamasV2
       statement_start = true
       previous_member_dot = false
       previous_symbol_colon = false
+      expects_expression = true
       statement_open_kind : String? = nil
       declaration_prefix : String? = nil
 
@@ -219,17 +220,20 @@ module AdamasV2
           cursor += 1
         when 0x0a_u8
           statement_start = true
+          expects_expression = true
           statement_open_kind = nil
           cursor += 1
         when 0x0d_u8
           if cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x0a_u8
             statement_start = true
+            expects_expression = true
             statement_open_kind = nil
             cursor += 2
           else
             # A lone carriage return is outside the parser's source slice. Do
             # not let a later token inherit a fabricated statement boundary.
             statement_start = false
+            expects_expression = false
             statement_open_kind = nil
             cursor += 1
           end
@@ -238,6 +242,7 @@ module AdamasV2
         when 0x22_u8
           cursor = skip_plain_string(bytes, cursor)
           statement_start = false
+          expects_expression = false
           previous_member_dot = false
           previous_symbol_colon = false
           declaration_prefix = nil
@@ -248,11 +253,13 @@ module AdamasV2
             cursor += 1
           end
           statement_start = false
+          expects_expression = false
           previous_member_dot = false
           previous_symbol_colon = false
           declaration_prefix = nil
         when 0x3b_u8
           statement_start = true
+          expects_expression = true
           statement_open_kind = nil
           previous_member_dot = false
           previous_symbol_colon = false
@@ -260,6 +267,7 @@ module AdamasV2
           cursor += 1
         when 0x2e_u8
           statement_start = false
+          expects_expression = false
           previous_member_dot = true
           previous_symbol_colon = false
           declaration_prefix = nil
@@ -268,23 +276,27 @@ module AdamasV2
           statement_start = false
           previous_member_dot = false
           declaration_prefix = nil
+          symbol_prefix = expects_expression
+          expects_expression = true
           if cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3a_u8
             cursor += 2
             previous_member_dot = true
             previous_symbol_colon = false
           else
             cursor += 1
-            previous_symbol_colon = true
+            previous_symbol_colon = symbol_prefix
           end
         when 0x40_u8
           cursor = skip_instance_or_class_variable(bytes, cursor)
           statement_start = false
+          expects_expression = false
           previous_member_dot = false
           previous_symbol_colon = false
           declaration_prefix = nil
         when 0x30_u8..0x39_u8
           cursor = skip_number(bytes, cursor)
           statement_start = false
+          expects_expression = false
           previous_member_dot = false
           previous_symbol_colon = false
           declaration_prefix = nil
@@ -302,7 +314,8 @@ module AdamasV2
                               false
                             end
             special_control_word = word.in?("do", "elsif", "else", "end")
-            if bare_keyword && (statement_start || special_control_word || prefix_target)
+            expression_control = bare_keyword && expects_expression && expression_control_keyword?(word)
+            if bare_keyword && (statement_start || special_control_word || prefix_target || expression_control)
               process_statement_keyword(word, word_start, cursor, stack, statement_open_kind)
               if {"if", "unless", "while", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
                 statement_open_kind = word
@@ -327,6 +340,8 @@ module AdamasV2
               declaration_prefix = nil
             end
             statement_start = false
+            expects_expression = bare_keyword &&
+                                 (expression_control_keyword?(word) || expression_prefix_keyword?(word))
             previous_member_dot = false
             previous_symbol_colon = false
           else
@@ -335,14 +350,26 @@ module AdamasV2
               # Opening braces may contain a call-block body; keep a following
               # token eligible as a statement inside that body.
               statement_start = true
+              expects_expression = true
               statement_open_kind = nil
+              declaration_prefix = nil
+            when 0x28_u8, 0x5b_u8
+              statement_start = false
+              expects_expression = true
+              declaration_prefix = nil
+              statement_open_kind = nil
+            when 0x7d_u8, 0x29_u8, 0x5d_u8
+              statement_start = false
+              expects_expression = false
+              declaration_prefix = nil
+            when 0x2c_u8
+              statement_start = false
+              expects_expression = true
               declaration_prefix = nil
             else
               statement_start = false
+              expects_expression = expression_operator_byte?(byte)
               declaration_prefix = nil
-              if byte.in?(0x28_u8, 0x5b_u8)
-                statement_open_kind = nil
-              end
             end
             previous_member_dot = false
             previous_symbol_colon = false
@@ -405,6 +432,23 @@ module AdamasV2
           end
         end
       end
+    end
+
+    # Prefix control words open source frames only where Crystal expects an
+    # operand. This lets chain ownership follow the shared expression grammar
+    # through calls, groups, Case subjects and nested conditions, while a
+    # completed expression followed by postfix `if` remains a value suffix.
+    private def expression_control_keyword?(word : String) : Bool
+      word.in?("if", "unless", "while", "case", "begin")
+    end
+
+    private def expression_prefix_keyword?(word : String) : Bool
+      word.in?("elsif", "else", "do", "when", "then")
+    end
+
+    private def expression_operator_byte?(byte : UInt8) : Bool
+      byte.in?(0x21_u8, 0x25_u8, 0x26_u8, 0x2a_u8, 0x2b_u8, 0x2d_u8, 0x2f_u8,
+        0x3c_u8, 0x3d_u8, 0x3e_u8, 0x3f_u8, 0x5e_u8, 0x7c_u8, 0x7e_u8)
     end
 
     private def identifier_start?(byte : UInt8) : Bool

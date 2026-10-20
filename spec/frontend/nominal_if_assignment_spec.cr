@@ -242,7 +242,7 @@ describe "nominal block-if assignment conditions" do
     children.last.span.start_byte.should eq(control.end_span.not_nil!.start_byte)
   end
 
-  it "preserves scalar explicit-else parsing without block end metadata" do
+  it "preserves scalar explicit-else parsing with authentic block end metadata" do
     source = <<-CRYSTAL
       def scalar() : Int32
         if true
@@ -255,7 +255,9 @@ describe "nominal block-if assignment conditions" do
     result = nominal_if_assignment_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     control = result.tree.not_nil!.nodes.find(&.kind.if?).not_nil!
-    control.end_span.should be_nil
+    end_span = control.end_span.not_nil!
+    nominal_if_assignment_source_text(result.revision, end_span).should eq("end")
+    control.span.end_byte.should eq(end_span.end_byte)
     nominal_if_assignment_source_text(result.revision, control.span).should contain("else")
   end
 
@@ -654,20 +656,54 @@ describe "nominal block-if assignment conditions" do
     semicolon.tree.not_nil!.nodes.find(&.kind.unless?).should_not be_nil
   end
 
-  it "keeps unsupported unless-elsif, empty-else, and free-function controls refused" do
-    sources = [
-      "class Probe\n  def run : Int32\n    unless true\n      1\n    elsif false\n      2\n    else\n      3\n    end\n  end\nend\n",
-      "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n    end\n  end\nend\n",
-      "def function() : Int32\n  unless true\n    1\n  else\n    2\n  end\nend\n",
-    ]
+  it "admits an empty Unless else arm with an explicit Nop slot" do
+    source = "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.unless?).not_nil!
+    children = control.children.map { |ref| tree.resolve(ref) }
+    children.size.should eq(3)
+    children[0].kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    children[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    children[2].kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    nominal_if_assignment_source_text(result.revision, children[2].span).should be_empty
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+  end
 
-    sources.each do |source|
-      result = nominal_if_assignment_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      result.tree.should be_nil
-      result.root.should be_nil
-    end
+  it "keeps Unless elsif syntax outside the common two-arm control shape" do
+    source = "class Probe\n  def run : Int32\n    unless true\n      1\n    elsif false\n      2\n    else\n      3\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "admits an ordinary top-level FunctionDef with an explicit Unless body" do
+    source = "def function() : Int32\n  unless true\n    1\n  else\n    2\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    function = tree.nodes.find { |node| node.kind.function_def? && node.name == "function" }.not_nil!
+    function.span.start_byte.should eq(0)
+    nominal_if_assignment_source_text(result.revision, function.span).should eq(source.chomp('\n'))
+    body = tree.resolve(function.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    body.children.size.should eq(1)
+    control = tree.resolve(body.children.first)
+    control.kind.unless?.should be_true
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    condition.kind.bool_literal?.should be_true
+    condition.value.should eq("true")
+    then_arm = tree.resolve(control.children[1])
+    then_arm.integer_literal.not_nil!.value.should eq(1_i64)
+    else_arm = tree.resolve(control.children[2])
+    else_arm.integer_literal.not_nil!.value.should eq(2_i64)
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+    tree.assignment_rhs_if_member?(control.ref).should be_false
+    tree.nodes.none?(&.kind.method_body?).should be_true
   end
 
   it "admits a Case as the explicit else body of an admitted Unless" do
@@ -738,17 +774,39 @@ describe "nominal block-if assignment conditions" do
     children.last.span.start_byte.should eq(control.end_span.not_nil!.start_byte)
   end
 
-  it "requires a nonempty else body separated from the else keyword" do
-    [
-      "class Probe\n  def run : Int32\n    if true\n      1\n    else 2\n    end\n  end\nend\n",
-      "class Probe\n  def run : Int32\n    if true\n      1\n    else\n    end\n  end\nend\n",
-    ].each do |source|
-      result = nominal_if_assignment_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      result.tree.should be_nil
-      result.root.should be_nil
-    end
+  it "admits an empty If else arm and preserves the explicit Nop slot" do
+    source = "class Probe\n  def run : Int32\n    if true\n      1\n    else\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    children = control.children.map { |ref| tree.resolve(ref) }
+    children.size.should eq(3)
+    children[0].kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    children[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    children[2].kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    nominal_if_assignment_source_text(result.revision, children[2].span).should be_empty
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits an inline value after the else keyword with an exact three-slot If" do
+    source = "class Probe\n  def run : Int32\n    if true\n      1\n    else 2\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find do |node|
+      node.kind.if? && nominal_if_assignment_source_text(result.revision, node.span).starts_with?("if true")
+    end.not_nil!
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    condition.kind.bool_literal?.should be_true
+    condition.value.should eq("true")
+    then_arm = tree.resolve(control.children[1])
+    then_arm.integer_literal.not_nil!.value.should eq(1_i64)
+    else_arm = tree.resolve(control.children[2])
+    else_arm.integer_literal.not_nil!.value.should eq(2_i64)
+    nominal_if_assignment_source_text(result.revision, else_arm.span).should eq("2")
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
   end
 
   it "rejects an end anchor forged inside an else-branch line comment" do
@@ -796,21 +854,44 @@ describe "nominal block-if assignment conditions" do
     end
   end
 
-  it "rejects equal-length explicit-else source gaps without relying on clone failure" do
+  it "distinguishes authentic inline else spacing from forged If source gaps" do
     source = "class NominalIfAssignmentGapProbe\n  def run : Int32\n    if  true\n      1\n    else\n      2\n    end\n  end\nend\n"
     result = nominal_if_assignment_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
     identical = nominal_if_assignment_rebase_tree(tree, source)
     identical.root.index.should eq(tree.root.index)
     identical.nodes.size.should eq(tree.nodes.size)
     identical.resolve(identical.root).kind.class_def?.should be_true
 
+    inline_gap_source = source.sub("else\n      2", "else       2")
+    inline_gap_source.should_not eq(source)
+    inline_gap_source.bytesize.should eq(source.bytesize)
+    inline_gap = nominal_if_assignment_rebase_tree(tree, inline_gap_source)
+    inline_gap.root.index.should eq(tree.root.index)
+    inline_gap.nodes.size.should eq(tree.nodes.size)
+    inline_gap.resolve(inline_gap.root).kind.class_def?.should be_true
+    inline_control = inline_gap.nodes.find(&.kind.if?).not_nil!
+    inline_control.ref.index.should eq(control.ref.index)
+    inline_control.children.map(&.index).should eq(control.children.map(&.index))
+    inline_condition, inline_then, inline_else = inline_control.children.map { |ref| inline_gap.resolve(ref) }
+    inline_condition.kind.bool_literal?.should be_true
+    inline_then.integer_literal.not_nil!.value.should eq(1_i64)
+    inline_else.integer_literal.not_nil!.value.should eq(2_i64)
+    inline_else_gap = AdamasV2::SourceSpan.new(inline_gap.revision, inline_then.span.end_byte, inline_else.span.start_byte)
+    nominal_if_assignment_source_text(inline_gap.revision, inline_else_gap).should eq("\n    else       ")
+    inline_end = inline_control.end_span.not_nil!
+    inline_end.start_byte.should eq(control.end_span.not_nil!.start_byte)
+    inline_end.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    inline_control.span.end_byte.should eq(inline_end.end_byte)
+    nominal_if_assignment_source_text(inline_gap.revision, inline_end).should eq("end")
+
     forged_sources = [
       {"comment-owned-condition", source.sub("if  true", "if #true")},
       {"condition-to-then", source.sub("if  true\n      1", "if  true       1")},
       {"then-to-else", source.sub("1\n    else", "1     else")},
-      {"else-keyword-separator", source.sub("else\n      2", "else       2")},
+      {"else-keyword-missing", source.sub("else\n      2", "#lse\n      2")},
       {"else-body-to-end", source.sub("2\n    end", "2     end")},
     ]
     forged_sources.each do |label, forged_source|
@@ -834,11 +915,32 @@ describe "nominal block-if assignment conditions" do
     identical.nodes.size.should eq(tree.nodes.size)
     identical.resolve(identical.root).kind.class_def?.should be_true
 
+    inline_gap_source = source.sub("else\n      2", "else       2")
+    inline_gap_source.should_not eq(source)
+    inline_gap_source.bytesize.should eq(source.bytesize)
+    inline_gap = nominal_if_assignment_rebase_tree(tree, inline_gap_source)
+    inline_gap.root.index.should eq(tree.root.index)
+    inline_gap.nodes.size.should eq(tree.nodes.size)
+    inline_gap.resolve(inline_gap.root).kind.class_def?.should be_true
+    inline_control = inline_gap.nodes.find(&.kind.unless?).not_nil!
+    inline_control.ref.index.should eq(control.ref.index)
+    inline_control.children.map(&.index).should eq(control.children.map(&.index))
+    inline_condition, inline_then, inline_else = inline_control.children.map { |ref| inline_gap.resolve(ref) }
+    inline_condition.kind.bool_literal?.should be_true
+    inline_then.integer_literal.not_nil!.value.should eq(1_i64)
+    inline_else.integer_literal.not_nil!.value.should eq(2_i64)
+    inline_else_gap = AdamasV2::SourceSpan.new(inline_gap.revision, inline_then.span.end_byte, inline_else.span.start_byte)
+    nominal_if_assignment_source_text(inline_gap.revision, inline_else_gap).should eq("\n    else       ")
+    inline_end = inline_control.end_span.not_nil!
+    inline_end.start_byte.should eq(control.end_span.not_nil!.start_byte)
+    inline_end.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    inline_control.span.end_byte.should eq(inline_end.end_byte)
+    nominal_if_assignment_source_text(inline_gap.revision, inline_end).should eq("end")
+
     forged_sources = [
       source.sub("unless true\n      1", "unless true       1"),
       source.sub("1\n    else", "1     else"),
       source.sub("else\n      2", "#lse\n      2"),
-      source.sub("else\n      2", "else       2"),
       source.sub("2\n    end", "2     end"),
     ]
     forged_sources.each do |forged_source|

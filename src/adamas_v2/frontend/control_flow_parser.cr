@@ -2,20 +2,11 @@ module AdamasV2
   # Method-local control grammar. Expression and statement recursion is passed
   # only for the duration of the current parse call.
   private class ControlFlowParser
-    private struct IfChainArm
-      getter keyword : ParseToken
-      getter condition : NodeRef
-      getter statements : Array(NodeRef)
-
-      def initialize(@keyword : ParseToken, @condition : NodeRef, statements : Array(NodeRef))
-        @statements = statements.dup
-      end
-    end
-
     @session : ParseSession
     @statement_body_parser : StatementBodyParser
+    @prefix_conditionals : PrefixConditionalParser
 
-    def initialize(@session : ParseSession)
+    def initialize(@session : ParseSession, @prefix_conditionals : PrefixConditionalParser)
       @statement_body_parser = StatementBodyParser.new(@session)
     end
 
@@ -39,9 +30,9 @@ module AdamasV2
       if keyword.kind.keyword?
         case keyword.value
         when "if"
-          return parse_block(keyword, slot, if_conditions, statements)
+          return parse_prefix_conditional(keyword, context, slot, if_conditions, statements)
         when "unless"
-          return parse_block(keyword, slot, expressions, statements)
+          return parse_prefix_conditional(keyword, context, slot, if_conditions, statements)
         when "while"
           return parse_while(keyword, slot, while_conditions, statements)
         when "return"
@@ -54,6 +45,28 @@ module AdamasV2
       end
 
       @session.unsupported(keyword.span, "method control form is outside the SourceSpan slice")
+    end
+
+    private def parse_prefix_conditional(
+      keyword : ParseToken,
+      context : StatementContext,
+      slot : StatementSlot,
+      conditions : ExpressionContinuation,
+      statements : StatementContinuation,
+    ) : NodeRef
+      @prefix_conditionals.parse(
+        keyword,
+        context,
+        @session.loop_transfer_statement_authorized?(slot),
+        conditions,
+        statements,
+        context,
+        StatementSlot::ControlBody,
+        ->(stop_words : Array(String), body_statements : StatementContinuation, body_context : StatementContext, body_slot : StatementSlot) do
+          parse_body(stop_words, body_statements, body_slot, body_context)
+        end,
+        -> { consume_separators }
+      )
     end
 
     def parse_expression(
@@ -108,145 +121,6 @@ module AdamasV2
       return false if item.is_a?(ParseToken) && item.kind.keyword? && item.value.in?("if", "unless", "else", "elsif", "end")
 
       true
-    end
-
-    private def parse_block(
-      keyword : ParseToken,
-      slot : StatementSlot,
-      condition_expression : ExpressionContinuation,
-      statements : StatementContinuation,
-    ) : NodeRef
-      if keyword.value == "if"
-        return parse_if_chain_block(keyword, slot, condition_expression, statements)
-      end
-
-      @session.consume_item
-      @session.with_nesting(keyword.span, keyword.value) do
-        condition = condition_expression.call(StatementContext::MethodBody)
-        unless consume_separators
-          item = @session.current_item
-          @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
-        end
-
-        then_statements = @session.with_loop_transfer_body_scope do
-          parse_body(["else", "elsif", "end"], statements)
-        end
-        if control_keyword?("elsif")
-          @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
-        end
-
-        else_token = @session.current_token if control_keyword?("else")
-        else_statements = [] of NodeRef
-        if else_token
-          unless keyword.value.in?("if", "unless")
-            @session.unsupported(else_token.not_nil!.span, "explicit else is outside the admitted block control slice")
-          end
-          @session.consume_item
-          unless consume_separators
-            item = @session.current_item
-            @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
-          end
-          else_statements = @session.with_loop_transfer_body_scope do
-            parse_body(["end"], statements, StatementSlot::ControlBody)
-          end
-          if else_statements.empty?
-            @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
-          end
-        end
-
-        ending = consume_end!(keyword.value)
-        then_anchor = else_token.try(&.span.start_byte) || ending.span.start_byte
-        then_body = body_node(then_statements, then_anchor)
-        else_body = if else_statements.empty?
-                      body_node([] of NodeRef, ending.span.start_byte)
-                    else
-                      body_node(else_statements, ending.span.start_byte)
-                    end
-        kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
-        @session.append(
-          kind,
-          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-          children: [condition, then_body, else_body],
-          end_span: ending.span
-        )
-      end
-    end
-
-    private def parse_if_chain_block(
-      keyword : ParseToken,
-      slot : StatementSlot,
-      condition_expression : ExpressionContinuation,
-      statements : StatementContinuation,
-    ) : NodeRef
-      @session.consume_item
-      @session.with_nesting(keyword.span, "if") do
-        arms = [] of IfChainArm
-        current_keyword = keyword
-        loop do
-          condition = condition_expression.call(StatementContext::MethodBody)
-          unless consume_separators
-            item = @session.current_item
-            @session.unsupported(item ? item.span : @session.eof_span, "single-line if bodies are outside the SourceSpan slice")
-          end
-
-          arm_statements = @session.with_loop_transfer_body_scope do
-            parse_body(["else", "elsif", "end"], statements)
-          end
-          arms << IfChainArm.new(current_keyword, condition, arm_statements)
-
-          break unless control_keyword?("elsif")
-
-          marker = @session.current_token
-          unless marker && marker.kind.keyword? && marker.value == "elsif"
-            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected elsif marker")
-          end
-          @session.consume_item
-          current_keyword = marker.not_nil!
-        end
-
-        else_token = @session.current_token if control_keyword?("else")
-        else_statements = [] of NodeRef
-        if else_token
-          @session.consume_item
-          unless consume_separators
-            item = @session.current_item
-            @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
-          end
-          else_statements = @session.with_loop_transfer_body_scope do
-            parse_body(["end"], statements, StatementSlot::ControlBody)
-          end
-          if else_statements.empty?
-            @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
-          end
-        end
-
-        ending = consume_end!("if")
-        terminal_else = if else_statements.empty?
-                          body_node([] of NodeRef, ending.span.start_byte)
-                        else
-                          body_node(else_statements, ending.span.start_byte)
-                        end
-        next_if = nil.as(NodeRef?)
-        (arms.size - 1).downto(0) do |index|
-          arm = arms[index]
-          branch_start = if next_arm = arms[index + 1]?
-                           next_arm.keyword.span.start_byte
-                         elsif else_token
-                           else_token.not_nil!.span.start_byte
-                         else
-                           ending.span.start_byte
-                         end
-          then_body = body_node(arm.statements, branch_start)
-          branch = next_if || terminal_else
-          next_if = @session.append(
-            SyntaxNodeKind::If,
-            @session.source_span(arm.keyword.span.start_byte, ending.span.end_byte),
-            children: [arm.condition, then_body, branch],
-            end_span: ending.span
-          )
-        end
-        next_if.not_nil!
-      end
     end
 
     private def parse_while(
@@ -387,12 +261,13 @@ module AdamasV2
       stop_words : Array(String),
       statements : StatementContinuation,
       slot_override : StatementSlot? = nil,
+      context : StatementContext = StatementContext::MethodBody,
     ) : Array(NodeRef)
       body_slot = slot_override || StatementSlot::ControlBody
       @statement_body_parser.parse_control_sequence(
         stop_words,
         statements,
-        StatementContext::MethodBody,
+        context,
         body_slot,
         "unexpected trivia after method control statement",
         "same-line method control body is outside the SourceSpan slice",
@@ -451,11 +326,6 @@ module AdamasV2
       else
         @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
       end
-    end
-
-    private def control_keyword?(word : String) : Bool
-      token = @session.current_token
-      !!(token && token.kind.keyword? && token.value == word)
     end
   end
 end

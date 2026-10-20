@@ -843,6 +843,90 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { local : Int32 = value }")
   end
 
+  it "admits an ordinary local assignment whose value is a prefix If" do
+    source = "->(flag : Bool) { local = if flag\n 1\nelse\n 0\nend }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("local")
+    proc_body_statement_text(result, target.span).should eq("local")
+
+    value = tree.resolve(assignment.children[1])
+    value.kind.if?.should be_true
+    value.children.size.should eq(3)
+    tree.assignment_rhs_if_member?(value.ref).should be_true
+    proc_body_statement_text(result, value.span).should eq("if flag\n 1\nelse\n 0\nend")
+    tree.resolve(value.children[0]).name.should eq("flag")
+    tree.resolve(value.children[1]).kind.number_literal?.should be_true
+    tree.resolve(value.children[2]).kind.number_literal?.should be_true
+  end
+
+  it "projects nested whole-arm Ifs in a Proc assignment value" do
+    source = "->(outer : Bool, inner : Bool) { local = if outer\n if inner\n 1\n else\n 2\n end\nelse\n 3\nend }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+
+    outer = tree.resolve(assignment.children[1])
+    outer.kind.if?.should be_true
+    nested = tree.resolve(outer.children[1])
+    nested.kind.if?.should be_true
+    tree.assignment_rhs_if_member?(outer.ref).should be_true
+    tree.assignment_rhs_if_member?(nested.ref).should be_true
+    proc_body_statement_text(result, outer.span).should eq("if outer\n if inner\n 1\n else\n 2\n end\nelse\n 3\nend")
+    proc_body_statement_text(result, nested.span).should eq("if inner\n 1\n else\n 2\n end")
+  end
+
+  it "does not project a source-linked elsif as a whole-arm Proc consumer" do
+    source = "->(first : Bool, second : Bool) { local = if first\n 1\nelsif second\n 2\nelse\n 3\nend }"
+    proc_body_statement_expect_unsupported(source)
+  end
+
+  it "rejects assignment hidden in a Call arm of a Proc assignment If" do
+    source = "->(flag : Bool, seed : Int32) { local = if flag\n identity(seed = 1)\nelse\n 0\nend }"
+    proc_body_statement_expect_unsupported(source)
+  end
+
+  it "refuses a postfix conditional as a Proc body value" do
+    proc_body_statement_expect_unsupported("->(flag : Bool) { 1 if flag }")
+  end
+
+  it "refuses an instance-variable write seeded by a prefix If" do
+    source = "->(flag : Bool) { @field = if flag\n 1\nelse\n 0\nend }"
+    proc_body_statement_expect_unsupported(source)
+  end
+
+  it "refuses an indexed write seeded by a prefix If" do
+    source = "->(values : Array, flag : Bool) { values[0] = if flag\n 1\nelse\n 0\nend }"
+    proc_body_statement_expect_unsupported(source)
+  end
+
+  it "refuses assignment and nested control nodes in a Proc assignment If arm" do
+    sources = [
+      "->(flag : Bool) { local = if flag\n selected = 1\nelse\n 0\nend }",
+      "->(flag : Bool) { local = if flag\n unless flag\n 1\n else\n 0\n end\nelse\n 0\nend }",
+      "->(flag : Bool) { local = if flag\n while flag\n 1\n end\nelse\n 0\nend }",
+      "->(values : Array, flag : Bool) { local = if flag\n values[0] = 1\nelse\n 0\nend }",
+      "->(values : Array) { local = if values[0] = 1\n 1\nelse\n 0\nend }",
+    ]
+    sources.each do |source|
+      proc_body_statement_expect_unsupported(source)
+    end
+  end
+
   it "refuses conditional statements in a Proc body" do
     proc_body_statement_expect_unsupported("->(value : Int32) { if true\n  value\nend }")
   end

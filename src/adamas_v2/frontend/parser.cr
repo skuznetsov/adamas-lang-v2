@@ -40,7 +40,7 @@ module AdamasV2
     @nominal_parser : NominalDeclarationParser
     @expressions : ExpressionParser
     @function_definition_parser : FunctionDefinitionParser
-    @assignment_rhs_if_expressions : AssignmentRhsIfExpressionParser
+    @prefix_conditionals : PrefixConditionalParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @control_flow : ControlFlowParser
     @begin_rescue_body_parser : BeginRescueBodyParser
@@ -52,27 +52,23 @@ module AdamasV2
     def initialize(@session : ParseSession)
       @statement_body_parser = StatementBodyParser.new(@session)
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
-      scalar_control_expression = ->(token : ParseToken, context : StatementContext) do
+      @prefix_conditionals = PrefixConditionalParser.new(@session)
+      scalar_control_expression = ->(token : ParseToken, context : StatementContext, slot : StatementSlot?) do
         if token.kind.keyword? && token.value == "case"
           parse_case_statement(token, context, @session.loop_transfer_case_expression_authorized?)
-        elsif context.top_level? || context.function_body? || context.control_body?
-          case token.value
-          when "if"
-            parse_if(token, context)
-          when "while"
-            parse_while(token, context)
-          else
-            nil
-          end
+        elsif token.kind.keyword? && token.value.in?("if", "unless")
+          parse_prefix_conditional_expression(token, context, slot, proc_body_statements)
+        elsif token.kind.keyword? && token.value == "while" &&
+              (context.top_level? || context.function_body? || context.control_body?)
+          parse_while(token, context)
         else
           nil
         end
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
       @function_definition_parser = FunctionDefinitionParser.new(@session, @expressions, -> { parse_function_body })
-      @assignment_rhs_if_expressions = AssignmentRhsIfExpressionParser.new(@session, @expressions)
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
-      @control_flow = ControlFlowParser.new(@session)
+      @control_flow = ControlFlowParser.new(@session, @prefix_conditionals)
       @case_parser = CaseParser.new(@session)
       @begin_rescue_parser = BeginRescueParser.new(@session)
       @yield_statement_parser = YieldStatementParser.new(@session)
@@ -273,7 +269,21 @@ module AdamasV2
         )
       end
 
-      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless", "while", "return", "break", "next")
+      if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless")
+        if slot == StatementSlot::BeginEnsureBody
+          unsupported(token.span, "control statements are outside the direct Begin/ensure body slice")
+        end
+        return parse_expression(
+          context,
+          allow_specialized_assignments,
+          true,
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments,
+          statement_slot: slot
+        )
+      end
+
+      if context.method_body? && token.kind.keyword? && token.value.in?("while", "return", "break", "next")
         if slot == StatementSlot::BeginEnsureBody
           unsupported(token.span, "control statements are outside the direct Begin/ensure body slice")
         end
@@ -366,7 +376,8 @@ module AdamasV2
           allow_specialized_assignments,
           true,
           instance_variable_assignments,
-          class_variable_op_assignments
+          class_variable_op_assignments,
+          statement_slot: slot
         )
         if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
           @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
@@ -463,9 +474,7 @@ module AdamasV2
           end
         end
 
-        if target_token.kind.identifier? && assignment_rhs_if_statement?(context, statement_slot, statement_position) && assignment_rhs_if_keyword?
-          @assignment_rhs_if_expressions.parse(rhs_context)
-        elsif continuation = rhs_expression
+        if continuation = rhs_expression
           continuation.call(rhs_context)
         else
           parse_expression(
@@ -478,30 +487,19 @@ module AdamasV2
       end
     end
 
-    private def assignment_rhs_if_statement?(context : StatementContext, slot : StatementSlot, statement_position : Bool) : Bool
-      return false unless statement_position
-      context.method_body? || (context.proc_body? && slot == StatementSlot::ProcLiteralBody)
-    end
-
-    private def assignment_rhs_if_keyword? : Bool
-      token = current_token
-      return false unless token
-
-      token.kind.keyword? && token.value == "if"
-    end
-
     private def parse_expression(
       context : StatementContext,
       allow_specialized_assignments : Bool = true,
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
+      statement_slot : StatementSlot? = nil,
     ) : NodeRef
       # Proc bodies share ExpressionParser's source-owned atom, suffix, and
       # arithmetic rules. The Proc-body owner validator narrows the resulting
       # tree before publication, while this keeps command calls and scoped
       # operators from acquiring a duplicate grammar here.
-      return @expressions.parse(context) if context.proc_body?
+      return @expressions.parse(context, statement_slot: statement_slot) if context.proc_body?
 
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
@@ -520,13 +518,14 @@ module AdamasV2
             allow_specialized_assignments,
             allow_call_block,
             instance_variable_assignments,
-            class_variable_op_assignments
+            class_variable_op_assignments,
+            statement_slot
           ),
           expression_continuation,
           method_call_block_condition_continuation(allow_call_block)
         )
       end
-      @expressions.parse(context)
+      @expressions.parse(context, statement_slot: statement_slot)
     end
 
     private def expression_continuation : ExpressionContinuation
@@ -596,6 +595,7 @@ module AdamasV2
       allow_call_block : Bool,
       allow_instance_variable_assignments : Bool,
       allow_class_variable_op_assignments : Bool,
+      statement_slot : StatementSlot? = nil,
     ) : ExpressionContinuation
       # Nested callbacks retain the independently selected local, IVar, and
       # visibility-self ClassVariable policies.
@@ -630,7 +630,8 @@ module AdamasV2
           allow_call_block,
           allow_instance_variable_assignments,
           allow_class_variable_op_assignments,
-          instance_variable_assignment: instance_variable_assignment
+          instance_variable_assignment: instance_variable_assignment,
+          statement_slot: statement_slot
         )
       end
     end
@@ -773,58 +774,50 @@ module AdamasV2
       )
     end
 
+    private def parse_prefix_conditional_expression(
+      token : ParseToken,
+      context : StatementContext,
+      statement_slot : StatementSlot?,
+      proc_body_statements : StatementContinuation,
+    ) : NodeRef
+      body_slot = context.proc_body? ? StatementSlot::ProcLiteralBody : StatementSlot::ControlBody
+      statements = if context.proc_body?
+                     proc_body_statements
+                   elsif context.method_body?
+                     control_body_statement_continuation
+                   else
+                     statement_continuation
+                   end
+      condition_expression = if context.method_body?
+                               method_if_condition_continuation
+                             else
+                               expression_continuation
+                             end
+      loop_transfer_body_authorized = if context.method_body? && (slot = statement_slot)
+                                        @session.loop_transfer_statement_authorized?(slot)
+                                      else
+                                        false
+                                      end
+
+      @prefix_conditionals.parse(
+        token,
+        context,
+        loop_transfer_body_authorized,
+        condition_expression,
+        statements,
+        context,
+        body_slot,
+        ->(stop_words : Array(String), body_statements : StatementContinuation, body_context : StatementContext, body_statement_slot : StatementSlot) do
+          parse_control_body(stop_words, body_context, body_statements, body_statement_slot)
+        end,
+        -> { consume_control_separators }
+      )
+    end
+
     private def parse_function_body : Tuple(NodeRef?, ParseToken)
       body_statements = parse_control_body(["end"], StatementContext::FunctionBody)
       terminator = consume_control_end!("def")
       {body_node(body_statements), terminator}
-    end
-
-    private def parse_if(open : ParseToken, context : StatementContext) : NodeRef
-      consume_item
-      @session.with_nesting(open.span, "if") do
-        condition = parse_expression(context)
-        unsupported_separator = !consume_control_separators
-        body_context = context.function_body? ? StatementContext::FunctionBody : StatementContext::ControlBody
-        then_statements = parse_control_body(["elsif", "else", "end"], body_context)
-        unsupported_body = then_statements.empty?
-        saw_elsif = false
-
-        while control_keyword?("elsif")
-          saw_elsif = true
-          consume_item
-          elsif_condition = parse_expression(context)
-          unsupported_separator ||= !consume_control_separators
-          elsif_body = parse_control_body(["elsif", "else", "end"], body_context)
-          unsupported_body ||= elsif_body.empty?
-          # Keep parsing every arm so a missing matching `end` is still a syntax
-          # error instead of being hidden by this increment's Unsupported edge.
-          elsif_condition
-        end
-
-        else_statements = [] of NodeRef
-        saw_else = false
-        if control_keyword?("else")
-          saw_else = true
-          consume_item
-          unsupported_separator ||= !consume_control_separators
-          else_statements = parse_control_body(["end"], body_context)
-          unsupported_body ||= else_statements.empty?
-        end
-
-        terminator = consume_control_end!("if")
-        complete_span = source_span(open.span.start_byte, terminator.span.end_byte)
-        if !saw_else || saw_elsif || unsupported_body || unsupported_separator
-          unsupported(complete_span, "this valid if form is outside the bounded control slice")
-        end
-
-        then_body = body_node(then_statements)
-        else_body = body_node(else_statements)
-        @session.append(
-          SyntaxNodeKind::If,
-          complete_span,
-          children: [condition, then_body.not_nil!, else_body.not_nil!]
-        )
-      end
     end
 
     private def parse_while(open : ParseToken, context : StatementContext) : NodeRef
@@ -879,26 +872,27 @@ module AdamasV2
     end
 
     private def parse_control_body(stop_words : Array(String), context : StatementContext) : Array(NodeRef)
+      parse_control_body(stop_words, context, statement_continuation, StatementSlot::ControlBody)
+    end
+
+    private def parse_control_body(
+      stop_words : Array(String),
+      context : StatementContext,
+      statements : StatementContinuation,
+      slot : StatementSlot,
+    ) : Array(NodeRef)
       skip_separators
       @statement_body_parser.parse_control_sequence(
         stop_words,
-        statement_continuation,
+        statements,
         context,
-        StatementSlot::ControlBody,
+        slot,
         "unexpected trivia after control expression",
         "valid same-line control-body syntax is outside the parser slice",
         "control-body syntax is outside the parser slice"
       ) do
         skip_separators
         true
-      end
-    end
-
-    private def control_keyword?(word : String) : Bool
-      if token = current_token
-        token.kind.keyword? && token.value == word
-      else
-        false
       end
     end
 

@@ -108,7 +108,7 @@ private def elsif_ownership_rebase_subtree(
   end
 
   ordered_indices = included.to_a.sort
-  arena = AdamasV2::ArenaId.create(tree.revision, "elsif-chain-detached-negative")
+  arena = AdamasV2::ArenaId.create(tree.revision, "elsif-chain-detached-authentic")
   remapped_refs = Hash(Int32, AdamasV2::NodeRef).new
   ordered_indices.each_with_index do |old_index, new_index|
     remapped_refs[old_index] = AdamasV2::NodeRef.new(arena, new_index.to_i64)
@@ -315,23 +315,47 @@ describe "elsif chain source ownership" do
     elsif_ownership_has_descendant?(tree, outer.ref, nested_children[1].ref).should be_true
   end
 
-  it "requires a source-valid detached chain to retain its admitted method statement owner" do
-    _, tree, root, _ = elsif_ownership_chain(elsif_ownership_source, "detached-owner-negative")
+  it "seals a source-authentic chain in its method slot and after detachment" do
+    result, tree, root, following = elsif_ownership_chain(elsif_ownership_source, "method-slot-membership")
+    root.children[2].should eq(following.ref)
+    tree.if_chain_member?(root.ref).should be_true
+    tree.if_chain_member?(following.ref).should be_true
+    root_end = root.end_span.not_nil!
+    following_end = following.end_span.not_nil!
+    following_end.start_byte.should eq(root_end.start_byte)
+    following_end.end_byte.should eq(root_end.end_byte)
+    elsif_ownership_text(result, root.span).should start_with("if first")
+    elsif_ownership_text(result, following.span).should start_with("elsif second")
+    elsif_ownership_text(result, root_end).should eq("end")
+
     arena, detached_root, detached_nodes = elsif_ownership_rebase_subtree(tree, root)
     detached_root.index.should eq(detached_nodes.size.to_i64 - 1)
     detached_root.owner.should eq(arena)
     detached_root.should_not eq(root.ref)
     detached_nodes.any?(&.kind.method_body?).should be_false
     detached_nodes.any?(&.kind.method_def?).should be_false
+    detached_nodes.any?(&.kind.call_with_block?).should be_false
 
-    expect_raises(ArgumentError, "if/elsif chain must be owned by an admitted method statement body") do
-      AdamasV2::SyntaxTree.new(tree.revision, arena, detached_root, detached_nodes)
-    end
+    detached_tree = AdamasV2::SyntaxTree.new(tree.revision, arena, detached_root, detached_nodes)
+    detached_chain = detached_tree.resolve(detached_root)
+    detached_following = detached_tree.nodes.find do |node|
+      node.kind.if? && elsif_ownership_text(result, node.span).starts_with?("elsif second")
+    end.not_nil!
+    detached_chain.children[2].should eq(detached_following.ref)
+    detached_tree.if_chain_member?(detached_chain.ref).should be_true
+    detached_tree.if_chain_member?(detached_following.ref).should be_true
+    detached_end = detached_chain.end_span.not_nil!
+    detached_following_end = detached_following.end_span.not_nil!
+    detached_following_end.start_byte.should eq(detached_end.start_byte)
+    detached_following_end.end_byte.should eq(detached_end.end_byte)
+    elsif_ownership_text(result, detached_chain.span).should start_with("if first")
+    elsif_ownership_text(result, detached_following.span).should start_with("elsif second")
+    elsif_ownership_text(result, detached_end).should eq("end")
   end
 
-  it "requires a detached callback chain to retain its nominal method owner" do
+  it "seals a source-authentic callback chain and its detached If subtree" do
     source = elsif_ownership_callback_source
-    result = elsif_ownership_parse(source, "detached-callback-owner-negative")
+    result = elsif_ownership_parse(source, "callback-chain-membership")
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
     chain = tree.nodes.find do |node|
@@ -345,21 +369,73 @@ describe "elsif chain source ownership" do
     callback.children.size.should eq(2)
     callback_block = tree.resolve(callback.children.last)
     callback_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    following = tree.resolve(chain.children[2])
+    following.kind.if?.should be_true
+    tree.if_chain_member?(chain.ref).should be_true
+    tree.if_chain_member?(following.ref).should be_true
+    chain_end = chain.end_span.not_nil!
+    following_end = following.end_span.not_nil!
+    following_end.start_byte.should eq(chain_end.start_byte)
+    following_end.end_byte.should eq(chain_end.end_byte)
+    elsif_ownership_text(result, chain.span).should start_with("if byte == 0x00_u8")
+    elsif_ownership_text(result, following.span).should start_with("elsif byte == 0x01_u8")
+    elsif_ownership_text(result, chain_end).should eq("end")
+    elsif_ownership_has_descendant?(tree, callback_block.ref, chain.ref).should be_true
+    elsif_ownership_has_descendant?(tree, callback_block.ref, following.ref).should be_true
 
-    arena, detached_root, detached_nodes = elsif_ownership_rebase_subtree(tree, callback)
-    detached_root.owner.should eq(arena)
-    detached_nodes.any?(&.kind.call_with_block?).should be_true
+    arena, detached_root, detached_nodes = elsif_ownership_rebase_subtree(tree, chain)
+    detached_root.should_not eq(chain.ref)
     detached_nodes.any?(&.kind.method_body?).should be_false
     detached_nodes.any?(&.kind.method_def?).should be_false
-    detached_callback = detached_nodes.find(&.kind.call_with_block?).not_nil!
-    detached_callback.span.should eq(callback.span)
-    detached_chain = detached_nodes.find { |node| node.kind.if? && node.span == chain.span }.not_nil!
-    detached_chain.end_span.should eq(chain.end_span)
-    elsif_ownership_text(result, detached_chain.span).should start_with("if byte == 0x00_u8")
+    detached_nodes.any?(&.kind.call_with_block?).should be_false
+    detached_nodes.any?(&.kind.block?).should be_false
 
-    expect_raises(ArgumentError, "if/elsif chain must be owned by an admitted method statement body") do
-      AdamasV2::SyntaxTree.new(tree.revision, arena, detached_root, detached_nodes)
-    end
+    detached_tree = AdamasV2::SyntaxTree.new(tree.revision, arena, detached_root, detached_nodes)
+    detached_chain = detached_tree.resolve(detached_root)
+    detached_following = detached_tree.nodes.find do |node|
+      node.kind.if? && elsif_ownership_text(result, node.span).starts_with?("elsif byte == 0x01_u8")
+    end.not_nil!
+    detached_chain.children[2].should eq(detached_following.ref)
+    detached_tree.if_chain_member?(detached_chain.ref).should be_true
+    detached_tree.if_chain_member?(detached_following.ref).should be_true
+    detached_end = detached_chain.end_span.not_nil!
+    detached_following_end = detached_following.end_span.not_nil!
+    detached_following_end.start_byte.should eq(detached_end.start_byte)
+    detached_following_end.end_byte.should eq(detached_end.end_byte)
+    elsif_ownership_text(result, detached_chain.span).should start_with("if byte == 0x00_u8")
+    elsif_ownership_text(result, detached_following.span).should start_with("elsif byte == 0x01_u8")
+    elsif_ownership_text(result, detached_end).should eq("end")
+
+    callback_arena, detached_callback_root, detached_callback_nodes = elsif_ownership_rebase_subtree(tree, callback)
+    detached_callback_root.should_not eq(callback.ref)
+    detached_callback_nodes.any?(&.kind.method_body?).should be_false
+    detached_callback_nodes.any?(&.kind.method_def?).should be_false
+    detached_callback_tree = AdamasV2::SyntaxTree.new(
+      tree.revision, callback_arena, detached_callback_root, detached_callback_nodes
+    )
+    detached_callback = detached_callback_tree.resolve(detached_callback_root)
+    detached_callback.kind.call_with_block?.should be_true
+    detached_callback.children.size.should eq(2)
+    detached_callback_call = detached_callback_tree.resolve(detached_callback.children[0])
+    detached_callback_call.kind.call?.should be_true
+    detached_callback_block = detached_callback_tree.resolve(detached_callback.children[1])
+    detached_callback_block.kind.block?.should be_true
+    detached_callback_chain = detached_callback_tree.nodes.find do |node|
+      node.kind.if? && elsif_ownership_text(result, node.span).starts_with?("if byte == 0x00_u8")
+    end.not_nil!
+    detached_callback_following = detached_callback_tree.nodes.find do |node|
+      node.kind.if? && elsif_ownership_text(result, node.span).starts_with?("elsif byte == 0x01_u8")
+    end.not_nil!
+    detached_callback_chain.children[2].should eq(detached_callback_following.ref)
+    detached_callback_tree.if_chain_member?(detached_callback_chain.ref).should be_true
+    detached_callback_tree.if_chain_member?(detached_callback_following.ref).should be_true
+    detached_callback_chain_end = detached_callback_chain.end_span.not_nil!
+    detached_callback_following_end = detached_callback_following.end_span.not_nil!
+    detached_callback_following_end.start_byte.should eq(detached_callback_chain_end.start_byte)
+    detached_callback_following_end.end_byte.should eq(detached_callback_chain_end.end_byte)
+    elsif_ownership_text(result, detached_callback_chain_end).should eq("end")
+    elsif_ownership_has_descendant?(detached_callback_tree, detached_callback_block.ref, detached_callback_chain.ref).should be_true
+    elsif_ownership_has_descendant?(detached_callback_tree, detached_callback_block.ref, detached_callback_following.ref).should be_true
   end
 
   it "rejects a source-preserving child-edge mutation that removes ordered arm ownership" do

@@ -37,7 +37,7 @@ private def class_variable_call_block_unsupported_at_do!(source : String, label 
   String.new(result.revision.bytes[issue.range.start_byte.to_i...issue.range.end_byte.to_i]).should eq("do")
 end
 
-private def class_variable_call_block_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : String
+private def class_variable_call_block_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan | AdamasV2::RawByteRange) : String
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
@@ -659,7 +659,7 @@ describe "class-variable compound assignment in receiver-call blocks" do
     result.root.should be_nil
   end
 
-  it "advances the bound operator-assignment source past its prior loop do stop" do
+  it "keeps the full operator-assignment source tree-free at its first unadmitted transfer" do
     source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
     source_bytes = File.read(source_path).to_slice.dup
     source_bytes.size.should eq(9300)
@@ -676,18 +676,66 @@ describe "class-variable compound assignment in receiver-call blocks" do
     )
     result = AdamasV2::Parser.new(revision).parse
 
-    case result.status
-    when AdamasV2::ParseStatus::Complete
-      result.tree.should_not be_nil
-      result.root.should_not be_nil
-    when AdamasV2::ParseStatus::Unsupported
-      result.tree.should be_nil
-      result.root.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.range.start_byte.should be >= old_do_end.to_i64
-    else
-      fail("the order-29 parser regression must complete or stop unsupported after the old do token, got #{result.status}")
-    end
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.range.start_byte.should eq(641_i64)
+    issue.range.end_byte.should eq(645_i64)
+    class_variable_call_block_text(revision, issue.range).should eq("next")
+    issue.message.should eq("Break/Next is outside an admitted method body or callback body")
+  end
+
+  it "admits the source-authenticated receiver-free loop method after the earlier transfer guard" do
+    source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
+    source_bytes = File.read(source_path).to_slice.dup
+    source_bytes.size.should eq(9300)
+    Digest::SHA256.hexdigest(source_bytes).should eq("315202d0c9afdd273813978ae0e015a3000af8874386dfcbb4edd6814b13e743")
+
+    method_start_marker = "    private def admitted_method_body_for_op_assignment(index : Int32) : Int32?\n"
+    method_end_marker = "    private def method_body_for_statement(statement_index : Int32) : Int32?\n"
+    source_text = String.new(source_bytes)
+    method_start = source_text.index(method_start_marker).not_nil!
+    method_end = source_text.index(method_end_marker, method_start).not_nil!
+    method_start.should eq(3899)
+    method_end.should eq(4735)
+    method_source = source_bytes[method_start...method_end]
+    method_source.size.should eq(836)
+    Digest::SHA256.hexdigest(method_source).should eq("907075a59f8e5e9186913f399321293528910f866d19551216fc947c6ed850a4")
+
+    source = "class Probe\n#{String.new(method_source)}end\n"
+    source.bytesize.should eq(852)
+    Digest::SHA256.hexdigest(source).should eq("1e603302f37c7cb1fd83a39f4f58412b94ab2c8a8af6b05d97ae33a8a64a24a3")
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("class-variable-op-assignment-loop-frontier", "mem://class-variable-op-assignment-loop-frontier/spec", "root"),
+      source.to_slice
+    )
+    result = AdamasV2::Parser.new(revision).parse
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should_not be_nil
+    result.root.should_not be_nil
+    class_variable_call_block_assert_implicit_do_shape!(result, true)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method_body = tree.resolve(method.children.last)
+    statements = tree.resolve(method_body.children.first)
+    initializer = tree.resolve(statements.children.first)
+    initializer.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    class_variable_call_block_text(revision, initializer.span).should eq("statement_index = index")
+    loop_with_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    block = tree.resolve(loop_with_block.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(7)
+    class_variable_call_block_text(revision, block.end_span.not_nil!).should eq("end")
+
+    conditional = tree.nodes.find do |node|
+      node.kind.if? && node.children.size == 3 && tree.resolve(node.children.first).kind.assign?
+    end.not_nil!
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    class_variable_call_block_text(revision, condition.span).should eq("method_body_index = method_body_for_statement(statement_index)")
   end
 end

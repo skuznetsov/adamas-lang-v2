@@ -539,9 +539,53 @@ describe "named call arguments in one attached do block" do
     end
   end
 
-  it "keeps an assignment RHS If without else unsupported" do
+  it "publishes an assignment RHS If without else inside a named-call do body" do
     source = "class NamedCallNestedAssignWithoutElseProbe\n  def run(component_path)\n    callbacks.each do\n      result = if true\n        decode(key: component_path)\n      end\n    end\n  end\nend\n"
-    named_call_block_assert_unsupported(source, "assignment-rhs-if-without-else")
+    result = named_call_block_parse(source, "assignment-rhs-if-without-else")
+    call = named_call_block_assert_named_call(
+      result,
+      source,
+      "decode",
+      "decode(key: component_path)",
+      AdamasV2::CallForm::ParenthesizedDirect,
+      "key",
+      "key: component_path",
+      [AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::Assign,
+       AdamasV2::SyntaxNodeKind::CallWithBlock]
+    )
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 &&
+        tree.resolve(node.children[0]).kind.var? && tree.resolve(node.children[0]).name == "result"
+    end.not_nil!
+    target = tree.resolve(assignment.children[0])
+    target.name.should eq("result")
+    target.span.start_byte.should eq(source.byte_index("result").not_nil!.to_i64)
+    named_call_block_source_text(result, target.span).should eq("result")
+    assignment.span.start_byte.should eq(target.span.start_byte)
+    assigned_if = tree.resolve(assignment.children[1])
+    assigned_if.kind.if?.should be_true
+    assigned_if.children.size.should eq(3)
+    condition = tree.resolve(assigned_if.children[0])
+    condition.kind.bool_literal?.should be_true
+    named_call_block_source_text(result, condition.span).should eq("true")
+    tree.resolve(assigned_if.children[1]).ref.should eq(call.ref)
+    ending = assigned_if.end_span.not_nil!
+    implicit_else = tree.resolve(assigned_if.children[2])
+    implicit_else.kind.nop?.should be_true
+    implicit_else.children.empty?.should be_true
+    implicit_else.span.start_byte.should eq(ending.start_byte)
+    implicit_else.span.end_byte.should eq(ending.start_byte)
+    named_call_block_source_text(result, ending).should eq("end")
+    assigned_if.span.start_byte.should eq(source.byte_index("if true").not_nil!.to_i64)
+    assigned_if.span.end_byte.should eq(ending.end_byte)
+    named_call_block_source_text(result, assigned_if.span).should eq(
+      "if true\n        decode(key: component_path)\n      end"
+    )
+    assignment.span.end_byte.should eq(assigned_if.span.end_byte)
+    named_call_block_source_text(result, assignment.span).should eq(
+      "result = if true\n        decode(key: component_path)\n      end"
+    )
   end
 
   it "keeps unsupported function and receiver method headers tree-free" do

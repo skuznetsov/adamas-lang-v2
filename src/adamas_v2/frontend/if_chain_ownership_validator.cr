@@ -5,23 +5,18 @@ module AdamasV2
   # validator has accepted the complete tree. The source index is byte-only;
   # this class reconciles its facts with exact immutable nodes and parent slots.
   private class IfChainOwnershipValidator
-    OWNER_MESSAGE = "if/elsif chain must be owned by an admitted method statement body"
-    END_MESSAGE   = "if/elsif chain end span must match the source-authenticated final end"
+    END_MESSAGE = "if/elsif chain end span must match the source-authenticated final end"
 
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
-    @root : NodeRef
     @index : IfChainSourceIndex
     @layout : SyntaxSourceLayout
     @if_nodes_by_start : Hash(Int64, Array(SyntaxNode))
-    @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?)
 
     def initialize(
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
-      @root : NodeRef,
       @index : IfChainSourceIndex,
-      @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @if_nodes_by_start = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
@@ -32,7 +27,7 @@ module AdamasV2
       end
     end
 
-    def validate_ownership!(parents : Array(Int32)) : Set(NodeRef)
+    def validate_ownership! : Set(NodeRef)
       sealed = Set(NodeRef).new
       validate_markers!
 
@@ -40,7 +35,6 @@ module AdamasV2
         members = control.members
         member_nodes = members.map { |member| validate_member!(control, member) }
         validate_links!(control, members, member_nodes)
-        validate_admitted_owner!(member_nodes.first, parents)
         member_nodes.each { |node| sealed << node.ref }
       end
 
@@ -149,12 +143,21 @@ module AdamasV2
         else_end = member.final_else_marker_end_byte.not_nil!
         unless @layout.keyword_matches_at?(else_start, "else") &&
                else_end == else_start + "else".bytesize.to_i64 &&
-               else_body.span.start_byte < else_body.span.end_byte &&
                else_end <= else_body.span.start_byte &&
-               @layout.skip_complete_control_separators(else_end, else_body.span.start_byte) == else_body.span.start_byte &&
-               has_actual_control_separator?(else_end, else_body.span.start_byte) &&
-               has_actual_control_separator?(else_body.span.end_byte, control.end_start_byte)
-          raise ArgumentError.new("If chain else body requires its source-owned else marker and separators")
+               @layout.skip_complete_control_separators(else_end, else_body.span.start_byte) == else_body.span.start_byte
+          raise ArgumentError.new("If chain else body requires its source-owned else marker and separator")
+        end
+        if else_body.kind.nop?
+          unless else_body.children.empty? &&
+                 else_body.span.start_byte == control.end_start_byte &&
+                 else_body.span.end_byte == control.end_start_byte
+            raise ArgumentError.new("empty If chain else body must be an end-anchored Nop after a source separator")
+          end
+        else
+          unless else_body.span.start_byte < else_body.span.end_byte &&
+                 has_actual_control_separator?(else_body.span.end_byte, control.end_start_byte)
+            raise ArgumentError.new("If chain else body requires a nonempty source-authenticated body and separator")
+          end
         end
       else
         unless else_body.kind.nop? && else_body.children.empty? &&
@@ -194,198 +197,6 @@ module AdamasV2
           raise ArgumentError.new("If chain child slot 2 must be the next source-authenticated elsif member")
         end
       end
-    end
-
-    private def validate_admitted_owner!(root_member : SyntaxNode, parents : Array(Int32)) : Nil
-      current_index = root_member.ref.index.to_i32
-      reached_case_arm = false
-      reached_callback = false
-      remaining = @nodes.size
-
-      while remaining > 0
-        remaining -= 1
-        parent_index = parents[current_index]?
-        return owner_refusal unless parent_index && parent_index >= 0
-        parent = @nodes[parent_index]?
-        return owner_refusal unless parent
-        child_slot = parent.children.index(@nodes[current_index].ref)
-        return owner_refusal unless child_slot && child_slot >= 0
-
-        if parent.kind.expressions?
-          return owner_refusal unless parent.children.size >= 2
-          current_index = parent_index
-          next
-        end
-
-        if parent.kind.if? || parent.kind.unless?
-          children = resolved_children(parent)
-          allowed = child_slot == 1 ||
-                    (child_slot == 2 && (explicit_else_body?(parent, children) ||
-                                         source_linked_chain_child?(parent, @nodes[current_index])))
-          return owner_refusal unless allowed
-          current_index = parent_index
-          next
-        end
-
-        if parent.kind.while?
-          return owner_refusal unless child_slot == 1
-          current_index = parent_index
-          next
-        end
-
-        if parent.kind.when_body? || parent.kind.else_arm?
-          return owner_refusal unless parent.children.includes?(@nodes[current_index].ref)
-          reached_case_arm = true
-          current_index = parent_index
-          next
-        end
-
-        if parent.kind.when_arm?
-          return owner_refusal unless child_slot == 1
-          reached_case_arm = true
-          current_index = parent_index
-          next
-        end
-
-        if parent.kind.case?
-          return owner_refusal unless child_slot > 0
-          reached_case_arm = true
-          current_index = parent_index
-          next
-        end
-
-        if parent.kind.block?
-          return owner_refusal unless child_slot >= 0
-          call_block_index = parent_index_of(parent_index, parents)
-          return owner_refusal unless call_block_index && call_block_index >= 0
-          call_block = @nodes[call_block_index]?
-          return owner_refusal unless call_block && call_block.kind.call_with_block? &&
-                                      call_block.children.size == 2 && call_block.children[1]? == parent.ref
-
-          # A callback Block is only a local corridor edge. Receiver callback
-          # ownership can otherwise be accepted under an expression or
-          # function root, so continue the whole-tree ancestry walk from its
-          # CallWithBlock until an admitted MethodBody/MethodDef host is proved.
-          current_index = call_block_index
-          reached_callback = true
-          next
-        end
-
-        if parent.kind.method_body?
-          return owner_refusal unless parent.children.size == 1 && child_slot == 0
-          method_index = parent_index_of(parent_index, parents)
-          return owner_refusal unless method_index && valid_method_host?(method_index, parents, reached_case_arm, reached_callback)
-          return
-        end
-
-        return owner_refusal
-      end
-
-      owner_refusal
-    end
-
-    private def valid_method_host?(
-      method_index : Int32,
-      parents : Array(Int32),
-      reached_case_arm : Bool,
-      reached_callback : Bool,
-    ) : Bool
-      method = @nodes[method_index]?
-      return false unless method && method.kind.method_def?
-      if method.children.size == 2 && @nodes[method.children[0].index.to_i32].kind.method_signature? &&
-         @nodes[method.children[1].index.to_i32].kind.method_body?
-        return ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout).valid?(
-          method_index,
-          parents,
-          allow_visibility_wrapper: true
-        )
-      end
-
-      return false unless method.children.size == 3 &&
-                          @nodes[method.children[0].index.to_i32].kind.method_self_receiver? &&
-                          @nodes[method.children[1].index.to_i32].kind.method_signature? &&
-                          @nodes[method.children[2].index.to_i32].kind.method_body?
-
-      # Receiver-bearing MethodDefs have already passed the whole-tree owner
-      # and signature checks. Re-authenticate their nominal owner here so a
-      # receiver callback cannot borrow an otherwise-valid chain corridor.
-      return false unless authenticated_direct_self_host?(method_index, method, parents)
-
-      # The typed-self Case route is narrower than ordinary/callback method
-      # ownership and keeps its existing Case-specific signature policy.
-      if reached_case_arm
-        return DirectSelfNominalMethodOwnerValidator.new(@nodes, @layout).valid_for_case?(method_index, parents)
-      end
-
-      # The callback ancestry reached this point only after crossing the
-      # validated Block -> CallWithBlock child-1 corridor above.
-      return true if reached_callback
-
-      true
-    end
-
-    private def authenticated_direct_self_host?(method_index : Int32, method : SyntaxNode, parents : Array(Int32)) : Bool
-      method_parent_index = parent_index_of(method_index, parents)
-      return false unless method_parent_index
-      if method_parent_index >= 0
-        wrapper = @nodes[method_parent_index]?
-        if wrapper && wrapper.kind.visibility_modifier?
-          fact = @visibility_receiver_method_owner_facts[method_index]?
-          return false unless fact && fact.method_ref == method.ref && fact.visibility_ref == wrapper.ref
-          body_index = method.children[2].index.to_i32
-          body = @nodes[body_index]?
-          return false unless body && body.kind.method_body? && body.ref == method.children[2] &&
-                              parents[body_index]? == method_index
-          nominal_body_index = parent_index_of(method_parent_index, parents)
-          return false unless nominal_body_index && nominal_body_index >= 0 &&
-                              fact.nominal_body_ref == @nodes[nominal_body_index].ref
-          owner_index = parent_index_of(nominal_body_index, parents)
-          return false unless owner_index && owner_index >= 0 && fact.nominal_owner_ref == @nodes[owner_index].ref
-          return true
-        end
-      end
-
-      !DirectSelfNominalMethodOwnerFact.authenticate(@nodes, @layout, method_index, parents).nil?
-    end
-
-    private def explicit_else_body?(parent : SyntaxNode, children : Array(SyntaxNode)) : Bool
-      return false unless children.size == 3 && parent.end_span
-
-      if member = @index.member_at(parent.span.start_byte)
-        return member.terminal? && member.explicit_else? && children[2].kind != SyntaxNodeKind::Nop
-      end
-
-      children[2].kind != SyntaxNodeKind::Nop
-    end
-
-    private def source_linked_chain_child?(previous : SyntaxNode, current : SyntaxNode) : Bool
-      return false unless previous.kind.if? && current.kind.if?
-
-      previous_member = @index.member_at(previous.span.start_byte)
-      current_member = @index.member_at(current.span.start_byte)
-      return false unless previous_member && current_member && previous_member.outgoing?
-
-      previous_candidates = @if_nodes_by_start[previous_member.start_byte]?
-      current_candidates = @if_nodes_by_start[current_member.start_byte]?
-      return false unless previous_candidates && previous_candidates.size == 1 && previous_candidates.first.ref == previous.ref
-      return false unless current_candidates && current_candidates.size == 1 && current_candidates.first.ref == current.ref
-
-      marker_start = previous_member.outgoing_marker_start_byte
-      return false unless marker_start && marker_start == current.span.start_byte &&
-                          current_member.incoming_marker_start_byte == marker_start &&
-                          previous_member.control_start_byte == current_member.control_start_byte
-
-      control = @index.control_at(previous_member.control_start_byte)
-      return false unless control &&
-                          previous_member.end_start_byte == control.end_start_byte &&
-                          previous_member.end_end_byte == control.end_end_byte &&
-                          current_member.end_start_byte == control.end_start_byte &&
-                          current_member.end_end_byte == control.end_end_byte
-
-      previous.span.end_byte == control.end_end_byte &&
-        exact_end_span?(previous.end_span, control.end_start_byte, control.end_end_byte) &&
-        current.span.end_byte == control.end_end_byte &&
-        exact_end_span?(current.end_span, control.end_start_byte, control.end_end_byte)
     end
 
     private def validate_unbacked_shared_end_edges!(sealed : Set(NodeRef)) : Nil
@@ -447,14 +258,6 @@ module AdamasV2
 
     private def resolved_children(node : SyntaxNode) : Array(SyntaxNode)
       node.children.map { |ref| @nodes[ref.index.to_i32] }
-    end
-
-    private def parent_index_of(index : Int32, parents : Array(Int32)) : Int32?
-      parents[index]?
-    end
-
-    private def owner_refusal : NoReturn
-      raise ArgumentError.new(OWNER_MESSAGE)
     end
   end
 end

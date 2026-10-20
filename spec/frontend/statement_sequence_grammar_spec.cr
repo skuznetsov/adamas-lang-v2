@@ -112,21 +112,56 @@ describe "shared statement-sequence grammar characterization" do
     end
   end
 
-  it "preserves empty-function and scalar/nominal control-body distinctions" do
+  it "accepts empty function bodies and empty scalar/nominal control arms" do
     function = statement_sequence_parse("def empty() : Int32\nend\n")
     function.status.should eq(AdamasV2::ParseStatus::Complete), function.issue.try(&.message)
     function_body = function.tree.not_nil!.nodes.find!(&.kind.function_body?)
     function_body.children.should be_empty
 
-    scalar_control = statement_sequence_parse("def empty_control(flag : Bool) : Int32\n  if flag\n  end\nend\n")
-    scalar_control.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    scalar_control.tree.should be_nil
+    scalar_source = <<-CR
+      def empty_control(flag : Bool) : Int32
+        if flag
+        end
+      end
+      CR
+    scalar_control = statement_sequence_parse(scalar_source)
+    scalar_control.status.should eq(AdamasV2::ParseStatus::Complete), scalar_control.issue.try(&.message)
+    scalar_tree = scalar_control.tree.not_nil!
+    scalar_control.root.should eq(scalar_tree.root)
+    scalar_if = scalar_tree.nodes.find!(&.kind.if?)
+    scalar_if.children.size.should eq(3)
+    scalar_condition = scalar_tree.resolve(scalar_if.children[0])
+    scalar_condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    scalar_condition.name.should eq("flag")
+    statement_sequence_text(scalar_tree, scalar_condition).should eq("flag")
+    scalar_then = scalar_tree.resolve(scalar_if.children[1])
+    scalar_else = scalar_tree.resolve(scalar_if.children[2])
+    scalar_then.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    scalar_else.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    scalar_end = scalar_if.end_span.not_nil!
+    statement_sequence_text(scalar_tree, scalar_end).should eq("end")
+    scalar_if.span.end_byte.should eq(scalar_end.end_byte)
 
-    nominal_control = statement_sequence_parse("class C\n  def empty_control(flag : Bool) : Int32\n    if flag\n    end\n  end\nend\n")
+    nominal_source = <<-CR
+      class C
+        def empty_control(flag : Bool) : Int32
+          if flag
+          end
+        end
+      end
+      CR
+    nominal_control = statement_sequence_parse(nominal_source)
     nominal_control.status.should eq(AdamasV2::ParseStatus::Complete), nominal_control.issue.try(&.message)
-    nominal_if = nominal_control.tree.not_nil!.nodes.find!(&.kind.if?)
-    nominal_if_body = nominal_control.tree.not_nil!.resolve(nominal_if.children[1])
+    nominal_tree = nominal_control.tree.not_nil!
+    nominal_control.root.should eq(nominal_tree.root)
+    nominal_if = nominal_tree.nodes.find!(&.kind.if?)
+    nominal_if.children.size.should eq(3)
+    nominal_if_body = nominal_tree.resolve(nominal_if.children[1])
     nominal_if_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    nominal_tree.resolve(nominal_if.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    nominal_end = nominal_if.end_span.not_nil!
+    statement_sequence_text(nominal_tree, nominal_end).should eq("end")
+    nominal_if.span.end_byte.should eq(nominal_end.end_byte)
   end
 
   it "admits a Case statement after a semicolon in an If body" do
@@ -187,8 +222,8 @@ describe "shared statement-sequence grammar characterization" do
     end
   end
 
-  it "records the existing nominal control-body symbol-entry boundary" do
-    result = statement_sequence_parse(<<-CR)
+  it "admits symbol literals as entries in a nominal control body" do
+    source = <<-CR
       module ControlSymbolEntry
         def value() : Symbol
           if true
@@ -199,11 +234,31 @@ describe "shared statement-sequence grammar characterization" do
         end
       end
       CR
+    result = statement_sequence_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    result.root.should eq(tree.root)
+    method = tree.nodes.find!(&.kind.method_def?)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body = statement_sequence_body(tree, method_body)
+    body.size.should eq(1)
 
-    # The current ControlFlowParser loop enters from current_item rather than
-    # StatementBodyParser's contextual expression-start path. Keep this
-    # baseline explicit so extraction cannot silently change lexical context.
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
+    control = body.first
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    statement_sequence_text(tree, condition).should eq("true")
+    then_symbol = tree.resolve(control.children[1])
+    then_symbol.kind.should eq(AdamasV2::SyntaxNodeKind::SymbolLiteral)
+    then_symbol.value.should eq("ready")
+    statement_sequence_text(tree, then_symbol).should eq(":ready")
+    else_symbol = tree.resolve(control.children[2])
+    else_symbol.kind.should eq(AdamasV2::SyntaxNodeKind::SymbolLiteral)
+    else_symbol.value.should eq("waiting")
+    statement_sequence_text(tree, else_symbol).should eq(":waiting")
+    ending = control.end_span.not_nil!
+    statement_sequence_text(tree, ending).should eq("end")
+    control.span.end_byte.should eq(ending.end_byte)
   end
 end

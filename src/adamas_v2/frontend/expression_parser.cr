@@ -1,9 +1,11 @@
 module AdamasV2
-  # Shared ordinary expression grammar. ParserRun supplies scalar control
-  # forms where that legacy statement adapter remains responsible for bodies.
+  # Shared ordinary expression grammar. Prefix conditionals use the same
+  # expression parser and caller-supplied statement continuations as statements.
   private class ExpressionParser
     @session : ParseSession
-    @scalar_control_expression : Proc(ParseToken, StatementContext, NodeRef?)?
+    @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, NodeRef?)?
+    @prefix_statement_slot : StatementSlot?
+    @prefix_statement_start_byte : Int64?
     @paths : PathParser
     @types : TypeParser
     @generic_applications : GenericApplicationParser
@@ -33,8 +35,10 @@ module AdamasV2
     def initialize(
       @session : ParseSession,
       proc_body_statements : StatementContinuation? = nil,
-      @scalar_control_expression : Proc(ParseToken, StatementContext, NodeRef?)? = nil,
+      @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, NodeRef?)? = nil,
     )
+      @prefix_statement_slot = nil
+      @prefix_statement_start_byte = nil
       @proc_body_statements = proc_body_statements || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
@@ -76,6 +80,29 @@ module AdamasV2
     end
 
     def parse(
+      context : StatementContext,
+      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      statement_slot : StatementSlot? = nil,
+    ) : NodeRef
+      previous_slot = @prefix_statement_slot
+      previous_start = @prefix_statement_start_byte
+      root_token = @session.expression_start_item(context).as?(ParseToken)
+      if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
+        @prefix_statement_slot = statement_slot
+        @prefix_statement_start_byte = root_token.span.start_byte
+      else
+        @prefix_statement_slot = nil
+        @prefix_statement_start_byte = nil
+      end
+      begin
+        parse_inner(context, not_operand_finisher)
+      ensure
+        @prefix_statement_slot = previous_slot
+        @prefix_statement_start_byte = previous_start
+      end
+    end
+
+    private def parse_inner(
       context : StatementContext,
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
     ) : NodeRef
@@ -290,6 +317,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool = false,
       allow_class_variable_op_assignments : Bool? = nil,
       instance_variable_assignment : Proc(ParseToken, StatementContext, NodeRef)? = nil,
+      statement_slot : StatementSlot? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
                                         allow_specialized_assignments
@@ -313,7 +341,7 @@ module AdamasV2
           not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
         end
       end
-      expression = parse(context, not_operand_finisher)
+      expression = parse(context, not_operand_finisher, statement_slot)
       return expression unless context.method_body?
 
       attach_call_block(expression, statements, allow_call_block)
@@ -631,9 +659,19 @@ module AdamasV2
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)
         else
-          if token.value.in?("if", "while", "case")
+          if token.value.in?("if", "unless", "while", "case")
             if control_expression = @scalar_control_expression
-              if expression = control_expression.call(token, context)
+              statement_slot = if @prefix_statement_start_byte == token.span.start_byte
+                                 @prefix_statement_slot
+                               else
+                                 nil
+                               end
+              if token.value.in?("if", "unless") && @prefix_statement_start_byte == token.span.start_byte
+                # Consume the root-only slot before recursive parsing begins.
+                @prefix_statement_slot = nil
+                @prefix_statement_start_byte = nil
+              end
+              if expression = control_expression.call(token, context, statement_slot)
                 return expression
               end
             end

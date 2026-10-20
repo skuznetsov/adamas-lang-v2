@@ -1,0 +1,4 @@
+value = if flag
+  1
+else
+  2

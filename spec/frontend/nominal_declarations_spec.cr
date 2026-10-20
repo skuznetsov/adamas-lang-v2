@@ -1507,10 +1507,47 @@ describe AdamasV2::Parser do
     end
   end
 
+  it "accepts a module declaration in an if body with source-owned branch and end spans" do
+    source = "if true\n  module A\n  end\nelse\n  1\nend"
+    result = nominal_parser_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    control = tree.resolve(tree.root)
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    control.children.size.should eq(3)
+    control.span.start_byte.should eq(0_i64)
+    nominal_source_text(control.span, result.revision).should eq(source)
+    control_end = control.end_span.not_nil!
+    nominal_source_text(control_end, result.revision).should eq("end")
+    control.span.end_byte.should eq(control_end.end_byte)
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    nominal_source_text(condition.span, result.revision).should eq("true")
+
+    module_node = tree.resolve(control.children[1])
+    module_node.kind.should eq(AdamasV2::SyntaxNodeKind::ModuleDef)
+    nominal_source_text(module_node.span, result.revision).should eq("module A\n  end")
+    module_node.children.size.should eq(2)
+    nominal_path_names(tree, module_node.children[0]).should eq(["A"])
+    nominal_source_text(tree.resolve(module_node.children[0]).span, result.revision).should eq("A")
+    module_end = module_node.end_span.not_nil!
+    nominal_source_text(module_end, result.revision).should eq("end")
+    module_node.span.end_byte.should eq(module_end.end_byte)
+    body = tree.resolve(module_node.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    body.children.should be_empty
+
+    fallback = tree.resolve(control.children[2])
+    fallback.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_source_text(fallback.span, result.revision).should eq("1")
+  end
+
   it "returns no tree for nominal syntax outside the slice and preserves valid function-type guards" do
     unsupported_sources = [
       "module A :: B\nend",
-      "if true\n  module A\n  end\nelse\n  1\nend",
       "def union(x : Int32 | String) : Int32\n  1\nend",
     ]
     unsupported_sources.each do |source|

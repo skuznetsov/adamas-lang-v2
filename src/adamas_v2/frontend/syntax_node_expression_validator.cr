@@ -334,7 +334,7 @@ module AdamasV2
                then_body.span.end_byte <= else_body.span.start_byte && else_body.span.end_byte <= end_span.start_byte &&
                node.span.end_byte == end_span.end_byte && @layout.span_matches?(end_span, "end") &&
                @layout.span_matches_at?(node.span.start_byte, keyword) &&
-               valid_block_control_layout?(node.span, condition.span, then_body.span, else_body.span, end_span, keyword)
+               valid_block_control_layout?(node.span, condition, then_body, else_body, end_span, keyword)
           raise ArgumentError.new("block #{keyword} requires ordered branches and its exact owned end; got #{node.span.start_byte}..#{node.span.end_byte}, condition #{condition.span.start_byte}..#{condition.span.end_byte}, then #{then_body.span.start_byte}..#{then_body.span.end_byte}, else #{else_body.span.start_byte}..#{else_body.span.end_byte}, end #{end_span.start_byte}..#{end_span.end_byte}")
         end
       else
@@ -375,45 +375,58 @@ module AdamasV2
 
     private def valid_block_control_layout?(
       span : SourceSpan,
-      condition : SourceSpan,
-      then_body : SourceSpan,
-      else_body : SourceSpan,
+      condition : SyntaxNode,
+      then_body : SyntaxNode,
+      else_body : SyntaxNode,
       ending : SourceSpan,
       keyword : String,
     ) : Bool
+      condition_span = condition.span
+      then_span = then_body.span
+      else_span = else_body.span
       return false unless @layout.span_matches_at?(ending.start_byte, "end")
-      return false unless @layout.skip_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte
-      return false unless @layout.skip_control_separators(condition.end_byte, then_body.start_byte) == then_body.start_byte
+      return false unless @layout.keyword_span_matches?(ending, "end")
+      return false unless @layout.keyword_span_matches?(SourceSpan.new(@revision, span.start_byte, span.start_byte + keyword.bytesize.to_i64), keyword)
+      return false unless @layout.skip_complete_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition_span.start_byte) == condition_span.start_byte
+      return false unless @layout.skip_complete_control_separators(condition_span.end_byte, then_span.start_byte) == then_span.start_byte
+      return false unless has_actual_control_separator?(condition_span.end_byte, then_span.start_byte)
 
-      if else_body.end_byte > else_body.start_byte
-        return false unless keyword.in?("if", "unless") && else_body.start_byte > then_body.end_byte && else_body.end_byte < ending.start_byte
-        return false unless @layout.keyword_span_matches?(ending, "end")
-        return false unless @layout.keyword_span_matches?(SourceSpan.new(@revision, span.start_byte, span.start_byte + keyword.bytesize.to_i64), keyword)
-        return false unless @layout.skip_complete_syntax_trivia(span.start_byte + keyword.bytesize.to_i64, condition.start_byte) == condition.start_byte
-
-        else_start = @layout.skip_complete_control_separators(then_body.end_byte, ending.start_byte)
-        return false unless else_start && else_start < ending.start_byte && @layout.keyword_matches_at?(else_start, "else")
-
-        condition_then_start = @layout.skip_complete_control_separators(condition.end_byte, then_body.start_byte)
-        return false unless condition_then_start == then_body.start_byte
-        return false unless has_actual_control_separator?(condition.end_byte, then_body.start_byte)
-
-        if then_body.start_byte == then_body.end_byte
-          # An empty then branch is anchored at the authored else token. Its
-          # separator belongs to the condition-to-branch corridor.
-          return false unless then_body.start_byte == else_start
+      marker = @layout.skip_complete_control_separators(then_span.end_byte, ending.start_byte)
+      has_else = !!(marker && marker < ending.start_byte && @layout.keyword_matches_at?(marker, "else"))
+      if has_else
+        else_start = marker.not_nil!
+        if then_body.kind.nop?
+          return false unless then_body.children.empty? && then_span.start_byte == else_start && then_span.end_byte == else_start
         else
-          return false unless has_actual_control_separator?(then_body.end_byte, else_start)
+          return false unless then_span.end_byte <= else_start &&
+                              @layout.skip_complete_control_separators(then_span.end_byte, else_start) == else_start &&
+                              has_actual_control_separator?(then_span.end_byte, else_start)
         end
 
-        else_body_start = else_start + "else".bytesize.to_i64
-        return false unless @layout.skip_complete_control_separators(else_body_start, else_body.start_byte) == else_body.start_byte
-        return false unless has_actual_control_separator?(else_body_start, else_body.start_byte)
-        return false unless @layout.skip_complete_control_separators(else_body.end_byte, ending.start_byte) == ending.start_byte
-        return false unless has_actual_control_separator?(else_body.end_byte, ending.start_byte)
+        after_else = else_start + "else".bytesize.to_i64
+        if else_body.kind.nop?
+          return false unless else_body.children.empty? && else_span.start_byte == ending.start_byte &&
+                              else_span.end_byte == ending.start_byte &&
+                              @layout.skip_complete_control_separators(after_else, ending.start_byte) == ending.start_byte
+        else
+          return false unless else_span.start_byte >= after_else && else_span.end_byte < ending.start_byte &&
+                              @layout.skip_complete_control_separators(after_else, else_span.start_byte) == else_span.start_byte &&
+                              @layout.skip_complete_control_separators(else_span.end_byte, ending.start_byte) == ending.start_byte &&
+                              has_actual_control_separator?(else_span.end_byte, ending.start_byte)
+        end
       else
-        return false unless else_body.start_byte == ending.start_byte && else_body.end_byte == ending.start_byte
-        return false unless @layout.skip_control_separators(then_body.end_byte, ending.start_byte) == ending.start_byte
+        return false unless else_body.kind.nop? && else_body.children.empty? &&
+                            else_span.start_byte == ending.start_byte && else_span.end_byte == ending.start_byte
+        if then_body.kind.nop?
+          return false unless then_body.children.empty? && then_span.start_byte == ending.start_byte &&
+                              then_span.end_byte == ending.start_byte &&
+                              @layout.skip_complete_control_separators(condition_span.end_byte, ending.start_byte) == ending.start_byte &&
+                              has_actual_control_separator?(condition_span.end_byte, ending.start_byte)
+        else
+          return false unless then_span.end_byte <= ending.start_byte &&
+                              @layout.skip_complete_control_separators(then_span.end_byte, ending.start_byte) == ending.start_byte &&
+                              has_actual_control_separator?(then_span.end_byte, ending.start_byte)
+        end
       end
 
       true

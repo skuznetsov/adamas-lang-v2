@@ -576,14 +576,14 @@ module AdamasV2
       end
 
       if @has_proc_literal_node
-        assignment_rhs_if_preflight = AssignmentRhsIfOwnerValidator.new(
+        proc_if_consumer_preflight = IfProcConsumerProjection.new(
           @revision,
           nodes,
           root,
-          AssignmentRhsIfSourceIndex.new(@revision)
+          IfChainSourceIndex.new(@revision)
         ).preflight_members
       else
-        assignment_rhs_if_preflight = Set(NodeRef).new
+        proc_if_consumer_preflight = Set(NodeRef).new
       end
 
       brace_call_block_owner = BraceCallBlockOwnerValidator.new(@revision, nodes, root)
@@ -598,7 +598,7 @@ module AdamasV2
              nodes,
              root,
              begin_rescue_owner,
-             assignment_rhs_if_preflight,
+             proc_if_consumer_preflight,
              authenticated_brace_call_block_routes
            ).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")

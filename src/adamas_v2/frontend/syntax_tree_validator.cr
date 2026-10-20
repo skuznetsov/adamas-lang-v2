@@ -190,10 +190,8 @@ module AdamasV2
       if_chain_members = IfChainOwnershipValidator.new(
         @revision,
         @nodes,
-        @root,
-        @if_chain_source_index.not_nil!,
-        visibility_receiver_method_owner_facts
-      ).validate_ownership!(parent_index)
+        @if_chain_source_index.not_nil!
+      ).validate_ownership!
 
       # Return/While is a method-statement route only. Its If/elsif edges are
       # checked here after the complete source chain has sealed its exact refs.
@@ -215,18 +213,18 @@ module AdamasV2
         authenticated_brace_call_block_routes
       ).validate_ownership!(parent_index)
 
-      assignment_rhs_if_members = AssignmentRhsIfOwnerValidator.new(
+      proc_if_consumer_members = IfProcConsumerProjection.new(
         @revision,
         @nodes,
         @root,
-        AssignmentRhsIfSourceIndex.new(@revision)
+        @if_chain_source_index.not_nil!
       ).validate_ownership!(parent_index)
       ProcLiteralOwnershipValidator.new(
         @revision,
         @nodes,
         @root,
         begin_rescue_owner,
-        assignment_rhs_if_members,
+        proc_if_consumer_members,
         authenticated_brace_call_block_routes
       ).validate_ownership!(parent_index)
 
@@ -240,7 +238,7 @@ module AdamasV2
         method_body_brace_call_block_routes
       ).validate!
 
-      {if_chain_members, receiver_brace_members, assignment_rhs_if_members, named_call_argument_members}
+      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members}
     end
 
     private def validate_call_block_ownership!(

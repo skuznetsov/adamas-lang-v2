@@ -419,10 +419,70 @@ describe "method-body elsif chains" do
     elsif_chain_following_arms(tree, outer).size.should eq(1)
   end
 
-  it "keeps top-level, expression-position, Unless, and malformed chains tree-free" do
+  it "admits an assignment-RHS If/elsif chain with exact shared-end links" do
+    source = "class IfChainExpressionPosition\n  def run(flag : Bool) : Int32\n    value = if flag\n      1\n    elsif false\n      2\n    end\n    value\n  end\nend\n"
+    result = elsif_chain_parse(source, "assignment-rhs-elsif")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    root = tree.nodes.find do |node|
+      node.kind.if? && elsif_chain_text(result, node.span).starts_with?("if flag")
+    end.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children[1]).ref == root.ref
+    end.not_nil!
+    assignment.children.last.should eq(root.ref)
+    chain = elsif_chain_following_arms(tree, root)
+    chain.size.should eq(2)
+    nested = tree.resolve(root.children[2])
+    nested.ref.should eq(chain[1].ref)
+    nested.kind.if?.should be_true
+    elsif_chain_text(result, nested.span).should start_with("elsif false")
+    chain.each do |member|
+      tree.if_chain_member?(member.ref).should be_true
+      tree.assignment_rhs_if_member?(member.ref).should be_false
+      member_end = member.end_span.not_nil!
+      root_end = root.end_span.not_nil!
+      member_end.start_byte.should eq(root_end.start_byte)
+      member_end.end_byte.should eq(root_end.end_byte)
+      elsif_chain_text(result, member_end).should eq("end")
+    end
+    tree.resolve(root.children[0]).name.should eq("flag")
+    tree.resolve(root.children[1]).integer_literal.not_nil!.value.should eq(1_i64)
+    tree.resolve(nested.children[1]).integer_literal.not_nil!.value.should eq(2_i64)
+  end
+
+  it "admits a source-authentic root If/elsif chain with a shared end" do
+    source = "if true\n  1\nelsif false\n  2\nend\n"
+    result = elsif_chain_parse(source, "root-if-elsif")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.if?.should be_true
+    root.children.size.should eq(3)
+    elsif_chain_text(result, root.span).should eq(source.chomp('\n'))
+
+    following = tree.resolve(root.children[2])
+    following.kind.if?.should be_true
+    following.children.size.should eq(3)
+    tree.if_chain_member?(root.ref).should be_true
+    tree.if_chain_member?(following.ref).should be_true
+    tree.assignment_rhs_if_member?(root.ref).should be_false
+    tree.assignment_rhs_if_member?(following.ref).should be_false
+    elsif_chain_text(result, following.span).should start_with("elsif false")
+    tree.resolve(root.children[0]).value.should eq("true")
+    tree.resolve(root.children[1]).integer_literal.not_nil!.value.should eq(1_i64)
+    tree.resolve(following.children[0]).value.should eq("false")
+    tree.resolve(following.children[1]).integer_literal.not_nil!.value.should eq(2_i64)
+    tree.resolve(following.children[2]).kind.nop?.should be_true
+    root_end = root.end_span.not_nil!
+    following_end = following.end_span.not_nil!
+    following_end.start_byte.should eq(root_end.start_byte)
+    following_end.end_byte.should eq(root_end.end_byte)
+    elsif_chain_text(result, root_end).should eq("end")
+  end
+
+  it "keeps Unless, malformed, and typed-fun chains tree-free" do
     sources = [
-      "if true\n  1\nelsif false\n  2\nend\n",
-      "class IfChainExpressionPosition\n  def run(flag : Bool) : Int32\n    value = if flag\n      1\n    elsif false\n      2\n    end\n    value\n  end\nend\n",
       "class IfChainUnlessControl\n  def run(flag : Bool) : Int32\n    unless flag\n      1\n    elsif true\n      2\n    end\n  end\nend\n",
       "class IfChainMalformed\n  def run(flag : Bool) : Int32\n    if flag\n      1\n    elsif\n    end\n  end\nend\n",
       "fun choose(flag : Bool) : Int32\n  if flag\n    1\n  elsif false\n    2\n  end\nend\n",

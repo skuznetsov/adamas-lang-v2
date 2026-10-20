@@ -489,16 +489,22 @@ module AdamasV2
 
       start = span.start_byte
       finish = span.end_byte
+      signed_spelling = !spelling.empty? && spelling.byte_at(0).in?(0x2b_u8, 0x2d_u8)
       if start > 0
         before = @revision.byte_at(start - 1)
-        return false if identifier_boundary_byte?(before)
+        if identifier_boundary_byte?(before)
+          # An adjacent signed token may follow a prefix-only keyword such as
+          # `else`; reject it after an identifier/keyword that can end an
+          # expression, where the sign belongs to binary subtraction.
+          return false unless signed_spelling
+          return false if expression_ending_before_sign?(start)
+        end
 
         if before == 0x2e_u8
           return false unless start > 1 && @revision.byte_at(start - 2) == 0x2e_u8
         elsif before.in?(0x2b_u8, 0x2d_u8)
           # A signed token owns its sign inside the literal span. Only inspect
           # the preceding operator when the span begins at unsigned digits.
-          signed_spelling = spelling.byte_at(0).in?(0x2b_u8, 0x2d_u8)
           return false unless signed_spelling || expression_ending_before_sign?(start - 1)
         end
       end
@@ -644,7 +650,7 @@ module AdamasV2
           token_start -= 1
         end
         token = String.new(@revision.bytes[token_start.to_i32...token_end.to_i32])
-        return token.in?("true", "false", "nil", "self") if Lexer::KEYWORDS.includes?(token)
+        return token.in?("true", "false", "nil", "self", "end") if Lexer::KEYWORDS.includes?(token)
         return true
       end
 

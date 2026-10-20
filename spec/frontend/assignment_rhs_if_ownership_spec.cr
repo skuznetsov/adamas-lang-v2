@@ -236,7 +236,7 @@ describe "assignment RHS If ownership" do
     tree.assignment_rhs_if_member?(ordinary.ref).should be_false
   end
 
-  it "rejects a shape-valid tree that omits an appended source-authentic assignment edge" do
+  it "does not require a non-chain source occurrence appended beyond the sealed root span" do
     fixture = File.join(__DIR__, "fixtures", "parser_source_span_assignment_rhs_if", "nested_class.cr")
     source = File.read(fixture)
     parsed = assignment_rhs_if_owner_parse(source, "omitted-source-edge")
@@ -256,20 +256,23 @@ describe "assignment RHS If ownership" do
     unchanged_assignment = assignment_rhs_if_owner_assignment(unchanged_tree)
     unchanged_tree.assignment_rhs_if_member?(unchanged_tree.resolve(unchanged_assignment.children.last).ref).should be_true
 
-    # Literal subtree omission leaves source tokens in an Expressions gap and
-    # is correctly rejected by ordinary shape validation. Appending a complete
-    # occurrence instead isolates the reverse source-to-tree coverage check.
+    # This tree contract seals its reachable revision-owned arena. It does not
+    # claim whole-revision source coverage for an unrelated occurrence appended
+    # after the root span.
     appended_source = source + "\nghost = if flag\n  6\nelse\n  7\nend\n"
     rebased_revision, rebased_arena, rebased_root, rebased_nodes = assignment_rhs_if_owner_rebase_with_source(
       tree,
       appended_source,
       "appended-source-occurrence"
     )
-
-    error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(rebased_revision, rebased_arena, rebased_root, rebased_nodes)
-    end
-    error.message.should eq("assignment RHS If tree must match one complete source-authenticated assignment occurrence")
+    appended_tree = AdamasV2::SyntaxTree.new(rebased_revision, rebased_arena, rebased_root, rebased_nodes)
+    appended_tree.resolve(appended_tree.root).span.end_byte.should be < appended_source.bytesize.to_i64
+    appended_tree.assignment_rhs_if_member?(appended_tree.resolve(
+      assignment_rhs_if_owner_assignment(appended_tree).children.last
+    ).ref).should be_true
+    appended_tree.nodes.any? do |node|
+      node.span.start_byte >= tree.resolve(tree.root).span.end_byte
+    end.should be_false
     value_if.kind.if?.should be_true
   end
 
@@ -352,17 +355,36 @@ describe "assignment RHS If ownership" do
       operator_start = source.index("==").not_nil!
       forged_source = assignment_rhs_if_owner_replace_operator(source, operator_start.to_i32)
       forged_source[operator_start, 2].should eq("= ")
+      # The same Assign-shaped children cannot authenticate against the
+      # original equality operator bytes.
+      unchanged_revision, unchanged_arena, unchanged_root, unchanged_nodes = assignment_rhs_if_owner_rebase_with_source(
+        tree,
+        source,
+        "unchanged-operator-#{label}",
+        forged_node.ref.index.to_i32
+      )
+      error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(unchanged_revision, unchanged_arena, unchanged_root, unchanged_nodes)
+      end
+      error.message.should eq("Assign nodes require a source-owned variable target, value, and no payload")
+
       revision, arena, root, nodes = assignment_rhs_if_owner_rebase_with_source(
         tree,
         forged_source,
-        label,
+        "assignment-operator-#{label}",
         forged_node.ref.index.to_i32
       )
-
-      error = expect_raises(ArgumentError) do
-        AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
-      end
-      error.message.should eq("assignment RHS If condition or arm contains an unadmitted assignment or control node")
+      authenticated_tree = AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+      authenticated_assignment = authenticated_tree.resolve(
+        authenticated_tree.resolve(assignment_rhs_if_owner_assignment(authenticated_tree).children.last).children[
+          label == "condition" ? 0 : 1,
+        ]
+      )
+      authenticated_assignment.kind.assign?.should be_true
+      authenticated_assignment.children.size.should eq(2)
+      authenticated_tree.assignment_rhs_if_member?(
+        authenticated_tree.resolve(assignment_rhs_if_owner_assignment(authenticated_tree).children.last).ref
+      ).should be_false
     end
   end
 

@@ -369,6 +369,18 @@ describe "bare decimal integer literals" do
     tree.nodes.first.kind.number_literal?.should be_true
   end
 
+  it "rejects signed literal spans adjacent to expression-ending tokens" do
+    [
+      {"value-2", 5_i64},
+      {"true-2", 4_i64},
+      {"end-2", 3_i64},
+    ].each do |item|
+      expect_raises(ArgumentError) do
+        BareDecimalLiteralSpecSupport.number_tree(item[0], "-2", "-2", -2_i64, item[1])
+      end
+    end
+  end
+
   it "rejects an exponent prefix forged as a source-authentic integer token" do
     expect_raises(ArgumentError) do
       BareDecimalLiteralSpecSupport.number_tree("12345e2", "12345", "12345", 12_345_i64)

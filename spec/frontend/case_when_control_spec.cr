@@ -96,6 +96,89 @@ private def case_when_control_assert_topology(
   end
 end
 
+private def case_when_control_assert_if_case_shape(
+  source : String,
+  tree : AdamasV2::SyntaxTree,
+  expected_condition_source : String,
+  expected_subject_kind : AdamasV2::SyntaxNodeKind,
+  expected_subject_source : String,
+) : AdamasV2::SyntaxNode
+  if_start = source.index("if ").not_nil!.to_i64
+  control = tree.nodes.find do |node|
+    node.kind.if? && node.span.start_byte == if_start
+  end.not_nil!
+  control.children.size.should eq(3)
+  ending = control.end_span.not_nil!
+  case_when_control_source_slice(source, ending).should eq("end")
+  control.span.start_byte.should eq(if_start)
+  control.span.end_byte.should eq(ending.end_byte)
+  case_when_control_source_slice(source, control.span).should start_with("if ")
+
+  children = control.children.map { |ref| tree.resolve(ref) }
+  condition, then_case, absent_else = children
+  case_when_control_source_slice(source, condition.span).should eq(expected_condition_source)
+  then_case.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+  case_when_control_source_slice(source, then_case.span).should start_with("case ")
+  absent_else.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+  absent_else.span.start_byte.should eq(ending.start_byte)
+  absent_else.span.end_byte.should eq(ending.start_byte)
+
+  subject = tree.resolve(then_case.children.first)
+  subject.kind.should eq(expected_subject_kind)
+  case_when_control_source_slice(source, subject.span).should eq(expected_subject_source)
+  case_when_control_assert_topology(source, tree, 1)
+  control
+end
+
+private def case_when_control_assert_top_level_if_case(source : String, tree : AdamasV2::SyntaxTree) : Nil
+  root = tree.resolve(tree.root)
+  root.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+  root.span.start_byte.should eq(0)
+  case_when_control_source_slice(source, root.span).should eq(source.chomp("\n"))
+  control = case_when_control_assert_if_case_shape(
+    source,
+    tree,
+    "1 > 0",
+    AdamasV2::SyntaxNodeKind::NumberLiteral,
+    "1"
+  )
+  control.ref.should eq(tree.root)
+end
+
+private def case_when_control_assert_function_if_case(source : String, tree : AdamasV2::SyntaxTree) : Nil
+  function = tree.resolve(tree.root)
+  function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+  function.name.should eq("helper")
+  case_when_control_source_slice(source, function.name_span.not_nil!).should eq("helper")
+  function.span.start_byte.should eq(0)
+  case_when_control_source_slice(source, function.span).should eq(source.chomp("\n"))
+  function.children.size.should eq(2)
+
+  signature = tree.resolve(function.children[0])
+  signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+  body = tree.resolve(function.children[1])
+  body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+  body.children.size.should eq(1)
+  expressions = tree.resolve(body.children.first)
+  expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+  expressions.children.size.should eq(2)
+
+  control = case_when_control_assert_if_case_shape(
+    source,
+    tree,
+    "value > 0",
+    AdamasV2::SyntaxNodeKind::Var,
+    "value"
+  )
+  expressions.children.first.should eq(control.ref)
+  following = tree.resolve(expressions.children.last)
+  following.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+  following.name.should eq("value")
+  case_when_control_source_slice(source, following.span).should eq("value")
+  following.span.start_byte.should be > control.span.end_byte
+  body.span.should eq(expressions.span)
+end
+
 private def case_when_control_assert_assignment_case_promotion(
   source : String,
   tree : AdamasV2::SyntaxTree,
@@ -231,7 +314,9 @@ describe "Case in nominal block-control bodies" do
           "case_in_call_block_if",
           "case_in_explicit_else",
           "postfix_if_case",
-          "postfix_unless_case"
+          "postfix_unless_case",
+          "case_in_top_level_if",
+          "case_in_top_level_function_if"
         )
         expected_status = if expected_complete
                             AdamasV2::ParseStatus::Complete
@@ -255,6 +340,10 @@ describe "Case in nominal block-control bodies" do
           result.issue.should be_nil
           if name == "case_in_assignment_value"
             case_when_control_assert_assignment_case_promotion(source, result.tree.not_nil!)
+          elsif name == "case_in_top_level_if"
+            case_when_control_assert_top_level_if_case(source, result.tree.not_nil!)
+          elsif name == "case_in_top_level_function_if"
+            case_when_control_assert_function_if_case(source, result.tree.not_nil!)
           end
         when .unsupported?
           unsupported_count += 1
@@ -276,8 +365,8 @@ describe "Case in nominal block-control bodies" do
 
     names.size.should eq(26)
     exceptions.should be_empty, exceptions.join("; ")
-    complete_count.should eq(21)
-    unsupported_count.should eq(3)
+    complete_count.should eq(23)
+    unsupported_count.should eq(1)
     rejected_count.should eq(2)
   end
 

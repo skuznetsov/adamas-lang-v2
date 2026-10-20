@@ -33,8 +33,8 @@ private CASE_CONTROL_FIXTURES     = [
   {id: "if-callback", file: "if-callback.cr", context: "callback", bytes: 124, sha256: "aed59955488ae9d238024bdb02d3dbd7e2de1489fdb816412d2ef74d57f7f45b", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-enclosing-loop", file: "if-enclosing-loop.cr", context: "enclosing_loop", bytes: 250, sha256: "2a222a1f5b3a430b0ff5005159ac4a0d1d72b48be6139ccae61f6c2ad763d39d", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "unless-method", file: "unless-method.cr", context: "method", bytes: 189, sha256: "020b254de005ec32dd654897b073ff02c7d644385975c717d05c9d25b215fa59", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
-  {id: "unless-top-level", file: "unless-top-level.cr", context: "top_level", bytes: 94, sha256: "12143ee55e33f3f3ad715fc1ef12beea8062b94b624b4ee2153a964fb6a0fe24", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
-  {id: "unless-free-function", file: "unless-free-function.cr", context: "free_function", bytes: 144, sha256: "af556c51915eb5cda0ec847a9478eb8014b0286cbc40fa17612dfc812dfc00b3", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
+  {id: "unless-top-level", file: "unless-top-level.cr", context: "top_level", bytes: 94, sha256: "12143ee55e33f3f3ad715fc1ef12beea8062b94b624b4ee2153a964fb6a0fe24", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
+  {id: "unless-free-function", file: "unless-free-function.cr", context: "free_function", bytes: 144, sha256: "af556c51915eb5cda0ec847a9478eb8014b0286cbc40fa17612dfc812dfc00b3", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "unless-callback", file: "unless-callback.cr", context: "callback", bytes: 128, sha256: "7c68afcacca32953539aa63db1c993146754e5954457bf077f24c52104c9ee06", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "unless-enclosing-loop", file: "unless-enclosing-loop.cr", context: "enclosing_loop", bytes: 254, sha256: "37f8c844bcae2f67e46c00e9b4130e20ffdf7b9fcebfad16dd8455bccea6b67e", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "break-method", file: "break-method.cr", context: "method", bytes: 134, sha256: "e2daa6c8263a216927320c18620cf7e9c51be0aca0234357b7ca9692c1fd72bb", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
@@ -230,6 +230,68 @@ private def case_control_assert_receiver_arm_hosts!(tree : AdamasV2::SyntaxTree,
   arm_body.children.should contain(control.ref), label
 end
 
+private def case_control_assert_unless_else!(source : String, revision : AdamasV2::SourceRevision, tree : AdamasV2::SyntaxTree, label : String) : Nil
+  start = source.index("unless").not_nil!.to_i64
+  control = tree.nodes.find do |node|
+    node.kind == AdamasV2::SyntaxNodeKind::Unless && node.span.start_byte == start
+  end.not_nil!
+  control.children.size.should eq(3), label
+  ending = control.end_span.not_nil!
+  case_control_text(revision, ending).should eq("end"), label
+  control.span.start_byte.should eq(start), label
+  control.span.end_byte.should eq(ending.end_byte), label
+  unless_source = case_control_text(revision, control.span)
+  unless_source.starts_with?("unless ").should be_true, label
+  unless_source.ends_with?("end").should be_true, label
+
+  children = control.children.map { |ref| tree.resolve(ref) }
+  condition = children[0]
+  condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+  condition.name.should eq("flag"), label
+  case_control_text(revision, condition.span).should eq("flag"), label
+  then_value = children[1]
+  then_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+  case_control_text(revision, then_value.span).should eq("1"), label
+  else_value = children[2]
+  else_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+  case_control_text(revision, else_value.span).should eq("2"), label
+
+  body = case_control_parent(tree, control).not_nil!
+  body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody), label
+  arm = tree.nodes.find do |node|
+    node.kind == AdamasV2::SyntaxNodeKind::WhenArm && node.children.includes?(body.ref)
+  end.not_nil!
+  case_node = tree.nodes.find do |node|
+    node.kind == AdamasV2::SyntaxNodeKind::Case && node.children.includes?(arm.ref)
+  end.not_nil!
+  case_control_assert_case!(revision, tree, case_node, label)
+  body.children.should contain(control.ref), label
+end
+
+private def case_control_assert_standalone_if!(source : String, revision : AdamasV2::SourceRevision, tree : AdamasV2::SyntaxTree, label : String) : Nil
+  control = tree.resolve(tree.root)
+  control.kind.should eq(AdamasV2::SyntaxNodeKind::If), label
+  control.children.size.should eq(3), label
+  control.span.start_byte.should eq(0_i64), label
+  case_control_text(revision, control.span).should eq(source.chomp("\n")), label
+  ending = control.end_span.not_nil!
+  case_control_text(revision, ending).should eq("end"), label
+  control.span.end_byte.should eq(ending.end_byte), label
+
+  condition = tree.resolve(control.children[0])
+  condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral), label
+  case_control_text(revision, condition.span).should eq("true"), label
+  then_value = tree.resolve(control.children[1])
+  then_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+  case_control_text(revision, then_value.span).should eq("1"), label
+  otherwise = tree.resolve(control.children[2])
+  otherwise.kind.should eq(AdamasV2::SyntaxNodeKind::Nop), label
+  otherwise.children.should be_empty, label
+  otherwise.span.start_byte.should eq(ending.start_byte), label
+  otherwise.span.end_byte.should eq(ending.start_byte), label
+  tree.nodes.none? { |node| node.kind == AdamasV2::SyntaxNodeKind::Case }.should be_true, label
+end
+
 private def case_control_assert_action!(source : String, revision : AdamasV2::SourceRevision, tree : AdamasV2::SyntaxTree, row : CaseControlFixture, label : String) : Nil
   kind_name = row[:control_kind]
   token = row[:control_token]
@@ -332,25 +394,21 @@ describe "Case control boundary under common Case grammar" do
         if !row[:control_kind].empty?
           case_control_assert_action!(source, revision, tree, row, id)
         end
+        if id.in?("unless-top-level", "unless-free-function")
+          case_control_assert_unless_else!(source, revision, tree, id)
+        end
       else
         raise "unknown expected candidate status #{row[:candidate_expectation]} for #{id}"
       end
     end
   end
 
-  it "keeps unsupported top-level control hosts independent of Case" do
+  it "accepts a standalone If without widening the top-level do/end callback boundary" do
     if_source = "if true\n  1\nend\n"
     if_revision, if_result = case_control_parse(if_source, "no-case-if-without-else")
-    case_control_assert_host_refusal!(
-      if_source,
-      if_revision,
-      if_result,
-      "this valid if form is outside the bounded control slice",
-      0_i64,
-      if_source.bytesize.to_i64 - 1_i64,
-      if_source.chomp("\n"),
-      "no-case-if-without-else"
-    )
+    if_result.status.should eq(AdamasV2::ParseStatus::Complete), if_result.issue.try(&.message)
+    if_result.issue.should be_nil
+    case_control_assert_standalone_if!(if_source, if_revision, if_result.tree.not_nil!, "no-case-if-without-else")
 
     callback_source = "[true].each do |flag|\n  1\nend\n"
     callback_revision, callback_result = case_control_parse(callback_source, "no-case-top-level-each-do")
