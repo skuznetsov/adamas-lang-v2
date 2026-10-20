@@ -1124,12 +1124,19 @@ module AdamasV2
       @session.consume_item
       @session.with_nesting(opening.span, "parenthesized expression") do
         @session.skip_horizontal_and_comments
-        if item = @session.current_item
-          @session.unsupported(item.span, "multiline parentheses are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+        while item = @session.current_item
+          break unless item.is_a?(ParseTrivia) && item.kind.newline?
+          @session.consume_item
+          @session.skip_horizontal_and_comments
         end
         # Grouping uses the same expression grammar as the surrounding call.
         inner = parse(context)
         @session.skip_horizontal_and_comments
+        while item = @session.current_item
+          break unless item.is_a?(ParseTrivia) && item.kind.newline?
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+        end
         closing = @session.current_token
         unless closing && closing.kind.right_paren?
           item = @session.current_item

@@ -267,8 +267,17 @@ describe "multiline parenthesized call arguments" do
     multiline_call_argument_text(path_call_newline.revision, path_call_node.span).should eq("Box.lookup(\n1)")
 
     grouped = multiline_call_argument_parse(multiline_call_argument_method("target((1\n))"), "grouping")
-    grouped.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    grouped.tree.should be_nil
+    grouped.status.should eq(AdamasV2::ParseStatus::Complete), grouped.issue.try(&.message)
+    grouped_tree = grouped.tree.not_nil!
+    grouped_call = multiline_call_argument_call(grouped_tree)
+    grouped_call.children.size.should eq(1)
+    group = grouped_tree.resolve(grouped_call.children.first)
+    group.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    group.children.size.should eq(1)
+    multiline_call_argument_text(grouped.revision, group.span).should eq("(1\n)")
+    grouped_child = grouped_tree.resolve(group.children.first)
+    grouped_child.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    multiline_call_argument_text(grouped.revision, grouped_child.span).should eq("1")
   end
 
   it "rejects a forged direct-call tree whose comma follows a newline" do

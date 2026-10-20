@@ -877,8 +877,8 @@ module AdamasV2
                           @revision.byte_at(span.start_byte) == '('.ord.to_u8 &&
                           @revision.byte_at(closing_start) == ')'.ord.to_u8
 
-      @layout.skip_horizontal_only(span.start_byte + 1, child.start_byte) == child.start_byte &&
-        @layout.skip_horizontal_only(child.end_byte, closing_start) == closing_start
+      @layout.skip_complete_syntax_trivia(span.start_byte + 1, child.start_byte) == child.start_byte &&
+        @layout.skip_complete_syntax_trivia(child.end_byte, closing_start) == closing_start
     end
 
     private def valid_receiver_name_layout?(receiver_span : SourceSpan, name_span : SourceSpan) : Bool

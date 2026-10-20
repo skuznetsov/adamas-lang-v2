@@ -1695,11 +1695,27 @@ describe AdamasV2::Parser do
     end
   end
 
+  it "parses one expression in a multiline group with exact source spans" do
+    source = "(\n1\n)"
+    result = parser_slice_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    group = tree.resolve(tree.root)
+    group.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    group.children.size.should eq(1)
+    parser_span_text(group.span, result.revision).should eq(source)
+
+    child = tree.resolve(group.children.first)
+    child.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    child.value.should eq("1")
+    parser_span_text(child.span, result.revision).should eq("1")
+  end
+
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
       "1.0", "1e2",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2",
-      "(\n1\n)",
       "2 ** 3", "1 === 1", "return",
     }.each do |source|
       result = parser_slice_result(source)
