@@ -213,6 +213,61 @@ describe "parenthesized named call arguments" do
     tree.named_call_argument_member?(named.ref).should be_true
   end
 
+  it "indexes named-call ownership from root, free-function, default, and hash-value expressions" do
+    cases = {
+      {"root-call", "decode(key: 1)\n", "decode", "root"},
+      {"free-function", "def invoke() : Int32\n  decode(key: 1)\nend\n", "decode", "function"},
+      {"method-default", "class NamedDefaultOwner\n  def invoke(value : Int32 = decode(key: 1)) : Int32\n    value\n  end\nend\n", "decode", "default"},
+      {"hash-value", "class NamedHashValueOwner\n  def invoke\n    {\"inner\" => decode(key: 1)}\n  end\nend\n", "decode", "hash"},
+    }
+
+    cases.each do |label, source, call_name, context|
+      result = named_call_arguments_parse(source, "shared-index-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      named = named_call_arguments_named(tree, "key")
+      call = tree.nodes.find do |node|
+        node.kind.call? && node.name == call_name && node.children.includes?(named.ref)
+      end.not_nil!
+      tree.nodes.count do |node|
+        node.kind.call? && node.children.includes?(named.ref)
+      end.should eq(1), "#{label}: a named entry has exactly one immediate Call owner"
+      call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      call.children.last.should eq(named.ref)
+      tree.named_call_argument_member?(named.ref).should be_true
+
+      key_start = source.index("key: 1").not_nil!.to_i64
+      named.span.start_byte.should eq(key_start)
+      named.span.end_byte.should eq(key_start + "key: 1".bytesize.to_i64)
+      named_call_arguments_text(result, named.span).should eq("key: 1")
+      named.name_span.not_nil!.start_byte.should eq(key_start)
+      named.name_span.not_nil!.end_byte.should eq(key_start + "key".bytesize.to_i64)
+      value = tree.resolve(named.children.first)
+      value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      named_call_arguments_text(result, value.span).should eq("1")
+
+      case context
+      when "root"
+        tree.root.should eq(call.ref)
+      when "function"
+        tree.nodes.any? { |node| node.kind.function_def? }.should be_true
+      when "default"
+        parameter = tree.nodes.find do |node|
+          node.kind == AdamasV2::SyntaxNodeKind::MethodParameter && node.name == "value"
+        end.not_nil!
+        default = tree.resolve(parameter.children.last)
+        default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+        default.children.should contain(call.ref)
+      when "hash"
+        hash = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::NonemptyHashLiteral }.not_nil!
+        hash.children.size.should eq(2)
+        hash.children.last.should eq(call.ref)
+        tree.resolve(hash.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+      end
+    end
+  end
+
   it "parses an existing ternary expression as a named value" do
     source = <<-CRYSTAL
       class NamedTernaryValueProbe

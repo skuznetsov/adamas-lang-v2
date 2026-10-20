@@ -124,6 +124,34 @@ private def named_call_ownership_named_child(
     .find { |node| node.kind.to_s == "NamedArgument" && node.name == name }.not_nil!
 end
 
+private def named_call_ownership_source_text(
+  result : AdamasV2::ParseResult,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def named_call_ownership_ancestors(
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  parents = Array(Int32).new(tree.nodes.size, -1)
+  tree.nodes.each_with_index do |parent, parent_index|
+    parent.children.each do |child|
+      parents[child.index.to_i32] = parent_index.to_i32
+    end
+  end
+
+  ancestors = [] of AdamasV2::SyntaxNode
+  parent_index = parents[node.ref.index.to_i32]
+  while parent_index >= 0
+    parent = tree.nodes[parent_index]
+    ancestors << parent
+    parent_index = parents[parent_index]
+  end
+  ancestors
+end
+
 private def named_call_ownership_rejects(tree : AdamasV2::SyntaxTree, nodes : Array(AdamasV2::SyntaxNode)) : Nil
   expect_raises(ArgumentError) do
     AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
@@ -316,16 +344,43 @@ describe "named call argument ownership" do
     end
   end
 
-  it "keeps deferred roots and assignment-owned attached-block named calls outside the admitted owner" do
+  it "publishes source-owned root, receiver, and attached-block named calls" do
     sources = {
-      {"root-direct", "decode(key: 1)\n"},
-      {"root-path-receiver", "Config.decode(key: 1)\n"},
-      {"assignment-owned-attached-block", "class DeferredNamedCallProbe\n  def run\n    target = Config\n    result = target.work() do\n      decode(key: 1)\n    end\n  end\nend\n"},
+      {"root-direct", "decode(key: 1)\n", "decode(key: 1)", AdamasV2::CallForm::ParenthesizedDirect},
+      {"root-path-receiver", "Config.decode(key: 1)\n", "Config.decode(key: 1)", AdamasV2::CallForm::ReceiverParenthesized},
+      {"assignment-owned-attached-block", "class DeferredNamedCallProbe\n  def run\n    target = Config\n    result = target.work() do\n      decode(key: 1)\n    end\n  end\nend\n", "decode(key: 1)", AdamasV2::CallForm::ParenthesizedDirect},
     }
-    sources.each do |label, source|
+    sources.each do |label, source, call_text, call_form|
       parsed = named_call_ownership_parse(source, label)
-      parsed.status.complete?.should be_false, "#{label} unexpectedly became a parser-positive"
-      parsed.tree.should be_nil
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      call = tree.nodes.find do |node|
+        node.kind.call? && node.call_form == call_form &&
+          named_call_ownership_source_text(parsed, node.span) == call_text
+      end.not_nil!
+      call.name.should eq("decode")
+      call_start = source.byte_index("decode").not_nil!.to_i64
+      call.name_span.not_nil!.start_byte.should eq(call_start)
+      call.name_span.not_nil!.end_byte.should eq(call_start + "decode".bytesize.to_i64)
+      call.span.start_byte.should eq(source.byte_index(call_text).not_nil!.to_i64)
+      call.span.end_byte.should eq(call.span.start_byte + call_text.bytesize.to_i64)
+
+      argument = named_call_ownership_named_child(tree, call, "key")
+      argument.span.start_byte.should eq(source.byte_index("key: 1").not_nil!.to_i64)
+      argument.span.end_byte.should eq(argument.span.start_byte + "key: 1".bytesize.to_i64)
+      named_call_ownership_source_text(parsed, argument.span).should eq("key: 1")
+      argument.name_span.not_nil!.start_byte.should eq(source.byte_index("key").not_nil!.to_i64)
+      tree.nodes.select { |node| node.children.includes?(argument.ref) }.map(&.ref).should eq([call.ref])
+      tree.named_call_argument_member?(argument.ref).should be_true
+
+      if label == "assignment-owned-attached-block"
+        ancestors = named_call_ownership_ancestors(tree, call)
+        ancestors.any?(&.kind.block?).should be_true
+        ancestors.any?(&.kind.call_with_block?).should be_true
+      else
+        ancestors = named_call_ownership_ancestors(tree, call)
+        ancestors.any?(&.kind.method_def?).should be_false
+      end
     end
   end
 end
@@ -674,22 +729,21 @@ module AdamasV2
           source.to_slice
         )
         index = NamedCallArgumentsSourceIndex.new(revision)
-        if index.complete?
-          # Complete indexing must bind the inline method-body label exactly;
-          # complete-with-zero facts would silently lose authored source.
-          index.calls.size.should eq(1)
-          index.occurrences.size.should eq(1)
-          call_text = "decode(key: 1)"
-          call_start = source.byte_index(call_text).not_nil!.to_i64
-          call = index.call_at(call_start, call_start + call_text.bytesize.to_i64).not_nil!
-          call.call_form.should eq(CallForm::ParenthesizedDirect)
-          occurrence = index.occurrence_at(source.byte_index("key").not_nil!.to_i64).not_nil!
-          occurrence.name.should eq("key")
-          occurrence.call_span.should eq(call.call_span)
-          occurrence.argument_index.should eq(0)
-          occurrence.order_index.should eq(0)
-          occurrence.argument_span.start_byte.should eq(source.byte_index("key").not_nil!.to_i64)
-        end
+        index.complete?.should be_true
+        # Complete indexing must bind the inline method-body label exactly;
+        # complete-with-zero facts would silently lose authored source.
+        index.calls.size.should eq(1)
+        index.occurrences.size.should eq(1)
+        call_text = "decode(key: 1)"
+        call_start = source.byte_index(call_text).not_nil!.to_i64
+        call = index.call_at(call_start, call_start + call_text.bytesize.to_i64).not_nil!
+        call.call_form.should eq(CallForm::ParenthesizedDirect)
+        occurrence = index.occurrence_at(source.byte_index("key").not_nil!.to_i64).not_nil!
+        occurrence.name.should eq("key")
+        occurrence.call_span.should eq(call.call_span)
+        occurrence.argument_index.should eq(0)
+        occurrence.order_index.should eq(0)
+        occurrence.argument_span.start_byte.should eq(source.byte_index("key").not_nil!.to_i64)
       end
 
       unterminated_inline_sources = {
@@ -713,27 +767,23 @@ module AdamasV2
         inline_assignment_source.to_slice
       )
       inline_assignment_index = NamedCallArgumentsSourceIndex.new(inline_assignment_revision)
-      if inline_assignment_index.complete?
-        inline_assignment_index.calls.size.should eq(1)
-        inline_assignment_index.occurrences.size.should eq(1)
-        call_text = "decode(key: 1)"
-        call_start = inline_assignment_source.byte_index(call_text).not_nil!.to_i64
-        call = inline_assignment_index.call_at(
-          call_start,
-          call_start + call_text.bytesize.to_i64
-        ).not_nil!
-        call.call_form.should eq(CallForm::ParenthesizedDirect)
-        occurrence = inline_assignment_index.occurrence_at(
-          inline_assignment_source.byte_index("key").not_nil!.to_i64
-        ).not_nil!
-        occurrence.name.should eq("key")
-        occurrence.call_span.should eq(call.call_span)
-        occurrence.argument_index.should eq(0)
-        occurrence.order_index.should eq(0)
-      else
-        inline_assignment_index.calls.should be_empty
-        inline_assignment_index.occurrences.should be_empty
-      end
+      inline_assignment_index.complete?.should be_true
+      inline_assignment_index.calls.size.should eq(1)
+      inline_assignment_index.occurrences.size.should eq(1)
+      call_text = "decode(key: 1)"
+      call_start = inline_assignment_source.byte_index(call_text).not_nil!.to_i64
+      call = inline_assignment_index.call_at(
+        call_start,
+        call_start + call_text.bytesize.to_i64
+      ).not_nil!
+      call.call_form.should eq(CallForm::ParenthesizedDirect)
+      occurrence = inline_assignment_index.occurrence_at(
+        inline_assignment_source.byte_index("key").not_nil!.to_i64
+      ).not_nil!
+      occurrence.name.should eq("key")
+      occurrence.call_span.should eq(call.call_span)
+      occurrence.argument_index.should eq(0)
+      occurrence.order_index.should eq(0)
 
       inline_header_ambiguities = {
         {"generic-result", "def f() : Array(Int32) decode(key: 1) end\n"},
@@ -746,12 +796,48 @@ module AdamasV2
           SourceUnitKey.new("named-call-source-index", "mem://named-call-source-index/#{label}", "root"),
           source.to_slice
         )
-        NamedCallArgumentsSourceIndex.new(revision).complete?.should be_false
+        index = NamedCallArgumentsSourceIndex.new(revision)
+        index.complete?.should be_true
+        index.calls.size.should eq(label == "generic-result" ? 2 : 1)
+        index.occurrences.size.should eq(1)
+
+        call_text = "decode(key: 1)"
+        call_start = source.byte_index(call_text).not_nil!.to_i64
+        call = index.call_at(call_start, call_start + call_text.bytesize.to_i64).not_nil!
+        call.call_span.start_byte.should eq(call_start)
+        call.call_span.end_byte.should eq(call_start + call_text.bytesize.to_i64)
+        call.call_form.should eq(CallForm::ParenthesizedDirect)
+        call.argument_count.should eq(1)
+        String.new(revision.bytes[call.name_span.start_byte.to_i...call.name_span.end_byte.to_i]).should eq("decode")
+
+        if label == "generic-result"
+          # The lexical source index also sees the balanced type application as
+          # a call-shaped candidate; it has no named labels and is not method
+          # header AST authority.
+          type_text = "Array(Int32)"
+          type_start = source.byte_index(type_text).not_nil!.to_i64
+          type_call = index.call_at(type_start, type_start + type_text.bytesize.to_i64).not_nil!
+          type_call.call_span.start_byte.should eq(type_start)
+          type_call.call_span.end_byte.should eq(type_start + type_text.bytesize.to_i64)
+          type_call.call_form.should eq(CallForm::ParenthesizedDirect)
+          type_call.argument_count.should eq(1)
+          String.new(revision.bytes[type_call.name_span.start_byte.to_i...type_call.name_span.end_byte.to_i]).should eq("Array")
+          index.occurrences.none? { |fact| fact.call_span == type_call.call_span }.should be_true
+        end
+
+        occurrence = index.occurrence_at(source.byte_index("key").not_nil!.to_i64).not_nil!
+        occurrence.name.should eq("key")
+        occurrence.call_span.should eq(call.call_span)
+        occurrence.call_form.should eq(CallForm::ParenthesizedDirect)
+        occurrence.argument_index.should eq(0)
+        occurrence.call_child_index.should eq(0)
+        occurrence.order_index.should eq(0)
+        String.new(revision.bytes[occurrence.argument_span.start_byte.to_i...occurrence.argument_span.end_byte.to_i]).should eq("key: 1")
+        String.new(revision.bytes[occurrence.value_span.start_byte.to_i...occurrence.value_span.end_byte.to_i]).should eq("1")
       end
 
-      # This is the existing root-function parser fixture. Its trailing call
-      # is outside either method range, so no named source facts are expected;
-      # this does not imply parser admission of inline method bodies.
+      # Declaration parameter parentheses are excluded, while the trailing
+      # ordinary call remains an independently indexed source fact.
       root_function_source = "def empty() : Int32 end; def same() : Int32 7 end; empty()"
       root_function_revision = SourceRevision.capture(
         SourceUnitKey.new("named-call-source-index", "mem://named-call-source-index/root-function-control", "root"),
@@ -759,7 +845,14 @@ module AdamasV2
       )
       root_function_index = NamedCallArgumentsSourceIndex.new(root_function_revision)
       root_function_index.complete?.should be_true
-      root_function_index.calls.should be_empty
+      root_function_index.calls.size.should eq(1)
+      trailing_call = root_function_index.calls.first
+      trailing_call.call_form.should eq(CallForm::ParenthesizedDirect)
+      trailing_call.argument_count.should eq(0)
+      empty_call_start = root_function_source.rindex("empty()").not_nil!.to_i64
+      trailing_call.call_span.start_byte.should eq(empty_call_start)
+      trailing_call.call_span.end_byte.should eq(empty_call_start + "empty()".bytesize.to_i64)
+      String.new(root_function_revision.bytes[trailing_call.name_span.start_byte.to_i...trailing_call.name_span.end_byte.to_i]).should eq("empty")
       root_function_index.occurrences.should be_empty
 
       # Keep the current inline typed-scalar source forms intact as well. This
@@ -794,16 +887,32 @@ module AdamasV2
       )
       sibling_index = NamedCallArgumentsSourceIndex.new(sibling_revision)
       sibling_index.complete?.should be_true
-      sibling_index.calls.size.should eq(3)
-      sibling_index.occurrences.map(&.name).should eq(["label", "real", "mode"])
+      sibling_index.calls.size.should eq(4)
+      sibling_index.occurrences.map(&.name).should eq(["hidden", "label", "real", "mode"])
       sibling_index.calls.map do |call|
         String.new(sibling_revision.bytes[call.name_span.start_byte.to_i...call.name_span.end_byte.to_i])
-      end.should eq(["end", "decode", "configure"])
-      ["receiver.end(label: 2)", "decode(real: 3)", "receiver.configure(mode: 4)"].each do |call_text|
+      end.should eq(["defaulted", "end", "decode", "configure"])
+      call_texts = [
+        "receiver.defaulted(hidden: 1)",
+        "receiver.end(label: 2)",
+        "decode(real: 3)",
+        "receiver.configure(mode: 4)",
+      ]
+      call_texts.each do |call_text|
         start = sibling_source.byte_index(call_text).not_nil!.to_i64
-        sibling_index.call_at(start, start + call_text.bytesize.to_i64).should_not be_nil
+        call = sibling_index.call_at(start, start + call_text.bytesize.to_i64).not_nil!
+        call.call_span.start_byte.should eq(start)
+        call.call_span.end_byte.should eq(start + call_text.bytesize.to_i64)
       end
-      sibling_index.occurrence_at(sibling_source.byte_index("hidden").not_nil!.to_i64).should be_nil
+      hidden_occurrence = sibling_index.occurrence_at(sibling_source.byte_index("hidden").not_nil!.to_i64).not_nil!
+      hidden_call_start = sibling_source.byte_index(call_texts.first).not_nil!.to_i64
+      hidden_call = sibling_index.call_at(hidden_call_start, hidden_call_start + call_texts.first.bytesize.to_i64).not_nil!
+      hidden_occurrence.call_span.should eq(hidden_call.call_span)
+      hidden_occurrence.argument_index.should eq(0)
+      hidden_occurrence.call_child_index.should eq(1)
+      hidden_occurrence.order_index.should eq(0)
+      hidden_occurrence.trailing_comma_after.should be_false
+      String.new(sibling_revision.bytes[hidden_occurrence.argument_span.start_byte.to_i...hidden_occurrence.argument_span.end_byte.to_i]).should eq("hidden: 1")
     end
 
     it "bounds long receiver chains, trims pre-dot whitespace, and fails closed on an unfinished literal" do

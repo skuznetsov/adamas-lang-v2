@@ -1,11 +1,10 @@
 require "set"
 
 module AdamasV2
-  # Source-authenticated geometry for one parenthesized method call. Calls in
-  # method bodies are discovered lexically; bounded Begin/rescue and nominal
-  # assignment routes provide narrowly authenticated candidate spans.
-  # Candidates only narrow discovery: call and argument facts are rebuilt from
-  # source bytes, and owner validators decide whether a fact is admitted.
+  # Source-authenticated geometry for one parenthesized method call. Calls are
+  # discovered from source delimiters and local spelling, independently of
+  # their enclosing tree owner. Tree validators authenticate the resulting
+  # source facts against each immutable edge.
   private struct NamedCallArgumentsCallFact
     getter call_span : SourceSpan
     getter call_form : CallForm
@@ -16,6 +15,7 @@ module AdamasV2
     getter parentheses_span : SourceSpan
     getter trailing_comma : Bool
     getter argument_count : Int32
+    getter final_shorthand_marker_span : SourceSpan?
 
     def initialize(
       @call_span : SourceSpan,
@@ -27,6 +27,7 @@ module AdamasV2
       @parentheses_span : SourceSpan,
       @trailing_comma : Bool,
       @argument_count : Int32,
+      @final_shorthand_marker_span : SourceSpan?,
     )
     end
   end
@@ -74,14 +75,6 @@ module AdamasV2
     end
   end
 
-  private struct NamedCallArgumentsMethodRange
-    getter start_byte : Int64
-    getter end_byte : Int64
-
-    def initialize(@start_byte : Int64, @end_byte : Int64)
-    end
-  end
-
   private struct NamedCallArgumentsDoBodyRange
     getter block_start_byte : Int64
     getter body_start_byte : Int64
@@ -106,12 +99,12 @@ module AdamasV2
     end
   end
 
-  # This source scanner indexes NamedArgument occurrences from bytes and tokens.
-  # Its candidates include direct BeginRescue calls, nominal-assignment Path
-  # calls, and calls in the bounded Proc-body expression family. Candidates
-  # only guide discovery; exact call geometry and downstream owner validators
-  # remain authoritative. Delimiter and literal nesting use explicit arrays
-  # rather than a fixed nesting cutoff.
+  # This source scanner indexes NamedArgument occurrences from bytes and tokens
+  # throughout the source. Declaration parameter-list delimiters are classified
+  # by their local `def`/`fun`/`macro` spelling; expression calls are not gated
+  # by an enclosing owner kind. Exact call geometry and downstream shape and
+  # binding validators remain authoritative. Delimiter and literal nesting use
+  # explicit arrays rather than a fixed nesting cutoff.
   private class NamedCallArgumentsSourceIndex
     KEYWORDS = {
       "abstract", "alias", "as", "asm", "begin", "break", "case", "class",
@@ -121,28 +114,22 @@ module AdamasV2
       "rescue", "return", "select", "self", "struct", "then", "true", "type",
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
-    OPENERS        = {"begin", "case", "class", "def", "enum", "for", "fun", "if", "lib", "macro", "module", "select", "struct", "unless", "until", "while"}
-    ALWAYS_OPENERS = {"begin", "case", "class", "def", "enum", "fun", "lib", "macro", "module", "select", "struct"}
+    OPENERS        = {"begin", "case", "class", "def", "enum", "for", "if", "lib", "macro", "module", "select", "struct", "unless", "until", "while"}
+    ALWAYS_OPENERS = {"begin", "case", "class", "def", "enum", "lib", "macro", "module", "select", "struct"}
     CLOSING        = {")" => "(", "]" => "[", "}" => "{",
     }
     PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
     CONTROL_WORDS = {"begin", "break", "case", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "macro", "next", "rescue", "return", "select", "then", "unless", "until", "when", "while", "yield"}
     @revision : SourceRevision
-    @protected_call_spans : Set(Tuple(Int64, Int64))
-    @protected_call_ends : Set(Int64)
-    @nominal_assignment_call_spans : Set(Tuple(Int64, Int64))
-    @nominal_assignment_call_ends : Set(Int64)
-    @proc_body_call_spans : Set(Tuple(Int64, Int64))
-    @proc_body_call_ends : Set(Int64)
     @tokens : Array(NamedCallArgumentsToken)
     @matching_delimiter : Hash(Int32, Int32)
+    @declaration_parameter_openings : Set(Int32)
     @calls : Array(NamedCallArgumentsCallFact)
     @occurrences : Array(NamedCallArgumentsOccurrenceFact)
     @calls_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsCallFact)
     @occurrences_by_key : Hash(Int64, NamedCallArgumentsOccurrenceFact)
     @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
     @expression_start_cache : Hash(Int32, Int32?)
-    @inline_body_ends : Hash(Int32, Int32)
     @interpolation_ranges : Array(Tuple(Int64, Int64))
     @interpolated_keyword_spans : Hash(String, Array(SourceSpan))
     @interpolation_inventory : NamedCallArgumentsInterpolationInventory
@@ -150,32 +137,22 @@ module AdamasV2
     @keyword_inventory_complete : Bool
     @complete : Bool
 
-    def initialize(@revision : SourceRevision, candidate_nodes : Array(SyntaxNode)? = nil)
-      @protected_call_spans = Set(Tuple(Int64, Int64)).new
-      @protected_call_ends = Set(Int64).new
-      @nominal_assignment_call_spans = Set(Tuple(Int64, Int64)).new
-      @nominal_assignment_call_ends = Set(Int64).new
-      @proc_body_call_spans = Set(Tuple(Int64, Int64)).new
-      @proc_body_call_ends = Set(Int64).new
+    def initialize(@revision : SourceRevision, _candidate_nodes : Array(SyntaxNode)? = nil)
       @tokens = [] of NamedCallArgumentsToken
       @matching_delimiter = {} of Int32 => Int32
+      @declaration_parameter_openings = Set(Int32).new
       @calls = [] of NamedCallArgumentsCallFact
       @occurrences = [] of NamedCallArgumentsOccurrenceFact
       @calls_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsCallFact
       @occurrences_by_key = {} of Int64 => NamedCallArgumentsOccurrenceFact
       @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
       @expression_start_cache = {} of Int32 => Int32?
-      @inline_body_ends = {} of Int32 => Int32
       @interpolation_ranges = [] of Tuple(Int64, Int64)
       @interpolated_keyword_spans = {} of String => Array(SourceSpan)
       @interpolation_inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
       @literal_keyword_inventory_complete = @revision.valid_utf8?
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
-      if nodes = candidate_nodes
-        collect_protected_call_candidates(nodes)
-        collect_owner_call_candidates(nodes)
-      end
       return unless @complete
 
       lex_source
@@ -193,12 +170,10 @@ module AdamasV2
       pair_delimiters if @complete
       return unless @complete
 
-      method_ranges = discover_method_bodies
-      return unless @complete
-
       discover_do_body_ranges
-
-      discover_calls(method_ranges)
+      return unless @complete
+      discover_declaration_parameter_openings
+      discover_calls
       @calls.sort_by!(&.call_span.start_byte)
       @occurrences.sort_by!(&.name_span.start_byte)
     end
@@ -245,17 +220,21 @@ module AdamasV2
       @occurrences_by_key[name_start_byte]?
     end
 
-    # Source provenance for the attached-block named-call route. This remains
-    # independent of candidate ancestry so pruning a Block cannot turn a
-    # callback-owned call into an ordinary MethodBody expression.
-    def inside_do_body?(span : SourceSpan) : Bool
-      @do_body_ranges.any? do |range|
-        range.contains_body_span?(span)
-      end
-    end
-
     def do_block_owns_body_span?(block_span : SourceSpan, body_span : SourceSpan) : Bool
       @do_body_ranges.any? { |range| range.owns_block_and_body?(block_span, body_span) }
+    end
+
+    # This extent check prevents a source-authentic call subtree from being
+    # rerooted while significant source remains outside it. It is deliberately
+    # not a completeness proof or a grammar/owner admission rule; individual
+    # validators continue to authenticate represented nodes and edges.
+    def covers_significant_source_extent?(span : SourceSpan) : Bool
+      span.validate_for!(@revision)
+      first = @tokens.find { |token| token.text != ";" }
+      last = @tokens.reverse_each.find { |token| token.text != ";" }
+      return true unless first && last
+
+      first.start_byte >= span.start_byte && last.end_byte <= span.end_byte
     end
 
     private def lex_source : Nil
@@ -362,47 +341,18 @@ module AdamasV2
       @complete = false unless stack.empty?
     end
 
-    private def discover_method_bodies : Array(NamedCallArgumentsMethodRange)
-      ranges = [] of NamedCallArgumentsMethodRange
-      @tokens.each_with_index do |token, index|
-        next unless token.text == "def" && !member_token?(index.to_i32)
-
-        next if index > 0 && @tokens[index - 1].text == "abstract"
-        body_start = method_body_start(index.to_i32)
-        unless body_start
-          @complete = false
-          return ranges
-        end
-
-        finish_index = method_body_end(body_start.not_nil!)
-        unless finish_index
-          @complete = false
-          return ranges
-        end
-        if expected_end = @inline_body_ends[body_start.not_nil!]?
-          unless finish_index.not_nil! == expected_end
-            @complete = false
-            return ranges
-          end
-        end
-
-        first = body_start.not_nil!
-        last = finish_index.not_nil!
-        if first < last
-          ranges << NamedCallArgumentsMethodRange.new(@tokens[first].start_byte, @tokens[last].start_byte)
-        end
-      end
-      ranges
-    end
-
     private def discover_do_body_ranges : Nil
       scopes = [] of Tuple(String, Int32)
       @tokens.each_with_index do |token, index|
-        next if member_token?(index.to_i32)
+        token_index = index.to_i32
+        next unless scope_keyword_at?(token_index)
 
         if token.text == "end"
           scope = scopes.pop?
-          next unless scope
+          unless scope
+            @complete = false
+            return
+          end
           next unless scope[0] == "do"
 
           opening = @tokens[scope[1]]
@@ -412,214 +362,117 @@ module AdamasV2
             token.start_byte,
             token.end_byte
           )
-        elsif token.text == "do" || (token.text.in?(OPENERS) &&
-              (ALWAYS_OPENERS.includes?(token.text) || control_opener?(index.to_i32)))
-          scopes << {token.text, index.to_i32}
+        elsif token.text == "do"
+          scopes << {token.text, token_index}
+        elsif token.text == "fun"
+          # A top-level `fun` has a body closed by `end`. A `fun` nested in a
+          # `lib` is only a declaration and does not add another block scope.
+          scopes << {token.text, token_index} unless scopes.any? { |scope| scope[0] == "lib" }
+        elsif token.text.in?(OPENERS) && !abstract_method_declaration?(token_index) &&
+              (ALWAYS_OPENERS.includes?(token.text) || control_opener?(token_index))
+          scopes << {token.text, token_index}
         end
       end
+      @complete = false unless scopes.empty?
     end
 
-    private def method_body_start(def_index : Int32) : Int32?
-      depth = 0_i32
-      cursor = def_index + 1
-      while cursor < @tokens.size
-        token = @tokens[cursor]
-        if depth == 0 && token.line_before
-          return cursor.to_i32
-        end
-        if depth == 0 && token.text == ";"
-          return (cursor + 1).to_i32
-        end
-        if depth == 0 && token.text == "end" && !member_token?(cursor.to_i32)
-          inline_start = inline_typed_method_body_start(def_index, cursor.to_i32)
-          return nil unless inline_start
-          return nil if @inline_body_ends.has_key?(inline_start)
-          @inline_body_ends[inline_start] = cursor.to_i32
-          return inline_start
-        end
-        if token.text.in?("(", "[", "{")
-          depth += 1
-        elsif token.text.in?(")", "]", "}")
-          depth -= 1 if depth > 0
-        elsif depth == 0 && token.text == "="
-          return nil
-        end
-        cursor += 1
-      end
-      nil
+    private def scope_keyword_at?(index : Int32) : Bool
+      token = @tokens[index]?
+      return false unless token && token.identifier && KEYWORDS.includes?(token.text)
+      return false unless keyword_token?(@tokens, index, token.text)
+      following = @tokens[index + 1]?
+      !(following && following.text == ":" && token.end_byte == following.start_byte)
     end
 
-    private def inline_typed_method_body_start(def_index : Int32, closer_index : Int32) : Int32?
-      name_index = def_index + 1
-      return nil if name_index >= closer_index
-      name = @tokens[name_index]
-      return nil if name.line_before || KEYWORDS.includes?(name.text) || !ascii_method_name?(name)
+    private def abstract_method_declaration?(index : Int32) : Bool
+      token = @tokens[index]?
+      return false unless token && token.text == "def"
+      return false if index == 0
 
-      cursor = name_index + 1
-      if cursor < closer_index && @tokens[cursor].text == "("
-        opening = @tokens[cursor]
-        closing_index = @matching_delimiter[cursor]?
-        return nil unless closing_index && closing_index < closer_index
-        return nil if opening.line_before
-        signature_cursor = cursor
-        while signature_cursor <= closing_index
-          return nil if @tokens[signature_cursor].line_before
-          signature_cursor += 1
-        end
-        cursor = closing_index + 1
-      end
+      previous = @tokens[index - 1]?
+      return false unless previous
 
-      return nil if cursor >= closer_index
-      colon = @tokens[cursor]
-      return nil if colon.text != ":" || colon.line_before
-      cursor += 1
-      return nil if cursor >= closer_index || @tokens[cursor].line_before
-
-      segment = @tokens[cursor]
-      return nil unless ascii_constant_path_segment?(segment)
-      path_end = segment.end_byte
-      cursor += 1
-      while cursor < closer_index && @tokens[cursor].text == "::"
-        separator = @tokens[cursor]
-        cursor += 1
-        return nil if cursor >= closer_index || path_end != separator.start_byte
-        return nil unless separator.end_byte == @tokens[cursor].start_byte
-        segment = @tokens[cursor]
-        return nil unless ascii_constant_path_segment?(segment)
-        path_end = segment.end_byte
-        cursor += 1
-      end
-
-      return nil if cursor > closer_index
-      body_token = @tokens[cursor]
-      return nil if body_token.line_before || !horizontal_inline_gap?(path_end, body_token.start_byte)
-      if body_token.text == "end"
-        return nil unless cursor == closer_index && !member_token?(cursor)
-        return cursor
-      end
-      return nil unless inline_body_starter?(body_token)
-
-      scan = cursor
-      while scan < closer_index
-        token = @tokens[scan]
-        return nil if token.line_before || token.text == ";"
-        if token.text.in?("(", "[", "{")
-          nested_close = @matching_delimiter[scan]?
-          return nil unless nested_close && nested_close < closer_index
-          scan = nested_close + 1
-          next
-        end
-        return nil if token.text.in?(OPENERS) || token.text == "do"
-        return nil if token.text == "end" && !member_token?(scan)
-        scan += 1
-      end
-
-      closer = @tokens[closer_index]
-      return nil if closer.text != "end" || closer.line_before || member_token?(closer_index)
-      cursor
-    end
-
-    private def ascii_method_name?(token : NamedCallArgumentsToken) : Bool
-      return false unless token.identifier
-      bytes = token.text.to_slice
-      return false if bytes.empty?
-      return false unless bytes[0].in?(0x41_u8..0x5a_u8) || bytes[0].in?(0x61_u8..0x7a_u8) || bytes[0] == 0x5f_u8
-      bytes.each_with_index do |byte, index|
-        next if index == 0
-        return false unless byte.in?(0x41_u8..0x5a_u8) || byte.in?(0x61_u8..0x7a_u8) || byte.in?(0x30_u8..0x39_u8) || byte == 0x5f_u8
-      end
-      true
-    end
-
-    private def ascii_constant_path_segment?(token : NamedCallArgumentsToken) : Bool
-      return false unless token.identifier
-      bytes = token.text.to_slice
-      return false if bytes.empty? || !bytes[0].in?(0x41_u8..0x5a_u8)
-      bytes.each_with_index do |byte, index|
-        next if index == 0
-        return false unless byte.in?(0x41_u8..0x5a_u8) || byte.in?(0x61_u8..0x7a_u8) || byte.in?(0x30_u8..0x39_u8) || byte == 0x5f_u8
-      end
-      true
-    end
-
-    private def inline_body_starter?(token : NamedCallArgumentsToken) : Bool
-      return true if token.text == "<literal>" || token.text.in?("true", "false", "nil", "!")
-      token.identifier && !KEYWORDS.includes?(token.text)
-    end
-
-    private def horizontal_inline_gap?(start_byte : Int64, end_byte : Int64) : Bool
-      return false if start_byte >= end_byte
-      bytes = @revision.bytes
-      cursor = start_byte
-      while cursor < end_byte
-        return false unless bytes[cursor.to_i32].in?(0x20_u8, 0x09_u8, 0x0c_u8)
-        cursor += 1
-      end
-      true
-    end
-
-    private def method_body_end(body_start : Int32) : Int32?
-      scopes = ["def"] of String
-      cursor = body_start
-      while cursor < @tokens.size
-        token = @tokens[cursor]
-        word = token.text
-        unless member_token?(cursor.to_i32)
-          if word == "end"
-            scopes.pop?
-            return cursor.to_i32 if scopes.empty?
-          elsif word == "do" || (word.in?(OPENERS) && (word.in?(ALWAYS_OPENERS) || control_opener?(cursor.to_i32)))
-            scopes << word
-          end
-        end
-        cursor += 1
-      end
-      nil
+      previous.text == "abstract"
     end
 
     private def control_opener?(index : Int32) : Bool
       previous = @tokens[index - 1]?.try(&.text)
       return true unless previous
-      return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "return", "yield", "&&", "||", "?")
-      return false if @tokens[index].text.in?("if", "unless") && previous.in?("break", "next", "true", "false", "nil", "self")
+      return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "yield", "&&", "||", "?")
+      # A same-line value-less return before `if` or `unless` is a postfix
+      # modifier, not a new block opener. A line break or explicit separator
+      # still takes the opener path above.
+      return false if @tokens[index].text.in?("if", "unless") && previous.in?("break", "next", "true", "false", "nil", "self", "return")
       !token_can_end_expression?(@tokens[index - 1])
     end
 
-    private def discover_calls(method_ranges : Array(NamedCallArgumentsMethodRange)) : Nil
+    private def discover_declaration_parameter_openings : Nil
+      @tokens.each_with_index do |token, index|
+        next unless token.text.in?("def", "fun", "macro")
+        next if member_token?(index.to_i32)
+
+        name_index = index + 1
+        if @tokens[name_index]?.try(&.identifier) && @tokens[name_index + 1]?.try(&.text) == "." &&
+           @tokens[name_index + 2]?.try(&.identifier)
+          name_index += 2
+        end
+        name = @tokens[name_index]?
+        next unless name && name.identifier
+        opening_index = name_index + 1
+        opening = @tokens[opening_index]?
+        next unless opening && opening.text == "(" &&
+                    horizontal_source_gap?(name.end_byte, opening.start_byte)
+
+        @declaration_parameter_openings << opening_index.to_i32
+      end
+    end
+
+    private def horizontal_source_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte
+      while cursor < end_byte
+        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
+    end
+
+    private def discover_calls : Nil
       @tokens.each_with_index do |token, index|
         next unless token.text == "("
+        next if @declaration_parameter_openings.includes?(index.to_i32)
         close_index = @matching_delimiter[index.to_i32]?
         next unless close_index
-        in_method = method_body_contains?(method_ranges, token.start_byte)
-        call_end = @tokens[close_index.not_nil!].end_byte
-        next unless in_method || @protected_call_ends.includes?(call_end) ||
-                    @nominal_assignment_call_ends.includes?(call_end) ||
-                    @proc_body_call_ends.includes?(call_end)
         name_index = index - 1
         next unless name_index >= 0 && call_name_token?(name_index.to_i32)
-        next if token.text == "(" && name_index >= 0 && @tokens[name_index].text == "def"
 
         receiver_dot_index = name_index - 1
         receiver = nil.as(SourceSpan?)
         call_form = CallForm::ParenthesizedDirect
         call_start = @tokens[name_index].start_byte
         if receiver_dot_index >= 0 && @tokens[receiver_dot_index].text.in?(".", "&.")
-          receiver_start_index = expression_start_at(receiver_dot_index - 1)
-          next unless receiver_start_index
-          receiver_start = @tokens[receiver_start_index.not_nil!].start_byte
-          receiver_end = @tokens[receiver_dot_index - 1].end_byte
-          receiver = SourceSpan.new(@revision, receiver_start, receiver_end)
-          call_start = receiver_start
+          if @tokens[receiver_dot_index].text == "&." && !can_be_receiver_expression_end?(@tokens[receiver_dot_index - 1]?)
+            dot_start = @tokens[receiver_dot_index].start_byte + 1
+            receiver = SourceSpan.new(@revision, dot_start, dot_start)
+            call_start = dot_start
+          else
+            receiver_start_index = expression_start_at(receiver_dot_index - 1)
+            next unless receiver_start_index
+            receiver_start_token = @tokens[receiver_start_index.not_nil!]
+            receiver_start = receiver_start_token.start_byte
+            receiver_start += 1 if receiver_start_token.text == "&."
+            receiver_end = @tokens[receiver_dot_index - 1].end_byte
+            next unless receiver_start <= receiver_end
+            receiver = SourceSpan.new(@revision, receiver_start, receiver_end)
+            call_start = receiver_start
+          end
           call_form = CallForm::ReceiverParenthesized
         end
 
         opening_span = token_span(index.to_i32)
         closing_span = token_span(close_index.not_nil!)
+        call_end = closing_span.end_byte
         call_span = SourceSpan.new(@revision, call_start, call_end)
-        call_span_key = {call_start, call_end}
-        next unless in_method || @protected_call_spans.includes?(call_span_key) ||
-                    @nominal_assignment_call_spans.includes?(call_span_key) ||
-                    @proc_body_call_spans.includes?(call_span_key)
         name_span = token_span(name_index.to_i32)
         trailing_comma = trailing_comma_before?(close_index.not_nil!, index.to_i32)
         argument_count = count_call_arguments(index.to_i32, close_index.not_nil!)
@@ -633,76 +486,14 @@ module AdamasV2
           closing_span,
           SourceSpan.new(@revision, opening_span.start_byte, closing_span.end_byte),
           trailing_comma,
-          argument_count
+          argument_count,
+          final_shorthand_marker_span(index.to_i32, close_index.not_nil!)
         )
         argument_facts = scan_call_arguments(index.to_i32, close_index.not_nil!, call_span, call_form, receiver.nil? ? 0 : 1)
         @calls << call_fact
         @calls_by_span[{call_start, call_end}] = call_fact
         argument_facts.each { |fact| add_occurrence(fact) }
       end
-    end
-
-    # Candidate spans are only discovery hints. They are taken from direct
-    # BeginRescue child-0 Call edges, then the token walk independently rebuilds
-    # the complete call span before recording source facts. The Begin and Proc
-    # owner validators remain responsible for admitting that route.
-    private def collect_protected_call_candidates(nodes : Array(SyntaxNode)) : Nil
-      nodes.each do |begin_node|
-        next unless begin_node.kind.begin_rescue?
-        call_ref = begin_node.children.first?
-        next unless call_ref && call_ref.owner == begin_node.ref.owner &&
-                    call_ref.index >= 0 && call_ref.index < nodes.size.to_i64
-        call = nodes[call_ref.index.to_i32]?
-        next unless call && call.ref == call_ref && call.kind.call?
-
-        span = call.span
-        @protected_call_spans << {span.start_byte, span.end_byte}
-        @protected_call_ends << span.end_byte
-      end
-    end
-
-    # Nominal-assignment and Proc-body candidates only open the byte scanner's
-    # discovery corridor. One parent map is shared across both bounded hint
-    # passes; exact call spelling, arguments, and ownership still come from
-    # byte reconstruction and the downstream validators.
-    private def collect_owner_call_candidates(nodes : Array(SyntaxNode)) : Nil
-      routes = candidate_parent_routes(nodes)
-      return unless routes
-      parents, slots = routes.not_nil!
-
-      layout = SyntaxSourceLayout.new(@revision)
-      call_shape_cache = {} of Int32 => Bool
-      nodes.each_with_index do |node, index|
-        next unless node.kind.call?
-
-        span = node.span
-        if NominalAssignmentPathCallOwnerFact.authenticate(nodes, layout, index.to_i32, parents)
-          @nominal_assignment_call_spans << {span.start_byte, span.end_byte}
-          @nominal_assignment_call_ends << span.end_byte
-        end
-        if ProcBodyNamedCallOwnerFact.authenticate(nodes, layout, index.to_i32, parents, slots, call_shape_cache)
-          @proc_body_call_spans << {span.start_byte, span.end_byte}
-          @proc_body_call_ends << span.end_byte
-        end
-      end
-    end
-
-    private def candidate_parent_routes(nodes : Array(SyntaxNode)) : Tuple(Array(Int32), Array(Int32))?
-      parents = Array(Int32).new(nodes.size, -1)
-      slots = Array(Int32).new(nodes.size, -1)
-      nodes.each_with_index do |parent, parent_index|
-        return nil unless parent.ref.owner == nodes.first?.try(&.ref.owner)
-
-        parent.children.each_with_index do |ref, slot|
-          return nil unless ref.owner == parent.ref.owner && ref.index >= 0 && ref.index < nodes.size.to_i64
-          child_index = ref.index.to_i32
-          child = nodes[child_index]?
-          return nil unless child && child.ref == ref && parents[child_index] == -1
-          parents[child_index] = parent_index.to_i32
-          slots[child_index] = slot.to_i32
-        end
-      end
-      {parents, slots}
     end
 
     private def scan_call_arguments(
@@ -797,6 +588,39 @@ module AdamasV2
       count
     end
 
+    # A named-argument call may have one final shorthand block after its
+    # contiguous named suffix. Record only a top-level final segment whose
+    # first token is the lexed adjacent `&.` pair. The ShorthandBlock owner
+    # validator independently checks the block body and placeholder edge.
+    private def final_shorthand_marker_span(opening_index : Int32, closing_index : Int32) : SourceSpan?
+      return nil if opening_index + 1 >= closing_index
+
+      segment_start = opening_index + 1
+      cursor = segment_start
+      while cursor < closing_index
+        token = @tokens[cursor]
+        if token.text.in?("(", "[", "{")
+          nested_close = @matching_delimiter[cursor.to_i32]?
+          return nil unless nested_close
+          cursor = nested_close.not_nil! + 1
+          next
+        elsif token.text == ","
+          return nil if cursor == segment_start
+          segment_start = cursor + 1
+        end
+        cursor += 1
+      end
+
+      while segment_start < closing_index && @tokens[segment_start].text == "<newline>"
+        segment_start += 1
+      end
+      return nil unless segment_start + 1 < closing_index
+      marker = @tokens[segment_start]?
+      return nil unless marker && marker.text == "&."
+
+      token_span(segment_start.to_i32)
+    end
+
     private def append_named_segment(
       result : Array(NamedCallArgumentsOccurrenceFact),
       segment_start : Int32,
@@ -846,10 +670,6 @@ module AdamasV2
       previous > opening_index && @tokens[previous].text == ","
     end
 
-    private def method_body_contains?(ranges : Array(NamedCallArgumentsMethodRange), byte : Int64) : Bool
-      ranges.any? { |range| range.start_byte <= byte && byte < range.end_byte }
-    end
-
     private def call_name_token?(index : Int32) : Bool
       token = @tokens[index]
       return false unless token.identifier
@@ -895,6 +715,10 @@ module AdamasV2
         end
 
         return remember_expression_start(path, nil) if token.text.in?(",", ";", "=", "=>", "+", "-", "*", "/", "//", "&&", "||")
+        if cursor >= 1 && @tokens[cursor - 1].text == "&." &&
+           !can_be_receiver_expression_end?(@tokens[cursor - 2]?)
+          return remember_expression_start(path, cursor - 1)
+        end
         if cursor >= 2 && @tokens[cursor - 1].text.in?(".", "&.", "::")
           cursor -= 2
           return remember_expression_start(path, nil) if cursor < 0
@@ -904,6 +728,12 @@ module AdamasV2
         return remember_expression_start(path, cursor) if token.text == "!" || token.text == "?"
         return remember_expression_start(path, nil)
       end
+    end
+
+    private def can_be_receiver_expression_end?(token : NamedCallArgumentsToken?) : Bool
+      return false unless token
+      token.text == "<literal>" || token.text.in?(")", "]", "}", "self", "true", "false", "nil") ||
+        (token.identifier && !CONTROL_WORDS.includes?(token.text))
     end
 
     private def remember_expression_start(path : Array(Int32), result : Int32?) : Int32?
@@ -921,7 +751,7 @@ module AdamasV2
     end
 
     private def token_can_end_expression?(token : NamedCallArgumentsToken) : Bool
-      return true if token.text == "<literal>" || token.text.in?(")", "]", "}")
+      return true if token.text == "<literal>" || token.text.in?(")", "]", "}", "end")
       token.identifier && !KEYWORDS.includes?(token.text)
     end
 
@@ -932,7 +762,9 @@ module AdamasV2
 
     private def skip_comment(bytes : Bytes, start : Int64) : Int64
       cursor = start
-      while cursor < bytes.size && !bytes[cursor.to_i32].in?(0x0a_u8, 0x0d_u8)
+      # Match LexScanEngine: CR is comment content; only LF ends a comment.
+      # NUL returns to the token loop so its lexical invalidity is not hidden.
+      while cursor < bytes.size && !bytes[cursor.to_i32].in?(0x0a_u8, 0x00_u8)
         cursor += codepoint_width(bytes, cursor.to_i32)
       end
       cursor
@@ -956,7 +788,20 @@ module AdamasV2
       token = tokens[index]?
       return false unless token && token.identifier && token.text == spelling
       return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
-      return false if index > 0 && tokens[index - 1].text == "def"
+      if index > 0 && tokens[index - 1].text == "def"
+        def_index = index - 1
+        # The spelling `def` can itself be a contextual receiver member or
+        # symbol name. Only suppress the following identifier when this token
+        # was a declaration keyword, not when it is selected by `receiver.def`
+        # or immediately follows a symbol colon as in `:def`.
+        declaration_keyword = def_index == 0
+        if def_index > 0
+          previous = tokens[def_index - 1]
+          symbol_name = previous.text == ":" && previous.end_byte == tokens[def_index].start_byte
+          declaration_keyword = !previous.text.in?(".", "&.", "::") && !symbol_name
+        end
+        return false if declaration_keyword
+      end
       return false if index > 0 && tokens[index - 1].text == ":" && tokens[index - 1].end_byte == token.start_byte
       true
     end

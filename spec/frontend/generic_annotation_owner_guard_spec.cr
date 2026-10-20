@@ -278,18 +278,43 @@ describe "generic annotation owner guards" do
     error.message.not_nil!.should eq("typed nominal declaration must be a direct NominalBody member")
   end
 
-  it "rejects setter-like, parenthesized, and receiver getter Calls as generic owners" do
-    cases = [
-      {AdamasV2::CallForm::ImplicitArguments, "setter", "setter ", "", false},
-      {AdamasV2::CallForm::ParenthesizedDirect, "getter", "getter(", ")", false},
-      {AdamasV2::CallForm::ReceiverParenthesized, "getter", "box.getter(", ")", true},
-    ]
-    cases.each do |form, name, prefix, suffix, receiver|
-      error = expect_raises(ArgumentError) do
-        generic_annotation_owner_guard_invalid_getter_call(form, name, prefix, suffix, receiver)
-      end
-      error.message.not_nil!.should eq("typed getter declaration requires one source-owned getter Call")
+  it "rejects a setter-like implicit Call at the typed getter owner boundary" do
+    error = expect_raises(ArgumentError) do
+      generic_annotation_owner_guard_invalid_getter_call(
+        AdamasV2::CallForm::ImplicitArguments,
+        "setter",
+        "setter ",
+        "",
+        false
+      )
     end
+    error.message.not_nil!.should eq("typed getter declaration requires one source-owned getter Call")
+  end
+
+  it "rejects a direct parenthesized getter Call as a generic owner" do
+    error = expect_raises(ArgumentError) do
+      generic_annotation_owner_guard_invalid_getter_call(
+        AdamasV2::CallForm::ParenthesizedDirect,
+        "getter",
+        "getter(",
+        ")",
+        false
+      )
+    end
+    error.message.not_nil!.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
+  end
+
+  it "rejects a receiver parenthesized getter Call as a generic owner" do
+    error = expect_raises(ArgumentError) do
+      generic_annotation_owner_guard_invalid_getter_call(
+        AdamasV2::CallForm::ReceiverParenthesized,
+        "getter",
+        "box.getter(",
+        ")",
+        true
+      )
+    end
+    error.message.not_nil!.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
   end
 
   it "rejects a getter target name that does not own the TypeDeclaration source span" do

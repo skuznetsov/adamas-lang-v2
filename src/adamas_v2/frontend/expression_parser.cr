@@ -580,16 +580,14 @@ module AdamasV2
           end
         end
         access = @index_accesses.parse_after(expression, true) do
-          @session.with_receiver_shorthand_suppressed do
-            @exclusive_index_ranges.parse_index(expression) { parse(context) }
-          end
+          @exclusive_index_ranges.parse_index(expression) { parse(context) }
         end
         if access
           unless @session.floor_division_candidate_after?(access.span.end_byte)
             if assignment = @session.current_token
               if assignment.kind.assign?
                 return @index_writes.parse_after(access, assignment, grant) do
-                  @session.with_receiver_shorthand_suppressed { parse(context) }
+                  parse(context)
                 end
               end
             end
@@ -804,7 +802,7 @@ module AdamasV2
     private def parse_command_call(name : ParseToken, context : StatementContext) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      argument = @session.with_receiver_shorthand_suppressed { parse(context) }
+      argument = parse(context)
       @session.append(
         SyntaxNodeKind::Call,
         @session.source_span(name.span.start_byte, @session.span_for(argument).end_byte),
@@ -852,13 +850,8 @@ module AdamasV2
             @session.current_token.try(&.span) || @session.eof_span,
             "receiver shorthand is outside an authorized receiver-call argument slot"
           )
-          if named_argument_parser.saw_named_arguments?
-            @session.unsupported(@session.current_token.try(&.span) || @session.eof_span, "receiver shorthand cannot follow named call arguments")
-          end
           arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
-            @session.with_receiver_shorthand_suppressed do
-              parse_receiver_postfix(receiver, context)
-            end
+            parse_receiver_postfix(receiver, context)
           end
           shorthand = true
           skip_argument_layout
@@ -880,13 +873,13 @@ module AdamasV2
           end
           if named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
-              @session.with_receiver_shorthand_suppressed { parse(context) }
+              parse(context)
             end
           else
             if named_argument_parser.saw_named_arguments?
               @session.unsupported(token.span, "positional argument cannot follow a named call argument")
             end
-            positional_argument = @session.with_receiver_shorthand_suppressed { parse(context) }
+            positional_argument = parse(context)
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
           end
@@ -951,8 +944,7 @@ module AdamasV2
         if item = @session.current_item
           @session.unsupported(item.span, "multiline parentheses are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
         end
-        # Parentheses inherit the current authorization and suppression state.
-        # They do not create a body corridor or escape an enclosing suppression.
+        # Grouping uses the same expression grammar as the surrounding call.
         inner = parse(context)
         @session.skip_horizontal_and_comments
         closing = @session.current_token
@@ -1083,9 +1075,7 @@ module AdamasV2
         operator,
         OpAssignmentTargetPolicy::ClassVariable,
         context,
-        ->(rhs_context : StatementContext) do
-          @session.with_receiver_shorthand_suppressed { parse(rhs_context) }
-        end,
+        ->(rhs_context : StatementContext) { parse(rhs_context) },
         ->(actual_operator : ParseToken) do
           @session.skip_horizontal_and_comments
           if item = @session.current_item

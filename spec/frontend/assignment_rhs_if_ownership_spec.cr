@@ -372,7 +372,7 @@ describe "assignment RHS If ownership" do
       error = expect_raises(ArgumentError) do
         assignment_rhs_if_owner_forged_postfix_tree(source, label)
       end
-      error.message.should eq("assignment RHS If tree must match one complete source-authenticated assignment occurrence")
+      error.message.should eq("named-call source index is incomplete")
     end
   end
 end

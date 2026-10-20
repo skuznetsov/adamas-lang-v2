@@ -118,7 +118,7 @@ describe "direct-self method named-call ownership" do
     owner.is_struct.should be_true
   end
 
-  it "keeps named keys inside receiver-method callbacks tree-free and pinned to the key" do
+  it "authenticates named keys inside receiver-method callback bodies" do
     source = <<-CRYSTAL
       class ReceiverMethodNamedCallCallbackProbe
         def self.run(callbacks : Int32) : Int32
@@ -130,16 +130,32 @@ describe "direct-self method named-call ownership" do
       end
       CRYSTAL
     parsed = receiver_method_named_call_parse(source, "callback-boundary")
-    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
-    parsed.tree.should be_nil
-    parsed.root.should be_nil
-    issue = parsed.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    span = issue.range.as(AdamasV2::SourceSpan)
-    String.new(parsed.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq("key")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    wrapper = tree.nodes.find do |node|
+      node.kind.call_with_block? && node.children.size == 2 &&
+        tree.resolve(node.children.first).name == "each"
+    end.not_nil!
+    callback = tree.resolve(wrapper.children.first)
+    callback.call_form.should eq(AdamasV2::CallForm::Receiver)
+    callback.name.should eq("each")
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["value"])
+    decode = receiver_method_named_call_decode(tree)
+    decode.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    argument = tree.resolve(decode.children.first)
+    argument.kind.named_argument?.should be_true
+    argument.name.should eq("key")
+    value = tree.resolve(argument.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("value")
+    tree.named_call_argument_member?(argument.ref).should be_true
+    String.new(parsed.revision.bytes[decode.span.start_byte.to_i...decode.span.end_byte.to_i])
+      .should eq("decode(key: value)")
   end
 
-  it "keeps named keys inside receiver-method Proc literals tree-free" do
+  it "keeps named calls inside receiver-method Proc literals outside the admitted route" do
     source = <<-CRYSTAL
       class ReceiverMethodNamedCallProcProbe
         def self.run(value : Int32) : self
@@ -154,7 +170,11 @@ describe "direct-self method named-call ownership" do
     issue = parsed.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
     span = issue.range.as(AdamasV2::SourceSpan)
-    String.new(parsed.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq("key")
+    span.validate_for!(parsed.revision)
+    proc_source = "->(item : Int32) { decode(key: item) }"
+    span.start_byte.should eq(source.index(proc_source).not_nil!.to_i64)
+    span.end_byte.should eq(span.start_byte + proc_source.bytesize.to_i64)
+    String.new(parsed.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(proc_source)
   end
 
   it "rejects a parser-produced tree that drops the authored self receiver" do

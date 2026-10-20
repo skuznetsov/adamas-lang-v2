@@ -119,7 +119,7 @@ private def receiver_shorthand_rejects_rebound_gap(
   operator : String,
   gap_delta : Int32,
   label : String,
-  expected_message : String = "ShorthandBlock requires a source-owned binary operand path",
+  expected_message : String = "Call form or arity does not match the bounded grammar",
 ) : Nil
   tree = receiver_shorthand_complete_tree(source, label)
   changed = receiver_shorthand_line_break_gap(source, operator, gap_delta)
@@ -532,16 +532,35 @@ describe "independent receiver shorthand owner validation" do
     tree.nodes.find(&.kind.visibility_modifier?).not_nil!.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
   end
 
-  it "rejects a source-authentic block under a valid method-signature parameter default" do
+  it "admits a source-authentic block under a valid method-signature parameter default" do
     builder, root = receiver_shorthand_owner_tree(:parameter_default)
-    error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("ShorthandBlock cannot be owned from a MethodSignature or ParameterDefault")
+    tree = builder.finish(root)
+    tree.root.should eq(root)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "work" }.not_nil!
+    signature = tree.resolve(method.children[0])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    parameter = tree.resolve(signature.children[1])
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("item")
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    default.children.size.should eq(1)
+    call = tree.resolve(default.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("map")
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    block = tree.resolve(call.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    tree.nodes.count(&.kind.implicit_block_receiver?).should eq(1)
   end
 
-  it "rejects a well-shaped block owner outside every MethodBody" do
+  it "admits a source-authentic root receiver call without a method wrapper" do
     builder, root = receiver_shorthand_owner_tree(:no_method_body)
-    error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("ShorthandBlock requires a MethodBody ancestor")
+    tree = builder.finish(root)
+    tree.root.should eq(root)
+    tree.resolve(root).kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    tree.nodes.count(&.kind.implicit_block_receiver?).should eq(1)
   end
 
   it "rejects an outer receiver call with an ordinary sibling argument" do
@@ -556,16 +575,26 @@ describe "independent receiver shorthand owner validation" do
     error.message.should eq("Call form or arity does not match the bounded grammar")
   end
 
-  it "rejects an otherwise valid shorthand below an ordinary CallWithBlock body" do
+  it "admits a shorthand below an ordinary explicit CallWithBlock body" do
     builder, root = receiver_shorthand_invalid_scope_tree(:ordinary_call_block)
-    error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("ShorthandBlock requires a direct MethodBody expression slot")
+    tree = builder.finish(root)
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    tree.nodes.count(&.kind.block?).should eq(1)
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    tree.nodes.count(&.kind.implicit_block_receiver?).should eq(1)
   end
 
-  it "rejects a shorthand receiver Call placed in an ordinary parent Call argument" do
+  it "admits a shorthand receiver Call placed in an ordinary parent Call argument" do
     builder, root = receiver_shorthand_invalid_scope_tree(:ordinary_parent_argument)
-    error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("ShorthandBlock requires a direct method-body receiver-expression path")
+    tree = builder.finish(root)
+    outer = tree.nodes.find { |node| node.kind.call? && node.name == "tap" }.not_nil!
+    outer.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    outer.children.size.should eq(2)
+    inner = tree.resolve(outer.children.last)
+    inner.kind.call?.should be_true
+    inner.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    tree.nodes.count(&.kind.implicit_block_receiver?).should eq(1)
   end
 
   it "admits a shorthand receiver Call placed in a source-authentic operator left operand" do
@@ -643,7 +672,7 @@ describe "independent receiver shorthand owner validation" do
   it "rejects a group whose child skips authored operator syntax" do
     builder, root = receiver_shorthand_owner_tree(:hidden_operator_gap)
     error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("ShorthandBlock requires an exact source-owned parenthesized expression")
+    error.message.should eq("parenthesized Expressions nodes require one ordinary expression child and no payload")
   end
 
   it "rejects forged group spans, operator spellings, and operand references" do

@@ -55,10 +55,7 @@ module AdamasV2
         end
       when .expressions_paren?
         unless children.size == 1 && SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) && no_payload && no_call_metadata &&
-               node.span.start_byte < children.first.span.start_byte &&
-               node.span.end_byte > children.first.span.end_byte &&
-               @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
-               @revision.byte_at(node.span.end_byte - 1) == ')'.ord.to_u8
+               valid_parenthesized_expression_layout?(node.span, children.first.span)
           raise ArgumentError.new("parenthesized Expressions nodes require one ordinary expression child and no payload")
         end
       when .number_literal?
@@ -551,7 +548,7 @@ module AdamasV2
       valid_direct = !operator && valid_named && form.parenthesized_direct? && valid_direct_call_span?(node.span, name_span.not_nil!, children)
       valid_direct_shorthand = !operator && valid_named && form.parenthesized_direct_shorthand? &&
                                children.any? && children.last.kind.shorthand_block? &&
-                               valid_ordinary_call_argument_prefix?(children, 0, children.size - 1) &&
+                               valid_shorthand_call_argument_prefix?(children, 0, children.size - 1) &&
                                valid_direct_call_span?(node.span, name_span.not_nil!, children, allow_trailing_comma: false)
       valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && children.size == 1 &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
@@ -575,7 +572,7 @@ module AdamasV2
                                                               children.size >= 3 && children.last.kind.shorthand_block? &&
                                                               node.span.start_byte == children.first.span.start_byte &&
                                                               valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
-                                                              valid_ordinary_call_argument_prefix?(children, 1, children.size - 1) &&
+                                                              valid_shorthand_call_argument_prefix?(children, 1, children.size - 1) &&
                                                               valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
       index_read = form.index_read? || form.index_read_safe?
       safe_index_read = form.index_read_safe?
@@ -854,6 +851,17 @@ module AdamasV2
       true
     end
 
+    private def valid_parenthesized_expression_layout?(span : SourceSpan, child : SourceSpan) : Bool
+      closing_start = span.end_byte - 1
+      return false unless span.end_byte - span.start_byte >= 3 &&
+                          span.start_byte < child.start_byte && child.end_byte <= closing_start &&
+                          @revision.byte_at(span.start_byte) == '('.ord.to_u8 &&
+                          @revision.byte_at(closing_start) == ')'.ord.to_u8
+
+      @layout.skip_horizontal_only(span.start_byte + 1, child.start_byte) == child.start_byte &&
+        @layout.skip_horizontal_only(child.end_byte, closing_start) == closing_start
+    end
+
     private def valid_receiver_name_layout?(receiver_span : SourceSpan, name_span : SourceSpan) : Bool
       return false unless receiver_span.end_byte < name_span.start_byte
 
@@ -927,7 +935,7 @@ module AdamasV2
       @layout.skip_complete_syntax_trivia(trailing_comma + 1, close_byte) == close_byte
     end
 
-    private def valid_ordinary_call_argument_prefix?(
+    private def valid_shorthand_call_argument_prefix?(
       children : Array(SyntaxNode),
       start_index : Int32,
       final_block_index : Int32,
@@ -937,18 +945,18 @@ module AdamasV2
       index = start_index
       while index < final_block_index
         kind = children[index].kind
-        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind)
+        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.named_argument?
         index += 1
       end
       true
     end
 
     private def valid_binary_call_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool
-      operator_start = @layout.skip_syntax_trivia(left_span.end_byte, right_span.start_byte)
+      operator_start = @layout.skip_horizontal_only(left_span.end_byte, right_span.start_byte)
       return false unless operator_start && operator_start + operator.bytesize.to_i64 <= right_span.start_byte
       return false unless @layout.span_matches_at?(operator_start, operator)
 
-      @layout.skip_syntax_trivia(operator_start + operator.bytesize.to_i64, right_span.start_byte) == right_span.start_byte
+      @layout.skip_horizontal_only(operator_start + operator.bytesize.to_i64, right_span.start_byte) == right_span.start_byte
     end
 
     private def valid_logical_layout?(operator : String, left_span : SourceSpan, right_span : SourceSpan) : Bool

@@ -12,12 +12,10 @@ module AdamasV2
     @root : NodeRef
     @source_index : NamedCallArgumentsSourceIndex
     @layout : SyntaxSourceLayout
-    @call_block_owner_validator : NamedCallArgumentsCallBlockOwnerValidator
     @begin_rescue_owner : BeginRescueOwnershipValidator?
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
-    @proc_body_named_call_shape_cache : Hash(Int32, Bool)
 
     def initialize(
       @revision : SourceRevision,
@@ -28,13 +26,6 @@ module AdamasV2
     )
       @begin_rescue_owner = begin_rescue_owner
       @layout = SyntaxSourceLayout.new(@revision)
-      @call_block_owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(
-        @nodes,
-        @source_index,
-        @layout,
-        @revision,
-        begin_rescue_owner
-      )
       @calls_by_span = Hash(Tuple(Int64, Int64), Array(SyntaxNode)).new do |nodes, span|
         nodes[span] = [] of SyntaxNode
       end
@@ -44,7 +35,6 @@ module AdamasV2
       @type_arguments_by_key = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
         nodes[start_byte] = [] of SyntaxNode
       end
-      @proc_body_named_call_shape_cache = {} of Int32 => Bool
       @nodes.each do |node|
         if node.kind.call?
           @calls_by_span[{node.span.start_byte, node.span.end_byte}] << node
@@ -63,15 +53,22 @@ module AdamasV2
       raise ArgumentError.new("named-call source index is incomplete") unless @source_index.complete?
       @root.validate_for!(@root.owner, @nodes.size.to_i64)
       parent_slot = build_parent_slots(parent_index)
-      @proc_body_named_call_shape_cache = {} of Int32 => Bool
       if begin_rescue_owner = @begin_rescue_owner
         raise ArgumentError.new(ERROR) unless begin_rescue_owner.parent_routes_match?(parent_index, parent_slot)
+      end
+
+      source_occurrences = @source_index.occurrences
+      unless source_occurrences.empty?
+        root = resolve(@root)
+        unless @source_index.covers_significant_source_extent?(root.span)
+          raise ArgumentError.new(ERROR)
+        end
       end
 
       occurrences_by_call = Hash(Tuple(Int64, Int64), Array(NamedCallArgumentsOccurrenceFact)).new do |facts, span|
         facts[span] = [] of NamedCallArgumentsOccurrenceFact
       end
-      @source_index.occurrences.each do |occurrence|
+      source_occurrences.each do |occurrence|
         key = {occurrence.call_span.start_byte, occurrence.call_span.end_byte}
         occurrences_by_call[key] << occurrence
       end
@@ -80,13 +77,30 @@ module AdamasV2
         occurrences = occurrences_by_call[{call_fact.call_span.start_byte, call_fact.call_span.end_byte}]?
         next unless occurrences && !occurrences.empty?
 
+        type_owned = false
+        expression_owned = false
+        occurrences.each do |occurrence|
+          if type_argument_for_occurrence?(occurrence, parent_index)
+            type_owned = true
+          else
+            expression_owned = true
+          end
+        end
+
+        # The source index intentionally recognizes identifier-shaped keys;
+        # GenericType validation owns the complete type argument list, including
+        # quoted keys that are not method-call occurrences. A single source call
+        # envelope cannot mix type and expression NamedArgument ownership.
+        raise ArgumentError.new(ERROR) if type_owned && expression_owned
+        next if type_owned
+
         validate_source_argument_order!(call_fact, occurrences)
       end
 
       sealed = Set(NodeRef).new
       covered_keys = Set(Int64).new
       covered_type_keys = Set(Int64).new
-      @source_index.occurrences.each do |occurrence|
+      source_occurrences.each do |occurrence|
         key_start = occurrence.name_span.start_byte
         if type_argument_for_occurrence?(occurrence, parent_index)
           unless !covered_keys.includes?(key_start) && !covered_type_keys.includes?(key_start)
@@ -101,7 +115,7 @@ module AdamasV2
           raise ArgumentError.new(ERROR)
         end
         argument = candidates.first
-        validate_occurrence!(occurrence, argument, parent_index, parent_slot)
+        validate_occurrence!(occurrence, argument, parent_index)
         covered_keys << key_start
         sealed << argument.ref
       end
@@ -208,8 +222,12 @@ module AdamasV2
       # This parser slice admits only a contiguous named suffix. If source
       # resumes with a positional argument after a key, the tree must not be
       # able to manufacture ownership by omitting that unsupported source fact.
+      # A source-authenticated final shorthand segment follows that suffix but
+      # does not change the named occurrence indexes.
       last_named = order.last
-      unless last_named && last_named.argument_index == call_fact.argument_count - 1
+      final_shorthand = call_fact.final_shorthand_marker_span
+      expected_last_named_index = call_fact.argument_count - (final_shorthand ? 2 : 1)
+      unless last_named && expected_last_named_index >= 0 && last_named.argument_index == expected_last_named_index
         raise ArgumentError.new(ERROR)
       end
     end
@@ -218,7 +236,6 @@ module AdamasV2
       occurrence : NamedCallArgumentsOccurrenceFact,
       argument : SyntaxNode,
       parent_index : Array(Int32),
-      parent_slot : Array(Int32),
     ) : Nil
       call_span = occurrence.call_span
       call_fact = @source_index.call_at(call_span.start_byte, call_span.end_byte)
@@ -261,7 +278,7 @@ module AdamasV2
       call = @nodes[parent]?
       call_candidates = @calls_by_span[{call_span.start_byte, call_span.end_byte}]?
       unless call && call.kind.call? && call.span.start_byte == call_span.start_byte &&
-             call.span.end_byte == call_span.end_byte && call.call_form == call_fact.call_form &&
+             call.span.end_byte == call_span.end_byte && call_form_matches_source?(call.call_form, call_fact) &&
              call.name_span && same_span?(call.name_span.not_nil!, call_fact.name_span) &&
              call.name == source_text(call_fact.name_span) && call_candidates &&
              call_candidates.size == 1 && call_candidates.first.ref == call.ref
@@ -287,11 +304,17 @@ module AdamasV2
         raise ArgumentError.new(ERROR)
       end
 
-      if @call_block_owner_validator.requires_attached_route?(call, occurrence, parent_index, parent_slot)
-        @call_block_owner_validator.validate_attached_occurrence!(call, occurrence, parent_index, parent_slot)
-      else
-        validate_method_body_ancestry!(call, parent_index, parent_slot)
+      if marker_span = call_fact.final_shorthand_marker_span
+        final_ref = call.children.last?
+        final_block = final_ref.try { |ref| resolve(ref) }
+        unless final_block && final_block.kind.shorthand_block? &&
+               final_block.span.start_byte == marker_span.start_byte &&
+               final_block.span.end_byte >= marker_span.end_byte
+          raise ArgumentError.new(ERROR)
+        end
       end
+
+      validate_visibility_prefix_pruning!(call, parent_index)
 
       unless call_fact.opening_paren_span.start_byte < call_fact.closing_paren_span.start_byte &&
              @revision.byte_at(call_fact.opening_paren_span.start_byte) == '('.ord.to_u8 &&
@@ -319,84 +342,29 @@ module AdamasV2
       slots
     end
 
-    # Source discovery alone does not grant ownership. The actual parent map
-    # must carry this call through expression-only wrappers to an admitted
-    # nominal method body, or one of the bounded assignment/Proc routes. This
-    # rejects detached/rooted subtrees, block-owned calls, and top-level
-    # path-receiver parser corridors.
-    private def validate_method_body_ancestry!(
-      call : SyntaxNode,
-      parent_index : Array(Int32),
-      parent_slot : Array(Int32),
-    ) : Nil
-      call_index = call.ref.index.to_i32
-      if NominalAssignmentPathCallOwnerFact.authenticate(@nodes, @layout, call_index, parent_index)
-        return
-      end
-      if ProcBodyNamedCallOwnerFact.authenticate(
-           @nodes,
-           @layout,
-           call_index,
-           parent_index,
-           parent_slot,
-           @proc_body_named_call_shape_cache
-         )
-        return
-      end
-
-      if call.call_form.try(&.receiver_parenthesized?) == true
-        receiver = call.children.first?.try { |ref| resolve(ref) }
-        raise ArgumentError.new(ERROR) if receiver && receiver.kind.path?
-      end
-
+    # This is a pruning check, not a grammar admission rule: a candidate tree
+    # may not erase a visibility wrapper that remains in the source immediately
+    # before a direct nominal method member.
+    private def validate_visibility_prefix_pruning!(call : SyntaxNode, parent_index : Array(Int32)) : Nil
       current_index = call.ref.index.to_i32
+      while parent_index_value = parent_index[current_index]?
+        break if parent_index_value < 0
 
-      loop do
-        parent_index_value = parent_index[current_index]?
-        raise ArgumentError.new(ERROR) unless parent_index_value && parent_index_value >= 0
-
-        parent = @nodes[parent_index_value]? || raise ArgumentError.new(ERROR)
-        child = @nodes[current_index]? || raise ArgumentError.new(ERROR)
+        parent = @nodes[parent_index_value]?
+        break unless parent
         if parent.kind.method_body?
           method_index = parent_index[parent_index_value]?
-          unless method_index && valid_named_call_method_owner?(method_index, parent_index)
-            raise ArgumentError.new(ERROR)
+          if method_index && method_index >= 0
+            method = @nodes[method_index]?
+            method_parent = parent_index[method_index]?
+            if method && method.kind.method_def? && method_parent && method_parent >= 0 &&
+               @nodes[method_parent].kind.nominal_body? &&
+               authored_visibility_prefix_without_wrapper?(method, parent_index)
+              raise ArgumentError.new(ERROR)
+            end
           end
-          return
-        end
-
-        unless admitted_expression_ancestor?(parent, child)
-          raise ArgumentError.new(ERROR)
         end
         current_index = parent_index_value
-      end
-    end
-
-    private def valid_named_call_method_owner?(method_index : Int32, parent_index : Array(Int32)) : Bool
-      method = @nodes[method_index]?
-      return false unless method && method.kind.method_def?
-
-      first_child = method.children.first?
-      return false unless first_child
-      first = @nodes[first_child.index.to_i32]?
-      return false unless first
-
-      if first.kind.method_self_receiver?
-        method_parent = parent_index[method_index]?
-        return false unless method_parent
-        if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
-          VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout)
-            .validate!(method_index, method_parent, parent_index)
-          return true
-        end
-
-        return false if authored_visibility_prefix_without_wrapper?(method, parent_index)
-        !DirectSelfNominalMethodOwnerFact.authenticate(@nodes, @layout, method_index, parent_index).nil?
-      elsif first.kind.method_signature?
-        ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
-          .valid?(method_index, parent_index, allow_visibility_wrapper: true)
-      else
-        false
       end
     end
 
@@ -439,61 +407,29 @@ module AdamasV2
       end
     end
 
-    private def admitted_expression_ancestor?(parent : SyntaxNode, child : SyntaxNode) : Bool
-      return false if parent.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Path,
-                        SyntaxNodeKind::MethodDef, SyntaxNodeKind::MethodBody, SyntaxNodeKind::NominalBody,
-                        SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::ProcLiteralBody)
+    private def call_form_matches_source?(
+      form : CallForm?,
+      call_fact : NamedCallArgumentsCallFact,
+    ) : Bool
+      return false unless form
+      return false unless parenthesized_base_form(form) == call_fact.call_form
 
-      if parent.kind.call? && parent.call_form.try(&.receiver_parenthesized?) == true
-        # TopLevelPathReceiverCallParser has a distinct admission boundary;
-        # named ownership does not flow through that call shape.
-        first_child = parent.children.first?.try { |ref| resolve(ref) }
-        return false if first_child && first_child.kind.path?
+      shorthand_form = form.in?(CallForm::ParenthesizedDirectShorthand,
+        CallForm::ReceiverParenthesizedShorthand,
+        CallForm::ReceiverParenthesizedShorthandWithArguments)
+      shorthand_form == !call_fact.final_shorthand_marker_span.nil?
+    end
+
+    private def parenthesized_base_form(form : CallForm) : CallForm?
+      case form
+      when CallForm::ParenthesizedDirect, CallForm::ParenthesizedDirectShorthand
+        CallForm::ParenthesizedDirect
+      when CallForm::ReceiverParenthesized, CallForm::ReceiverParenthesizedShorthand,
+           CallForm::ReceiverParenthesizedShorthandWithArguments
+        CallForm::ReceiverParenthesized
+      else
+        nil
       end
-
-      return false unless parent.children.includes?(child.ref)
-      parent.kind.in?(
-        SyntaxNodeKind::Expressions,
-        SyntaxNodeKind::ExpressionsParen,
-        SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::Var,
-        SyntaxNodeKind::Call,
-        SyntaxNodeKind::Assign,
-        SyntaxNodeKind::OpAssign,
-        SyntaxNodeKind::ClassVariable,
-        SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::If,
-        SyntaxNodeKind::While,
-        SyntaxNodeKind::StringLiteral,
-        SyntaxNodeKind::Require,
-        SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Unless,
-        SyntaxNodeKind::Or,
-        SyntaxNodeKind::Return,
-        SyntaxNodeKind::And,
-        SyntaxNodeKind::Ternary,
-        SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::NilPredicate,
-        SyntaxNodeKind::NilableCast,
-        SyntaxNodeKind::Cast,
-        SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral,
-        SyntaxNodeKind::NonemptyHashLiteral,
-        SyntaxNodeKind::ArrayLiteral,
-        SyntaxNodeKind::TupleLiteral,
-        SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::IsAPredicate,
-        SyntaxNodeKind::CharLiteral,
-        SyntaxNodeKind::Break,
-        SyntaxNodeKind::Next,
-        SyntaxNodeKind::Case,
-        SyntaxNodeKind::WhenArm,
-        SyntaxNodeKind::WhenHeader,
-        SyntaxNodeKind::WhenBody,
-        SyntaxNodeKind::ElseArm,
-        SyntaxNodeKind::NamedArgument,
-      )
     end
 
     private def source_text(span : SourceSpan) : String

@@ -11,8 +11,6 @@ module AdamasV2
     @nesting : Int32
     @call_block_depth : Int32
     @call_block_body_opening_starts : Array(Int64?)
-    @receiver_shorthand_context_depth : Int32
-    @receiver_shorthand_suppression_depth : Int32
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
     @exclusive_index_range_method_scopes : Array(Bool)
@@ -24,8 +22,6 @@ module AdamasV2
     @has_proc_literal_node : Bool
     @has_loop_transfer_node : Bool
     @has_return_node : Bool
-    @has_named_argument : Bool
-    @receiver_bearing_method_body_scopes : Array(Bool)
     @proc_literal_body_depth : Int32
     @loop_transfer_method_host : Bool
     @loop_transfer_direct_root : Bool
@@ -42,8 +38,6 @@ module AdamasV2
       @nesting = 0
       @call_block_depth = 0
       @call_block_body_opening_starts = [] of Int64?
-      @receiver_shorthand_context_depth = 0
-      @receiver_shorthand_suppression_depth = 0
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
       @exclusive_index_range_method_scopes = [] of Bool
@@ -55,8 +49,6 @@ module AdamasV2
       @has_proc_literal_node = false
       @has_loop_transfer_node = false
       @has_return_node = false
-      @has_named_argument = false
-      @receiver_bearing_method_body_scopes = [] of Bool
       @proc_literal_body_depth = 0
       @loop_transfer_method_host = false
       @loop_transfer_direct_root = false
@@ -252,7 +244,6 @@ module AdamasV2
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
       @has_loop_transfer_node = true if kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
       @has_return_node = true if kind.return?
-      @has_named_argument = true if kind.named_argument?
       ref
     end
 
@@ -385,20 +376,6 @@ module AdamasV2
       end
     end
 
-    def receiver_method_named_arguments_forbidden? : Bool
-      @receiver_bearing_method_body_scopes.last? == true &&
-        (@call_block_depth > 0 || @proc_literal_body_depth > 0)
-    end
-
-    def with_receiver_bearing_method_body_scope(receiver_bearing : Bool, &block : -> T) : T forall T
-      @receiver_bearing_method_body_scopes << receiver_bearing
-      begin
-        yield
-      ensure
-        @receiver_bearing_method_body_scopes.pop
-      end
-    end
-
     def with_proc_literal_body_scope(&block : -> T) : T forall T
       @proc_literal_body_depth += 1
       begin
@@ -408,30 +385,8 @@ module AdamasV2
       end
     end
 
-    def receiver_shorthand_context_active? : Bool
-      @receiver_shorthand_context_depth > 0 && @receiver_shorthand_suppression_depth == 0 && @call_block_depth == 0
-    end
-
     def in_receiver_shorthand_body? : Bool
       @receiver_shorthand_body_depth > 0
-    end
-
-    def with_receiver_shorthand_context(&block : -> T) : T forall T
-      @receiver_shorthand_context_depth += 1
-      begin
-        yield
-      ensure
-        @receiver_shorthand_context_depth -= 1
-      end
-    end
-
-    def with_receiver_shorthand_suppressed(&block : -> T) : T forall T
-      @receiver_shorthand_suppression_depth += 1
-      begin
-        yield
-      ensure
-        @receiver_shorthand_suppression_depth -= 1
-      end
     end
 
     def with_receiver_shorthand_body(&block : -> T) : T forall T
@@ -618,18 +573,6 @@ module AdamasV2
              IfChainSourceIndex.new(@revision)
            ).first_unadmitted
           unsupported(offender.span, "Return inside While requires an ordinary nominal method statement owner")
-        end
-      end
-      if @has_named_argument
-        owner_validator = NamedCallArgumentsCallBlockOwnerValidator.new(
-          nodes,
-          named_call_source_index,
-          SyntaxSourceLayout.new(@revision),
-          @revision,
-          begin_rescue_owner
-        )
-        if offender = owner_validator.first_unadmitted
-          unsupported(offender.span, "named call arguments require one direct nominal do-block owner")
         end
       end
       if @has_generic_application_node

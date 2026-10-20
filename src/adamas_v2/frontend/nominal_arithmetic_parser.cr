@@ -54,10 +54,8 @@ module AdamasV2
 
           @session.consume_item
           right = unsigned_signed_integer(operator)
-          right = @session.with_receiver_shorthand_suppressed do
-            @session.with_scan_decision(LexScanDecision::IndexRead) do
-              @parse_receiver_postfix.call(right, context, nil)
-            end
+          right = @session.with_scan_decision(LexScanDecision::IndexRead) do
+            @parse_receiver_postfix.call(right, context, nil)
           end
           right = parse_product_tail(right, context)
           expression = append_operator_call(sign, sign_span, expression, right)

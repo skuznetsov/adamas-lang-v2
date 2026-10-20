@@ -372,16 +372,64 @@ describe "explicit decimal Int64 literals" do
     end
   end
 
-  it "keeps standalone nested receiver named calls tree-free when unsupported" do
-    {"65536_i64", "65_536_i64"}.each do |spelling|
+  it "preserves nested receiver-call argument order and decimal literal spans" do
+    {
+      {"65536_i64", 65_536_i64},
+      {"65_536_i64", 65_536_i64},
+    }.each do |spelling, expected|
       source = "CompileSession.new(budget: CompileSessionBudget.new(max_units: 8, max_file_bytes: #{spelling}, max_aggregate_bytes: #{spelling}, parse_budget: ParseBudget.new(128, 20000, 256)))"
       parsed = decimal_i64_parse(source)
-      parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      parsed.tree.should be_nil
-      parsed.root.should be_nil
-      issue = parsed.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.message.should eq("named call arguments require one direct nominal do-block owner")
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+
+      outer = tree.nodes.find do |node|
+        node.kind.call? && node.name == "new" && node.call_form == AdamasV2::CallForm::ReceiverParenthesized &&
+          node.children.any? { |ref| tree.resolve(ref).kind.named_argument? && tree.resolve(ref).name == "budget" }
+      end.not_nil!
+      outer_argument = tree.resolve(outer.children.last)
+      outer_argument.kind.named_argument?.should be_true
+      outer_argument.name.should eq("budget")
+      budget_call = tree.resolve(outer_argument.children.first)
+      budget_call.kind.call?.should be_true
+      budget_call.name.should eq("new")
+      budget_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+      budget_receiver = tree.resolve(budget_call.children.first)
+      budget_receiver.kind.path?.should be_true
+      String.new(parsed.revision.bytes[budget_receiver.span.start_byte.to_i...budget_receiver.span.end_byte.to_i]).should eq("CompileSessionBudget")
+      budget_arguments = budget_call.children[1..].map { |ref| tree.resolve(ref) }
+      budget_arguments.map(&.name).should eq([
+        "max_units", "max_file_bytes", "max_aggregate_bytes", "parse_budget",
+      ])
+      budget_arguments.each do |argument|
+        argument.kind.named_argument?.should be_true
+      end
+      parse_budget = tree.resolve(budget_arguments.last.children.first)
+      parse_budget.kind.call?.should be_true
+      parse_budget.name.should eq("new")
+      parse_budget.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+      parse_budget_receiver = tree.resolve(parse_budget.children.first)
+      parse_budget_receiver.kind.path?.should be_true
+      String.new(parsed.revision.bytes[parse_budget_receiver.span.start_byte.to_i...parse_budget_receiver.span.end_byte.to_i]).should eq("ParseBudget")
+      parse_budget_arguments = parse_budget.children[1..].map { |ref| tree.resolve(ref) }
+      parse_budget_arguments.map(&.value).should eq(["128", "20000", "256"])
+
+      literal_nodes = tree.nodes.select do |node|
+        node.kind.number_literal? && node.integer_literal.try(&.raw_spelling) == spelling
+      end
+      literal_nodes.size.should eq(2)
+      literal_nodes.each do |literal|
+        payload = literal.integer_literal.not_nil!
+        payload.kind.should eq(AdamasV2::IntegerLiteralKind::Decimal)
+        payload.value.should eq(expected)
+        payload.raw_spelling.should eq(spelling)
+        literal.value.should eq(expected.to_s)
+        source_text = String.new(parsed.revision.bytes[literal.span.start_byte.to_i...literal.span.end_byte.to_i])
+        source_text.should eq(spelling)
+        literal.span.end_byte.should eq(literal.span.start_byte + spelling.bytesize.to_i64)
+      end
+
+      outer_text = String.new(parsed.revision.bytes[outer.span.start_byte.to_i...outer.span.end_byte.to_i])
+      outer_text.should eq(source)
     end
   end
 

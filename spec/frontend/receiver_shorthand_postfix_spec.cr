@@ -291,11 +291,67 @@ describe "receiver shorthand as a postfix call argument" do
     assigned_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments)
   end
 
-  it "keeps named and nested shorthand prefixes unpublished in this slice" do
+  it "publishes a named positional prefix before the final shorthand block" do
     named = receiver_shorthand_postfix_method_source("values.map(label: 1, &.name)")
+    tree = receiver_shorthand_postfix_tree(named, "named-prefix")
+    call = receiver_shorthand_postfix_assert_call!(
+      tree,
+      named,
+      "map",
+      AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments,
+      ["NamedArgument"],
+      ["label: 1"],
+      true
+    )
+    argument = tree.resolve(call.children[1])
+    argument.name.should eq("label")
+    argument_name_span = argument.name_span.not_nil!
+    receiver_shorthand_postfix_text(tree, argument_name_span).should eq("label")
+    argument.children.size.should eq(1)
+    value = tree.resolve(argument.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    receiver_shorthand_postfix_text(tree, value.span).should eq("1")
+  end
+
+  it "keeps nested prefix and final shorthand blocks in their own call slots" do
     nested = receiver_shorthand_postfix_method_source("map(values.map(&.inner), &.name)")
-    receiver_shorthand_postfix_assert_not_published!(named, "named-prefix-guard")
-    receiver_shorthand_postfix_assert_not_published!(nested, "nested-shorthand-prefix-guard")
+    tree = receiver_shorthand_postfix_tree(nested, "nested-shorthand-prefix")
+    calls = tree.nodes.select { |node| node.kind.call? && node.name == "map" }
+    calls.size.should eq(2)
+    outer = calls.find { |node| node.call_form == AdamasV2::CallForm::ParenthesizedDirectShorthand }.not_nil!
+    inner = calls.find { |node| node.call_form == AdamasV2::CallForm::ReceiverParenthesizedShorthand }.not_nil!
+    outer.children.size.should eq(2)
+    inner.children.size.should eq(2)
+    tree.resolve(outer.children.first).ref.should eq(inner.ref)
+
+    blocks = tree.nodes.select(&.kind.shorthand_block?).sort_by(&.span.start_byte)
+    blocks.size.should eq(2)
+    markers = [] of Int64
+    cursor = 0
+    while marker = nested.index("&.", cursor)
+      markers << marker.to_i64
+      cursor = marker + 2
+    end
+    markers.size.should eq(2)
+    inner_block = tree.resolve(inner.children.last)
+    outer_block = tree.resolve(outer.children.last)
+    inner_block.ref.should eq(blocks[0].ref)
+    outer_block.ref.should eq(blocks[1].ref)
+    receiver_shorthand_postfix_text(tree, inner_block.span).should eq("&.inner")
+    receiver_shorthand_postfix_text(tree, outer_block.span).should eq("&.name")
+    [inner_block, outer_block].each_with_index do |block, index|
+      block.span.start_byte.should eq(markers[index])
+      body = tree.resolve(block.children.first)
+      placeholders = tree.nodes.select do |node|
+        node.kind.implicit_block_receiver? &&
+          receiver_shorthand_postfix_descends_from?(tree, block.children.first, node.ref)
+      end
+      placeholders.size.should eq(1)
+      placeholders.first.span.start_byte.should eq(markers[index] + 1)
+      placeholders.first.span.end_byte.should eq(markers[index] + 1)
+      body.span.start_byte.should eq(markers[index] + 1)
+      body.span.end_byte.should eq(block.span.end_byte)
+    end
   end
 
   it "does not publish malformed postfix block argument layouts" do

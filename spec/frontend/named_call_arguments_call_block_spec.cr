@@ -29,6 +29,80 @@ private def named_call_block_source_text(result : AdamasV2::ParseResult, span : 
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def named_call_block_ancestors(
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  parents = Array(Int32).new(tree.nodes.size, -1)
+  tree.nodes.each_with_index do |parent, parent_index|
+    parent.children.each do |child|
+      parents[child.index.to_i32] = parent_index.to_i32
+    end
+  end
+
+  ancestors = [] of AdamasV2::SyntaxNode
+  parent_index = parents[node.ref.index.to_i32]
+  while parent_index >= 0
+    parent = tree.nodes[parent_index]
+    ancestors << parent
+    parent_index = parents[parent_index]
+  end
+  ancestors
+end
+
+private def named_call_block_assert_named_call(
+  result : AdamasV2::ParseResult,
+  source : String,
+  expected_call_name : String,
+  expected_call_text : String,
+  expected_form : AdamasV2::CallForm,
+  expected_argument_name : String,
+  expected_argument_text : String,
+  required_context_kinds : Array(AdamasV2::SyntaxNodeKind) = [] of AdamasV2::SyntaxNodeKind,
+) : AdamasV2::SyntaxNode
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  tree = result.tree.not_nil!
+  call_start = source.byte_index(expected_call_text).not_nil!.to_i64
+  calls = tree.nodes.select do |node|
+    node.kind.call? && node.span.start_byte == call_start &&
+      node.span.end_byte == call_start + expected_call_text.bytesize.to_i64
+  end
+  calls.size.should eq(1)
+  call = calls.first
+  call.name.should eq(expected_call_name)
+  call.call_form.should eq(expected_form)
+  named_call_block_source_text(result, call.span).should eq(expected_call_text)
+  name_span = call.name_span.not_nil!
+  name_span.start_byte.should eq(source.byte_index(expected_call_name).not_nil!.to_i64)
+  named_call_block_source_text(result, name_span).should eq(expected_call_name)
+
+  arguments = call.children.map { |ref| tree.resolve(ref) }
+    .select { |node| node.kind.named_argument? && node.name == expected_argument_name }
+  arguments.size.should eq(1)
+  argument = arguments.first
+  argument_start = source.byte_index(expected_argument_text).not_nil!.to_i64
+  argument.span.start_byte.should eq(argument_start)
+  argument.span.end_byte.should eq(argument_start + expected_argument_text.bytesize.to_i64)
+  named_call_block_source_text(result, argument.span).should eq(expected_argument_text)
+  key_span = argument.name_span.not_nil!
+  key_start = source.byte_index(expected_argument_name).not_nil!.to_i64
+  key_span.start_byte.should eq(key_start)
+  key_span.end_byte.should eq(key_start + expected_argument_name.bytesize.to_i64)
+  tree.nodes.select { |node| node.children.includes?(argument.ref) }.map(&.ref).should eq([call.ref])
+  tree.named_call_argument_member?(argument.ref).should be_true
+
+  ancestors = named_call_block_ancestors(tree, call)
+  required_context_kinds.each do |kind|
+    required_count = required_context_kinds.count(kind)
+    ancestors.count { |ancestor| ancestor.kind == kind }.should be >= required_count
+  end
+  if required_context_kinds.empty?
+    root = tree.resolve(tree.root)
+    (root.ref == call.ref || (root.kind.expressions? && root.children.includes?(call.ref))).should be_true
+  end
+  call
+end
+
 private def named_call_block_assert_unsupported(
   source : String,
   label : String,
@@ -388,35 +462,92 @@ describe "named call arguments in one attached do block" do
     tree.named_call_argument_member?(argument.ref).should be_true
   end
 
-  it "returns typed tree-free refusal for path receivers outside one direct nominal do body" do
+  it "admits source-owned path receivers across root, control, and block expression slots" do
     sources = {
       {"top-level-path-receiver", "File.info?(component_path, follow_symlinks: false)\n"},
       {"nested-control-body", "class NamedCallControlOwnerProbe\n  def run(component_path)\n    callbacks.each do\n      if component_path\n        File.info?(component_path, follow_symlinks: false)\n      end\n    end\n  end\nend\n"},
       {"nested-do-body", "class NamedCallNestedDoOwnerProbe\n  def run(component_path)\n    callbacks.each do\n      nested.each do\n        File.info?(component_path, follow_symlinks: false)\n      end\n    end\n  end\nend\n"},
-      {"brace-body", "class NamedCallBraceOwnerProbe\n  def run(component_path)\n    callbacks.each { File.info?(component_path, follow_symlinks: false) }\n  end\nend\n"},
+      {"brace-body", "class NamedCallBraceOwnerProbe\n  def run(component_path)\n    callbacks.each { |entry| File.info?(component_path, follow_symlinks: false) }\n  end\nend\n"},
       {"outer-call-assigned", "class NamedCallAssignmentOwnerProbe\n  def run(component_path)\n    result = callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
       {"control-owned-callback", "class NamedCallControlCallbackProbe\n  def run(component_path)\n    if component_path\n      callbacks.each do\n        File.info?(component_path, follow_symlinks: false)\n      end\n    end\n  end\nend\n"},
-      {"top-level-method", "def run(component_path)\n  callbacks.each do\n    File.info?(component_path, follow_symlinks: false)\n  end\nend\n"},
-      {"receiver-method-untyped", "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
       {"receiver-method-typed", "class NamedCallReceiverMethodTypedProbe\n  def self.run(component_path : String) : Int32\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
     }
     sources.each do |label, source|
-      if label == "receiver-method-untyped"
-        named_call_block_assert_unsupported(source, label, "component_path")
-      elsif label == "receiver-method-typed"
-        named_call_block_assert_unsupported(source, label, "follow_symlinks")
-      else
-        named_call_block_assert_unsupported(source, label)
-      end
+      contexts = case label
+                 when "nested-control-body", "control-owned-callback"
+                   [AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 when "nested-do-body"
+                   [AdamasV2::SyntaxNodeKind::CallWithBlock, AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 when "brace-body", "outer-call-assigned"
+                   [AdamasV2::SyntaxNodeKind::Block, AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 when "receiver-method-typed"
+                   [AdamasV2::SyntaxNodeKind::MethodBody, AdamasV2::SyntaxNodeKind::MethodDef,
+                    AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 else
+                   [] of AdamasV2::SyntaxNodeKind
+                 end
+      result = named_call_block_parse(source, label)
+      named_call_block_assert_named_call(
+        result,
+        source,
+        "info?",
+        "File.info?(component_path, follow_symlinks: false)",
+        AdamasV2::CallForm::ReceiverParenthesized,
+        "follow_symlinks",
+        "follow_symlinks: false",
+        contexts
+      )
     end
   end
 
-  it "requires source-authenticated direct statement or simple assignment RHS slots" do
+  it "requires the bounded simple pipe parameter for a named-call brace body" do
+    source = "class NamedCallBraceWithoutParameterProbe\n  def run(component_path)\n    callbacks.each { File.info?(component_path, follow_symlinks: false) }\n  end\nend\n"
+    named_call_block_assert_unsupported(source, "brace-body-without-pipe-parameter")
+  end
+
+  it "publishes named calls in nested control, operator-assignment, grouping, and assignment RHS slots" do
     sources = {
       {"call-under-inner-if", "class NamedCallInnerIfProbe\n  def run(component_path)\n    callbacks.each do\n      if true\n        decode(key: component_path)\n      end\n    end\n  end\nend\n"},
       {"opassign-target", "class NamedCallOpAssignProbe\n  def run(component_path)\n    result = component_path\n    callbacks.each do\n      result += decode(key: component_path)\n    end\n  end\nend\n"},
       {"parenthesized-rhs", "class NamedCallParenthesizedTargetProbe\n  def run(component_path)\n    callbacks.each do\n      result = (decode(key: component_path))\n    end\n  end\nend\n"},
-      {"assignment-not-direct-block-child", "class NamedCallNestedAssignProbe\n  def run(component_path)\n    callbacks.each do\n      result = if true\n        decode(key: component_path)\n      end\n    end\n  end\nend\n"},
+      {"assignment-rhs-if-with-else", "class NamedCallNestedAssignWithElseProbe\n  def run(component_path)\n    callbacks.each do\n      result = if true\n        decode(key: component_path)\n      else\n        component_path\n      end\n    end\n  end\nend\n"},
+    }
+    sources.each do |label, source|
+      contexts = case label
+                 when "call-under-inner-if"
+                   [AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 when "opassign-target"
+                   [AdamasV2::SyntaxNodeKind::OpAssign, AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 when "parenthesized-rhs"
+                   [AdamasV2::SyntaxNodeKind::ExpressionsParen, AdamasV2::SyntaxNodeKind::Assign,
+                    AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 else
+                   [AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::Assign,
+                    AdamasV2::SyntaxNodeKind::CallWithBlock]
+                 end
+      result = named_call_block_parse(source, label)
+      named_call_block_assert_named_call(
+        result,
+        source,
+        "decode",
+        "decode(key: component_path)",
+        AdamasV2::CallForm::ParenthesizedDirect,
+        "key",
+        "key: component_path",
+        contexts
+      )
+    end
+  end
+
+  it "keeps an assignment RHS If without else unsupported" do
+    source = "class NamedCallNestedAssignWithoutElseProbe\n  def run(component_path)\n    callbacks.each do\n      result = if true\n        decode(key: component_path)\n      end\n    end\n  end\nend\n"
+    named_call_block_assert_unsupported(source, "assignment-rhs-if-without-else")
+  end
+
+  it "keeps unsupported function and receiver method headers tree-free" do
+    sources = {
+      {"untyped-top-level-method", "def run(component_path)\n  callbacks.each do\n    File.info?(component_path, follow_symlinks: false)\n  end\nend\n"},
+      {"untyped-receiver-method", "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
     }
     sources.each do |label, source|
       named_call_block_assert_unsupported(source, label)
@@ -440,7 +571,7 @@ describe "named call arguments in one attached do block" do
     error = expect_raises(ArgumentError) do
       named_call_block_subtree(tree, direct_call, "detached-path-receiver-call")
     end
-    error.message.should eq("named call arguments require one direct nominal do-block owner")
+    error.message.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
   end
 
   it "rejects visibility pruning and forged self-receiver omission at tree sealing" do
@@ -464,7 +595,7 @@ describe "named call arguments in one attached do block" do
     visibility_error = expect_raises(ArgumentError) do
       named_call_block_without_visibility_wrapper(tree, visibility, "pruned-private-wrapper")
     end
-    visibility_error.message.should eq("named call arguments require one direct nominal do-block owner")
+    visibility_error.message.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
 
     receiver_error = expect_raises(ArgumentError) do
       named_call_block_spoof_receiver_free_method(
@@ -474,6 +605,6 @@ describe "named call arguments in one attached do block" do
         "omitted-self-receiver-header"
       )
     end
-    receiver_error.message.should eq("named call arguments require one direct nominal do-block owner")
+    receiver_error.message.should eq("MethodDef requires its exact name, signature, body, and owned end")
   end
 end

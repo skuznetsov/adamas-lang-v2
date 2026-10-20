@@ -512,11 +512,11 @@ describe AdamasV2::NativeSliceCompiler do
     )
   end
 
-  it "refuses a named argument tree-free at the root parser boundary" do
-    project_nominal_cross_unit_root_parse_refuse(
+  it "parses a named argument and refuses unsupported native lowering before publication" do
+    project_nominal_cross_unit_refuse(
       "require \"./lib/candidate\"\nCounter.answer(value: 41)\n",
       "class Counter\n  def self.answer(value : Int32) : Int32\n    value + 1\n  end\nend\n",
-      ":"
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
     )
   end
 

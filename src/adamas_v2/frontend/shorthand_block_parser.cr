@@ -27,15 +27,13 @@ module AdamasV2
     end
 
     def receiver_argument_slot(receiver : NodeRef, name : ParseToken, opening : ParseToken) : ShorthandArgumentSlot?
-      return nil unless @session.receiver_shorthand_context_active?
       return nil unless opening.kind.left_paren? && name.kind.in?(LexTokenKind::Identifier, LexTokenKind::Keyword)
 
       receiver_span = @session.span_for(receiver)
       receiver_span.validate_for!(@session.revision)
       name.span.validate_for!(@session.revision)
       opening.span.validate_for!(@session.revision)
-      return nil unless receiver_span.start_byte < receiver_span.end_byte &&
-                        valid_receiver_name_layout?(receiver_span, name.span) &&
+      return nil unless valid_receiver_reference_layout?(receiver, receiver_span, name.span) &&
                         @layout.skip_syntax_trivia(name.span.end_byte, opening.span.start_byte) == opening.span.start_byte &&
                         @session.revision.byte_at(opening.span.start_byte) == '('.ord.to_u8
 
@@ -43,7 +41,6 @@ module AdamasV2
     end
 
     def direct_argument_slot(name : ParseToken, opening : ParseToken) : ShorthandArgumentSlot?
-      return nil unless @session.receiver_shorthand_context_active?
       return nil unless opening.kind.left_paren? && name.kind.in?(LexTokenKind::Identifier, LexTokenKind::Keyword)
 
       name.span.validate_for!(@session.revision)
@@ -86,7 +83,7 @@ module AdamasV2
         @session.source_span(dot.span.start_byte, dot.span.start_byte)
       )
       body = @session.with_receiver_shorthand_body do
-        @session.with_receiver_shorthand_suppressed { yield receiver }
+        yield receiver
       end
       body_span = @session.span_for(body)
       @session.append(
@@ -104,6 +101,19 @@ module AdamasV2
       @layout.skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
     end
 
+    private def valid_receiver_reference_layout?(receiver : NodeRef, receiver_span : SourceSpan, name_span : SourceSpan) : Bool
+      return valid_receiver_name_layout?(receiver_span, name_span) if receiver_span.start_byte < receiver_span.end_byte
+      return false unless receiver_span.start_byte == receiver_span.end_byte
+
+      node = @session.node_for(receiver)
+      dot = receiver_span.start_byte
+      return false unless node.kind.implicit_block_receiver? && dot > 0 && dot < @session.revision.byte_size
+      return false unless @session.revision.byte_at(dot - 1) == '&'.ord.to_u8 &&
+                          @session.revision.byte_at(dot) == '.'.ord.to_u8
+
+      valid_receiver_name_layout?(receiver_span, name_span)
+    end
+
     private def valid_slot_prefix?(
       slot : ShorthandArgumentSlot,
       opening_span : SourceSpan,
@@ -114,8 +124,7 @@ module AdamasV2
       slot.opening_span.validate_for!(@session.revision)
       opening_span.validate_for!(@session.revision)
       amp.span.validate_for!(@session.revision)
-      return false unless @session.receiver_shorthand_context_active? &&
-                          same_span?(slot.opening_span, opening_span) &&
+      return false unless same_span?(slot.opening_span, opening_span) &&
                           @layout.span_matches?(slot.name_span, slot.name) &&
                           @layout.skip_syntax_trivia(slot.name_span.end_byte, opening_span.start_byte) == opening_span.start_byte
 
@@ -124,7 +133,7 @@ module AdamasV2
                           return false unless receiver_span
                           receiver_span.validate_for!(@session.revision)
                           same_span?(receiver_span, @session.span_for(receiver)) &&
-                            valid_receiver_name_layout?(receiver_span, slot.name_span)
+                            valid_receiver_reference_layout?(receiver, receiver_span, slot.name_span)
                         else
                           slot.receiver_span.nil?
                         end

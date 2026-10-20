@@ -44,6 +44,23 @@ private def receiver_shorthand_shape_rehome(
   ordered = [] of AdamasV2::SyntaxNode
   receiver_shorthand_shape_append_postorder(tree, tree.root, ([] of Int64), ordered)
 
+  stolen_named_ref : AdamasV2::NodeRef? = nil
+  stolen_inner_call_ref : AdamasV2::NodeRef? = nil
+  outer_marker_start : Int64? = nil
+  inner_marker_start : Int64? = nil
+  if mutation == :steal_nested_named
+    stolen_named = tree.nodes.find { |node| node.kind.to_s == "NamedArgument" && node.name == "tag" }.not_nil!
+    stolen_inner_call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "map" && node.ref != target_call && node.children.includes?(stolen_named.ref)
+    end.not_nil!
+    stolen_inner_call_ref = stolen_inner_call.ref
+    stolen_named_ref = stolen_named.ref
+  elsif mutation == :retarget_nested_placeholder
+    first_marker = source.index("&.").not_nil!.to_i64
+    outer_marker_start = first_marker
+    inner_marker_start = source.index("&.", first_marker.to_i32 + 2).not_nil!.to_i64
+  end
+
   nodes = [] of AdamasV2::SyntaxNode
   refs = {} of Int64 => AdamasV2::NodeRef
   rehome_span = ->(span : AdamasV2::SourceSpan?) {
@@ -54,7 +71,10 @@ private def receiver_shorthand_shape_rehome(
     children = node.children.map { |child| refs[child.index] }
     call_form = node.call_form
     name = node.name
-    if node.ref == target_call
+    if mutation == :steal_nested_named && node.ref == stolen_inner_call_ref
+      stolen_child = refs[stolen_named_ref.not_nil!.index]
+      children.reject! { |child| child == stolen_child }
+    elsif node.ref == target_call
       case mutation
       when :drop_final_block
         children.pop
@@ -100,6 +120,10 @@ private def receiver_shorthand_shape_rehome(
         call_form = AdamasV2::CallForm::ReceiverParenthesizedShorthand
       when :super_name
         name = "super"
+      when :steal_nested_named
+        # Move the inner named entry to the outer call while preserving the
+        # named entry's value subtree and all source/revision geometry.
+        children.insert(children.size - 1, refs[stolen_named_ref.not_nil!.index])
       when :method_body_prefix, :function_body_prefix, :method_body_receiver, :function_body_receiver
         receiver_wrapper = mutation.in?(:method_body_receiver, :function_body_receiver)
         wrapped_index = if receiver_wrapper
@@ -165,7 +189,13 @@ private def receiver_shorthand_shape_rehome(
     end
 
     ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
-    span = AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+    span = if mutation == :retarget_nested_placeholder && node.kind.implicit_block_receiver? &&
+              node.span.start_byte == inner_marker_start.not_nil! + 1
+             point = outer_marker_start.not_nil! + 1
+             AdamasV2::SourceSpan.new(revision, point, point)
+           else
+             AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+           end
     parameters = node.block_parameters.map do |parameter|
       AdamasV2::BlockParameterMetadata.new(
         parameter.name,
@@ -509,19 +539,104 @@ describe "receiver shorthand immutable shape guards" do
     end
   end
 
-  it "keeps shorthand authorization out of defaults, receiver-qualified methods, and nested shorthand prefixes" do
-    rejected_sources = {
-      "class DefaultOwner\n  def call(value : Int32 = collect(1, &.positive?)) : Int32\n    value\n  end\nend\n",
-      "class ReceiverMethodOwner\n  def self.call : Bool\n    collect(1, &.positive?)\n  end\nend\n",
-      "class NestedOwner\n  def call : Bool\n    collect(collect(1, &.positive?), &.positive?)\n  end\nend\n",
-    }
+  it "admits shorthand in defaults, receiver-qualified methods, and nested prefixes" do
+    cases = [
+      {"parameter-default", "class DefaultOwner\n  def call(value : Int32 = collect(1, &.positive?)) : Int32\n    value\n  end\nend\n", 1},
+      {"receiver-qualified-method", "class ReceiverMethodOwner\n  def self.call : Bool\n    collect(1, &.positive?)\n  end\nend\n", 1},
+      {"nested-prefix", "class NestedOwner\n  def call : Bool\n    collect(collect(1, &.positive?), &.positive?)\n  end\nend\n", 2},
+    ]
 
-    rejected_sources.each_with_index do |source, index|
-      result = receiver_shorthand_shape_parse(source, "unadmitted-owner-#{index}")
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-      result.tree.should be_nil
-      result.root.should be_nil
-      result.issue.should_not be_nil
+    cases.each do |(label, source, expected_calls)|
+      result = receiver_shorthand_shape_parse(source, "composed-owner-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      calls = tree.nodes.select { |node| node.kind.call? && node.name == "collect" }.sort_by(&.span.start_byte)
+      calls.size.should eq(expected_calls)
+      blocks = tree.nodes.select(&.kind.shorthand_block?).sort_by(&.span.start_byte)
+      blocks.size.should eq(expected_calls)
+      calls.each do |call|
+        call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirectShorthand)
+        call.children.size.should eq(2)
+        block = tree.resolve(call.children.last)
+        block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+        marker = source.index("&.", block.span.start_byte.to_i32).not_nil!.to_i64
+        block.span.start_byte.should eq(marker)
+        receiver_shorthand_shape_text(tree.revision, block.span).should start_with("&.")
+      end
+
+      case label
+      when "parameter-default"
+        parameter = tree.nodes.find do |node|
+          node.kind == AdamasV2::SyntaxNodeKind::MethodParameter && node.name == "value"
+        end.not_nil!
+        default = tree.resolve(parameter.children.last)
+        default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+        default.children.first.should eq(calls.first.ref)
+      when "receiver-qualified-method"
+        method = tree.nodes.find { |node| node.kind.method_def? && node.name == "call" }.not_nil!
+        tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      when "nested-prefix"
+        outer = calls.first
+        inner = calls.last
+        outer.children.first.should eq(inner.ref)
+        outer_block = tree.resolve(outer.children.last)
+        inner_block = tree.resolve(inner.children.last)
+        outer_block.ref.should_not eq(inner_block.ref)
+      end
+    end
+  end
+
+  it "rejects a nested named argument stolen by the enclosing shorthand call" do
+    expression = "values.map(key: helper(1), &.inner.map(tag: helper(2), &.upcase))"
+    source = "class NestedNamedOwner\n  def call(values : Values)\n    #{expression}\n  end\nend\n"
+    result = receiver_shorthand_shape_parse(source, "nested-named-owner")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = receiver_shorthand_shape_call(
+      tree,
+      source,
+      expression,
+      AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments
+    )
+    tag = tree.nodes.find { |node| node.kind.to_s == "NamedArgument" && node.name == "tag" }.not_nil!
+    inner = tree.nodes.find do |node|
+      node.kind.call? && node.name == "map" && node.ref != outer.ref && node.children.includes?(tag.ref)
+    end.not_nil!
+    tree.resolve(outer.children[1]).name.should eq("key")
+    tree.resolve(inner.children[1]).ref.should eq(tag.ref)
+
+    receiver_shorthand_shape_rehome(tree, source, "nested-named-unchanged-control", outer.ref)
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(tree, source, "nested-named-stolen-forgery", outer.ref, :steal_nested_named)
+    end
+  end
+
+  it "rejects an inner shorthand placeholder retargeted to the outer marker" do
+    expression = "values.map(key: helper(1), &.inner.map(tag: helper(2), &.upcase))"
+    source = "class NestedMarkerOwner\n  def call(values : Values)\n    #{expression}\n  end\nend\n"
+    result = receiver_shorthand_shape_parse(source, "nested-marker-owner")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = receiver_shorthand_shape_call(
+      tree,
+      source,
+      expression,
+      AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments
+    )
+    markers = [] of Int64
+    offset = 0
+    while marker = source.index("&.", offset)
+      markers << marker.to_i64
+      offset = marker + 2
+    end
+    markers.size.should eq(2)
+    placeholders = tree.nodes.select(&.kind.implicit_block_receiver?).sort_by(&.span.start_byte)
+    placeholders.map(&.span.start_byte).should eq(markers.map { |marker| marker + 1 })
+
+    receiver_shorthand_shape_rehome(tree, source, "nested-marker-unchanged-control", outer.ref)
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(tree, source, "nested-marker-retargeted-forgery", outer.ref, :retarget_nested_placeholder)
     end
   end
 end

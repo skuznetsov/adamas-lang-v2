@@ -452,10 +452,38 @@ describe "top-level relative Path receiver calls" do
       {"command call", "Left.answer 1\n"},
       {"ordinary block", "Left.answer { 1 }\n"},
       {"do-end block", "Left.answer() do\n  1\nend\n"},
-      {"shorthand block", "Left.answer(&.positive?)\n"},
     ].each do |label, source|
       top_level_path_receiver_assert_tree_free(source, "unprojected-#{label}")
     end
+  end
+
+  it "publishes a source-owned shorthand on a top-level Path receiver call" do
+    source = "Left.answer(&.positive?)\n"
+    result = top_level_path_receiver_parse(source, "top-level-shorthand")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    call = tree.resolve(tree.root)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("answer")
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    call.children.size.should eq(2)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(receiver.children.first).name.should eq("Left")
+    block = tree.resolve(call.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    block.children.size.should eq(1)
+    marker = source.index("&.").not_nil!.to_i64
+    block.span.start_byte.should eq(marker)
+    top_level_path_receiver_text(tree, block.span).should eq("&.positive?")
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body.name.should eq("positive?")
+    placeholder = tree.resolve(body.children.first)
+    placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    placeholder.span.start_byte.should eq(marker + 1)
+    placeholder.span.end_byte.should eq(marker + 1)
   end
 
   it "does not publish a partial tree for a malformed parenthesized receiver call" do

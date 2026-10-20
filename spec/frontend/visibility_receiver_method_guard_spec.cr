@@ -146,7 +146,7 @@ describe "visibility-wrapped receiver owner guards" do
     mutated = source.sub("private def self", "privatedef  self")
     method_start = source.index("def self").not_nil!.to_i64
     visibility_receiver_method_guard_assert_build_rejected(
-      "visibility-wrapped receiver MethodDef requires a source-matching private/protected keyword"
+      "named-call source index is incomplete"
     ) do
       visibility_receiver_method_guard_tree_with_source_mutation(
         source,
@@ -162,7 +162,7 @@ describe "visibility-wrapped receiver owner guards" do
     mutated = source.sub("def self.", "defself .")
     receiver_start = source.index("self", source.index("def self").not_nil!.to_i + 3).not_nil!.to_i64
     visibility_receiver_method_guard_assert_build_rejected(
-      "visibility-wrapped receiver MethodDef requires a source-matching def keyword"
+      "named-call source index is incomplete"
     ) do
       visibility_receiver_method_guard_tree_with_source_mutation(
         source,

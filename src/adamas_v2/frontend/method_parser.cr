@@ -180,10 +180,8 @@ module AdamasV2
         owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
         self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
       ) do
-        body_statements = @session.with_receiver_bearing_method_body_scope(!receiver.nil?) do
-          @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
-            parse_method_body(statements, statement_slot)
-          end
+        body_statements = @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
+          parse_method_body(statements, statement_slot)
         end
         super_statement = body_statements.find do |statement|
           node = @session.node_for(statement)
@@ -392,9 +390,7 @@ module AdamasV2
                 else
                   @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
                 end
-                @session.with_receiver_shorthand_suppressed do
-                  @expressions.parse(StatementContext::MethodBody)
-                end
+                @expressions.parse(StatementContext::MethodBody)
               end
               expression_span = @session.span_for(expression)
               layout = SyntaxSourceLayout.new(@session.revision)

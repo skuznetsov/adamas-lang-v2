@@ -12,15 +12,17 @@ private def receiver_shorthand_block_text(tree : AdamasV2::SyntaxTree, span : Ad
   String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
-private def receiver_shorthand_block_descends_from?(
+private def receiver_shorthand_block_collect_owned_receivers(
   tree : AdamasV2::SyntaxTree,
   root : AdamasV2::NodeRef,
-  target : AdamasV2::NodeRef,
-) : Bool
-  return true if root == target
+  receivers : Array(AdamasV2::SyntaxNode),
+) : Nil
+  node = tree.resolve(root)
+  return if node.kind.shorthand_block?
 
-  tree.resolve(root).children.any? do |child|
-    receiver_shorthand_block_descends_from?(tree, child, target)
+  receivers << node if node.kind.implicit_block_receiver?
+  node.children.each do |child|
+    receiver_shorthand_block_collect_owned_receivers(tree, child, receivers)
   end
 end
 
@@ -63,10 +65,12 @@ private def receiver_shorthand_block_assert_positive!(
     block.span.start_byte.should eq(marker_start)
     block.span.end_byte.should eq(body.span.end_byte)
     body.span.start_byte.should eq(marker_start + 1)
-    receiver_refs = receivers.select do |receiver|
+    owned_receivers = [] of AdamasV2::SyntaxNode
+    receiver_shorthand_block_collect_owned_receivers(tree, body_ref, owned_receivers)
+    receiver_refs = owned_receivers.select do |receiver|
       receiver.span.start_byte == marker_start + 1 &&
         receiver.span.end_byte == marker_start + 1 &&
-        receiver_shorthand_block_descends_from?(tree, body_ref, receiver.ref)
+        receiver.kind.implicit_block_receiver?
     end
     receiver_refs.size.should eq(1)
     receiver = receiver_refs.first
@@ -78,7 +82,7 @@ private def receiver_shorthand_block_assert_positive!(
 
     direct_suffixes = tree.nodes.select do |node|
       (node.kind.call? || node.kind.nil_predicate? || node.kind.nilable_cast? || node.kind.to_s == "Cast") &&
-        node.children.first? == receiver.ref
+        node.children.first? == receiver.ref && node.span.start_byte == marker_start + 1
     end
     direct_suffixes.size.should eq(1)
     direct_suffix = direct_suffixes.first
@@ -205,7 +209,7 @@ describe "receiver shorthand block syntax" do
     tree.nodes.count(&.kind.shorthand_block?).should eq(0)
   end
 
-  it "keeps shorthand outside receiver-qualified and visibility-wrapped method bodies" do
+  it "composes shorthand in receiver-qualified and visibility-wrapped method bodies" do
     body = "@values.map(&.positive?)"
     ordinary = "class ShorthandProbe\n  def probe : Int32\n    #{body}\n  end\nend\n"
     receiver_shorthand_block_assert_positive!(ordinary, "ordinary-method-body-control", 1)
@@ -216,14 +220,23 @@ describe "receiver shorthand block syntax" do
       {"visibility-receiver-method-body", "private def self.probe : Int32"},
     }.each do |(label, header)|
       source = "class ShorthandProbe\n  #{header}\n    #{body}\n  end\nend\n"
-      receiver_shorthand_block_assert_unsupported!(source, label)
-      result = receiver_shorthand_block_parse(source, label)
-      issue = result.issue.not_nil!
-      marker = source.index("&.").not_nil!.to_i64
-      issue.message.should eq("receiver shorthand is outside an authorized receiver-call argument slot")
-      issue.range.start_byte.should eq(marker)
-      issue.range.end_byte.should eq(marker + 1)
-      String.new(source.to_slice[issue.range.start_byte.to_i...issue.range.end_byte.to_i]).should eq("&")
+      tree = receiver_shorthand_block_assert_positive!(source, label, 1)
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "probe" }.not_nil!
+      has_self_receiver = method.children.any? do |child|
+        tree.resolve(child).kind == AdamasV2::SyntaxNodeKind::MethodSelfReceiver
+      end
+      has_self_receiver.should eq(header.includes?("self.probe"))
+
+      if header.starts_with?("private ")
+        visibility = tree.nodes.find do |node|
+          node.kind.visibility_modifier? && node.children.first? == method.ref
+        end.not_nil!
+        visibility.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+      else
+        tree.nodes.any? do |node|
+          node.kind.visibility_modifier? && node.children.first? == method.ref
+        end.should be_false
+      end
     end
   end
 
@@ -273,11 +286,24 @@ describe "receiver shorthand block syntax" do
     receiver_shorthand_block_assert_unsupported!(trailing, "ordinary-argument-after-shorthand")
   end
 
-  it "keeps the measured typed-default shorthand outside the body-only slice" do
-    # Pin accepts this exact typed-default source. The candidate slice keeps
-    # shorthand authorization scoped to method bodies, so it must fail closed.
+  it "composes shorthand inside an existing parameter default" do
     default = "class ShorthandDefaultProbe\n  def default(items : Int32 = @values.map(&.positive?).size) : Int32\n    items\n  end\nend\n"
-    receiver_shorthand_block_assert_unsupported!(default, "shorthand-in-measured-typed-default-guard")
+    tree = receiver_shorthand_block_assert_positive!(default, "shorthand-in-measured-typed-default", 1)
+    parameter = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::MethodParameter && node.name == "items"
+    end.not_nil!
+    parameter.children.size.should eq(2)
+    default_node = tree.resolve(parameter.children.last)
+    default_node.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    default_node.children.size.should eq(1)
+    size_call = tree.resolve(default_node.children.first)
+    size_call.kind.call?.should be_true
+    size_call.name.should eq("size")
+    map_call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "map" && node.call_form == AdamasV2::CallForm::ReceiverParenthesizedShorthand
+    end.not_nil!
+    map_call.children.last.should eq(tree.nodes.find(&.kind.shorthand_block?).not_nil!.ref)
+    receiver_shorthand_block_text(tree, parameter.span).should contain("@values.map(&.positive?).size")
   end
 
   it "preserves the measured ordinary typed-default control without shorthand" do
@@ -285,9 +311,31 @@ describe "receiver shorthand block syntax" do
     receiver_shorthand_block_assert_positive!(source, "method-default-without-shorthand-control", 0)
   end
 
-  it "keeps nested shorthand bodies tree-free" do
+  it "binds each nested shorthand body to its own source placeholder" do
     nested = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&.map(&.positive?)).size\n  end\nend\n"
-    receiver_shorthand_block_assert_unsupported!(nested, "nested-shorthand-guard")
+    tree = receiver_shorthand_block_assert_positive!(nested, "nested-shorthand-body", 2)
+    blocks = tree.nodes.select(&.kind.shorthand_block?).sort_by(&.span.start_byte)
+    blocks.size.should eq(2)
+    map_calls = tree.nodes.select { |node| node.kind.call? && node.name == "map" }
+    map_calls.size.should eq(2)
+    map_calls.each do |call|
+      call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+      call.children.size.should eq(2)
+      blocks.any? { |block| call.children.last == block.ref }.should be_true
+    end
+  end
+
+  it "composes a shorthand inside an existing explicit do-end callback" do
+    source = "class ShorthandProbe\n  def probe(values : Array(Int32)) : Array(String)\n    values.each do\n      values.map(&.to_s)\n    end\n  end\nend\n"
+    tree = receiver_shorthand_block_assert_positive!(source, "do-end-callback-with-shorthand", 1)
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    tree.nodes.count(&.kind.block?).should eq(1)
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    explicit_parent = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    explicit_parent.call_form.should be_nil
+    explicit_call = tree.resolve(explicit_parent.children.first)
+    explicit_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    explicit_call.call_form.should eq(AdamasV2::CallForm::Receiver)
   end
 
   it "keeps explicit block args, command calls, and separated amp-dot markers outside this grammar" do
@@ -353,21 +401,31 @@ describe "receiver shorthand block syntax" do
     end
   end
 
-  it "keeps shorthand out of class-variable compound assignment values" do
+  it "composes shorthand inside a class-variable compound assignment value" do
     source = "class ShorthandProbe\n  def probe : Int32\n    @@count += @values.map(&.positive?)\n  end\nend\n"
-    receiver_shorthand_block_assert_unsupported!(source, "class-variable-op-assign-value-guard")
+    tree = receiver_shorthand_block_assert_positive!(source, "class-variable-op-assign-value", 1)
+    assignment = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::OpAssign }.not_nil!
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@count")
+    value = tree.resolve(assignment.children.last)
+    value.kind.call?.should be_true
+    value.name.should eq("map")
+    value.children.last.should eq(tree.nodes.find(&.kind.shorthand_block?).not_nil!.ref)
   end
 
-  it "keeps shorthand in postfix if and unless expressions and conditions tree-free" do
+  it "composes shorthand with postfix if and unless expressions and conditions" do
     controls = [
-      {"shorthand-expression-if", "@values.map(&.positive?) if true"},
-      {"shorthand-condition-if", "true if @values.map(&.positive?)"},
-      {"shorthand-expression-unless", "@values.map(&.positive?) unless false"},
-      {"shorthand-condition-unless", "true unless @values.map(&.positive?)"},
+      {"shorthand-expression-if", "@values.map(&.positive?) if true", AdamasV2::SyntaxNodeKind::If},
+      {"shorthand-condition-if", "true if @values.map(&.positive?)", AdamasV2::SyntaxNodeKind::If},
+      {"shorthand-expression-unless", "@values.map(&.positive?) unless false", AdamasV2::SyntaxNodeKind::Unless},
+      {"shorthand-condition-unless", "true unless @values.map(&.positive?)", AdamasV2::SyntaxNodeKind::Unless},
     ]
     controls.each do |control|
       source = "class ShorthandProbe\n  def probe : Int32\n    #{control[1]}\n  end\nend\n"
-      receiver_shorthand_block_assert_unsupported!(source, control[0])
+      tree = receiver_shorthand_block_assert_positive!(source, control[0], 1)
+      tree.nodes.any? { |node| node.kind == control[2] }.should be_true
     end
 
     [

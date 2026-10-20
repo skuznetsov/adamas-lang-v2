@@ -44,7 +44,6 @@ module AdamasV2
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "expected an identifier-key named argument")
       end
-      @session.unsupported(key.span, "named call arguments nested in receiver-method blocks are outside the parser slice") if @session.receiver_method_named_arguments_forbidden?
       if @names.includes?(key.value)
         @session.unsupported(key.span, "duplicate named call argument '#{key.value}'")
       end

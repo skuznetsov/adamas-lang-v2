@@ -163,6 +163,8 @@ module AdamasV2
       else
         method_name_start = @layout.skip_syntax_trivia(node.span.start_byte + 3, name_span.start_byte)
         return false unless method_name_start == name_span.start_byte
+        signature = children[signature_index].span
+        return false unless @layout.skip_syntax_trivia(name_span.end_byte, signature.start_byte) == signature.start_byte
       end
       return false unless name_span.end_byte <= children[signature_index].span.start_byte
       if has_receiver

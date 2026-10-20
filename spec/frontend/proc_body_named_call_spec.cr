@@ -175,7 +175,7 @@ describe "source-owned named calls in typed Proc bodies" do
     tree.named_call_argument_member?(argument.ref).should be_true
   end
 
-  it "keeps absolute Path calls outside the bounded Proc-body route" do
+  it "rejects forged absolute Path metadata and source-owned absolute Proc calls" do
     relative_source = <<-CR
       module ProcBodyNamedCallAbsolutePathProbe
         result = Factory.build(callback: ->(option : Int32) {
@@ -196,8 +196,11 @@ describe "source-owned named calls in typed Proc bodies" do
     # Source spelling remains relative; only the AST metadata is forged.
     forged_receiver = proc_body_named_call_clone(receiver, path_is_absolute: true)
     forged_nodes = tree.nodes.map { |node| node.ref == receiver.ref ? forged_receiver : node }
-    expect_raises(ArgumentError) do
-      AdamasV2.proc_body_named_call_validate_owner(tree, forged_nodes)
+    expect_raises(
+      ArgumentError,
+      "Path requires ordered source-owned segments and valid absolute-path metadata"
+    ) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, forged_nodes)
     end
 
     absolute_source = relative_source.sub("Configure.run", "::Configure.run")

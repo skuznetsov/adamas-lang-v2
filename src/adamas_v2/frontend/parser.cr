@@ -335,10 +335,8 @@ module AdamasV2
                                       end
 
       if typed_local_declaration_ahead?(token, context, slot)
-        return parse_body_expression_slot(context, slot) do
-          @typed_local_declaration_parser.parse(token, context) do |initializer_context|
-            parse_expression(initializer_context)
-          end
+        return @typed_local_declaration_parser.parse(token, context) do |initializer_context|
+          parse_expression(initializer_context)
         end
       end
 
@@ -351,37 +349,35 @@ module AdamasV2
                                 (context.method_body? && instance_variable_assignments && instance_variable_assignment_ahead?(token))
 
       if assignment_target_ahead
-        parse_body_expression_slot(context, slot) do
-          assignment_rhs_expression = if context.method_body?
-                                        method_statement_expression_continuation(
-                                          allow_specialized_assignments,
-                                          true,
-                                          instance_variable_assignments,
-                                          class_variable_op_assignments,
-                                          nil
-                                        )
-                                      end
-          assignment = ->(assignment_context : StatementContext) do
-            parse_assignment(
-              token,
-              assignment_context,
-              allow_specialized_assignments,
-              allow_class_variable_op_assignments: class_variable_op_assignments,
-              statement_slot: slot,
-              statement_position: true,
-              rhs_expression: assignment_rhs_expression
-            )
-          end
-          if context.method_body?
-            @control_flow.parse_expression(
-              context,
-              assignment,
-              expression_continuation,
-              method_call_block_condition_continuation(true)
-            )
-          else
-            assignment.call(context)
-          end
+        assignment_rhs_expression = if context.method_body?
+                                      method_statement_expression_continuation(
+                                        allow_specialized_assignments,
+                                        true,
+                                        instance_variable_assignments,
+                                        class_variable_op_assignments,
+                                        nil
+                                      )
+                                    end
+        assignment = ->(assignment_context : StatementContext) do
+          parse_assignment(
+            token,
+            assignment_context,
+            allow_specialized_assignments,
+            allow_class_variable_op_assignments: class_variable_op_assignments,
+            statement_slot: slot,
+            statement_position: true,
+            rhs_expression: assignment_rhs_expression
+          )
+        end
+        if context.method_body?
+          @control_flow.parse_expression(
+            context,
+            assignment,
+            expression_continuation,
+            method_call_block_condition_continuation(true)
+          )
+        else
+          assignment.call(context)
         end
       else
         index_write_grant = if context.method_body? &&
@@ -390,28 +386,18 @@ module AdamasV2
                             else
                               nil
                             end
-        expression = parse_body_expression_slot(context, slot) do
-          parse_expression(
-            context,
-            allow_specialized_assignments,
-            true,
-            instance_variable_assignments,
-            class_variable_op_assignments,
-            index_write_grant: index_write_grant
-          )
-        end
+        expression = parse_expression(
+          context,
+          allow_specialized_assignments,
+          true,
+          instance_variable_assignments,
+          class_variable_op_assignments,
+          index_write_grant: index_write_grant
+        )
         if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
           @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
         end
         expression
-      end
-    end
-
-    private def parse_body_expression_slot(context : StatementContext, slot : StatementSlot, &block : -> NodeRef) : NodeRef
-      if context.method_body? && slot.direct_method_body?
-        @session.with_receiver_shorthand_context { yield }
-      else
-        yield
       end
     end
 
