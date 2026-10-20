@@ -535,19 +535,31 @@ describe "ordinary Case in visibility-wrapped receiver-free methods" do
     tree.nodes.count(&.kind.case?).should eq(1)
   end
 
-  it "keeps control-nested and pattern Case outside this slot" do
+  it "admits Case in ordinary control bodies and preserves unsupported in-pattern syntax" do
     [
-      "class C\n  private def choose(value : Int32)\n    if value == 0\n      case value\n      when 0\n        1\n      end\n    end\n  end\nend\n",
-      "class C\n  private def choose(value : Int32)\n    case value\n    when 0\n      if value == 0\n        case value\n        when 1\n          2\n        end\n      end\n    else\n      3\n    end\n  end\nend\n",
-      "class C\n  protected def choose(value : Int32)\n    case value\n    when 0\n      unless value == 0\n        case value\n        when 1\n          2\n        end\n      end\n    else\n      3\n    end\n  end\nend\n",
-      "class C\n  private def choose(value : Int32)\n    case value\n    in 0\n      1\n    end\n  end\nend\n",
-    ].each do |source|
+      {"class C\n  private def choose(value : Int32)\n    if value == 0\n      case value\n      when 0\n        1\n      end\n    end\n  end\nend\n", 1},
+      {"class C\n  private def choose(value : Int32)\n    case value\n    when 0\n      if value == 0\n        case value\n        when 1\n          2\n        end\n      end\n    else\n      3\n    end\n  end\nend\n", 2},
+      {"class C\n  protected def choose(value : Int32)\n    case value\n    when 0\n      unless value == 0\n        case value\n        when 1\n          2\n        end\n      end\n    else\n      3\n    end\n  end\nend\n", 2},
+    ].each do |source, case_count|
       result = parse_case_visibility_candidate(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      cases = tree.nodes.select(&.kind.case?).sort_by(&.span.start_byte)
+      cases.size.should eq(case_count)
+      cases.each do |case_node|
+        case_node.span.start_byte.should eq(source.index("case value").not_nil!.to_i64) if case_count == 1
+        case_node.end_span.should_not be_nil
+        case_node.span.end_byte.should eq(case_node.end_span.not_nil!.end_byte)
+      end
     end
+
+    invalid_pattern = "class C\n  private def choose(value : Int32)\n    case value\n    in 0\n      1\n    end\n  end\nend\n"
+    result = parse_case_visibility_candidate(invalid_pattern)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
   end
 
-  it "authenticates a visibility wrapper before rejecting forged control ancestry" do
+  it "keeps visibility source authentication while publishing a source-authentic control Case" do
     # The non-control donor proves that the wrapper's source keyword, span,
     # child, and final nominal placement are all genuine before the same
     # remapping is used for the If -> Case ancestry falsifier.
@@ -564,10 +576,17 @@ describe "ordinary Case in visibility-wrapped receiver-free methods" do
     wrapped_wrapper.children.should eq([wrapped_method.ref])
     direct.resolve(direct.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
 
+    control_source = case_visibility_owner_donor_source(true)
     controlled = case_visibility_authenticated_wrapper_tree(true, "control-ancestor")
-    expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(controlled.revision, controlled.arena_id, controlled.root, controlled.nodes)
-    end
+    controlled_tree = AdamasV2::SyntaxTree.new(
+      controlled.revision, controlled.arena_id, controlled.root, controlled.nodes
+    )
+    controlled_tree.nodes.count(&.kind.case?).should eq(1)
+    if_node = controlled_tree.nodes.find(&.kind.if?).not_nil!
+    if_node.children.size.should eq(3)
+    controlled_case = controlled_tree.resolve(if_node.children[1])
+    controlled_case.kind.case?.should be_true
+    controlled_case.span.start_byte.should eq(control_source.index("case value").not_nil!.to_i64 + "private ".bytesize)
 
     wrong_keyword = direct.nodes
     wrapper_index = wrong_keyword.index(&.kind.visibility_modifier?).not_nil!

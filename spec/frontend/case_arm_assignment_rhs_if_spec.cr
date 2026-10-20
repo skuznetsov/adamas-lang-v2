@@ -217,7 +217,7 @@ describe "assignment RHS If in a direct-self Case arm" do
     error.message.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
-  it "preserves the independent Case owner boundary below generic control and callback owners" do
+  it "admits Case-arm assignments under control and callback owners" do
     sources = {
       "if-owner" => <<-CRYSTAL,
         class CaseArmAssignmentRhsIfIfOwnerProbe
@@ -280,7 +280,50 @@ describe "assignment RHS If in a direct-self Case arm" do
     }
 
     sources.each do |label, source|
-      case_arm_assignment_rhs_if_unsupported(source, label)
+      tree = case_arm_assignment_rhs_if_complete(source, label)
+      tree.nodes.count(&.kind.case?).should eq(1), label
+      case_node = tree.nodes.find(&.kind.case?).not_nil!
+      case_assignment_rhs = tree.nodes.find do |node|
+        next false unless node.kind.assign? && node.children.size == 2
+        tree.resolve(node.children.last).kind.if?
+      end.not_nil!
+      target = tree.resolve(case_assignment_rhs.children.first)
+      value = tree.resolve(case_assignment_rhs.children.last)
+      target.name.should eq("value")
+      value.kind.if?.should be_true
+      tree.assignment_rhs_if_member?(value.ref).should be_true
+      case_arm_assignment_rhs_if_slice(source, value.span).should start_with("if flag")
+      arm = tree.resolve(case_node.children[1])
+      body = tree.resolve(arm.children[1])
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody)
+      body.children.should contain(case_assignment_rhs.ref)
+
+      case label
+      when "if-owner"
+        control = tree.nodes.select(&.kind.if?).min_by(&.span.start_byte).not_nil!
+        tree.resolve(control.children[1]).ref.should eq(case_node.ref)
+      when "while-owner"
+        loop_node = tree.nodes.find(&.kind.while?).not_nil!
+        loop_body = tree.resolve(loop_node.children[1])
+        if loop_body.kind.expressions?
+          loop_body.children.should contain(case_node.ref)
+        else
+          loop_body.ref.should eq(case_node.ref)
+        end
+      when "callback-owner"
+        block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+        callback_body = tree.resolve(block.children.last)
+        callback_body.kind.block?.should be_true
+        callback_body.children.size.should eq(1)
+        statements = tree.resolve(callback_body.children.first)
+        if statements.kind.expressions?
+          statements.children.should contain(case_node.ref)
+        else
+          statements.ref.should eq(case_node.ref)
+        end
+      else
+        fail "unexpected owner row #{label}"
+      end
     end
   end
 end

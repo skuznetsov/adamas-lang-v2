@@ -36,10 +36,10 @@ private RECEIVER_CALL_BLOCK_FRONTIERS = [
     candidate_order: 62,
     pin_ordinal:     63,
     path:            "src/adamas_v2/frontend/case_parser.cr",
-    source_bytes:    13500,
-    source_sha256:   "da75d375095f94de763319b2175f87099e70f809876d7bf36ca569f43703c8d5",
-    old_do_start:    1144,
-    old_do_end:      1146,
+    source_bytes:    13832,
+    source_sha256:   "9be732d7780e64201b813f0a7353e7bf32c86d489e72a121142a2532cb30d179",
+    old_do_start:    595,
+    old_do_end:      597,
   },
 ]
 

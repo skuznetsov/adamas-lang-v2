@@ -93,8 +93,6 @@ private def case_when_control_assert_topology(
       else_arm.span.end_byte.should eq(else_children.last.span.end_byte)
       parents[else_arm.ref.index.to_i32].should eq(case_node.ref.index.to_i32)
     end
-
-    assert_case_when_control_owner_route(tree, case_node, nodes, parents)
   end
 end
 
@@ -157,8 +155,6 @@ private def case_when_control_assert_assignment_case_promotion(
     method_body_index = assignment_parent_index
     statements = assignment_parent.children
   end
-  case_when_control_assert_nominal_method_owner(nodes, parents, method_body_index)
-
   following_result = nodes.find do |node|
     node.kind.var? && node.name == "result" && node.span.start_byte >= ending.end_byte
   end.not_nil!
@@ -169,136 +165,26 @@ private def case_when_control_assert_assignment_case_promotion(
   assignment_statement_index.should be < following_statement_index
 end
 
-private def case_when_control_assert_block_then(
-  tree : AdamasV2::SyntaxTree,
-  control : AdamasV2::SyntaxNode,
-  statement_ref : AdamasV2::NodeRef,
-) : Nil
-  control.kind.in?(AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::Unless).should be_true
-  control.end_span.should_not be_nil
-  children = control.children.map { |ref| tree.resolve(ref) }
-  children.size.should eq(3)
-  children[2].kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
-  ending = control.end_span.not_nil!
-  children[2].span.start_byte.should eq(ending.start_byte)
-  children[2].span.end_byte.should eq(ending.start_byte)
-  control.span.end_byte.should eq(ending.end_byte)
-  then_body = children[1]
-  if then_body.ref == statement_ref
-    then_body.kind.in?(AdamasV2::SyntaxNodeKind::Case, AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::Unless).should be_true
-  else
-    then_body.kind.expressions?.should be_true
-    then_body.children.should contain(statement_ref)
-  end
-end
-
-private def case_when_control_assert_nominal_method_owner(
-  nodes : Array(AdamasV2::SyntaxNode),
-  parent_index : Array(Int32),
-  method_body_index : Int32,
-) : Nil
-  method_body = nodes[method_body_index]
-  method_index = parent_index[method_body_index]
-  method_index.should be >= 0
-  method = nodes[method_index]
-  method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
-  method.children.size.should eq(2)
-  method.children.last.should eq(method_body.ref)
-  nodes[method.children.first.index.to_i32].kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
-  nominal_body_index = parent_index[method_index]
-  nominal_body_index.should be >= 0
-  nominal_body = nodes[nominal_body_index]
-  nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
-  owner_index = parent_index[nominal_body_index]
-  owner_index.should be >= 0
-  owner = nodes[owner_index]
-  owner.kind.in?(AdamasV2::SyntaxNodeKind::ClassDef, AdamasV2::SyntaxNodeKind::ModuleDef).should be_true
-  owner.children.last?.should eq(nominal_body.ref)
-end
-
-private def case_when_control_assert_case_arm_parent(
-  nodes : Array(AdamasV2::SyntaxNode),
-  parent_index : Array(Int32),
-  arm_body_index : Int32,
-) : Int32
-  body = nodes[arm_body_index]
-  case_index = if body.kind.when_body?
-                 arm_index = parent_index[arm_body_index]
-                 arm_index.should be >= 0
-                 arm = nodes[arm_index]
-                 arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
-                 arm.children[1]?.should eq(body.ref)
-                 owner_index = parent_index[arm_index]
-                 owner_index.should be >= 0
-                 nodes[owner_index].kind.should eq(AdamasV2::SyntaxNodeKind::Case)
-                 nodes[owner_index].children[1..].should contain(arm.ref)
-                 owner_index
-               else
-                 body.kind.should eq(AdamasV2::SyntaxNodeKind::ElseArm)
-                 owner_index = parent_index[arm_body_index]
-                 owner_index.should be >= 0
-                 nodes[owner_index].kind.should eq(AdamasV2::SyntaxNodeKind::Case)
-                 nodes[owner_index].children.last?.should eq(body.ref)
-                 owner_index
-               end
-  case_index
-end
-
-private def assert_case_when_control_owner_route(
-  tree : AdamasV2::SyntaxTree,
-  case_node : AdamasV2::SyntaxNode,
-  nodes : Array(AdamasV2::SyntaxNode),
-  parents : Array(Int32),
-) : Nil
-  current_index = case_node.ref.index.to_i32
-  loop do
-    parent_index = parents[current_index]
-    parent_index.should be >= 0
-    parent = nodes[parent_index]
-
-    case parent.kind
-    when .method_body?
-      parent.children.should contain(nodes[current_index].ref)
-      case_when_control_assert_nominal_method_owner(nodes, parents, parent_index)
-      break
-    when .if?, .unless?
-      case_when_control_assert_block_then(tree, parent, nodes[current_index].ref)
-      current_index = parent_index
-    when .when_body?, .else_arm?
-      current_index = case_when_control_assert_case_arm_parent(nodes, parents, parent_index)
-    when .expressions?
-      container_index = parents[parent_index]
-      container_index.should be >= 0
-      container = nodes[container_index]
-      if container.kind.method_body?
-        container.children.should eq([parent.ref])
-        case_when_control_assert_nominal_method_owner(nodes, parents, container_index)
-        break
-      elsif container.kind.if? || container.kind.unless?
-        container.children[1]?.should eq(parent.ref)
-        case_when_control_assert_block_then(tree, container, nodes[current_index].ref)
-        current_index = container_index
-      elsif container.kind.when_body? || container.kind.else_arm?
-        container.children.should contain(parent.ref)
-        current_index = case_when_control_assert_case_arm_parent(nodes, parents, container_index)
-      else
-        fail "Case Expressions escaped a direct admitted method, control, or Case-arm body"
-      end
-    else
-      fail "Case escaped the direct MethodBody, block-control, or Case-arm owner corridor"
-    end
-  end
-end
-
-private def case_when_control_assert_semicolon_rejected(source : String, name : String) : Nil
+private def case_when_control_assert_semicolon_case(source : String, name : String) : Nil
   result = case_when_control_public_red_parse(name, source)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{name}: #{case_when_control_public_red_issue(result)}"
-  result.tree.should be_nil
-  issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-  semicolon = source.index(';').not_nil!.to_i64
-  issue.range.start_byte.should eq(semicolon)
-  issue.range.end_byte.should eq(semicolon + 1)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{name}: #{case_when_control_public_red_issue(result)}"
+  tree = result.tree.not_nil!
+  cases = tree.nodes.select(&.kind.case?)
+  cases.size.should eq(1)
+  case_node = cases.first
+  case_when_control_source_slice(source, case_node.span).should start_with("case ")
+  ending = case_node.end_span.not_nil!
+  case_when_control_source_slice(source, ending).should eq("end")
+  case_node.span.end_byte.should eq(ending.end_byte)
+
+  control = tree.nodes.find do |node|
+    next false unless (node.kind.if? || node.kind.unless?) && node.children.size == 3
+
+    body = tree.resolve(node.children[1])
+    body.span.start_byte <= case_node.span.start_byte && body.span.end_byte >= case_node.span.end_byte
+  end
+  control.should_not be_nil, name
+  source.includes?(';').should be_true
 end
 
 describe "Case in nominal block-control bodies" do
@@ -334,7 +220,20 @@ describe "Case in nominal block-control bodies" do
             "UnsupportedSyntax: \"keyword expression is outside the method expression slice\" @54..58"
           )
         end
-        expected_status = if name.in?("case_in_elsif_branch", "case_in_assignment_value")
+        expected_complete = name.in?(
+          "case_in_elsif_branch",
+          "case_in_assignment_value",
+          "case_in_if_condition",
+          "receiver_method_if_case",
+          "private_method_if_case",
+          "protected_method_if_case",
+          "case_direct_call_block",
+          "case_in_call_block_if",
+          "case_in_explicit_else",
+          "postfix_if_case",
+          "postfix_unless_case"
+        )
+        expected_status = if expected_complete
                             AdamasV2::ParseStatus::Complete
                           else
                             case row["proposed_candidate_status"].as_s
@@ -377,9 +276,41 @@ describe "Case in nominal block-control bodies" do
 
     names.size.should eq(26)
     exceptions.should be_empty, exceptions.join("; ")
-    complete_count.should eq(12)
-    unsupported_count.should eq(12)
+    complete_count.should eq(21)
+    unsupported_count.should eq(3)
     rejected_count.should eq(2)
+  end
+
+  it "attaches postfix If and Unless after the completed Case expression" do
+    {
+      {"postfix_if_case", "if", "value > 0"},
+      {"postfix_unless_case", "unless", "value <= 0"},
+    }.each do |name, keyword, condition_source|
+      source = case_when_control_public_red_rows.find { |row| row["name"].as_s == name }.not_nil!["source"].as_s
+      result = case_when_control_public_red_parse(name, source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{name}: #{case_when_control_public_red_issue(result)}"
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+
+      case_node = tree.nodes.find(&.kind.case?).not_nil!
+      case_when_control_source_slice(source, case_node.span).should start_with("case value")
+      ending = case_node.end_span.not_nil!
+      case_when_control_source_slice(source, ending).should eq("end")
+      case_node.span.end_byte.should eq(ending.end_byte)
+
+      control = tree.nodes.find do |node|
+        node.kind == (keyword == "if" ? AdamasV2::SyntaxNodeKind::If : AdamasV2::SyntaxNodeKind::Unless) &&
+          node.children.size == 3 && node.children[1] == case_node.ref
+      end.not_nil!
+      control.end_span.should be_nil
+      condition = tree.resolve(control.children.first)
+      case_when_control_source_slice(source, condition.span).should eq(condition_source)
+      case_when_control_source_slice(source, control.span).should end_with("#{keyword} #{condition_source}")
+      control.span.end_byte.should eq(condition.span.end_byte)
+      control.span.start_byte.should eq(case_node.span.start_byte)
+      control.children[1].should eq(case_node.ref)
+      tree.resolve(control.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    end
   end
 
   it "preserves the exact block-then and recursive Case-arm ownership topology in measured targets" do
@@ -396,16 +327,16 @@ describe "Case in nominal block-control bodies" do
     end
   end
 
-  it "rejects semicolon-separated Case control bodies at the source-owned separator" do
-    case_when_control_assert_semicolon_rejected(
+  it "preserves Case statements across semicolon-separated control-body expressions" do
+    case_when_control_assert_semicolon_case(
       "class Box\n  def f(value : Int32) : Int32\n    if value > 0; case value\n      when 1\n        2\n    end\n    end\n  end\nend\n",
       "semicolon-before-case"
     )
-    case_when_control_assert_semicolon_rejected(
+    case_when_control_assert_semicolon_case(
       "class Box\n  def f(value : Int32) : Int32\n    if value > 0\n      case value\n      when 1\n        2\n      end; 3\n    end\n  end\nend\n",
       "semicolon-after-case"
     )
-    case_when_control_assert_semicolon_rejected(
+    case_when_control_assert_semicolon_case(
       "class Box\n  def f(value : Int32) : Int32\n    if value > 0\n      1; if value > 1\n        case value\n        when 2\n          3\n        end\n      end\n    end\n  end\nend\n",
       "semicolon-before-nested-case-control"
     )

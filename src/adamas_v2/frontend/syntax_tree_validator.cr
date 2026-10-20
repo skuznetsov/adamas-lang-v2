@@ -182,11 +182,7 @@ module AdamasV2
         parent_index,
         authenticated_brace_call_block_routes
       )
-      CaseWhenOwnershipValidator.new(
-        @revision,
-        @if_chain_source_index.not_nil!,
-        named_call_source_index
-      ).validate_ownership!(@nodes, parent_index)
+      CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
       LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
@@ -717,6 +713,10 @@ module AdamasV2
             owner_facts[index] = visibility_owner_validator.validate!(index, member_index, parent_index)
           else
             raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
+          end
+        elsif node.kind.method_def? && receiver_free_owner_validator.valid?(index, parent_index, allow_visibility_wrapper: true)
+          unless receiver_free_owner_validator.valid_source_prefix?(index, parent_index, allow_visibility_wrapper: true)
+            raise ArgumentError.new("receiver-free nominal MethodDef must preserve its source-authenticated member prefix")
           end
         end
       end

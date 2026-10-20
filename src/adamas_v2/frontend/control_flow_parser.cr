@@ -12,22 +12,11 @@ module AdamasV2
       end
     end
 
-    private class CaseControlState
-      property contains_case = false
-      property first_semicolon : SourceSpan?
-    end
-
     @session : ParseSession
     @statement_body_parser : StatementBodyParser
-    @case_control_states : Array(CaseControlState)
 
     def initialize(@session : ParseSession)
       @statement_body_parser = StatementBodyParser.new(@session)
-      @case_control_states = [] of CaseControlState
-    end
-
-    def note_case_statement! : Nil
-      @case_control_states.each { |state| state.contains_case = true }
     end
 
     def parse_statement(
@@ -133,64 +122,53 @@ module AdamasV2
 
       @session.consume_item
       @session.with_nesting(keyword.span, keyword.value) do
-        case_state = case_control_slot?(slot) ? CaseControlState.new : nil
-        @case_control_states << case_state.not_nil! if case_state
-        begin
-          condition = condition_expression.call(StatementContext::MethodBody)
-          unless consume_separators(case_state)
-            item = @session.current_item
-            @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
-          end
-
-          then_statements = @session.with_loop_transfer_body_scope do
-            parse_body(["else", "elsif", "end"], statements, case_state)
-          end
-          if control_keyword?("elsif")
-            @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
-          end
-
-          else_token = @session.current_token if control_keyword?("else")
-          else_statements = [] of NodeRef
-          if else_token
-            unless keyword.value.in?("if", "unless")
-              @session.unsupported(else_token.not_nil!.span, "explicit else is outside the admitted block control slice")
-            end
-            @session.consume_item
-            unless consume_separators(case_state)
-              item = @session.current_item
-              @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
-            end
-            else_statements = @session.with_loop_transfer_body_scope do
-              parse_body(["end"], statements, case_state, StatementSlot::ControlBody)
-            end
-            if else_statements.empty?
-              @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
-            end
-          end
-
-          ending = consume_end!(keyword.value)
-          if case_state && case_state.contains_case
-            if semicolon = case_state.first_semicolon
-              @session.unsupported(semicolon, "semicolon-separated Case control bodies are outside the SourceSpan slice")
-            end
-          end
-          then_anchor = else_token.try(&.span.start_byte) || ending.span.start_byte
-          then_body = body_node(then_statements, then_anchor)
-          else_body = if else_statements.empty?
-                        body_node([] of NodeRef, ending.span.start_byte)
-                      else
-                        body_node(else_statements, ending.span.start_byte)
-                      end
-          kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
-          @session.append(
-            kind,
-            @session.source_span(keyword.span.start_byte, ending.span.end_byte),
-            children: [condition, then_body, else_body],
-            end_span: ending.span
-          )
-        ensure
-          @case_control_states.pop if case_state
+        condition = condition_expression.call(StatementContext::MethodBody)
+        unless consume_separators
+          item = @session.current_item
+          @session.unsupported(item ? item.span : @session.eof_span, "single-line #{keyword.value} bodies are outside the SourceSpan slice")
         end
+
+        then_statements = @session.with_loop_transfer_body_scope do
+          parse_body(["else", "elsif", "end"], statements)
+        end
+        if control_keyword?("elsif")
+          @session.unsupported(@session.current_token.not_nil!.span, "elsif is outside the SourceSpan control slice")
+        end
+
+        else_token = @session.current_token if control_keyword?("else")
+        else_statements = [] of NodeRef
+        if else_token
+          unless keyword.value.in?("if", "unless")
+            @session.unsupported(else_token.not_nil!.span, "explicit else is outside the admitted block control slice")
+          end
+          @session.consume_item
+          unless consume_separators
+            item = @session.current_item
+            @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
+          end
+          else_statements = @session.with_loop_transfer_body_scope do
+            parse_body(["end"], statements, StatementSlot::ControlBody)
+          end
+          if else_statements.empty?
+            @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
+          end
+        end
+
+        ending = consume_end!(keyword.value)
+        then_anchor = else_token.try(&.span.start_byte) || ending.span.start_byte
+        then_body = body_node(then_statements, then_anchor)
+        else_body = if else_statements.empty?
+                      body_node([] of NodeRef, ending.span.start_byte)
+                    else
+                      body_node(else_statements, ending.span.start_byte)
+                    end
+        kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
+        @session.append(
+          kind,
+          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          children: [condition, then_body, else_body],
+          end_span: ending.span
+        )
       end
     end
 
@@ -202,84 +180,72 @@ module AdamasV2
     ) : NodeRef
       @session.consume_item
       @session.with_nesting(keyword.span, "if") do
-        case_state = case_control_slot?(slot) ? CaseControlState.new : nil
-        @case_control_states << case_state.not_nil! if case_state
-        begin
-          arms = [] of IfChainArm
-          current_keyword = keyword
-          loop do
-            condition = condition_expression.call(StatementContext::MethodBody)
-            unless consume_separators(case_state)
-              item = @session.current_item
-              @session.unsupported(item ? item.span : @session.eof_span, "single-line if bodies are outside the SourceSpan slice")
-            end
-
-            arm_statements = @session.with_loop_transfer_body_scope do
-              parse_body(["else", "elsif", "end"], statements, case_state)
-            end
-            arms << IfChainArm.new(current_keyword, condition, arm_statements)
-
-            break unless control_keyword?("elsif")
-
-            marker = @session.current_token
-            unless marker && marker.kind.keyword? && marker.value == "elsif"
-              @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected elsif marker")
-            end
-            @session.consume_item
-            current_keyword = marker.not_nil!
+        arms = [] of IfChainArm
+        current_keyword = keyword
+        loop do
+          condition = condition_expression.call(StatementContext::MethodBody)
+          unless consume_separators
+            item = @session.current_item
+            @session.unsupported(item ? item.span : @session.eof_span, "single-line if bodies are outside the SourceSpan slice")
           end
 
-          else_token = @session.current_token if control_keyword?("else")
-          else_statements = [] of NodeRef
-          if else_token
-            @session.consume_item
-            unless consume_separators(case_state)
-              item = @session.current_item
-              @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
-            end
-            else_statements = @session.with_loop_transfer_body_scope do
-              parse_body(["end"], statements, case_state, StatementSlot::ControlBody)
-            end
-            if else_statements.empty?
-              @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
-            end
+          arm_statements = @session.with_loop_transfer_body_scope do
+            parse_body(["else", "elsif", "end"], statements)
           end
+          arms << IfChainArm.new(current_keyword, condition, arm_statements)
 
-          ending = consume_end!("if")
-          if case_state && case_state.contains_case
-            if semicolon = case_state.first_semicolon
-              @session.unsupported(semicolon, "semicolon-separated Case control bodies are outside the SourceSpan slice")
-            end
-          end
+          break unless control_keyword?("elsif")
 
-          terminal_else = if else_statements.empty?
-                            body_node([] of NodeRef, ending.span.start_byte)
-                          else
-                            body_node(else_statements, ending.span.start_byte)
-                          end
-          next_if = nil.as(NodeRef?)
-          (arms.size - 1).downto(0) do |index|
-            arm = arms[index]
-            branch_start = if next_arm = arms[index + 1]?
-                             next_arm.keyword.span.start_byte
-                           elsif else_token
-                             else_token.not_nil!.span.start_byte
-                           else
-                             ending.span.start_byte
-                           end
-            then_body = body_node(arm.statements, branch_start)
-            branch = next_if || terminal_else
-            next_if = @session.append(
-              SyntaxNodeKind::If,
-              @session.source_span(arm.keyword.span.start_byte, ending.span.end_byte),
-              children: [arm.condition, then_body, branch],
-              end_span: ending.span
-            )
+          marker = @session.current_token
+          unless marker && marker.kind.keyword? && marker.value == "elsif"
+            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected elsif marker")
           end
-          next_if.not_nil!
-        ensure
-          @case_control_states.pop if case_state
+          @session.consume_item
+          current_keyword = marker.not_nil!
         end
+
+        else_token = @session.current_token if control_keyword?("else")
+        else_statements = [] of NodeRef
+        if else_token
+          @session.consume_item
+          unless consume_separators
+            item = @session.current_item
+            @session.unsupported(item ? item.span : @session.eof_span, "else must be followed by a control separator")
+          end
+          else_statements = @session.with_loop_transfer_body_scope do
+            parse_body(["end"], statements, StatementSlot::ControlBody)
+          end
+          if else_statements.empty?
+            @session.unsupported(else_token.not_nil!.span, "explicit else body must be nonempty")
+          end
+        end
+
+        ending = consume_end!("if")
+        terminal_else = if else_statements.empty?
+                          body_node([] of NodeRef, ending.span.start_byte)
+                        else
+                          body_node(else_statements, ending.span.start_byte)
+                        end
+        next_if = nil.as(NodeRef?)
+        (arms.size - 1).downto(0) do |index|
+          arm = arms[index]
+          branch_start = if next_arm = arms[index + 1]?
+                           next_arm.keyword.span.start_byte
+                         elsif else_token
+                           else_token.not_nil!.span.start_byte
+                         else
+                           ending.span.start_byte
+                         end
+          then_body = body_node(arm.statements, branch_start)
+          branch = next_if || terminal_else
+          next_if = @session.append(
+            SyntaxNodeKind::If,
+            @session.source_span(arm.keyword.span.start_byte, ending.span.end_byte),
+            children: [arm.condition, then_body, branch],
+            end_span: ending.span
+          )
+        end
+        next_if.not_nil!
       end
     end
 
@@ -305,7 +271,7 @@ module AdamasV2
                     end
         body = begin
           @session.with_loop_transfer_body_scope do
-            parse_body(["end"], statements, nil, body_slot)
+            parse_body(["end"], statements, body_slot)
           end
         end
         ending = consume_end!("while")
@@ -420,10 +386,9 @@ module AdamasV2
     private def parse_body(
       stop_words : Array(String),
       statements : StatementContinuation,
-      case_state : CaseControlState?,
       slot_override : StatementSlot? = nil,
     ) : Array(NodeRef)
-      body_slot = slot_override || (case_state ? StatementSlot::CaseControlThenBody : StatementSlot::ControlBody)
+      body_slot = slot_override || StatementSlot::ControlBody
       @statement_body_parser.parse_control_sequence(
         stop_words,
         statements,
@@ -433,11 +398,11 @@ module AdamasV2
         "same-line method control body is outside the SourceSpan slice",
         "method control body form is outside the SourceSpan slice"
       ) do
-        consume_separators(case_state)
+        consume_separators
       end
     end
 
-    private def consume_separators(case_state : CaseControlState? = nil) : Bool
+    private def consume_separators : Bool
       separated = false
       loop do
         @session.skip_horizontal_and_comments
@@ -451,7 +416,6 @@ module AdamasV2
           end
         when ParseToken
           if item.kind.semicolon?
-            case_state.try { |state| state.first_semicolon ||= item.span }
             @session.consume_item
             separated = true
           else
@@ -462,10 +426,6 @@ module AdamasV2
         end
       end
       separated
-    end
-
-    private def case_control_slot?(slot : StatementSlot) : Bool
-      slot.in?(StatementSlot::DirectMethodBody, StatementSlot::CaseArmBody, StatementSlot::CaseControlThenBody)
     end
 
     private def body_node(statements : Array(NodeRef), empty_anchor : Int64) : NodeRef

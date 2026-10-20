@@ -328,41 +328,171 @@ describe "visibility-wrapped self Case with inline arm statements" do
     end
   end
 
-  it "keeps control, callback, generic-signature, and separator refusals tree-free" do
-    sources = [
-      {
-        "control-ancestor",
-        "class C\n  private def self.run(value : Int32) : Int32\n    if value > 0\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n",
-      },
-      {
-        "call-block-body",
-        "class C\n  private def self.run(value : Int32) : Int32\n    value.tap do\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n",
-      },
-      {
-        "semicolon-after-then",
-        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then value; value\n    else value\n    end\n  end\nend\n",
-      },
-      {
-        "second-statement-after-then",
-        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1 2\n    else 0\n    end\n  end\nend\n",
-      },
-      {
-        "second-later-line-statement-after-then",
-        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n      2\n    else 0\n    end\n  end\nend\n",
-      },
-      {
-        "second-later-line-statement-after-inline-else",
-        "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n    else 0\n      2\n    end\n  end\nend\n",
-      },
-      {
-        "generic-signature",
-        "class C\n  private def self.run(value : Array(Int32)) : Int32\n    case value\n    when 0 then 1\n    else 0\n    end\n  end\nend\n",
-      },
-    ]
+  it "admits a Case under control in a private self method" do
+    source = "class C\n  private def self.run(value : Int32) : Int32\n    if value > 0\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n"
+    result = visibility_self_case_parse(source, "control-ancestor")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.case?).should eq(1)
 
-    sources.each do |label, source|
-      visibility_self_case_assert_tree_free_refusal(source, label)
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    method = tree.resolve(wrapper.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    statements = tree.resolve(method_body.children.first)
+    control = if statements.kind.expressions?
+                statements.children.size.should eq(1)
+                tree.resolve(statements.children.first)
+              else
+                statements
+              end
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    case_node = tree.resolve(control.children[1])
+    case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    visibility_self_case_source_at(source, case_node.span).should start_with("case value")
+    ending = case_node.end_span.not_nil!
+    visibility_self_case_source_at(source, ending).should eq("end")
+    case_node.span.end_byte.should eq(ending.end_byte)
+  end
+
+  it "admits a Case in a private self-method callback body" do
+    source = "class C\n  private def self.run(value : Int32) : Int32\n    value.tap do\n      case value\n      when 0 then value\n      else value\n      end\n    end\n  end\nend\n"
+    result = visibility_self_case_parse(source, "call-block-body")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    method = tree.resolve(wrapper.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body_statement = tree.resolve(method_body.children.first)
+    body_statement.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(body_statement.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("tap")
+    callback = tree.resolve(body_statement.children.last)
+    callback.kind.block?.should be_true
+    callback.children.size.should eq(1)
+    statements = tree.resolve(callback.children.first)
+    case_node = if statements.kind.expressions?
+                  statements.children.size.should eq(1)
+                  tree.resolve(statements.children.first)
+                else
+                  statements
+                end
+    case_node.kind.case?.should be_true
+    visibility_self_case_source_at(source, case_node.span).should start_with("case value")
+    ending = case_node.end_span.not_nil!
+    visibility_self_case_source_at(source, ending).should eq("end")
+    case_node.span.end_byte.should eq(ending.end_byte)
+  end
+
+  it "keeps a semicolon-separated second statement after inline then tree-free" do
+    source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then value; value\n    else value\n    end\n  end\nend\n"
+    visibility_self_case_assert_tree_free_refusal(source, "semicolon-after-then")
+  end
+
+  it "keeps an adjacent second expression after inline then tree-free" do
+    source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1 2\n    else 0\n    end\n  end\nend\n"
+    visibility_self_case_assert_tree_free_refusal(source, "second-statement-after-then")
+  end
+
+  it "keeps a later-line second statement after inline then tree-free" do
+    source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n      2\n    else 0\n    end\n  end\nend\n"
+    visibility_self_case_assert_tree_free_refusal(source, "second-later-line-statement-after-then")
+  end
+
+  it "keeps a later-line second statement after inline else tree-free" do
+    source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n    else 0\n      2\n    end\n  end\nend\n"
+    visibility_self_case_assert_tree_free_refusal(source, "second-later-line-statement-after-inline-else")
+  end
+
+  it "admits a source-owned generic signature on a private receiver Case method" do
+    source = "class C\n  private def self.run(value : Array(Int32)) : Int32\n    case value\n    when 0 then 1\n    else 0\n    end\n  end\nend\n"
+    result = visibility_self_case_parse(source, "generic-signature")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    nominal_body = tree.resolve(root.children.last)
+    nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    nominal_body.children.size.should eq(1)
+    visibility = tree.resolve(nominal_body.children.first)
+    visibility.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+    visibility.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    visibility.children.size.should eq(1)
+
+    method = tree.resolve(visibility.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("run")
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(2)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.children.size.should eq(1)
+    generic = tree.resolve(parameter.children.first)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    visibility_self_case_source_at(source, generic.span).should eq("Array(Int32)")
+    generic.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
+    generic.children.map { |ref| visibility_self_case_source_at(source, tree.resolve(ref).span) }.should eq(["Array", "Int32"])
+    generic.children.each_with_index do |ref, index|
+      path = tree.resolve(ref)
+      path.children.size.should eq(1)
+      segment = tree.resolve(path.children.first)
+      segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+      segment.name.should eq(index == 0 ? "Array" : "Int32")
     end
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    result_type.children.size.should eq(1)
+    result_segment = tree.resolve(result_type.children.first)
+    result_segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+    result_segment.name.should eq("Int32")
+    visibility_self_case_source_at(source, result_type.span).should eq("Int32")
+    visibility_self_case_source_at(source, result_segment.span).should eq("Int32")
+
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body.children.size.should eq(1)
+    case_node = tree.resolve(method_body.children.first)
+    case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_node.children.size.should eq(3)
+    subject = tree.resolve(case_node.children.first)
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    subject.name.should eq("value")
+    case_ending = case_node.end_span.not_nil!
+    case_node.span.end_byte.should eq(case_ending.end_byte)
+    visibility_self_case_source_at(source, case_ending).should eq("end")
+
+    when_arm = tree.resolve(case_node.children[1])
+    when_arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
+    when_header, when_body = when_arm.children.map { |ref| tree.resolve(ref) }
+    when_header.kind.should eq(AdamasV2::SyntaxNodeKind::WhenHeader)
+    when_body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody)
+    visibility_self_case_source_at(source, when_header.span).should eq("when 0")
+    when_body.children.size.should eq(1)
+    visibility_self_case_source_at(source, tree.resolve(when_body.children.first).span).should eq("1")
+    else_arm = tree.resolve(case_node.children.last)
+    else_arm.kind.should eq(AdamasV2::SyntaxNodeKind::ElseArm)
+    visibility_self_case_source_at(source, else_arm.name_span.not_nil!).should eq("else")
+    else_arm.children.size.should eq(1)
+    visibility_self_case_source_at(source, tree.resolve(else_arm.children.first).span).should eq("0")
   end
 
   it "rejects forged multi-statement bodies behind inline then and else separators" do

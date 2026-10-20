@@ -21,7 +21,11 @@ private def statement_sequence_body(tree : AdamasV2::SyntaxTree, body : AdamasV2
 end
 
 private def statement_sequence_text(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
-  String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+  statement_sequence_text(tree, node.span)
+end
+
+private def statement_sequence_text(tree : AdamasV2::SyntaxTree, span : AdamasV2::SourceSpan) : String
+  String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
 describe "shared statement-sequence grammar characterization" do
@@ -125,7 +129,7 @@ describe "shared statement-sequence grammar characterization" do
     nominal_if_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
   end
 
-  it "retains the Case-control semicolon refusal" do
+  it "admits a Case statement after a semicolon in an If body" do
     result = statement_sequence_parse(<<-CR)
       class C
         def f(value : Int32) : Int32
@@ -137,10 +141,27 @@ describe "shared statement-sequence grammar characterization" do
         end
       end
       CR
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    issue_range = result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
-    issue_range.start_byte.should eq(result.revision.bytes.index(';'.ord.to_u8).not_nil!.to_i64)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find do |node|
+      node.kind.if? && statement_sequence_text(tree, node).starts_with?("if value > 0")
+    end.not_nil!
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    condition.call_form.should eq(AdamasV2::CallForm::Operator)
+    condition.name.should eq(">")
+    statement_sequence_text(tree, condition).should eq("value > 0")
+    condition_operands = condition.children.map { |ref| tree.resolve(ref) }
+    condition_operands.size.should eq(2)
+    condition_operands[0].kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    condition_operands[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    statement_sequence_text(tree, condition_operands[0]).should eq("value")
+    statement_sequence_text(tree, condition_operands[1]).should eq("0")
+    body = statement_sequence_body(tree, tree.resolve(control.children[1]))
+    body.size.should eq(1)
+    body.first.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    statement_sequence_text(tree, body.first).should start_with("case value")
+    statement_sequence_text(tree, body.first.end_span.not_nil!).should eq("end")
   end
 
   it "rejects unexpected post-statement control keywords in scalar and nominal bodies" do

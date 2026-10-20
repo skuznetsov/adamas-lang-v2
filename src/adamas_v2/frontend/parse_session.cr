@@ -31,6 +31,7 @@ module AdamasV2
     @loop_transfer_self_case_candidate : Bool
     @loop_transfer_body_depth : Int32
     @loop_transfer_callback_depth : Int32
+    @loop_transfer_case_arm_authorized : Array(Bool)
     @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
 
     def initialize(@revision : SourceRevision, @budget : ParseBudget)
@@ -60,6 +61,7 @@ module AdamasV2
       @loop_transfer_self_case_candidate = false
       @loop_transfer_body_depth = 0
       @loop_transfer_callback_depth = 0
+      @loop_transfer_case_arm_authorized = [] of Bool
       @is_a_predicate_shape_validator = nil
     end
 
@@ -496,6 +498,15 @@ module AdamasV2
       end
     end
 
+    def with_loop_transfer_case_arm_scope(authorized : Bool, &block : -> T) : T forall T
+      @loop_transfer_case_arm_authorized << authorized
+      begin
+        yield
+      ensure
+        @loop_transfer_case_arm_authorized.pop
+      end
+    end
+
     def loop_transfer_method_host? : Bool
       @loop_transfer_method_host
     end
@@ -508,16 +519,25 @@ module AdamasV2
       @loop_transfer_method_host && (@loop_transfer_direct_root || @loop_transfer_body_depth > 0 || @loop_transfer_callback_depth > 0)
     end
 
-    def loop_transfer_case_authorized? : Bool
+    # Expression-position Case has no statement slot to carry loop-transfer
+    # authority. Seed its arm parser from the active method/body facts; the
+    # immutable LoopTransferOwnershipValidator still authenticates the exact
+    # published Case ancestry before a tree can escape.
+    def loop_transfer_case_expression_authorized? : Bool
       loop_transfer_body_authorized? || (@loop_transfer_method_host && @loop_transfer_self_case_candidate)
     end
 
     def loop_transfer_statement_authorized?(slot : StatementSlot) : Bool
       return false unless @loop_transfer_method_host
       return true if @loop_transfer_callback_depth > 0 && slot == StatementSlot::CallBlockBody
-      return true if @loop_transfer_body_depth > 0 && slot.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CaseControlThenBody, StatementSlot::CallBlockBody, StatementSlot::CaseArmBody, StatementSlot::DirectSelfCaseArmBody)
+      return true if loop_transfer_case_arm_currently_authorized?
+      return true if @loop_transfer_body_depth > 0 && slot.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CallBlockBody)
       return true if @loop_transfer_direct_root && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
-      @loop_transfer_self_case_candidate && slot == StatementSlot::DirectSelfCaseArmBody
+      false
+    end
+
+    private def loop_transfer_case_arm_currently_authorized? : Bool
+      @loop_transfer_case_arm_authorized.last? == true
     end
 
     def finish(root : NodeRef) : SyntaxTree
@@ -620,6 +640,9 @@ module AdamasV2
           offender, reason = failure
           unsupported(offender.span, reason)
         end
+      end
+      if offender = ClassVariableOpAssignmentOwnershipValidator.first_unadmitted_for_parser(nodes, @source_layout)
+        unsupported(offender.span, ClassVariableOpAssignmentOwnershipValidator::FAILURE_MESSAGE)
       end
       @arena.finish(root)
     end

@@ -91,8 +91,42 @@ private def direct_self_case_promote_receiver_method(tree : AdamasV2::SyntaxTree
   AdamasV2::SyntaxTree.new(new_revision, new_arena, AdamasV2::NodeRef.new(new_arena, root_index), forged_nodes)
 end
 
+private def direct_self_case_owner_source_at(tree : AdamasV2::SyntaxTree, span : AdamasV2::SourceSpan) : String
+  String.new(tree.revision.bytes).byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
+private def direct_self_case_owner_assert_promoted_control_case(
+  tree : AdamasV2::SyntaxTree,
+  control_kind : AdamasV2::SyntaxNodeKind,
+) : Nil
+  promoted = direct_self_case_promote_receiver_method(tree, "route")
+  method = promoted.nodes.find { |node| node.kind.method_def? && node.name == "route" }.not_nil!
+  method.children.size.should eq(3)
+  promoted.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+  cases = promoted.nodes.select(&.kind.case?).sort_by(&.span.start_byte)
+  cases.size.should eq(2)
+
+  outer = cases.first
+  arm = promoted.resolve(outer.children[1])
+  arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
+  body = promoted.resolve(arm.children[1])
+  body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody)
+  body.children.size.should eq(1)
+  control = promoted.resolve(body.children.first)
+  control.kind.should eq(control_kind)
+  nested = promoted.resolve(control.children[1])
+  nested.ref.should eq(cases.last.ref)
+
+  cases.each do |case_node|
+    direct_self_case_owner_source_at(promoted, case_node.span).should start_with("case value")
+    ending = case_node.end_span.not_nil!
+    direct_self_case_owner_source_at(promoted, ending).should eq("end")
+    case_node.span.end_byte.should eq(ending.end_byte)
+  end
+end
+
 describe "direct-self Case owner and arena lookup guards" do
-  it "rejects receiver Case ancestry inherited through WhenBody, If, and nested Case" do
+  it "admits a receiver Case nested beneath an If in a Case arm" do
     source = <<-CRYSTAL
       class DirectSelfCaseOwnerProbe
         def route(value : Int32) : Int32
@@ -115,13 +149,12 @@ describe "direct-self Case owner and arena lookup guards" do
 
     parsed = direct_self_case_owner_parse(source)
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    error = expect_raises(ArgumentError) do
-      direct_self_case_promote_receiver_method(parsed.tree.not_nil!, "route")
-    end
-    error.message.not_nil!.should contain("receiver Case arms cannot inherit a nested Case grant through If/Unless")
+    direct_self_case_owner_assert_promoted_control_case(
+      parsed.tree.not_nil!, AdamasV2::SyntaxNodeKind::If
+    )
   end
 
-  it "rejects receiver Case ancestry inherited through WhenBody, Unless, and nested Case" do
+  it "admits a receiver Case nested beneath an Unless in a Case arm" do
     source = <<-CRYSTAL
       class DirectSelfCaseOwnerProbe
         def route(value : Int32) : Int32
@@ -144,10 +177,9 @@ describe "direct-self Case owner and arena lookup guards" do
 
     parsed = direct_self_case_owner_parse(source)
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    error = expect_raises(ArgumentError) do
-      direct_self_case_promote_receiver_method(parsed.tree.not_nil!, "route")
-    end
-    error.message.not_nil!.should contain("receiver Case arms cannot inherit a nested Case grant through If/Unless")
+    direct_self_case_owner_assert_promoted_control_case(
+      parsed.tree.not_nil!, AdamasV2::SyntaxNodeKind::Unless
+    )
   end
 
   it "authenticates one-node lookup handles before indexing the arena" do

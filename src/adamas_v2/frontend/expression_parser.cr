@@ -631,7 +631,7 @@ module AdamasV2
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)
         else
-          if token.value.in?("if", "while")
+          if token.value.in?("if", "while", "case")
             if control_expression = @scalar_control_expression
               if expression = control_expression.call(token, context)
                 return expression

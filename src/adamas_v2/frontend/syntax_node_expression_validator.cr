@@ -27,7 +27,8 @@ module AdamasV2
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
-        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral)
+        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
+        SyntaxNodeKind::Case)
     end
 
     def self.receiver_expression_kind?(kind : SyntaxNodeKind) : Bool
@@ -196,6 +197,9 @@ module AdamasV2
       when .assign?
         target = children.first?
         value = children.last?
+        if value && value.kind.expressions?
+          raise ArgumentError.new("Assign value must be one expression, not a statement list")
+        end
         nominal_constant = target.try(&.kind.path?) == true
         valid_target = target && (target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ClassVariable) || nominal_constant)
         valid_layout = if target && value && nominal_constant

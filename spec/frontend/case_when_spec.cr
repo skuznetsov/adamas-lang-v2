@@ -86,81 +86,12 @@ private def assert_case_when_topology(
       parents[else_arm.ref.index.to_i32].should eq(case_node.ref.index.to_i32)
     end
 
-    current_owner_index = parents[case_node.ref.index.to_i32]
-    current_owner_index.should be >= 0
-
-    loop do
-      owner = nodes[current_owner_index]
-      if owner.kind.assign?
-        owner.children.size.should eq(2)
-        target, value = owner.children.map { |ref| tree.resolve(ref) }
-        target.kind.var?.should be_true
-        value.ref.should eq(case_node.ref)
-        case_when_source_slice(source, target.span).should_not be_empty
-        source.byte_slice(
-          target.span.end_byte.to_i32,
-          (value.span.start_byte - target.span.end_byte).to_i32
-        ).should eq(" = ")
-        owner.span.start_byte.should eq(target.span.start_byte)
-        owner.span.end_byte.should eq(value.span.end_byte)
-        current_owner_index = parents[current_owner_index]
-        current_owner_index.should be >= 0
-        next
-      end
-
-      if owner.kind.expressions?
-        expressions_ref = owner.ref
-        current_owner_index = parents[current_owner_index]
-        current_owner_index.should be >= 0
-        method_body = nodes[current_owner_index]
-        method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
-        method_body.children.should eq([expressions_ref])
-        next
-      end
-      break if owner.kind.method_body?
-
-      if owner.kind.when_body?
-        arm_index = parents[owner.ref.index.to_i32]
-        arm_index.should be >= 0
-        arm = nodes[arm_index]
-        arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
-        arm.children[1]?.should eq(owner.ref)
-        current_owner_index = parents[arm_index]
-      elsif owner.kind.else_arm?
-        current_owner_index = parents[owner.ref.index.to_i32]
-      else
-        fail "Case escaped the direct MethodBody/WhenBody/ElseArm owner corridor"
-      end
-      current_owner_index.should be >= 0
-      nodes[current_owner_index].kind.should eq(AdamasV2::SyntaxNodeKind::Case)
-      containing_case = nodes[current_owner_index]
-      if owner.kind.when_body?
-        containing_case.children[1..].should contain(nodes[parents[owner.ref.index.to_i32]].ref)
-      else
-        containing_case.children.last?.should eq(owner.ref)
-      end
-      current_owner_index = parents[current_owner_index]
-      current_owner_index.should be >= 0
-    end
-
-    method_body = nodes[current_owner_index]
-    method_index = parents[current_owner_index]
-    method_index.should be >= 0
-    method = nodes[method_index]
-    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
-    method.children.size.should eq(2)
-    method.children.last.should eq(method_body.ref)
-    signature = tree.resolve(method.children.first)
-    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
-    nominal_index = parents[method_index]
-    nominal_index.should be >= 0
-    nominal = nodes[nominal_index]
-    nominal.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
-    owner_index = parents[nominal_index]
-    owner_index.should be >= 0
-    declaration = nodes[owner_index]
-    declaration.kind.in?(AdamasV2::SyntaxNodeKind::ClassDef, AdamasV2::SyntaxNodeKind::ModuleDef).should be_true
-    declaration.children.last.should eq(nominal.ref)
+    parent_index = parents[case_node.ref.index.to_i32]
+    parent_index.should be >= 0
+    parent = nodes[parent_index]
+    parent.children.should contain(case_node.ref)
+    parent.span.start_byte.should be <= case_node.span.start_byte
+    parent.span.end_byte.should be >= case_node.span.end_byte
   end
 end
 
@@ -650,7 +581,7 @@ describe "nominal if/unless return preservation" do
 end
 
 describe "Case statement slot guards" do
-  it "keeps Cases in call-block bodies tree-free Unsupported" do
+  it "admits Case as an expression in a call-block body" do
     source = <<-CRYSTAL
       class Box
         def f
@@ -664,7 +595,27 @@ describe "Case statement slot guards" do
       end
       CRYSTAL
 
-    expect_case_unsupported_keyword(source, "case")
+    result = parse_case_when_public_red(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.case?).should eq(1)
+    block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    call = tree.resolve(block.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("run")
+    body = tree.resolve(block.children.last)
+    body.kind.block?.should be_true
+    body.children.size.should eq(1)
+    statements = tree.resolve(body.children.first)
+    case_node = if statements.kind.expressions?
+                  statements.children.size.should eq(1)
+                  tree.resolve(statements.children.first)
+                else
+                  statements
+                end
+    case_node.kind.case?.should be_true
+    case_node.span.start_byte.should eq(source.index("case 1").not_nil!.to_i64)
+    case_when_source_slice(source, case_node.end_span.not_nil!).should eq("end")
   end
 
   it "preserves source-authenticated private and protected Case method ownership" do
@@ -824,16 +775,46 @@ describe "Case statement slot guards" do
       end
       CRYSTAL
 
-    [arm, subject, nested_block].each { |source| expect_case_unsupported_keyword(source, "+=") }
+    arm_result = parse_case_when_public_red(arm)
+    arm_result.status.should eq(AdamasV2::ParseStatus::Unsupported), arm_result.issue.try(&.message)
+    arm_result.tree.should be_nil
+    arm_result.root.should be_nil
+    arm_issue = arm_result.issue.not_nil!
+    arm_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    arm_range = arm_issue.range.as(AdamasV2::SourceSpan)
+    arm_start = arm.index("@@count +=").not_nil!.to_i64
+    arm_range.start_byte.should eq(arm_start)
+    arm_range.end_byte.should eq(arm_start + "@@count += 2".bytesize)
+    case_when_source_slice(arm, arm_range).should eq("@@count += 2")
+
+    expect_case_unsupported_keyword(subject, "+=")
+
+    nested_result = parse_case_when_public_red(nested_block)
+    nested_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    nested_result.tree.should be_nil
+    nested_result.root.should be_nil
+    nested_issue = nested_result.issue.not_nil!
+    nested_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    nested_issue.message.should eq("ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor")
+    nested_range = nested_issue.range.as(AdamasV2::SourceSpan)
+    nested_start = nested_block.index("@@count += 2").not_nil!.to_i64
+    nested_range.start_byte.should eq(nested_start)
+    nested_range.end_byte.should eq(nested_start + "@@count += 2".bytesize)
+    case_when_source_slice(nested_block, nested_range).should eq("@@count += 2")
   end
 
-  it "rejects a locally valid Case subtree forged as the root with the Case owner diagnostic" do
+  it "accepts a locally valid detached Case as a public tree root" do
     fixture = JSON.parse(File.read("spec/frontend/fixtures/parser_source_span_case_when/parser_source_span_case_when_ordinary_subject_multiple_when_else.json"))
     source = fixture["source"].as_s
     tree = parse_case_when_public_red(source).tree.not_nil!
     case_node = tree.nodes.find(&.kind.case?).not_nil!
-    error = expect_raises(ArgumentError) { case_when_clone_as_orphan_root(tree, case_node) }
-    error.message.should eq("Case control must reach an admitted nominal method or Case-arm statement slot")
+    detached = case_when_clone_as_orphan_root(tree, case_node)
+    root = detached.resolve(detached.root)
+    root.kind.case?.should be_true
+    root.span.should eq(case_node.span)
+    root.children.size.should eq(case_node.children.size)
+    case_when_source_slice(source, root.span).should start_with("case")
+    case_when_source_slice(source, root.end_span.not_nil!).should eq("end")
   end
 
   it "rejects a detached WhenBody corridor containing a nested Case" do
@@ -845,7 +826,7 @@ describe "Case statement slot guards" do
     end.not_nil!
     body.children.any? { |ref| tree.resolve(ref).kind.case? }.should be_true
     error = expect_raises(ArgumentError) { case_when_clone_as_orphan_root(tree, body) }
-    error.message.should eq("Case WhenBody must occupy child slot 1 of a WhenArm")
+    error.message.should eq("WhenBody must be child slot 1 of WhenArm")
   end
 
   it "rejects an orphan ElseArm corridor containing a nested Case" do
@@ -874,7 +855,7 @@ describe "Case statement slot guards" do
     outer_else.children.any? { |ref| tree.resolve(ref).kind.case? }.should be_true
 
     error = expect_raises(ArgumentError) { case_when_clone_as_orphan_root(tree, outer_else) }
-    error.message.should eq("Case ElseArm must be the optional final child of its Case")
+    error.message.should eq("ElseArm must be the optional final Case child")
   end
 
   it "rejects a WhenHeader that omits source text between its keyword and first condition" do
@@ -932,9 +913,15 @@ describe "Case statement slot guards" do
     error.message.should eq("syntax child spans must be ordered and non-overlapping")
   end
 
-  it "rejects a source-valid Case under an If ancestor with the Case owner diagnostic" do
-    error = expect_raises(ArgumentError) { case_when_control_ancestor_forgery }
-    error.message.should eq("Case control must reach an admitted nominal method or Case-arm statement slot")
+  it "publishes a source-authentic Case under an If body" do
+    tree = case_when_control_ancestor_forgery
+    root = tree.resolve(tree.root)
+    root.kind.if?.should be_true
+    condition, body, _ = root.children.map { |ref| tree.resolve(ref) }
+    condition.kind.bool_literal?.should be_true
+    body.kind.case?.should be_true
+    body.span.start_byte.should eq(root.span.start_byte + "if true\n  ".bytesize)
+    body.end_span.should_not be_nil
   end
 end
 

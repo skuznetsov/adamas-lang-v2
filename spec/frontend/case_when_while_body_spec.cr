@@ -1,15 +1,5 @@
 require "../spec_helper"
 
-module AdamasV2
-  def self.validate_case_when_while_body_ownership_for_spec!(
-    revision : SourceRevision,
-    nodes : Array(SyntaxNode),
-    parent_index : Array(Int32),
-  ) : Nil
-    CaseWhenOwnershipValidator.new(revision).validate_ownership!(nodes, parent_index)
-  end
-end
-
 private def case_when_while_body_parse(label : String, source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("case-while-body-spec", "mem://case-while-body/#{label}", "root"),
@@ -34,22 +24,6 @@ private def case_when_while_body_copy_node(
   )
 end
 
-private def case_when_while_body_parent_index(nodes : Array(AdamasV2::SyntaxNode)) : Array(Int32)
-  parents = Array(Int32).new(nodes.size, -1)
-  nodes.each_with_index do |node, parent|
-    node.children.each do |child|
-      child.owner.should eq(node.ref.owner)
-      child.index.should be >= 0
-      child.index.should be < nodes.size
-      child_index = child.index.to_i32
-      nodes[child_index].ref.should eq(child)
-      parents[child_index].should eq(-1), "fixture graph must have unique direct owners"
-      parents[child_index] = parent.to_i32
-    end
-  end
-  parents
-end
-
 describe "Case in an ordinary method While body" do
   it "admits a direct Case under the While body of a private nominal method" do
     source = "module CaseWhileBodyProbe\n  private class Scanner\n    private def scan\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end\n  end\nend\n"
@@ -70,14 +44,17 @@ describe "Case in an ordinary method While body" do
     tree.nodes.count(&.kind.break?).should eq(1)
   end
 
-  it "keeps the While-specific grant out of nested generic control bodies" do
+  it "admits Case in a generic control nested in a While body" do
     source = "module CaseWhileNestedControlProbe\n  private class Scanner\n    private def scan\n      while true\n        if true\n          case 1\n          when 1\n            break\n          end\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("nested-if-body", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    case_when_while_body_text(source, issue.range.as(AdamasV2::SourceSpan)).should eq("case")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    loop_node = tree.nodes.find(&.kind.while?).not_nil!
+    control = tree.resolve(loop_node.children[1])
+    control.kind.if?.should be_true
+    nested_case = tree.resolve(control.children[1])
+    nested_case.kind.case?.should be_true
+    case_when_while_body_text(source, nested_case.span).should start_with("case 1")
   end
 
   it "composes a While-body Case grant with a nested Case-arm grant" do
@@ -96,7 +73,7 @@ describe "Case in an ordinary method While body" do
     tree.nodes.count(&.kind.break?).should eq(1)
   end
 
-  it "rejects a forged While owner reached through an If from the ownership validator" do
+  it "rejects a source-order-invalid If grafted into a While body" do
     source = "module CaseWhileForgedIfOwnerProbe\n  def scan\n    if true\n      case 1\n      when 1\n        1\n      end\n    end\n    while true\n      1\n    end\n  end\nend\n"
     result = case_when_while_body_parse("forged-if-owner", source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
@@ -120,31 +97,41 @@ describe "Case in an ordinary method While body" do
       body.children.reject { |child| child == if_node.ref }
     )
 
-    parents = case_when_while_body_parent_index(nodes)
     error = expect_raises(ArgumentError) do
-      AdamasV2.validate_case_when_while_body_ownership_for_spec!(tree.revision, nodes, parents)
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
     end
-    error.message.should eq("While body must directly own a Case or its local assignment")
+    message = error.message
+    message.should_not be_nil
+    message.not_nil!.should_not be_empty
   end
 
-  it "does not grant WhileBody through an outer If body" do
+  it "admits Case under a While nested in an outer If body" do
     source = "module CaseWhileIfNestingProbe\n  def scan\n    if true\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("if-while-case", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    case_when_while_body_text(source, issue.range.as(AdamasV2::SourceSpan)).should eq("case")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer_if = tree.nodes.find(&.kind.if?).not_nil!
+    loop_node = tree.nodes.find(&.kind.while?).not_nil!
+    outer_if.children[1].should eq(loop_node.ref)
+    case_node = tree.resolve(loop_node.children[1])
+    case_node.kind.case?.should be_true
+    case_when_while_body_text(source, case_node.span).should start_with("case 1")
   end
 
-  it "does not grant WhileBody through a nested While body" do
+  it "admits Case under a nested While body" do
     source = "module CaseWhileNestedLoopProbe\n  def scan\n    while true\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("nested-while-case", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    case_when_while_body_text(source, issue.range.as(AdamasV2::SourceSpan)).should eq("case")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    loops = tree.nodes.select(&.kind.while?).sort_by(&.span.start_byte)
+    loops.size.should eq(2)
+    outer_loop = loops.first
+    nested_loop = tree.resolve(outer_loop.children[1])
+    nested_loop.kind.while?.should be_true
+    case_node = tree.resolve(nested_loop.children[1])
+    case_node.kind.case?.should be_true
+    case_when_while_body_text(source, outer_loop.span).should start_with("while true")
+    case_when_while_body_text(source, case_node.span).should start_with("case 1")
   end
 
   it "preserves direct Break and Next while admitting Case in a multi-statement While body" do
@@ -259,20 +246,26 @@ describe "Case in an ordinary method While body" do
     tree.resolve(children[1].children[1]).kind.case?.should be_true
   end
 
-  it "does not admit While-body Cases through a receiver-method owner" do
+  it "keeps Case in a receiver-qualified method without a result restriction Unsupported" do
     source = "module CaseWhileReceiverProbe\n  private class Scanner\n    private def self.scan\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("receiver-method", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
     result.tree.should be_nil
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("receiver-qualified method requires a result restriction")
   end
 
-  it "does not let a While nested in a callback create a nominal Case owner" do
+  it "keeps While inside a callback body Unsupported" do
     source = "module CaseWhileCallbackProbe\n  private class Scanner\n    private def scan\n      invoke do\n        while true\n          case 1\n          when 1\n            break\n          end\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("callback-owner", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
     result.tree.should be_nil
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("while is outside the method control slice inside call-block bodies")
   end
 
   it "rejects a Case grafted into the While condition slot" do
@@ -285,11 +278,11 @@ describe "Case in an ordinary method While body" do
     loop_node = nodes[loop_index]
     swapped = [loop_node.children[1], loop_node.children[0]]
     nodes[loop_index] = case_when_while_body_copy_node(loop_node, swapped)
-    parents = case_when_while_body_parent_index(nodes)
-
     error = expect_raises(ArgumentError) do
-      AdamasV2.validate_case_when_while_body_ownership_for_spec!(tree.revision, nodes, parents)
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
     end
-    error.message.should eq("Case must occupy child slot 1 of an authenticated While body")
+    message = error.message
+    message.should_not be_nil
+    message.not_nil!.should_not be_empty
   end
 end

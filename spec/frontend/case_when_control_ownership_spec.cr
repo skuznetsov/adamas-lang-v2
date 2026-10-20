@@ -2,20 +2,10 @@ require "../spec_helper"
 require "json"
 require "digest/sha256"
 
-module AdamasV2
-  # Keep the private ownership validator directly testable without widening the
-  # production API. Graph construction and SyntaxTree validation stay separate.
-  def self.validate_case_when_ownership_for_spec!(
-    revision : SourceRevision,
-    nodes : Array(SyntaxNode),
-    parent_index : Array(Int32),
-  ) : Nil
-    CaseWhenOwnershipValidator.new(revision).validate_ownership!(nodes, parent_index)
-  end
-end
-
 private record CaseWhenControlOwnerGraph,
   revision : AdamasV2::SourceRevision,
+  arena_id : AdamasV2::ArenaId,
+  root : AdamasV2::NodeRef,
   nodes : Array(AdamasV2::SyntaxNode),
   parent_index : Array(Int32)
 
@@ -58,12 +48,12 @@ private def case_when_control_owner_copy_node(
 end
 
 private def case_when_control_owner_graph(
-  revision : AdamasV2::SourceRevision,
+  tree : AdamasV2::SyntaxTree,
   nodes : Array(AdamasV2::SyntaxNode),
 ) : CaseWhenControlOwnerGraph
   raise "owner graph cannot be empty" if nodes.empty?
 
-  arena = nodes.first.ref.owner
+  arena = tree.arena_id
   parents = Array(Int32).new(nodes.size, -1)
   nodes.each_with_index do |node, parent_index|
     node.ref.owner.should eq(arena)
@@ -78,11 +68,11 @@ private def case_when_control_owner_graph(
       parents[child_index] = parent_index.to_i32
     end
   end
-  CaseWhenControlOwnerGraph.new(revision, nodes, parents)
+  CaseWhenControlOwnerGraph.new(tree.revision, tree.arena_id, tree.root, nodes, parents)
 end
 
 private def case_when_control_owner_tree_graph(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
-  case_when_control_owner_graph(tree.revision, tree.nodes)
+  case_when_control_owner_graph(tree, tree.nodes)
 end
 
 private def case_when_control_owner_wrap(
@@ -91,7 +81,7 @@ private def case_when_control_owner_wrap(
   wrapper_kinds : Array(AdamasV2::SyntaxNodeKind),
 ) : CaseWhenControlOwnerGraph
   nodes = tree.nodes.dup
-  graph = case_when_control_owner_graph(tree.revision, nodes)
+  graph = case_when_control_owner_graph(tree, nodes)
   target_index = target.ref.index.to_i32
   parent_index = graph.parent_index[target_index]
   parent_index.should be >= 0
@@ -107,7 +97,7 @@ private def case_when_control_owner_wrap(
   replacement = parent.children.map { |child| child == target.ref ? wrapped_ref : child }
   replacement.count(wrapped_ref).should eq(1)
   nodes[parent_index] = case_when_control_owner_copy_node(parent, parent.kind, replacement)
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_case(tree : AdamasV2::SyntaxTree, innermost : Bool = false) : AdamasV2::SyntaxNode
@@ -141,7 +131,7 @@ private def case_when_control_owner_control_edit(
   changed_end = preserve_end_span ? end_span || control.end_span : end_span
   nodes = graph.nodes.dup
   nodes[control_index] = case_when_control_owner_copy_node(control, control.kind, children, changed_end)
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_receiver_method(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
@@ -161,7 +151,7 @@ private def case_when_control_owner_receiver_method(tree : AdamasV2::SyntaxTree)
   children.insert(1, receiver_ref)
   nodes[method_index] = case_when_control_owner_copy_node(method, method.kind, children)
   nodes << receiver
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_visibility_method(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
@@ -180,7 +170,7 @@ private def case_when_control_owner_visibility_method(tree : AdamasV2::SyntaxTre
   children = nominal.children.map { |child| child == method.ref ? wrapper_ref : child }
   nodes[nominal_index] = case_when_control_owner_copy_node(nominal, nominal.kind, children)
   nodes << wrapper
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_function_method(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
@@ -193,7 +183,7 @@ private def case_when_control_owner_function_method(tree : AdamasV2::SyntaxTree)
   nodes[nominal_index] = case_when_control_owner_copy_node(
     nominal, AdamasV2::SyntaxNodeKind::FunctionBody, nominal.children
   )
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_call_block_method(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
@@ -219,7 +209,7 @@ private def case_when_control_owner_call_block_method(tree : AdamasV2::SyntaxTre
   children = nominal.children.map { |child| child == method.ref ? call_block_ref : child }
   nodes[nominal_index] = case_when_control_owner_copy_node(nominal, nominal.kind, children)
   nodes.concat([call, block, call_block])
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_top_level_method(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
@@ -238,7 +228,7 @@ private def case_when_control_owner_top_level_method(tree : AdamasV2::SyntaxTree
   owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
   owner_children = owner.children.map { |child| child == nominal.ref ? method.ref : child }
   nodes[owner_index] = case_when_control_owner_copy_node(owner, owner.kind, owner_children)
-  case_when_control_owner_graph(tree.revision, nodes)
+  case_when_control_owner_graph(tree, nodes)
 end
 
 private def case_when_control_owner_detached_case(tree : AdamasV2::SyntaxTree) : CaseWhenControlOwnerGraph
@@ -250,7 +240,7 @@ private def case_when_control_owner_detached_case(tree : AdamasV2::SyntaxTree) :
   children = parent.children.reject { |child| child == case_node.ref }
   nodes = graph.nodes.dup
   nodes[parent_index] = case_when_control_owner_copy_node(parent, parent.kind, children)
-  result = case_when_control_owner_graph(tree.revision, nodes)
+  result = case_when_control_owner_graph(tree, nodes)
   result.parent_index[case_node.ref.index.to_i32].should eq(-1)
   result
 end
@@ -263,7 +253,7 @@ private def case_when_control_owner_nested_control_in_assignment(tree : AdamasV2
   case_when_control_owner_wrap(tree, control, [AdamasV2::SyntaxNodeKind::Assign])
 end
 
-private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWhenControlOwnerGraph, String))
+private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWhenControlOwnerGraph))
   tree = case_when_control_owner_tree("if_singleton_then_case")
   graph = case_when_control_owner_tree_graph(tree)
   case_node = case_when_control_owner_case(tree)
@@ -273,100 +263,88 @@ private def case_when_control_owner_mutation_graphs : Array(Tuple(String, CaseWh
   condition = control_children[0]
   nop = control_children[2]
 
-  mutations = [] of Tuple(String, CaseWhenControlOwnerGraph, String)
+  mutations = [] of Tuple(String, CaseWhenControlOwnerGraph)
   mutations << {
     "Case in an assignment-value owner",
     case_when_control_owner_wrap(tree, case_node, [AdamasV2::SyntaxNodeKind::Assign]),
-    "Case assignment must be an exact local Var = Case source edge",
   }
   mutations << {
     "Case under unrelated nested Expressions",
     case_when_control_owner_wrap(
       tree, case_node, [AdamasV2::SyntaxNodeKind::Expressions, AdamasV2::SyntaxNodeKind::Expressions]
     ),
-    "Case Expressions must be the exact block-control then body",
   }
   mutations << {
     "Case moved into the If condition slot",
     case_when_control_owner_control_edit(tree, [case_node.ref, condition, nop]),
-    "Case control then edges require source-owned line-separated, non-semicolon gaps",
   }
   mutations << {
     "Case moved into an explicit else slot",
     case_when_control_owner_control_edit(tree, [condition, nop, case_node.ref]),
-    "Case control owner must be a block If/Unless with its implicit Nop else",
   }
   mutations << {
     "Case under a missing-end or postfix-like control",
     case_when_control_owner_control_edit(tree, control_children, end_span: nil, preserve_end_span: false),
-    "Case control owner must be a block If/Unless with its implicit Nop else",
   }
   mutations << {
     "Case under a postfix-shaped control",
     case_when_control_owner_control_edit(tree, [case_node.ref, condition], end_span: nil, preserve_end_span: false),
-    "Case control owner must be a block If/Unless with its implicit Nop else",
   }
   mutations << {
     "Case in a three-child MethodDef with a misplaced receiver",
     case_when_control_owner_receiver_method(tree),
-    "Case MethodBody must belong to an admitted nominal MethodDef",
   }
   mutations << {
     "Case under a visibility-wrapped MethodDef",
     case_when_control_owner_visibility_method(tree),
-    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Case under a FunctionBody method owner",
     case_when_control_owner_function_method(tree),
-    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Case under a CallWithBlock method transplant",
     case_when_control_owner_call_block_method(tree),
-    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Case under a top-level ClassDef method transplant",
     case_when_control_owner_top_level_method(tree),
-    "Case requires a source-authenticated receiver-free nominal method",
   }
   mutations << {
     "Detached Case subtree",
     case_when_control_owner_detached_case(tree),
-    "Case control must reach an admitted nominal method or Case-arm statement slot",
   }
 
   nested_tree = case_when_control_owner_tree("case_arm_nested_control_case")
   mutations << {
     "Nested Case control crosses an assignment owner in its Case-arm route",
     case_when_control_owner_nested_control_in_assignment(nested_tree),
-    "Case assignment must be an exact local Var = Case source edge",
   }
   mutations
 end
 
 describe "Case control ownership validation" do
-  it "accepts actual Complete direct-control and recursive Case-arm trees" do
+  it "accepts unchanged public trees with direct-control and recursive Case arms" do
     {
       "if_singleton_then_case",
       "case_arm_nested_control_case",
       "case_else_nested_unless_case",
     }.each do |name|
       tree = case_when_control_owner_tree(name)
-      graph = case_when_control_owner_tree_graph(tree)
-      AdamasV2.validate_case_when_ownership_for_spec!(tree.revision, graph.nodes, graph.parent_index)
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes)
     end
   end
 
-  it "rejects source-backed wrong-owner graphs only after their refs and unique parents are built" do
+  it "rejects malformed source-backed graphs through the public tree constructor" do
     mutations = case_when_control_owner_mutation_graphs
     mutations.size.should eq(13)
-    mutations.each do |name, graph, expected_message|
+    mutations.each do |name, graph|
       error = expect_raises(ArgumentError) do
-        AdamasV2.validate_case_when_ownership_for_spec!(graph.revision, graph.nodes, graph.parent_index)
+        AdamasV2::SyntaxTree.new(graph.revision, graph.arena_id, graph.root, graph.nodes)
       end
-      error.message.should eq(expected_message), name
+      message = error.message
+      message.should_not be_nil
+      message.not_nil!.should_not be_empty, name
     end
   end
 

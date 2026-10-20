@@ -240,7 +240,28 @@ setter misclassification is retained as a failed historical gate, not a current
 result. See the [assignment SDD](docs/COMMON_ASSIGNMENT_GRAMMAR_SDD.md) for
 exact gate lineage and source-association limits. This slice adds no assignment
 evaluation, native/wire support, full Crystal compatibility, or bootstrap
-evidence. The next bounded frontier is common Case expression grammar.
+evidence.
+
+Common Case expression grammar is **VERIFIED within the measured syntax,
+local source-role, refusal, and regression scope**. Case uses the common atom
+and statement sequence paths; local Case/When source checks and independent
+MethodDef, class-variable, and loop-transfer guards remain. Full-03 passed
+2,831 examples with zero failures/errors/pending, including the migrated
+legacy checks and four Assign-value source-boundary regressions. Authentic
+Case/scalar statement-list forgeries were RED before the single-expression
+role guard and are now rejected; unchanged rebased and grouped controls pass.
+The measured adversary verdict is ROBUST within that scope. Format-04 passed
+35 paths. Capture-03 remains Stable / NotReady / Rejected at 190 units
+(46 Complete / 144 Unsupported / 0 Rejected), without Complete regressions or
+S1 evidence. Its original runner exited one on a stale cleanup path guard;
+the immutable capture receipt and separate audited cleanup recovery are
+retained. Full input audit: `85598572c862cbf87ebe869448609ba9a1f81625dd2f67881371c2c48b823ea1`.
+See the [Case SDD](docs/COMMON_CASE_GRAMMAR_SDD.md) for command, lineage,
+recovery evidence, decay trigger, and remaining token-coverage limits. The
+next grammar frontier is common If/Unless: Pin25 has 22 ASTs and three
+SyntaxErrors; the candidate baseline has 12 passes, eight failures, and five
+end-span assertion errors, alongside 74 passing legacy checks. Case semantics,
+native/wire support, full Crystal compatibility, and bootstrap remain open.
 
 Common nonempty array elements are **VERIFIED only within the parser,
 source-ownership, immutable-tree adversary, and native/V4/V5 refusal scope**

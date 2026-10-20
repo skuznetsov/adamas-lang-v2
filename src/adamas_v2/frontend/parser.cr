@@ -53,7 +53,9 @@ module AdamasV2
       @statement_body_parser = StatementBodyParser.new(@session)
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
       scalar_control_expression = ->(token : ParseToken, context : StatementContext) do
-        if context.top_level? || context.function_body? || context.control_body?
+        if token.kind.keyword? && token.value == "case"
+          parse_case_statement(token, context, @session.loop_transfer_case_expression_authorized?)
+        elsif context.top_level? || context.function_body? || context.control_body?
           case token.value
           when "if"
             parse_if(token, context)
@@ -84,13 +86,8 @@ module AdamasV2
                             end
           parse_statement(context, visibility_slot, false, true)
         end,
-        ->(context : StatementContext, slot : StatementSlot) do
-          receiver_slot = if slot == StatementSlot::VisibilitySelfCaseMethodBody
-                            StatementSlot::VisibilitySelfCaseMethodBody
-                          else
-                            StatementSlot::Disabled
-                          end
-          parse_statement(context, receiver_slot, false, true, true)
+        ->(context : StatementContext, _slot : StatementSlot) do
+          parse_statement(context, StatementSlot::Disabled, false, true, true)
         end,
         proc_body_statements
       )
@@ -292,17 +289,6 @@ module AdamasV2
         )
       end
 
-      if token.kind.keyword? && token.value == "case"
-        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody,
-                 StatementSlot::CaseArmBody, StatementSlot::VisibilityCaseArmBody, StatementSlot::CaseControlThenBody,
-                 StatementSlot::WhileBody,
-                 StatementSlot::DirectSelfCaseMethodBody, StatementSlot::DirectSelfCaseArmBody,
-                 StatementSlot::VisibilitySelfCaseMethodBody, StatementSlot::VisibilitySelfCaseArmBody)
-          @session.unsupported(token.span, "case statements are outside the admitted statement slots")
-        end
-        return parse_case_statement(token, context, slot)
-      end
-
       if token.kind.keyword? && token.value == "def"
         return @function_definition_parser.parse(token, context)
       end
@@ -477,14 +463,6 @@ module AdamasV2
           end
         end
 
-        if context.method_body? && case_assignment_rhs_slot?(statement_slot) && target_token.kind.identifier?
-          if case_token = current_token
-            if case_token.kind.keyword? && case_token.value == "case"
-              next parse_case_statement(case_token, context, statement_slot)
-            end
-          end
-        end
-
         if target_token.kind.identifier? && assignment_rhs_if_statement?(context, statement_slot, statement_position) && assignment_rhs_if_keyword?
           @assignment_rhs_if_expressions.parse(rhs_context)
         elsif continuation = rhs_expression
@@ -589,11 +567,23 @@ module AdamasV2
     private def case_subject_continuation : CaseSubjectContinuation
       ->(context : StatementContext) do
         token = @session.expression_start_item(context).as?(ParseToken)
-        if token && assignment_ahead?(token)
-          parse_assignment(token, context, false, false)
-        else
-          parse_expression(context, false, false)
-        end
+        subject = if token && assignment_ahead?(token)
+                    parse_assignment(token, context, false, false)
+                  else
+                    parse_expression(context, false, false)
+                  end
+        reject_case_subject_call_with_block!(subject)
+        subject
+      end
+    end
+
+    private def reject_case_subject_call_with_block!(subject : NodeRef) : Nil
+      node = @session.node_for(subject)
+      if node.kind.call_with_block?
+        @session.unsupported(node.span, "Case subject cannot contain a CallWithBlock")
+      end
+      node.children.each do |child|
+        reject_case_subject_call_with_block!(child)
       end
     end
 
@@ -768,47 +758,18 @@ module AdamasV2
       ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, false) }
     end
 
-    private def case_body_statement_continuation : StatementContinuation
-      ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot, false) }
-    end
-
     private def parse_case_statement(
       token : ParseToken,
       context : StatementContext,
-      slot : StatementSlot,
+      loop_transfers_authorized : Bool,
     ) : NodeRef
-      @control_flow.note_case_statement!
-      parse_case = -> {
-        @case_parser.parse(
-          token,
-          context,
-          case_body_statement_continuation,
-          case_condition_continuation,
-          case_subject_continuation,
-          slot
-        )
-      }
-      if @session.loop_transfer_case_authorized?
-        @session.with_loop_transfer_body_scope { parse_case.call }
-      else
-        parse_case.call
-      end
-    end
-
-    private def case_assignment_rhs_slot?(slot : StatementSlot) : Bool
-      slot.in?(
-        StatementSlot::DirectMethodBody,
-        StatementSlot::DirectVisibilityMethodBody,
-        StatementSlot::ControlBody,
-        StatementSlot::CaseControlThenBody,
-        StatementSlot::WhileBody,
-        StatementSlot::CallBlockBody,
-        StatementSlot::CaseArmBody,
-        StatementSlot::DirectSelfCaseMethodBody,
-        StatementSlot::DirectSelfCaseArmBody,
-        StatementSlot::VisibilityCaseArmBody,
-        StatementSlot::VisibilitySelfCaseMethodBody,
-        StatementSlot::VisibilitySelfCaseArmBody
+      @case_parser.parse(
+        token,
+        context,
+        statement_continuation,
+        case_condition_continuation,
+        case_subject_continuation,
+        loop_transfers_authorized
       )
     end
 

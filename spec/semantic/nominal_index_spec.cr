@@ -605,19 +605,21 @@ describe "NominalIndexBuilder public behavioral contract" do
   end
 
   it "does not fabricate an empty index when parsing exposes no tree" do
-    source = "class Box\n  def f(value : Int32) : Int32\n    service.fetch do\n      case value\n      when 1\n        2\n      else\n        3\n      end\n    end\n    value\n  end\nend\n"
-    parsed = nominal_index_parse(source)
+    source = "class Box\n  @@count = 0\n\n  private def bump\n    @@count += 1\n  end\nend\n"
+    parsed = nominal_index_parse(source, "mem://nominal-index-visibility-free-method-write-no-tree")
     parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
     parsed.tree.should be_nil
     parsed.root.should be_nil
     issue = parsed.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("case statements are outside the admitted statement slots")
-    case_start = source.index("case value").not_nil!.to_i64
+    issue.message.should eq("ClassVariable OpAssign is only admitted at a method statement or local-assignment RHS entry")
+    expected = "+="
+    expected_start = source.index(expected).not_nil!.to_i64
     issue_range = issue.range.as(AdamasV2::SourceSpan)
     issue_range.validate_for!(parsed.revision)
-    issue_range.start_byte.should eq(case_start)
-    issue_range.end_byte.should eq(case_start + "case".bytesize)
+    issue_range.start_byte.should eq(expected_start)
+    issue_range.end_byte.should eq(expected_start + expected.bytesize)
+    String.new(parsed.revision.bytes[issue_range.start_byte.to_i...issue_range.end_byte.to_i]).should eq(expected)
     rejected = nominal_index_parse("module MissingEnd\n", "mem://rejected")
     rejected.status.should eq(AdamasV2::ParseStatus::Rejected)
     budget_revision = AdamasV2::SourceRevision.capture(

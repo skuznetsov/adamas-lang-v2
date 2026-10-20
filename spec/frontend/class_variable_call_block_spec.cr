@@ -662,11 +662,11 @@ describe "class-variable compound assignment in receiver-call blocks" do
   it "advances the bound operator-assignment source past its prior loop do stop" do
     source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
     source_bytes = File.read(source_path).to_slice.dup
-    source_bytes.size.should eq(6803)
-    Digest::SHA256.hexdigest(source_bytes).should eq("a8c6710b11ee82c0afdc26ddcf3992e91ea8ab249a74d623f2b668ec5b142737")
+    source_bytes.size.should eq(9300)
+    Digest::SHA256.hexdigest(source_bytes).should eq("315202d0c9afdd273813978ae0e015a3000af8874386dfcbb4edd6814b13e743")
 
-    old_do_start = 1427
-    old_do_end = 1429
+    old_do_start = 4019
+    old_do_end = 4021
     String.new(source_bytes[old_do_start - 5...old_do_end]).should eq("loop do")
     String.new(source_bytes[old_do_start...old_do_end]).should eq("do")
 

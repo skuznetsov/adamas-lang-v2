@@ -18,6 +18,11 @@ private def case_assignment_rhs_contains?(tree : AdamasV2::SyntaxTree, root : Ad
   tree.resolve(root).children.any? { |child| case_assignment_rhs_contains?(tree, child, target) }
 end
 
+private def case_assignment_rhs_has_case?(tree : AdamasV2::SyntaxTree, root : AdamasV2::NodeRef) : Bool
+  node = tree.resolve(root)
+  node.kind.case? || node.children.any? { |child| case_assignment_rhs_has_case?(tree, child) }
+end
+
 private def case_assignment_rhs_rebase_with_source(
   tree : AdamasV2::SyntaxTree,
   source : String,
@@ -67,7 +72,7 @@ private def case_assignment_rhs_assignment(tree : AdamasV2::SyntaxTree, target_n
     next false unless node.kind.assign? && node.children.size == 2
 
     target = tree.resolve(node.children.first)
-    target.kind.var? && target.name == target_name && tree.resolve(node.children.last).kind.case?
+    target.kind.var? && target.name == target_name && case_assignment_rhs_has_case?(tree, node.children.last)
   end.not_nil!
 end
 
@@ -290,38 +295,177 @@ describe "expression-valued Case on a local assignment RHS" do
     result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
   end
 
-  it "does not move the assignment-value Case grant into conditions or call arguments" do
+  it "admits a Case-valued assignment in an If condition and a call argument" do
     {
       {"if-condition", "if (item = case candidate.event_kind\nwhen 0\n1\nelse\n2\nend)\n  item\nend"},
       {"call-argument", "consume(item = case candidate.event_kind\nwhen 0\n1\nelse\n2\nend)"},
     }.each do |label, statement|
       source = "class CaseAssignmentProbe\n  def self.run(candidate : Candidate) : Int32\n    #{statement.gsub("\n", "\n    ")}\n  end\nend\n"
-      case_assignment_rhs_refusal(source, label)
+      result = case_assignment_rhs_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      assignment = case_assignment_rhs_assignment(tree)
+      target = tree.resolve(assignment.children.first)
+      value = tree.resolve(assignment.children.last)
+      target.kind.var?.should be_true
+      target.name.should eq("item")
+      value.kind.case?.should be_true
+      case_assignment_rhs_text(result.revision, assignment.span).should start_with("item = case candidate.event_kind")
+
+      if label == "if-condition"
+        control = tree.nodes.find(&.kind.if?).not_nil!
+        condition = tree.resolve(control.children.first)
+        condition.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+        condition.children.should eq([assignment.ref])
+        condition.end_span.should be_nil
+        condition_text = case_assignment_rhs_text(result.revision, condition.span)
+        condition_text.should start_with("(")
+        condition_text.should end_with(")")
+        condition_assignment = tree.resolve(condition.children.first)
+        condition_assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+        condition_assignment.ref.should eq(assignment.ref)
+        case_assignment_rhs_text(result.revision, condition_assignment.span).should start_with("item = case candidate.event_kind")
+        case_assignment_rhs_text(result.revision, condition_assignment.span).should end_with("end")
+      else
+        call = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+        call.children.should contain(assignment.ref)
+      end
     end
   end
 
-  it "does not grant the assignment-value Case in other whole-root and nested slots" do
+  it "keeps a Case assignment in a typed local initializer outside the common assignment slot" do
     case_value = "case flag\nwhen true\n1\nelse\n2\nend"
-    method_prefix = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n"
-    method_suffix = "\n  end\nend\n"
-    fixtures = {
-      {"typed local initializer", "item : Int32 = #{case_value}"},
-      {"Proc body", "callback = -> { item = #{case_value} }"},
-      {"parenthesized value", "item = (#{case_value})"},
-      {"operator operand", "item = 1 + (#{case_value})"},
-      {"While condition Disabled slot", "while item = #{case_value}\n  break\nend"},
-      {"Case subject Disabled slot", "case item = #{case_value}\nwhen 1\n  2\nelse\n  3\nend"},
-    }
-
-    fixtures.each do |label, statement|
-      source = method_prefix + "    " + statement.gsub("\n", "\n    ") + method_suffix
-      case_assignment_rhs_not_complete(source, label)
-    end
-
-    case_assignment_rhs_not_complete("item = #{case_value}\n", "top-level assignment")
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    item : Int32 = #{case_value.gsub("\n", "\n    ")}\n  end\nend\n"
+    case_assignment_rhs_not_complete(source, "typed-local-initializer")
   end
 
-  it "keeps a standalone Case in a callback outside the assignment-value slot" do
+  it "keeps a Case assignment in a Proc body outside this method-expression fixture" do
+    case_value = "case flag\nwhen true\n1\nelse\n2\nend"
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    callback = -> { item = #{case_value.gsub("\n", "\n    ")} }\n  end\nend\n"
+    case_assignment_rhs_not_complete(source, "proc-body")
+  end
+
+  it "admits an unparenthesized Case assignment as a While condition" do
+    case_value = "case flag\nwhen true\n1\nelse\n2\nend"
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    while item = #{case_value.gsub("\n", "\n    ")}\n      break\n    end\n  end\nend\n"
+    result = case_assignment_rhs_parse(source, "while-condition")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    loop_node = tree.nodes.find(&.kind.while?).not_nil!
+    condition, body = loop_node.children.map { |ref| tree.resolve(ref) }
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment = case_assignment_rhs_assignment(tree)
+    condition.ref.should eq(assignment.ref)
+    target, value = condition.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("item")
+    case_assignment_rhs_text(result.revision, target.span).should eq("item")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_assignment_rhs_text(result.revision, value.span).should start_with("case flag")
+    case_assignment_rhs_text(result.revision, value.end_span.not_nil!).should eq("end")
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Break)
+    case_assignment_rhs_text(result.revision, loop_node.span).should start_with("while item = case flag")
+    case_assignment_rhs_text(result.revision, loop_node.span).should end_with("end")
+  end
+
+  it "admits an unparenthesized Case assignment as a Case subject" do
+    case_value = "case flag\nwhen true\n1\nelse\n2\nend"
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    case item = #{case_value.gsub("\n", "\n    ")}\n    when 1\n      2\n    else\n      3\n    end\n  end\nend\n"
+    result = case_assignment_rhs_parse(source, "case-subject")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    assignment = case_assignment_rhs_assignment(tree)
+    outer_case = tree.nodes.find { |node| node.kind.case? && node.children.first == assignment.ref }.not_nil!
+    outer_case.children.first.should eq(assignment.ref)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("item")
+    case_assignment_rhs_text(result.revision, target.span).should eq("item")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_assignment_rhs_text(result.revision, value.span).should start_with("case flag")
+    case_assignment_rhs_text(result.revision, value.end_span.not_nil!).should eq("end")
+    case_assignment_rhs_text(result.revision, outer_case.span).should start_with("case item = case flag")
+    case_assignment_rhs_text(result.revision, outer_case.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits a top-level Case assignment as the source root" do
+    case_value = "case flag\nwhen true\n1\nelse\n2\nend"
+    source = "item = #{case_value}\n"
+    result = case_assignment_rhs_parse(source, "top-level-assignment")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    assignment = tree.resolve(tree.root)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.ref.should eq(case_assignment_rhs_assignment(tree).ref)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("item")
+    case_assignment_rhs_text(result.revision, target.span).should eq("item")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_assignment_rhs_text(result.revision, assignment.span).should start_with("item = case flag")
+    case_assignment_rhs_text(result.revision, value.span).should start_with("case flag")
+    case_assignment_rhs_text(result.revision, value.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits a parenthesized Case as an ordinary operator operand" do
+    case_value = "case flag\nwhen true\n1\nelse\n2\nend"
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    item = 1 + (#{case_value})\n  end\nend\n"
+    result = case_assignment_rhs_parse(source, "operator-operand")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    assignment = case_assignment_rhs_assignment(tree)
+    tree.resolve(assignment.children.first).name.should eq("item")
+    operator = tree.resolve(assignment.children.last)
+    operator.kind.call?.should be_true
+    operator.name.should eq("+")
+    operator.children.size.should eq(2)
+    tree.resolve(operator.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    parenthesized_case = tree.resolve(operator.children.last)
+    parenthesized_case.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    parenthesized_case.children.size.should eq(1)
+    parenthesized_case.end_span.should be_nil
+    case_assignment_rhs_text(result.revision, parenthesized_case.span).should eq("(#{case_value})")
+    case_node = tree.resolve(parenthesized_case.children.first)
+    case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_assignment_rhs_text(result.revision, operator.span).should start_with("1 + (case flag")
+    case_assignment_rhs_text(result.revision, operator.span).should end_with(")")
+    case_assignment_rhs_text(result.revision, case_node.span).should start_with("case flag")
+    case_assignment_rhs_text(result.revision, case_node.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits a parenthesized Case as a local assignment value" do
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    item = (case flag\n    when true\n    1\n    else\n    2\n    end)\n  end\nend\n"
+    result = case_assignment_rhs_parse(source, "parenthesized-value")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && case_assignment_rhs_text(result.revision, node.span).starts_with?("item = (case flag")
+    end.not_nil!
+    target = tree.resolve(assignment.children.first)
+    value = tree.resolve(assignment.children.last)
+    target.kind.var?.should be_true
+    target.name.should eq("item")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    value.children.size.should eq(1)
+    value.end_span.should be_nil
+    case_assignment_rhs_text(result.revision, value.span).should eq("(case flag\n    when true\n    1\n    else\n    2\n    end)")
+    case_node = tree.resolve(value.children.first)
+    case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_assignment_rhs_text(result.revision, assignment.span).should start_with("item = (case flag")
+    case_assignment_rhs_text(result.revision, case_node.span).should start_with("case flag")
+    case_assignment_rhs_text(result.revision, case_node.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits a standalone Case in a callback body" do
     source = <<-CRYSTAL
       class CaseAssignmentProbe
         def self.from_scan_checkpoint(candidates : Candidates) : Items
@@ -338,10 +482,30 @@ describe "expression-valued Case on a local assignment RHS" do
       end
       CRYSTAL
 
-    case_assignment_rhs_refusal(source, "standalone-callback-case")
+    result = case_assignment_rhs_parse(source, "standalone-callback-case")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.case?).should eq(1)
+    block = tree.nodes.find do |node|
+      next false unless node.kind.call_with_block? && node.children.size == 2
+      tree.resolve(node.children.first).name == "each"
+    end.not_nil!
+    body = tree.resolve(block.children.last)
+    body.kind.block?.should be_true
+    body.children.size.should eq(1)
+    statements = tree.resolve(body.children.first)
+    case_node = if statements.kind.expressions?
+                  statements.children.size.should eq(1)
+                  tree.resolve(statements.children.first)
+                else
+                  statements
+                end
+    case_node.kind.case?.should be_true
+    case_assignment_rhs_text(result.revision, case_node.span).should start_with("case candidate.value")
   end
 
-  it "rejects a line break between assignment and its Case value without changing tree spans" do
+  it "accepts a same-source assignment tree with a line break before its Case value" do
     source = <<-CRYSTAL
       class CaseAssignmentProbe
         def run(flag : Bool) : Int32
@@ -380,10 +544,24 @@ describe "expression-valued Case on a local assignment RHS" do
       tree.nodes.map { |node| {node.span.start_byte, node.span.end_byte} }
     )
 
-    error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
-    end
-    error.message.not_nil!.should eq("Case assignment must be an exact local Var = Case source edge")
+    rebound = AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    rebound_assignment = case_assignment_rhs_assignment(rebound)
+    rebound_assignment.children.size.should eq(2)
+    target = rebound.resolve(rebound_assignment.children.first)
+    value = rebound.resolve(rebound_assignment.children.last)
+    target.kind.var?.should be_true
+    target.name.should eq("item")
+    value.kind.case?.should be_true
+    case_assignment_rhs_text(revision, rebound_assignment.span).should start_with("item =\ncase flag")
+    case_assignment_rhs_text(revision, value.span).should start_with("case flag")
+    {rebound_assignment.span.start_byte, rebound_assignment.span.end_byte}.should eq(
+      {assignment.span.start_byte, assignment.span.end_byte}
+    )
+    original_value = tree.resolve(assignment.children.last)
+    {value.span.start_byte, value.span.end_byte}.should eq(
+      {original_value.span.start_byte, original_value.span.end_byte}
+    )
+    value.ref.index.should eq(assignment.children.last.index)
   end
 
   it "rejects a completed assignment tree whose value edge omits its source-owned Case" do

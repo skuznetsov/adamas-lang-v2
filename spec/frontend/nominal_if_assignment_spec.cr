@@ -654,12 +654,11 @@ describe "nominal block-if assignment conditions" do
     semicolon.tree.not_nil!.nodes.find(&.kind.unless?).should_not be_nil
   end
 
-  it "keeps unmeasured unless-else owners and control shapes refused" do
+  it "keeps unsupported unless-elsif, empty-else, and free-function controls refused" do
     sources = [
       "class Probe\n  def run : Int32\n    unless true\n      1\n    elsif false\n      2\n    else\n      3\n    end\n  end\nend\n",
       "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n    end\n  end\nend\n",
       "def function() : Int32\n  unless true\n    1\n  else\n    2\n  end\nend\n",
-      "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n      case 1\n      when 1\n        2\n      end\n    end\n  end\nend\n",
     ]
 
     sources.each do |source|
@@ -671,7 +670,25 @@ describe "nominal block-if assignment conditions" do
     end
   end
 
-  it "keeps an explicit else in the ordinary control-body slot" do
+  it "admits a Case as the explicit else body of an admitted Unless" do
+    source = "class Probe\n  def run : Int32\n    unless true\n      1\n    else\n      case 1\n      when 1\n        2\n      end\n    end\n  end\nend\n"
+    result = nominal_if_assignment_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find do |node|
+      node.kind.unless? && nominal_if_assignment_source_text(result.revision, node.span).starts_with?("unless true")
+    end.not_nil!
+    children = control.children.map { |ref| tree.resolve(ref) }
+    children.size.should eq(3)
+    children[0].kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    children[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    children[2].kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    nominal_if_assignment_source_text(result.revision, children[2].span).should start_with("case 1")
+    nominal_if_assignment_source_text(result.revision, children[2].end_span.not_nil!).should eq("end")
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits a Case in an explicit If else body" do
     source = <<-CRYSTAL
       class NominalIfAssignmentCaseProbe
         def run : Int32
@@ -687,10 +704,17 @@ describe "nominal block-if assignment conditions" do
       end
       CRYSTAL
     result = nominal_if_assignment_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
-    result.root.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    children = control.children.map { |ref| tree.resolve(ref) }
+    children.size.should eq(3)
+    children[0].kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    children[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    children[2].kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    nominal_if_assignment_source_text(result.revision, children[2].span).should start_with("case 1")
+    nominal_if_assignment_source_text(result.revision, children[2].end_span.not_nil!).should eq("end")
+    nominal_if_assignment_source_text(result.revision, control.end_span.not_nil!).should eq("end")
   end
 
   it "preserves the existing case-control no-else route" do

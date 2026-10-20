@@ -225,7 +225,7 @@ describe "elsif chain source ownership" do
     arena, detached_case, detached_nodes = elsif_ownership_rebase_subtree(tree, terminal_case)
     detached_case.owner.should eq(arena)
     detached_nodes.any?(&.kind.if?).should be_false
-    expect_raises(ArgumentError, "Case control must reach an admitted nominal method or Case-arm statement slot") do
+    expect_raises(ArgumentError, "source If chain member must identify one candidate If node") do
       AdamasV2::SyntaxTree.new(tree.revision, arena, detached_case, detached_nodes)
     end
   end
@@ -269,7 +269,7 @@ describe "elsif chain source ownership" do
     elsif_ownership_text(result, case_node.span).should start_with("case value")
   end
 
-  it "does not grant Case ownership through an ordinary explicit-else If link" do
+  it "admits a Case nested under an ordinary explicit-else If link" do
     source = <<-CRYSTAL
       class OrdinaryElseCaseOwnerProbe
         def choose(outer : Bool, inner : Bool, value : Int32) : Int32
@@ -294,17 +294,25 @@ describe "elsif chain source ownership" do
     nested_case = source.index("case value").not_nil!
     outer_else.should be < inner_if
     inner_if.should be < nested_case
-    # This syntax is refused in the nested ControlBody before any tree exists;
-    # it does not exercise the full-tree Case owner validator.
     result = elsif_ownership_parse(source, "ordinary-else-case-negative")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("case statements are outside the admitted statement slots")
-    case_start = source.index("case value").not_nil!.to_i64
-    issue.range.start_byte.should eq(case_start)
-    issue.range.end_byte.should eq(case_start + "case".bytesize)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = tree.nodes.find do |node|
+      node.kind.if? && elsif_ownership_text(result, node.span).starts_with?("if outer")
+    end.not_nil!
+    outer_children = outer.children.map { |ref| tree.resolve(ref) }
+    outer_children.size.should eq(3)
+    outer_children[0].kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    outer_children[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nested = outer_children[2]
+    nested.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    elsif_ownership_text(result, nested.span).should start_with("if inner")
+    nested_children = nested.children.map { |ref| tree.resolve(ref) }
+    nested_children.size.should eq(3)
+    nested_children[1].kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    elsif_ownership_text(result, nested_children[1].span).should start_with("case value")
+    elsif_ownership_text(result, nested_children[1].end_span.not_nil!).should eq("end")
+    elsif_ownership_has_descendant?(tree, outer.ref, nested_children[1].ref).should be_true
   end
 
   it "requires a source-valid detached chain to retain its admitted method statement owner" do

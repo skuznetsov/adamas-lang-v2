@@ -23,14 +23,7 @@ module AdamasV2
     DirectVisibilityMethodBody
     ControlBody
     WhileBody
-    CaseControlThenBody
     CallBlockBody
-    CaseArmBody
-    DirectSelfCaseMethodBody
-    DirectSelfCaseArmBody
-    VisibilityCaseArmBody
-    VisibilitySelfCaseMethodBody
-    VisibilitySelfCaseArmBody
     ProcLiteralBody
     BeginEnsureBody
   end

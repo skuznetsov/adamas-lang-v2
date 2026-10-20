@@ -208,7 +208,7 @@ module AdamasV2
                    selected_statements,
                    allow_self_receiver: true,
                    allow_multiline_typed_header: true,
-                   allow_visibility_self_case: true
+                   allow_direct_self_case: true
                  )
                else
                  @methods.parse_definition(

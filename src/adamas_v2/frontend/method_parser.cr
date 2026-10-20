@@ -15,7 +15,6 @@ module AdamasV2
       allow_self_parameter : Bool = false,
       allow_multiline_typed_header : Bool = false,
       allow_direct_self_case : Bool = false,
-      allow_visibility_self_case : Bool = false,
     ) : NodeRef
       @session.with_definition_scope do
         @session.with_bindings(Set(String).new) do
@@ -25,8 +24,7 @@ module AdamasV2
             allow_self_receiver,
             allow_self_parameter,
             allow_multiline_typed_header,
-            allow_direct_self_case,
-            allow_visibility_self_case
+            allow_direct_self_case
           )
         end
       end
@@ -39,7 +37,6 @@ module AdamasV2
       allow_self_parameter : Bool,
       allow_multiline_typed_header : Bool,
       allow_direct_self_case : Bool,
-      allow_visibility_self_case : Bool,
     ) : NodeRef
       @session.consume_item
       receiver_ref : NodeRef? = nil
@@ -161,28 +158,16 @@ module AdamasV2
       @session.with_empty_typed_hash_preflight do
         consume_body_separator!(keyword)
 
-        statement_slot = if receiver_ref
-                           if allow_visibility_self_case
-                             signature_node = @session.node_for(signature)
-                             if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
-                               StatementSlot::VisibilitySelfCaseMethodBody
-                             else
-                               StatementSlot::Disabled
-                             end
-                           elsif allow_direct_self_case
-                             signature_node = @session.node_for(signature)
-                             if DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) { |ref| @session.node_for(ref) }
-                               StatementSlot::DirectSelfCaseMethodBody
-                             else
-                               StatementSlot::Disabled
-                             end
-                           else
-                             StatementSlot::Disabled
-                           end
-                         else
-                           StatementSlot::DirectMethodBody
-                         end
-        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, names)
+        self_case_candidate = if receiver_ref && allow_direct_self_case
+                                signature_node = @session.node_for(signature)
+                                DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) do |ref|
+                                  @session.node_for(ref)
+                                end
+                              else
+                                false
+                              end
+        statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
+        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, self_case_candidate, names)
       end
     end
 
@@ -193,12 +178,13 @@ module AdamasV2
       signature : NodeRef,
       statements : StatementContinuation,
       statement_slot : StatementSlot,
+      self_case_candidate : Bool,
       parameter_names : Set(String),
     ) : NodeRef
       @session.with_loop_transfer_method_scope(
         direct_root: receiver.nil?,
         owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
-        self_case_candidate: statement_slot == StatementSlot::DirectSelfCaseMethodBody
+        self_case_candidate: self_case_candidate
       ) do
         body_statements = @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
           parse_method_body(statements, statement_slot)

@@ -5,6 +5,61 @@ module AdamasV2
   private class ClassVariableOpAssignmentOwnershipValidator
     FAILURE_MESSAGE = "ClassVariable OpAssign must be a direct nominal member or occupy an admitted MethodBody statement corridor"
 
+    def self.first_unadmitted_for_parser(
+      nodes : Array(SyntaxNode),
+      layout : SyntaxSourceLayout,
+    ) : SyntaxNode?
+      candidate_indices = [] of Int32
+      nodes.each_with_index do |node, index|
+        next unless node.kind.op_assign?
+        target_ref = node.children.first?
+        next unless target_ref && target_ref.index >= 0 && target_ref.index < nodes.size.to_i64 &&
+                    nodes[target_ref.index.to_i32].kind.class_variable?
+
+        candidate_indices << index.to_i32
+      end
+      return nil if candidate_indices.empty?
+
+      # Parser preflight receives arena-generated refs with acyclic, unique
+      # topology. Public SyntaxTree validation remains authoritative for those
+      # invariants; this index only lets preflight return a typed refusal.
+      parent_index = Array(Int32).new(nodes.size, -1)
+      nodes.each_with_index do |node, parent|
+        node.children.each do |child|
+          child_index = child.index
+          return nil unless child_index >= 0 && child_index < nodes.size.to_i64
+          child_slot = child_index.to_i32
+          return nil unless parent_index[child_slot] == -1
+
+          parent_index[child_slot] = parent.to_i32
+        end
+      end
+
+      facts = Array(VisibilityReceiverMethodOwnerFact?).new(nodes.size, nil)
+      probe = new(nodes, parent_index, facts)
+      visibility_validator = VisibilityReceiverMethodOwnershipValidator.new(nodes, layout)
+      candidate_indices.each do |index|
+        method_body_index = probe.method_body_for_op_assignment(index)
+        next unless method_body_index
+        method_index = parent_index[method_body_index.not_nil!]
+        next unless method_index >= 0 && nodes[method_index].kind.method_def?
+        member_index = parent_index[method_index]
+        next unless member_index >= 0 && nodes[member_index].kind.visibility_modifier?
+        receiver_ref = nodes[method_index].children.first?
+        next unless receiver_ref && nodes[receiver_ref.index.to_i32].kind.method_self_receiver?
+        next if facts[method_index]?
+
+        facts[method_index] = visibility_validator.validate!(method_index, member_index, parent_index)
+      end
+
+      validator = new(nodes, parent_index, facts)
+      candidate_indices.each do |index|
+        node = nodes[index]
+        return node unless validator.admitted?(index)
+      end
+      nil
+    end
+
     def initialize(
       @nodes : Array(SyntaxNode),
       @parent_index : Array(Int32),
@@ -13,20 +68,26 @@ module AdamasV2
     end
 
     def validate!(node : SyntaxNode, index : Int32) : Nil
+      reject_owner! unless admitted?(index)
+    end
+
+    def admitted?(index : Int32) : Bool
+      return false unless index >= 0 && index < @nodes.size
       parent_index = @parent_index[index]
       if parent_index >= 0 && @nodes[parent_index].kind.nominal_body?
         body = @nodes[parent_index]
         owner_index = @parent_index[parent_index]
-        unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-               @nodes[owner_index].children.last? == body.ref
-          reject_owner!
-        end
-        return
+        return owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+          @nodes[owner_index].children.last? == body.ref
       end
 
       method_body_index = admitted_method_body_for_op_assignment(index)
-      reject_owner! unless method_body_index
-      validate_method_body_endpoint!(method_body_index.not_nil!)
+      return false unless method_body_index
+      valid_method_body_endpoint?(method_body_index.not_nil!)
+    end
+
+    def method_body_for_op_assignment(index : Int32) : Int32?
+      admitted_method_body_for_op_assignment(index)
     end
 
     private def admitted_method_body_for_op_assignment(index : Int32) : Int32?
@@ -112,43 +173,37 @@ module AdamasV2
       node.kind.op_assign? || node.kind.call_with_block?
     end
 
-    private def validate_method_body_endpoint!(method_body_index : Int32) : Nil
+    private def valid_method_body_endpoint?(method_body_index : Int32) : Bool
       method_body = @nodes[method_body_index]
       method_index = @parent_index[method_body_index]
-      unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
-             @nodes[method_index].children.last? == method_body.ref
-        reject_owner!
-      end
+      return false unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
+                          @nodes[method_index].children.last? == method_body.ref
 
       member_index = @parent_index[method_index]
-      reject_owner! unless member_index >= 0
+      return false unless member_index >= 0
       member = @nodes[member_index]
       nominal_body_index = if member.kind.nominal_body?
                              member_index
                            elsif member.kind.visibility_modifier?
-                             fact = @visibility_receiver_method_owner_facts[method_index]
-                             reject_owner! unless fact
+                             fact = @visibility_receiver_method_owner_facts[method_index]?
+                             return false unless fact
                              fact = fact.not_nil!
                              body_index = @parent_index[member_index]
-                             reject_owner! unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+                             return false unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
                              owner_index = @parent_index[body_index]
-                             reject_owner! unless owner_index >= 0
-                             unless fact.method_ref == @nodes[method_index].ref && fact.visibility_ref == member.ref &&
-                                    fact.nominal_body_ref == @nodes[body_index].ref &&
-                                    fact.nominal_owner_ref == @nodes[owner_index].ref
-                               reject_owner!
-                             end
+                             return false unless owner_index >= 0
+                             return false unless fact.method_ref == @nodes[method_index].ref && fact.visibility_ref == member.ref &&
+                                                 fact.nominal_body_ref == @nodes[body_index].ref &&
+                                                 fact.nominal_owner_ref == @nodes[owner_index].ref
                              body_index
                            else
-                             reject_owner!
+                             return false
                            end
 
       nominal_owner_index = @parent_index[nominal_body_index]
       nominal_body = @nodes[nominal_body_index]
-      unless nominal_owner_index >= 0 && @nodes[nominal_owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-             @nodes[nominal_owner_index].children.last? == nominal_body.ref
-        reject_owner!
-      end
+      nominal_owner_index >= 0 && @nodes[nominal_owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+        @nodes[nominal_owner_index].children.last? == nominal_body.ref
     end
 
     private def reject_owner! : NoReturn
