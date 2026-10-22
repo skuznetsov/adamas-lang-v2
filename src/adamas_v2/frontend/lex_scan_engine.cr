@@ -160,7 +160,7 @@ module AdamasV2
         if legacy_projection_interpolation_punctuation? ||
            @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
            @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
-           @context.base_decision.type_syntax? || @context.base_decision.delimited_list_index?
+           @context.type_syntax? || @context.base_decision.delimited_list_index?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
           @position += 1
         else
@@ -267,7 +267,7 @@ module AdamasV2
 
     private def question_token_context? : Bool
       decision = @context.base_decision
-      decision.type_syntax? || decision.delimited_list_index? || ternary_delimiters_active? ||
+      @context.type_syntax? || decision.delimited_list_index? || ternary_delimiters_active? ||
         ((decision.index_read? || decision.empty_typed_hash? || decision.nonempty_array?) &&
           @position > 0 && @bytes[@position - 1] == 0x5d_u8)
     end
@@ -276,7 +276,7 @@ module AdamasV2
       @context.ternary_delimiters_enabled? &&
         @context.base_decision.in?(LexScanDecision::Legacy, LexScanDecision::IndexRead,
           LexScanDecision::EmptyTypedHash, LexScanDecision::EmptyTypedArray, LexScanDecision::NonemptyArray,
-          LexScanDecision::DelimitedListIndex)
+          LexScanDecision::DelimitedListIndex, LexScanDecision::ExpressionTypeSyntax)
     end
 
     private def scan_comment : Nil
@@ -649,7 +649,7 @@ module AdamasV2
       # while looking for another union arm. The delimiter index also records
       # this as a lexical event, but does not interpret or admit its grammar.
       if (@context.common_brace_fat_arrow_tokens_enabled? ||
-         @context.base_decision.empty_typed_hash? || @context.base_decision.type_syntax? ||
+         @context.base_decision.empty_typed_hash? || @context.type_syntax? ||
          @context.base_decision.delimited_list_index?) &&
          matches_ascii?(start, "=>")
         @position += 2
@@ -695,7 +695,7 @@ module AdamasV2
                          {"||", LexTokenKind::Or}
                        elsif matches_ascii?(start, "&&")
                          {"&&", LexTokenKind::And}
-                       elsif (@context.base_decision.type_syntax? || @context.base_decision.delimited_list_index?) &&
+                       elsif (@context.type_syntax? || @context.base_decision.delimited_list_index?) &&
                              matches_ascii?(start, "|")
                          {"|", LexTokenKind::Pipe}
                        else

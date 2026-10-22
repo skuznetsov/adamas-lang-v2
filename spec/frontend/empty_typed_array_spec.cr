@@ -232,24 +232,25 @@ describe "empty explicitly typed array atom" do
     end
   end
 
-  it "does not authorize operator, receiver, prefix, index, or block composition" do
+  it "keeps direct postfix receivers and unsupported type suffixes outside value grammar" do
     sources = {
-      {"[] of Int32 + 1", "binary-left"},
-      {"1 + ([] of Int32)", "binary-right"},
-      {"!([] of Int32)", "prefix"},
-      {"([] of Int32).size", "receiver"},
-      {"([] of Int32).nil?", "grouped-nil-predicate"},
-      {"([] of Int32) as? Array", "grouped-nilable-cast"},
-      {"values[[] of Int32]", "index-value"},
-      {"values[([] of Int32)]", "grouped-index-value"},
+      {"[] of Int32.size", "direct-call-receiver"},
+      {"[] of Int32.nil?", "direct-nil-predicate-receiver"},
+      {"[] of Int32.as(Array)", "direct-cast-receiver"},
+      {"[] of Int32.as?(Array)", "direct-nilable-cast-receiver"},
     }
     sources.each do |expression, label|
       source = "class Probe\n  def value(values : Array)\n    #{expression}\n  end\nend\n"
-      empty_typed_array_expect_unsupported(source, label)
+      empty_typed_array_expect_not_complete(source, label)
     end
+
+    empty_typed_array_expect_unsupported(
+      "class Probe\n  def value\n    [] of Int32[0]\n  end\nend\n",
+      "static-array-type-suffix"
+    )
   end
 
-  it "preserves the existing receiver-call block route and refuses arrays in its body" do
+  it "preserves the receiver-call block route and admits ordinary typed-array body values" do
     control = <<-CRYSTAL
       class Probe
         def value(values : Array)
@@ -273,7 +274,12 @@ describe "empty explicitly typed array atom" do
           end
         end
         CRYSTAL
-      empty_typed_array_expect_unsupported(source, "receiver-call-block-body-#{index}")
+      revision, result = empty_typed_array_parse(source, "receiver-call-block-body-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      arrays = empty_typed_array_nodes(tree)
+      arrays.size.should eq(1)
+      empty_typed_array_text(revision, arrays.first.span).should eq("[] of Int32")
     end
   end
 
@@ -353,7 +359,7 @@ describe "empty explicitly typed array atom" do
     empty_typed_array_text(revision, type_path.span).should eq("Int32")
   end
 
-  it "keeps nominal ClassVariable, compound, untyped Property, and Case slots outside the supported slice" do
+  it "keeps nominal ClassVariable, compound, and untyped Property slots outside the supported slice" do
     sources = {
       {"class Probe\n  @@values = [] of Int32\nend\n", "class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-class-variable-rhs"},
@@ -362,10 +368,6 @@ describe "empty explicitly typed array atom" do
       {"class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "method-class-variable-op-assign-rhs"},
       {"class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-op-assign-rhs"},
       {"class Probe\n  property values = [] of Int32\nend\n", "untyped-property-rhs"},
-      {"class Probe\n  def value\n    case false\n    when [] of Bool\n      1\n    else\n      0\n    end\n  end\nend\n", "when-header"},
-      {"class Probe\n  def value\n    case [] of Int32\n    when false\n      1\n    end\n  end\nend\n", "case-subject"},
-      {"class Probe\n  def value\n    case marker = [] of Int32\n    when false\n      1\n    end\n  end\nend\n", "assignment-wrapped-case-subject"},
-      {"class Probe\n  def value\n    case false\n    when true\n      [] of Int32\n    else\n      0\n    end\n  end\nend\n", "case-arm-array-expression"},
     }
     sources.each do |source, label|
       empty_typed_array_expect_unsupported(source, label)

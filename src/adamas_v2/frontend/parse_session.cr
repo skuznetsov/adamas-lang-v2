@@ -458,14 +458,6 @@ module AdamasV2
       @arena.empty_typed_array_expression?(ref)
     end
 
-    def empty_typed_array_case_subject?(ref : NodeRef) : Bool
-      @arena.empty_typed_array_case_subject?(ref)
-    end
-
-    def empty_typed_array_operator_composition?(ref : NodeRef) : Bool
-      @arena.empty_typed_array_operator_composition?(ref)
-    end
-
     def with_loop_transfer_method_scope(direct_root : Bool, owner_static_candidate : Bool, self_case_candidate : Bool, &block : -> T) : T forall T
       previous = {@loop_transfer_method_host, @loop_transfer_direct_root, @loop_transfer_owner_static_candidate, @loop_transfer_self_case_candidate}
       @loop_transfer_method_host = true

@@ -42,6 +42,17 @@ absent and owned cleanup removed 44,885,860 bytes. This does not establish full
 source closure, runtime/native execution, full Crystal compatibility, or
 S1/bootstrap. See the [Capture-01 report](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/probe-report.json>), [receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/receipt.json>), and [root audit](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/root-audit.json>).
 
+Common empty typed-array values are **VERIFIED within measured parser,
+source-ownership, native-refusal, selected projection, and preservation
+scope** in the [SDD](docs/COMMON_ARRAY_VALUE_SDD.md). Focused-33 and the
+unfiltered 3,174-example suite passed. The 221-row whole-AST comparison has no
+comparable mismatch and preserves all prior 202 inputs, records, and outcomes;
+its controlled nonmatch classes remain explicit. Root `CallBlockBody` parsing
+still stops at `do`, and malformed-colon diagnostics remain tree-free but
+classified differently by the candidate. No fresh source-capture census,
+array runtime/lowering, full Crystal compatibility, or S1/bootstrap claim is
+included. See the [full result](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T174719Z-6dea2f41/result.json>) and [whole-AST postcheck](</Volumes/Nata's Data/MLData/adamas-v2/array-value-gates-20261022-01/whole-ast-01/postcheck.json>).
+
 The preceding contextual-name increment's operator-named parameter mismatch is
 repaired. The
 `operator-composition-red-01` regression first reproduced the source-index
@@ -321,8 +332,9 @@ recorded 161 matches, 24 both-refused, 16 incomparable, one gap, and no AST
 mismatch; all 202 prior row outcomes were preserved (controlled exit 1). Root
 review was ROBUST within this scope. The prior 197-unit capture (64 Complete /
 133 Unsupported) is historical after these parser inputs changed; no new
-source-closure or S1/bootstrap result follows. The next frontier is a proposed
-typed-array value composition probe, not admitted grammar. See the
+source-closure or S1/bootstrap result follows. Typed-array value composition
+is now admitted only within the bounded scope in the
+[common array-value SDD](docs/COMMON_ARRAY_VALUE_SDD.md). See also the
 [scalar-entry SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#shared-scalar-assignment-entry).
 
 The common prefix-loop syntax and ownership slice is **VERIFIED within the measured parser, source-shape, transfer-owner, and refusal scope**. One shared parser backs the existing `while` hosts and admits the measured `until`, empty-body, nested-loop, and callback-contained forms while preserving the Proc reset guard. Format26 passed with no changed paths, Focus49 passed 817 examples, and Full04 passed 3,094 examples, all with zero failures/errors/pending. The fresh 149-row normalized whole-root comparison recorded 125 matches, 16 distinct refusals, seven incomparable roots, and one unsupported projection gap; its appended 27 rows contributed 18 matches, six refusals, and three gaps. The original 122 fixture bytes, manifest rows, Pin statuses, row outcomes, and mapped known shapes were preserved. The earlier v7 27-row policy result and the historical 122-row result remain historical; the latter's candidate-source certificate predates the receiver-op classification guard. Source-capture retry02 measured 192 units: 60 `Complete`, 132 `Unsupported`, 0 `Rejected`, preserving all 60 prior `Complete` units (including the 58-unit baseline). The census remains `Stable / Rejected / NotReady` because 132 units remain Unsupported. Retry01's compound-assignment classification regression in `compile_session.cr` is preserved as historical evidence and was recovered in retry02. `Until` still fails closed in scalar lowering; no runtime, general Crystal compatibility, or S0–S3 bootstrap is claimed. The next syntax frontier is the proposed common `def` SDD; no implementation is claimed there. See the [common prefix-loop SDD](docs/COMMON_PREFIX_LOOP_GRAMMAR_SDD.md).

@@ -257,12 +257,10 @@ describe "local compound assignment syntax" do
     end
   end
 
-  it "keeps empty typed collection operator-composition guards active in ternary arms" do
+  it "keeps empty typed hash operator-composition guards active in ternary arms" do
     {
       {"empty typed hash true-arm", "true ? ({} of Int32 => String) == ({} of Int32 => String) : false", "operator composition with an empty typed hash is outside the expression slice"},
       {"empty typed hash false-arm", "true ? false : ({} of Int32 => String) == ({} of Int32 => String)", "operator composition with an empty typed hash is outside the expression slice"},
-      {"empty typed array true-arm", "true ? ([] of Int32) == ([] of Int32) : false", "operator composition with an empty typed array is outside the expression slice"},
-      {"empty typed array false-arm", "true ? false : ([] of Int32) == ([] of Int32)", "operator composition with an empty typed array is outside the expression slice"},
     }.each do |label, expression, expected_message|
       source = local_op_assignment_context_source(expression, true)
       result = local_op_assignment_result(source)
@@ -272,6 +270,60 @@ describe "local compound assignment syntax" do
       issue = result.issue.not_nil!
       issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
       issue.message.should eq(expected_message)
+    end
+  end
+
+  it "composes empty typed arrays in either ternary arm with exact operator and source order" do
+    {
+      {"true-arm", "true ? ([] of Int32) == ([] of Int32) : false", 1},
+      {"false-arm", "true ? false : ([] of Int32) == ([] of Int32)", 2},
+    }.each do |arm, expression, comparison_index|
+      source = local_op_assignment_context_source(expression, true)
+      result = local_op_assignment_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{arm}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "update" }.not_nil!
+      body = tree.resolve(method.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      body.children.size.should eq(1)
+
+      ternary = tree.resolve(body.children.first)
+      ternary.kind.should eq(AdamasV2::SyntaxNodeKind::Ternary)
+      ternary.children.size.should eq(3)
+      expression_start = source.index(expression).not_nil!.to_i64
+      ternary.span.start_byte.should eq(expression_start)
+      ternary.span.end_byte.should eq(expression_start + expression.bytesize.to_i64)
+      local_op_assignment_text(tree, ternary.span).should eq(expression)
+      local_op_assignment_text(tree, tree.resolve(ternary.children.first).span).should eq("true")
+
+      comparison = tree.resolve(ternary.children[comparison_index])
+      comparison.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      comparison.call_form.should eq(AdamasV2::CallForm::Operator)
+      comparison.name.should eq("==")
+      comparison.children.size.should eq(2)
+      local_op_assignment_text(tree, comparison.span).should eq("([] of Int32) == ([] of Int32)")
+      operator_span = comparison.name_span.not_nil!
+      operator_start = source.index("==").not_nil!.to_i64
+      operator_span.start_byte.should eq(operator_start)
+      operator_span.end_byte.should eq(operator_start + 2_i64)
+      local_op_assignment_text(tree, operator_span).should eq("==")
+
+      other_index = comparison_index == 1 ? 2 : 1
+      local_op_assignment_text(tree, tree.resolve(ternary.children[other_index]).span).should eq("false")
+      comparison.children.each_with_index do |child_ref, operand_index|
+        grouped = tree.resolve(child_ref)
+        grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+        local_op_assignment_text(tree, grouped.span).should eq("([] of Int32)")
+        grouped.children.size.should eq(1)
+
+        array = tree.resolve(grouped.children.first)
+        array.kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+        array_start = operand_index == 0 ? source.index("[] of Int32") : source.rindex("[] of Int32")
+        array.span.start_byte.should eq(array_start.not_nil!.to_i64)
+        local_op_assignment_text(tree, array.span).should eq("[] of Int32")
+        array.children.size.should eq(1)
+        local_op_assignment_text(tree, tree.resolve(array.children.first).span).should eq("Int32")
+      end
     end
   end
 end

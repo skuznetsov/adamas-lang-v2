@@ -209,6 +209,7 @@ module AdamasV2
     TypeColon
     NotTypeColon
     TypeSyntax
+    ExpressionTypeSyntax
     IndexRead
     EmptyTypedHash
     EmptyTypedArray
@@ -259,6 +260,10 @@ module AdamasV2
 
     def symbol_literals_enabled? : Bool
       @symbol_literals_enabled
+    end
+
+    def type_syntax? : Bool
+      @base_decision.in?(LexScanDecision::TypeSyntax, LexScanDecision::ExpressionTypeSyntax)
     end
 
     def common_brace_fat_arrow_tokens_enabled? : Bool

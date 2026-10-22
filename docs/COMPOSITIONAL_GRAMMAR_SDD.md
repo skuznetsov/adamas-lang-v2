@@ -1381,6 +1381,17 @@ and 1,142 `.o` files) were removed; all 14 retained files stayed unchanged.
 Cleanup receipt SHA-256:
 `013deecc80c29f0d03c3efbdfa700cee10b4d2340112ef3a3dc55183fd1e4cd3`.
 
+### Current empty typed-array value composition
+
+The earlier array-specific operator and postfix refusals are superseded within
+the measured scope by [Common Empty Typed-Array Values](COMMON_ARRAY_VALUE_SDD.md).
+The existing empty typed `ArrayLiteral` now follows the shared expression
+grammar through measured operators and grouped postfix receivers; a direct
+`ArrayLiteral` postfix receiver remains rejected, and the root `CallBlockBody`
+route still stops at `do`. This bounded parser/source-ownership/native-refusal
+increment does not add array semantics, runtime or lowering support, source
+closure, whole-Crystal compatibility, or bootstrap.
+
 ## Common nonempty array elements
 
 Status: **VERIFIED within the measured parser and refusal scope**, based on

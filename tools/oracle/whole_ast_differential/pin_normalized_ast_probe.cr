@@ -455,6 +455,16 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
       "left"      => normalize(node.from),
       "right"     => normalize(node.to),
     })
+  when Crystal::ArrayLiteral
+    raise ProjectionUnsupported.new("named ArrayLiteral is outside the selected projection") if node.name
+    if node.elements.empty? && node.of.nil?
+      raise ProjectionUnsupported.new("empty ArrayLiteral requires an element type")
+    end
+    element_type = node.of ? normalize_type_path(node.of.not_nil!) : JSON::Any.new(nil)
+    jnode("array_literal", {
+      "elements"     => jarr(node.elements.map { |element| normalize(element) }),
+      "element_type" => element_type,
+    })
   when Crystal::And
     jnode("and", {"left" => normalize(node.left), "right" => normalize(node.right)})
   when Crystal::Or

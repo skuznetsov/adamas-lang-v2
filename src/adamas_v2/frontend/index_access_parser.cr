@@ -75,10 +75,6 @@ module AdamasV2
         if @session.empty_typed_hash_expression?(index)
           @session.unsupported(@session.span_for(index), "empty typed hash cannot be an index expression")
         end
-        if @session.empty_typed_array_expression?(index)
-          @session.unsupported(@session.span_for(index), "empty typed array cannot be an index expression")
-        end
-
         advance_syntax_trivia
         closing = @session.current_token
         if separator = closing

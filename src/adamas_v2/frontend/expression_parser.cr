@@ -357,9 +357,6 @@ module AdamasV2
       if @session.empty_typed_hash_operator_composition?(expression)
         @session.unsupported(@session.span_for(expression), "operator composition with an empty typed hash is outside the expression slice")
       end
-      if @session.empty_typed_array_operator_composition?(expression)
-        @session.unsupported(@session.span_for(expression), "operator composition with an empty typed array is outside the expression slice")
-      end
     end
 
     def parse_proc_literal_atom(token : ParseToken, context : StatementContext) : NodeRef
@@ -1036,7 +1033,7 @@ module AdamasV2
     end
 
     private def reject_empty_typed_array_postfix!(expression : NodeRef) : Nil
-      return unless @session.empty_typed_array_expression?(expression)
+      return unless @session.node_for(expression).kind.array_literal?
 
       item = @session.current_item
       return unless item

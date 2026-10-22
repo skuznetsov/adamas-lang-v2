@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 202-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 221-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,10 +56,12 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The current projection is schema v8. It retains the prior 174-row v7
-manifest prefix and appends 28 multi-assignment fixtures, for 202 rows total.
-Offline tests pin the prior-prefix digest and the exact appended fixture IDs,
-paths, lengths, and source hashes.
+The current projection marker is schema v9; the normalized record schema stays
+v3. All 202 prior Pin and candidate fixture records retain their exact
+serialized content, and v9 changes only the manifest's `projection_schema`
+marker for that prefix. The corpus appends 19 array-value fixtures, for 221
+rows total. Offline tests pin the prior-prefix digest and the exact appended
+fixture IDs, paths, lengths, and source hashes.
 
 The new multi_assign node preserves separate ordered targets and values.
 Projection accepts only two or more plain Var targets and either one RHS value
@@ -85,6 +87,26 @@ records. The raw Pin evidence and independent graph audit are retained under
 b83aa446e633ce1f6d070135802e19ad01b849d4fc736c1b06fbab39caf4fe8d).
 This syntax-tree projection makes no runtime-order or semantic claim.
 
+The `array_literal` projection has exactly `tag`, ordered `elements`, and
+nullable `element_type` fields. `element_type` is either null or a simple
+`type_path`; qualified ordinary `Path` names retain their segments, while a
+named `ArrayLiteral` and recursive non-Path type forms remain unsupported.
+Empty arrays require a non-null element type, while nonempty untyped arrays use
+null. Pin normalization reads `Crystal::ArrayLiteral` elements and the
+optional type directly. Candidate normalization accepts only the authenticated
+empty typed or nonempty untyped array syntax node and validates the exact
+fields, ordered children, and empty-array/type constraint; it does not
+reinterpret another node kind as an array.
+
+The 19 array-value fixtures cover empty typed and nonempty untyped roots,
+logical operand order, grouped member and index receivers, index arguments,
+call-block bodies, ternary arms, and grouped range endpoints. Arithmetic,
+`!`, and StaticArray-type fixtures are controls: they remain outside the
+normalized grammar, and the StaticArray case remains an explicit projection
+gap. Bare empty arrays and a direct postfix-size form are parser-error controls;
+nonempty typed arrays remain a candidate parser-coverage gap. These records do
+not imply support for those excluded forms.
+
 Method definitions retain an optional visibility field only when the parsed
 tree contains an explicit private or protected wrapper around a method.
 Ordinary public definitions retain their prior shape with no visibility field.
@@ -93,14 +115,14 @@ normalized root, so a wrapper cannot be flattened without preserving its
 measured visibility.
 
 The earlier v7 projection and audited 166-row report remain historical
-evidence for their then-current corpus. They are not a v8 comparison result.
+evidence for their then-current corpus. They are not a v9 comparison result.
 Any claim of Pin/candidate parity for this extension requires the integrated
 runner to execute against the final frozen production, oracle, and fixture
 inputs.
 
 Exit codes:
 
-- 0: all 202 fixtures have the match outcome.
+- 0: all 221 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -124,7 +146,10 @@ projection shapes, and mismatch classification. It preserves the original
 122-row manifest prefix and the 149-row prefix before the common-definition
 extension, checks the exact four separator fixture hashes in the original
 prefix, authenticates all 27 prefix-loop and 17 common-definition fixture bytes and
-roles, and checks all 28 appended multi-assignment fixture bytes and roles.
+roles, checks all 28 appended multi-assignment fixture bytes and roles, and
+checks the appended array-value corpus's 202-row prefix plus all 19 fixture
+bytes and roles. Offline Python tests also reject malformed array field sets,
+invalid element types, empty untyped arrays, and reordered array children.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

@@ -1,37 +1,79 @@
 require "spec"
-require "digest/sha256"
 require "../spec_helper"
 
-private RECEIVER_CALL_BLOCK_REPO_ROOT = File.expand_path("../..", __DIR__)
-
-# The block_parameter_parser row retired with the shared parser; the live source guard replaces that historical row.
-private RECEIVER_CALL_BLOCK_FRONTIERS = [
+# The block_parameter_parser row retired with the shared parser. The remaining
+# historical Pin rows came from empty_typed_hash_parser.cr,
+# empty_typed_array_parser.cr, and case_parser.cr. Keep their call-block owner
+# shapes as small fixed fixtures rather than binding this syntax check to live
+# implementation-file bytes or capture ordinals.
+private RECEIVER_CALL_BLOCK_FRONTIER_FIXTURES = [
   {
-    candidate_order: 56,
-    pin_ordinal:     57,
-    path:            "src/adamas_v2/frontend/empty_typed_hash_parser.cr",
-    source_bytes:    3153,
-    source_sha256:   "fce2dd5b9b59a0b40c0f7634b8f5a4473608d97428cc47fb2b9e1ef24abeeec1",
-    old_do_start:    759,
-    old_do_end:      761,
+    label:  "empty-typed-hash-owner",
+    source: "class EmptyTypedHashFrontierProbe\n" +
+            "  def parse(opening)\n" +
+            "    @session.with_nesting(opening.span, \"empty typed hash\") do\n" +
+            "      @session.consume_item\n" +
+            "    end\n" +
+            "  end\n" +
+            "end\n",
+    expected_calls: [
+      {
+        "@session.with_nesting(opening.span, \"empty typed hash\")",
+        "with_nesting",
+        3,
+        AdamasV2::SyntaxNodeKind::Call,
+        "@session.consume_item",
+      },
+    ],
   },
   {
-    candidate_order: 57,
-    pin_ordinal:     58,
-    path:            "src/adamas_v2/frontend/empty_typed_array_parser.cr",
-    source_bytes:    3105,
-    source_sha256:   "eaa1d377727de7e12d0f456bfb011443f8c823ff9a5538ebb8ca565495c1b3b3",
-    old_do_start:    838,
-    old_do_end:      840,
+    label:  "empty-typed-array-owner",
+    source: "class EmptyTypedArrayFrontierProbe\n" +
+            "  def parse(opening)\n" +
+            "    @session.with_scan_decision(LexScanDecision::EmptyTypedArray) do\n" +
+            "      @session.with_nesting(opening.span, \"empty typed array\") do\n" +
+            "        @session.consume_item\n" +
+            "      end\n" +
+            "    end\n" +
+            "  end\n" +
+            "end\n",
+    expected_calls: [
+      {
+        "@session.with_scan_decision(LexScanDecision::EmptyTypedArray)",
+        "with_scan_decision",
+        2,
+        AdamasV2::SyntaxNodeKind::CallWithBlock,
+        "@session.with_nesting(opening.span, \"empty typed array\") do\n" +
+        "        @session.consume_item\n" +
+        "      end",
+      },
+      {
+        "@session.with_nesting(opening.span, \"empty typed array\")",
+        "with_nesting",
+        3,
+        AdamasV2::SyntaxNodeKind::Call,
+        "@session.consume_item",
+      },
+    ],
   },
   {
-    candidate_order: 62,
-    pin_ordinal:     63,
-    path:            "src/adamas_v2/frontend/case_parser.cr",
-    source_bytes:    13832,
-    source_sha256:   "9be732d7780e64201b813f0a7353e7bf32c86d489e72a121142a2532cb30d179",
-    old_do_start:    595,
-    old_do_end:      597,
+    label:  "case-owner",
+    source: "class CaseParserFrontierProbe\n" +
+            "  def parse(keyword)\n" +
+            "    @session.with_nesting(keyword.span, \"case\") do\n" +
+            "      @session.consume_item\n" +
+            "    end\n" +
+            "  end\n" +
+            "end\n",
+    expected_calls: [
+      {
+        "@session.with_nesting(keyword.span, \"case\")",
+        "with_nesting",
+        3,
+        AdamasV2::SyntaxNodeKind::Call,
+        "@session.consume_item",
+      },
+    ],
   },
 ]
 
@@ -53,6 +95,47 @@ private def receiver_parenthesized_block_source_text(
 ) : String
   bytes = revision.bytes
   String.new(bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def receiver_parenthesized_block_assert_frontier_fixture!(
+  result : AdamasV2::ParseResult,
+  expected_calls : Array(Tuple(String, String, Int32, AdamasV2::SyntaxNodeKind, String)),
+) : Nil
+  tree = result.tree.not_nil!
+  wrappers = tree.nodes.select(&.kind.call_with_block?).sort_by { |node| node.span.start_byte }
+  wrappers.size.should eq(expected_calls.size)
+
+  wrappers.each_with_index do |wrapper, index|
+    expected_call_source, expected_name, expected_child_count, expected_body_kind, expected_body_source = expected_calls[index]
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    block = tree.resolve(wrapper.children.last)
+
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq(expected_name)
+    call.children.size.should eq(expected_child_count)
+    call.name_span.should_not be_nil
+    receiver_parenthesized_block_source_text(result.revision, call.name_span.not_nil!).should eq(expected_name)
+    receiver_parenthesized_block_source_text(result.revision, call.span).should eq(expected_call_source)
+
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    wrapper.children.should eq([call.ref, block.ref])
+    wrapper.span.start_byte.should eq(call.span.start_byte)
+    wrapper.span.end_byte.should eq(block.span.end_byte)
+    block.span.start_byte.should be > call.span.end_byte
+    block_start = block.span.start_byte
+    bytes = result.revision.bytes
+    String.new(bytes[block_start.to_i...(block_start.to_i + 2)]).should eq("do")
+    block.end_span.should_not be_nil
+    receiver_parenthesized_block_source_text(result.revision, block.end_span.not_nil!).should eq("end")
+    block.end_span.not_nil!.end_byte.should eq(block.span.end_byte)
+
+    block.children.size.should eq(1)
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(expected_body_kind)
+    receiver_parenthesized_block_source_text(result.revision, body.span).should eq(expected_body_source)
+  end
 end
 
 private def receiver_parenthesized_block_complete!(
@@ -321,47 +404,10 @@ describe "parenthesized receiver call-attached do blocks" do
     end
   end
 
-  # These source keys identify regression inputs only; they do not select parser admission.
-  # A later error is advancement, not Complete, and this spec makes no Pin/normalizer claim.
-  it "advances the three remaining source-key-bound old do frontiers without claiming completion" do
-    RECEIVER_CALL_BLOCK_FRONTIERS.each do |frontier|
-      frontier[:pin_ordinal].should eq(frontier[:candidate_order] + 1)
-      path = frontier[:path]
-      source_text = File.read(File.join(RECEIVER_CALL_BLOCK_REPO_ROOT, path))
-      bytes = source_text.to_slice
-      bytes.size.should eq(frontier[:source_bytes]), path
-      digest = Digest::SHA256.hexdigest(bytes)
-      digest.should eq(frontier[:source_sha256]), path
-      String.new(bytes[frontier[:old_do_start]...frontier[:old_do_end]]).should eq("do"), path
-
-      source_key = {
-        path:          path,
-        source_bytes:  bytes.size,
-        source_sha256: digest,
-      }
-      source_key.should eq({
-        path:          frontier[:path],
-        source_bytes:  frontier[:source_bytes],
-        source_sha256: frontier[:source_sha256],
-      })
-      unit = AdamasV2::SourceUnitKey.new(
-        "adamas-v2-source-closure-frontier",
-        "repo://#{path}",
-        "sha256:#{digest}"
-      )
-      revision = AdamasV2::SourceRevision.capture(unit, bytes)
-      revision.unit.uri.should eq("repo://#{path}")
-      revision.unit.resolution_root_id.should eq("sha256:#{digest}")
-
-      result = AdamasV2::Parser.new(revision).parse
-      result.status.should_not eq(AdamasV2::ParseStatus::BudgetExceeded), path
-      if issue = result.issue
-        issue.range.start_byte.should be >= frontier[:old_do_end].to_i64,
-          "#{path}: issue at #{issue.range.start_byte} is before old do end #{frontier[:old_do_end]} (#{issue.code}: #{issue.message})"
-      else
-        result.status.should eq(AdamasV2::ParseStatus::Complete), path
-        result.tree.should_not be_nil
-      end
+  it "parses compact historical do-owner fixtures with owned calls and bodies" do
+    RECEIVER_CALL_BLOCK_FRONTIER_FIXTURES.each do |fixture|
+      result = receiver_parenthesized_block_complete!(fixture[:source], fixture[:label])
+      receiver_parenthesized_block_assert_frontier_fixture!(result, fixture[:expected_calls])
     end
   end
 

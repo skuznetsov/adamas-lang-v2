@@ -17,6 +17,15 @@ module AdamasV2
       end
     end
 
+    # Expression-owned type prefixes may end at a logical-or operator and, when
+    # the enclosing expression has a live ternary delimiter, at its colon.
+    # Nested and annotation types continue to use the strict parse entry above.
+    def parse_expression_owned_type(description : String) : NodeRef
+      @session.with_scan_decision(LexScanDecision::ExpressionTypeSyntax) do
+        parse_scoped(description, allow_expression_or: true)
+      end
+    end
+
     # Value expressions retain a distinct root kind while sharing recursive
     # type-argument syntax.
     def parse_value_application(base : NodeRef) : NodeRef
@@ -112,7 +121,7 @@ module AdamasV2
       target
     end
 
-    private def parse_scoped(description : String) : NodeRef
+    private def parse_scoped(description : String, allow_expression_or : Bool = false) : NodeRef
       @session.skip_horizontal_and_comments
       first = parse_suffixed(description)
       arms = [first]
@@ -128,7 +137,7 @@ module AdamasV2
       end
 
       if suffix = @session.current_token
-        if suffix.kind.or?
+        if suffix.kind.or? && !allow_expression_or
           @session.reject(suffix.span, ParseIssueCode::UnexpectedToken, "expected a single '|' in a type union")
         elsif suffix.kind.left_paren?
           @session.unsupported(suffix.span, "generic type syntax is outside the parser slice")
@@ -169,7 +178,9 @@ module AdamasV2
       reject_special_type_atom!
       atom = @session.current_token
       if atom && atom.kind.left_paren?
-        return parse_group(atom)
+        return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          parse_group(atom)
+        end
       end
 
       base = @paths.parse(description)
@@ -185,7 +196,9 @@ module AdamasV2
         )
       end
 
-      parse_generic(base, opener)
+      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+        parse_generic(base, opener)
+      end
     end
 
     private def reject_special_type_atom! : Nil

@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v8"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v9"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -285,7 +285,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
+        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "array_literal", "and", "or", "assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -347,6 +347,22 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             raise ContractError(f"{where}.exclusive must be boolean")
         child("left")
         child("right")
+    elif tag == "array_literal":
+        _exact_keys(node, {"tag", "elements", "element_type"}, where)
+        elements = node["elements"]
+        element_type = node["element_type"]
+        if type(elements) is not list:
+            raise ContractError(f"{where}.elements must be an ordered list")
+        if not elements and element_type is None:
+            raise ContractError(f"{where} cannot represent an untyped empty array")
+        for index, element in enumerate(elements):
+            validate_normalized(element, f"{where}.elements[{index}]", depth + 1)
+            if element["tag"] == "type_path":
+                raise ContractError(f"{where}.elements[{index}] must be an expression value")
+        if element_type is not None:
+            validate_normalized(element_type, f"{where}.element_type", depth + 1)
+            if element_type["tag"] != "type_path":
+                raise ContractError(f"{where}.element_type must be null or a type path")
     elif tag == "prefix_loop":
         _exact_keys(node, {"tag", "polarity", "condition", "body"}, where)
         polarity = _string(node["polarity"], f"{where}.polarity")

@@ -400,35 +400,6 @@ module AdamasV2
       node.kind.array_literal?
     end
 
-    def empty_typed_array_case_subject?(ref : NodeRef) : Bool
-      node = validated_node(ref)
-      if node.kind.assign? && node.children.size == 2
-        ref = node.children[1]
-      end
-      empty_typed_array_expression?(ref)
-    end
-
-    def empty_typed_array_operator_composition?(ref : NodeRef) : Bool
-      pending = [ref]
-      until pending.empty?
-        current = pending.pop
-        node = validated_node(current)
-        operator_expression = node.kind.in?(SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not) ||
-                              node.kind.call? && node.call_form.try(&.operator?) == true
-        next unless operator_expression
-
-        node.children.each do |child|
-          return true if empty_typed_array_expression?(child)
-          child_node = validated_node(child)
-          if child_node.kind.in?(SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not) ||
-             child_node.kind.call? && child_node.call_form.try(&.operator?) == true
-            pending << child
-          end
-        end
-      end
-      false
-    end
-
     def finish(root : NodeRef) : SyntaxTree
       SyntaxTree.new(@revision, @arena_id, root, @nodes)
     end

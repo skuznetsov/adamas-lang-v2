@@ -338,9 +338,6 @@ module AdamasV2
           rhs_expression: assignment_rhs_expression
         )
       )
-      if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
-        @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
-      end
       expression
     end
 

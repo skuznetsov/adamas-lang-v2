@@ -1,4 +1,8 @@
 require "../spec_helper"
+require "file_utils"
+
+private EMPTY_TYPED_ARRAY_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private EMPTY_TYPED_ARRAY_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def empty_typed_array_native_revision(source : String) : AdamasV2::SourceRevision
   AdamasV2::SourceRevision.capture(
@@ -12,6 +16,50 @@ private def empty_typed_array_native_text(
   span : AdamasV2::SourceSpan,
 ) : String
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def empty_typed_array_native_expect_no_output(source : String, label : String) : Nil
+  output = File.join(
+    ENV["TMPDIR"]? || "/private/tmp",
+    "adamas-v2-empty-typed-array-native-#{Process.pid}-#{label}"
+  )
+  owns_output = false
+  File.symlink?(output).should be_false, label
+  File.exists?(output).should be_false, label
+  owns_output = true
+
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("empty-typed-array-native-#{label}", "mem://empty-typed-array/native/#{label}", "root"),
+    source.to_slice
+  )
+  parsed = AdamasV2::Parser.new(revision).parse
+  issue = parsed.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{parsed.status}, issue=#{issue}"
+  tree = parsed.tree.not_nil!
+  arrays = tree.nodes.select { |node| node.kind.array_literal? }
+  arrays.size.should eq(1), label
+  array = arrays.first
+  empty_typed_array_native_text(revision, array.span).should eq("[] of Int32"), label
+
+  result = AdamasV2::NativeSliceCompiler.new(EMPTY_TYPED_ARRAY_NATIVE_MANIFEST).compile(
+    revision,
+    output,
+    EMPTY_TYPED_ARRAY_NATIVE_TARGET,
+    "debug",
+    true
+  )
+  result.success?.should be_false, label
+  result.executable_path.should be_nil, label
+  result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax), label
+  File.exists?(output).should be_false, label
+  Dir.glob(
+    File.join(
+      File.dirname(output),
+      ".#{File.basename(output)}.adamas-native-#{Process.pid}-*"
+    )
+  ).should be_empty, label
+ensure
+  FileUtils.rm_rf(output) if owns_output && output
 end
 
 describe "empty typed-array native refusal" do
@@ -58,5 +106,10 @@ describe "empty typed-array native refusal" do
     rejected_span.validate_for!(revision)
     rejected_span.start_byte.should eq(control.span.start_byte)
     rejected_span.end_byte.should eq(control.span.end_byte)
+  end
+
+  it "refuses grouped array receiver and index values before publishing an executable" do
+    empty_typed_array_native_expect_no_output("([] of Int32).size\n1\n", "grouped-receiver")
+    empty_typed_array_native_expect_no_output("([] of Int32)[0]\n1\n", "grouped-index")
   end
 end

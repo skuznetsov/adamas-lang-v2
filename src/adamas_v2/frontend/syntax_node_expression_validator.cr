@@ -51,7 +51,7 @@ module AdamasV2
     end
 
     def self.receiver_expression_kind?(kind : SyntaxNodeKind) : Bool
-      ordinary_expression_kind?(kind) || kind.implicit_block_receiver? || kind.when_implicit_receiver?
+      (ordinary_expression_kind?(kind) && !kind.array_literal?) || kind.implicit_block_receiver? || kind.when_implicit_receiver?
     end
 
     def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
@@ -130,7 +130,7 @@ module AdamasV2
       when .nil_predicate?
         receiver = children.first?
         receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
-        receiver_is_expression = receiver.try { |candidate| (and_expression_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
+        receiver_is_expression = receiver.try { |candidate| (postfix_receiver_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
         unless children.size == 1 && receiver && (receiver_is_expression || receiver_is_point) && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
                @layout.valid_nil_predicate_layout?(receiver.span, node.span)
@@ -140,7 +140,7 @@ module AdamasV2
         receiver = children[0]?
         target = children[1]?
         receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
-        receiver_is_expression = receiver.try { |candidate| and_expression_operand?(candidate) && candidate.span.start_byte < candidate.span.end_byte } == true
+        receiver_is_expression = receiver.try { |candidate| postfix_receiver_operand?(candidate) && candidate.span.start_byte < candidate.span.end_byte } == true
         unless children.size == 2 && receiver && target && (receiver_is_expression || receiver_is_point) &&
                target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType) &&
                target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
@@ -152,7 +152,7 @@ module AdamasV2
         receiver = children[0]?
         target = children[1]?
         receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
-        receiver_is_expression = receiver.try { |candidate| (and_expression_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
+        receiver_is_expression = receiver.try { |candidate| (postfix_receiver_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
         unless children.size == 2 && receiver && target && (receiver_is_expression || receiver_is_point) &&
                target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
                  SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType) &&
@@ -290,7 +290,7 @@ module AdamasV2
         name = node.name
         name_span = node.name_span
         receiver = children.first?
-        unless children.size == 1 && name && name_span && receiver && and_expression_operand?(receiver) &&
+        unless children.size == 1 && name && name_span && receiver && postfix_receiver_operand?(receiver) &&
                receiver.span.start_byte < receiver.span.end_byte &&
                node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
@@ -635,7 +635,7 @@ module AdamasV2
                            valid_index_operand = and_expression_operand?(index) || index.kind.range_literal?
                            name == (safe_index_read ? "[]?" : "[]") &&
                              name_span && name_span.start_byte == name_span.end_byte &&
-                             and_expression_operand?(receiver) && valid_index_operand &&
+                             postfix_receiver_operand?(receiver) && valid_index_operand &&
                              receiver.span.start_byte < receiver.span.end_byte &&
                              index.span.start_byte < index.span.end_byte &&
                              @layout.valid_index_read_layout?(receiver.span, index.span, name_span, node.span, safe_index_read)
@@ -647,7 +647,7 @@ module AdamasV2
                             index = children[1]
                             value = children[2]
                             name == "[]=" && name_span && name_span.start_byte == name_span.end_byte &&
-                              node.integer_literal.nil? && and_expression_operand?(receiver) &&
+                              node.integer_literal.nil? && postfix_receiver_operand?(receiver) &&
                               (and_expression_operand?(index) || index.kind.range_literal?) && assignment_value_operand?(value) &&
                               @layout.valid_index_write_layout?(receiver.span, index.span, name_span, node.span, value.span)
                           else
@@ -955,8 +955,12 @@ module AdamasV2
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
+    end
+
+    private def postfix_receiver_operand?(node : SyntaxNode) : Bool
+      and_expression_operand?(node) && !node.kind.array_literal?
     end
 
     # Range grammar wraps parse_or, so a left-associated chain may use the
@@ -975,12 +979,10 @@ module AdamasV2
       SyntaxNodeExpressionValidator.parse_or_endpoint_kind?(node.kind)
     end
 
-    # Assignment RHS slots admit the existing typed-empty collection atoms.
-    # Keep that extension local: their operator-composition rules remain
-    # narrower in receiver, index, and binary-expression positions.
+    # Assignment RHS slots also admit the existing typed-empty hash and range
+    # forms; ArrayLiteral already belongs to the shared expression operand role.
     private def assignment_value_operand?(node : SyntaxNode) : Bool
-      and_expression_operand?(node) || node.kind.in?(SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::HashLiteral,
-        SyntaxNodeKind::RangeLiteral)
+      and_expression_operand?(node) || node.kind.in?(SyntaxNodeKind::HashLiteral, SyntaxNodeKind::RangeLiteral)
     end
 
     # Only brace CallWithBlock is an ordinary postfix expression operand here.

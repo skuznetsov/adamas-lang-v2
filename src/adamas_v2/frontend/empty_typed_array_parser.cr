@@ -32,7 +32,7 @@ module AdamasV2
           require_horizontal_corridor!(closing.span.end_byte, of_token.span.start_byte, "closing bracket and of")
           @session.consume_item
 
-          type = @types.parse("typed array element")
+          type = @types.parse_expression_owned_type("typed array element")
           type_span = @session.span_for(type)
           require_horizontal_corridor!(of_token.span.end_byte, type_span.start_byte, "of and element type", require_separator: true)
 

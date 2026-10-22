@@ -618,6 +618,22 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
       "left"      => normalize(tree, children[0]),
       "right"     => normalize(tree, children[1]),
     })
+  when SyntaxNodeKind::ArrayLiteral
+    unless node.name.nil? && node.value.nil? && children.size == 1
+      raise ProjectionUnsupported.new("ArrayLiteral is outside the exact typed-empty subset")
+    end
+    jnode("array_literal", {
+      "elements"     => jarr([] of JSON::Any),
+      "element_type" => normalize_type_path(tree, children.first),
+    })
+  when SyntaxNodeKind::NonemptyArrayLiteral
+    unless node.name.nil? && node.value.nil? && !children.empty?
+      raise ProjectionUnsupported.new("NonemptyArrayLiteral is outside the exact untyped subset")
+    end
+    jnode("array_literal", {
+      "elements"     => jarr(children.map { |element| normalize(tree, element) }),
+      "element_type" => JSON::Any.new(nil),
+    })
   when SyntaxNodeKind::And
     raise ProjectionUnsupported.new("And has unexpected arity") unless children.size == 2
     jnode("and", {"left" => normalize(tree, children[0]), "right" => normalize(tree, children[1])})
