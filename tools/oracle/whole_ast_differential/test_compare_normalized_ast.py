@@ -703,7 +703,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v7")
-        self.assertEqual(len(manifest["fixtures"]), 149)
+        self.assertEqual(len(manifest["fixtures"]), 166)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -716,7 +716,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 149)
+        self.assertEqual(len(rows), 166)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
@@ -743,13 +743,13 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 149)
+        self.assertEqual(len(rows), 166)
         prefix = rows[:122]
         self.assertEqual(
             hashlib.sha256(json.dumps(prefix, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "9771da8ac21258956181a832334401b55fc4ae454677de198b20b148c50e4f5c",
         )
-        added = rows[122:]
+        added = rows[122:149]
         expected_ids = [
             "prefix-loop-01-nominal_while", "prefix-loop-02-nominal_until",
             "prefix-loop-03-mixed_nested_transfers", "prefix-loop-04-return_under_until_if",
@@ -784,6 +784,46 @@ class ComparatorContractTests(unittest.TestCase):
                 self.assertEqual((row["expected_pin_parser_status"], row["comparison_role"]), expected)
                 self.assertEqual(row["bytes"], len(source))
                 self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
+
+    def test_common_definition_fixtures_are_an_append_only_pin_observed_extension(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 166)
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:149], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "84b71f35a6d8688837e44b602c9cfedf70b8bc8c08a48e32147655fb7d484df1",
+        )
+        expected = (
+            ("common-definition-pin-01-typed-root-add", "ast", "admitted_match_candidate", 61, "7d97cd8229fb82e6edb78c37afb78018d8c0499434c271d800066c2cee51c344"),
+            ("common-definition-pin-02-untyped-root-add", "ast", "admitted_match_candidate", 37, "06ea55f4741356a2ec49a72ff9b234bb97558d9871d48d45634aa8fb501d1914"),
+            ("common-definition-pin-03-typed-nominal-add", "ast", "admitted_match_candidate", 93, "bd374c8d683f5ddac8dde462b85bc84629cdccf487f072bbe5920d8a9842eced"),
+            ("common-definition-pin-04-untyped-nominal-add", "ast", "admitted_match_candidate", 69, "0fd25bce871b5bf394c84e70c5d35007f90eb981fbbc8fcbd29d6509a8281b20"),
+            ("common-definition-pin-05-parameterless-root-answer", "ast", "admitted_match_candidate", 28, "ee6a00f8a348bc1696e50f2408cbc6234efc0f24fea843ed029037fda8c10a0d"),
+            ("common-definition-pin-06-typed-default-root", "ast", "coverage_gap", 60, "0d7c070d909ad70e8d7c066c318c5eb8493b696479963ff0de230db9e6a8dc65"),
+            ("common-definition-pin-07-typed-default-nominal", "ast", "coverage_gap", 92, "dd5f0b486d2a9529a3c475c7ba58dc2e198ee53ffde1251d8f9a7f7f15c3a346"),
+            ("common-definition-pin-08-unparenthesized-untyped-root", "syntax_error", "common_control", 35, "1e006e1518514c80bb89c3b96d0baa49b52421d4f235d6e1e8c1403157ff15d8"),
+            ("common-definition-pin-09-nominal-self-answer", "ast", "coverage_gap", 69, "cce4f0a62df307d5d48b70c1ac9b64d67f6f98641114e54cf7532073e266940e"),
+            ("common-definition-pin-10-root-self-answer", "ast", "coverage_gap", 46, "05e9b840cecfac88aac73781778a755388c86a5cf3751a9a33e198c5b5825bc1"),
+            ("common-definition-pin-11-nested-named-definition", "syntax_error", "common_control", 53, "094831daf9b20c015fa559b6b64aa1e036780dde4060eb3e79b75bd57afbf093"),
+            ("common-definition-pin-12-missing-end", "syntax_error", "common_control", 34, "fa8fb54c4b618fa3c4514512fcdbe4e269cafc3d64b250c460883662b84f0563"),
+            ("common-definition-pin-13-malformed-header-delimiter", "syntax_error", "common_control", 50, "d46098ed38a6f1eef49f61050753d79098f3a6279f801ffb45a27f0f32f05f06"),
+            ("common-definition-control-01-untyped-root-empty-parens", "ast", "admitted_match_candidate", 32, "7f9096b2daaf203f27c37f6ed136d3480393efe8fed9f0c1ba2d866712a345ef"),
+            ("common-definition-control-02-untyped-root-one-required-param", "ast", "admitted_match_candidate", 41, "4a0783719dff77c0213d71ed3c99364d1be590263ed7bd63dbac1091f90af88c"),
+            ("common-definition-control-03-untyped-root-three-required-params", "ast", "admitted_match_candidate", 79, "ee2d3c7b74b1eee07808945a7f8146b8eb838785ea0152692d6eb708d1a01c07"),
+            ("common-definition-control-04-typed-root-empty-parens", "ast", "admitted_match_candidate", 40, "ee5ab46363741001ece76d0ffe1542a1e021c03895d191cc026d351792b6370f"),
+        )
+        added = rows[149:]
+        self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
+        for row, (fixture_id, pin_status, role, size, digest) in zip(added, expected):
+            with self.subTest(fixture=fixture_id):
+                source = (packet / row["path"]).read_bytes()
+                self.assertEqual(row["expected_pin_parser_status"], pin_status)
+                self.assertEqual(row["comparison_role"], role)
+                self.assertEqual(row["bytes"], size)
+                self.assertEqual(row["sha256"], digest)
+                self.assertEqual(len(source), size)
+                self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
 
     def test_interpolation_does_not_rewrite_a_bare_call_as_a_variable(self):
         pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": [], "block": None}]), kind="interpolated")

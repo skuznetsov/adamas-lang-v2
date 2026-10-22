@@ -4,8 +4,36 @@ module AdamasV2
   private class MethodParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @definitions : DefinitionGrammarParser
 
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
+      @definitions = DefinitionGrammarParser.new(@session)
+    end
+
+    # Projects the ordinary untyped root-definition profile into the existing
+    # MethodDef tree and method-body context. The shared root grammar has
+    # already parsed the ordered signature and supplies the parameter scope.
+    def parse_root_untyped(
+      keyword : ParseToken,
+      name : ParseToken,
+      signature : NodeRef,
+      parameter_names : Set(String),
+      statements : StatementContinuation,
+    ) : NodeRef
+      @session.with_bindings(parameter_names) do
+        @session.with_empty_typed_hash_preflight do
+          @definitions.consume_body_separator!("method", StatementContext::MethodBody)
+          parse_method_definition(
+            keyword,
+            name,
+            nil,
+            signature,
+            statements,
+            StatementSlot::DirectMethodBody,
+            false
+          )
+        end
+      end
     end
 
     def parse_definition(
@@ -38,29 +66,12 @@ module AdamasV2
       allow_multiline_typed_header : Bool,
       allow_direct_self_case : Bool,
     ) : NodeRef
-      @session.consume_item
+      prefix = @definitions.parse_prefix(keyword, "method name")
       receiver_ref : NodeRef? = nil
-      name = @session.current_token
-      unless name
-        item = @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
-      end
-      if name.kind.keyword? && name.value == "self"
-        @session.unsupported(name.span, "receiver-qualified method is outside this nominal-member route") unless allow_self_receiver
-        receiver_token = name
-        @session.consume_item
-        dot = @session.current_token
-        unless dot && dot.kind.dot?
-          item = @session.current_item
-          @session.unsupported(item ? item.span : @session.eof_span, "self receiver requires '.' before the method name")
-        end
-        @session.consume_item
+      name = prefix.name
+      if receiver_token = prefix.receiver
+        @session.unsupported(receiver_token.span, "receiver-qualified method is outside this nominal-member route") unless allow_self_receiver
         receiver_ref = @session.append(SyntaxNodeKind::MethodSelfReceiver, receiver_token.span, value: "self")
-        name = @session.current_token
-        unless name
-          item = @session.current_item
-          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after 'self.'")
-        end
       end
       unless method_name_token?(name.kind) ||
              (receiver_ref.nil? && name.kind.keyword? && name.value == "union")
@@ -81,19 +92,8 @@ module AdamasV2
       has_instance_variable_parameter = false
       result_colon : ParseToken? = nil
       @session.skip_horizontal_and_comments
-      opening = @session.with_scan_decision(LexScanDecision::TypeColon) do
-        token = @session.current_token
-        if token && token.kind.left_paren?
-          @session.consume_item
-          token
-        elsif token && token.kind.colon?
-          @session.consume_item
-          result_colon = token
-          nil
-        else
-          nil
-        end
-      end
+      opening = @definitions.consume_optional_opening_paren
+      result_colon = @definitions.consume_type_colon? unless opening
       if opening
         if opening.kind.left_paren?
           has_parentheses = true
@@ -112,15 +112,8 @@ module AdamasV2
 
       signature_children = parameters.dup
       unless result_colon
-        result_colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-          token = @session.current_token
-          if token && token.kind.colon?
-            @session.consume_item
-            token
-          else
-            nil
-          end
-        end
+        @session.skip_horizontal_and_comments
+        result_colon = @definitions.consume_type_colon?
       end
       if colon = result_colon
         return_type = if self_type = @session.current_token
@@ -156,7 +149,7 @@ module AdamasV2
       end
       signature = @session.append(SyntaxNodeKind::MethodSignature, signature_span, children: signature_children)
       @session.with_empty_typed_hash_preflight do
-        consume_body_separator!(keyword)
+        @definitions.consume_body_separator!("method", StatementContext::MethodBody)
 
         self_case_candidate = if receiver_ref && allow_direct_self_case
                                 signature_node = @session.node_for(signature)
@@ -200,7 +193,7 @@ module AdamasV2
             @session.unsupported(@session.span_for(super_call), "parenthesized super must be the sole MethodBody statement")
           end
         end
-        ending = consume_end!("method definition")
+        ending = @definitions.consume_end!("method definition")
         body_ref = if implicit_handler
                      implicit_handler
                    else
@@ -249,197 +242,19 @@ module AdamasV2
         has_keyword_separator = false
         has_block_parameter = false
         positional_default_seen = false
-        skip_admitted_header_gap!(opening.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
-        if closing = @session.current_token
-          if closing.kind.right_paren?
-            unless method_header_gap_valid?(opening.span.end_byte, closing.span.start_byte, false)
-              @session.unsupported(closing.span, "multiline empty method parameter lists are outside the SourceSpan slice")
-            end
-            @session.consume_item
-            return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
-          end
-        end
 
-        loop do
-          token = @session.current_token
-          unless token
-            item = @session.current_item
-            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method parameter")
-          end
-          if token.kind.bitwise_and?
-            @session.unsupported(token.span, "receiver-qualified methods do not admit typed block parameters") if receiver_parameters
-            @session.unsupported(token.span, "typed block parameters after a keyword-only separator are outside the measured slice") if has_keyword_separator
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if has_block_parameter
-            block_parameter, block_name = MethodBlockParameterParser.new(@session).parse!(token)
-            if block_name && names.includes?(block_name)
-              @session.reject(@session.span_for(block_parameter), ParseIssueCode::UnexpectedToken, "duplicate method parameter #{block_name}")
-            end
-            names << block_name if block_name
-            parameters << block_parameter
-            has_block_parameter = true
-            @session.skip_horizontal_and_comments
-            following = @session.current_token
-            unless following
-              item = @session.current_item
-              @session.unsupported(item.span, "multiline method signature after a block parameter is outside the measured slice") if item && item.as?(ParseTrivia).try(&.kind.newline?)
-              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block parameter")
-            end
-            @session.unsupported(following.span, "method block parameter defaults are outside the measured slice") if following.kind.assign?
-            if following.kind.comma?
-              comma = following
-              @session.consume_item
-              skip_admitted_header_gap!(comma.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
-              if closing = @session.current_token
-                if closing.kind.right_paren?
-                  @session.consume_item
-                  @session.bind(block_name) if block_name
-                  return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
-                end
-                @session.reject(closing.span, ParseIssueCode::UnexpectedToken, "method block parameter must be final")
-              end
-              item = @session.current_item
-              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block parameter")
-            elsif following.kind.right_paren?
-              @session.consume_item
-              @session.bind(block_name) if block_name
-              return {following, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
-            else
-              @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method block parameter")
-            end
-          end
-          if token.kind.star?
-            @session.unsupported(token.span, "receiver-qualified methods do not admit a keyword-only separator") if receiver_parameters
-            @session.unsupported(token.span, "keyword-only separator requires typed parameters") if has_untyped_parameter
-            @session.unsupported(token.span, "method signature has more than one keyword-only separator") if has_keyword_separator
-            separator, comma = BareMethodKeywordSeparatorParser.new(@session).parse!(token)
-            parameters << separator
-            has_keyword_separator = true
-            positional_default_seen = false
-            following = skip_admitted_header_gap!(comma.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
-            unless following && (following.kind.identifier? || following.kind.instance_variable?)
-              item = @session.current_item
-              @session.unsupported(item ? item.span : @session.eof_span, "keyword-only separator must be followed by a named parameter")
-            end
-            next
-          end
-          if token.kind.comma?
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a method parameter after ','")
-          end
-          is_instance_variable = token.kind.instance_variable?
-          @session.unsupported(token.span, "receiver-qualified methods do not admit instance-variable parameters") if receiver_parameters && is_instance_variable
-          unless is_instance_variable || token.kind.identifier?
-            @session.unsupported(token.span, "method parameter form is outside the SourceSpan slice")
-          end
-          parameter_name = if is_instance_variable
-                             token.value.byte_slice(1, token.value.bytesize - 1)
-                           else
-                             token.value
-                           end
-          if names.includes?(parameter_name)
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "duplicate method parameter #{parameter_name}")
-          end
-          names << parameter_name
-          @session.consume_item
-          @session.skip_horizontal_and_comments
-          has_instance_variable_parameter ||= is_instance_variable
-          colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-            candidate = @session.current_token
-            if candidate && candidate.kind.colon?
-              @session.consume_item
-              candidate
-            else
-              nil
-            end
-          end
-
-          restriction : NodeRef? = nil
-          if colon
-            skip_admitted_header_gap!(colon.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
-            type_token = @session.current_token
-            type = if type_token && type_token.kind.keyword? && type_token.value == "self"
-                     @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !is_instance_variable
-                     @session.consume_item
-                     self_type = @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
-                     if separator = @session.current_token
-                       @session.unsupported(separator.span, "Self cannot be composed in this type slot") if separator.kind.pipe?
-                     end
-                     self_type
-                   else
-                     @expressions.parse_type("method parameter")
-                   end
-            restriction = type
-          else
-            @session.unsupported(token.span, "keyword-only method parameters require a type restriction") if has_keyword_separator
-            @session.unsupported(token.span, "receiver-qualified methods require typed parameters") if receiver_parameters
-            if is_instance_variable
-              item = @session.current_item
-              @session.unsupported(item ? item.span : token.span, "untyped instance-variable method parameters are outside the SourceSpan slice")
-            end
-            if item = @session.current_item
-              @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-            end
-            following = @session.current_token
-            unless following && following.kind.in?(LexTokenKind::Assign, LexTokenKind::Comma, LexTokenKind::RightParen)
-              item = @session.current_item
-              @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameter header form is outside the SourceSpan slice")
-            end
-            has_untyped_parameter = true
-          end
-
-          previous_default = positional_default_seen
-          default_ref : NodeRef? = nil
-          if equals = @session.current_token
-            if equals.kind.assign?
-              @session.unsupported(equals.span, "receiver-qualified methods do not admit parameter defaults") if receiver_parameters
-              @session.consume_item
-              expression = @session.with_empty_typed_hash_preflight do
-                @session.skip_horizontal_and_comments
-                if item = @session.expression_start_item(StatementContext::MethodBody)
-                  @session.unsupported(item.span, "multiline method parameter defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
-                  if rhs_start = item.as?(ParseToken)
-                    @session.reject(rhs_start.span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='") if rhs_start.kind.assign?
-                  end
-                else
-                  @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
-                end
-                @expressions.parse(StatementContext::MethodBody)
-              end
-              expression_span = @session.span_for(expression)
-              layout = SyntaxSourceLayout.new(@session.revision)
-              default_span = @session.source_span(equals.span.start_byte, expression_span.end_byte)
-              unless layout.valid_parameter_default_layout?(default_span, expression_span)
-                @session.unsupported(default_span, "multiline or unsupported method parameter default layout")
-              end
-              default_ref = @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
-              has_default = true
-              positional_default_seen = true unless has_keyword_separator
-              @session.skip_horizontal_and_comments
-            end
-          end
-          if previous_default && default_ref.nil?
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
-          end
-
-          parameter_end = if default_ref
-                            @session.span_for(default_ref.not_nil!).end_byte
-                          elsif restriction
-                            @session.span_for(restriction.not_nil!).end_byte
-                          else
-                            token.span.end_byte
-                          end
-          parameter_span = @session.source_span(token.span.start_byte, parameter_end)
-          kind = is_instance_variable ? SyntaxNodeKind::InstanceVariableParameter : SyntaxNodeKind::MethodParameter
-          parameter_children = [] of NodeRef
-          parameter_children << restriction.not_nil! if restriction
-          parameter_children << default_ref.not_nil! if default_ref
-          parameters << @session.append(kind, parameter_span, name: parameter_name, children: parameter_children, name_span: token.span)
+        gap = ->(start_byte : Int64) {
+          skip_admitted_header_gap!(start_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
+        }
+        before_delimiter = ->(parameter : DefinitionParameterParts) {
+          parameter_end = definition_parameter_end(parameter)
           @session.skip_horizontal_and_comments
           if item = @session.current_item
             if item.is_a?(ParseTrivia) && item.kind.newline? &&
                (has_untyped_parameter || ((has_default || has_instance_variable_parameter) && (!allow_multiline_typed_header || receiver_parameters)))
               @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice")
             end
-            if item.is_a?(ParseTrivia) && item.kind.newline? && !restriction.nil? &&
+            if item.is_a?(ParseTrivia) && item.kind.newline? && parameter.restriction &&
                next_significant_after_trivia?.try(&.kind.right_paren?)
               skip_admitted_header_gap!(
                 parameter_end,
@@ -448,32 +263,210 @@ module AdamasV2
               )
             end
           end
+          @session.current_token
+        }
+        after_parameter = ->(parameter : DefinitionParameterParts) {
+          @session.bind(parameter.name.not_nil!) if parameter.name
+          nil
+        }
 
-          following = @session.current_token
-          unless following
+        closing, _ = @definitions.parse_parenthesized_parameters(
+          opening,
+          gap,
+          before_delimiter,
+          after_parameter
+        ) do
+          token = @session.current_token
+          unless token
             item = @session.current_item
-            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method parameter")
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method parameter")
           end
-          if following.kind.comma?
-            @session.consume_item
-            skip_admitted_header_gap!(following.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
-            @session.bind(parameter_name)
-            if closing = @session.current_token
-              if closing.kind.right_paren?
+          if token.kind.comma?
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a method parameter after ','")
+          end
+
+          if has_keyword_separator && !token.kind.identifier? && !token.kind.instance_variable?
+            @session.unsupported(token.span, "keyword-only separator must be followed by a named parameter")
+          end
+
+          if token.kind.bitwise_and?
+            @session.unsupported(token.span, "receiver-qualified methods do not admit typed block parameters") if receiver_parameters
+            @session.unsupported(token.span, "typed block parameters after a keyword-only separator are outside the measured slice") if has_keyword_separator
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if has_block_parameter
+            formal, block_name = MethodBlockParameterParser.new(@session).parse!(token)
+            parameters << formal
+            if block_name && names.includes?(block_name)
+              @session.reject(@session.span_for(formal), ParseIssueCode::UnexpectedToken, "duplicate method parameter #{block_name}")
+            end
+            names << block_name if block_name
+            has_block_parameter = true
+            @session.skip_horizontal_and_comments
+            if following = @session.current_token
+              @session.unsupported(following.span, "method block parameter defaults are outside the measured slice") if following.kind.assign?
+            end
+            DefinitionParameterParts.new(name: block_name, special_node: formal, final_parameter: true)
+          elsif token.kind.star?
+            @session.unsupported(token.span, "receiver-qualified methods do not admit a keyword-only separator") if receiver_parameters
+            @session.unsupported(token.span, "keyword-only separator requires typed parameters") if has_untyped_parameter
+            @session.unsupported(token.span, "method signature has more than one keyword-only separator") if has_keyword_separator
+            separator, comma = BareMethodKeywordSeparatorParser.new(@session).parse!(token)
+            parameters << separator
+            has_keyword_separator = true
+            positional_default_seen = false
+            DefinitionParameterParts.new(
+              special_node: separator,
+              consumed_separator: comma,
+              requires_following_parameter: true
+            )
+          else
+            is_instance_variable = token.kind.instance_variable?
+            @session.unsupported(token.span, "receiver-qualified methods do not admit instance-variable parameters") if receiver_parameters && is_instance_variable
+            unless is_instance_variable || token.kind.identifier?
+              @session.unsupported(token.span, "method parameter form is outside the SourceSpan slice")
+            end
+            parameter_name = if is_instance_variable
+                               token.value.byte_slice(1, token.value.bytesize - 1)
+                             else
+                               token.value
+                             end
+            has_instance_variable_parameter ||= is_instance_variable
+            after_name_gap = -> { @session.skip_horizontal_and_comments; nil }
+            parsed = if is_instance_variable
+                       @definitions.parse_named_parameter(
+                         token,
+                         parameter_name,
+                         names,
+                         "duplicate method parameter ",
+                         after_name_gap,
+                         instance_variable: true
+                       ) do |colon|
+                         parse_method_parameter_type(colon, allow_multiline_typed_header, allow_self_parameter, true)
+                       end
+                     else
+                       @definitions.parse_identifier_parameter(
+                         names,
+                         "duplicate method parameter ",
+                         after_name_gap
+                       ) do |colon|
+                         parse_method_parameter_type(colon, allow_multiline_typed_header, allow_self_parameter, false)
+                       end
+                     end
+
+            restriction = parsed.restriction
+            if restriction.nil?
+              @session.unsupported(token.span, "keyword-only method parameters require a type restriction") if has_keyword_separator
+              @session.unsupported(token.span, "receiver-qualified methods require typed parameters") if receiver_parameters
+              if is_instance_variable
+                item = @session.current_item
+                @session.unsupported(item ? item.span : token.span, "untyped instance-variable method parameters are outside the SourceSpan slice")
+              end
+              if item = @session.current_item
+                @session.unsupported(item.span, "multiline method signatures are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+              end
+              following = @session.current_token
+              unless following && following.kind.in?(LexTokenKind::Assign, LexTokenKind::Comma, LexTokenKind::RightParen)
+                item = @session.current_item
+                @session.unsupported(item ? item.span : @session.eof_span, "untyped method parameter header form is outside the SourceSpan slice")
+              end
+              has_untyped_parameter = true
+            end
+
+            previous_default = positional_default_seen
+            default_ref : NodeRef? = nil
+            if equals = @session.current_token
+              if equals.kind.assign?
+                @session.unsupported(equals.span, "receiver-qualified methods do not admit parameter defaults") if receiver_parameters
                 @session.consume_item
-                return {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
+                expression = @session.with_empty_typed_hash_preflight do
+                  @session.skip_horizontal_and_comments
+                  if item = @session.expression_start_item(StatementContext::MethodBody)
+                    @session.unsupported(item.span, "multiline method parameter defaults are outside the SourceSpan slice") if item.is_a?(ParseTrivia) && item.kind.newline?
+                    if rhs_start = item.as?(ParseToken)
+                      @session.reject(rhs_start.span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='") if rhs_start.kind.assign?
+                    end
+                  else
+                    @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
+                  end
+                  @expressions.parse(StatementContext::MethodBody)
+                end
+                expression_span = @session.span_for(expression)
+                layout = SyntaxSourceLayout.new(@session.revision)
+                default_span = @session.source_span(equals.span.start_byte, expression_span.end_byte)
+                unless layout.valid_parameter_default_layout?(default_span, expression_span)
+                  @session.unsupported(default_span, "multiline or unsupported method parameter default layout")
+                end
+                default_ref = @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
+                has_default = true
+                positional_default_seen = true unless has_keyword_separator
+                @session.skip_horizontal_and_comments
               end
             end
-          elsif following.kind.right_paren?
-            @session.consume_item
-            @session.bind(parameter_name)
-            return {following, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
-          elsif default_ref
-            @session.unsupported(following.span, "method parameter default expression form is outside the SourceSpan slice")
-          else
-            @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after method parameter")
+            if previous_default && default_ref.nil?
+              @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
+            end
+
+            parameter_end = if default_ref
+                              @session.span_for(default_ref.not_nil!).end_byte
+                            elsif restriction
+                              @session.span_for(restriction.not_nil!).end_byte
+                            else
+                              token.span.end_byte
+                            end
+            parameter_span = @session.source_span(token.span.start_byte, parameter_end)
+            kind = is_instance_variable ? SyntaxNodeKind::InstanceVariableParameter : SyntaxNodeKind::MethodParameter
+            parameter_children = [] of NodeRef
+            parameter_children << restriction.not_nil! if restriction
+            parameter_children << default_ref.not_nil! if default_ref
+            parameter_ref = @session.append(kind, parameter_span, name: parameter_name, children: parameter_children, name_span: token.span)
+            parameters << parameter_ref
+            DefinitionParameterParts.new(
+              name_token: token,
+              name: parameter_name,
+              restriction: restriction,
+              type_colon: parsed.type_colon,
+              default_value: default_ref,
+              instance_variable: is_instance_variable,
+              has_default: !default_ref.nil?
+            )
           end
         end
+
+        {closing, parameters, has_default, has_untyped_parameter, has_instance_variable_parameter}
+      end
+    end
+
+    private def parse_method_parameter_type(
+      colon : ParseToken,
+      allow_multiline_typed_header : Bool,
+      allow_self_parameter : Bool,
+      instance_variable : Bool,
+    ) : NodeRef
+      skip_admitted_header_gap!(colon.span.end_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
+      type_token = @session.current_token
+      if type_token && type_token.kind.keyword? && type_token.value == "self"
+        @session.unsupported(type_token.span, "Self parameter requires a direct receiver-free nominal MethodDef") unless allow_self_parameter && !instance_variable
+        @session.consume_item
+        self_type = @session.append(SyntaxNodeKind::SelfType, type_token.span, value: "self")
+        if separator = @session.current_token
+          @session.unsupported(separator.span, "Self cannot be composed in this type slot") if separator.kind.pipe?
+        end
+        self_type
+      else
+        @expressions.parse_type("method parameter")
+      end
+    end
+
+    private def definition_parameter_end(parameter : DefinitionParameterParts) : Int64
+      if default_ref = parameter.default_value
+        @session.span_for(default_ref).end_byte
+      elsif restriction = parameter.restriction
+        @session.span_for(restriction).end_byte
+      elsif name_token = parameter.name_token
+        name_token.span.end_byte
+      elsif special = parameter.special_node
+        @session.span_for(special).end_byte
+      else
+        @session.eof_span.start_byte
       end
     end
 
@@ -531,37 +524,6 @@ module AdamasV2
         LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
     end
 
-    private def consume_body_separator!(keyword : ParseToken) : Nil
-      separated = false
-      loop do
-        item = if separated
-                 @session.expression_start_item(StatementContext::MethodBody)
-               else
-                 @session.current_item
-               end
-        case item
-        when ParseTrivia
-          if item.kind.newline?
-            @session.consume_item
-            separated = true
-          else
-            break
-          end
-        when ParseToken
-          if item.kind.semicolon?
-            @session.consume_item
-            separated = true
-          else
-            break
-          end
-        else
-          break
-        end
-        @session.skip_horizontal_and_comments
-      end
-      @session.unsupported(keyword.span, "method header requires a statement separator") unless separated
-    end
-
     private def parse_method_body(statements : StatementContinuation, slot : StatementSlot) : StatementSequence
       StatementBodyParser.new(@session).parse_until_exception_boundary(
         statements,
@@ -569,17 +531,6 @@ module AdamasV2
         StatementContext::MethodBody,
         slot
       )
-    end
-
-    private def consume_end!(construct : String) : ParseToken
-      token = @session.current_token
-      if token && token.kind.keyword? && token.value == "end"
-        @session.consume_item.as(ParseToken)
-      elsif token
-        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
-      end
     end
 
     private def body_node(statements : Array(NodeRef)) : NodeRef?

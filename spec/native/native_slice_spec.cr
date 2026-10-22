@@ -289,6 +289,46 @@ describe AdamasV2::NativeSliceCompiler do
     end
   end
 
+  it "refuses an untyped root MethodDef without dropping it beside a typed FunctionDef" do
+    cases = {
+      {"alone", "def plain_add(value)\n  value + 1\nend\n\nplain_add(1)\n"},
+      {"mixed", "def typed_add(value : Int32) : Int32\n  value + 1\nend\n\ndef plain_add(value)\n  value + 1\nend\n\nplain_add(1)\n"},
+    }
+    cases.each do |label, source|
+      output = native_output("root-method-def-#{label}")
+      begin
+        FileUtils.rm_rf(output)
+        revision = native_revision(source, "root-method-def-#{label}")
+        parsed = AdamasV2::Parser.new(revision).parse
+        parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+        method = parsed.tree.not_nil!.nodes.find do |node|
+          node.kind.method_def? && node.name == "plain_add"
+        end.not_nil!
+        result = AdamasV2::NativeSliceCompiler.new(NATIVE_MANIFEST).compile(
+          revision,
+          output,
+          NATIVE_TARGET,
+          "debug",
+          true
+        )
+        result.success?.should be_false
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic_span = diagnostic.range.as(AdamasV2::SourceSpan)
+        diagnostic_span.validate_for!(revision)
+        diagnostic_span.start_byte.should eq(method.span.start_byte)
+        diagnostic_span.end_byte.should eq(method.span.end_byte)
+        refused_source = String.new(
+          revision.bytes[diagnostic_span.start_byte.to_i...diagnostic_span.end_byte.to_i]
+        )
+        refused_source.should contain("def plain_add")
+        File.exists?(output).should be_false
+      ensure
+        FileUtils.rm_rf(output)
+      end
+    end
+  end
+
   it "distinguishes pin-invalid types from valid unsupported type flow" do
     assert_native_diagnostic("true < false", "bool-ordering", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic("x = true\nx + 1", "bool-arithmetic", AdamasV2::NativeDiagnosticCode::InvalidType)

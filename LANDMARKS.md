@@ -20,7 +20,35 @@ The bounded pinned Crystal 1.21.1 oracle profile has been recovered and verified
 
 ## Current verified boundary
 
-Common range grammar is **VERIFIED within measured parser, source-integrity,
+Common definition syntax now has one private grammar owner with root and
+nominal adapters. Typed root definitions retain the existing `FunctionDef`
+contract; ordinary untyped root definitions produce root-owned `MethodDef`
+with required identifier parameters, and omitted parentheses are admitted only
+at zero parameters. Nominal headers retain progressive parameter binding before
+later defaults; typed roots bind the complete parameter set around the body;
+root-untyped names are bound in their method-body scope. Root `self` receivers,
+defaults, and mixed typed/untyped headers remain `Unsupported`. This adds no
+native inventory or lowering support.
+
+Focused-02 passed 490 examples and Full-02 passed 3,104, both with zero
+failures/errors/pending on audited inputs. The 166-row AST differential records
+129 normalized matches, 20 distinct both-refused outcomes, 16 incomparable
+rows, and one Unsupported gap; exit 1 reflects the recorded non-match/coverage
+outcomes. Five arithmetic rows cannot establish AST equivalence because both
+closed normalizers stop at `operator+` without emitting ASTs, and four
+default/self-boundary rows remain incomparable. The source capture is Stable /
+Rejected / NotReady at 193 units (60 Complete / 133 Unsupported); it preserved
+all 60 prior Complete units and all 192 prior unit statuses, with no
+Complete gain. This is not source closure, native compilation, full Crystal
+compatibility, or bootstrap evidence. Full-01's stdout summary remains partial
+and is not counted as a passing run. See the [common definition grammar SDD](docs/COMMON_DEFINITION_GRAMMAR_SDD.md),
+[focused result](</opt/mldata_ssd/adamas-v2/common-definition-gates-20261022-01/focused-02/result.json>),
+[full result](</opt/mldata_ssd/adamas-v2/common-definition-gates-20261022-01/full-02/result.json>),
+[AST receipt](</opt/mldata_ssd/adamas-v2/whole-ast-diff-me0z4dgc/receipt.json>),
+[AST audit](</opt/mldata_ssd/adamas-v2/whole-ast-diff-me0z4dgc/root-audit.json>), and
+[source-capture audit](</opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/common-definition-source-capture-20261022-01/capture-01/root-audit.json>).
+
+**Historical common-range gate evidence (2026-10-20; the 2,985-example and 190-unit census is superseded by the current boundary above):** Common range grammar was **VERIFIED within measured parser, source-integrity,
 selected whole-root Pin comparison, and downstream-refusal scope**. The full
 suite passed 2,985 examples with zero failures/errors/pending; focus passed 204,
 and formatting passed 35 paths. The differential matched 64/72 roots with zero

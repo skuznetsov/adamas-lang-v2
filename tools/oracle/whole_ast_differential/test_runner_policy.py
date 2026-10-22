@@ -13,6 +13,12 @@ import runner_support as support
 
 
 class RunnerPolicyTests(unittest.TestCase):
+    def test_frozen_corpus_count_matches_runner_preflight_gate(self):
+        packet = Path(__file__).resolve().parent
+        manifest = support.read_json(packet / "fixture-manifest.json")
+        self.assertEqual(support.FIXTURE_COUNT, 166)
+        self.assertEqual(len(support.validate_tool_inputs(manifest, packet)), 166)
+
     def result(self, outcomes):
         rows = [
             {"fixture": f"fixture-{index}", "outcome": outcome}

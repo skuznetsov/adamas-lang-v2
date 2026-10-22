@@ -186,10 +186,38 @@ describe "Case grammar boundaries" do
     common_case_assert_unsupported!(result, "top-level callback")
   end
 
-  it "leaves an untyped free-function signature refusal independent of Case parsing" do
+  it "publishes Case inside the shared untyped root method grammar" do
     source = "def choose(value)\n  case value\n  when 1\n    2\n  else\n    3\n  end\nend\n"
-    _, result = common_case_parse(source, "untyped-free-function")
-    common_case_assert_unsupported!(result, "untyped free function")
+    revision, result = common_case_parse(source, "untyped-root-method")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    method = tree.resolve(tree.root)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("choose")
+    common_case_text(revision, method.span).should eq(source.chomp('\n'))
+    method.children.size.should eq(2)
+
+    signature = tree.resolve(method.children[0])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("value")
+    common_case_text(revision, parameter.name_span.not_nil!).should eq("value")
+
+    body = tree.resolve(method.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    cases = common_case_nodes(tree)
+    cases.size.should eq(1)
+    case_node = cases.first
+    common_case_assert_shape!(revision, tree, case_node)
+    body.children.should eq([case_node.ref])
+    common_case_parent(tree, case_node).not_nil!.ref.should eq(body.ref)
+    subject = tree.resolve(case_node.children.first)
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    subject.name.should eq("value")
   end
 
   it "keeps Case-arm Break and Next outside loop-transfer authority tree-free" do

@@ -39,6 +39,7 @@ module AdamasV2
     @statement_body_parser : StatementBodyParser
     @nominal_parser : NominalDeclarationParser
     @expressions : ExpressionParser
+    @method_parser : MethodParser
     @function_definition_parser : FunctionDefinitionParser
     @prefix_conditionals : PrefixConditionalParser
     @prefix_loops : PrefixLoopParser
@@ -66,7 +67,14 @@ module AdamasV2
         end
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
-      @function_definition_parser = FunctionDefinitionParser.new(@session, @expressions, -> { parse_function_body })
+      @method_parser = MethodParser.new(@session, @expressions)
+      @function_definition_parser = FunctionDefinitionParser.new(
+        @session,
+        @expressions,
+        @method_parser,
+        proc_body_statements,
+        -> { parse_function_body }
+      )
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
       @case_parser = CaseParser.new(@session)
@@ -757,7 +765,7 @@ module AdamasV2
       )
     end
 
-    private def parse_function_body : Tuple(NodeRef?, ParseToken)
+    private def parse_function_body : NodeRef?
       body_sequence = @statement_body_parser.parse_until_exception_boundary(
         statement_continuation,
         "function",
@@ -770,8 +778,7 @@ module AdamasV2
              else
                body_node(body_sequence.statements)
              end
-      terminator = consume_control_end!("def")
-      {body, terminator}
+      body
     end
 
     private def parse_while(open : ParseToken, context : StatementContext) : NodeRef

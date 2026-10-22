@@ -50,6 +50,31 @@ private def untyped_method_parameter_rebuild_tree(
   AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
 end
 
+private def untyped_method_parameter_root_pair(
+  tree : AdamasV2::SyntaxTree,
+) : Tuple(AdamasV2::SyntaxNode, AdamasV2::SyntaxNode)
+  root = tree.resolve(tree.root)
+  root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+  root.children.size.should eq(2)
+  definition = tree.resolve(root.children.first)
+  call = tree.resolve(root.children.last)
+  (definition.span.start_byte < call.span.start_byte).should be_true
+  (definition.span.end_byte <= call.span.start_byte).should be_true
+  {definition, call}
+end
+
+private def untyped_method_parameter_assert_reachable(tree : AdamasV2::SyntaxTree) : Nil
+  pending = [tree.root]
+  reachable = [] of AdamasV2::NodeRef
+  until pending.empty?
+    ref = pending.pop
+    next if reachable.includes?(ref)
+    reachable << ref
+    pending.concat(tree.resolve(ref).children.compact_map { |child| child })
+  end
+  reachable.size.should eq(tree.nodes.size), "definition parsing must not leave projected nodes unreachable"
+end
+
 private def untyped_method_parameter_clone(
   node : AdamasV2::SyntaxNode,
   children : Array(AdamasV2::NodeRef),
@@ -74,7 +99,7 @@ private def untyped_method_parameter_clone(
   )
 end
 
-describe "parenthesized untyped nominal method parameters" do
+describe "parenthesized untyped method parameters" do
   it "admits an ordinary parameter and binds its name in the method body" do
     source = "class Box\n  def f(value)\n    value\n  end\nend\n"
     result = untyped_method_parameter_result(source)
@@ -325,12 +350,295 @@ describe "parenthesized untyped nominal method parameters" do
     result.tree.should be_nil
   end
 
-  it "keeps top-level scalar function parameters outside this corridor" do
-    source = "def f(value)\n  value\nend\n"
+  it "admits the measured ordinary untyped root definition profile" do
+    source = "def add(x, y)\n  x + y\nend\n\nadd(1, 2)\n"
     result = untyped_method_parameter_result(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    root.children.size.should eq(2)
+
+    method = tree.resolve(root.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("add")
+    untyped_method_parameter_text(result, method.name_span.not_nil!).should eq("add")
+    untyped_method_parameter_text(result, method.span).should eq("def add(x, y)\n  x + y\nend")
+
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    parameters = signature.children.compact_map do |ref|
+      parameter = tree.resolve(ref)
+      parameter if parameter.kind.method_parameter?
+    end
+    parameters.map(&.name).should eq(["x", "y"])
+    parameters.each do |parameter|
+      parameter.children.should be_empty
+      parameter.name_span.not_nil!.validate_for!(result.revision)
+      untyped_method_parameter_text(result, parameter.name_span.not_nil!).should eq(parameter.name)
+    end
+
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    body_variables = tree.nodes.select do |node|
+      node.kind.var? && node.span.start_byte >= body.span.start_byte && node.span.end_byte <= body.span.end_byte
+    end.sort_by(&.span.start_byte)
+    body_variables.map(&.name).should eq(["x", "y"])
+
+    trailing_call = tree.resolve(root.children.last)
+    trailing_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    trailing_call.name.should eq("add")
+    trailing_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    trailing_call.children.size.should eq(2)
+
+    pending = [tree.root]
+    reachable = [] of AdamasV2::NodeRef
+    until pending.empty?
+      ref = pending.pop
+      next if reachable.includes?(ref)
+      reachable << ref
+      pending.concat(tree.resolve(ref).children.compact_map { |child| child })
+    end
+    reachable.size.should eq(tree.nodes.size), "shared definition parsing must not leave unreachable projected parameter parts"
+  end
+
+  it "admits an empty parenthesized untyped root definition with a zero-argument call" do
+    source = "def answer()\n  42\nend\n\nanswer()\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    untyped_method_parameter_assert_reachable(tree)
+    method, call = untyped_method_parameter_root_pair(tree)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("answer")
+    untyped_method_parameter_text(result, method.name_span.not_nil!).should eq("answer")
+    untyped_method_parameter_text(result, method.span).should eq("def answer()\n  42\nend")
+
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.should be_empty
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    body_value = tree.resolve(body.children.first)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    body_value.value.should eq("42")
+
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("answer")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name_span.not_nil!.validate_for!(result.revision)
+    untyped_method_parameter_text(result, call.name_span.not_nil!).should eq("answer")
+    untyped_method_parameter_text(result, call.span).should eq("answer()")
+    call.children.should be_empty
+  end
+
+  it "admits one required untyped root parameter and binds it through the body" do
+    source = "def answer(value)\n  value\nend\n\nanswer(1)\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    untyped_method_parameter_assert_reachable(tree)
+    method, call = untyped_method_parameter_root_pair(tree)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("answer")
+    untyped_method_parameter_text(result, method.span).should eq("def answer(value)\n  value\nend")
+    parameters = untyped_method_parameter_nodes(tree, "answer")
+    parameters.map(&.name).should eq(["value"])
+    parameter = parameters.first
+    parameter.children.should be_empty
+    parameter.name_span.not_nil!.validate_for!(result.revision)
+    untyped_method_parameter_text(result, parameter.span).should eq("value")
+    untyped_method_parameter_text(result, parameter.name_span.not_nil!).should eq("value")
+
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    body_value = tree.resolve(body.children.first)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_value.name.should eq("value")
+    untyped_method_parameter_text(result, body_value.span).should eq("value")
+
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name_span.not_nil!.validate_for!(result.revision)
+    untyped_method_parameter_text(result, call.name_span.not_nil!).should eq("answer")
+    untyped_method_parameter_text(result, call.span).should eq("answer(1)")
+    call.children.size.should eq(1)
+    argument = tree.resolve(call.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    argument.value.should eq("1")
+    argument.span.validate_for!(result.revision)
+    untyped_method_parameter_text(result, argument.span).should eq("1")
+  end
+
+  it "preserves source order for three required untyped root parameters and call arguments" do
+    source = "def answer(first, second, third)\n  first + second + third\nend\n\nanswer(1, 2, 3)\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    untyped_method_parameter_assert_reachable(tree)
+    method, call = untyped_method_parameter_root_pair(tree)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("answer")
+    untyped_method_parameter_text(result, method.span).should eq("def answer(first, second, third)\n  first + second + third\nend")
+    parameters = untyped_method_parameter_nodes(tree, "answer")
+    parameters.map(&.name).should eq(["first", "second", "third"])
+    parameters.each do |parameter|
+      parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+      parameter.children.should be_empty
+      name_span = parameter.name_span.not_nil!
+      name_span.validate_for!(result.revision)
+      untyped_method_parameter_text(result, parameter.span).should eq(parameter.name)
+      untyped_method_parameter_text(result, name_span).should eq(parameter.name)
+    end
+
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    body_variables = tree.nodes.select do |node|
+      node.kind.var? && node.span.start_byte >= body.span.start_byte && node.span.end_byte <= body.span.end_byte
+    end.sort_by(&.span.start_byte)
+    body_variables.map(&.name).should eq(["first", "second", "third"])
+    body_variables.each do |variable|
+      untyped_method_parameter_text(result, variable.span).should eq(variable.name)
+    end
+
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name_span.not_nil!.validate_for!(result.revision)
+    untyped_method_parameter_text(result, call.name_span.not_nil!).should eq("answer")
+    untyped_method_parameter_text(result, call.span).should eq("answer(1, 2, 3)")
+    arguments = call.children.map { |ref| tree.resolve(ref) }
+    arguments.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+    ])
+    arguments.map(&.value).should eq(["1", "2", "3"])
+    arguments.each do |argument|
+      argument.span.validate_for!(result.revision)
+      untyped_method_parameter_text(result, argument.span).should eq(argument.value)
+    end
+  end
+
+  it "keeps the typed empty-parentheses root control in the FunctionDef profile" do
+    source = "def answer() : Int32\n  42\nend\n\nanswer()\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    untyped_method_parameter_assert_reachable(tree)
+    definition, call = untyped_method_parameter_root_pair(tree)
+    definition.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    definition.name.should eq("answer")
+    untyped_method_parameter_text(result, definition.name_span.not_nil!).should eq("answer")
+    untyped_method_parameter_text(result, definition.span).should eq("def answer() : Int32\n  42\nend")
+    signature = tree.resolve(definition.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    signature.children.size.should eq(1)
+    result_type = tree.resolve(signature.children.first)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    result_type.path_is_absolute.should be_false
+    result_type.children.size.should eq(1)
+    result_type.span.validate_for!(result.revision)
+    untyped_method_parameter_text(result, result_type.span).should eq("Int32")
+    result_segment = tree.resolve(result_type.children.first)
+    result_segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+    result_segment.children.should be_empty
+    result_segment.name.not_nil!.should eq("Int32")
+    result_segment.span.validate_for!(result.revision)
+    untyped_method_parameter_text(result, result_segment.span).should eq("Int32")
+    body = tree.resolve(definition.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    body.children.size.should eq(1)
+    body_value = tree.resolve(body.children.first)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    body_value.value.should eq("42")
+
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("answer")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name_span.not_nil!.validate_for!(result.revision)
+    untyped_method_parameter_text(result, call.name_span.not_nil!).should eq("answer")
+    untyped_method_parameter_text(result, call.span).should eq("answer()")
+    call.children.should be_empty
+  end
+
+  it "admits the measured parameterless root definition without parentheses" do
+    source = "def answer\n  42\nend\n\nanswer\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    method = tree.resolve(root.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("answer")
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.should be_empty
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    tree.resolve(body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    trailing_call = tree.resolve(root.children.last)
+    trailing_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    trailing_call.name.should eq("answer")
+    trailing_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+  end
+
+  it "does not leak a root method parameter into the following expression" do
+    source = "def consume(value)\n  value\nend\n\nvalue\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    method = tree.resolve(root.children.first)
+    body = tree.resolve(method.children.last)
+    body_value = tree.resolve(body.children.first)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_value.name.should eq("value")
+    trailing_value = tree.resolve(root.children.last)
+    trailing_value.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    trailing_value.name.should eq("value")
+    trailing_value.call_form.should eq(AdamasV2::CallForm::Implicit)
+  end
+
+  it "keeps Pin-valid root defaults and root self receivers outside this slice" do
+    {
+      {"root-default", "def increment(x : Int32 = 1) : Int32\n  x + 1\nend\n\nincrement\n"},
+      {"root-self", "def self.answer : Int32\n  42\nend\n\nself.answer\n"},
+    }.each do |label, source|
+      result = untyped_method_parameter_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+    end
+  end
+
+  it "publishes no tree for the measured invalid root-definition boundaries" do
+    {
+      {"unparenthesized-parameters", "def add x, y\n  x + y\nend\n\nadd 1, 2\n"},
+      {"nested-definition", "def outer\n  def inner\n    2\n  end\n  inner\nend\n\nouter\n"},
+      {"missing-end", "def answer(x : Int32) : Int32\n  x\n"},
+      {"malformed-delimiter", "def add(x : Int32, y : Int32] : Int32\n  x + y\nend\n"},
+    }.each do |label, source|
+      result = untyped_method_parameter_result(source)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+    end
   end
 
   it "keeps receiver-qualified method parameters outside this corridor" do

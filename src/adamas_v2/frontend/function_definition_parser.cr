@@ -1,165 +1,197 @@
 module AdamasV2
-  # Owns the existing typed function header and node assembly. The explicit
-  # statement context preserves its top-level-only admission; ParserRun supplies
-  # the recursive body parser through the same ParseSession.
+  # Adapts the shared definition header to the established typed FunctionDef
+  # contract or the ordinary untyped root MethodDef route. Header grammar and
+  # closing-end ownership are shared with MethodParser.
   private class FunctionDefinitionParser
     @session : ParseSession
     @expressions : ExpressionParser
-    @parse_body : Proc(Tuple(NodeRef?, ParseToken))
+    @methods : MethodParser
+    @method_statements : StatementContinuation
+    @definitions : DefinitionGrammarParser
+    @parse_body : Proc(NodeRef?)
 
     def initialize(
       @session : ParseSession,
       @expressions : ExpressionParser,
-      @parse_body : Proc(Tuple(NodeRef?, ParseToken)),
+      @methods : MethodParser,
+      @method_statements : StatementContinuation,
+      @parse_body : Proc(NodeRef?),
     )
+      @definitions = DefinitionGrammarParser.new(@session)
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
-      @session.with_definition_scope do
-        parse_definition(open, context)
-      end
-    end
-
-    private def parse_definition(open : ParseToken, context : StatementContext) : NodeRef
       unless context.top_level?
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
       end
-      @session.consume_item
-      name = @session.current_item.as?(ParseToken)
-      unless name
-        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a function name after 'def'")
+      @session.with_definition_scope do
+        parse_definition(open)
       end
-      unless name.kind.identifier?
+    end
+
+    private def parse_definition(open : ParseToken) : NodeRef
+      prefix = @definitions.parse_prefix(open, "function name")
+      if receiver = prefix.receiver
+        @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
+      end
+      name = prefix.name
+      unless name.kind.identifier? && !name.value.ends_with?('?') && !name.value.ends_with?('!')
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
-      if name.value.ends_with?('?') || name.value.ends_with?('!')
-        @session.unsupported(name.span, "punctuated function names are outside the parser slice")
-      end
       @session.consume_item
       @session.skip_horizontal_and_comments
 
-      opening = @session.current_item.as?(ParseToken)
-      unless opening
-        if @session.current_item.nil?
-          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a parenthesized function signature")
-        end
-        @session.unsupported(@session.current_item.not_nil!.span, "function signature form is outside the parser slice")
-      end
-      @session.unsupported(opening.span, "function signature form is outside the parser slice") unless opening.kind.left_paren?
-      @session.consume_item
-
-      parameters = [] of NodeRef
+      opening = @definitions.consume_optional_opening_paren
+      parameter_parts = [] of DefinitionParameterParts
       parameter_names = Set(String).new
-      skip_signature_trivia
-      unless @session.current_item.as?(ParseToken).try(&.kind.right_paren?)
-        loop do
-          parameter_name = @session.current_item.as?(ParseToken)
-          unless parameter_name
-            if @session.current_item.nil?
-              @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a function parameter or ')'")
-            end
-            @session.unsupported(@session.current_item.not_nil!.span, "function parameter form is outside the parser slice")
-          end
-          unless parameter_name.kind.identifier? && !parameter_name.value.ends_with?('?') && !parameter_name.value.ends_with?('!')
-            @session.unsupported(parameter_name.span, "function parameter form is outside the parser slice")
-          end
-          if parameter_names.includes?(parameter_name.value)
-            @session.reject(parameter_name.span, ParseIssueCode::UnexpectedToken, "duplicate function parameter name #{parameter_name.value}")
-          end
-          parameter_names << parameter_name.value
-          @session.consume_item
-          @session.skip_horizontal_and_comments
-          colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-            current = @session.current_item
-            token = current.as?(ParseToken)
-            unless token
-              if current.nil?
-                @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ':' and a parameter type")
-              end
-              @session.unsupported(current.not_nil!.span, "untyped function parameters are outside the parser slice")
-            end
-            @session.unsupported(token.span, "expected ':' before parameter type") unless token.kind.colon?
-            @session.consume_item
-            token
-          end
-          skip_signature_trivia
-          parameter_type = @expressions.parse_type("parameter")
-          parameter_type_span = @session.span_for(parameter_type)
-          parameter_span = @session.source_span(parameter_name.span.start_byte, parameter_type_span.end_byte)
-          parameters << @session.append(
-            SyntaxNodeKind::Parameter,
-            parameter_span,
-            name: parameter_name.value,
-            children: [parameter_type],
-            name_span: parameter_name.span
-          )
-          skip_signature_trivia
-          item = @session.current_item
-          case item
-          when ParseToken
-            if item.kind.comma?
-              @session.consume_item
-              skip_signature_trivia
-              break if @session.current_item.as?(ParseToken).try(&.kind.right_paren?)
-            elsif item.kind.right_paren?
-              break
+      closing : ParseToken? = nil
+      if opening
+        @session.with_nesting(opening.not_nil!.span, "function signature") do
+          gap = ->(_start_byte : Int64) {
+            skip_signature_trivia
+            @session.current_token
+          }
+          before_delimiter = ->(parameter : DefinitionParameterParts) {
+            skip_signature_trivia
+            if token = @session.current_token
+              @session.unsupported(token.span, "root parameter defaults are outside the parser slice") if token.kind.assign?
+              token
             else
-              @session.reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
+              nil
             end
-          when ParseTrivia
-            @session.reject(item.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after parameter")
-          when nil
-            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters")
-          else
-            @session.unsupported(item.span, "function parameter list is outside the parser slice")
+          }
+          after_parameter = ->(_parameter : DefinitionParameterParts) { nil }
+          close, parsed_parameters = @definitions.parse_parenthesized_parameters(
+            opening.not_nil!,
+            gap,
+            before_delimiter,
+            after_parameter
+          ) do
+            after_name_gap = -> { skip_signature_trivia; nil }
+            parameter_part = @definitions.parse_identifier_parameter(
+              parameter_names,
+              "duplicate function parameter name ",
+              after_name_gap
+            ) do |_colon|
+              skip_signature_trivia
+              @expressions.parse_type("parameter")
+            end
+            if token = parameter_part.name_token
+              if token.value.ends_with?('?') || token.value.ends_with?('!')
+                @session.unsupported(token.span, "function parameter form is outside the parser slice")
+              end
+            end
+            parameter_part
           end
+          closing = close
+          parameter_parts = parsed_parameters
         end
       end
 
-      closing = @session.current_item.as?(ParseToken)
-      @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing
-      @session.reject(closing.span, ParseIssueCode::UnexpectedToken, "expected ')' after function parameters") unless closing.kind.right_paren?
-      @session.consume_item
       @session.skip_horizontal_and_comments
-      return_colon = @session.with_scan_decision(LexScanDecision::TypeColon) do
-        current = @session.current_item
-        token = current.as?(ParseToken)
-        unless token
-          if current.nil?
-            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a result type after function signature")
-          end
-          @session.unsupported(current.not_nil!.span, "inferred function return types are outside the parser slice")
-        end
-        @session.unsupported(token.span, "expected ':' before function result type") unless token.kind.colon?
-        @session.consume_item
-        token
+      result_colon = @definitions.consume_type_colon?
+      result_type : NodeRef? = nil
+      if result_colon
+        skip_signature_trivia
+        result_type = @expressions.parse_type("result")
       end
-      skip_signature_trivia
-      return_type = @expressions.parse_type("result")
-      return_span = @session.span_for(return_type)
-      signature_span = @session.source_span(opening.span.start_byte, return_span.end_byte)
-      signature_children = parameters + [return_type]
-      signature = @session.append(SyntaxNodeKind::FunctionSignature, signature_span, children: signature_children)
+      @session.skip_horizontal_and_comments
+
+      typed_profile = !opening.nil? && !result_type.nil? && parameter_parts.all? { |parameter| !parameter.restriction.nil? && parameter.default_value.nil? && parameter.special_node.nil? }
+      untyped_profile = result_type.nil? && parameter_parts.all? { |parameter| parameter.untyped? && parameter.default_value.nil? && parameter.special_node.nil? }
+
+      if typed_profile
+        build_typed_function(open, name, opening.not_nil!, closing.not_nil!, parameter_parts, result_type.not_nil!)
+      elsif untyped_profile
+        build_untyped_root_method(open, name, opening, closing, parameter_parts)
+      else
+        evidence = result_colon.try(&.span) || parameter_parts.find { |parameter| !parameter.untyped? }.try(&.type_colon).try(&.span) ||
+                   @session.current_item.try(&.span) || @session.eof_span
+        @session.unsupported(evidence, "definition header is outside the typed-function and ordinary untyped-method profiles")
+      end
+    end
+
+    private def build_typed_function(
+      open : ParseToken,
+      name : ParseToken,
+      opening : ParseToken,
+      closing : ParseToken,
+      parameters : Array(DefinitionParameterParts),
+      return_type : NodeRef,
+    ) : NodeRef
+      parameter_nodes = parameters.map do |parameter|
+        name_token = parameter.name_token.not_nil!
+        type = parameter.restriction.not_nil!
+        parameter_span = @session.source_span(name_token.span.start_byte, @session.span_for(type).end_byte)
+        @session.append(
+          SyntaxNodeKind::Parameter,
+          parameter_span,
+          name: name_token.value,
+          children: [type],
+          name_span: name_token.span
+        )
+      end
+      signature_span = @session.source_span(opening.span.start_byte, @session.span_for(return_type).end_byte)
+      signature = @session.append(
+        SyntaxNodeKind::FunctionSignature,
+        signature_span,
+        children: parameter_nodes + [return_type]
+      )
+      parameter_names = parameters.each_with_object(Set(String).new) do |parameter, names|
+        names << parameter.name.not_nil! if parameter.name
+      end
 
       @session.with_bindings(parameter_names) do
-        consume_function_body_separator
-        body_expression, terminator = @parse_body.call
+        @definitions.consume_body_separator!("function", StatementContext::FunctionBody, required: false)
+        body_expression = @parse_body.call
+        ending = @definitions.consume_end!("def")
         body_span = if body_ref = body_expression
                       @session.span_for(body_ref)
                     else
-                      @session.source_span(terminator.span.start_byte, terminator.span.start_byte)
+                      @session.source_span(ending.span.start_byte, ending.span.start_byte)
                     end
-        body_children = body_expression ? [body_expression.not_nil!] : [] of NodeRef
-        function_body = @session.append(SyntaxNodeKind::FunctionBody, body_span, children: body_children)
-        definition_span = @session.source_span(open.span.start_byte, terminator.span.end_byte)
+        function_body = @session.append(
+          SyntaxNodeKind::FunctionBody,
+          body_span,
+          children: body_expression ? [body_expression.not_nil!] : [] of NodeRef
+        )
         @session.append(
           SyntaxNodeKind::FunctionDef,
-          definition_span,
+          @session.source_span(open.span.start_byte, ending.span.end_byte),
           name: name.value,
           children: [signature, function_body],
           name_span: name.span
         )
       end
+    end
+
+    private def build_untyped_root_method(
+      open : ParseToken,
+      name : ParseToken,
+      opening : ParseToken?,
+      closing : ParseToken?,
+      parameters : Array(DefinitionParameterParts),
+    ) : NodeRef
+      parameter_nodes = parameters.map do |parameter|
+        name_token = parameter.name_token.not_nil!
+        @session.append(
+          SyntaxNodeKind::MethodParameter,
+          name_token.span,
+          name: name_token.value,
+          name_span: name_token.span
+        )
+      end
+      signature_start = opening.try(&.span.start_byte) || name.span.end_byte
+      signature_end = closing.try(&.span.end_byte) || name.span.end_byte
+      signature = @session.append(
+        SyntaxNodeKind::MethodSignature,
+        @session.source_span(signature_start, signature_end),
+        children: parameter_nodes
+      )
+      parameter_names = parameters.each_with_object(Set(String).new) do |parameter, names|
+        names << parameter.name.not_nil! if parameter.name
+      end
+      @methods.parse_root_untyped(open, name, signature, parameter_names, @method_statements)
     end
 
     private def skip_signature_trivia : Nil
@@ -170,29 +202,6 @@ module AdamasV2
         else
           break
         end
-      end
-    end
-
-    private def consume_function_body_separator : Nil
-      loop do
-        item = @session.current_item
-        case item
-        when ParseTrivia
-          if item.kind.newline?
-            @session.consume_item
-          else
-            break
-          end
-        when ParseToken
-          if item.kind.semicolon?
-            @session.consume_item
-          else
-            break
-          end
-        else
-          break
-        end
-        @session.skip_horizontal_and_comments
       end
     end
   end

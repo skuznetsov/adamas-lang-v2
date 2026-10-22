@@ -619,14 +619,42 @@ describe "named call arguments in one attached do block" do
     )
   end
 
-  it "keeps unsupported function and receiver method headers tree-free" do
-    sources = {
-      {"untyped-top-level-method", "def run(component_path)\n  callbacks.each do\n    File.info?(component_path, follow_symlinks: false)\n  end\nend\n"},
-      {"untyped-receiver-method", "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"},
-    }
-    sources.each do |label, source|
-      named_call_block_assert_unsupported(source, label)
-    end
+  it "admits ordinary untyped root methods and keeps receiver methods tree-free" do
+    source = "def run(component_path)\n  callbacks.each do\n    File.info?(component_path, follow_symlinks: false)\n  end\nend\n"
+    result = named_call_block_parse(source, "untyped-root-method")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    method = tree.resolve(tree.root)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.name.should eq("run")
+    named_call_block_source_text(result, method.span).should eq(source.chomp("\n"))
+    method.children.size.should eq(2)
+    signature = tree.resolve(method.children[0])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("component_path")
+    named_call_block_source_text(result, parameter.name_span.not_nil!).should eq("component_path")
+    body = tree.resolve(method.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+
+    named_call_block_assert_named_call(
+      result,
+      source,
+      "info?",
+      "File.info?(component_path, follow_symlinks: false)",
+      AdamasV2::CallForm::ReceiverParenthesized,
+      "follow_symlinks",
+      "follow_symlinks: false",
+      [AdamasV2::SyntaxNodeKind::MethodBody, AdamasV2::SyntaxNodeKind::MethodDef,
+       AdamasV2::SyntaxNodeKind::CallWithBlock]
+    )
+
+    receiver_source = "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"
+    named_call_block_assert_unsupported(receiver_source, "untyped-receiver-method")
   end
 
   it "rejects a detached Path-receiver named call at tree sealing" do

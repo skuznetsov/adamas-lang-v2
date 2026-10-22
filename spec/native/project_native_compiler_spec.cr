@@ -1187,6 +1187,58 @@ describe AdamasV2::ProjectScalarProgramLowerer do
   end
 end
 
+describe AdamasV2::ProjectScalarProgramLowerer do
+  it "keeps root MethodDef outside the function inventory and refuses it in main" do
+    cases = [
+      {
+        "alone",
+        "def plain_add(value)\n  value + 1\nend\n\nplain_add(1)\n",
+        [] of String,
+      },
+      {
+        "mixed",
+        "def typed_add(value : Int32) : Int32\n  value + 1\nend\n\ndef plain_add(value)\n  value + 1\nend\n\nplain_add(1)\n",
+        ["typed_add"],
+      },
+    ]
+
+    cases.each do |label, source, expected_function_names|
+      workspace = ProjectNativeCompilerWorkspace.new("increment")
+      begin
+        File.write(workspace.absolute("root.cr"), source)
+        parsed = project_native_parse(workspace)
+        parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+        origins = project_native_seal(parsed)
+        root = origins.root_origin
+        inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+        inventory.candidates.map(&.name).should eq(expected_function_names)
+        inventory.lookup_top_level_free_function("plain_add").should be_a(
+          AdamasV2::ProjectFunctionAbsentWithinCapturedTopLevelFreeFunctions
+        )
+
+        method = root.tree.nodes.find do |node|
+          node.kind.method_def? && node.name == "plain_add"
+        end.not_nil!
+        project_native_top_level_refs(root).includes?(method.ref).should be_true
+
+        result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, root).lower
+        result.success?.should be_false
+        unavailable = result.unavailable.not_nil!
+        unavailable.call_failure_kind.should be_nil
+        diagnostic = unavailable.diagnostic
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(root.revision)
+        span.start_byte.should eq(method.span.start_byte)
+        span.end_byte.should eq(method.span.end_byte)
+        project_native_text(root.revision, span).should contain("def plain_add")
+      ensure
+        workspace.remove
+      end
+    end
+  end
+end
+
 describe AdamasV2::NativeSliceCompiler do
   it "executes the exact captured two-unit increment snapshot" do
     workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")

@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 149-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 166-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -59,10 +59,11 @@ children and the distinctions between missing, empty, and populated arms.
 The v7 normalized projection covers the original control-flow and string
 corpus, measured range-expression trees, exception-handler fixtures,
 call-block boundary/family/separator fixtures, and the appended prefix-loop
-corpus. The 27 added loop fixtures comprise 18 mapped candidates, six Pin
-syntax-error controls, and three explicit projection gaps. The normalized AST
-intentionally omits source spans and locations; those are covered by separate
-source-shape checks and do not participate in normalized equality.
+corpus, plus the common-definition fixtures. The 27 added loop fixtures
+comprise 18 mapped candidates, six Pin syntax-error controls, and three
+explicit projection gaps. The normalized AST intentionally omits source spans
+and locations; those are covered by separate source-shape checks and do not
+participate in normalized equality.
 `range_literal` preserves the
 ordered left and right endpoints, explicit `nop` endpoints, and the inclusive
 or exclusive operator flag. `and` and `or` preserve operand order. `if` carries
@@ -127,9 +128,61 @@ Fixture roles currently identify the original 17 common controls, 49 original
 admitted candidates, six original projection-gap rows, 15 measured handler
 AST cases, four measured Pin syntax-error controls, one added compositional
 handler candidate, 26 call-block AST candidates, and four call-block
-syntax-error controls, followed by the 27 prefix-loop rows. The call-block
-additions comprise 13 boundary fixtures, 13 family fixtures, and four
-separator fixtures. Roles describe corpus intent, not candidate outcomes. The
+syntax-error controls, followed by the 27 prefix-loop rows and 17
+common-definition rows. The call-block additions comprise 13 boundary
+fixtures, 13 family fixtures, and four separator fixtures. The definition
+extension contains nine intended mapped candidates, four Pin syntax-error
+controls, and four AST projection gaps. Its first 13 exact byte sources were
+captured in `/opt/mldata_ssd/adamas-v2/common-definition-pin-20261022-01`
+(receipt `657101ffcb808bfde44b301c114af2501ca5b0fd98a3d19e7c60608c449fbd16`,
+raw output `43785301d452f672dd11c6cef6180ca33185c1daca0a1afd9d0909e044d4a9a1`,
+root audit `4dea2bd8ade0c2b1e2f1f8e22326d9daa7eb1a3655c053d61c921306aad201f0`).
+The four additional parameter-count/empty-parameter controls were captured in
+`/opt/mldata_ssd/adamas-v2/common-definition-controls-20261022-01` (receipt
+`6e608709d8d6cfc8b4fd8b6ae7c6a29c7246fab9a948498751773b69681d7b09`, raw
+output `0aefca322607c8ed8e4695f8107b43eae064a1106ab41084e22d349d0e5eb866`,
+root audit `cca30feace60c713ab5b9c24d959f20b554bad8f664c2d1dbe5feb50eae68045`).
+Pin observed nine ASTs and four syntax errors in the first packet, and four ASTs
+in the controls packet. The five original mapped forms and four parameter
+controls are intended comparisons; defaults and explicit-self forms remain
+projection gaps. In the audited 166-fixture run, fixture roles remained
+descriptive and did not determine outcomes. The 17 new rows yielded four
+`match`, nine `incomparable`, and four `both_refused_distinctly`: four of nine
+`admitted_match_candidate` rows matched and five were incomparable; all four
+coverage-gap rows were incomparable; all four Pin syntax-error controls were
+refused by both parsers (Pin reported `syntax_error`; the candidate reported
+`unsupported` on three and `rejected` on one).
+
+The five intended-match incomparables are the four typed/untyped root/nominal
+addition forms and the three-required-parameter root control. Pin parsed each
+but projection rejected receiver-call arguments; candidate parsing completed
+but projection rejected `CallForm::Operator`. Incomparable records contain no
+normalized payload or raw AST, so these are mapping gaps, not comparable AST
+mismatches. Candidate parsing reports `unsupported` for root default/self;
+nominal default/self report `complete` but fail projection. No nominal addition
+row produced a normalized tree,
+so this run establishes no comparable nominal-header equality.
+
+The audited corpus yielded 129 `match`, 20 `both_refused_distinctly`, 16
+`incomparable`, and one `unsupported_gap`, with zero comparable mismatches. All
+149 prior rows retained baseline outcomes (125 match, 16 distinct refusals,
+seven incomparable, one gap; see
+`/opt/mldata_ssd/adamas-v2/whole-ast-diff-khx95jbv/receipt.json`). The gate
+completed eight stages, including 67 Python self-tests, and returned exit `1`
+for nonmatching rows, including the retained unsupported gap. Receipt:
+`/Volumes/Nata's Data/MLData/adamas-v2/whole-ast-diff-me0z4dgc/receipt.json`
+(SHA-256 `8a5c54fa8fb3fa43a63ff2bacc218c4d16667542b2796db0d626255cb222a08f`);
+root audit:
+`/Volumes/Nata's Data/MLData/adamas-v2/whole-ast-diff-me0z4dgc/root-audit.json`
+(SHA-256 `3718652951286d6e205acb95fe7ac79a74c667b89c251c623a8e05f08e0a9cf5`).
+The audit confirmed identical snapshots of 207 Crystal source files and 184
+tool inputs, exact comparison replay, and equality of all 129 normalized match
+payloads; runtime cleanup removed the private build runtime. Process-table and
+open-file checks were point-in-time only; no PGIDs are serialized, so no
+historical process-group claim follows. The separate 3,104-test fullspec result
+is outside this gate. This prose postdates the run: its receipt records prior
+contract hash `b356e1f1b62d4f4018dde618583f203c2f8dd881362397e8a7022d033ffdd01c`;
+the gate was not rerun with this update. The
 `Assign` node is projected with both target and value, preserving both sides
 of the assignment in the enclosing root. The remaining known projection limits
 include Unicode and decimal-number cases, signed endpoints, and hash roots.
@@ -144,7 +197,7 @@ remain distinct outcomes.
 
 Exit codes:
 
-- `0`: all 149 fixtures have the `match` outcome.
+- `0`: all 166 fixtures have the `match` outcome.
 - `1`: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - `2`: input, record, tool, process, cleanup, or integrity failure.
@@ -165,8 +218,10 @@ whole-root string folding, handler definition/body wrappers, clause order,
 type paths, binders, assignment sides, prefix-loop polarity and children,
 transfer kind/value/order, method and function parameter signatures, malformed
 projection shapes, and mismatch classification. It preserves the original
-122-row manifest prefix, checks the exact four separator fixture hashes in
-that prefix, and authenticates all 27 appended fixture bytes and roles.
+122-row manifest prefix and the 149-row prefix before the common-definition
+extension, checks the exact four separator fixture hashes in the original
+prefix, and authenticates all 27 prefix-loop and 17 common-definition fixture
+bytes and roles.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.
