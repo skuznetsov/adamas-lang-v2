@@ -580,11 +580,14 @@ module AdamasV2
         proc_if_consumer_preflight = Set(NodeRef).new
       end
 
-      brace_call_block_owner = BraceCallBlockOwnerValidator.new(@revision, nodes, root)
-      if offender = brace_call_block_owner.first_unadmitted
-        unsupported(offender.span, BraceCallBlockOwnerValidator::OWNER_REFUSAL)
+      call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @source_layout, nodes)
+      call_block_owner = CallBlockOwnerValidator.new(
+        @revision, nodes, root, call_block_source_shape_validator
+      )
+      if offender = call_block_owner.first_unadmitted
+        unsupported(offender.span, CallBlockOwnerValidator::OWNER_REFUSAL)
       end
-      authenticated_brace_call_block_routes = brace_call_block_owner.admitted_route_mask
+      authenticated_brace_call_block_routes = call_block_owner.admitted_route_mask
 
       if @has_proc_literal_node
         if offender = ProcLiteralOwnershipValidator.new(
@@ -593,7 +596,8 @@ module AdamasV2
              root,
              exception_handler_owner,
              proc_if_consumer_preflight,
-             authenticated_brace_call_block_routes
+             authenticated_brace_call_block_routes,
+             call_block_source_shape_validator
            ).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
         end

@@ -4,16 +4,8 @@ require "../spec_helper"
 
 private RECEIVER_CALL_BLOCK_REPO_ROOT = File.expand_path("../..", __DIR__)
 
+# The block_parameter_parser row retired with the shared parser; the live source guard replaces that historical row.
 private RECEIVER_CALL_BLOCK_FRONTIERS = [
-  {
-    candidate_order: 44,
-    pin_ordinal:     45,
-    path:            "src/adamas_v2/frontend/block_parameter_parser.cr",
-    source_bytes:    2904,
-    source_sha256:   "9084f14681a9d10d3d644b385e49f90b58ea20453cb9bca64a7a4e94f3772fce",
-    old_do_start:    422,
-    old_do_end:      424,
-  },
   {
     candidate_order: 56,
     pin_ordinal:     57,
@@ -331,7 +323,7 @@ describe "parenthesized receiver call-attached do blocks" do
 
   # These source keys identify regression inputs only; they do not select parser admission.
   # A later error is advancement, not Complete, and this spec makes no Pin/normalizer claim.
-  it "advances the four source-key-bound old do frontiers without claiming completion" do
+  it "advances the three remaining source-key-bound old do frontiers without claiming completion" do
     RECEIVER_CALL_BLOCK_FRONTIERS.each do |frontier|
       frontier[:pin_ordinal].should eq(frontier[:candidate_order] + 1)
       path = frontier[:path]
@@ -379,7 +371,7 @@ describe "parenthesized receiver call-attached do blocks" do
       source,
       "parenthesized-direct-call",
       "helper() ",
-      "do block requires a receiver call or a childless implicit call"
+      "do block requires a receiver call, a childless implicit call, or an ordinary command call"
     )
   end
 

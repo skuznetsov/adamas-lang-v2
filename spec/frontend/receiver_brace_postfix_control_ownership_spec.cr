@@ -516,7 +516,7 @@ describe "postfix receiver brace control ownership" do
       builder.tree_with_parenthesized_postfix_condition
     end
 
-    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
+    error.message.should eq("CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects detached but locally authentic controls after source and shape validation" do

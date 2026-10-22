@@ -1,17 +1,17 @@
 module AdamasV2
-  # Authenticates brace CallWithBlock nodes as ordinary expression children
-  # that reach an existing method or Proc body. This seals actual parent slots
-  # and source geometry without adding a parser-context grant.
-  private class BraceCallBlockOwnerValidator
-    OWNER_REFUSAL = "brace CallWithBlock is outside an admitted expression body"
+  # Authenticates common CallWithBlock owners while retaining the historical
+  # brace-only masks consumed by postfix and binding projections.
+  private class CallBlockOwnerValidator
+    OWNER_REFUSAL = "CallWithBlock is outside an admitted expression body"
 
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
     @root : NodeRef
     @layout : SyntaxSourceLayout
-    @block_parameter_validator : BlockParameterMetadataValidator
+    @source_shape_validator : CallBlockSourceShapeValidator
     @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?)
-    @validated_route_mask : Array(Bool)?
+    @validated_common_route_mask : Array(Bool)?
+    @validated_brace_route_mask : Array(Bool)?
     @validated_method_route_mask : Array(Bool)?
     @parameter_names_by_method : Hash(Int32, Set(String))?
 
@@ -19,11 +19,12 @@ module AdamasV2
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
+      @source_shape_validator : CallBlockSourceShapeValidator,
       @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?) = [] of VisibilityReceiverMethodOwnerFact?,
     )
       @layout = SyntaxSourceLayout.new(@revision)
-      @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
-      @validated_route_mask = nil.as(Array(Bool)?)
+      @validated_common_route_mask = nil.as(Array(Bool)?)
+      @validated_brace_route_mask = nil.as(Array(Bool)?)
       @validated_method_route_mask = nil.as(Array(Bool)?)
       @parameter_names_by_method = nil.as(Hash(Int32, Set(String))?)
     end
@@ -33,8 +34,12 @@ module AdamasV2
       validate_routes(parents, slots)
     end
 
+    def common_owner_route_mask : Array(Bool)
+      @validated_common_route_mask || Array(Bool).new(@nodes.size, false)
+    end
+
     def admitted_route_mask : Array(Bool)
-      @validated_route_mask || Array(Bool).new(@nodes.size, false)
+      @validated_brace_route_mask || Array(Bool).new(@nodes.size, false)
     end
 
     def method_body_route_mask : Array(Bool)
@@ -64,22 +69,36 @@ module AdamasV2
     end
 
     private def validate_routes(parents : Array(Int32), slots : Array(Int32)) : SyntaxNode?
-      routes = Array(Bool).new(@nodes.size, false)
+      common_routes = Array(Bool).new(@nodes.size, false)
+      brace_routes = Array(Bool).new(@nodes.size, false)
       method_routes = Array(Bool).new(@nodes.size, false)
       parameter_names = Hash(Int32, Set(String)).new
       route_states = Array(UInt8).new(@nodes.size, 0_u8)
       route_targets = Array(Int32).new(@nodes.size, -1)
 
       @nodes.each_with_index do |wrapper, index|
-        next unless brace_call_block_candidate?(wrapper)
-        next if deferred_receiver_control_condition?(index.to_i32, wrapper, parents, slots)
-        unless valid_brace_call_block?(wrapper)
+        next unless wrapper.kind.call_with_block?
+        call = wrapper.children.first?.try { |ref| node_for(ref) }
+        block = wrapper.children.last?.try { |ref| node_for(ref) }
+        unless call && block && @source_shape_validator.valid_wrapper?(wrapper, call, block)
           clear_validated_routes
           return wrapper
         end
 
-        call = node_for(wrapper.children.first)
-        if call.call_form == CallForm::ParenthesizedDirect
+        is_brace = @source_shape_validator.brace_block?(block)
+        unless is_brace
+          # Source validation already authenticates the complete do/end owner
+          # pair and its supported call form. Preserve the established common
+          # do/end route independently of brace expression-body ownership.
+          common_routes[index] = true
+          next
+        end
+
+        if is_brace && deferred_receiver_control_condition?(index.to_i32, wrapper, parents, slots)
+          next
+        end
+
+        if is_brace && call.call_form == CallForm::ParenthesizedDirect
           unless valid_parenthesized_direct_owner?(index.to_i32, wrapper, parents, slots)
             clear_validated_routes
             return wrapper
@@ -87,7 +106,8 @@ module AdamasV2
           # This is the preserved direct callback-assignment lane. It is
           # source-authenticated, but it is not a MethodBody brace-binding
           # projection or a general expression route.
-          routes[index] = true
+          common_routes[index] = true
+          brace_routes[index] = true
           next
         end
 
@@ -97,31 +117,32 @@ module AdamasV2
           return wrapper
         end
 
-        routes[index] = true
-        if route[0]
+        common_routes[index] = true
+        brace_routes[index] = is_brace
+        if route[0] && is_brace
           method_index = route[1]
           method_routes[index] = true
-          block = node_for(wrapper.children.last)
           names = parameter_names[method_index]? || Set(String).new
           block.block_parameters.each { |parameter| names << parameter.name }
           parameter_names[method_index] = names
-        else
-          call = node_for(wrapper.children.first)
-          unless call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true
+        elsif !route[0]
+          unless !is_brace || call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true
             clear_validated_routes
             return wrapper
           end
         end
       end
 
-      @validated_route_mask = routes
+      @validated_common_route_mask = common_routes
+      @validated_brace_route_mask = brace_routes
       @validated_method_route_mask = method_routes
       @parameter_names_by_method = parameter_names
       nil
     end
 
     private def clear_validated_routes : Nil
-      @validated_route_mask = nil
+      @validated_common_route_mask = nil
+      @validated_brace_route_mask = nil
       @validated_method_route_mask = nil
       @parameter_names_by_method = nil
     end
@@ -207,24 +228,27 @@ module AdamasV2
       when .expressions_paren?
         parent.children.size == 1 && slot == 0
       when .assign?
-        slot == 1 && parent.children.size == 2 && valid_local_assignment_target?(node_for(parent.children[0]))
+        # Assign shape/source validation owns the target policy. Here we only
+        # admit the value edge of that already-valid assignment expression.
+        slot == 1 && parent.children.size == 2
       when .call?
         !node_for(parent.children[slot]).kind.named_argument?
       when .call_with_block?
-        valid_call_with_block_shell?(parent) &&
-          (slot == 0 || (slot == 1 && valid_call_with_block_body_edge?(parent)))
+        # A validated wrapper may carry either its call expression or its
+        # block body while an enclosing expression route is being resolved.
+        valid_call_with_block_shell?(parent) && slot.in?(0, 1)
       when .block?
-        if brace_block?(parent)
-          parent.children.size == 1 && slot == 0 && valid_brace_block_body_edge?(parent_index, parents, slots)
-        else
-          valid_do_block_body_edge?(parent_index, slot, parents, slots)
-        end
+        valid_call_block_body_edge?(parent_index, slot, parents, slots)
       when .and?, .or?
         parent.children.size == 2
       when .not?
         parent.children.size == 1 && slot == 0
       when .if?, .unless?
-        parent.children.size == 3 && slot > 0
+        parent.children.size == 3 &&
+          (slot > 0 || (slot == 0 && SyntaxNodeExpressionValidator.postfix_control_node?(
+            parent,
+            parent.children.map { |ref| node_for(ref) }
+          )))
       when .while?
         parent.children.size == 2 && slot == 1
       when .ternary?
@@ -235,29 +259,45 @@ module AdamasV2
         parent.children.size == 2 && slot == 0
       when .nil_predicate?
         parent.children.size == 1 && slot == 0
+      when .exception_handler?
+        valid_exception_handler_body_edge?(parent, slot)
+      when .rescue_arm?
+        valid_rescue_body_edge?(parent, slot)
+      when .exception_else_arm?, .exception_ensure_arm?
+        parent.children.size == 1 && slot == 0
+      when .when_body?
+        # WhenBody's shape validator authenticates its ordered statement list.
+        slot >= 0 && slot < parent.children.size
+      when .when_arm?
+        parent.children.size == 2 && slot == 1 && node_for(parent.children[slot]).kind.when_body?
+      when .case?
+        slot >= 1 && node_for(parent.children[slot]).kind.when_arm?
       else
         false
       end
     end
 
-    private def valid_call_with_block_body_edge?(wrapper : SyntaxNode) : Bool
-      block = node_for(wrapper.children.last)
-      return false unless block.kind.block? && !block.children.empty?
-      brace_block?(block) || do_end_block?(block)
+    private def valid_exception_handler_body_edge?(handler : SyntaxNode, slot : Int32) : Bool
+      return false unless handler.children.size >= 2 && slot >= 0 && slot < handler.children.size
+      return true if slot == 0
+
+      child = node_for(handler.children[slot])
+      child.kind.in?(SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm)
     end
 
-    private def valid_brace_block_body_edge?(block_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      wrapper_index = parents[block_index]?
-      wrapper_slot = slots[block_index]?
-      return false unless wrapper_index && wrapper_index >= 0 && wrapper_slot == 1
-      wrapper = @nodes[wrapper_index]?
-      return false unless wrapper
-      wrapper.kind.call_with_block? && valid_call_with_block_shell?(wrapper)
+    private def valid_rescue_body_edge?(arm : SyntaxNode, slot : Int32) : Bool
+      return false unless arm.kind.rescue_arm?
+      first = arm.children.first?.try { |ref| node_for(ref) }
+      if first && first.kind.rescue_type_list?
+        arm.children.size == 2 && slot == 1
+      else
+        arm.children.size == 1 && slot == 0
+      end
     end
 
-    private def valid_do_block_body_edge?(block_index : Int32, slot : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
+    private def valid_call_block_body_edge?(block_index : Int32, slot : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
       block = @nodes[block_index]?
-      return false unless block && slot >= 0 && slot < block.children.size && do_end_block?(block)
+      return false unless block && slot >= 0 && slot < block.children.size && @source_shape_validator.valid_block?(block)
       wrapper_index = parents[block_index]?
       wrapper_slot = slots[block_index]?
       return false unless wrapper_index && wrapper_index >= 0 && wrapper_slot == 1
@@ -273,9 +313,15 @@ module AdamasV2
       return nil unless method_index && method_index >= 0
       method = @nodes[method_index]?
       return nil unless method && method.kind.method_def? && method.children.last? == body.ref
-      owner = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
-      return nil unless owner.valid?(method_index, parents, allow_visibility_wrapper: true) &&
-                        owner.valid_source_prefix?(method_index, parents, allow_visibility_wrapper: true)
+      receiver_ref = method.children.first?
+      receiver = receiver_ref ? @nodes[receiver_ref.index.to_i32]? : nil
+      if receiver && receiver.kind.method_self_receiver?
+        return nil unless valid_parenthesized_direct_method_owner?(method_index, parents)
+      else
+        owner = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+        return nil unless owner.valid?(method_index, parents, allow_visibility_wrapper: true) &&
+                          owner.valid_source_prefix?(method_index, parents, allow_visibility_wrapper: true)
+      end
       method_index
     end
 
@@ -424,46 +470,11 @@ module AdamasV2
       VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout).validate!(method_index, visibility_index, parents)
     end
 
-    private def valid_brace_call_block?(wrapper : SyntaxNode) : Bool
-      return false unless wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
-                          wrapper.name.nil? && wrapper.value.nil? && wrapper.integer_literal.nil? &&
-                          wrapper.call_form.nil? && wrapper.name_span.nil? && !wrapper.path_is_absolute &&
-                          !wrapper.is_struct && !wrapper.is_abstract && wrapper.visibility.nil? && wrapper.end_span.nil?
-      call = node_for(wrapper.children[0])
-      block = node_for(wrapper.children[1])
-      form = call.call_form
-      return false unless call.kind.call? && form &&
-                          form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized, CallForm::ParenthesizedDirect)
-      return false unless (form == CallForm::Receiver ? call.children.size == 1 : !call.children.empty?)
-      return false if form == CallForm::ParenthesizedDirect && call.children.size != 1
-      arguments = form == CallForm::ParenthesizedDirect ? call.children : call.children.skip(1)
-      return false unless arguments.none? { |argument| node_for(argument).kind.named_argument? }
-      return false unless block.kind.block? && brace_block?(block) && block.children.size == 1 &&
-                          block.block_parameters.size == 1 && block.header_span && block.end_span
-      return false unless @block_parameter_validator.valid_for?(block.span, block.block_parameters, block.header_span)
-
-      ending = block.end_span.not_nil!
-      body = node_for(block.children.first)
-      wrapper.span.start_byte == call.span.start_byte && wrapper.span.end_byte == block.span.end_byte &&
-        block.span.end_byte == ending.end_byte && @layout.span_matches?(ending, "}") &&
-        @layout.skip_horizontal_only(call.span.end_byte, block.span.start_byte) == block.span.start_byte &&
-        @layout.skip_horizontal_only(block.header_span.not_nil!.end_byte, body.span.start_byte) == body.span.start_byte &&
-        @layout.skip_horizontal_only(body.span.end_byte, ending.start_byte) == ending.start_byte &&
-        @layout.line_terminator_free?(block.span.start_byte, block.span.end_byte)
-    end
-
     private def valid_call_with_block_shell?(wrapper : SyntaxNode) : Bool
       return false unless wrapper.children.size == 2 && wrapper.kind.call_with_block?
       call = node_for(wrapper.children[0])
       block = node_for(wrapper.children[1])
-      return false unless call.kind.call? && block.kind.block? && wrapper.span.start_byte == call.span.start_byte &&
-                          wrapper.span.end_byte == block.span.end_byte
-      if brace_block?(block)
-        valid_brace_call_block?(wrapper)
-      else
-        do_end_block?(block) && (call.receiver_call_block_owner? ||
-          (call.call_form == CallForm::Implicit && call.children.empty?))
-      end
+      @source_shape_validator.valid_wrapper?(wrapper, call, block)
     end
 
     private def deferred_receiver_control_condition?(index : Int32, wrapper : SyntaxNode, parents : Array(Int32), slots : Array(Int32)) : Bool
@@ -484,21 +495,12 @@ module AdamasV2
         @layout.span_matches?(target.span, name))
     end
 
-    private def brace_call_block_candidate?(wrapper : SyntaxNode) : Bool
-      return false unless wrapper.kind.call_with_block? && wrapper.children.size == 2
-      block = node_for(wrapper.children.last)
-      brace_block?(block)
-    end
-
     private def brace_block?(block : SyntaxNode) : Bool
-      block.kind.block? && block.span.start_byte < @revision.byte_size && block.span.end_byte > block.span.start_byte &&
-        @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8 &&
-        @revision.byte_at(block.span.end_byte - 1) == '}'.ord.to_u8
+      @source_shape_validator.brace_block?(block)
     end
 
     private def do_end_block?(block : SyntaxNode) : Bool
-      block.kind.block? && @layout.keyword_matches_at?(block.span.start_byte, "do") &&
-        block.end_span.try { |ending| @layout.keyword_span_matches?(ending, "end") } == true
+      @source_shape_validator.do_end_block?(block)
     end
 
     private def build_parent_routes : Tuple(Array(Int32), Array(Int32))

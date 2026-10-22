@@ -3,7 +3,7 @@ module AdamasV2
   # not grant general owner routes to any other expression kind.
   private class ProcLiteralOwnershipValidator
     @layout : SyntaxSourceLayout
-    @block_parameter_validator : BlockParameterMetadataValidator
+    @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @assignment_rhs_if_members : Set(NodeRef)
     @brace_call_block_routes : Array(Bool)
@@ -18,10 +18,12 @@ module AdamasV2
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
       assignment_rhs_if_members : Set(NodeRef) = Set(NodeRef).new,
       @brace_call_block_routes : Array(Bool) = [] of Bool,
+      call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
     )
       @assignment_rhs_if_members = assignment_rhs_if_members.dup
       @layout = SyntaxSourceLayout.new(@revision)
-      @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
+      @call_block_source_shape_validator = call_block_source_shape_validator ||
+                                           CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @owner_parent_index = [] of Int32
       @owner_parent_slot = [] of Int32
       @owner_named_call_shape_cache = {} of Int32 => Bool
@@ -435,13 +437,10 @@ module AdamasV2
       return false unless call && block && call.kind.call? && block.kind.block? &&
                           call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true &&
                           call.children.skip(1).none? { |argument| resolve_ref(argument).try(&.kind.named_argument?) == true } &&
-                          block.children.size == 1 && block.block_parameters.size == 1 && block.header_span &&
-                          block.end_span && block.span.start_byte < @revision.byte_size &&
-                          block.span.end_byte > block.span.start_byte &&
-                          @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8 &&
-                          @revision.byte_at(block.span.end_byte - 1) == '}'.ord.to_u8
+                          @call_block_source_shape_validator.valid_wrapper?(wrapper, call, block) &&
+                          block.children.all? { |statement| valid_body_statement_tree?(statement) }
 
-      @block_parameter_validator.valid_for?(block.span, block.block_parameters, block.header_span)
+      true
     end
 
     private def valid_body_expression_tree?(root_ref : NodeRef) : Bool
@@ -482,10 +481,11 @@ module AdamasV2
         when .call_with_block?
           return false unless admitted_brace_call_block?(node)
           call = resolve_ref(node.children[0])
-          block = resolve_ref(node.children[1])
-          return false unless call && block
+          return false unless call
+          # The shared owner check has already validated each Block child as a
+          # statement. Re-walking them as expressions would reject admitted
+          # local assignments and bypass their statement-specific authority.
           call.children.each { |child| pending << child }
-          block.children.each { |child| pending << child }
         when .named_argument?
           return false unless admitted_proc_body_named_argument?(node)
           pending << node.children.first

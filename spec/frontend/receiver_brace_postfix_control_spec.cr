@@ -186,7 +186,7 @@ describe "postfix receiver brace conditions" do
     result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
     result.tree.should be_nil
     result.root.should be_nil
-    result.issue.not_nil!.message.should eq("brace CallWithBlock is outside an admitted expression body")
+    result.issue.not_nil!.message.should eq("CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects empty, multiline, and nested callback bodies before publishing a tree" do

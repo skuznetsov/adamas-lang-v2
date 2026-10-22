@@ -930,7 +930,7 @@ describe "independently constructed class-variable call-block ownership" do
     )
     root = builder.append(AdamasV2::SyntaxNodeKind::CallWithBlock, builder.node(call).span, [call])
     error = expect_raises(ArgumentError) { builder.finish(root) }
-    error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
+    error.message.should eq("CallWithBlock requires one source-owned Call and Block with exact delimiter spans and no metadata")
   end
 
   it "reports missing and swapped receiver-call or Block slots as early shape errors" do
@@ -950,7 +950,7 @@ describe "independently constructed class-variable call-block ownership" do
 
     missing_block = builder.append(AdamasV2::SyntaxNodeKind::CallWithBlock, builder.node(call).span, [call])
     missing_block_error = expect_raises(ArgumentError) { builder.finish(missing_block) }
-    missing_block_error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
+    missing_block_error.message.should eq("CallWithBlock requires one source-owned Call and Block with exact delimiter spans and no metadata")
 
     swapped_source = "do\n  @@counter += 1_u64\nend @@mutex.synchronize\n"
     swapped_builder = IndependentClassVariableCallBlockBuilder.new(swapped_source, "swapped-call-block")
@@ -973,7 +973,7 @@ describe "independently constructed class-variable call-block ownership" do
       [swapped_block, swapped_call]
     )
     swapped_error = expect_raises(ArgumentError) { swapped_builder.finish(swapped_root) }
-    swapped_error.message.should eq("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
+    swapped_error.message.should eq("CallWithBlock requires one source-owned Call and Block with exact delimiter spans and no metadata")
 
     no_receiver_builder = IndependentClassVariableCallBlockBuilder.new(source, "missing-receiver")
     no_receiver_write = class_variable_call_block_write(no_receiver_builder)

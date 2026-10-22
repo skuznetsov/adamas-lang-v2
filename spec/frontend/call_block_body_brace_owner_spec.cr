@@ -368,36 +368,62 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     end
   end
 
-  it "rejects missing, multiple, typed, and multiline block parameters" do
+  it "keeps explicit empty and typed block parameters unsupported" do
     {
-      {"missing-parameter", "current_marker(nil) {|| predicate() }"},
-      {"two-parameters", "current_marker(nil) { |token, other| predicate() }"},
+      {"empty-header", "current_marker(nil) {|| predicate() }"},
       {"typed-parameter", "current_marker(nil) { |token : Token| predicate() }"},
-      {"multiline-header", "current_marker(nil) { |token,\n other| predicate() }"},
     }.each do |label, expression|
       call_block_body_brace_refusal(call_block_body_brace_probe("closing = #{expression}"), label)
     end
   end
 
-  it "rejects non-Call, empty, multiline, and recursive brace bodies without publishing a tree" do
+  it "admits measured two-name headers and a single-call multiline body on the preserved route" do
+    cases = [
+      {"two-parameters", "current_marker(nil) { |token, other| predicate() }", ["token", "other"]},
+      {"multiline-header", "current_marker(nil) { |token,\n other| predicate() }", ["token", "other"]},
+      {"multiline-body", "current_marker(nil) { |token|\n predicate()\n}", ["token"]},
+    ]
+
+    cases.each do |label, expression, expected_parameters|
+      source = call_block_body_brace_probe("closing = #{expression}")
+      result = call_block_body_brace_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      wrapper = tree.nodes.find do |node|
+        next false unless node.kind.call_with_block? && node.children.size == 2
+        call_block_body_brace_text(result.revision, tree.resolve(node.children.last).span).starts_with?("{")
+      end.not_nil!
+      call = tree.resolve(wrapper.children.first)
+      call.kind.call?.should be_true
+      call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      call.name.should eq("current_marker")
+      block = tree.resolve(wrapper.children.last)
+      block.block_parameters.map(&.name).should eq(expected_parameters)
+      block.children.size.should eq(1)
+      body = tree.resolve(block.children.first)
+      body.kind.call?.should be_true
+      body.name.should eq("predicate")
+    end
+  end
+
+  it "keeps body shapes outside the one-call ParenthesizedDirect route tree-free" do
     {
       {
         "variable-body",
         "current_marker(nil) { |token| token }",
         "current_marker(nil) { |token| token }",
-        "brace CallWithBlock is outside an admitted expression body",
+        "CallWithBlock is outside an admitted expression body",
       },
       {
         "literal-body",
         "current_marker(nil) { |token| 1 }",
         "current_marker(nil) { |token| 1 }",
-        "brace CallWithBlock is outside an admitted expression body",
+        "CallWithBlock is outside an admitted expression body",
       },
-      {"empty-body", "current_marker(nil) { |token| }", "}", nil},
-      {"multiline-body", "current_marker(nil) { |token|\n predicate()\n}", nil, nil},
+      {"empty-body", "current_marker(nil) { |token| }", "current_marker(nil) { |token| }", nil},
       {"nested-brace-body", "current_marker(nil) { |token| nested(nil) { |inner| predicate() } }", nil, nil},
       {"multiple-body-statements", "current_marker(nil) { |token| predicate(); other() }", nil, nil},
-      {"missing-close", "current_marker(nil) { |token| predicate()", nil, nil},
       {"wrong-close", "current_marker(nil) { |token| predicate() ]", nil, nil},
       {"extra-close", "current_marker(nil) { |token| predicate() }}", nil, nil},
     }.each do |label, expression, expected_source, expected_message|
@@ -407,6 +433,24 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
         result.issue.not_nil!.message.should eq(expected_message)
       end
     end
+  end
+
+  it "rejects a missing brace at the enclosing method end with an owned source diagnostic" do
+    source = call_block_body_brace_probe("closing = current_marker(nil) { |token| predicate()")
+    result = call_block_body_brace_parse(source, "missing-close")
+
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    result.root.should be_nil
+
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    issue.message.should eq("unexpected keyword end")
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(result.revision)
+    span.start_byte.should eq(122_i64)
+    span.end_byte.should eq(125_i64)
+    call_block_body_brace_text(result.revision, span).should eq("end")
   end
 
   it "rejects newline and comment separators between the call and brace in an admitted outer body" do
@@ -438,7 +482,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, false)
     end
-    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
+    error.message.should eq("CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects a source-authentic Assign nested under consume instead of directly under the Block" do
@@ -446,7 +490,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, true)
     end
-    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
+    error.message.should eq("CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects a source-authentic top-level forged owner without a MethodBody ancestor" do
@@ -454,7 +498,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, false, method_owner: false, direct_assignment: true)
     end
-    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
+    error.message.should eq("CallWithBlock is outside an admitted expression body")
   end
 
   it "rejects a source-authentic direct assignment under an ownerless root MethodDef" do
@@ -462,7 +506,7 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     error = expect_raises(ArgumentError) do
       forged_brace_call_block_tree(source, false, direct_assignment: true, nominal_owner: false)
     end
-    error.message.should eq("brace CallWithBlock is outside an admitted expression body")
+    error.message.should eq("CallWithBlock is outside an admitted expression body")
   end
 
   it "keeps the public top-level receiver do form outside the brace corridor" do

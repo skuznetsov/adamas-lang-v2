@@ -103,7 +103,7 @@ describe "direct do-block statement separators" do
     forged_source = String.new(forged_bytes)
     forged_source.bytesize.should eq(source.bytesize)
 
-    expect_raises(ArgumentError, "Block requires ordered body statements and exact source-owned do/end spans") do
+    expect_raises(ArgumentError, "Block requires ordered body statements and exact source-owned delimiter spans") do
       block_statement_separator_rebase_tree(original, "horizontal-forgery", forged_source)
     end
   end

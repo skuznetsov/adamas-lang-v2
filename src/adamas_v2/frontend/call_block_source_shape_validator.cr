@@ -1,0 +1,215 @@
+module AdamasV2
+  # One source-owned authority for CallWithBlock and Block spans. It shares a
+  # single complete lexical inventory across expression and owner validation;
+  # literal/comment text cannot authenticate block delimiters or parameters.
+  private class CallBlockSourceShapeValidator
+    @revision : SourceRevision
+    @layout : SyntaxSourceLayout
+    @nodes : Array(SyntaxNode)
+    @lexical_facts : RevisionLexicalFacts?
+    @block_parameter_validator : BlockParameterMetadataValidator?
+    @block_validity_cache : Array(UInt8)
+
+    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout, @nodes : Array(SyntaxNode))
+      @lexical_facts = nil
+      @block_parameter_validator = nil
+      @block_validity_cache = Array(UInt8).new(@nodes.size, 0_u8)
+    end
+
+    def valid_wrapper?(wrapper : SyntaxNode, call : SyntaxNode, block : SyntaxNode) : Bool
+      return false unless wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
+                          wrapper.children[0] == call.ref && wrapper.children[1] == block.ref &&
+                          wrapper.name.nil? && wrapper.value.nil? && wrapper.integer_literal.nil? &&
+                          wrapper.call_form.nil? && wrapper.name_span.nil? && !wrapper.path_is_absolute &&
+                          !wrapper.is_struct && !wrapper.is_abstract && wrapper.visibility.nil? &&
+                          wrapper.end_span.nil? && wrapper.header_span.nil? &&
+                          call.kind.call? && valid_call_form_for_block?(call, block) && valid_block?(block) &&
+                          wrapper.span.start_byte == call.span.start_byte && wrapper.span.end_byte == block.span.end_byte &&
+                          call.span.end_byte <= block.span.start_byte
+
+      # Both block openers attach on the call's line in the admitted grammar.
+      # In particular, a newline cannot be borrowed as a do/end attachment gap.
+      @layout.skip_horizontal_only(call.span.end_byte, block.span.start_byte) == block.span.start_byte
+    end
+
+    def valid_block?(block : SyntaxNode) : Bool
+      index = block.ref.index.to_i32
+      return false unless index >= 0 && index < @nodes.size && @nodes[index].ref == block.ref
+
+      cached = @block_validity_cache[index]
+      return cached == 1_u8 unless cached == 0_u8
+
+      valid = valid_block_uncached?(block)
+      @block_validity_cache[index] = valid ? 1_u8 : 2_u8
+      valid
+    end
+
+    private def valid_block_uncached?(block : SyntaxNode) : Bool
+      return false unless block.kind.block? && block.name.nil? && block.value.nil? && block.integer_literal.nil? &&
+                          block.call_form.nil? && block.name_span.nil? && !block.path_is_absolute &&
+                          !block.is_struct && !block.is_abstract && block.visibility.nil?
+
+      brace = brace_block?(block)
+      ending = block.end_span
+      return false unless ending && (brace ? code_token_matches?(ending, "}") : code_token_matches?(ending, "end"))
+      opening_end = block.span.start_byte + (brace ? 1 : 2)
+      return false unless code_token_matches?(block.span.start_byte, opening_end, brace ? "{" : "do") &&
+                          block.span.end_byte == ending.end_byte && ending.start_byte >= opening_end &&
+                          block.children.all? { |ref| node_for(ref).span.end_byte <= ending.start_byte } &&
+                          block_parameter_validator.valid_for?(block.span, block.block_parameters, block.header_span)
+
+      body_start = block.header_span.try(&.end_byte) || opening_end
+      valid_body_sequence?(block.children.map { |ref| node_for(ref) }, body_start, ending.start_byte)
+    end
+
+    def valid_block_parameters?(
+      block_span : SourceSpan,
+      parameters : Array(BlockParameterMetadata),
+      header : SourceSpan?,
+    ) : Bool
+      block_parameter_validator.valid_for?(block_span, parameters, header)
+    end
+
+    # Shared source geometry for ordinary comma-separated command arguments.
+    # Named arguments and block-bearing forms retain their separate grammar.
+    def valid_implicit_arguments_layout?(
+      span : SourceSpan,
+      name_span : SourceSpan?,
+      arguments : Array(SyntaxNode),
+    ) : Bool
+      name = name_span
+      return false unless name && !arguments.empty? && span.start_byte == name.start_byte &&
+                          span.end_byte == arguments.last.span.end_byte &&
+                          arguments.all? do |argument|
+                            argument.span.start_byte < argument.span.end_byte &&
+                            implicit_argument_shape_admitted?(argument)
+                          end
+
+      first = arguments.first.span
+      return false unless first.start_byte > name.end_byte &&
+                          @layout.skip_horizontal_only(name.end_byte, first.start_byte) == first.start_byte
+
+      cursor = first.start_byte
+      arguments.each_with_index do |argument, index|
+        return false unless argument.span.start_byte >= cursor
+        cursor = argument.span.end_byte
+        next if index == arguments.size - 1
+
+        next_argument = arguments[index + 1].span
+        comma = @layout.skip_horizontal_only(cursor, next_argument.start_byte)
+        return false unless comma && comma < next_argument.start_byte &&
+                            source_code_token_matches?(comma, comma + 1, ",") &&
+                            @layout.skip_horizontal_only(comma + 1, next_argument.start_byte) == next_argument.start_byte
+        cursor = next_argument.start_byte
+      end
+      true
+    end
+
+    private def implicit_argument_shape_admitted?(argument : SyntaxNode) : Bool
+      return false if argument.kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
+                        SyntaxNodeKind::Block)
+      return true unless argument.kind.call_with_block?
+
+      # A brace block can bind to an explicitly nested argument expression.
+      # A direct do/end wrapper here would steal the command's outer block:
+      # `execute left, right do ... end` belongs to `execute`, while a grouped
+      # expression remains an explicit child boundary and is left untouched.
+      return false unless argument.children.size == 2
+      nested_block = node_for(argument.children[1])
+      brace_block?(nested_block)
+    end
+
+    def source_code_token_matches?(start_byte : Int64, end_byte : Int64, expected : String) : Bool
+      return false unless end_byte - start_byte == expected.bytesize.to_i64
+      lexical_facts.code_token_at(start_byte, end_byte).try(&.text) == expected
+    end
+
+    def brace_block?(block : SyntaxNode) : Bool
+      block.kind.block? && code_token_at(block.span.start_byte, block.span.start_byte + 1, "{")
+    end
+
+    def do_end_block?(block : SyntaxNode) : Bool
+      block.kind.block? && code_token_at(block.span.start_byte, block.span.start_byte + 2, "do") &&
+        block.end_span.try { |ending| code_token_matches?(ending, "end") } == true
+    end
+
+    def valid_call_form_for_block?(call : SyntaxNode, block : SyntaxNode) : Bool
+      form = call.call_form
+      return false unless form
+
+      if brace_block?(block)
+        case form
+        when CallForm::Receiver
+          call.children.size == 1 && no_named_arguments?(call)
+        when CallForm::ReceiverParenthesized
+          !call.children.empty? && no_named_arguments?(call)
+        when CallForm::Implicit
+          call.children.empty?
+        when CallForm::ParenthesizedDirect
+          call.children.size == 1 && no_named_arguments?(call)
+        else
+          false
+        end
+      else
+        case form
+        when CallForm::Receiver
+          call.children.size == 1
+        when CallForm::ReceiverParenthesized
+          !call.children.empty?
+        when CallForm::Implicit
+          call.children.empty?
+        when CallForm::ImplicitArguments
+          valid_implicit_arguments_layout?(call.span, call.name_span, call.children.map { |ref| node_for(ref) })
+        else
+          false
+        end
+      end
+    end
+
+    def valid_body_sequence?(children : Array(SyntaxNode), body_start : Int64, body_end : Int64) : Bool
+      return false if body_start > body_end
+      cursor = body_start
+      children.each_with_index do |child, index|
+        return false unless child.span.start_byte >= cursor && child.span.start_byte < child.span.end_byte &&
+                            child.span.end_byte <= body_end
+        gap_matches = if index == 0
+                        @layout.skip_complete_control_separators(cursor, child.span.start_byte) == child.span.start_byte
+                      else
+                        @layout.complete_statement_separator_gap?(cursor, child.span.start_byte)
+                      end
+        return false unless gap_matches
+        cursor = child.span.end_byte
+      end
+      @layout.skip_complete_control_separators(cursor, body_end) == body_end
+    end
+
+    private def no_named_arguments?(call : SyntaxNode) : Bool
+      call.children.none? { |ref| node_for(ref).kind.named_argument? }
+    end
+
+    private def code_token_matches?(span : SourceSpan, expected : String) : Bool
+      code_token_at(span.start_byte, span.end_byte, expected)
+    end
+
+    private def code_token_matches?(start_byte : Int64, end_byte : Int64, expected : String) : Bool
+      code_token_at(start_byte, end_byte, expected)
+    end
+
+    private def code_token_at(start_byte : Int64, end_byte : Int64, expected : String) : Bool
+      return false unless end_byte - start_byte == expected.bytesize.to_i64
+      lexical_facts.code_token_at(start_byte, end_byte).try(&.text) == expected
+    end
+
+    private def lexical_facts : RevisionLexicalFacts
+      @lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+    end
+
+    private def block_parameter_validator : BlockParameterMetadataValidator
+      @block_parameter_validator ||= BlockParameterMetadataValidator.new(@revision, @layout, lexical_facts)
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode
+      @nodes[ref.index.to_i32]
+    end
+  end
+end

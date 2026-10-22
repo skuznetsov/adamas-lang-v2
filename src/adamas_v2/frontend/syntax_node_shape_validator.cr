@@ -15,8 +15,14 @@ module AdamasV2
     @nonempty_array_validator : NonemptyArrayLiteralValidator
     @nonempty_hash_validator : NonemptyHashLiteralValidator
 
-    def initialize(revision : SourceRevision, nodes : Array(SyntaxNode))
+    def initialize(
+      revision : SourceRevision,
+      nodes : Array(SyntaxNode),
+      call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
+    )
       layout = SyntaxSourceLayout.new(revision)
+      source_shape_validator = call_block_source_shape_validator ||
+                               CallBlockSourceShapeValidator.new(revision, layout, nodes)
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
@@ -37,7 +43,7 @@ module AdamasV2
       @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index)
       @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index)
       @nonempty_hash_validator = NonemptyHashLiteralValidator.new(revision, delimited_list_source_index)
-      @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout, nodes)
+      @expression_validator = SyntaxNodeExpressionValidator.new(revision, layout, nodes, source_shape_validator)
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout)
     end

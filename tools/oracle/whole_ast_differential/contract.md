@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 92-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 122-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,16 +56,37 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The v4 normalized projection covers the original control-flow and string
-corpus, measured range-expression trees, and the measured exception-handler
-fixtures. `range_literal` preserves the
+The v5 normalized projection covers the original control-flow and string
+corpus, measured range-expression trees, the measured exception-handler
+fixtures, and the measured call-block boundary, family, and separator
+fixtures.
+`range_literal` preserves the
 ordered left and right endpoints, explicit `nop` endpoints, and the inclusive
 or exclusive operator flag. `and` and `or` preserve operand order. `if` carries
 a required `ternary` flag so a ternary node remains distinct from a regular
 conditional. The selected call forms are bare implicit calls, direct
-parenthesized calls, no-argument receiver calls, and one-index reads; all
-retained arguments and receivers are recursively projected. Pin calls and
-candidate variables remain distinct, including inside interpolation.
+parenthesized calls, no-argument receiver calls, one-index reads, and
+implicit-argument command calls attached to a do block; all retained arguments
+and receivers are recursively projected. Every call has a required `block`
+field, either `null` or an ordered payload with simple distinct parameter
+names and a normalized body. Pin maps only the owning `Crystal::Call.block`,
+checks the block's call association, and refuses splat/unpack metadata. The
+candidate maps an exact `CallWithBlock[Call, Block]` wrapper into that same call
+record while retaining enclosing class, method, and root wrappers. Empty block
+bodies normalize to `nop`, single statements directly, and multiple statements
+to ordered `seq` nodes. Braces and do blocks share this body and header
+normalization; implicit-argument calls remain admitted only through the do
+route. Named, global, expansion, block-argument, nonpublic-visibility, and
+receiver-argument calls remain outside the projection. Pin calls and candidate
+variables remain distinct, including inside interpolation.
+
+Simple Pin `Crystal::InstanceVar` and candidate
+`SyntaxNodeKind::InstanceVariable` nodes map to the distinct `instance_var`
+leaf with their exact `@name`. They remain distinct from local `var` nodes and
+are retained recursively, including as call receivers, so dropping or changing
+a receiver changes the enclosing normalized root. The candidate also checks
+that the retained name matches the exact source span. `ReadInstanceVar` remains
+outside the projection.
 
 Handler roots preserve class or typed-function definition wrappers, names and
 the admitted empty-parameter signature shape. Handler nodes preserve explicit
@@ -89,21 +110,27 @@ are represented by exact vendored bytes.
 
 Fixture roles currently identify the original 17 common controls, 49 original
 admitted candidates, six original projection-gap rows, 15 measured handler
-AST cases, four measured Pin syntax-error controls, and one added compositional
-handler candidate. Roles describe corpus intent, not candidate outcomes. The
+AST cases, four measured Pin syntax-error controls, one added compositional
+handler candidate, 26 call-block AST candidates, and four call-block
+syntax-error controls. The call-block additions comprise 13 boundary fixtures,
+13 family fixtures, and four separator fixtures. Roles describe corpus intent,
+not candidate outcomes. The
 `Assign` node is now projected with both target and value, so the existing
 assignment-root coverage row must be classified from fresh differential
 records; no result is assumed here. The remaining known projection limits
 include Unicode and decimal-number cases, signed endpoints, and hash roots.
-The two four-dot cases and four malformed handler fixtures are measured Pin
-syntax errors and remain common controls. The comparator does not pre-write
+The two four-dot cases, four malformed handler fixtures, and four malformed
+call-block controls are measured Pin syntax errors and remain common controls.
+The call-block syntax-error controls must be classified as
+`both_refused_distinctly` when both parsers refuse them; parser diagnostic
+categories are not required to match. The comparator does not pre-write
 expected candidate outcomes. Pin parser syntax errors, candidate `unsupported`,
 `rejected`, and `budgetexceeded`, and either side's `incomparable` projection
 remain distinct outcomes.
 
 Exit codes:
 
-- `0`: all 92 fixtures have the `match` outcome.
+- `0`: all 122 fixtures have the `match` outcome.
 - `1`: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - `2`: input, record, tool, process, cleanup, or integrity failure.
@@ -119,9 +146,11 @@ for uncommitted source; the observed HEAD and actual source hashes are recorded.
 projection contract, including malformed root placement, orphan `when`, row
 ordering, source tampering, string-piece order/coalescing, range endpoint and
 exclusivity shape, ordered boolean children, ternary identity, selected call
-forms, whole-root string folding, handler definition/body wrappers, clause
-order, type paths, binders, assignment sides, malformed handler shapes, and
-mismatch classification.
+forms, distinct instance-variable receiver identity in full enclosing roots,
+whole-root string folding, handler definition/body wrappers, clause order,
+type paths, binders, assignment sides, malformed handler shapes, and
+mismatch classification. It also pins the original 118-row manifest prefix and
+the exact four separator fixture hashes in the 122-row roster.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

@@ -500,9 +500,40 @@ describe "named call arguments in one attached do block" do
     end
   end
 
-  it "requires the bounded simple pipe parameter for a named-call brace body" do
+  it "admits a named-call brace body without a pipe header" do
     source = "class NamedCallBraceWithoutParameterProbe\n  def run(component_path)\n    callbacks.each { File.info?(component_path, follow_symlinks: false) }\n  end\nend\n"
-    named_call_block_assert_unsupported(source, "brace-body-without-pipe-parameter")
+    result = named_call_block_parse(source, "brace-body-without-pipe-parameter")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    wrapper = tree.nodes.find do |node|
+      next false unless node.kind.call_with_block?
+      tree.resolve(node.children.first).name == "each"
+    end.not_nil!
+    wrapper.children.size.should eq(2)
+    owner = tree.resolve(wrapper.children.first)
+    owner.call_form.should eq(AdamasV2::CallForm::Receiver)
+    owner.name.should eq("each")
+    receiver = tree.resolve(owner.children.first)
+    receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+    receiver.name.should eq("callbacks")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.header_span.should be_nil
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    named_body = named_call_block_assert_named_call(
+      result,
+      source,
+      "info?",
+      "File.info?(component_path, follow_symlinks: false)",
+      AdamasV2::CallForm::ReceiverParenthesized,
+      "follow_symlinks",
+      "follow_symlinks: false",
+      [AdamasV2::SyntaxNodeKind::CallWithBlock, AdamasV2::SyntaxNodeKind::Block]
+    )
+    tree.resolve(block.children.first).ref.should eq(named_body.ref)
   end
 
   it "publishes named calls in nested control, operator-assignment, grouping, and assignment RHS slots" do

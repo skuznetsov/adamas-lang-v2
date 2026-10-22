@@ -50,6 +50,19 @@ def canonical_i32_decimal?(text : String) : Bool
   true
 end
 
+def simple_instance_variable_name?(name : String) : Bool
+  return false unless name.starts_with?('@') && name.bytesize > 1
+  characters = name.byte_slice(1, name.bytesize - 1).chars
+  return false if characters.empty?
+  first = characters.first.ord
+  return false unless (first >= 0x61 && first <= 0x7a) || first == 0x5f || first > 0x9f
+  characters[1..].all? do |character|
+    codepoint = character.ord
+    (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) ||
+      codepoint == 0x5f || (codepoint >= 0x30 && codepoint <= 0x39) || codepoint > 0x9f
+  end
+end
+
 def source_text(revision : SourceRevision, node : SyntaxNode) : String
   String.new(revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
 end
@@ -224,6 +237,158 @@ def normalize_exception_handler(tree : SyntaxTree, node : SyntaxNode) : JSON::An
   })
 end
 
+def simple_block_parameter_name?(name : String) : Bool
+  return false if name.empty? || name == "_" || Lexer::KEYWORDS.includes?(name) || name.ends_with?('?') || name.ends_with?('!')
+  characters = name.chars
+  first = characters.first.ord
+  return false unless (first >= 0x61 && first <= 0x7a) || first == 0x5f || first > 0x9f
+  characters[1..].all? do |character|
+    codepoint = character.ord
+    (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) ||
+      codepoint == 0x5f || (codepoint >= 0x30 && codepoint <= 0x39) || codepoint > 0x9f
+  end
+end
+
+def normalize_selected_call(
+  tree : SyntaxTree,
+  node : SyntaxNode,
+  block_value : JSON::Any = JSON::Any.new(nil),
+  allow_implicit_arguments : Bool = false,
+  has_block : Bool = false,
+) : JSON::Any
+  children = resolved_children(tree, node)
+  name = node.name || raise ProjectionUnsupported.new("Call has no name")
+  form = node.call_form || raise ProjectionUnsupported.new("Call has no form")
+
+  unless node.kind == SyntaxNodeKind::Call && node.value.nil? && node.integer_literal.nil? &&
+         node.name_span && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
+         node.visibility.nil? && node.end_span.nil? && node.header_span.nil? && node.block_parameters.empty?
+    raise ProjectionUnsupported.new("Call has unsupported metadata")
+  end
+
+  case form
+  when CallForm::Implicit
+    raise ProjectionUnsupported.new("implicit Call has index name or arguments") unless name != "[]" && children.empty?
+    jnode("call", {
+      "form"     => jstr("implicit"),
+      "name"     => jstr(name),
+      "receiver" => JSON::Any.new(nil),
+      "args"     => jarr([] of JSON::Any),
+      "block"    => block_value,
+    })
+  when CallForm::ParenthesizedDirect
+    raise ProjectionUnsupported.new("direct Call cannot use the index name") if name == "[]"
+    jnode("call", {
+      "form"     => jstr("parenthesized_direct"),
+      "name"     => jstr(name),
+      "receiver" => JSON::Any.new(nil),
+      "args"     => jarr(children.map { |child| normalize(tree, child) }),
+      "block"    => block_value,
+    })
+  when CallForm::ImplicitArguments
+    unless allow_implicit_arguments && has_block && name != "[]" && !children.empty? &&
+           children.none? { |child| child.kind.named_argument? }
+      raise ProjectionUnsupported.new("implicit-argument Call is admitted only on the do-block route")
+    end
+    jnode("call", {
+      "form"     => jstr("implicit_arguments"),
+      "name"     => jstr(name),
+      "receiver" => JSON::Any.new(nil),
+      "args"     => jarr(children.map { |child| normalize(tree, child) }),
+      "block"    => block_value,
+    })
+  when CallForm::Receiver, CallForm::ReceiverParenthesized
+    unless name != "[]" && children.size == 1
+      raise ProjectionUnsupported.new("member Call arguments are outside the selected subset")
+    end
+    jnode("call", {
+      "form"     => jstr(form == CallForm::Receiver ? "receiver" : "receiver_parenthesized"),
+      "name"     => jstr(name),
+      "receiver" => normalize(tree, children.first),
+      "args"     => jarr([] of JSON::Any),
+      "block"    => block_value,
+    })
+  when CallForm::IndexRead
+    unless name == "[]" && children.size == 2 && !has_block
+      raise ProjectionUnsupported.new("index read is outside the one-index no-block subset")
+    end
+    jnode("call", {
+      "form"     => jstr("index_read"),
+      "name"     => jstr(name),
+      "receiver" => normalize(tree, children[0]),
+      "args"     => jarr([normalize(tree, children[1])]),
+      "block"    => block_value,
+    })
+  else
+    raise ProjectionUnsupported.new("Call form is outside the selected closed subset")
+  end
+end
+
+def normalize_call_with_block(tree : SyntaxTree, wrapper : SyntaxNode, children : Array(SyntaxNode)) : JSON::Any
+  unless wrapper.kind == SyntaxNodeKind::CallWithBlock && children.size == 2 &&
+         wrapper.name.nil? && wrapper.value.nil? && wrapper.integer_literal.nil? &&
+         wrapper.call_form.nil? && wrapper.name_span.nil? && !wrapper.path_is_absolute &&
+         !wrapper.is_struct && !wrapper.is_abstract && wrapper.visibility.nil? &&
+         wrapper.end_span.nil? && wrapper.header_span.nil? && wrapper.block_parameters.empty?
+    raise ProjectionUnsupported.new("CallWithBlock is outside the exact Call/Block wrapper shape")
+  end
+
+  call = children[0]
+  block = children[1]
+  unless call.kind == SyntaxNodeKind::Call && block.kind == SyntaxNodeKind::Block &&
+         wrapper.span.start_byte == call.span.start_byte && wrapper.span.end_byte == block.span.end_byte &&
+         call.span.end_byte <= block.span.start_byte && block.end_span
+    raise ProjectionUnsupported.new("CallWithBlock has detached or malformed Call/Block children")
+  end
+
+  unless block.name.nil? && block.value.nil? && block.integer_literal.nil? && block.call_form.nil? &&
+         block.name_span.nil? && !block.path_is_absolute && !block.is_struct && !block.is_abstract &&
+         block.visibility.nil?
+    raise ProjectionUnsupported.new("Block has unsupported metadata")
+  end
+
+  block_source = source_text(tree.revision, block)
+  brace_block = block_source.starts_with?("{")
+  do_block = block_source.starts_with?("do")
+  unless brace_block || do_block
+    raise ProjectionUnsupported.new("Block delimiter is outside the brace/do subset")
+  end
+
+  parameters = block.block_parameters.map(&.name)
+  unless parameters.uniq.size == parameters.size && parameters.all? { |name| simple_block_parameter_name?(name) }
+    raise ProjectionUnsupported.new("Block parameters are not a distinct simple-name list")
+  end
+  unless parameters.empty? == block.header_span.nil?
+    raise ProjectionUnsupported.new("Block parameter header metadata is inconsistent")
+  end
+
+  form = call.call_form
+  if brace_block
+    unless form.try(&.in?(CallForm::Implicit, CallForm::ParenthesizedDirect, CallForm::Receiver, CallForm::ReceiverParenthesized))
+      raise ProjectionUnsupported.new("brace block call form is outside the admitted route")
+    end
+    if form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) && resolved_children(tree, call).size != 1
+      raise ProjectionUnsupported.new("receiver Call arguments are outside the selected subset")
+    end
+    if form == CallForm::ParenthesizedDirect && resolved_children(tree, call).size != 1
+      raise ProjectionUnsupported.new("brace block direct Call is outside the one-argument subset")
+    end
+  else
+    unless form.try(&.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::Receiver, CallForm::ReceiverParenthesized))
+      raise ProjectionUnsupported.new("do block call form is outside the admitted route")
+    end
+    if form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) && resolved_children(tree, call).size != 1
+      raise ProjectionUnsupported.new("receiver Call arguments are outside the selected subset")
+    end
+  end
+
+  block_payload = jnode("block", {
+    "parameters" => jarr(parameters.map { |name| jstr(name) }),
+    "body"       => normalize_body(tree, resolved_children(tree, block)),
+  })
+  normalize_selected_call(tree, call, block_payload, do_block, true)
+end
+
 def normalize_root(tree : SyntaxTree) : JSON::Any
   root = tree.resolve(tree.root)
   normalized = normalize(tree, root)
@@ -287,6 +452,12 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
   when SyntaxNodeKind::Var
     name = node.name || raise ProjectionUnsupported.new("Var has no name")
     jnode("var", {"name" => jstr(name)})
+  when SyntaxNodeKind::InstanceVariable
+    name = node.name || raise ProjectionUnsupported.new("InstanceVariable has no name")
+    unless children.empty? && node.value.nil? && simple_instance_variable_name?(name) && source_text(tree.revision, node) == name
+      raise ProjectionUnsupported.new("InstanceVariable is outside the exact source-owned simple-name subset")
+    end
+    jnode("instance_var", {"name" => jstr(name)})
   when SyntaxNodeKind::StringLiteral
     raise ProjectionUnsupported.new("StringLiteral has children or no decoded value") unless children.empty? && node.value
     jnode("string", {"value" => jstr(node.value.not_nil!)})
@@ -298,6 +469,8 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     normalize_function_definition(tree, node)
   when SyntaxNodeKind::MethodDef
     normalize_method_definition(tree, node)
+  when SyntaxNodeKind::CallWithBlock
+    normalize_call_with_block(tree, node, children)
   when SyntaxNodeKind::ExceptionHandler
     normalize_exception_handler(tree, node)
   when SyntaxNodeKind::Assign
@@ -328,46 +501,7 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     raise ProjectionUnsupported.new("parenthesized expression has unexpected arity") unless children.size == 1
     jnode("group", {"value" => normalize(tree, children.first)})
   when SyntaxNodeKind::Call
-    name = node.name || raise ProjectionUnsupported.new("Call has no name")
-    form = node.call_form || raise ProjectionUnsupported.new("Call has no form")
-    case form
-    when CallForm::Implicit
-      raise ProjectionUnsupported.new("implicit Call has index name or arguments") unless name != "[]" && children.empty?
-      jnode("call", {
-        "form"     => jstr("implicit"),
-        "name"     => jstr(name),
-        "receiver" => JSON::Any.new(nil),
-        "args"     => jarr([] of JSON::Any),
-      })
-    when CallForm::ParenthesizedDirect
-      raise ProjectionUnsupported.new("direct Call cannot use the index name") if name == "[]"
-      jnode("call", {
-        "form"     => jstr("parenthesized_direct"),
-        "name"     => jstr(name),
-        "receiver" => JSON::Any.new(nil),
-        "args"     => jarr(children.map { |child| normalize(tree, child) }),
-      })
-    when CallForm::Receiver, CallForm::ReceiverParenthesized
-      raise ProjectionUnsupported.new("member Call is outside the no-argument subset") unless children.size == 1
-      jnode("call", {
-        "form"     => jstr(form == CallForm::Receiver ? "receiver" : "receiver_parenthesized"),
-        "name"     => jstr(name),
-        "receiver" => normalize(tree, children.first),
-        "args"     => jarr([] of JSON::Any),
-      })
-    when CallForm::IndexRead
-      unless name == "[]" && children.size == 2
-        raise ProjectionUnsupported.new("index read is outside the one-index subset")
-      end
-      jnode("call", {
-        "form"     => jstr("index_read"),
-        "name"     => jstr(name),
-        "receiver" => normalize(tree, children[0]),
-        "args"     => jarr([normalize(tree, children[1])]),
-      })
-    else
-      raise ProjectionUnsupported.new("Call form is outside the selected closed subset")
-    end
+    normalize_selected_call(tree, node)
   when SyntaxNodeKind::If
     raise ProjectionUnsupported.new("If has unexpected arity") unless children.size == 3
     jnode("if", {

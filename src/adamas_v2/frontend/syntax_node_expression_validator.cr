@@ -1,10 +1,16 @@
 module AdamasV2
   private class SyntaxNodeExpressionValidator
-    @block_parameter_validator : BlockParameterMetadataValidator
+    @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @not_validator : NotNodeShapeValidator
 
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout, @nodes : Array(SyntaxNode))
-      @block_parameter_validator = BlockParameterMetadataValidator.new(@revision)
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      @nodes : Array(SyntaxNode),
+      call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
+    )
+      @call_block_source_shape_validator = call_block_source_shape_validator ||
+                                           CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
     end
 
@@ -593,9 +599,11 @@ module AdamasV2
                                children.any? && children.last.kind.shorthand_block? &&
                                valid_shorthand_call_argument_prefix?(children, 0, children.size - 1) &&
                                valid_direct_call_span?(node.span, name_span.not_nil!, children, allow_trailing_comma: false)
-      valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && children.size == 1 &&
+      valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && !children.empty? &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
-                                 valid_implicit_arguments_layout?(node.span, name_span.not_nil!, children.first.span)
+                                 @call_block_source_shape_validator.valid_implicit_arguments_layout?(
+                                   node.span, name_span, children
+                                 )
       valid_nominal_property = !operator && name == "property" && valid_named && form.nominal_property? &&
                                node.span.start_byte == name_span.not_nil!.start_byte &&
                                valid_nominal_property_layout?(node.span, name_span.not_nil!, children)
@@ -752,115 +760,22 @@ module AdamasV2
     private def validate_call_with_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       call = children[0]?
       block = children[1]?
-      brace_block = block.try do |candidate|
-        candidate.span.start_byte < @revision.byte_size && @revision.byte_at(candidate.span.start_byte) == '{'.ord.to_u8
-      end == true
-      call_block_gap_matches = if call && block
-                                 if brace_block
-                                   @layout.skip_horizontal_only(call.span.end_byte, block.span.start_byte) == block.span.start_byte
-                                 else
-                                   @layout.skip_complete_syntax_trivia(call.span.end_byte, block.span.start_byte) == block.span.start_byte
-                                 end
-                               else
-                                 false
-                               end
-      unless children.size == 2 && node.name.nil? && node.value.nil? && node.integer_literal.nil? &&
-             node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct &&
-             !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-             call && call.kind.call? &&
-             ((call.receiver_call_block_owner? ||
-             (call.call_form == CallForm::Implicit && call.children.empty?)) && !brace_block ||
-             (brace_block && call.call_form == CallForm::ParenthesizedDirect && call.children.size == 1) ||
-             (brace_block && call.call_form == CallForm::Receiver && call.children.size == 1) ||
-             (brace_block && call.call_form == CallForm::ReceiverParenthesized && !call.children.empty?)) &&
-             block && block.kind.block? && node.span.start_byte == call.span.start_byte &&
-             node.span.end_byte == block.span.end_byte && call.span.end_byte <= block.span.start_byte &&
-             call_block_gap_matches
-        raise ArgumentError.new("CallWithBlock requires a receiver or childless implicit Call followed by one source-owned Block and no metadata")
+      unless children.size == 2 && call && block &&
+             @call_block_source_shape_validator.valid_wrapper?(node, call, block)
+        raise ArgumentError.new("CallWithBlock requires one source-owned Call and Block with exact delimiter spans and no metadata")
       end
     end
 
     private def validate_call_block_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      ending = node.end_span
-      parameters = node.block_parameters
-      header = node.header_span
-      brace_block = node.span.start_byte < @revision.byte_size && @revision.byte_at(node.span.start_byte) == '{'.ord.to_u8
-      opening_end = node.span.start_byte + (brace_block ? 1 : 2)
-      opening_matches = if brace_block
-                          @revision.byte_at(node.span.start_byte) == '{'.ord.to_u8
-                        else
-                          @layout.keyword_matches_at?(node.span.start_byte, "do")
-                        end
-      ending_matches = if ending
-                         brace_block ? @layout.span_matches?(ending, "}") : @layout.keyword_span_matches?(ending, "end")
-                       else
-                         false
-                       end
-      body_layout = if ending
-                      if brace_block
-                        valid_brace_call_block_body_layout?(node, children, header, ending)
-                      else
-                        body_start = header ? header.end_byte : opening_end
-                        valid_call_block_body_layout?(children, body_start, ending.start_byte)
-                      end
-                    else
-                      false
-                    end
-      unless ending && children.all? { |child| child.span.end_byte <= ending.start_byte } &&
-             node.name.nil? && node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
-             node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
-             node.visibility.nil? && opening_matches && ending_matches && node.span.end_byte == ending.end_byte &&
-             ending.start_byte >= opening_end &&
-             @block_parameter_validator.valid_for?(node.span, parameters, header) &&
-             (!brace_block || parameters.size == 1) && body_layout
-        message = if brace_block
-                    "Block requires ordered body children and exact source-owned delimiters"
-                  else
-                    "Block requires ordered body statements and exact source-owned do/end spans"
-                  end
-        raise ArgumentError.new(message)
+      unless @call_block_source_shape_validator.valid_block?(node)
+        raise ArgumentError.new("Block requires ordered body statements and exact source-owned delimiter spans")
       end
-    end
-
-    private def valid_brace_call_block_body_layout?(
-      node : SyntaxNode,
-      children : Array(SyntaxNode),
-      header : SourceSpan?,
-      ending : SourceSpan,
-    ) : Bool
-      return false unless children.size == 1 && header
-
-      body = children.first
-      @layout.skip_horizontal_only(header.end_byte, body.span.start_byte) == body.span.start_byte &&
-        @layout.skip_horizontal_only(body.span.end_byte, ending.start_byte) == ending.start_byte &&
-        @layout.line_terminator_free?(node.span.start_byte, ending.end_byte)
-    end
-
-    private def valid_call_block_body_layout?(children : Array(SyntaxNode), opening_end : Int64, ending_start : Int64) : Bool
-      cursor = opening_end
-      children.each_with_index do |child, index|
-        return false unless child.span.start_byte >= cursor
-        if index > 0
-          return false unless @layout.complete_statement_separator_gap?(cursor, child.span.start_byte)
-        else
-          return false unless @layout.skip_complete_control_separators(cursor, child.span.start_byte) == child.span.start_byte
-        end
-        cursor = child.span.end_byte
-      end
-      @layout.skip_complete_control_separators(cursor, ending_start) == ending_start
     end
 
     private def valid_operator_span?(operator : String, name_span : SourceSpan?, left_span : SourceSpan, right_span : SourceSpan) : Bool
       return true unless name_span
       operator_start = @layout.skip_syntax_trivia(left_span.end_byte, right_span.start_byte)
       operator_start == name_span.start_byte && @layout.span_matches?(name_span, operator) && name_span.end_byte <= right_span.start_byte
-    end
-
-    private def valid_implicit_arguments_layout?(span : SourceSpan, name_span : SourceSpan, argument_span : SourceSpan) : Bool
-      return false unless span.start_byte == name_span.start_byte && span.end_byte == argument_span.end_byte &&
-                          argument_span.start_byte > name_span.end_byte
-
-      valid_horizontal_gap?(name_span.end_byte, argument_span.start_byte)
     end
 
     private def valid_nominal_property_layout?(span : SourceSpan, name_span : SourceSpan, arguments : Array(SyntaxNode)) : Bool

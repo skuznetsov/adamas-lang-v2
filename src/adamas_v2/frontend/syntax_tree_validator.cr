@@ -91,7 +91,8 @@ module AdamasV2
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @if_chain_source_index = IfChainSourceIndex.new(@revision)
-      @shape_validator = SyntaxNodeShapeValidator.new(@revision, @nodes)
+      call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
+      @shape_validator = SyntaxNodeShapeValidator.new(@revision, @nodes, call_block_source_shape_validator)
       @nodes.each do |node|
         node_refs = node.children
         children = [] of SyntaxNode
@@ -143,13 +144,15 @@ module AdamasV2
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      brace_call_block_owner = BraceCallBlockOwnerValidator.new(
+      call_block_owner = CallBlockOwnerValidator.new(
         @revision,
         @nodes,
-        @root
+        @root,
+        call_block_source_shape_validator
       )
-      authenticated_brace_call_block_routes = brace_call_block_owner.validate_ownership!(parent_index)
-      method_body_brace_call_block_routes = brace_call_block_owner.method_body_route_mask
+      authenticated_brace_call_block_routes = call_block_owner.validate_ownership!(parent_index)
+      authenticated_common_call_block_routes = call_block_owner.common_owner_route_mask
+      method_body_brace_call_block_routes = call_block_owner.method_body_route_mask
 
       # IsAPredicate owns only its exact type child and the measured
       # receiver-free expression corridor. Run this after the complete parent
@@ -177,7 +180,7 @@ module AdamasV2
       validate_recursive_type_child_ownership!(parent_index, generic_applications)
       validate_call_block_ownership!(
         parent_index,
-        authenticated_brace_call_block_routes
+        authenticated_common_call_block_routes
       )
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
       LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
@@ -222,7 +225,8 @@ module AdamasV2
         @root,
         exception_handler_owner,
         proc_if_consumer_members,
-        authenticated_brace_call_block_routes
+        authenticated_brace_call_block_routes,
+        call_block_source_shape_validator
       ).validate_ownership!(parent_index)
 
       NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!
@@ -230,8 +234,9 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
+        call_block_source_shape_validator,
         exception_handler_owner,
-        brace_call_block_owner.parameter_names_by_method,
+        call_block_owner.parameter_names_by_method,
         method_body_brace_call_block_routes
       ).validate!
 
@@ -254,7 +259,7 @@ module AdamasV2
 
     private def validate_call_block_ownership!(
       parent_index : Array(Int32),
-      brace_call_block_routes : Array(Bool),
+      common_call_block_routes : Array(Bool),
     ) : Nil
       @nodes.each_with_index do |node, index|
         next unless node.kind.block?
@@ -269,21 +274,13 @@ module AdamasV2
       @nodes.each_with_index do |node, call_block_index|
         next unless node.kind.call_with_block?
 
-        call_ref = node.children.first
-        call = @nodes[call_ref.index.to_i32]
         block = @nodes[node.children.last.index.to_i32]
         if block.span.start_byte < @revision.byte_size &&
            @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8
           next if postfix_receiver_brace_condition?(call_block_index, parent_index)
-          unless brace_call_block_routes[call_block_index]?
-            raise ArgumentError.new(BraceCallBlockOwnerValidator::OWNER_REFUSAL)
-          end
-          next
         end
-        next if call.receiver_call_block_owner?
-
-        unless call.call_form == CallForm::Implicit && call.children.empty?
-          raise ArgumentError.new("CallWithBlock owner must be a receiver Call or a childless implicit Call")
+        unless common_call_block_routes[call_block_index]?
+          raise ArgumentError.new(CallBlockOwnerValidator::OWNER_REFUSAL)
         end
       end
     end

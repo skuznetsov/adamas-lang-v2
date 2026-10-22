@@ -12,10 +12,21 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v4"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v5"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
+BLOCK_PARAMETER_KEYWORDS = frozenset({
+    "abstract", "alias", "alignof", "annotation", "as", "as?", "asm",
+    "begin", "break", "case", "class", "def", "do", "else", "elsif",
+    "end", "ensure", "enum", "extend", "false", "for", "fun", "if",
+    "in", "include", "instance_alignof", "instance_sizeof", "is_a?", "lib",
+    "macro", "module", "next", "nil", "nil?", "of", "offsetof", "out",
+    "pointerof", "private", "protected", "require", "rescue", "responds_to?",
+    "return", "select", "self", "sizeof", "struct", "super", "then", "true",
+    "type", "typeof", "uninitialized", "union", "unless", "until", "verbatim",
+    "when", "while", "with", "yield",
+})
 
 
 class ContractError(ValueError):
@@ -177,6 +188,70 @@ def _validate_range(value, where, source_bytes):
         raise ContractError(f"{where} has invalid byte bounds")
 
 
+def _simple_block_parameter_name(name):
+    if type(name) is not str or not name or name == "_" or name in BLOCK_PARAMETER_KEYWORDS:
+        return False
+    if name.endswith(("?", "!")):
+        return False
+
+    def identifier_start(character):
+        codepoint = ord(character)
+        return 0x61 <= codepoint <= 0x7A or codepoint == 0x5F or codepoint > 0x9F
+
+    def identifier_part(character):
+        codepoint = ord(character)
+        return (
+            0x41 <= codepoint <= 0x5A
+            or 0x61 <= codepoint <= 0x7A
+            or codepoint == 0x5F
+            or 0x30 <= codepoint <= 0x39
+            or codepoint > 0x9F
+        )
+
+    return identifier_start(name[0]) and all(identifier_part(character) for character in name[1:])
+
+
+def _simple_instance_variable_name(name):
+    if type(name) is not str or not name.startswith("@") or len(name) < 2:
+        return False
+    identifier = name[1:]
+
+    def identifier_start(character):
+        codepoint = ord(character)
+        return 0x61 <= codepoint <= 0x7A or codepoint == 0x5F or codepoint > 0x9F
+
+    def identifier_part(character):
+        codepoint = ord(character)
+        return (
+            0x41 <= codepoint <= 0x5A
+            or 0x61 <= codepoint <= 0x7A
+            or codepoint == 0x5F
+            or 0x30 <= codepoint <= 0x39
+            or codepoint > 0x9F
+        )
+
+    return identifier_start(identifier[0]) and all(identifier_part(character) for character in identifier[1:])
+
+
+def _validate_call_block(value, where, depth):
+    _exact_keys(value, {"tag", "parameters", "body"}, where)
+    if value["tag"] != "block":
+        raise ContractError(f"{where}.tag must be 'block'")
+    parameters = value["parameters"]
+    if type(parameters) is not list:
+        raise ContractError(f"{where}.parameters must be an ordered list")
+    seen = set()
+    for index, parameter in enumerate(parameters):
+        parameter_where = f"{where}.parameters[{index}]"
+        _string(parameter, parameter_where)
+        if not _simple_block_parameter_name(parameter):
+            raise ContractError(f"{parameter_where} is outside the simple block-parameter subset")
+        if parameter in seen:
+            raise ContractError(f"{parameter_where} duplicates an earlier block parameter")
+        seen.add(parameter)
+    validate_normalized(value["body"], f"{where}.body", depth + 1)
+
+
 def validate_normalized(node, where="$", depth=0, position="value"):
     if depth > 512:
         raise ContractError(f"{where} exceeds normalized depth limit")
@@ -202,7 +277,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "exception_handler", "class_def", "function_def", "method_def"}:
+        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -221,6 +296,11 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "var":
         _exact_keys(node, {"tag", "name"}, where)
         _string(node["name"], f"{where}.name")
+    elif tag == "instance_var":
+        _exact_keys(node, {"tag", "name"}, where)
+        name = _string(node["name"], f"{where}.name")
+        if not _simple_instance_variable_name(name):
+            raise ContractError(f"{where}.name is outside the simple instance-variable subset")
     elif tag == "string":
         _exact_keys(node, {"tag", "value"}, where)
         _string(node["value"], f"{where}.value", nonempty=False)
@@ -264,18 +344,26 @@ def validate_normalized(node, where="$", depth=0, position="value"):
         child("left")
         child("right")
     elif tag == "call":
-        _exact_keys(node, {"tag", "form", "name", "receiver", "args"}, where)
+        _exact_keys(node, {"tag", "form", "name", "receiver", "args", "block"}, where)
         form = _string(node["form"], f"{where}.form")
-        if form not in {"implicit", "parenthesized_direct", "receiver", "receiver_parenthesized", "index_read"}:
+        if form not in {"implicit", "implicit_arguments", "parenthesized_direct", "receiver", "receiver_parenthesized", "index_read"}:
             raise ContractError(f"{where}.form is outside the selected-call subset")
         name = _string(node["name"], f"{where}.name")
         args = node["args"]
         if type(args) is not list:
             raise ContractError(f"{where}.args must be a list")
         receiver = node["receiver"]
+        block = node["block"]
+        if block is not None:
+            _validate_call_block(block, f"{where}.block", depth)
+            if form == "index_read":
+                raise ContractError(f"{where} index reads cannot carry a block in this projection")
         if form == "implicit":
             if name == "[]" or receiver is not None or args:
                 raise ContractError(f"{where} implicit call must have no receiver or arguments")
+        elif form == "implicit_arguments":
+            if name == "[]" or receiver is not None or not args or block is None:
+                raise ContractError(f"{where} implicit-arguments call requires ordered arguments and a block")
         elif form == "parenthesized_direct":
             if name == "[]" or receiver is not None:
                 raise ContractError(f"{where} direct call must not have a receiver")

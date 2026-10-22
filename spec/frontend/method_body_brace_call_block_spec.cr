@@ -423,22 +423,45 @@ describe "receiver brace call blocks in direct method bodies" do
     error.message.not_nil!.should contain("MethodBody brace CallWithBlock binding:")
   end
 
-  it "rejects unsupported brace parameter and body shapes without a partial tree" do
-    {
-      {"missing-parameter", "receiver.each { receiver }"},
-      {"multiple-parameters", "receiver.each { |left, right| left }"},
-      {"empty-body", "receiver.each { |item| }"},
-      {"multiple-body-expressions", "receiver.each { |item| item; item }"},
-      {"multiline-header", "receiver.each {\n |item| item }"},
-      {"multiline-body", "receiver.each { |item|\n item }"},
-    }.each do |label, statement|
+  it "admits ordinary parameter and body forms in a direct method body" do
+    cases = [
+      {"no-header", "receiver.each { receiver }", [] of String, 1},
+      {"two-parameters", "receiver.each { |left, right| left }", ["left", "right"], 1},
+      {"empty-body", "receiver.each { |item| }", ["item"], 0},
+      {"multiple-body-statements", "receiver.each { |item| item; item }", ["item"], 2},
+      {"multiline-body", "receiver.each { |item|\n item }", ["item"], 1},
+    ]
+
+    cases.each do |label, statement, expected_parameters, expected_body_count|
       body = statement.split("\n").map { |line| "        #{line}" }.join("\n")
       source = "class MethodBodyBraceCallProbe\n" +
                "  def invalid(receiver : Receiver) : Int32\n" +
                "#{body}\n" +
                "  end\nend\n"
-      method_body_brace_call_block_refusal(source, label)
+      result = method_body_brace_call_block_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+      call = tree.resolve(wrapper.children.first)
+      call.kind.call?.should be_true
+      call.name.should eq("each")
+      call.call_form.should eq(AdamasV2::CallForm::Receiver)
+      block = tree.resolve(wrapper.children.last)
+      block.kind.block?.should be_true
+      block.block_parameters.map(&.name).should eq(expected_parameters)
+      block.children.size.should eq(expected_body_count)
     end
+  end
+
+  it "rejects a newline between the brace opener and its block header" do
+    statement = "receiver.each {\n |item| item }"
+    body = statement.split("\n").map { |line| "        #{line}" }.join("\n")
+    source = "class MethodBodyBraceCallProbe\n" +
+             "  def invalid(receiver : Receiver) : Int32\n" +
+             "#{body}\n" +
+             "  end\nend\n"
+    method_body_brace_call_block_refusal(source, "newline-before-block-header")
   end
 
   it "admits a receiver brace block nested inside a direct call argument" do
@@ -527,7 +550,7 @@ describe "receiver brace call blocks in direct method bodies" do
     method_body_brace_call_block_text(result.revision, postfix_read.span).should eq("items")
   end
 
-  it "does not grant receiver brace blocks in explicit self methods" do
+  it "admits a source-owned receiver brace block in an explicit self method" do
     source = <<-CRYSTAL
       class MethodBodyBraceCallProbe
         def self.run(receiver : Receiver) : Receiver
@@ -536,7 +559,30 @@ describe "receiver brace call blocks in direct method bodies" do
       end
       CRYSTAL
 
-    method_body_brace_call_block_refusal(source, "explicit-self-method")
+    result = method_body_brace_call_block_parse(source, "explicit-self-method")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    method.children.size.should eq(3)
+    receiver = tree.resolve(method.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    receiver.value.should eq("self")
+    method_body_brace_call_block_text(result.revision, receiver.span).should eq("self")
+
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    call = tree.resolve(wrapper.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("each")
+    receiver_var = tree.resolve(call.children.first)
+    receiver_var.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver_var.name.should eq("receiver")
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    item = tree.resolve(block.children.first)
+    item.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item.name.should eq("item")
+    method_body_brace_call_block_text(result.revision, item.span).should eq("item")
   end
 
   it "requires the source visibility wrapper for a visibility-owned callback" do

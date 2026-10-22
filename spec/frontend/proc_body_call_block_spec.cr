@@ -736,11 +736,15 @@ describe "brace call blocks in typed Proc bodies" do
     )
   end
 
-  it "keeps a multi-parameter brace block tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |left, right| left } }",
-      "multiple-block-parameters"
-    )
+  it "admits multiple ordinary brace-block parameters in a Proc body" do
+    source = "->(seed : Int32) { receiver.try { |left, right| left } }"
+    result, tree, body = proc_body_call_block_complete!(source, "multiple-block-parameters")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["left", "right"])
+    block.children.size.should eq(1)
   end
 
   it "keeps a typed brace-block parameter tree-free Unsupported" do
@@ -821,25 +825,67 @@ describe "brace call blocks in typed Proc bodies" do
     proc_body_call_block_expect_unsupported!(source, "multiline-call-block")
   end
 
-  it "keeps an empty brace-block body tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| } }",
-      "empty-call-block-body"
-    )
+  it "admits an empty brace-block body in a Proc body" do
+    source = "->(seed : Int32) { receiver.try { |item| } }"
+    result, tree, body = proc_body_call_block_complete!(source, "empty-call-block-body")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.should be_empty
   end
 
-  it "keeps a multi-statement brace-block body tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| item; item } }",
-      "multi-statement-call-block-body"
-    )
+  it "admits multiple ordered brace-block body statements in a Proc body" do
+    source = "->(seed : Int32) { receiver.try { |item| item; item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "multi-statement-call-block-body")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    block = tree.resolve(wrapper.children.last)
+    block.children.size.should eq(2)
+    items = block.children.map { |child| tree.resolve(child) }
+    items.map(&.kind).should eq([AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::Var])
+    items.map(&.name).should eq(["item", "item"])
+    first_item_start = source.index("item; item").not_nil!.to_i64
+    items.map(&.span.start_byte).should eq([first_item_start, first_item_start + "item; ".bytesize])
+    items.each { |item| proc_body_call_block_text(result, item.span).should eq("item") }
   end
 
-  it "keeps assignment inside a brace block tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| local = item } }",
-      "assignment-call-block-body"
-    )
+  it "authenticates assignment statements and keeps their bindings inside the brace block" do
+    source = "->(seed : Int32) { receiver.try { |item| local = item; local }; local }"
+    result, tree, body = proc_body_call_block_complete!(source, "assignment-call-block-body")
+
+    body.children.size.should eq(2)
+    wrapper = tree.resolve(body.children.first)
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(2)
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.assign?.should be_true
+    target = tree.resolve(assignment.children.first)
+    target.kind.var?.should be_true
+    target.name.should eq("local")
+    proc_body_call_block_text(result, target.span).should eq("local")
+    assigned_value = tree.resolve(assignment.children.last)
+    assigned_value.kind.var?.should be_true
+    assigned_value.name.should eq("item")
+    read_inside = tree.resolve(block.children.last)
+    read_inside.kind.var?.should be_true
+    read_inside.name.should eq("local")
+
+    read_after = tree.resolve(body.children.last)
+    read_after.kind.call?.should be_true
+    read_after.call_form.should eq(AdamasV2::CallForm::Implicit)
+    read_after.name.should eq("local")
+    proc_body_call_block_text(result, read_after.span).should eq("local")
+  end
+
+  it "rejects a block local read while its assignment is initializing" do
+    source = "->(seed : Int32) { receiver.try { |item| local = local } }"
+    result = proc_body_call_block_parse(source, "assignment-call-block-self-initialization")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
   end
 
   it "keeps control expressions inside a brace block tree-free Unsupported" do
@@ -856,10 +902,21 @@ describe "brace call blocks in typed Proc bodies" do
     )
   end
 
-  it "keeps a nested receiver brace block tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| item.map { |inner| inner } } }",
-      "nested-call-block-body"
-    )
+  it "admits nested receiver brace blocks in source order within a Proc body" do
+    source = "->(seed : Int32) { receiver.try { |item| item.map { |inner| inner } } }"
+    result, tree, body = proc_body_call_block_complete!(source, "nested-call-block-body")
+    body.children.size.should eq(1)
+    outer_wrapper = tree.resolve(body.children.first)
+    outer_wrapper.kind.call_with_block?.should be_true
+    outer_block = tree.resolve(outer_wrapper.children.last)
+    outer_block.block_parameters.map(&.name).should eq(["item"])
+    outer_block.children.size.should eq(1)
+    inner_wrapper = tree.resolve(outer_block.children.first)
+    inner_wrapper.kind.call_with_block?.should be_true
+    inner_call = tree.resolve(inner_wrapper.children.first)
+    inner_call.name.should eq("map")
+    inner_block = tree.resolve(inner_wrapper.children.last)
+    inner_block.block_parameters.map(&.name).should eq(["inner"])
+    inner_block.children.size.should eq(1)
   end
 end

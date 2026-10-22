@@ -10,8 +10,19 @@ class ProjectionUnsupported < Exception
   end
 end
 
-RECORD_SCHEMA   = "common-control-ast-record/v3"
-MANIFEST_SCHEMA = "common-control-ast-diff/v2"
+RECORD_SCHEMA            = "common-control-ast-record/v3"
+MANIFEST_SCHEMA          = "common-control-ast-diff/v2"
+BLOCK_PARAMETER_KEYWORDS = {
+  "abstract", "alias", "alignof", "annotation", "as", "as?", "asm",
+  "begin", "break", "case", "class", "def", "do", "else", "elsif",
+  "end", "ensure", "enum", "extend", "false", "for", "fun", "if",
+  "in", "include", "instance_alignof", "instance_sizeof", "is_a?", "lib",
+  "macro", "module", "next", "nil", "nil?", "of", "offsetof", "out",
+  "pointerof", "private", "protected", "require", "rescue", "responds_to?",
+  "return", "select", "self", "sizeof", "struct", "super", "then", "true",
+  "type", "typeof", "uninitialized", "union", "unless", "until", "verbatim",
+  "when", "while", "with", "yield",
+}
 
 def jstr(value : String) : JSON::Any
   JSON::Any.new(value)
@@ -48,6 +59,31 @@ def canonical_i32_decimal?(text : String) : Bool
   true
 end
 
+def simple_block_parameter_name?(name : String) : Bool
+  return false if name.empty? || name == "_" || BLOCK_PARAMETER_KEYWORDS.includes?(name) || name.ends_with?('?') || name.ends_with?('!')
+  characters = name.chars
+  first = characters.first.ord
+  return false unless (first >= 0x61 && first <= 0x7a) || first == 0x5f || first > 0x9f
+  characters[1..].all? do |character|
+    codepoint = character.ord
+    (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) ||
+      codepoint == 0x5f || (codepoint >= 0x30 && codepoint <= 0x39) || codepoint > 0x9f
+  end
+end
+
+def simple_instance_variable_name?(name : String) : Bool
+  return false unless name.starts_with?('@') && name.bytesize > 1
+  characters = name.byte_slice(1, name.bytesize - 1).chars
+  return false if characters.empty?
+  first = characters.first.ord
+  return false unless (first >= 0x61 && first <= 0x7a) || first == 0x5f || first > 0x9f
+  characters[1..].all? do |character|
+    codepoint = character.ord
+    (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) ||
+      codepoint == 0x5f || (codepoint >= 0x30 && codepoint <= 0x39) || codepoint > 0x9f
+  end
+end
+
 def normalize_sequence(nodes : Array(Crystal::ASTNode)) : JSON::Any
   case nodes.size
   when 0
@@ -56,6 +92,17 @@ def normalize_sequence(nodes : Array(Crystal::ASTNode)) : JSON::Any
     normalize(nodes.first)
   else
     jnode("seq", {"items" => jarr(nodes.map { |node| normalize(node) })})
+  end
+end
+
+def normalize_block_body(body : Crystal::ASTNode) : JSON::Any
+  if expressions = body.as?(Crystal::Expressions)
+    unless expressions.keyword == Crystal::Expressions::Keyword::None
+      raise ProjectionUnsupported.new("Block body Expressions has a nondefault keyword")
+    end
+    normalize_sequence(expressions.expressions)
+  else
+    normalize(body)
   end
 end
 
@@ -190,13 +237,40 @@ def normalize_interpolation(expressions : Array(Crystal::ASTNode)) : JSON::Any
   jnode("interpolated", {"pieces" => jarr(pieces)})
 end
 
+def normalize_call_block(block : Crystal::Block, owner : Crystal::Call) : JSON::Any
+  unless block.call && block.call.not_nil!.same?(owner) && block.splat_index.nil? && block.unpacks.nil?
+    raise ProjectionUnsupported.new("Block is detached, splatted, or unpacked")
+  end
+
+  seen_parameters = [] of String
+  parameters = block.args.map do |argument|
+    name = argument.name
+    unless simple_block_parameter_name?(name) && !seen_parameters.includes?(name)
+      raise ProjectionUnsupported.new("Block parameter is not a distinct simple named Var")
+    end
+    seen_parameters << name
+    jstr(name)
+  end
+
+  jnode("block", {
+    "parameters" => jarr(parameters),
+    "body"       => normalize_block_body(block.body),
+  })
+end
+
 def normalize_call(node : Crystal::Call) : JSON::Any
-  unless node.block.nil? && node.block_arg.nil? && node.named_args.nil? && !node.global? &&
+  unless node.block_arg.nil? && node.named_args.nil? && !node.global? &&
          !node.expansion? && node.visibility == Crystal::Visibility::Public
-    raise ProjectionUnsupported.new("Call has block, named, global, expansion, or nonpublic metadata")
+    raise ProjectionUnsupported.new("Call has named, global, expansion, block-arg, or nonpublic metadata")
+  end
+
+  block_value : JSON::Any = JSON::Any.new(nil)
+  if block = node.block
+    block_value = normalize_call_block(block, node)
   end
 
   if node.args_in_brackets?
+    raise ProjectionUnsupported.new("index read cannot carry an attached block in this subset") if node.block
     unless node.name == "[]" && !node.obj.nil? && node.args.size == 1
       raise ProjectionUnsupported.new("bracket Call is outside the single-index read subset")
     end
@@ -205,6 +279,7 @@ def normalize_call(node : Crystal::Call) : JSON::Any
       "name"     => jstr("[]"),
       "receiver" => normalize(node.obj.not_nil!),
       "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+      "block"    => block_value,
     })
   end
 
@@ -219,6 +294,7 @@ def normalize_call(node : Crystal::Call) : JSON::Any
       "name"     => jstr(node.name),
       "receiver" => normalize(receiver),
       "args"     => jarr([] of JSON::Any),
+      "block"    => block_value,
     })
   end
 
@@ -230,17 +306,28 @@ def normalize_call(node : Crystal::Call) : JSON::Any
       "name"     => jstr(node.name),
       "receiver" => JSON::Any.new(nil),
       "args"     => jarr([] of JSON::Any),
+      "block"    => block_value,
     })
   end
 
   unless node.has_parentheses?
-    raise ProjectionUnsupported.new("implicit-argument Call is outside the selected call subset")
+    unless node.block && !node.args.empty?
+      raise ProjectionUnsupported.new("implicit-argument Call is outside the selected call subset")
+    end
+    return jnode("call", {
+      "form"     => jstr("implicit_arguments"),
+      "name"     => jstr(node.name),
+      "receiver" => JSON::Any.new(nil),
+      "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+      "block"    => block_value,
+    })
   end
   jnode("call", {
     "form"     => jstr("parenthesized_direct"),
     "name"     => jstr(node.name),
     "receiver" => JSON::Any.new(nil),
     "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+    "block"    => block_value,
   })
 end
 
@@ -273,6 +360,12 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     jnode("bool", {"value" => jbool(node.value)})
   when Crystal::Var
     jnode("var", {"name" => jstr(node.name)})
+  when Crystal::InstanceVar
+    name = node.name
+    unless simple_instance_variable_name?(name)
+      raise ProjectionUnsupported.new("InstanceVar is outside the simple source-name subset")
+    end
+    jnode("instance_var", {"name" => jstr(name)})
   when Crystal::StringLiteral
     jnode("string", {"value" => jstr(node.value)})
   when Crystal::StringInterpolation

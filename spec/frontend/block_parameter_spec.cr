@@ -222,12 +222,10 @@ describe "call-attached do-block parameters" do
       {"underscore", "class Bad\n def run\n  @values.each do |_|\n   1\n  end\n end\nend\n"},
       {"empty-header", "class Bad\n def run\n  @values.each do ||\n   1\n  end\n end\nend\n"},
       {"suffix", "class Bad\n def run\n  @values.each do |item? |\n   1\n  end\n end\nend\n"},
-      {"multiline", "class Bad\n def run\n  @values.each do |item,\n    other|\n   1\n  end\n end\nend\n"},
       {"typed", "class Bad\n def run\n  @values.each do |item : Int32|\n   1\n  end\n end\nend\n"},
       {"splat", "class Bad\n def run\n  @values.each do |*items|\n   1\n  end\n end\nend\n"},
       {"unpack", "class Bad\n def run\n  @values.each do |(item, other)|\n   1\n  end\n end\nend\n"},
       {"unterminated", "class Bad\n def run\n  @values.each do |item\n   1\n  end\n end\nend\n"},
-      {"trailing-comma", "class Bad\n def run\n  @values.each do |item,|\n   1\n  end\n end\nend\n"},
     ].each do |label, source|
       block_parameter_unsupported!(source, "invalid-header-#{label}")
     end
@@ -326,7 +324,7 @@ describe "call-attached do-block parameters" do
     end_comment_block = end_comment_tree.nodes.find(&.kind.block?).not_nil!
     fake_end_start = end_comment_source.index("# fake end").not_nil!.to_i64 + "# fake ".bytesize
     forged_end = AdamasV2::SourceSpan.new(end_comment_tree.revision, fake_end_start, fake_end_start + 3)
-    expect_raises(ArgumentError, "Block requires ordered body statements and exact source-owned do/end spans") do
+    expect_raises(ArgumentError, "Block requires ordered body statements and exact source-owned delimiter spans") do
       block_parameter_rebuild_tree(
         end_comment_tree,
         end_comment_block.ref,

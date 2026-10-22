@@ -1,6 +1,6 @@
 module AdamasV2
-  # Parses the deliberately small, source-authenticated do-header form.
-  # The scanner decision is entered before any header lookahead is demanded.
+  # Parses the shared simple-name header for brace and do/end blocks. The
+  # scanner decision is entered before any header lookahead is demanded.
   private class BlockParameterParser
     @session : ParseSession
 
@@ -20,19 +20,44 @@ module AdamasV2
     end
 
     private def parse_header : Tuple(Array(BlockParameterMetadata), SourceSpan?)
-      @session.skip_horizontal_and_comments
-      opening = @session.current_item
-      opening_pipe = opening.as?(ParseToken)
-      return {[] of BlockParameterMetadata, nil} unless opening_pipe && opening_pipe.kind.pipe?
+      opening_pipe_offset = horizontal_opening_pipe_offset
+      return {[] of BlockParameterMetadata, nil} unless opening_pipe_offset
+
+      @session.advance_raw(opening_pipe_offset)
+      opening_pipe = header_item_token("call-block header requires its opening pipe")
+      unless opening_pipe.kind.pipe?
+        @session.unsupported(opening_pipe.span, "call-block header requires its opening pipe")
+      end
 
       start_byte = opening_pipe.span.start_byte
-      @session.consume_item
+      @session.advance_raw(1)
       parameters = [] of BlockParameterMetadata
       seen = Set(String).new
+      after_comma = false
 
-      loop do
-        token = @session.current_item
+      while true
+        skip_header_spacing
+        while comment = @session.raw_item_at(0).as?(ParseTrivia)
+          break unless comment.kind.comment?
+          unless after_comma
+            @session.unsupported(comment.span, "call-block header comments are only admitted after a comma")
+          end
+          @session.advance_raw(1)
+          newline = @session.raw_item_at(0).as?(ParseTrivia)
+          unless newline && newline.kind.newline?
+            @session.unsupported(comment.span, "call-block header comment must be followed by a newline")
+          end
+          @session.advance_raw(1)
+          skip_header_spacing
+        end
+
+        token = @session.raw_item_at(0)
         name_token = token.as?(ParseToken)
+        if name_token && name_token.kind.pipe? && after_comma && !parameters.empty?
+          ending = name_token.span
+          @session.advance_raw(1)
+          return {parameters, @session.source_span(start_byte, ending.end_byte)}
+        end
         unless name_token && name_token.kind.identifier?
           span = token.try(&.span) || @session.eof_span
           @session.unsupported(span, "call-block header requires a simple identifier parameter")
@@ -47,25 +72,67 @@ module AdamasV2
         end
         seen << name
         parameters << BlockParameterMetadata.new(name, name_token.span)
-        @session.consume_item
+        @session.advance_raw(1)
+        after_comma = false
 
-        delimiter_item = @session.current_item
+        skip_header_spacing
+        delimiter_item = @session.raw_item_at(0)
         delimiter = delimiter_item.as?(ParseToken)
         unless delimiter
           span = delimiter_item.try(&.span) || @session.eof_span
-          @session.unsupported(span, "call-block parameter header must close on the same line")
+          @session.unsupported(span, "call-block header requires a comma or closing pipe")
         end
         if delimiter.kind.pipe?
           ending = delimiter.span
-          @session.consume_item
+          @session.advance_raw(1)
           return {parameters, @session.source_span(start_byte, ending.end_byte)}
         elsif delimiter.kind.comma?
-          @session.consume_item
-          next
+          @session.advance_raw(1)
+          after_comma = true
         else
           @session.unsupported(delimiter.span, "expected ',' or '|' in call-block parameter header")
         end
       end
+    end
+
+    private def horizontal_opening_pipe_offset : Int32?
+      offset = 0
+      while item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space?
+            offset += 1
+            next
+          end
+        end
+        token = item.as?(ParseToken)
+        return offset if token && token.kind.pipe?
+
+        return nil
+      end
+      nil
+    end
+
+    private def skip_header_spacing : Nil
+      while trivia = @session.raw_item_at(0).as?(ParseTrivia)
+        break unless trivia.kind.horizontal_space? || trivia.kind.newline?
+        @session.advance_raw(1)
+      end
+    end
+
+    private def header_item_token(message : String) : ParseToken
+      item = @session.raw_item_at(0)
+      unless token = item.as?(ParseToken)
+        # Preserve lexical errors and unsupported-source boundaries at the
+        # current cursor before reporting a grammar-level header refusal.
+        if error = item.as?(ParseLexError)
+          @session.current_item
+        end
+        if unsupported = item.as?(ParseUnsupported)
+          @session.current_item
+        end
+        @session.unsupported(item.try(&.span) || @session.eof_span, message)
+      end
+      token
     end
 
     private def valid_parameter_name?(name : String) : Bool

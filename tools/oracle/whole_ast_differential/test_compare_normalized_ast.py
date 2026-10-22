@@ -23,6 +23,10 @@ def var(name):
     return {"tag": "var", "name": name}
 
 
+def instance_var(name):
+    return {"tag": "instance_var", "name": name}
+
+
 def string(value):
     return {"tag": "string", "value": value}
 
@@ -75,13 +79,22 @@ def class_definition(name, members):
     }
 
 
-def call(form, name, receiver=None, args=None):
+def call(form, name, receiver=None, args=None, block=None):
     return {
         "tag": "call",
         "form": form,
         "name": name,
         "receiver": receiver,
         "args": [] if args is None else args,
+        "block": block,
+    }
+
+
+def call_block(parameters=None, body=None):
+    return {
+        "tag": "block",
+        "parameters": [] if parameters is None else parameters,
+        "body": {"tag": "nop"} if body is None else body,
     }
 
 
@@ -118,7 +131,7 @@ def fixture_manifest(source=SOURCE):
         "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v4",
+        "projection_schema": "common-control-ast-normalized/v5",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -300,6 +313,195 @@ class ComparatorContractTests(unittest.TestCase):
         result = self.compare(pin=[pin_record(call_value)], candidate=[candidate_record(var_value)])
         self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
 
+    def test_instance_variable_receiver_is_distinct_inside_the_full_definition_root(self):
+        whole_root = root(
+            class_definition(type_path("InstanceVariableReceiver"), [method_definition(
+                "run",
+                call("receiver", "inspect", receiver=instance_var("@state")),
+            )]),
+            kind="class_def",
+        )
+        self.assertEqual(self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(whole_root)])[
+            "results"][0]["outcome"], "match")
+
+        local_receiver = copy.deepcopy(whole_root)
+        local_receiver["value"]["body"]["members"][0]["body"]["value"]["receiver"] = var("state")
+        result = self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(local_receiver)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(
+            result["results"][0]["difference"]["path"],
+            "$.value.body.members[0].body.value.receiver.name",
+        )
+        self.assertEqual(result["results"][0]["difference"]["pin"], "@state")
+        self.assertEqual(result["results"][0]["difference"]["candidate"], "state")
+
+        renamed_receiver = copy.deepcopy(whole_root)
+        renamed_receiver["value"]["body"]["members"][0]["body"]["value"]["receiver"]["name"] = "@other"
+        result = self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(renamed_receiver)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(
+            result["results"][0]["difference"]["path"],
+            "$.value.body.members[0].body.value.receiver.name",
+        )
+
+        receiver_dropped = copy.deepcopy(whole_root)
+        dropped_call = receiver_dropped["value"]["body"]["members"][0]["body"]["value"]
+        dropped_call["form"] = "implicit"
+        dropped_call["receiver"] = None
+        result = self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(receiver_dropped)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.body.members[0].body.value.form")
+
+    def test_instance_variable_schema_rejects_unknown_fields_and_invalid_spellings(self):
+        valid = root(instance_var("@state"), kind="instance_var")
+
+        extra_field = copy.deepcopy(valid)
+        extra_field["value"]["scope"] = "instance"
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(extra_field)]), "keys differ")
+
+        missing_name = copy.deepcopy(valid)
+        del missing_name["value"]["name"]
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(missing_name)]), "keys differ")
+
+        malformed_names = (None, "state", "@", "@@state", "@Upper", "@9state", "@bad?", "@bad-name")
+        for name in malformed_names:
+            malformed = root(instance_var(name), kind="instance_var")
+            with self.subTest(name=name):
+                self.assert_contract_error(lambda v=malformed: self.compare(pin=[pin_record(v)]))
+
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(root(instance_var("@state"), kind="var"))]))
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(root({"tag": "read_instance_var"}, kind="read_instance_var"))]))
+
+    def test_block_calls_preserve_payload_and_command_arguments(self):
+        empty = root(call("implicit", "visit", block=call_block()), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(empty)], candidate=[candidate_record(empty)])["results"][0]["outcome"], "match")
+
+        singleton = root(call("implicit", "visit", block=call_block(["item"], var("item"))), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(singleton)], candidate=[candidate_record(singleton)])["results"][0]["outcome"], "match")
+
+        command = root(call(
+            "implicit_arguments",
+            "consume",
+            args=[var("first"), var("second")],
+            block=call_block(["item"], {"tag": "seq", "items": [var("prepare"), var("finish")]}),
+        ), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(command)], candidate=[candidate_record(command)])["results"][0]["outcome"], "match")
+
+    def test_block_parameter_and_body_order_change_the_full_class_method_root(self):
+        whole_root = root(
+            class_definition(type_path("BlockOrder"), [method_definition(
+                "run",
+                call("implicit", "visit", block=call_block(
+                    ["first", "second"],
+                    {"tag": "seq", "items": [var("prepare"), var("finish")]},
+                )),
+            )]),
+            kind="class_def",
+        )
+        self.assertEqual(self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(whole_root)])["results"][0]["outcome"], "match")
+
+        changed_parameters = copy.deepcopy(whole_root)
+        changed_parameters["value"]["body"]["members"][0]["body"]["value"]["block"]["parameters"].reverse()
+        result = self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(changed_parameters)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.body.members[0].body.value.block.parameters[0]")
+
+        changed_body = copy.deepcopy(whole_root)
+        changed_body["value"]["body"]["members"][0]["body"]["value"]["block"]["body"]["items"].reverse()
+        result = self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(changed_body)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.body.members[0].body.value.block.body.items[0].name")
+
+    def test_detached_or_wrong_owner_block_differs_in_the_full_nested_root(self):
+        payload = call_block(["item"], var("item"))
+
+        def nested_root(inner_block=None, outer_block=None):
+            return root(
+                class_definition(type_path("BlockOwner"), [method_definition(
+                    "run",
+                    call("parenthesized_direct", "dispatch", args=[
+                        call("implicit", "visit", block=inner_block),
+                    ], block=outer_block),
+                )]),
+                kind="class_def",
+            )
+
+        attached = nested_root(inner_block=payload)
+        detached = nested_root()
+        result = self.compare(pin=[pin_record(attached)], candidate=[candidate_record(detached)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.body.members[0].body.value.args[0].block")
+
+        wrong_owner = nested_root(outer_block=payload)
+        result = self.compare(pin=[pin_record(attached)], candidate=[candidate_record(wrong_owner)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.body.members[0].body.value.args[0].block")
+
+    def test_call_and_block_schemas_reject_unknown_metadata_and_malformed_values(self):
+        valid = root(call("implicit", "visit", block=call_block(["item"], var("item"))), kind="call")
+        malformed = []
+
+        wrong_block_tag = copy.deepcopy(valid)
+        wrong_block_tag["value"]["block"]["tag"] = "call_block"
+        malformed.append(wrong_block_tag)
+
+        extra_block_field = copy.deepcopy(valid)
+        extra_block_field["value"]["block"]["delimiter"] = "do"
+        malformed.append(extra_block_field)
+
+        missing_block_field = copy.deepcopy(valid)
+        del missing_block_field["value"]["block"]["parameters"]
+        malformed.append(missing_block_field)
+
+        wrong_parameter_container = copy.deepcopy(valid)
+        wrong_parameter_container["value"]["block"]["parameters"] = "item"
+        malformed.append(wrong_parameter_container)
+
+        non_string_parameter = copy.deepcopy(valid)
+        non_string_parameter["value"]["block"]["parameters"] = [1]
+        malformed.append(non_string_parameter)
+
+        empty_parameter_name = copy.deepcopy(valid)
+        empty_parameter_name["value"]["block"]["parameters"] = [""]
+        malformed.append(empty_parameter_name)
+
+        malformed_parameter_names = ("_", "bad!", "bad?", "class", "Alpha", "9item", "item-name")
+        for name in malformed_parameter_names:
+            malformed_name = copy.deepcopy(valid)
+            malformed_name["value"]["block"]["parameters"] = [name]
+            malformed.append(malformed_name)
+
+        duplicate_parameters = copy.deepcopy(valid)
+        duplicate_parameters["value"]["block"]["parameters"] = ["item", "item"]
+        malformed.append(duplicate_parameters)
+
+        malformed_body = copy.deepcopy(valid)
+        malformed_body["value"]["block"]["body"] = None
+        malformed.append(malformed_body)
+
+        extra_call_field = copy.deepcopy(valid)
+        extra_call_field["value"]["call_metadata"] = "unsupported"
+        malformed.append(extra_call_field)
+
+        missing_call_block = copy.deepcopy(valid)
+        del missing_call_block["value"]["block"]
+        malformed.append(missing_call_block)
+
+        unknown_form = root(call("implicit_block_args", "visit", block=call_block()), kind="call")
+        malformed.append(unknown_form)
+
+        command_without_block = root(call("implicit_arguments", "visit", args=[var("arg")]), kind="call")
+        malformed.append(command_without_block)
+
+        block_on_index_read = root(call(
+            "index_read", "[]", receiver=var("items"), args=[number("1")], block=call_block(),
+        ), kind="call")
+        malformed.append(block_on_index_read)
+
+        for value in malformed:
+            with self.subTest(value=value):
+                self.assert_contract_error(lambda v=value: self.compare(pin=[pin_record(v)]))
+
     def test_exception_handler_preserves_the_complete_class_method_root(self):
         protected = {"tag": "seq", "items": [call("implicit", "before"), call("implicit", "work")]}
         rescue_body = {"tag": "seq", "items": [
@@ -479,8 +681,8 @@ class ComparatorContractTests(unittest.TestCase):
     def test_compositional_nested_handler_fixture_is_frozen_as_a_whole_root_input(self):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v4")
-        self.assertEqual(len(manifest["fixtures"]), 92)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v5")
+        self.assertEqual(len(manifest["fixtures"]), 122)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -489,8 +691,35 @@ class ComparatorContractTests(unittest.TestCase):
         self.assertEqual(row["bytes"], len(source))
         self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
 
+    def test_call_block_separator_fixtures_are_an_append_only_roster_extension(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 122)
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
+        )
+        expected = (
+            ("call-block-separator-pin4-brace_semicolon_body_separator", 67, "a47b850114d88a97e870bd702824dbd365f1010170d813aac8a17fcf0526aad9"),
+            ("call-block-separator-pin4-brace_comment_newline_body_separator", 106, "478f52a2f96d279b0356265dd8c9bbbc5429825c428761de0ba5887bb718a8ba"),
+            ("call-block-separator-pin4-brace_header_two_comments_after_comma", 130, "2837505090e59b209237571f20a0512894aa244d7f08df08334a07ff78542592"),
+            ("call-block-separator-pin4-do_header_two_comments_after_comma", 133, "0e916ca13bc77e55820d3abbd94fe2ab4fa7f0f98c91e3129bcbce8393b34678"),
+        )
+        actual = rows[118:]
+        self.assertEqual([row["id"] for row in actual], [item[0] for item in expected])
+        for row, (fixture_id, size, digest) in zip(actual, expected):
+            with self.subTest(fixture=fixture_id):
+                source = (packet / row["path"]).read_bytes()
+                self.assertEqual(row["bytes"], size)
+                self.assertEqual(row["sha256"], digest)
+                self.assertEqual(row["expected_pin_parser_status"], "ast")
+                self.assertEqual(row["comparison_role"], "admitted_match_candidate")
+                self.assertEqual(len(source), size)
+                self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+
     def test_interpolation_does_not_rewrite_a_bare_call_as_a_variable(self):
-        pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": []}]), kind="interpolated")
+        pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": [], "block": None}]), kind="interpolated")
         candidate_value = root(interpolated([var("name")]), kind="interpolated")
         result = self.compare(pin=[pin_record(pin_value)], candidate=[candidate_record(candidate_value)])
         self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")

@@ -13,6 +13,7 @@ module AdamasV2
     @method_depth : Int32
     @function_depth : Int32
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
+    @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @method_body_brace_parameter_names : Hash(Int32, Set(String))
     @method_body_brace_routes : Array(Bool)
     @active_method_body_brace_parameter_names : Set(String)?
@@ -21,6 +22,7 @@ module AdamasV2
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
+      @call_block_source_shape_validator : CallBlockSourceShapeValidator,
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
       @method_body_brace_parameter_names : Hash(Int32, Set(String)) = {} of Int32 => Set(String),
       @method_body_brace_routes : Array(Bool) = [] of Bool,
@@ -373,74 +375,113 @@ module AdamasV2
       end
     end
 
-    private def walk_proc_statement(statement : SyntaxNode) : Nil
-      if statement.kind.assign?
-        process_proc_assignment(statement)
+    private def walk_proc_statement(
+      statement : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
+      case statement.kind
+      when .assign?
+        target = statement.children.first?.try { |ref| node_for(ref) }
+        if target && target.kind.var?
+          process_proc_assignment(statement, diagnostic_prefix)
+        elsif value_ref = statement.children.last?
+          # Instance/class/constant writes do not introduce a local binding;
+          # still inspect their value in the current ordered scope.
+          walk_proc_expression(node_for(value_ref), diagnostic_prefix)
+        end
+      when .expressions?
+        statement.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
+      when .if?, .unless?
+        if statement.children.size == 3
+          walk_proc_expression(node_for(statement.children[0]), diagnostic_prefix)
+          walk_proc_statement(node_for(statement.children[1]), diagnostic_prefix)
+          walk_proc_statement(node_for(statement.children[2]), diagnostic_prefix)
+        else
+          walk_proc_expression(statement, diagnostic_prefix)
+        end
+      when .while?
+        if statement.children.size == 2
+          walk_proc_expression(node_for(statement.children[0]), diagnostic_prefix)
+          walk_proc_statement(node_for(statement.children[1]), diagnostic_prefix)
+        else
+          walk_proc_expression(statement, diagnostic_prefix)
+        end
+      when .return?, .break?, .next?
+        statement.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
       else
-        walk_proc_expression(statement)
+        walk_proc_expression(statement, diagnostic_prefix)
       end
     end
 
-    private def process_proc_assignment(assignment : SyntaxNode) : Nil
+    private def process_proc_assignment(
+      assignment : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
       unless assignment.children.size == 2
-        raise ArgumentError.new("Proc body binding: local assignment must have target and value slots")
+        raise ArgumentError.new("#{diagnostic_prefix}local assignment must have target and value slots")
       end
       target = node_for(assignment.children.first)
       value = node_for(assignment.children.last)
-      name = local_name!(target)
+      name = local_name!(target, diagnostic_prefix)
       previous = @bindings[name]?
       if previous == ProcLiteralBindingState::Initializing
-        raise ArgumentError.new("Proc body binding: local #{name} is still initializing")
+        raise ArgumentError.new("#{diagnostic_prefix}local #{name} is still initializing")
       end
 
       @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
       if value.kind.exception_handler?
-        walk_proc_exception_handler(value)
+        walk_proc_exception_handler(value, diagnostic_prefix)
       else
-        walk_proc_expression(value)
+        walk_proc_expression(value, diagnostic_prefix)
       end
       @bindings[name] = ProcLiteralBindingState::Bound
     end
 
-    private def walk_proc_exception_handler(handler : SyntaxNode) : Nil
+    private def walk_proc_exception_handler(
+      handler : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
       owner = @exception_handler_owner
       handler_index = handler.ref.index.to_i32
       unless owner && owner.proc_assignment_route?(handler_index) && handler.children.size >= 2 &&
              owner.proc_body_expression_edge?(handler_index, 0)
-        raise ArgumentError.new("Proc body binding: exception handler has no exact assignment owner")
+        raise ArgumentError.new("#{diagnostic_prefix}exception handler has no exact assignment owner")
       end
 
-      walk_proc_handler_body(node_for(handler.children.first))
+      walk_proc_handler_body(node_for(handler.children.first), diagnostic_prefix)
       handler.children.skip(1).each do |arm_ref|
         arm = node_for(arm_ref)
         case arm.kind
         when .rescue_arm?
           body_slot = rescue_body_slot(arm)
           unless body_slot && owner.proc_body_expression_edge?(arm.ref.index.to_i32, body_slot)
-            raise ArgumentError.new("Proc body binding: RescueArm has no owned body")
+            raise ArgumentError.new("#{diagnostic_prefix}RescueArm has no owned body")
           end
-          bind_rescue_name!(arm, "Proc body binding: ")
-          walk_proc_handler_body(node_for(arm.children[body_slot]))
+          bind_rescue_name!(arm, diagnostic_prefix)
+          walk_proc_handler_body(node_for(arm.children[body_slot]), diagnostic_prefix)
         when .exception_else_arm?, .exception_ensure_arm?
           body_ref = arm.children.first?
           unless arm.children.size == 1 && body_ref && owner.proc_body_expression_edge?(arm.ref.index.to_i32, 0)
-            raise ArgumentError.new("Proc body binding: exception clause has no owned body")
+            raise ArgumentError.new("#{diagnostic_prefix}exception clause has no owned body")
           end
-          walk_proc_handler_body(node_for(body_ref))
+          walk_proc_handler_body(node_for(body_ref), diagnostic_prefix)
         else
-          raise ArgumentError.new("Proc body binding: unknown exception clause")
+          raise ArgumentError.new("#{diagnostic_prefix}unknown exception clause")
         end
       end
     end
 
-    private def walk_proc_handler_body(body : SyntaxNode) : Nil
+    private def walk_proc_handler_body(
+      body : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
       return if body.kind.nop? && body.children.empty?
       if body.kind.expressions?
-        body.children.each { |child| walk_proc_statement(node_for(child)) }
+        body.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
       elsif body.kind.assign?
-        walk_proc_statement(body)
+        walk_proc_statement(body, diagnostic_prefix)
       else
-        walk_proc_expression(body)
+        walk_proc_expression(body, diagnostic_prefix)
       end
     end
 
@@ -477,7 +518,8 @@ module AdamasV2
       end
       call = node_for(call_block.children[0])
       block = node_for(call_block.children[1])
-      unless call.kind.call? && block.kind.block? && block.children.size == 1
+      unless call.kind.call? && block.kind.block? &&
+             @call_block_source_shape_validator.valid_wrapper?(call_block, call, block)
         raise ArgumentError.new("#{diagnostic_prefix}CallWithBlock children are outside the admitted brace form")
       end
 
@@ -492,7 +534,7 @@ module AdamasV2
         @bindings[name] = ProcLiteralBindingState::Bound
       end
       begin
-        block.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
+        block.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
       ensure
         @bindings = outer
       end

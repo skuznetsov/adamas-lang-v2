@@ -403,8 +403,8 @@ module AdamasV2
         @session.unsupported(opening.span, "call blocks after receiver shorthand are outside the method expression slice")
       end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
-      unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression)
-        @session.unsupported(opening.span, "do block requires a receiver call or a childless implicit call")
+      unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression) || command_call_with_arguments?(expression)
+        @session.unsupported(opening.span, "do block requires a receiver call, a childless implicit call, or an ordinary command call")
       end
 
       parse_call_block(expression, opening, statements)
@@ -775,9 +775,7 @@ module AdamasV2
                 @session.unsupported(opening.span, "brace CallWithBlock must follow its callee on the same line")
               end
 
-              expression = ExpressionValue.node(@brace_call_blocks.parse(expression_ref, opening, context) do |body_context|
-                with_brace_call_blocks_suppressed { parse(body_context) }
-              end)
+              expression = ExpressionValue.node(@brace_call_blocks.parse(expression_ref, opening, context, @proc_body_statements))
               next
             end
           end
@@ -908,6 +906,8 @@ module AdamasV2
     end
 
     private def valid_brace_call_callee?(expression : NodeRef) : Bool
+      return true if @session.implicit_call_without_arguments?(expression)
+
       call = @session.node_for(expression)
       return false unless call.kind.call?
 
@@ -1000,15 +1000,46 @@ module AdamasV2
     private def parse_command_call(name : ParseToken, context : StatementContext) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      argument = parse(context)
+      arguments = parse_command_argument_list(context)
+      last_argument = arguments.last || raise ArgumentError.new("command call parsed without an argument")
       @session.append(
         SyntaxNodeKind::Call,
-        @session.source_span(name.span.start_byte, @session.span_for(argument).end_byte),
+        @session.source_span(name.span.start_byte, @session.span_for(last_argument).end_byte),
         name: name.value,
-        children: [argument],
+        children: arguments,
         call_form: CallForm::ImplicitArguments,
         name_span: name.span
       )
+    end
+
+    private def parse_command_argument_list(context : StatementContext) : Array(NodeRef)
+      named_arguments = NamedCallArgumentParser.new(@session)
+      arguments = [] of NodeRef
+      loop do
+        if named_arguments.named_argument_ahead?
+          @session.unsupported(@session.current_token.not_nil!.span, "named arguments are outside the command-call slice")
+        end
+
+        arguments << parse(context)
+        @session.skip_horizontal_and_comments
+        delimiter = @session.current_token
+        break unless delimiter && delimiter.kind.comma?
+
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        if trivia = @session.current_item.as?(ParseTrivia)
+          if trivia.kind.newline?
+            @session.unsupported(trivia.span, "line continuation after a command argument comma is outside the SourceSpan slice")
+          end
+        end
+      end
+      arguments
+    end
+
+    private def command_call_with_arguments?(expression : NodeRef) : Bool
+      call = @session.node_for(expression)
+      call.kind.call? && call.call_form == CallForm::ImplicitArguments && !call.children.empty? &&
+        call.children.none? { |argument| @session.node_for(argument).kind.named_argument? }
     end
 
     private def parse_arguments(

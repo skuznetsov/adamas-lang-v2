@@ -45,14 +45,28 @@ The common explicit and implicit exception-handler grammar is **VERIFIED within
 the bounded syntax, source-ownership, and immutable-tree refusal scope**.
 Focused/full/format gates passed, and AST06 matched 81 of 92 normalized roots
 with no comparable mismatches; its exit 1 reflects the declared gap,
-incomparable rows, and refusals. Source-capture packet05 preserved every
-formerly Complete unit. Its independent audit verified provenance/source
-binding, no-loss, and cleanup, while overall closure remains Rejected/NotReady
-with 134 Unsupported units. This audit did not establish parser correctness.
-Packet03's prefix-Not runtime crash and packet04's failed harness verdict
-remain recorded and are not counted as green evidence. See [the handler SDD](docs/COMMON_EXCEPTION_HANDLER_SDD.md)
-for receipts, audit scope, comparison categories, and limits. The next shared
-call-block boundary remains **PROPOSED**.
+incomparable rows, and refusals. The earlier source-capture packet05 preserved
+every formerly Complete unit in its own snapshot; its independent audit
+verified provenance/source binding, no-loss, and cleanup. Packet03's prefix-Not
+runtime crash and packet04's failed harness verdict remain historical and are
+not counted as green evidence. See [the handler SDD](docs/COMMON_EXCEPTION_HANDLER_SDD.md)
+for that scope and its limits.
+
+Common call-attached block composition is **VERIFIED within the measured
+parser, source-ownership/binding, fail-closed consumer, regression, and
+full-root AST-projection scope**. Format12 passed, Focus12 passed 616 examples,
+and Full05 passed 3,084 examples with zero failures/errors/pending. Whole-AST05
+preserved the prior 92 outcomes and matched all 26 new positive full roots;
+four invalid additions were distinctly refused by both parsers (107 matches,
+one gap, four incomparable, ten both-refused across 122 rows). Source-capture
+retry04 preserved all 55 previously `Complete` units and measured 58
+`Complete`, 132 `Unsupported`, and zero `Rejected` across 190 units; the source
+closure remains `Stable / Rejected / NotReady`. This does not establish full
+source parity, runtime capture/effects, block semantics/type checking, native
+execution, general Crystal/stdlib compatibility, or bootstrap. See the common
+call-block entry in [FEATURES.md](FEATURES.md), [AST receipt](</opt/mldata_ssd/adamas-v2/call-block-projection-gates-20261022-05/whole_ast/temp-root/whole-ast-diff-kog1uf_4/receipt.json>),
+[full-suite result](</opt/mldata_ssd/adamas-v2/call-block-projection-gates-20261022-05/full/result.json>), and
+[source-capture audit](</opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/common-call-block-source-capture-20261022-04/capture-01/root-audit.json>).
 S0 → S1 → S2 → S3 remains the active objective and no S1 exists yet.
 
 Logical-OR continuation is **VERIFIED only within the bounded parser and
