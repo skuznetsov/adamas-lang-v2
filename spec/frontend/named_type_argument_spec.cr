@@ -22,6 +22,18 @@ private def named_type_argument_node_text(
   named_type_argument_text(tree.revision, node.span)
 end
 
+private def named_type_argument_expect_nonplain_string_unsupported(source : String) : Nil
+  result = named_type_argument_parse(source)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  issue.message.should eq("non-plain string generic arguments are outside the supported type grammar")
+  quote_start = source.index('"').not_nil!.to_i64
+  issue.range.start_byte.should eq(quote_start)
+  issue.range.end_byte.should eq(quote_start + 1)
+  result.tree.should be_nil
+end
+
 private def named_type_argument_clone(
   node : AdamasV2::SyntaxNode,
   name : String?,
@@ -361,16 +373,39 @@ describe "named type arguments" do
     end
   end
 
-  it "keeps escaped and interpolated string keys outside the verified decoded-key slice" do
+  it "marks an escaped first generic string key unsupported at its opening quote" do
     escaped = "class Host\n  def value : Box(\"pa\\\\th\": String)\n    1\n  end\nend\n"
+    named_type_argument_expect_nonplain_string_unsupported(escaped)
+  end
+
+  it "marks an escaped later generic string key unsupported at its opening quote" do
+    escaped = "class Host\n  def value : Box(path: String, \"pa\\\\th\": Int32)\n    1\n  end\nend\n"
+    named_type_argument_expect_nonplain_string_unsupported(escaped)
+  end
+
+  it "marks an interpolated first generic string key unsupported at its opening quote" do
     interpolation_open = "#" + "{"
     interpolated = "class Host\n  def value : Box(\"" + interpolation_open + "path}\": String)\n    1\n  end\nend\n"
-    [escaped, interpolated].each do |source|
-      result = named_type_argument_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      result.tree.should be_nil
-    end
+    named_type_argument_expect_nonplain_string_unsupported(interpolated)
+  end
+
+  it "marks an interpolated later generic string key unsupported at its opening quote" do
+    interpolation_open = "#" + "{"
+    interpolated = "class Host\n  def value : Box(path: String, \"" + interpolation_open + "path}\": Int32)\n    1\n  end\nend\n"
+    named_type_argument_expect_nonplain_string_unsupported(interpolated)
+  end
+
+  it "preserves unterminated-string lexical errors before generic type rejection" do
+    source = "class Host\n  def value : Box(\"unterminated"
+    result = named_type_argument_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+    issue.message.should eq("Unterminated string literal")
+    quote_start = source.index('"').not_nil!.to_i64
+    issue.range.start_byte.should eq(quote_start)
+    issue.range.end_byte.should eq(quote_start + 1)
+    result.tree.should be_nil
   end
 
   it "keeps direct named GenericApplication syntax outside this consumer slice" do

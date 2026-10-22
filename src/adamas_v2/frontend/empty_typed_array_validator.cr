@@ -166,11 +166,44 @@ module AdamasV2
       @gap_horizontal = false
     end
 
+    def balanced_scope? : Bool
+      @trusted && @frames.size == 1
+    end
+
     private def call_parenthesis_target?(kind : LexTokenKind?, value : String?) : Bool
       return false unless kind
       return true if kind.identifier? || kind.constant? || kind.integer_literal? || kind.instance_variable? || kind.class_variable? ||
                      kind.string_literal? || kind.char_literal? || kind.right_paren? || kind.right_bracket? || kind.right_brace?
       kind.keyword? && value.try(&.in?("false", "nil", "self", "super", "true")) == true
+    end
+  end
+
+  # Delimiters found inside an interpolated string remain provisional until
+  # every enclosing interpolation and string frame has closed. A nested
+  # string contributes to its parent scope, never directly to the root index.
+  private class TypedLiteralStringScope
+    getter parent_roles : EmptyTypedArrayLexicalRoles
+    getter open_brackets : Set(Int64)
+    getter open_braces : Set(Int64)
+    property interpolation_active : Bool
+
+    def initialize(@parent_roles : EmptyTypedArrayLexicalRoles)
+      @open_brackets = Set(Int64).new
+      @open_braces = Set(Int64).new
+      @interpolation_active = false
+    end
+
+    def add_open_bracket(offset : Int64) : Nil
+      @open_brackets << offset
+    end
+
+    def add_open_brace(offset : Int64) : Nil
+      @open_braces << offset
+    end
+
+    def merge_into(target : TypedLiteralStringScope) : Nil
+      @open_brackets.each { |offset| target.add_open_bracket(offset) }
+      @open_braces.each { |offset| target.add_open_brace(offset) }
     end
   end
 
@@ -185,6 +218,7 @@ module AdamasV2
     @ordinary_context : LexScanContext
     @type_syntax_context : LexScanContext
     @lexical_roles : EmptyTypedArrayLexicalRoles
+    @string_scopes : Array(TypedLiteralStringScope)
     @stopped : Bool
 
     def initialize(@revision : SourceRevision)
@@ -192,6 +226,7 @@ module AdamasV2
       @open_brackets = Set(Int64).new
       @open_braces = Set(Int64).new
       @lexical_roles = EmptyTypedArrayLexicalRoles.new
+      @string_scopes = [] of TypedLiteralStringScope
       @stopped = !@revision.valid_utf8?
       @cursor = LexScanCursor.new(@revision) unless @stopped
 
@@ -228,48 +263,133 @@ module AdamasV2
       loop do
         checkpoint = cursor.checkpoint
         position = checkpoint.position
-        return if position.to_i64 > offset
+        return if @string_scopes.empty? && position.to_i64 > offset
         if position.to_i64 >= @revision.byte_size
-          @stopped = true
+          stop_and_discard_provisional
           return
         end
 
-        if opaque_prefix_boundary_at?(position)
-          @stopped = true
+        if code_scope?(checkpoint.string_frames) && opaque_prefix_boundary_at?(position)
+          stop_and_discard_provisional
           return
         end
 
         context = scan_context_at(position)
         candidate = cursor.peek(context)
         unless candidate
-          @stopped = true
+          stop_and_discard_provisional
           return
         end
 
-        case candidate.event_kind
-        when .token?
-          if token_kind = candidate.token_kind
-            if token_kind.left_bracket?
-              @open_brackets << candidate.start_byte.to_i64
-            elsif token_kind.left_brace?
-              @open_braces << candidate.start_byte.to_i64
-            end
-          end
-        when .trivia?
-        else
-          @stopped = true
+        unless candidate.event_kind.in?(LexScanCandidateKind::Token, LexScanCandidateKind::Trivia,
+                 LexScanCandidateKind::StringOpen, LexScanCandidateKind::StringText,
+                 LexScanCandidateKind::InterpolationOpen, LexScanCandidateKind::InterpolationClose,
+                 LexScanCandidateKind::StringClose)
+          stop_and_discard_provisional
           return
         end
 
         committed = cursor.consume(context)
         unless committed && committed.start_byte == position && committed.finish_byte > position
-          @stopped = true
+          stop_and_discard_provisional
           return
         end
-        @lexical_roles.consume(committed)
+        unless observe_committed_candidate(committed, checkpoint.string_frames)
+          stop_and_discard_provisional
+          return
+        end
 
-        return if committed.finish_byte.to_i64 > offset
+        return if @string_scopes.empty? && committed.finish_byte.to_i64 > offset
       end
+    end
+
+    private def observe_committed_candidate(candidate : LexScanCandidate, frames : LexStringFrameStack) : Bool
+      case candidate.event_kind
+      when .token?
+        kind = candidate.token_kind
+        return false unless kind
+        if kind.left_bracket?
+          record_open_bracket(candidate.start_byte.to_i64)
+        elsif kind.left_brace?
+          record_open_brace(candidate.start_byte.to_i64)
+        end
+        @lexical_roles.consume(candidate)
+      when .trivia?
+        @lexical_roles.consume(candidate)
+      when .string_open?
+        return false unless code_scope?(frames)
+        if parent = @string_scopes.last?
+          return false unless parent.interpolation_active
+        end
+        @string_scopes << TypedLiteralStringScope.new(@lexical_roles)
+      when .string_text?
+        return false unless string_text_scope?(frames)
+      when .interpolation_open?
+        return false unless string_text_scope?(frames)
+        scope = @string_scopes.last?
+        return false unless scope && !scope.interpolation_active
+        scope.interpolation_active = true
+        @lexical_roles = EmptyTypedArrayLexicalRoles.new
+      when .interpolation_close?
+        return false unless interpolation_code_scope?(frames)
+        scope = @string_scopes.last?
+        return false unless scope && scope.interpolation_active && @lexical_roles.balanced_scope?
+        scope.interpolation_active = false
+        @lexical_roles = scope.parent_roles
+      when .string_close?
+        return false unless string_text_scope?(frames)
+        scope = @string_scopes.last?
+        return false unless scope && !scope.interpolation_active
+        @string_scopes.pop
+        if parent = @string_scopes.last?
+          return false unless parent.interpolation_active
+          scope.merge_into(parent)
+        else
+          scope.open_brackets.each { |offset| @open_brackets << offset }
+          scope.open_braces.each { |offset| @open_braces << offset }
+        end
+        @lexical_roles = scope.parent_roles
+        @lexical_roles.consume(LexScanCandidate.token(LexTokenKind::StringLiteral, "", candidate.start_byte, candidate.finish_byte))
+      else
+        return false
+      end
+      true
+    end
+
+    private def record_open_bracket(offset : Int64) : Nil
+      if scope = @string_scopes.last?
+        scope.add_open_bracket(offset)
+      else
+        @open_brackets << offset
+      end
+    end
+
+    private def record_open_brace(offset : Int64) : Nil
+      if scope = @string_scopes.last?
+        scope.add_open_brace(offset)
+      else
+        @open_braces << offset
+      end
+    end
+
+    private def stop_and_discard_provisional : Nil
+      @string_scopes.clear
+      @stopped = true
+    end
+
+    private def code_scope?(frames : LexStringFrameStack) : Bool
+      frame = frames.top?
+      frame.nil? || frame.not_nil!.mode.interpolation_code?
+    end
+
+    private def string_text_scope?(frames : LexStringFrameStack) : Bool
+      frame = frames.top?
+      !frame.nil? && frame.not_nil!.mode.string_text?
+    end
+
+    private def interpolation_code_scope?(frames : LexStringFrameStack) : Bool
+      frame = frames.top?
+      !frame.nil? && frame.not_nil!.mode.interpolation_code?
     end
 
     private def scan_context_at(position : Int32) : LexScanContext

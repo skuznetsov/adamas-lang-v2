@@ -9,10 +9,10 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
-MANIFEST_SCHEMA = "common-control-ast-diff/v1"
-RECORD_SCHEMA = "common-control-ast-record/v2"
+MANIFEST_SCHEMA = "common-control-ast-diff/v2"
+RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v1"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v2"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -109,7 +109,7 @@ def validate_manifest(manifest):
     allowed_pin_statuses = {"ast", "syntax_error"}
     for index, fixture in enumerate(fixtures):
         where = f"fixtures[{index}]"
-        _exact_keys(fixture, {"id", "path", "bytes", "sha256", "expected_pin_parser_status", "source_repo_path"}, where)
+        _exact_keys(fixture, {"id", "path", "bytes", "sha256", "expected_pin_parser_status", "source_repo_path", "comparison_role"}, where)
         fixture_id = _string(fixture["id"], f"{where}.id")
         ids.append(fixture_id)
         relative = _relative_path(fixture["path"], f"{where}.path")
@@ -123,6 +123,8 @@ def validate_manifest(manifest):
         if type(fixture["expected_pin_parser_status"]) is not str or fixture["expected_pin_parser_status"] not in allowed_pin_statuses:
             raise ContractError(f"{where}.expected_pin_parser_status is unsupported")
         _relative_path(fixture["source_repo_path"], f"{where}.source_repo_path")
+        if type(fixture["comparison_role"]) is not str or fixture["comparison_role"] not in {"common_control", "admitted_match_candidate", "coverage_gap"}:
+            raise ContractError(f"{where}.comparison_role is unsupported")
     if len(set(ids)) != len(ids):
         raise ContractError("fixture IDs must be unique")
 
@@ -200,7 +202,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "seq", "group", "call", "if", "unless", "case"}:
+        if kind not in {"nop", "number", "bool", "var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -219,6 +221,29 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "var":
         _exact_keys(node, {"tag", "name"}, where)
         _string(node["name"], f"{where}.name")
+    elif tag == "string":
+        _exact_keys(node, {"tag", "value"}, where)
+        _string(node["value"], f"{where}.value", nonempty=False)
+    elif tag == "interpolated":
+        _exact_keys(node, {"tag", "pieces"}, where)
+        pieces = node["pieces"]
+        if type(pieces) is not list or not pieces:
+            raise ContractError(f"{where}.pieces must be a nonempty ordered list")
+        has_expression = False
+        previous_was_text = False
+        for index, piece in enumerate(pieces):
+            validate_normalized(piece, f"{where}.pieces[{index}]", depth + 1)
+            if piece["tag"] == "string":
+                if previous_was_text:
+                    raise ContractError(f"{where}.pieces must coalesce adjacent string text")
+                if not piece["value"]:
+                    raise ContractError(f"{where}.pieces must omit empty string text")
+                previous_was_text = True
+            else:
+                previous_was_text = False
+                has_expression = True
+        if not has_expression:
+            raise ContractError(f"{where} with only text must normalize as a string")
     elif tag == "seq":
         _exact_keys(node, {"tag", "items"}, where)
         if type(node["items"]) is not list:

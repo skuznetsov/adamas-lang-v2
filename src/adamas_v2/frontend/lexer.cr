@@ -11,8 +11,8 @@ module AdamasV2
     def lex : LexedRevision
       return invalid_encoding_result unless @revision.valid_utf8?
 
-      cursor = LexScanCursor.new(@revision)
-      while cursor.consume(LexScanDecision::Legacy)
+      cursor = LexScanCursor.new(@revision, LexScanUse::LegacyProjection)
+      while cursor.consume(LexScanContext.new(LexScanDecision::Legacy))
       end
       cursor.publish
     end

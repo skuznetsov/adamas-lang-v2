@@ -386,6 +386,55 @@ describe "named call argument ownership" do
 end
 
 module AdamasV2
+  describe "named argument value expression shape" do
+    it "accepts the common expression domain while rejecting declaration, type, body, and wrapper nodes" do
+      marker = "#" + "{"
+      source = "consume(label: \"prefix " + marker + "name} suffix\")"
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("named-value-shape", "mem://named-value-shape", "root"),
+        source.to_slice
+      )
+      result = Parser.new(revision).parse
+      result.status.should eq(ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      named = tree.nodes.find(&.kind.named_argument?).not_nil!
+      value = tree.resolve(named.children.first)
+      validator = NamedCallArgumentShapeValidator.new(revision)
+      validator.validate!(SyntaxNodeShapeInput.new(revision, named, [value], [] of SyntaxNode))
+      value.kind.interpolated_string?.should be_true
+
+      {
+        SyntaxNodeKind::MethodDef,
+        SyntaxNodeKind::TypeName,
+        SyntaxNodeKind::MethodBody,
+        SyntaxNodeKind::NamedArgument,
+      }.each do |forbidden_kind|
+        forbidden_value = SyntaxNode.new(
+          value.ref,
+          forbidden_kind,
+          value.span,
+          value.name,
+          value.value,
+          value.children,
+          value.call_form,
+          value.name_span,
+          value.path_is_absolute,
+          value.is_struct,
+          value.is_abstract,
+          value.visibility,
+          value.end_span,
+          value.integer_literal,
+          value.block_parameters,
+          value.header_span
+        )
+        input = SyntaxNodeShapeInput.new(revision, named, [forbidden_value], [] of SyntaxNode)
+        expect_raises(ArgumentError) { validator.validate!(input) }
+      end
+    end
+  end
+end
+
+module AdamasV2
   def self.named_call_owner_seam_parent_index(nodes : Array(SyntaxNode)) : Array(Int32)
     parents = Array(Int32).new(nodes.size, -1)
     nodes.each_with_index do |parent, parent_slot|

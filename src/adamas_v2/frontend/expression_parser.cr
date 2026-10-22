@@ -27,6 +27,7 @@ module AdamasV2
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
     @brace_call_blocks : BraceCallBlockSyntaxParser
+    @string_interpolations : StringInterpolationParser
     @brace_call_block_suppression_depth : Int32
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
@@ -61,6 +62,10 @@ module AdamasV2
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @brace_call_blocks = BraceCallBlockSyntaxParser.new(@session, @block_parameter_parser)
+      @string_interpolations = StringInterpolationParser.new(
+        @session,
+        ->(body_context : StatementContext) { parse(body_context) }
+      )
       @brace_call_block_suppression_depth = 0
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, @proc_body_statements)
@@ -587,6 +592,9 @@ module AdamasV2
     private def parse_atom(context : StatementContext) : NodeRef
       @session.skip_horizontal_and_comments
       item = @session.current_item
+      if item.is_a?(ParseStringOpen)
+        return @string_interpolations.parse(context)
+      end
       unless token = item.as?(ParseToken)
         if item
           if item.is_a?(ParseTrivia) && item.kind.newline?
@@ -1066,6 +1074,17 @@ module AdamasV2
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
           end
+        elsif item = @session.current_item
+          if item.is_a?(ParseStringOpen)
+            if named_argument_parser.saw_named_arguments?
+              @session.unsupported(item.span, "positional argument cannot follow a named call argument")
+            end
+            positional_argument = parse(context)
+            named_argument_parser.record_positional_argument!
+            arguments << positional_argument
+          else
+            @session.reject(item.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
+          end
         else
           @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close call")
         end
@@ -1356,7 +1375,10 @@ module AdamasV2
       return false if @session.binding_state(name.value).try(&.bound?)
       return false unless @session.raw_item_at(1).try(&.as?(ParseTrivia)).try(&.kind.horizontal_space?)
 
-      following = @session.peek_after_ignored(1).as?(ParseToken)
+      following_item = @session.peek_after_ignored(1)
+      return true if following_item.is_a?(ParseStringOpen)
+
+      following = following_item.as?(ParseToken)
       if following
         following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
           LexTokenKind::IntegerLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,

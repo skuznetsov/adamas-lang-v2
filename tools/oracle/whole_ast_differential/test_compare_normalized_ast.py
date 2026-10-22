@@ -23,6 +23,14 @@ def var(name):
     return {"tag": "var", "name": name}
 
 
+def string(value):
+    return {"tag": "string", "value": value}
+
+
+def interpolated(pieces):
+    return {"tag": "interpolated", "pieces": pieces}
+
+
 def if_node(condition=None, then=None, otherwise=None):
     return {
         "tag": "if",
@@ -52,10 +60,10 @@ def root(value=None, kind="case"):
 def fixture_manifest(source=SOURCE):
     digest = hashlib.sha256(source).hexdigest()
     return {
-        "schema": "common-control-ast-diff/v1",
+        "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v1",
+        "projection_schema": "common-control-ast-normalized/v2",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -79,6 +87,7 @@ def fixture_manifest(source=SOURCE):
             "bytes": len(source),
             "sha256": digest,
             "expected_pin_parser_status": "ast",
+            "comparison_role": "common_control",
             "source_repo_path": "spec/frontend/fixtures/common_if/08-top-level-case-subject-if.cr",
         }],
         "proposed_repository_paths": [],
@@ -162,6 +171,67 @@ class ComparatorContractTests(unittest.TestCase):
         result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(actual)])
         self.assertEqual(result["results"][0]["difference"]["path"], "$.value.items[0].name")
 
+    def test_plain_string_root_matches_by_decoded_value(self):
+        expected = root(string("café\n"), kind="string")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+    def test_interpolated_string_preserves_ordered_text_and_expression_pieces(self):
+        expected = root(
+            interpolated([string("left"), var("name"), string("right")]),
+            kind="interpolated",
+        )
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+        reordered = root(
+            interpolated([string("right"), var("name"), string("left")]),
+            kind="interpolated",
+        )
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(reordered)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.pieces[0].value")
+
+    def test_interpolated_literal_fold_can_be_a_whole_root_string(self):
+        normalized = root(string("literal"), kind="string")
+        result = self.compare(pin=[pin_record(normalized)], candidate=[candidate_record(normalized)])
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+    def test_literal_interpolation_fixture_is_a_quoted_string_expression(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        row = next(item for item in manifest["fixtures"] if item["id"] == "19-literal-interpolation-root")
+        source = (packet / row["path"]).read_bytes()
+        self.assertEqual(source, b'"#{"literal"}"\n')
+        self.assertEqual(row["expected_pin_parser_status"], "ast")
+        self.assertEqual(row["bytes"], len(source))
+        self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
+
+    def test_interpolation_does_not_rewrite_a_bare_call_as_a_variable(self):
+        pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": []}]), kind="interpolated")
+        candidate_value = root(interpolated([var("name")]), kind="interpolated")
+        result = self.compare(pin=[pin_record(pin_value)], candidate=[candidate_record(candidate_value)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.pieces[0].args")
+
+    def test_interpolated_root_requires_canonical_nontext_piece_shape(self):
+        cases = (
+            interpolated([]),
+            interpolated([string("all text")]),
+            interpolated([string("left"), string("right"), var("name")]),
+            interpolated([string(""), var("name")]),
+            interpolated([string("left"), {"tag": "expression", "value": var("name")}]),
+        )
+        for value in cases:
+            with self.subTest(value=value):
+                row = pin_record(root(value, kind="interpolated"))
+                self.assert_contract_error(lambda r=row: self.compare(pin=[r]))
+
+    def test_string_tags_have_exact_closed_fields(self):
+        row = candidate_record(root(string("x"), kind="string"))
+        row["normalized"]["value"]["surprise"] = True
+        self.assert_contract_error(lambda: self.compare(candidate=[row]), "keys differ")
+
     def test_candidate_must_compare_actual_root_not_find_case_descendant(self):
         actual_root = root({"tag": "seq", "items": [case_node()]}, kind="seq")
         result = self.compare(candidate=[candidate_record(actual_root)])
@@ -219,6 +289,12 @@ class ComparatorContractTests(unittest.TestCase):
                 second["id"] = ids[1]
                 manifest["fixtures"].append(second)
             self.assert_contract_error(lambda m=manifest: diff.validate_manifest(m))
+
+    def test_non_string_comparison_roles_are_rejected_as_contract_errors(self):
+        for role in ([], {}, None):
+            manifest = copy.deepcopy(self.manifest)
+            manifest["fixtures"][0]["comparison_role"] = role
+            self.assert_contract_error(lambda m=manifest: diff.validate_manifest(m), "comparison_role")
 
     def test_mapped_record_without_normalized_tree_is_rejected(self):
         pin = pin_record()

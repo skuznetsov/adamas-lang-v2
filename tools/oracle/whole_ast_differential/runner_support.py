@@ -23,6 +23,7 @@ PIN_SOURCE_FILES = (
     "src/compiler/crystal/syntax/ast.cr",
 )
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
+FIXTURE_COUNT = 25
 CHILD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin"
 COMPARISON_OUTCOMES = {
     "match",
@@ -76,8 +77,8 @@ def validate_tool_inputs(manifest: dict[str, Any], fixture_root: Path) -> list[P
     if manifest.get("status") != "FROZEN_FIXTURE_CORPUS":
         raise RunnerError("fixture manifest is not frozen")
     rows = manifest.get("fixtures")
-    if type(rows) is not list or len(rows) != 15:
-        raise RunnerError("expected the frozen 15-fixture corpus")
+    if type(rows) is not list or len(rows) != FIXTURE_COUNT:
+        raise RunnerError(f"expected the frozen {FIXTURE_COUNT}-fixture corpus")
 
     root = fixture_root.resolve(strict=True)
     fixture_paths: list[Path] = []
@@ -91,6 +92,9 @@ def validate_tool_inputs(manifest: dict[str, Any], fixture_root: Path) -> list[P
         if type(fixture_id) is not str or not fixture_id or fixture_id in ids:
             raise RunnerError("fixture IDs must be nonempty and unique")
         ids.add(fixture_id)
+        comparison_role = row.get("comparison_role")
+        if type(comparison_role) is not str or comparison_role not in {"common_control", "admitted_match_candidate", "coverage_gap"}:
+            raise RunnerError(f"unknown comparison role for fixture {fixture_id}")
         if type(relative) is not str or not relative:
             raise RunnerError(f"fixture path must be a nonempty string: {relative!r}")
         rel = PurePosixPath(relative)

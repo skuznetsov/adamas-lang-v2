@@ -20,6 +20,21 @@ The bounded pinned Crystal 1.21.1 oracle profile has been recovered and verified
 
 ## Current verified boundary
 
+Common string interpolation is **VERIFIED only within the measured parser,
+source-ownership, Legacy projection, selected whole-root Pin comparison, and
+refusal scope**. The full suite passed 2,980 examples with zero
+failures/errors/pending; the expanded differential matched 24 of 25 roots and
+retains one explicit Unicode-escape Unsupported gap. Ordinary-string
+adversarial review was ROBUST within its bounded checks. The fresh
+CompileSession capture is Stable / Rejected / NotReady at 192 units (49
+Complete / 143 Unsupported), with two prior Unsupported units now Complete
+and no prior Complete loss. This establishes no source closure, semantics,
+lowering/native readiness, general lexer completeness, or bootstrap. See the
+[interpolation SDD and evidence ledger](docs/COMMON_STRING_INTERPOLATION_SDD.md).
+
+The next parser frontier, common range grammar, is **PROPOSED**; implementation
+has not begun.
+
 Logical-OR continuation is **VERIFIED only within the bounded parser and
 source-ownership scope**: an expression may continue after `||`, while
 receiver-shorthand blocks retain their authenticated binary-operand owner.

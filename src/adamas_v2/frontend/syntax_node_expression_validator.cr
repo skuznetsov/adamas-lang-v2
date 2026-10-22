@@ -20,7 +20,7 @@ module AdamasV2
       kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral,
+        SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
@@ -243,8 +243,29 @@ module AdamasV2
         end
       when .string_literal?
         value = node.value
-        unless children.empty? && node.name.nil? && no_call_metadata && value && @layout.valid_plain_string_span?(node.span, value)
+        unless children.empty? && node.name.nil? && no_call_metadata && value && @layout.valid_expression_string_span?(node.span, value)
           raise ArgumentError.new("StringLiteral requires a source-matching plain quoted value and no children/name")
+        end
+      when .interpolated_string?
+        unless node.name.nil? && node.value.nil? && node.integer_literal.nil? && node.call_form.nil? && node.name_span.nil? &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+               node.end_span.nil? && node.header_span.nil? &&
+               @layout.valid_interpolated_string_layout?(node.span, children)
+          raise ArgumentError.new("InterpolatedString requires ordered, source-authentic text and expression pieces")
+        end
+      when .string_interpolation_text?
+        value = node.value
+        unless children.empty? && node.name.nil? && value && node.call_form.nil? && node.name_span.nil? &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+               node.end_span.nil? && node.header_span.nil? && node.integer_literal.nil? &&
+               @layout.valid_string_interpolation_text_source?(node.span, value)
+          raise ArgumentError.new("StringInterpolationText requires one decoded value and a raw source span")
+        end
+      when .string_interpolation_expression?
+        expression = children.first?
+        unless expression && (SyntaxNodeExpressionValidator.ordinary_expression_kind?(expression.kind) || expression.kind.assign?) &&
+               @layout.valid_string_interpolation_expression_layout?(node, children)
+          raise ArgumentError.new("StringInterpolationExpression requires one common expression and exact marker ownership")
         end
       when .require?
         value = node.value

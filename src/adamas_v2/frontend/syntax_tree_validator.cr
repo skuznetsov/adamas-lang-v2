@@ -33,8 +33,8 @@ module AdamasV2
         end
         if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm,
              SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm,
-             SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType)
-          raise ArgumentError.new("only Block, BeginRescue, RescueArm, BeginEnsure, EnsureArm, MethodBlockParameter, and ProcType nodes may carry a header span")
+             SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::StringInterpolationExpression)
+          raise ArgumentError.new("only source-owned header nodes may carry a header span")
         end
         node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
       end

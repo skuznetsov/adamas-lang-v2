@@ -97,6 +97,9 @@ module AdamasV2
     Cast
     NonemptyArrayLiteral
     NonemptyHashLiteral
+    InterpolatedString
+    StringInterpolationText
+    StringInterpolationExpression
   end
 
   enum CallForm

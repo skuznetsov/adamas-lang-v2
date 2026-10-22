@@ -117,8 +117,8 @@ describe "empty typed HashLiteral shape" do
     tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::HashLiteral)
   end
 
-  it "rejects hash-shaped bytes inside interpolated and percent strings" do
-    interpolated = "\"" + "#" + "{ {} of Key => Value }" + "\""
+  it "rejects hash-shaped bytes inside interpolated string text and percent strings" do
+    interpolated = "\"{} of Key => Value " + "#" + "{value}" + "\""
     percent = "%q({} of Key => Value)"
     {
       {interpolated, "interpolation"},

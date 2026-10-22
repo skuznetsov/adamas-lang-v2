@@ -32,49 +32,13 @@ module AdamasV2
       end
     end
 
-    # The wrapper holds one existing expression, never a declaration, type
-    # node, block body, or another NamedArgument wrapper. Keep this list closed
-    # so locally well-spanned forged trees cannot widen the grammar.
+    # Reuse the common expression boundary so parser admission and the
+    # NamedArgument child slot cannot drift. These statement-only forms are
+    # admitted by the existing named-value grammar as well.
     private def expression_value_kind?(kind : SyntaxNodeKind) : Bool
-      kind.in?(
-        SyntaxNodeKind::ExpressionsParen,
-        SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::Var,
-        SyntaxNodeKind::Call,
-        SyntaxNodeKind::Assign,
-        SyntaxNodeKind::OpAssign,
-        SyntaxNodeKind::ClassVariable,
-        SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::If,
-        SyntaxNodeKind::While,
-        SyntaxNodeKind::StringLiteral,
-        SyntaxNodeKind::Require,
-        SyntaxNodeKind::Path,
-        SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Unless,
-        SyntaxNodeKind::Or,
-        SyntaxNodeKind::Return,
-        SyntaxNodeKind::And,
-        SyntaxNodeKind::Ternary,
-        SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::NilPredicate,
-        SyntaxNodeKind::NilableCast,
-        SyntaxNodeKind::Cast,
-        SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral,
-        SyntaxNodeKind::NonemptyHashLiteral,
-        SyntaxNodeKind::ArrayLiteral,
-        SyntaxNodeKind::TupleLiteral,
-        SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::IsAPredicate,
-        SyntaxNodeKind::CharLiteral,
-        SyntaxNodeKind::Case,
-        SyntaxNodeKind::SymbolLiteral,
-        SyntaxNodeKind::ProcLiteral,
-        SyntaxNodeKind::Break,
-        SyntaxNodeKind::Next,
-      )
+      SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) ||
+        kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::Require, SyntaxNodeKind::Return,
+          SyntaxNodeKind::Break, SyntaxNodeKind::Next)
     end
   end
 end

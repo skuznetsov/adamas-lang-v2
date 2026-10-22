@@ -382,8 +382,9 @@ describe "empty typed array composition after earlier source forms" do
   it "rejects public fragments whose matching bytes belong to opaque source forms" do
     interpolated_string = String.build do |io|
       io << '"'
+      io << "[] of Item "
       io << '#'
-      io << "{ [] of Item }"
+      io << "{value}"
       io << '"'
     end
     decoys = [
@@ -400,7 +401,7 @@ describe "empty typed array composition after earlier source forms" do
       {"adjacent-macro", "{{ [] of Item }}"},
       {"macro-control", "{% if true %} [] of Item {% end %}"},
       {"malformed-char", "'[] of Item'"},
-      {"interpolated-string", interpolated_string},
+      {"interpolated-string-text", interpolated_string},
       {"escaped-string", "\"\\[] of Item\""},
       {"comment", "# [] of Item\n"},
       {"plain-string", "\"[] of Item\""},

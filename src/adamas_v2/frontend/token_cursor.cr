@@ -55,7 +55,44 @@ module AdamasV2
     end
   end
 
-  private alias ParseEvent = ParseToken | ParseTrivia | ParseUnsupported | ParseLexError
+  private class ParseStringOpen
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseStringText
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseInterpolationOpen
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseInterpolationClose
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseStringClose
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private alias ParseEvent = ParseToken | ParseTrivia | ParseUnsupported | ParseLexError |
+                             ParseStringOpen | ParseStringText | ParseInterpolationOpen |
+                             ParseInterpolationClose | ParseStringClose
 
   private struct ParseBufferedEvent
     getter event : ParseEvent
@@ -77,7 +114,7 @@ module AdamasV2
     @context : LexScanContext
 
     def initialize(@revision : SourceRevision)
-      @scan = LexScanCursor.new(@revision)
+      @scan = LexScanCursor.new(@revision, LexScanUse::ParserDemand)
       @buffer = [] of ParseBufferedEvent
       @head = 0
       @committed = @scan.checkpoint
@@ -237,6 +274,16 @@ module AdamasV2
         ParseUnsupported.new(span, candidate.unsupported_kind.not_nil!)
       when .error?
         ParseLexError.new(span, candidate.diagnostic.not_nil!)
+      when .string_open?
+        ParseStringOpen.new(span)
+      when .string_text?
+        ParseStringText.new(span)
+      when .interpolation_open?
+        ParseInterpolationOpen.new(span)
+      when .interpolation_close?
+        ParseInterpolationClose.new(span)
+      when .string_close?
+        ParseStringClose.new(span)
       else
         raise ArgumentError.new("unknown private scan candidate kind")
       end

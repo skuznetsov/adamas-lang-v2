@@ -214,6 +214,15 @@ module AdamasV2
     DelimitedListIndex
   end
 
+  # How the shared scanner is consumed is independent of parser-owned
+  # punctuation context. Legacy projection may retain bounded punctuation
+  # inside interpolation so the eager lexer can fold the complete string;
+  # parser demand still obeys the active expression context.
+  private enum LexScanUse
+    LegacyProjection
+    ParserDemand
+  end
+
   # The base scanner grammar and expression delimiter permissions compose
   # independently. A ternary scope must survive nested postfix/type decisions.
   private struct LexScanContext
@@ -304,6 +313,11 @@ module AdamasV2
     Trivia
     Unsupported
     Error
+    StringOpen
+    StringText
+    InterpolationOpen
+    InterpolationClose
+    StringClose
   end
 
   # A scan event intentionally carries no public item identity. IDs are
@@ -345,6 +359,26 @@ module AdamasV2
     def self.error(diagnostic : LexDiagnostic, start_byte : Int32, finish_byte : Int32) : self
       new(LexScanCandidateKind::Error, start_byte, finish_byte, diagnostic: diagnostic)
     end
+
+    def self.string_open(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::StringOpen, start_byte, finish_byte)
+    end
+
+    def self.string_text(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::StringText, start_byte, finish_byte)
+    end
+
+    def self.interpolation_open(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::InterpolationOpen, start_byte, finish_byte)
+    end
+
+    def self.interpolation_close(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::InterpolationClose, start_byte, finish_byte)
+    end
+
+    def self.string_close(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::StringClose, start_byte, finish_byte)
+    end
   end
 
   # Persistent reverse history makes a scan checkpoint cheap to retain and
@@ -369,11 +403,17 @@ module AdamasV2
     getter position : Int32
     getter status : LexStatus
     getter history : LexScanHistory?
+    getter string_frames : LexStringFrameStack
     getter revision_id : SourceRevisionId
+    @terminal_string_error : Bool
 
     @owner_token : LexScanOwner
 
-    def initialize(@owner_token : LexScanOwner, @revision_id : SourceRevisionId, @position : Int32, @status : LexStatus, @history : LexScanHistory?)
+    def initialize(@owner_token : LexScanOwner, @revision_id : SourceRevisionId, @position : Int32, @status : LexStatus, @history : LexScanHistory?, @string_frames : LexStringFrameStack = LexStringFrameStack.new, @terminal_string_error : Bool = false)
+    end
+
+    def terminal_string_error? : Bool
+      @terminal_string_error
     end
 
     def validate_for!(owner_token : LexScanOwner, revision : SourceRevision) : Nil
@@ -381,8 +421,15 @@ module AdamasV2
       raise ArgumentError.new("scan checkpoint belongs to another source revision") unless @revision_id == revision.id
     end
 
-    def advance(position : Int32, status : LexStatus, history : LexScanHistory?) : LexScanCheckpoint
-      LexScanCheckpoint.new(@owner_token, @revision_id, position, status, history)
+    def same?(other : LexScanCheckpoint) : Bool
+      @owner_token.same?(other.@owner_token) && @revision_id == other.revision_id &&
+        @position == other.position && @status == other.status &&
+        @history == other.history && @string_frames.same?(other.string_frames) &&
+        @terminal_string_error == other.terminal_string_error?
+    end
+
+    def advance(position : Int32, status : LexStatus, history : LexScanHistory?, string_frames : LexStringFrameStack, terminal_string_error : Bool = false) : LexScanCheckpoint
+      LexScanCheckpoint.new(@owner_token, @revision_id, position, status, history, string_frames, terminal_string_error)
     end
   end
 

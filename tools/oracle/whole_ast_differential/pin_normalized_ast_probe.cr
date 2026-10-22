@@ -10,8 +10,8 @@ class ProjectionUnsupported < Exception
   end
 end
 
-RECORD_SCHEMA   = "common-control-ast-record/v2"
-MANIFEST_SCHEMA = "common-control-ast-diff/v1"
+RECORD_SCHEMA   = "common-control-ast-record/v3"
+MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 
 def jstr(value : String) : JSON::Any
   JSON::Any.new(value)
@@ -59,26 +59,35 @@ def normalize_sequence(nodes : Array(Crystal::ASTNode)) : JSON::Any
   end
 end
 
-def normalize_root_kind(node : Crystal::ASTNode) : String
-  case node
-  when Crystal::Nop           then "nop"
-  when Crystal::NumberLiteral then "number"
-  when Crystal::BoolLiteral   then "bool"
-  when Crystal::Var           then "var"
-  when Crystal::Expressions
-    node.keyword == Crystal::Expressions::Keyword::Paren ? "group" : "seq"
-  when Crystal::Call   then "call"
-  when Crystal::If     then "if"
-  when Crystal::Unless then "unless"
-  when Crystal::Case   then "case"
-  else
-    raise ProjectionUnsupported.new("unmapped Pin parser root: #{node.class}")
-  end
+def normalize_root(node : Crystal::ASTNode) : JSON::Any
+  normalized = normalize(node)
+  jnode("root", {"kind" => jstr(normalized["tag"].as_s), "value" => normalized})
 end
 
-def normalize_root(node : Crystal::ASTNode) : JSON::Any
-  kind = normalize_root_kind(node)
-  jnode("root", {"kind" => jstr(kind), "value" => normalize(node)})
+def append_interpolation_piece(pieces : Array(JSON::Any), piece : JSON::Any) : Nil
+  if piece["tag"].as_s == "string"
+    text = piece["value"].as_s
+    return if text.empty?
+    if previous = pieces.last?
+      if previous["tag"].as_s == "string"
+        pieces.pop
+        pieces << jnode("string", {"value" => jstr(previous["value"].as_s + text)})
+        return
+      end
+    end
+  end
+  pieces << piece
+end
+
+def normalize_interpolation(expressions : Array(Crystal::ASTNode)) : JSON::Any
+  pieces = [] of JSON::Any
+  expressions.each do |expression|
+    append_interpolation_piece(pieces, normalize(expression))
+  end
+  if pieces.all? { |piece| piece["tag"].as_s == "string" }
+    return jnode("string", {"value" => jstr(pieces.map { |piece| piece["value"].as_s }.join)})
+  end
+  jnode("interpolated", {"pieces" => jarr(pieces)})
 end
 
 def normalize(node : Crystal::ASTNode) : JSON::Any
@@ -95,6 +104,10 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     jnode("bool", {"value" => jbool(node.value)})
   when Crystal::Var
     jnode("var", {"name" => jstr(node.name)})
+  when Crystal::StringLiteral
+    jnode("string", {"value" => jstr(node.value)})
+  when Crystal::StringInterpolation
+    normalize_interpolation(node.expressions)
   when Crystal::Expressions
     case node.keyword
     when Crystal::Expressions::Keyword::None

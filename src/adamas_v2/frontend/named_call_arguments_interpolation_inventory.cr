@@ -16,6 +16,39 @@ module AdamasV2
     end
   end
 
+  # One literal token encountered at the current interpolation-code depth.
+  # Child interpolation ranges belong to this opaque source atom and are
+  # scanned as independent expression scopes by RevisionLexicalFacts.
+  private struct NamedCallArgumentsLexicalAtomFact
+    getter start_byte : Int64
+    getter finish_byte : Int64
+    getter kind : String
+
+    @interpolation_ranges : Array(Tuple(Int64, Int64))
+
+    def initialize(@start_byte : Int64, @finish_byte : Int64, @kind : String, interpolation_ranges : Array(Tuple(Int64, Int64)))
+      @interpolation_ranges = interpolation_ranges.dup
+    end
+
+    def interpolation_ranges : Array(Tuple(Int64, Int64))
+      @interpolation_ranges.dup
+    end
+  end
+
+  private struct NamedCallArgumentsLexicalAtomScanFact
+    getter complete : Bool
+
+    @atoms : Array(NamedCallArgumentsLexicalAtomFact)
+
+    def initialize(atoms : Array(NamedCallArgumentsLexicalAtomFact), @complete : Bool)
+      @atoms = atoms.dup
+    end
+
+    def atoms : Array(NamedCallArgumentsLexicalAtomFact)
+      @atoms.dup
+    end
+  end
+
   private struct NamedCallArgumentsInterpolationKeywordFact
     getter complete : Bool
 
@@ -93,20 +126,25 @@ module AdamasV2
     def initialize(@revision : SourceRevision)
     end
 
-    def scan_quoted(start : Int64, quote : UInt8) : NamedCallArgumentsLiteralScanFact
+    def scan_quoted(start : Int64, quote : UInt8, end_byte : Int64) : NamedCallArgumentsLiteralScanFact
       bytes = @revision.bytes
-      triple = quote == 0x22_u8 && triple_quote_at?(bytes, start, quote)
+      triple = quote == 0x22_u8 && triple_quote_at?(bytes, start, quote, end_byte)
       frames = [] of NamedCallArgumentsInterpolationFrame
       frames << NamedCallArgumentsInterpolationFrame.new(
         QUOTED_FRAME, quote, quote, false, triple, 0, -1_i64, false, quote == 0x22_u8
       )
-      finish, ranges, complete = scan_frames(frames, start + (triple ? 3 : 1))
+      finish, ranges, complete = scan_frames(
+        frames,
+        start + (triple ? 3 : 1),
+        LexStringFrameStack.new.push_string(start.to_i32),
+        end_byte,
+      )
       NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete)
     end
 
-    def scan_percent(start : Int64) : NamedCallArgumentsLiteralScanFact
+    def scan_percent(start : Int64, end_byte : Int64) : NamedCallArgumentsLiteralScanFact
       bytes = @revision.bytes
-      opening = percent_literal_opening(bytes, start)
+      opening = percent_literal_opening(bytes, start, end_byte)
       unless opening
         return NamedCallArgumentsLiteralScanFact.new(start + 1, [] of Tuple(Int64, Int64), false)
       end
@@ -115,17 +153,38 @@ module AdamasV2
       frames << NamedCallArgumentsInterpolationFrame.new(
         PERCENT_FRAME, opener, closer, paired, false, 1, -1_i64, false, interpolates
       )
-      finish, ranges, complete = scan_frames(frames, content_start)
+      finish, ranges, complete = scan_frames(
+        frames,
+        content_start,
+        LexStringFrameStack.new.push_string(start.to_i32),
+        end_byte,
+      )
       NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete)
     end
 
-    def scan_regex(start : Int64) : NamedCallArgumentsLiteralScanFact
+    def scan_regex(start : Int64, end_byte : Int64) : NamedCallArgumentsLiteralScanFact
       frames = [] of NamedCallArgumentsInterpolationFrame
       frames << NamedCallArgumentsInterpolationFrame.new(
         REGEX_FRAME, 0x2f_u8, 0x2f_u8, false, false, 0, -1_i64, false, true
       )
-      finish, ranges, complete = scan_frames(frames, start + 1)
+      finish, ranges, complete = scan_frames(
+        frames,
+        start + 1,
+        LexStringFrameStack.new.push_string(start.to_i32),
+        end_byte,
+      )
       NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete)
+    end
+
+    # Returns only opaque literals at the requested code scope. Nested literal
+    # contents are represented by interpolation ranges on their owning atom,
+    # so consumers can start a fresh lexical/control stack for each child.
+    def lexical_atoms(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsLexicalAtomScanFact
+      unless start_byte >= 0 && start_byte <= end_byte && end_byte <= @revision.byte_size
+        return NamedCallArgumentsLexicalAtomScanFact.new([] of NamedCallArgumentsLexicalAtomFact, false)
+      end
+      _tokens, atoms, _nested_ranges, complete = interpolation_tokens(start_byte, end_byte)
+      NamedCallArgumentsLexicalAtomScanFact.new(atoms, complete)
     end
 
     # Consumes only source ranges authenticated by the literal frame scanner.
@@ -146,7 +205,7 @@ module AdamasV2
         unless start_byte >= 0 && start_byte <= end_byte && end_byte <= @revision.byte_size
           return NamedCallArgumentsInterpolationKeywordFact.new(spans_by_keyword, false)
         end
-        tokens, nested_ranges, complete = interpolation_tokens(start_byte, end_byte)
+        tokens, _atoms, nested_ranges, complete = interpolation_tokens(start_byte, end_byte)
         return NamedCallArgumentsInterpolationKeywordFact.new(spans_by_keyword, false) unless complete
         tokens.each_with_index do |token, index|
           spellings.each do |spelling|
@@ -166,36 +225,84 @@ module AdamasV2
     private def scan_frames(
       frames : Array(NamedCallArgumentsInterpolationFrame),
       start_cursor : Int64,
+      initial_stack : LexStringFrameStack,
+      scope_end : Int64,
     ) : Tuple(Int64, Array(Tuple(Int64, Int64)), Bool)
       bytes = @revision.bytes
       ranges = [] of Tuple(Int64, Int64)
       cursor = start_cursor
-      while cursor < bytes.size && !frames.empty?
+      lexical_stack = initial_stack
+      while cursor < scope_end && !frames.empty?
         frame = frames.last
         byte = bytes[cursor.to_i32]
         if frame.kind == QUOTED_FRAME
-          if byte == 0x5c_u8
+          if !frame.triple && frame.opener == 0x22_u8
+            if cursor > Int32::MAX.to_i64
+              return {cursor, ranges, false}
+            end
+            run = LexStringInterpolationKernel.scan_text_run(@revision, cursor.to_i32)
+            return {run.finish_byte.to_i64, ranges, false} if run.finish_byte.to_i64 > scope_end
+            case run.boundary
+            when LexStringTextBoundaryKind::InterpolationOpen
+              interpolation_start = run.finish_byte.to_i64
+              lexical_stack = lexical_stack.push_interpolation(interpolation_start.to_i32)
+              frames << code_frame(interpolation_start + 2)
+              cursor = interpolation_start + 2
+            when LexStringTextBoundaryKind::StringClose
+              lexical_stack = LexStringInterpolationKernel.observe_code_item(
+                lexical_stack,
+                LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, cursor.to_i32),
+              ).stack
+              frames.pop
+              cursor = run.finish_byte.to_i64 + 1
+              mark_literal_closed(frames)
+            else
+              # Do not certify a bounded scan as a complete literal when the
+              # canonical text scanner reaches a guard or the end of source.
+              return {run.finish_byte.to_i64, ranges, false}
+            end
+          elsif byte == 0x5c_u8
             cursor += 1
-            cursor += codepoint_width(bytes, cursor.to_i32) if cursor < bytes.size
+            if cursor < scope_end
+              cursor += codepoint_width(bytes, cursor.to_i32)
+            else
+              return {cursor, ranges, false}
+            end
           elsif frame.triple && triple_quote_at?(bytes, cursor, frame.closer)
+            lexical_stack = LexStringInterpolationKernel.observe_code_item(
+              lexical_stack,
+              LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, cursor.to_i32),
+            ).stack
             frames.pop
             cursor += 3
             mark_literal_closed(frames)
           elsif !frame.triple && byte == frame.closer
+            lexical_stack = LexStringInterpolationKernel.observe_code_item(
+              lexical_stack,
+              LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, cursor.to_i32),
+            ).stack
             frames.pop
             cursor += 1
             mark_literal_closed(frames)
-          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor)
+          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor, scope_end)
+            lexical_stack = lexical_stack.push_interpolation(cursor.to_i32)
             frames << code_frame(cursor + 2)
             cursor += 2
           else
-            cursor += codepoint_width(bytes, cursor.to_i32)
+            width = codepoint_width(bytes, cursor.to_i32)
+            return {cursor, ranges, false} if cursor + width > scope_end
+            cursor += width
           end
         elsif frame.kind == PERCENT_FRAME
           if byte == 0x5c_u8
             cursor += 1
-            cursor += codepoint_width(bytes, cursor.to_i32) if cursor < bytes.size
-          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor)
+            if cursor < scope_end
+              cursor += codepoint_width(bytes, cursor.to_i32)
+            else
+              return {cursor, ranges, false}
+            end
+          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor, scope_end)
+            lexical_stack = lexical_stack.push_interpolation(cursor.to_i32)
             frames << code_frame(cursor + 2)
             cursor += 2
           elsif frame.paired && byte == frame.opener
@@ -205,16 +312,26 @@ module AdamasV2
             frame.depth -= 1
             cursor += 1
             if frame.depth <= 0
+              lexical_stack = LexStringInterpolationKernel.observe_code_item(
+                lexical_stack,
+                LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, (cursor - 1).to_i32),
+              ).stack
               frames.pop
               mark_literal_closed(frames)
             end
           else
-            cursor += codepoint_width(bytes, cursor.to_i32)
+            width = codepoint_width(bytes, cursor.to_i32)
+            return {cursor, ranges, false} if cursor + width > scope_end
+            cursor += width
           end
         elsif frame.kind == REGEX_FRAME
           if byte == 0x5c_u8
             cursor += 1
-            cursor += codepoint_width(bytes, cursor.to_i32) if cursor < bytes.size
+            if cursor < scope_end
+              cursor += codepoint_width(bytes, cursor.to_i32)
+            else
+              return {cursor, ranges, false}
+            end
           elsif byte == 0x5b_u8
             frame.paired = true
             cursor += 1
@@ -223,39 +340,62 @@ module AdamasV2
             cursor += 1
             # Pinned Crystal's string-mode lexer recognizes interpolation even
             # while a regex character class is open (for example `/[#{...}]/`).
-          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor)
+          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor, scope_end)
+            lexical_stack = lexical_stack.push_interpolation(cursor.to_i32)
             frames << code_frame(cursor + 2)
             cursor += 2
           elsif !frame.paired && byte == 0x2f_u8
             cursor += 1
-            while cursor < bytes.size && bytes[cursor.to_i32].in?(0x69_u8, 0x6d_u8, 0x78_u8)
+            while cursor < scope_end && bytes[cursor.to_i32].in?(0x69_u8, 0x6d_u8, 0x78_u8)
               cursor += 1
             end
+            lexical_stack = LexStringInterpolationKernel.observe_code_item(
+              lexical_stack,
+              LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, cursor.to_i32),
+            ).stack
             frames.pop
             mark_literal_closed(frames)
           else
-            cursor += codepoint_width(bytes, cursor.to_i32)
+            width = codepoint_width(bytes, cursor.to_i32)
+            return {cursor, ranges, false} if cursor + width > scope_end
+            cursor += width
           end
         else
           if byte.in?(0x20_u8, 0x09_u8, 0x0c_u8, 0x0a_u8, 0x0d_u8)
-            cursor = consume_newline(bytes, cursor) if byte.in?(0x0a_u8, 0x0d_u8)
-            cursor += 1 if byte.in?(0x20_u8, 0x09_u8, 0x0c_u8)
+            if byte.in?(0x0a_u8, 0x0d_u8)
+              if byte == 0x0d_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x0a_u8
+                return {cursor, ranges, false} if cursor + 2 > scope_end
+                cursor += 2
+              else
+                cursor += 1
+              end
+              frame.last_can_end = false
+            else
+              cursor += 1
+            end
           elsif byte == 0x23_u8
-            cursor = skip_comment(bytes, cursor)
+            cursor = skip_comment(bytes, cursor, scope_end)
+          elsif byte == 0x3c_u8 && cursor + 1 < scope_end && bytes[(cursor + 1).to_i32] == 0x3c_u8 &&
+                heredoc_introducer_at?(bytes, cursor, scope_end)
+            # Heredoc bodies are not framed by this bounded inventory. Do not
+            # let their contents contribute source-owner facts.
+            return {cursor, ranges, false}
           elsif byte == 0x22_u8
-            nested_triple = triple_quote_at?(bytes, cursor, byte)
+            nested_triple = triple_quote_at?(bytes, cursor, byte, scope_end)
+            lexical_stack = lexical_stack.push_string(cursor.to_i32)
             frames << NamedCallArgumentsInterpolationFrame.new(
               QUOTED_FRAME, byte, byte, false, nested_triple, 0, -1_i64, false, true
             )
             cursor += nested_triple ? 3 : 1
           elsif byte == 0x27_u8
-            next_cursor = skip_character(bytes, cursor)
-            return {bytes.size.to_i64, ranges, false} if next_cursor <= cursor || next_cursor > bytes.size
+            next_cursor = skip_character(bytes, cursor, scope_end)
+            return {cursor, ranges, false} unless next_cursor && next_cursor > cursor && next_cursor <= scope_end
             cursor = next_cursor
             frame.last_can_end = true
           elsif byte == 0x25_u8 && !frame.last_can_end
-            if opening = percent_literal_opening(bytes, cursor)
+            if opening = percent_literal_opening(bytes, cursor, scope_end)
               content_start, opener, closer, paired, interpolates = opening
+              lexical_stack = lexical_stack.push_string(cursor.to_i32)
               frames << NamedCallArgumentsInterpolationFrame.new(
                 PERCENT_FRAME, opener, closer, paired, false, 1, -1_i64, false, interpolates
               )
@@ -264,58 +404,75 @@ module AdamasV2
               cursor += 1
               frame.last_can_end = false
             end
-          elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//") && !frame.last_can_end
+          elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//", scope_end) && !frame.last_can_end
+            lexical_stack = lexical_stack.push_string(cursor.to_i32)
             frames << NamedCallArgumentsInterpolationFrame.new(
               REGEX_FRAME, 0x2f_u8, 0x2f_u8, false, false, 0, -1_i64, false, true
             )
             cursor += 1
           elsif byte == 0x40_u8 || byte == 0x24_u8
-            cursor = skip_variable(bytes, cursor)
+            cursor = skip_variable(bytes, cursor, scope_end)
             frame.last_can_end = true
           elsif identifier_start_byte?(byte)
             token_start = cursor
-            cursor = skip_identifier(bytes, cursor)
+            cursor = skip_identifier(bytes, cursor, scope_end)
             token = NamedCallArgumentsInterpolationToken.new(
               String.new(bytes[token_start.to_i32...cursor.to_i32]), token_start, cursor, true, false
             )
             frame.last_can_end = token_can_end_expression?(token)
           elsif byte.in?(0x30_u8..0x39_u8)
-            cursor = skip_number(bytes, cursor)
+            cursor = skip_number(bytes, cursor, scope_end)
             frame.last_can_end = true
           elsif byte == 0x7b_u8
-            frame.depth += 1
+            lexical_stack = LexStringInterpolationKernel.observe_code_item(
+              lexical_stack,
+              LexStringFrameItem.new(LexStringFrameItemKind::OpenBrace, cursor.to_i32),
+            ).stack
             frame.last_can_end = false
             cursor += 1
           elsif byte == 0x7d_u8
-            frame.depth -= 1
+            transition = LexStringInterpolationKernel.observe_code_item(
+              lexical_stack,
+              LexStringFrameItem.new(LexStringFrameItemKind::CloseBrace, cursor.to_i32),
+            )
+            lexical_stack = transition.stack
             cursor += 1
-            if frame.depth <= 0
-              ranges << {frame.interpolation_start, cursor - 1} if frame.interpolation_start >= 0
+            if transition.interpolation_close?
+              # Export only direct children of the literal passed to this scan.
+              # Nested string interpolations are discovered when their owning
+              # string atom is scanned independently by RevisionLexicalFacts.
+              ranges << {frame.interpolation_start, cursor - 1} if frame.interpolation_start >= 0 && frames.size == 2
               frames.pop
+              lexical_stack = lexical_stack.pop
               mark_literal_closed(frames)
             else
               frame.last_can_end = true
             end
           else
-            if pair = pair_token(bytes, cursor)
+            if pair = pair_token(bytes, cursor, scope_end)
+              return {cursor, ranges, false} if cursor + pair.bytesize > scope_end
               cursor += pair.bytesize
               frame.last_can_end = pair.in?(")", "]", "}")
             else
               frame.last_can_end = byte.in?(0x29_u8, 0x5d_u8)
-              cursor += codepoint_width(bytes, cursor.to_i32)
+              width = codepoint_width(bytes, cursor.to_i32)
+              return {cursor, ranges, false} if cursor + width > scope_end
+              cursor += width
             end
           end
         end
+        return {cursor, ranges, false} if cursor > scope_end
       end
-      {cursor, ranges, frames.empty?}
+      {cursor, ranges, frames.empty? && lexical_stack.empty?}
     end
 
     private def interpolation_tokens(
       start_byte : Int64,
       end_byte : Int64,
-    ) : Tuple(Array(NamedCallArgumentsInterpolationToken), Array(Tuple(Int64, Int64)), Bool)
+    ) : Tuple(Array(NamedCallArgumentsInterpolationToken), Array(NamedCallArgumentsLexicalAtomFact), Array(Tuple(Int64, Int64)), Bool)
       bytes = @revision.bytes
       tokens = [] of NamedCallArgumentsInterpolationToken
+      atoms = [] of NamedCallArgumentsLexicalAtomFact
       nested_ranges = [] of Tuple(Int64, Int64)
       cursor = start_byte
       line_before = false
@@ -325,56 +482,66 @@ module AdamasV2
           cursor += 1
           next
         elsif byte.in?(0x0a_u8, 0x0d_u8)
-          cursor = consume_newline(bytes, cursor)
-          return {tokens, nested_ranges, false} if cursor > end_byte
+          cursor = consume_newline(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} if cursor > end_byte
           line_before = true
           next
         elsif byte == 0x23_u8
-          cursor = skip_comment(bytes, cursor)
-          return {tokens, nested_ranges, false} if cursor > end_byte
+          cursor = skip_comment(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} if cursor > end_byte
           next
+        end
+
+        if byte == 0x3c_u8 && cursor + 1 < end_byte && bytes[(cursor + 1).to_i32] == 0x3c_u8 &&
+           heredoc_introducer_at?(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false}
         end
 
         token_start = cursor
         text = ""
         identifier = false
         if byte == 0x22_u8
-          fact = scan_quoted(cursor, byte)
-          return {tokens, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
+          fact = scan_quoted(cursor, byte, end_byte)
+          return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
+          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "string", fact.interpolation_ranges)
           cursor = fact.finish_byte
           text = "<literal>"
         elsif byte == 0x27_u8
-          cursor = skip_character(bytes, cursor)
-          return {tokens, nested_ranges, false} if cursor <= token_start || cursor > end_byte
+          next_cursor = skip_character(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} unless next_cursor && next_cursor > token_start && next_cursor <= end_byte
+          cursor = next_cursor
+          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, cursor, "character", [] of Tuple(Int64, Int64))
           text = "<literal>"
-        elsif byte == 0x25_u8 && !can_end_expression?(tokens.last?)
-          fact = scan_percent(cursor)
-          return {tokens, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
+        elsif byte == 0x25_u8 && (!can_end_expression?(tokens.last?) || line_before)
+          fact = scan_percent(cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
+          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "percent", fact.interpolation_ranges)
           cursor = fact.finish_byte
           text = "<literal>"
-        elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//") && !can_end_expression?(tokens.last?)
-          fact = scan_regex(cursor)
-          return {tokens, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
+        elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//", end_byte) && (!can_end_expression?(tokens.last?) || line_before)
+          fact = scan_regex(cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
+          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "regex", fact.interpolation_ranges)
           cursor = fact.finish_byte
           text = "<literal>"
         elsif byte == 0x40_u8 || byte == 0x24_u8
-          cursor = skip_variable(bytes, cursor)
-          return {tokens, nested_ranges, false} if cursor > end_byte
+          cursor = skip_variable(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} if cursor > end_byte
           text = "<literal>"
         elsif identifier_start_byte?(byte)
-          cursor = skip_identifier(bytes, cursor)
-          return {tokens, nested_ranges, false} if cursor > end_byte
+          cursor = skip_identifier(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} if cursor > end_byte
           text = String.new(bytes[token_start.to_i32...cursor.to_i32])
           identifier = true
         elsif byte.in?(0x30_u8..0x39_u8)
-          cursor = skip_number(bytes, cursor)
-          return {tokens, nested_ranges, false} if cursor > end_byte
+          cursor = skip_number(bytes, cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} if cursor > end_byte
           text = "<literal>"
         else
-          if pair = pair_token(bytes, cursor)
+          if pair = pair_token(bytes, cursor, end_byte)
             text = pair
             cursor += pair.bytesize
           else
@@ -382,13 +549,13 @@ module AdamasV2
             cursor += width
             text = String.new(bytes[token_start.to_i32...cursor.to_i32])
           end
-          return {tokens, nested_ranges, false} if cursor > end_byte
+          return {tokens, atoms, nested_ranges, false} if cursor > end_byte
         end
         tokens << NamedCallArgumentsInterpolationToken.new(text, token_start, cursor, identifier, line_before)
-        return {tokens, nested_ranges, false} if tokens.size.to_i64 > end_byte - start_byte
+        return {tokens, atoms, nested_ranges, false} if tokens.size.to_i64 > end_byte - start_byte
         line_before = false
       end
-      {tokens, nested_ranges, true}
+      {tokens, atoms, nested_ranges, true}
     end
 
     private def keyword_token?(tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32, spelling : String) : Bool
@@ -419,14 +586,14 @@ module AdamasV2
       end
     end
 
-    private def percent_literal_opening(bytes : Bytes, start : Int64) : Tuple(Int64, UInt8, UInt8, Bool, Bool)?
+    private def percent_literal_opening(bytes : Bytes, start : Int64, limit : Int64) : Tuple(Int64, UInt8, UInt8, Bool, Bool)?
       cursor = start + 1
       kind = 0_u8
-      if cursor < bytes.size && bytes[cursor.to_i32].in?(0x71_u8, 0x51_u8, 0x77_u8, 0x57_u8, 0x69_u8, 0x49_u8, 0x78_u8, 0x72_u8)
+      if cursor < limit && bytes[cursor.to_i32].in?(0x71_u8, 0x51_u8, 0x77_u8, 0x57_u8, 0x69_u8, 0x49_u8, 0x78_u8, 0x72_u8)
         kind = bytes[cursor.to_i32]
         cursor += 1
       end
-      return nil if cursor >= bytes.size
+      return nil if cursor >= limit
       opener = bytes[cursor.to_i32]
       return nil if opener.in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8) || identifier_part_byte?(opener)
       closer = case opener
@@ -440,75 +607,77 @@ module AdamasV2
       {cursor + 1, opener, closer, opener != closer, interpolates}
     end
 
-    private def skip_character(bytes : Bytes, start : Int64) : Int64
-      return bytes.size.to_i64 if start > Int32::MAX.to_i64
-      if CharacterLiteralSourceShape.deferred_escape?(bytes, start.to_i32)
-        return bytes.size.to_i64
-      end
-      if literal = CharacterLiteralSourceShape.read(bytes, start.to_i32)
-        return literal.finish_byte.to_i64
-      end
-      CharacterLiteralSourceShape.malformed_finish_byte(bytes, start.to_i32).to_i64
+    private def skip_character(bytes : Bytes, start : Int64, limit : Int64) : Int64?
+      return nil if start > Int32::MAX.to_i64 || start >= limit
+      return nil if CharacterLiteralSourceShape.deferred_escape?(bytes, start.to_i32)
+      literal = CharacterLiteralSourceShape.read(bytes, start.to_i32) || return nil
+      finish = literal.finish_byte.to_i64
+      finish <= limit ? finish : nil
     end
 
-    private def skip_comment(bytes : Bytes, start : Int64) : Int64
+    private def skip_comment(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start
-      while cursor < bytes.size && !bytes[cursor.to_i32].in?(0x0a_u8, 0x0d_u8)
+      while cursor < limit && !bytes[cursor.to_i32].in?(0x0a_u8, 0x0d_u8)
         cursor += codepoint_width(bytes, cursor.to_i32)
       end
       cursor
     end
 
-    private def skip_variable(bytes : Bytes, start : Int64) : Int64
+    private def skip_variable(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start + 1
-      cursor += 1 if bytes[start.to_i32] == 0x40_u8 && cursor < bytes.size && bytes[cursor.to_i32] == 0x40_u8
-      return cursor unless cursor < bytes.size && identifier_start_byte?(bytes[cursor.to_i32])
-      skip_identifier(bytes, cursor)
+      cursor += 1 if bytes[start.to_i32] == 0x40_u8 && cursor < limit && bytes[cursor.to_i32] == 0x40_u8
+      return cursor unless cursor < limit && identifier_start_byte?(bytes[cursor.to_i32])
+      skip_identifier(bytes, cursor, limit)
     end
 
-    private def skip_identifier(bytes : Bytes, start : Int64) : Int64
+    private def skip_identifier(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start + codepoint_width(bytes, start.to_i32)
-      while cursor < bytes.size && identifier_part_byte?(bytes[cursor.to_i32])
+      while cursor < limit && identifier_part_byte?(bytes[cursor.to_i32])
         cursor += codepoint_width(bytes, cursor.to_i32)
       end
-      if cursor < bytes.size && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
-         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3d_u8)
+      if cursor < limit && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
+         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < limit && bytes[(cursor + 1).to_i32] == 0x3d_u8)
         cursor += 1
       end
       cursor
     end
 
-    private def skip_number(bytes : Bytes, start : Int64) : Int64
+    private def skip_number(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start
-      while cursor < bytes.size && identifier_part_byte?(bytes[cursor.to_i32])
+      while cursor < limit && identifier_part_byte?(bytes[cursor.to_i32])
         byte = bytes[cursor.to_i32]
         cursor += byte >= 0x80_u8 ? codepoint_width(bytes, cursor.to_i32) : 1_i64
       end
       cursor
     end
 
-    private def consume_newline(bytes : Bytes, start : Int64) : Int64
-      bytes[start.to_i32] == 0x0d_u8 && start + 1 < bytes.size && bytes[(start + 1).to_i32] == 0x0a_u8 ? start + 2 : start + 1
+    private def consume_newline(bytes : Bytes, start : Int64, limit : Int64) : Int64
+      bytes[start.to_i32] == 0x0d_u8 && start + 1 < limit && bytes[(start + 1).to_i32] == 0x0a_u8 ? start + 2 : start + 1
     end
 
-    private def pair_token(bytes : Bytes, start : Int64) : String?
+    private def pair_token(bytes : Bytes, start : Int64, limit : Int64 = bytes.size.to_i64) : String?
       PAIRS.each do |candidate|
-        return candidate if pair_at?(bytes, start, candidate)
+        return candidate if pair_at?(bytes, start, candidate, limit)
       end
       nil
     end
 
-    private def pair_at?(bytes : Bytes, start : Int64, value : String) : Bool
-      return false if start + value.bytesize > bytes.size
+    private def pair_at?(bytes : Bytes, start : Int64, value : String, limit : Int64 = bytes.size.to_i64) : Bool
+      return false if start + value.bytesize > limit
       value.bytes.each_with_index.all? { |byte, offset| bytes[(start + offset).to_i32] == byte }
     end
 
-    private def triple_quote_at?(bytes : Bytes, start : Int64, quote : UInt8) : Bool
-      start + 2 < bytes.size && bytes[start.to_i32] == quote && bytes[(start + 1).to_i32] == quote && bytes[(start + 2).to_i32] == quote
+    private def triple_quote_at?(bytes : Bytes, start : Int64, quote : UInt8, limit : Int64 = bytes.size.to_i64) : Bool
+      start + 2 < limit && bytes[start.to_i32] == quote && bytes[(start + 1).to_i32] == quote && bytes[(start + 2).to_i32] == quote
     end
 
-    private def interpolation_opener_at?(bytes : Bytes, start : Int64) : Bool
-      start + 1 < bytes.size && bytes[start.to_i32] == 0x23_u8 && bytes[(start + 1).to_i32] == 0x7b_u8
+    private def interpolation_opener_at?(bytes : Bytes, start : Int64, limit : Int64 = bytes.size.to_i64) : Bool
+      start + 1 < limit && bytes[start.to_i32] == 0x23_u8 && bytes[(start + 1).to_i32] == 0x7b_u8
+    end
+
+    private def heredoc_introducer_at?(bytes : Bytes, start : Int64, limit : Int64) : Bool
+      return false if start + 2 >= limit
+      bytes[(start + 2).to_i32].in?(0x2d_u8, 0x7e_u8, 0x22_u8, 0x27_u8)
     end
 
     private def identifier_start_byte?(byte : UInt8) : Bool

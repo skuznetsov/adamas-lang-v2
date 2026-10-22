@@ -240,6 +240,7 @@ module AdamasV2
         @session.consume_item
         children = [base]
         skip_generic_trivia
+        reject_nonplain_string_generic_argument
 
         if first_argument = @session.current_token
           if first_argument.kind.right_paren?
@@ -309,6 +310,7 @@ module AdamasV2
           if delimiter.kind.comma?
             @session.consume_item
             skip_generic_trivia
+            reject_nonplain_string_generic_argument
             next_item = @session.current_token
             unless next_item
               item = @session.current_item
@@ -350,6 +352,15 @@ module AdamasV2
       while item = @session.current_item
         break unless item.is_a?(ParseTrivia)
         @session.consume_item
+      end
+    end
+
+    private def reject_nonplain_string_generic_argument : Nil
+      if string_open = @session.current_item.as?(ParseStringOpen)
+        @session.unsupported(
+          string_open.span,
+          "non-plain string generic arguments are outside the supported type grammar"
+        )
       end
     end
 

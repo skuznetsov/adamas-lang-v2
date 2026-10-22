@@ -216,6 +216,16 @@ module AdamasV2
     ) : NodeRef
       skip_horizontal_and_comments
       item = @session.expression_start_item(context)
+      if item.is_a?(ParseStringOpen)
+        return parse_expression(
+          context,
+          allow_specialized_assignments,
+          true,
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments,
+          statement_slot: slot
+        )
+      end
       unless token = item.as?(ParseToken)
         if item
           if item.is_a?(ParseTrivia) && item.kind.newline?

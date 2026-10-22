@@ -264,6 +264,62 @@ describe AdamasV2::Lexer do
     end
   end
 
+  it "rejects a fabricated unterminated-string diagnostic inside a closed string" do
+    source = "\"valid\""
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://forged-string-diagnostic", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    arena = AdamasV2::ArenaId.create(revision, "lexer")
+    coverage = AdamasV2::RawByteRange.new(revision, 0, source.bytesize.to_i64)
+    forged = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0)),
+      AdamasV2::SourceSpan.new(revision, 0, source.bytesize.to_i64),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::UnterminatedString,
+        "Unterminated string literal",
+        AdamasV2::RawByteRange.new(revision, 0, 1)
+      )
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        revision,
+        AdamasV2::LexStatus::LexicalError,
+        arena,
+        [forged] of AdamasV2::LexItem,
+        [coverage],
+        AdamasV2::SourceSpan.new(revision, source.bytesize.to_i64, source.bytesize.to_i64)
+      )
+    end
+  end
+
+  it "rejects an unterminated-string diagnostic over a guarded escape suffix" do
+    source = Bytes[0x22_u8, 0x61_u8, 0x5c_u8, 0x71_u8]
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://forged-unsupported-escape-diagnostic", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    arena = AdamasV2::ArenaId.create(revision, "lexer")
+    coverage = AdamasV2::RawByteRange.new(revision, 0, source.size.to_i64)
+    forged = AdamasV2::LexError.new(
+      AdamasV2::LexItemId.new(AdamasV2::NodeRef.new(arena, 0)),
+      AdamasV2::SourceSpan.new(revision, 0, source.size.to_i64),
+      AdamasV2::LexDiagnostic.new(
+        AdamasV2::LexDiagnosticCode::UnterminatedString,
+        "Unterminated string literal",
+        AdamasV2::RawByteRange.new(revision, 0, 1)
+      )
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::LexedRevision.new(
+        revision,
+        AdamasV2::LexStatus::LexicalError,
+        arena,
+        [forged] of AdamasV2::LexItem,
+        [coverage],
+        AdamasV2::SourceSpan.new(revision, source.size.to_i64, source.size.to_i64)
+      )
+    end
+  end
+
   it "preserves invalid UTF-8 precedence when the first byte is a character delimiter" do
     source = Bytes[0x27_u8, 0xff_u8, 0x27_u8]
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://invalid-character-encoding", "root")
@@ -276,21 +332,84 @@ describe AdamasV2::Lexer do
     result.invalid_encoding.not_nil!.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::InvalidEncoding)
   end
 
-  it "keeps escaped, interpolated, and multiline strings outside the plain slice" do
-    sources = [
-      String.new(Bytes[0x22_u8, 0x61_u8, 0x5c_u8, 0x6e_u8, 0x62_u8, 0x22_u8]),
-      String.new(Bytes[0x22_u8, 0x23_u8, 0x7b_u8, 0x78_u8, 0x7d_u8, 0x22_u8]),
-      String.new(Bytes[0x22_u8, 0x61_u8, 0x0a_u8, 0x62_u8, 0x22_u8]),
-    ]
-    sources.each do |source|
-      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-string", "root")
-      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
-      result = AdamasV2::Lexer.new(revision).lex
+  it "keeps escaped string payload raw in the public legacy token" do
+    source = String.new(Bytes[0x22_u8, 0x61_u8, 0x5c_u8, 0x6e_u8, 0x62_u8, 0x22_u8])
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://escaped-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
 
-      result.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
-      result.items.last.as(AdamasV2::LexUnsupported).span.start_byte.should eq(0_i64)
-      result.reconstruct(revision).should eq(source.to_slice)
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    result.items.size.should eq(1)
+    token = result.items.first.as(AdamasV2::LexToken)
+    token.kind.should eq(AdamasV2::LexTokenKind::StringLiteral)
+    token.value.should eq(String.new(Bytes[0x61_u8, 0x5c_u8, 0x6e_u8, 0x62_u8]))
+    token.raw_bytes(revision).should eq(source.to_slice)
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "keeps raw multiline strings outside the plain slice" do
+    source = String.new(Bytes[0x22_u8, 0x61_u8, 0x0a_u8, 0x62_u8, 0x22_u8])
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
+    result.items.last.as(AdamasV2::LexUnsupported).span.start_byte.should eq(0_i64)
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "lexes a closed interpolation as one raw public string token" do
+    source = String.new(Bytes[0x22_u8, 0x23_u8, 0x7b_u8, 0x6e_u8, 0x61_u8, 0x6d_u8, 0x65_u8, 0x7d_u8, 0x22_u8])
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://interpolated-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    result.items.size.should eq(1)
+    token = result.items.first.as(AdamasV2::LexToken)
+    token.kind.should eq(AdamasV2::LexTokenKind::StringLiteral)
+    token.value.should eq(String.new(Bytes[0x23_u8, 0x7b_u8, 0x6e_u8, 0x61_u8, 0x6d_u8, 0x65_u8, 0x7d_u8]))
+    token.span.start_byte.should eq(0_i64)
+    token.span.end_byte.should eq(source.bytesize.to_i64)
+    result.raw_ledger.map { |range| {range.start_byte, range.end_byte} }.should eq([{0_i64, source.bytesize.to_i64}])
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "projects nested arrays, blocks, and comment braces as one dense legacy token" do
+    source = String.build do |io|
+      io << '"' << '#' << '{'
+      io << "[1].map { [2].map { 3 } } # } fake close\n}tail"
+      io << '"'
     end
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://nested-interpolation-projection", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    result.items.size.should eq(1)
+    token = result.items.first.as(AdamasV2::LexToken)
+    token.kind.should eq(AdamasV2::LexTokenKind::StringLiteral)
+    token.value.should eq(source.byte_slice(1, source.bytesize - 2))
+    token.id.node_ref.index.should eq(0_i64)
+    result.raw_ledger.map { |range| {range.start_byte, range.end_byte} }.should eq([{0_i64, source.bytesize.to_i64}])
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "projects an empty interpolation as a complete raw legacy token" do
+    source = String.build do |io|
+      io << '"' << '#' << '{' << '}' << '"'
+    end
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://empty-interpolation-projection", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    result.items.size.should eq(1)
+    token = result.items.first.as(AdamasV2::LexToken)
+    token.kind.should eq(AdamasV2::LexTokenKind::StringLiteral)
+    token.value.should eq(String.new(Bytes[0x23_u8, 0x7b_u8, 0x7d_u8]))
+    token.id.node_ref.index.should eq(0_i64)
+    result.reconstruct(revision).should eq(source.to_slice)
   end
 
   it "reports a NUL inside a quoted string as an unterminated-string error at the NUL" do
@@ -323,6 +442,63 @@ describe AdamasV2::Lexer do
     error.diagnostic.offending_range.start_byte.should eq(0_i64)
     error.diagnostic.offending_range.end_byte.should eq(1_i64)
     result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "classifies a final unmatched string backslash as an unterminated quote" do
+    source = String.new(Bytes[0x22_u8, 0x74_u8, 0x65_u8, 0x78_u8, 0x74_u8, 0x5c_u8])
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://eof-string-final-backslash", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::LexicalError)
+    result.items.size.should eq(1)
+    error = result.items.first.as(AdamasV2::LexError)
+    error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::UnterminatedString)
+    error.span.start_byte.should eq(0_i64)
+    error.span.end_byte.should eq(source.bytesize.to_i64)
+    error.diagnostic.offending_range.start_byte.should eq(0_i64)
+    error.diagnostic.offending_range.end_byte.should eq(1_i64)
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
+  it "keeps an escaped prefix before an embedded NUL in one unterminated-string projection" do
+    source = Bytes[0x22_u8, 0x61_u8, 0x5c_u8, 0x6e_u8, 0x00_u8, 0x62_u8, 0x22_u8]
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://escaped-prefix-nul-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::LexicalError)
+    result.items.size.should eq(1)
+    error = result.items.first.as(AdamasV2::LexError)
+    error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::UnterminatedString)
+    error.span.start_byte.should eq(0_i64)
+    error.span.end_byte.should eq(source.size.to_i64)
+    error.diagnostic.offending_range.start_byte.should eq(4_i64)
+    error.diagnostic.offending_range.end_byte.should eq(5_i64)
+    result.reconstruct(revision).should eq(source)
+  end
+
+  it "keeps escaped text before a nested interpolation NUL source-authenticated" do
+    source = Bytes[
+      0x22_u8, 0x6f_u8, 0x75_u8, 0x74_u8, 0x65_u8, 0x72_u8, 0x20_u8,
+      0x23_u8, 0x7b_u8,
+      0x22_u8, 0x69_u8, 0x6e_u8, 0x6e_u8, 0x65_u8, 0x72_u8,
+      0x5c_u8, 0x6e_u8, 0x00_u8, 0x74_u8, 0x61_u8, 0x69_u8, 0x6c_u8,
+      0x22_u8, 0x7d_u8, 0x22_u8,
+    ]
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://nested-escaped-prefix-nul-string", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::LexicalError)
+    result.items.size.should eq(1)
+    error = result.items.first.as(AdamasV2::LexError)
+    error.diagnostic.code.should eq(AdamasV2::LexDiagnosticCode::UnterminatedString)
+    error.span.start_byte.should eq(0_i64)
+    error.span.end_byte.should eq(source.size.to_i64)
+    error.diagnostic.offending_range.start_byte.should eq(17_i64)
+    error.diagnostic.offending_range.end_byte.should eq(18_i64)
+    result.reconstruct(revision).should eq(source)
   end
 
   it "lexes bounded type-annotation colons and argument commas without admitting symbols" do

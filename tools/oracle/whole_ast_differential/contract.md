@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 15-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 25-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,15 +56,22 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The supported projection covers the cases, prefix if/unless, simple values,
-groups, and bare calls represented by the frozen corpus. Spans and other
-metadata omitted by the projection are not compared. Pin parser syntax errors,
+The v2 normalized projection covers the original control-flow corpus plus
+decoded string literals and ordered interpolation pieces. Adjacent text and
+interpolated string-literal expressions coalesce; if every piece is text, the
+whole normalized value is a `string`, otherwise it is `interpolated`. Bare
+names keep their actual Pin/candidate call shape. Spans and other metadata
+omitted by the projection are not compared. Pin parser syntax errors,
 candidate `unsupported`, `rejected`, and `budgetexceeded`, and either side's
-`incomparable` projection remain distinct outcomes.
+`incomparable` projection remain distinct outcomes. Fixture roles distinguish
+the original common controls, nine string/interpolation match candidates, and
+one Unicode-escape coverage-gap guard. The guard is expected to expose the
+candidate's current Unicode-escape refusal; its observed outcome is not
+pre-written into the comparator.
 
 Exit codes:
 
-- `0`: all 15 fixtures have the `match` outcome.
+- `0`: all 25 fixtures have the `match` outcome.
 - `1`: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - `2`: input, record, tool, process, cleanup, or integrity failure.
@@ -78,7 +85,8 @@ for uncommitted source; the observed HEAD and actual source hashes are recorded.
 
 `test_compare_normalized_ast.py` exercises the strict offline record and
 projection contract, including malformed root placement, orphan `when`, row
-ordering, source tampering, and mismatch classification.
+ordering, source tampering, string-piece order/coalescing, whole-root string
+folding, and mismatch classification.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

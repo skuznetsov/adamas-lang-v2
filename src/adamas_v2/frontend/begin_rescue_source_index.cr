@@ -2,9 +2,11 @@ require "set"
 
 module AdamasV2
   # Immutable source facts used to authenticate the bounded Begin/rescue
-  # syntax family. Lexical Begin discovery is delegated to the existing
-  # literal/comment-aware named-call inventory, including its interpolation
-  # ranges; this class does not introduce another lexer.
+  # syntax family. Keyword discovery is delegated to the shared lexical-scope
+  # inventory exposed by the named-call index: root code and each interpolation
+  # body are scanned as separate code scopes, with literal text and comments
+  # remaining opaque. This class does not introduce another lexer or flatten
+  # control-flow state across scopes.
   private class BeginRescueSourceIndex
     @begin_keyword_spans : Array(SourceSpan)?
     @keyword_spans : Hash(String, Array(SourceSpan)?)

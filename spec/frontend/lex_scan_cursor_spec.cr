@@ -11,6 +11,10 @@ module AdamasV2
       while cursor.consume(decision)
       end
     end
+
+    def self.signature(candidate : LexScanCandidate) : Tuple(String, Int32, Int32, LexTokenKind?, String?)
+      {candidate.event_kind.to_s, candidate.start_byte, candidate.finish_byte, candidate.token_kind, candidate.token_value}
+    end
   end
 
   describe LexScanCursor do
@@ -578,6 +582,166 @@ module AdamasV2
       cursor.checkpoint.status.should eq(LexStatus::Complete)
       cursor.consume(LexScanDecision::Legacy).should be_nil
       cursor.publish.reconstruct(revision).should eq(revision.bytes)
+    end
+
+    it "rejects materializing a complete checkpoint against a same-length different revision" do
+      revision = LexScanCursorSpecHelpers.revision("first")
+      other_revision = LexScanCursorSpecHelpers.revision("other")
+      cursor = LexScanCursor.new(revision)
+      LexScanCursorSpecHelpers.drain(cursor, LexScanDecision::Legacy)
+      checkpoint = cursor.checkpoint
+      checkpoint.position.should eq(other_revision.byte_size)
+
+      expect_raises(ArgumentError) do
+        LexedRevision.from_scan_checkpoint(other_revision, checkpoint)
+      end
+    end
+
+    it "restores and replays every nested string and interpolation boundary" do
+      source = String.new(Bytes[
+        0x22_u8, 0x41_u8, 0x23_u8, 0x7b_u8, 0x66_u8, 0x28_u8,
+        0x22_u8, 0x42_u8, 0x23_u8, 0x7b_u8, 0x78_u8, 0x7d_u8,
+        0x22_u8, 0x29_u8, 0x7d_u8, 0x43_u8, 0x22_u8,
+      ])
+      revision = LexScanCursorSpecHelpers.revision(source)
+      cursor = LexScanCursor.new(revision, LexScanUse::LegacyProjection)
+      context = LexScanContext.new(LexScanDecision::Legacy)
+      counts = Hash(String, Int32).new(0)
+
+      loop do
+        before_peek = cursor.checkpoint
+        observed = cursor.peek(context)
+        cursor.checkpoint.same?(before_peek).should be_true
+        break unless observed
+
+        if observed.event_kind.in?(LexScanCandidateKind::StringOpen, LexScanCandidateKind::StringText,
+             LexScanCandidateKind::StringClose, LexScanCandidateKind::InterpolationOpen,
+             LexScanCandidateKind::InterpolationClose)
+          before = cursor.checkpoint
+          consumed = cursor.consume(context).not_nil!
+          LexScanCursorSpecHelpers.signature(consumed).should eq(LexScanCursorSpecHelpers.signature(observed))
+          after = cursor.checkpoint
+
+          cursor.restore(before)
+          cursor.checkpoint.same?(before).should be_true
+          replayed = cursor.consume(context).not_nil!
+          LexScanCursorSpecHelpers.signature(replayed).should eq(LexScanCursorSpecHelpers.signature(observed))
+          cursor.checkpoint.position.should eq(after.position)
+          cursor.checkpoint.status.should eq(after.status)
+          cursor.checkpoint.string_frames.same?(after.string_frames).should be_true
+          cursor.checkpoint.history.not_nil!.count.should eq(after.history.not_nil!.count)
+          counts[observed.event_kind.to_s] += 1
+        else
+          cursor.consume(context).should_not be_nil
+        end
+      end
+
+      counts["StringOpen"].should eq(2)
+      counts["StringText"].should eq(3)
+      counts["InterpolationOpen"].should eq(2)
+      counts["InterpolationClose"].should eq(2)
+      counts["StringClose"].should eq(2)
+      lexed = cursor.publish
+      lexed.status.should eq(LexStatus::Complete)
+      lexed.items.map(&.id.node_ref.index).should eq([0_i64])
+      lexed.reconstruct(revision).should eq(revision.bytes)
+    end
+
+    it "restores and projects an unterminated nested quote as one outer string error" do
+      source = String.build do |io|
+        io << '"' << "outer " << '#' << '{' << '"' << "inner"
+      end
+      revision = LexScanCursorSpecHelpers.revision(source)
+      cursor = LexScanCursor.new(revision, LexScanUse::LegacyProjection)
+      context = LexScanContext.new(LexScanDecision::Legacy)
+
+      loop do
+        before = cursor.checkpoint
+        candidate = cursor.peek(context)
+        break unless candidate
+        if candidate.event_kind.error?
+          candidate.start_byte.should eq(source.index('"', 1).not_nil!)
+          candidate.finish_byte.should eq(source.bytesize)
+          cursor.checkpoint.same?(before).should be_true
+
+          consumed = cursor.consume(context).not_nil!
+          LexScanCursorSpecHelpers.signature(consumed).should eq(LexScanCursorSpecHelpers.signature(candidate))
+          after = cursor.checkpoint
+          after.status.should eq(LexStatus::LexicalError)
+          after.terminal_string_error?.should be_true
+
+          cursor.restore(before)
+          replayed = cursor.consume(context).not_nil!
+          LexScanCursorSpecHelpers.signature(replayed).should eq(LexScanCursorSpecHelpers.signature(candidate))
+          cursor.checkpoint.position.should eq(after.position)
+          cursor.checkpoint.status.should eq(after.status)
+          cursor.checkpoint.terminal_string_error?.should eq(after.terminal_string_error?)
+          cursor.checkpoint.string_frames.same?(after.string_frames).should be_true
+          cursor.checkpoint.history.not_nil!.count.should eq(after.history.not_nil!.count)
+          break
+        end
+        cursor.consume(context).should_not be_nil
+      end
+
+      lexed = cursor.publish
+      lexed.status.should eq(LexStatus::LexicalError)
+      lexed.items.size.should eq(1)
+      error = lexed.items.first.as(LexError)
+      error.span.start_byte.should eq(0_i64)
+      error.span.end_byte.should eq(source.bytesize.to_i64)
+      error.diagnostic.code.should eq(LexDiagnosticCode::UnterminatedString)
+      error.diagnostic.offending_range.start_byte.should eq(0_i64)
+      error.diagnostic.offending_range.end_byte.should eq(1_i64)
+      lexed.raw_ledger.map { |range| {range.start_byte, range.end_byte} }.should eq([{0_i64, source.bytesize.to_i64}])
+      lexed.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    it "keeps Legacy projection punctuation separate from parser-demand context" do
+      revision = LexScanCursorSpecHelpers.revision(String.new(Bytes[
+        0x22_u8, 0x23_u8, 0x7b_u8, 0x5b_u8, 0x31_u8, 0x5d_u8, 0x7d_u8, 0x22_u8,
+      ]))
+      legacy_cursor = LexScanCursor.new(revision, LexScanUse::LegacyProjection)
+      demand_cursor = LexScanCursor.new(revision, LexScanUse::ParserDemand)
+      caller_context = LexScanContext.new(LexScanDecision::Legacy)
+
+      legacy_cursor.consume(caller_context).not_nil!.event_kind.should eq(LexScanCandidateKind::StringOpen)
+      legacy_cursor.consume(caller_context).not_nil!.event_kind.should eq(LexScanCandidateKind::InterpolationOpen)
+      demand_cursor.consume(caller_context).not_nil!.event_kind.should eq(LexScanCandidateKind::StringOpen)
+      demand_cursor.consume(caller_context).not_nil!.event_kind.should eq(LexScanCandidateKind::InterpolationOpen)
+      legacy_checkpoint = legacy_cursor.checkpoint
+      demand_checkpoint = demand_cursor.checkpoint
+
+      demand = demand_cursor.peek(caller_context).not_nil!
+      demand.event_kind.should eq(LexScanCandidateKind::Unsupported)
+      demand.start_byte.should eq(3)
+      demand_cursor.checkpoint.position.should eq(demand_checkpoint.position)
+      demand_cursor.checkpoint.string_frames.same?(demand_checkpoint.string_frames).should be_true
+
+      legacy = legacy_cursor.peek(caller_context).not_nil!
+      legacy.event_kind.should eq(LexScanCandidateKind::Token)
+      legacy.token_kind.should eq(LexTokenKind::LeftBracket)
+      legacy_cursor.checkpoint.position.should eq(legacy_checkpoint.position)
+      legacy_cursor.checkpoint.string_frames.same?(legacy_checkpoint.string_frames).should be_true
+
+      demand_cursor.consume(caller_context).not_nil!.event_kind.should eq(LexScanCandidateKind::Unsupported)
+      demand_cursor.restore(demand_checkpoint)
+      demand_cursor.peek(caller_context).not_nil!.event_kind.should eq(LexScanCandidateKind::Unsupported)
+      demand_cursor.restore(demand_checkpoint)
+      array_context = caller_context.with_base_decision(LexScanDecision::NonemptyArray)
+      demand_cursor.consume(array_context).not_nil!.token_kind.should eq(LexTokenKind::LeftBracket)
+      demand_cursor.checkpoint.history.not_nil!.context.should eq(array_context)
+      demand_cursor.consume(array_context).not_nil!.token_kind.should eq(LexTokenKind::IntegerLiteral)
+      demand_cursor.consume(array_context).not_nil!.token_kind.should eq(LexTokenKind::RightBracket)
+
+      legacy_cursor.consume(caller_context).not_nil!.token_kind.should eq(LexTokenKind::LeftBracket)
+      legacy_cursor.checkpoint.history.not_nil!.context.should eq(caller_context)
+      while legacy_cursor.consume(caller_context)
+      end
+      projected = legacy_cursor.publish
+      projected.status.should eq(LexStatus::Complete)
+      projected.items.size.should eq(1)
+      projected.items.first.as(LexToken).kind.should eq(LexTokenKind::StringLiteral)
+      projected.reconstruct(revision).should eq(revision.bytes)
     end
   end
 end

@@ -107,7 +107,7 @@ class RunnerPolicyTests(unittest.TestCase):
                 (packet / name).write_text(name + "\n")
 
             fixture_rows = []
-            for index in range(15):
+            for index in range(support.FIXTURE_COUNT):
                 relative = f"fixtures/{index:02}.cr"
                 fixture = packet / relative
                 fixture.parent.mkdir(exist_ok=True)
@@ -116,11 +116,19 @@ class RunnerPolicyTests(unittest.TestCase):
                 fixture_rows.append({
                     "id": f"fixture-{index}", "path": relative,
                     "bytes": len(raw), "sha256": support.sha256_bytes(raw),
+                    "comparison_role": "common_control",
                 })
             manifest_path = packet / "fixture-manifest.json"
             manifest_path.write_text(json.dumps({
                 "status": "FROZEN_FIXTURE_CORPUS", "fixtures": fixture_rows,
             }))
+
+            fixture_rows[0]["comparison_role"] = {}
+            with self.assertRaises(support.RunnerError):
+                support.validate_tool_inputs({
+                    "status": "FROZEN_FIXTURE_CORPUS", "fixtures": fixture_rows,
+                }, packet)
+            fixture_rows[0]["comparison_role"] = "common_control"
 
             crystal = root / "crystal"
             python = root / "python"

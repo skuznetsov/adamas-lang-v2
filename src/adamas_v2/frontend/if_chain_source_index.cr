@@ -203,9 +203,28 @@ module AdamasV2
     end
 
     private def scan : Nil
+      facts = RevisionLexicalFacts.new(@revision)
+      return unless facts.complete
+
+      facts.scopes.each do |scope|
+        unless scan_scope(scope)
+          @markers.clear
+          @controls.clear
+          @members_by_start.clear
+          @controls_by_marker_start.clear
+          return
+        end
+      end
+      @markers.sort_by!(&.start_byte)
+      @controls.sort_by!(&.start_byte)
+    end
+
+    private def scan_scope(scope : RevisionLexicalScope) : Bool
       stack = [] of ControlFrame
       bytes = @revision.bytes
-      cursor = 0_i64
+      atoms_by_start = {} of Int64 => NamedCallArgumentsLexicalAtomFact
+      scope.atoms.each { |atom| atoms_by_start[atom.start_byte] = atom }
+      cursor = scope.start_byte
       statement_start = true
       previous_member_dot = false
       previous_symbol_colon = false
@@ -213,7 +232,17 @@ module AdamasV2
       statement_open_kind : String? = nil
       declaration_prefix : String? = nil
 
-      while cursor < bytes.size
+      while cursor < scope.end_byte
+        if atom = atoms_by_start[cursor]?
+          cursor = atom.finish_byte
+          statement_start = false
+          expects_expression = false
+          previous_member_dot = false
+          previous_symbol_colon = false
+          declaration_prefix = nil
+          next
+        end
+
         byte = bytes[cursor.to_i32]
         case byte
         when 0x20_u8, 0x09_u8
@@ -224,7 +253,7 @@ module AdamasV2
           statement_open_kind = nil
           cursor += 1
         when 0x0d_u8
-          if cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x0a_u8
+          if cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x0a_u8
             statement_start = true
             expects_expression = true
             statement_open_kind = nil
@@ -238,19 +267,18 @@ module AdamasV2
             cursor += 1
           end
         when 0x23_u8
-          cursor = skip_comment(bytes, cursor)
+          cursor = skip_comment(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
         when 0x22_u8
-          cursor = skip_plain_string(bytes, cursor)
-          statement_start = false
-          expects_expression = false
-          previous_member_dot = false
-          previous_symbol_colon = false
-          declaration_prefix = nil
+          # Every authenticated quoted literal is represented by an opaque
+          # lexical atom. Reaching an unindexed quote means framing was
+          # incomplete, so stop this scope rather than scan its contents.
+          return false
         when 0x27_u8
-          if literal = character_literal(bytes, cursor)
+          if literal = character_literal(bytes, cursor, scope.end_byte)
             cursor = literal.finish_byte.to_i64
           else
-            cursor += 1
+            return false
           end
           statement_start = false
           expects_expression = false
@@ -278,7 +306,7 @@ module AdamasV2
           declaration_prefix = nil
           symbol_prefix = expects_expression
           expects_expression = true
-          if cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3a_u8
+          if cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x3a_u8
             cursor += 2
             previous_member_dot = true
             previous_symbol_colon = false
@@ -287,14 +315,16 @@ module AdamasV2
             previous_symbol_colon = symbol_prefix
           end
         when 0x40_u8
-          cursor = skip_instance_or_class_variable(bytes, cursor)
+          cursor = skip_instance_or_class_variable(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           statement_start = false
           expects_expression = false
           previous_member_dot = false
           previous_symbol_colon = false
           declaration_prefix = nil
         when 0x30_u8..0x39_u8
-          cursor = skip_number(bytes, cursor)
+          cursor = skip_number(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           statement_start = false
           expects_expression = false
           previous_member_dot = false
@@ -303,10 +333,11 @@ module AdamasV2
         else
           if identifier_start?(byte)
             word_start = cursor
-            cursor = skip_identifier(bytes, cursor)
+            cursor = skip_identifier(bytes, cursor, scope.end_byte)
+            return false if cursor > scope.end_byte
             word = String.new(bytes[word_start.to_i32...cursor.to_i32])
-            label_suffix = cursor < bytes.size && bytes[cursor.to_i32] == 0x3a_u8 &&
-                           !(cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3a_u8)
+            label_suffix = cursor < scope.end_byte && bytes[cursor.to_i32] == 0x3a_u8 &&
+                           !(cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x3a_u8)
             bare_keyword = !previous_member_dot && !previous_symbol_colon && !label_suffix
             prefix_target = if bare_keyword && (prefix = declaration_prefix)
                               prefix_opener?(prefix, word)
@@ -377,6 +408,7 @@ module AdamasV2
           end
         end
       end
+      cursor == scope.end_byte
     end
 
     private def process_statement_keyword(
@@ -470,16 +502,18 @@ module AdamasV2
       end
     end
 
-    private def skip_identifier(bytes : Bytes, start_byte : Int64) : Int64
+    private def skip_identifier(bytes : Bytes, start_byte : Int64, limit : Int64) : Int64
       cursor = start_byte + codepoint_width(bytes, start_byte)
-      while cursor < bytes.size && identifier_part?(bytes[cursor.to_i32])
+      return limit + 1 if cursor > limit
+      while cursor < limit && identifier_part?(bytes[cursor.to_i32])
         cursor += codepoint_width(bytes, cursor)
+        return limit + 1 if cursor > limit
       end
       # Crystal identifiers may end in ? or !. Consume that authored suffix
       # before comparing the lexeme to a control keyword, while preserving !=
       # as an operator rather than an identifier suffix.
-      if cursor < bytes.size && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
-         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3d_u8)
+      if cursor < limit && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
+         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < limit && bytes[(cursor + 1).to_i32] == 0x3d_u8)
         cursor += 1
       end
       cursor
@@ -498,51 +532,38 @@ module AdamasV2
       end
     end
 
-    private def skip_comment(bytes : Bytes, start_byte : Int64) : Int64
+    private def skip_comment(bytes : Bytes, start_byte : Int64, limit : Int64) : Int64
       cursor = start_byte
-      while cursor < bytes.size && bytes[cursor.to_i32] != 0x0a_u8
+      while cursor < limit && bytes[cursor.to_i32] != 0x0a_u8
         cursor += codepoint_width(bytes, cursor)
+        return limit + 1 if cursor > limit
       end
       cursor
     end
 
-    private def skip_plain_string(bytes : Bytes, start_byte : Int64) : Int64
-      cursor = start_byte + 1
-      while cursor < bytes.size
-        byte = bytes[cursor.to_i32]
-        if byte == 0x22_u8
-          return cursor + 1
-        elsif byte == 0x5c_u8
-          cursor += 1
-          cursor += codepoint_width(bytes, cursor) if cursor < bytes.size
-        else
-          cursor += codepoint_width(bytes, cursor)
-        end
-      end
-      cursor
-    end
-
-    private def character_literal(bytes : Bytes, start_byte : Int64) : CharacterLiteralLexeme?
+    private def character_literal(bytes : Bytes, start_byte : Int64, limit : Int64) : CharacterLiteralLexeme?
       return nil if start_byte > Int32::MAX.to_i64
       return nil if CharacterLiteralSourceShape.deferred_escape?(bytes, start_byte.to_i32)
 
-      CharacterLiteralSourceShape.read(bytes, start_byte.to_i32)
+      literal = CharacterLiteralSourceShape.read(bytes, start_byte.to_i32) || return nil
+      literal.finish_byte.to_i64 <= limit ? literal : nil
     end
 
-    private def skip_instance_or_class_variable(bytes : Bytes, start_byte : Int64) : Int64
+    private def skip_instance_or_class_variable(bytes : Bytes, start_byte : Int64, limit : Int64) : Int64
       cursor = start_byte + 1
-      cursor += 1 if cursor < bytes.size && bytes[cursor.to_i32] == 0x40_u8
-      return cursor unless cursor < bytes.size && identifier_start?(bytes[cursor.to_i32])
+      cursor += 1 if cursor < limit && bytes[cursor.to_i32] == 0x40_u8
+      return cursor unless cursor < limit && identifier_start?(bytes[cursor.to_i32])
 
-      skip_identifier(bytes, cursor)
+      skip_identifier(bytes, cursor, limit)
     end
 
-    private def skip_number(bytes : Bytes, start_byte : Int64) : Int64
+    private def skip_number(bytes : Bytes, start_byte : Int64, limit : Int64) : Int64
       cursor = start_byte
-      while cursor < bytes.size
+      while cursor < limit
         byte = bytes[cursor.to_i32]
         break unless identifier_part?(byte) || byte == 0x2e_u8
-        cursor += 1
+        cursor += byte >= 0x80_u8 ? codepoint_width(bytes, cursor) : 1_i64
+        return limit + 1 if cursor > limit
       end
       cursor
     end

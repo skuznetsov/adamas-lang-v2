@@ -558,6 +558,114 @@ module AdamasV2
       cursor == span.end_byte - 1
     end
 
+    # Ordinary expression strings use the shared string kernel so escaped
+    # delimiters and decoded values are authenticated without widening the
+    # stricter require/type-key source rule above.
+    def valid_expression_string_span?(span : SourceSpan, value : String) : Bool
+      return false if span.start_byte < 0 || span.end_byte - span.start_byte < 2 || span.end_byte > @revision.byte_size
+      return false unless @revision.byte_at(span.start_byte) == '"'.ord.to_u8 &&
+                          @revision.byte_at(span.end_byte - 1) == '"'.ord.to_u8
+
+      run = LexStringInterpolationKernel.scan_text_run(@revision, (span.start_byte + 1).to_i32)
+      return false unless run.boundary.string_close? && run.finish_byte.to_i64 == span.end_byte - 1
+
+      raw = SourceSpan.new(@revision, span.start_byte + 1, span.end_byte - 1)
+      decoded = LexStringInterpolationKernel.decode_string_text(@revision, raw)
+      decoded.complete? && decoded.value == value
+    end
+
+    def valid_interpolated_string_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      return false if children.empty? || span.end_byte - span.start_byte < 2 ||
+                      @revision.byte_at(span.start_byte) != '"'.ord.to_u8 ||
+                      @revision.byte_at(span.end_byte - 1) != '"'.ord.to_u8
+
+      cursor = span.start_byte + 1
+      close_quote = span.end_byte - 1
+      has_expression = false
+      children.each_with_index do |piece, index|
+        return false unless piece.span.start_byte == cursor && piece.span.end_byte > cursor && piece.span.end_byte <= close_quote
+
+        case piece.kind
+        when .string_interpolation_text?
+          value = piece.value
+          return false unless value && piece.name.nil? && piece.children.empty? &&
+                              piece.call_form.nil? && piece.name_span.nil? && !piece.path_is_absolute &&
+                              !piece.is_struct && !piece.is_abstract && piece.visibility.nil? &&
+                              piece.end_span.nil? && piece.header_span.nil? && piece.integer_literal.nil?
+
+          boundary = if index + 1 < children.size && children[index + 1].kind.string_interpolation_expression?
+                       LexStringTextBoundaryKind::InterpolationOpen
+                     elsif index + 1 == children.size
+                       LexStringTextBoundaryKind::StringClose
+                     else
+                       return false
+                     end
+          return false unless valid_string_text_run?(piece.span, value, boundary)
+        when .string_interpolation_expression?
+          has_expression = true
+          return false unless valid_string_interpolation_piece_layout?(piece)
+        else
+          return false
+        end
+        cursor = piece.span.end_byte
+      end
+
+      has_expression && cursor == close_quote
+    end
+
+    def valid_string_interpolation_expression_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      opening = node.header_span
+      closing = node.end_span
+      return false unless children.size == 1 && opening && closing &&
+                          node.name.nil? && node.value.nil? && node.integer_literal.nil? &&
+                          node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute &&
+                          !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+                          node.span.start_byte == opening.start_byte && node.span.end_byte == closing.end_byte &&
+                          opening.start_byte < opening.end_byte && opening.end_byte <= children.first.span.start_byte &&
+                          children.first.span.start_byte < children.first.span.end_byte &&
+                          children.first.span.end_byte <= closing.start_byte && closing.start_byte < closing.end_byte &&
+                          span_matches?(opening, "#" + "{") && span_matches?(closing, "}") &&
+                          skip_complete_syntax_trivia(opening.end_byte, children.first.span.start_byte) == children.first.span.start_byte &&
+                          skip_complete_syntax_trivia(children.first.span.end_byte, closing.start_byte) == closing.start_byte
+
+      true
+    end
+
+    private def valid_string_interpolation_piece_layout?(node : SyntaxNode) : Bool
+      opening = node.header_span
+      return false unless opening
+      closing = node.end_span
+      return false unless closing
+
+      node.span.start_byte == opening.start_byte && node.span.end_byte == closing.end_byte &&
+        span_matches?(opening, "#" + "{") && span_matches?(closing, "}")
+    end
+
+    private def valid_string_text_run?(
+      span : SourceSpan,
+      value : String,
+      expected_boundary : LexStringTextBoundaryKind,
+    ) : Bool
+      return false if span.start_byte >= span.end_byte
+
+      run = LexStringInterpolationKernel.scan_text_run(@revision, span.start_byte.to_i32)
+      return false unless run.finish_byte.to_i64 == span.end_byte && run.boundary == expected_boundary
+
+      decoded = LexStringInterpolationKernel.decode_string_text(@revision, span)
+      decoded.complete? && decoded.value == value
+    end
+
+    def valid_string_interpolation_text_source?(span : SourceSpan, value : String) : Bool
+      return false if span.start_byte >= span.end_byte
+
+      run = LexStringInterpolationKernel.scan_text_run(@revision, span.start_byte.to_i32)
+      return false unless run.finish_byte.to_i64 == span.end_byte &&
+                          run.boundary.in?(LexStringTextBoundaryKind::InterpolationOpen, LexStringTextBoundaryKind::StringClose)
+
+      decoded = LexStringInterpolationKernel.decode_string_text(@revision, span)
+      decoded.complete? && decoded.value == value
+    end
+
     def valid_named_type_argument_key?(span : SourceSpan, name : String) : Bool
       return false if name.empty? || span.start_byte >= span.end_byte || span.end_byte > @revision.byte_size
       if @revision.byte_at(span.start_byte) == '"'.ord.to_u8

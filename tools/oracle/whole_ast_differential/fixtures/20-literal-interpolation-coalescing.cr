@@ -1,0 +1,1 @@
+"left#{"literal"}right"

@@ -6,13 +6,14 @@ module AdamasV2
     @engine : LexScanEngine
     @owner_token : LexScanOwner
     @checkpoint : LexScanCheckpoint
+    @use : LexScanUse
     @cached_step : LexScanStep?
     @cached_context : LexScanContext?
     @cached_base : LexScanCheckpoint?
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @use : LexScanUse = LexScanUse::LegacyProjection)
       raise ArgumentError.new("invalid UTF-8 revisions cannot enter the source-span scanner") unless @revision.valid_utf8?
-      @engine = LexScanEngine.new(@revision)
+      @engine = LexScanEngine.new(@revision, @use)
       @owner_token = LexScanOwner.new
       @checkpoint = LexScanCheckpoint.new(
         @owner_token,
@@ -31,7 +32,9 @@ module AdamasV2
     end
 
     def peek(context : LexScanContext) : LexScanCandidate?
-      return nil if @checkpoint.position >= @revision.byte_size
+      return nil if @checkpoint.position > @revision.byte_size
+      return nil if @checkpoint.terminal_string_error?
+      return nil if @checkpoint.position == @revision.byte_size && @checkpoint.string_frames.empty?
       return @cached_step.not_nil!.candidate if cached_for?(context)
 
       step = @engine.scan_step(@checkpoint, context)

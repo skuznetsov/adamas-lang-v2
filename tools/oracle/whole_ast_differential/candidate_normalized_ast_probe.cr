@@ -12,8 +12,8 @@ class ProjectionUnsupported < Exception
   end
 end
 
-RECORD_SCHEMA   = "common-control-ast-record/v2"
-MANIFEST_SCHEMA = "common-control-ast-diff/v1"
+RECORD_SCHEMA   = "common-control-ast-record/v3"
+MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 
 def jstr(value : String) : JSON::Any
   JSON::Any.new(value)
@@ -69,27 +69,46 @@ def normalize_body(tree : SyntaxTree, nodes : Array(SyntaxNode)) : JSON::Any
   end
 end
 
-def candidate_kind_name(kind : SyntaxNodeKind) : String
-  case kind
-  when SyntaxNodeKind::Nop              then "nop"
-  when SyntaxNodeKind::NumberLiteral    then "number"
-  when SyntaxNodeKind::BoolLiteral      then "bool"
-  when SyntaxNodeKind::Var              then "var"
-  when SyntaxNodeKind::Expressions      then "seq"
-  when SyntaxNodeKind::ExpressionsParen then "group"
-  when SyntaxNodeKind::Call             then "call"
-  when SyntaxNodeKind::If               then "if"
-  when SyntaxNodeKind::Unless           then "unless"
-  when SyntaxNodeKind::Case             then "case"
-  else
-    raise ProjectionUnsupported.new("unmapped candidate parser root: #{kind}")
-  end
-end
-
 def normalize_root(tree : SyntaxTree) : JSON::Any
   root = tree.resolve(tree.root)
-  kind = candidate_kind_name(root.kind)
-  jnode("root", {"kind" => jstr(kind), "value" => normalize(tree, root)})
+  normalized = normalize(tree, root)
+  jnode("root", {"kind" => jstr(normalized["tag"].as_s), "value" => normalized})
+end
+
+def append_interpolation_piece(pieces : Array(JSON::Any), piece : JSON::Any) : Nil
+  if piece["tag"].as_s == "string"
+    text = piece["value"].as_s
+    return if text.empty?
+    if previous = pieces.last?
+      if previous["tag"].as_s == "string"
+        pieces.pop
+        pieces << jnode("string", {"value" => jstr(previous["value"].as_s + text)})
+        return
+      end
+    end
+  end
+  pieces << piece
+end
+
+def normalize_interpolated_pieces(tree : SyntaxTree, nodes : Array(SyntaxNode)) : JSON::Any
+  pieces = [] of JSON::Any
+  nodes.each do |piece|
+    case piece.kind
+    when SyntaxNodeKind::StringInterpolationText
+      raise ProjectionUnsupported.new("string text piece has children or no value") unless resolved_children(tree, piece).empty? && piece.value
+      append_interpolation_piece(pieces, jnode("string", {"value" => jstr(piece.value.not_nil!)}))
+    when SyntaxNodeKind::StringInterpolationExpression
+      children = resolved_children(tree, piece)
+      raise ProjectionUnsupported.new("string interpolation expression has unexpected arity") unless children.size == 1
+      append_interpolation_piece(pieces, normalize(tree, children.first))
+    else
+      raise ProjectionUnsupported.new("interpolated string has a non-piece child")
+    end
+  end
+  if pieces.all? { |part| part["tag"].as_s == "string" }
+    return jnode("string", {"value" => jstr(pieces.map { |part| part["value"].as_s }.join)})
+  end
+  jnode("interpolated", {"pieces" => jarr(pieces)})
 end
 
 def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
@@ -113,6 +132,11 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
   when SyntaxNodeKind::Var
     name = node.name || raise ProjectionUnsupported.new("Var has no name")
     jnode("var", {"name" => jstr(name)})
+  when SyntaxNodeKind::StringLiteral
+    raise ProjectionUnsupported.new("StringLiteral has children or no decoded value") unless children.empty? && node.value
+    jnode("string", {"value" => jstr(node.value.not_nil!)})
+  when SyntaxNodeKind::InterpolatedString
+    normalize_interpolated_pieces(tree, children)
   when SyntaxNodeKind::Expressions
     jnode("seq", {"items" => jarr(children.map { |child| normalize(tree, child) })})
   when SyntaxNodeKind::ExpressionsParen

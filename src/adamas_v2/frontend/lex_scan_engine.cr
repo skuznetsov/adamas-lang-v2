@@ -8,8 +8,10 @@ module AdamasV2
     @emitted : LexScanCandidate?
     @context : LexScanContext
     @legacy_policy : LexerLegacyPolicy
+    @string_frames : LexStringFrameStack
+    @terminal_string_error : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @use : LexScanUse = LexScanUse::LegacyProjection)
       raise ArgumentError.new("invalid UTF-8 revisions cannot enter the source-span scanner") unless @revision.valid_utf8?
       @bytes = @revision.bytes
       @position = 0
@@ -18,18 +20,24 @@ module AdamasV2
       @emitted = nil
       @context = LexScanContext.new(LexScanDecision::Legacy)
       @legacy_policy = LexerLegacyPolicy.new(@bytes)
+      @string_frames = LexStringFrameStack.new
+      @terminal_string_error = false
     end
 
     def scan_step(checkpoint : LexScanCheckpoint, context : LexScanContext) : LexScanStep
-      raise ArgumentError.new("cannot scan at end of revision") if checkpoint.position >= @bytes.size
+      raise ArgumentError.new("cannot scan at end of revision") if checkpoint.position > @bytes.size
+      raise ArgumentError.new("cannot scan at end of revision without an open string") if checkpoint.position == @bytes.size && checkpoint.string_frames.empty?
       @position = checkpoint.position
       @status = checkpoint.status
       @history = checkpoint.history
       @emitted = nil
       @context = context
+      @string_frames = checkpoint.string_frames
+      @terminal_string_error = false
       scan_next
       candidate = @emitted || raise ArgumentError.new("scan step did not emit a candidate")
-      LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history))
+      observe_emitted_code_brace(candidate)
+      LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history, @string_frames, @terminal_string_error))
     end
 
     def scan_step(checkpoint : LexScanCheckpoint, decision : LexScanDecision) : LexScanStep
@@ -37,7 +45,33 @@ module AdamasV2
     end
 
     private def scan_next : Nil
+      if frame = @string_frames.top?
+        if frame.mode.string_text?
+          scan_string_text
+          return
+        end
+      end
+
+      if @position >= @bytes.size
+        add_unterminated_open_string_error
+        return
+      end
+
       byte = @bytes[@position]
+      if byte == 0x7d_u8 && (frame = @string_frames.top?) && frame.mode.interpolation_code?
+        transition = LexStringInterpolationKernel.observe_code_item(
+          @string_frames,
+          LexStringFrameItem.new(LexStringFrameItemKind::CloseBrace, @position)
+        )
+        if transition.interpolation_close?
+          start = @position
+          @position += 1
+          @string_frames = transition.stack.pop
+          append_candidate(LexScanCandidate.interpolation_close(start, @position))
+          return
+        end
+      end
+
       case byte
       when 0x20_u8, 0x09_u8
         scan_horizontal_space
@@ -112,7 +146,8 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5b_u8
-        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
+        if legacy_projection_interpolation_punctuation? ||
+           @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
            @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
            @context.base_decision.delimited_list_index?
           add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
@@ -121,7 +156,8 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x5d_u8
-        if @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
+        if legacy_projection_interpolation_punctuation? ||
+           @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
            @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
            @context.base_decision.type_syntax? || @context.base_decision.delimited_list_index?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
@@ -130,14 +166,14 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x7b_u8
-        if @context.base_decision.empty_typed_hash? || @context.brace_call_block_tokens_enabled?
+        if legacy_projection_interpolation_punctuation? || @context.base_decision.empty_typed_hash? || @context.brace_call_block_tokens_enabled?
           add_token(LexTokenKind::LeftBrace, "{", @position, @position + 1)
           @position += 1
         else
           scan_unsupported(LexUnsupportedKind::Syntax)
         end
       when 0x7d_u8
-        if @context.base_decision.empty_typed_hash? || @context.brace_call_block_tokens_enabled?
+        if legacy_projection_interpolation_punctuation? || @context.base_decision.empty_typed_hash? || @context.brace_call_block_tokens_enabled?
           add_token(LexTokenKind::RightBrace, "}", @position, @position + 1)
           @position += 1
         else
@@ -252,32 +288,116 @@ module AdamasV2
 
     private def scan_string_literal : Nil
       start = @position
-      cursor = start + 1
-      while cursor < @bytes.size
-        byte = @bytes[cursor]
-        if byte == 0x22_u8
-          value = String.new(@bytes[start + 1...cursor])
-          @position = cursor + 1
-          add_token(LexTokenKind::StringLiteral, value, start, @position)
-          return
+      run = LexStringInterpolationKernel.scan_text_run(@revision, start + 1)
+      if run.boundary.end_of_input?
+        if @string_frames.empty?
+          add_unterminated_string_error(start, start)
+        else
+          add_unterminated_open_string_error(start)
         end
-
-        if byte == 0x00_u8
-          add_unterminated_string_error(start, cursor)
-          return
-        end
-
-        if byte.in?(0x0a_u8, 0x0d_u8, 0x5c_u8) ||
-           (byte == 0x23_u8 && cursor + 1 < @bytes.size && @bytes[cursor + 1] == 0x7b_u8)
-          @position = start
-          scan_unsupported(LexUnsupportedKind::Context)
-          return
-        end
-
-        cursor += codepoint_at(cursor)[1]
+        return
+      end
+      if run.boundary.string_close? && plain_string_text?(start + 1, run.finish_byte)
+        @position = run.finish_byte + 1
+        add_token(LexTokenKind::StringLiteral, source_text(start + 1, run.finish_byte), start, @position)
+        return
       end
 
-      add_unterminated_string_error(start, start)
+      @position += 1
+      @string_frames = @string_frames.push_string(start)
+      append_candidate(LexScanCandidate.string_open(start, @position))
+    end
+
+    private def plain_string_text?(start : Int32, finish : Int32) : Bool
+      cursor = start
+      while cursor < finish
+        return false if @bytes[cursor] == 0x5c_u8
+        cursor += codepoint_at(cursor)[1]
+      end
+      true
+    end
+
+    private def scan_string_text : Nil
+      run = LexStringInterpolationKernel.scan_text_run(@revision, @position)
+      unless run.empty?
+        @position = run.finish_byte
+        append_candidate(LexScanCandidate.string_text(run.start_byte, run.finish_byte))
+        return
+      end
+
+      case run.boundary
+      when .interpolation_open?
+        start = @position
+        @position += 2
+        @string_frames = @string_frames.push_interpolation(start)
+        append_candidate(LexScanCandidate.interpolation_open(start, @position))
+      when .string_close?
+        start = @position
+        @position += 1
+        @string_frames = @string_frames.pop
+        append_candidate(LexScanCandidate.string_close(start, @position))
+      when .guarded?
+        guard = run.guard || raise ArgumentError.new("guarded string boundary has no guard kind")
+        case guard
+        when .nul_byte?
+          add_unterminated_string_error(@position, @position)
+          @terminal_string_error = true
+        when .raw_newline?, .raw_carriage_return?, .unsupported_escape?, .unicode_escape?
+          scan_unsupported(LexUnsupportedKind::Context)
+        else
+          raise ArgumentError.new("guarded string boundary has no guard kind")
+        end
+      when .end_of_input?
+        add_unterminated_open_string_error
+      else
+        raise ArgumentError.new("unknown string text boundary")
+      end
+    end
+
+    private def add_unterminated_open_string_error : Nil
+      add_unterminated_open_string_error(@position)
+    end
+
+    private def add_unterminated_open_string_error(candidate_start : Int32) : Nil
+      frame = @string_frames.top? || raise ArgumentError.new("unterminated string diagnostic has no open frame")
+      opening_byte = frame.opening_byte
+      while parent = frame.parent
+        frame = parent
+        opening_byte = frame.opening_byte
+      end
+      @position = @bytes.size
+      offending = RawByteRange.new(@revision, opening_byte.to_i64, (opening_byte + 1).to_i64)
+      diagnostic = LexDiagnostic.new(
+        LexDiagnosticCode::UnterminatedString,
+        "Unterminated string literal",
+        offending
+      )
+      add_error(diagnostic, candidate_start, @position)
+      @terminal_string_error = true
+      @status = LexStatus::LexicalError if @status.complete?
+    end
+
+    private def observe_emitted_code_brace(candidate : LexScanCandidate) : Nil
+      return unless candidate.event_kind.token?
+      return unless frame = @string_frames.top?
+      return unless frame.mode.interpolation_code?
+
+      item_kind = case candidate.token_kind.not_nil!
+                  when .left_brace?  then LexStringFrameItemKind::OpenBrace
+                  when .right_brace? then LexStringFrameItemKind::CloseBrace
+                  else                    return
+                  end
+      transition = LexStringInterpolationKernel.observe_code_item(
+        @string_frames,
+        LexStringFrameItem.new(item_kind, candidate.start_byte)
+      )
+      @string_frames = transition.stack
+    end
+
+    private def legacy_projection_interpolation_punctuation? : Bool
+      return false unless @use.legacy_projection?
+      frame = @string_frames.top?
+      !frame.nil? && frame.not_nil!.mode.interpolation_code?
     end
 
     private def scan_character_literal : Nil
@@ -884,6 +1004,7 @@ module AdamasV2
     private def scan_unsupported(kind : LexUnsupportedKind) : Nil
       start = @position
       @position = @bytes.size
+      @string_frames = LexStringFrameStack.new
       append_candidate(LexScanCandidate.unsupported(kind, start, @position))
       if @status.complete?
         @status = kind.context? ? LexStatus::UnsupportedContext : LexStatus::UnsupportedSyntax

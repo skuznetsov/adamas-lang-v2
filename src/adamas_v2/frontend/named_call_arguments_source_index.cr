@@ -130,10 +130,8 @@ module AdamasV2
     @occurrences_by_key : Hash(Int64, NamedCallArgumentsOccurrenceFact)
     @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
     @expression_start_cache : Hash(Int32, Int32?)
-    @interpolation_ranges : Array(Tuple(Int64, Int64))
-    @interpolated_keyword_spans : Hash(String, Array(SourceSpan))
-    @interpolation_inventory : NamedCallArgumentsInterpolationInventory
-    @literal_keyword_inventory_complete : Bool
+    @root_tokens : Array(NamedCallArgumentsToken)
+    @keyword_spans_by_spelling : Hash(String, Array(SourceSpan))
     @keyword_inventory_complete : Bool
     @complete : Bool
 
@@ -147,33 +145,60 @@ module AdamasV2
       @occurrences_by_key = {} of Int64 => NamedCallArgumentsOccurrenceFact
       @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
       @expression_start_cache = {} of Int32 => Int32?
-      @interpolation_ranges = [] of Tuple(Int64, Int64)
-      @interpolated_keyword_spans = {} of String => Array(SourceSpan)
-      @interpolation_inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
-      @literal_keyword_inventory_complete = @revision.valid_utf8?
+      @root_tokens = [] of NamedCallArgumentsToken
+      @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
       return unless @complete
 
-      lex_source
-      # Preserve lexical coverage independently from later delimiter pairing,
-      # method discovery, and call discovery. Source-closure consumers need
-      # complete keyword facts even when those unrelated indexes are partial.
-      @keyword_inventory_complete = @complete && @literal_keyword_inventory_complete
-      if @keyword_inventory_complete
-        fact = @interpolation_inventory.keyword_spans(@interpolation_ranges, ["begin", "ensure", "yield"])
-        {"begin", "ensure", "yield"}.each do |spelling|
-          @interpolated_keyword_spans[spelling] = fact.spans_for(spelling)
-        end
-        @keyword_inventory_complete = fact.complete
+      facts = RevisionLexicalFacts.new(@revision)
+      unless facts.complete
+        @complete = false
+        @keyword_inventory_complete = false
+        return
       end
-      pair_delimiters if @complete
-      return unless @complete
 
-      discover_do_body_ranges
-      return unless @complete
-      discover_declaration_parameter_openings
-      discover_calls
+      tokens_by_scope = [] of Array(NamedCallArgumentsToken)
+      facts.scopes.each do |scope|
+        unless lex_scope(scope)
+          @complete = false
+          @keyword_inventory_complete = false
+          return
+        end
+
+        tokens = @tokens.dup
+        @root_tokens = tokens.dup if scope.root
+        tokens.each_with_index do |token, index|
+          next unless token.identifier && KEYWORDS.includes?(token.text)
+          next unless keyword_token?(tokens, index.to_i32, token.text)
+          @keyword_spans_by_spelling[token.text] ||= [] of SourceSpan
+          @keyword_spans_by_spelling[token.text] << SourceSpan.new(@revision, token.start_byte, token.end_byte)
+        end
+        tokens_by_scope << tokens
+      end
+      @keyword_spans_by_spelling.each_value { |spans| spans.sort_by!(&.start_byte) }
+      @keyword_inventory_complete = true
+
+      tokens_by_scope.each do |tokens|
+        @tokens = tokens
+        reset_scope_indexes
+        pair_delimiters
+        break unless @complete
+        discover_do_body_ranges
+        break unless @complete
+        discover_declaration_parameter_openings
+        discover_calls
+        break unless @complete
+      end
+
+      unless @complete
+        @calls.clear
+        @occurrences.clear
+        @calls_by_span.clear
+        @occurrences_by_key.clear
+        @do_body_ranges.clear
+      end
+      @tokens = @root_tokens.dup
       @calls.sort_by!(&.call_span.start_byte)
       @occurrences.sort_by!(&.name_span.start_byte)
     end
@@ -182,26 +207,14 @@ module AdamasV2
       @complete
     end
 
-    # Returns source spans for the requested context keyword from the existing
-    # literal/comment-aware token inventory. An incomplete inventory is
-    # represented by nil so callers cannot confuse an unfinished scan with an
-    # empty keyword set. Completeness here covers the lexical pass only;
-    # downstream delimiter and call indexing may remain incomplete without
-    # invalidating the observed keyword inventory.
+    # Returns source spans for the requested context keyword from independently
+    # authenticated code scopes. An incomplete lexical inventory is represented
+    # by nil so callers cannot confuse unfinished coverage with an empty set.
+    # Completeness covers lexical framing only; later delimiter/call discovery
+    # may remain incomplete without invalidating these source facts.
     def keyword_spans(spelling : String) : Array(SourceSpan)?
       return nil unless @keyword_inventory_complete && KEYWORDS.includes?(spelling)
-
-      spans = [] of SourceSpan
-      @tokens.each_with_index do |token, index|
-        next unless keyword_token?(@tokens, index.to_i32, spelling)
-
-        spans << token_span(index.to_i32)
-      end
-      if interpolated = @interpolated_keyword_spans[spelling]?
-        spans.concat(interpolated)
-      end
-      spans.sort_by!(&.start_byte)
-      spans
+      (@keyword_spans_by_spelling[spelling]? || [] of SourceSpan).dup
     end
 
     def calls : Array(NamedCallArgumentsCallFact)
@@ -230,87 +243,92 @@ module AdamasV2
     # validators continue to authenticate represented nodes and edges.
     def covers_significant_source_extent?(span : SourceSpan) : Bool
       span.validate_for!(@revision)
-      first = @tokens.find { |token| token.text != ";" }
-      last = @tokens.reverse_each.find { |token| token.text != ";" }
+      first = @root_tokens.find { |token| token.text != ";" }
+      last = @root_tokens.reverse_each.find { |token| token.text != ";" }
       return true unless first && last
 
       first.start_byte >= span.start_byte && last.end_byte <= span.end_byte
     end
 
-    private def lex_source : Nil
-      bytes = @revision.bytes
-      cursor = 0_i64
-      line_before = true
+    private def reset_scope_indexes : Nil
+      @matching_delimiter.clear
+      @declaration_parameter_openings.clear
+      @expression_start_cache.clear
+    end
 
-      while cursor < bytes.size
+    private def lex_scope(scope : RevisionLexicalScope) : Bool
+      bytes = @revision.bytes
+      cursor = scope.start_byte
+      line_before = scope.root
+      atoms_by_start = {} of Int64 => NamedCallArgumentsLexicalAtomFact
+      scope.atoms.each { |atom| atoms_by_start[atom.start_byte] = atom }
+      @tokens = [] of NamedCallArgumentsToken
+
+      while cursor < scope.end_byte
+        if atom = atoms_by_start[cursor]?
+          return false unless atom.finish_byte > cursor && atom.finish_byte <= scope.end_byte
+          @tokens << NamedCallArgumentsToken.new("<literal>", cursor, atom.finish_byte, false, line_before)
+          cursor = atom.finish_byte
+          line_before = false
+          next
+        end
+
         byte = bytes[cursor.to_i32]
         if byte.in?(0x20_u8, 0x09_u8, 0x0c_u8)
           cursor += 1
           next
         elsif byte.in?(0x0a_u8, 0x0d_u8)
-          cursor = consume_newline(bytes, cursor)
+          cursor = consume_newline(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           line_before = true
           next
         elsif byte == 0x23_u8
-          cursor = skip_comment(bytes, cursor)
+          cursor = skip_comment(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           next
         end
 
         start = cursor
         text = ""
         identifier = false
-        if byte == 0x22_u8
-          cursor = skip_quoted(bytes, cursor, byte)
-          text = "<literal>"
-        elsif byte == 0x27_u8
-          cursor = skip_character(bytes, cursor)
-          text = "<literal>"
-        elsif byte == 0x25_u8 && !can_end_expression?(@tokens.last?)
-          if literal = skip_percent_literal(bytes, cursor)
-            cursor = literal[0]
-            @complete = false unless literal[1]
-            fact = @interpolation_inventory.scan_percent(start)
-            if fact.complete && fact.finish_byte == cursor
-              @interpolation_ranges.concat(fact.interpolation_ranges)
-            else
-              @literal_keyword_inventory_complete = false
-            end
-            text = "<literal>"
-          else
+        if byte == 0x22_u8 || byte == 0x27_u8
+          # Every source-authenticated literal is represented by an atom.
+          # An unindexed delimiter makes the bounded lexical scan incomplete.
+          return false
+        elsif byte == 0x25_u8 || byte == 0x2f_u8
+          if pair = pair_token(bytes, cursor, scope.end_byte)
+            text = pair
+            cursor += pair.bytesize
+          elsif can_end_expression?(@tokens.last?)
+            # The shared inventory already consumed a percent/regex literal
+            # as one opaque atom. An unpaired operator here is modulo or
+            # division after an expression-ending token.
+            text = byte == 0x25_u8 ? "%" : "/"
             cursor += 1
-            text = "%"
-          end
-        elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//") && !can_end_expression?(@tokens.last?)
-          if ending = skip_regex(bytes, cursor)
-            cursor = ending
-            fact = @interpolation_inventory.scan_regex(start)
-            if fact.complete && fact.finish_byte == cursor
-              @interpolation_ranges.concat(fact.interpolation_ranges)
-            else
-              @literal_keyword_inventory_complete = false
-            end
-            text = "<literal>"
           else
-            @complete = false
-            cursor += 1
-            text = "/"
+            return false
           end
         elsif byte == 0x40_u8 || byte == 0x24_u8
-          cursor = skip_variable(bytes, cursor)
+          cursor = skip_variable(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           text = "<literal>"
         elsif identifier_start_byte?(byte)
-          cursor = skip_identifier(bytes, cursor)
+          cursor = skip_identifier(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           text = String.new(bytes[start.to_i32...cursor.to_i32])
           identifier = true
         elsif byte.in?(0x30_u8..0x39_u8)
-          cursor = skip_number(bytes, cursor)
+          cursor = skip_number(bytes, cursor, scope.end_byte)
+          return false if cursor > scope.end_byte
           text = "<literal>"
         else
-          if pair = pair_token(bytes, cursor)
+          if pair = pair_token(bytes, cursor, scope.end_byte)
+            return false if cursor + pair.bytesize > scope.end_byte
             text = pair
             cursor += pair.bytesize
           else
             width = codepoint_width(bytes, cursor.to_i32)
+            return false if cursor + width > scope.end_byte
             text = String.new(bytes[cursor.to_i32...(cursor + width).to_i32])
             cursor += width
           end
@@ -318,9 +336,10 @@ module AdamasV2
 
         @tokens << NamedCallArgumentsToken.new(text, start, cursor, identifier, line_before)
         # A valid UTF-8 source has at least one byte per emitted token.
-        raise ArgumentError.new("named-call source token bound exceeded") if @tokens.size.to_i64 > @revision.byte_size
+        return false if cursor <= start || @tokens.size.to_i64 > scope.end_byte - scope.start_byte
         line_before = false
       end
+      cursor == scope.end_byte
     end
 
     private def pair_delimiters : Nil
@@ -396,6 +415,8 @@ module AdamasV2
     end
 
     private def control_opener?(index : Int32) : Bool
+      return true if index == 0
+
       previous = @tokens[index - 1]?.try(&.text)
       return true unless previous
       return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "yield", "&&", "||", "?")
@@ -760,28 +781,15 @@ module AdamasV2
       token_can_end_expression?(token)
     end
 
-    private def skip_comment(bytes : Bytes, start : Int64) : Int64
+    private def skip_comment(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start
       # Match LexScanEngine: CR is comment content; only LF ends a comment.
       # NUL returns to the token loop so its lexical invalidity is not hidden.
-      while cursor < bytes.size && !bytes[cursor.to_i32].in?(0x0a_u8, 0x00_u8)
+      while cursor < limit && !bytes[cursor.to_i32].in?(0x0a_u8, 0x00_u8)
         cursor += codepoint_width(bytes, cursor.to_i32)
+        return limit + 1 if cursor > limit
       end
       cursor
-    end
-
-    private def skip_quoted(bytes : Bytes, start : Int64, quote : UInt8) : Int64
-      fact = @interpolation_inventory.scan_quoted(start, quote)
-      if fact.complete
-        @interpolation_ranges.concat(fact.interpolation_ranges)
-      else
-        # Preserve the pre-existing call-index contract for malformed quoted
-        # input while separately marking the new lexical keyword inventory
-        # incomplete.
-        @complete = false
-        @literal_keyword_inventory_complete = false
-      end
-      fact.finish_byte
     end
 
     private def keyword_token?(tokens : Array(NamedCallArgumentsToken), index : Int32, spelling : String) : Bool
@@ -806,127 +814,54 @@ module AdamasV2
       true
     end
 
-    private def skip_character(bytes : Bytes, start : Int64) : Int64
-      if start <= Int32::MAX.to_i64
-        if CharacterLiteralSourceShape.deferred_escape?(bytes, start.to_i32)
-          @complete = false
-          return bytes.size.to_i64
-        end
-        if literal = CharacterLiteralSourceShape.read(bytes, start.to_i32)
-          return literal.finish_byte.to_i64
-        end
-        finish = CharacterLiteralSourceShape.malformed_finish_byte(bytes, start.to_i32).to_i64
-        @complete = false if finish <= start + 1 || bytes[(finish - 1).to_i32] != 0x27_u8
-        return finish
-      end
-      @complete = false
-      bytes.size.to_i64
-    end
-
-    private def skip_percent_literal(bytes : Bytes, start : Int64) : Tuple(Int64, Bool)?
+    private def skip_variable(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start + 1
-      has_type = false
-      if cursor < bytes.size && bytes[cursor.to_i32].in?(0x71_u8, 0x51_u8, 0x77_u8, 0x57_u8, 0x69_u8, 0x49_u8, 0x78_u8, 0x72_u8)
-        cursor += 1
-        has_type = true
-      end
-      return has_type ? {bytes.size.to_i64, false} : nil if cursor >= bytes.size
-      opener = bytes[cursor.to_i32]
-      return has_type ? {cursor, false} : nil if opener.in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8) || identifier_part_byte?(opener)
-      closer = case opener
-               when 0x28_u8 then 0x29_u8
-               when 0x5b_u8 then 0x5d_u8
-               when 0x7b_u8 then 0x7d_u8
-               when 0x3c_u8 then 0x3e_u8
-               else              opener
-               end
-      depth = 1_i32
-      cursor += 1
-      while cursor < bytes.size
-        byte = bytes[cursor.to_i32]
-        if byte == 0x5c_u8
-          cursor += 2
-          next
-        elsif opener != closer && byte == opener
-          depth += 1
-        elsif byte == closer
-          depth -= 1
-          return {cursor + 1, true} if depth == 0
-        end
-        cursor += 1
-      end
-      {bytes.size.to_i64, false}
+      cursor += 1 if bytes[start.to_i32] == 0x40_u8 && cursor < limit && bytes[cursor.to_i32] == 0x40_u8
+      return cursor unless cursor < limit && identifier_start_byte?(bytes[cursor.to_i32])
+      skip_identifier(bytes, cursor, limit)
     end
 
-    private def skip_regex(bytes : Bytes, start : Int64) : Int64?
-      cursor = start + 1
-      in_class = false
-      while cursor < bytes.size
-        byte = bytes[cursor.to_i32]
-        if byte == 0x5c_u8
-          cursor += 2
-          next
-        elsif byte == 0x5b_u8
-          in_class = true
-        elsif byte == 0x5d_u8
-          in_class = false
-        elsif byte == 0x2f_u8 && !in_class
-          cursor += 1
-          while cursor < bytes.size && bytes[cursor.to_i32].in?(0x69_u8, 0x6d_u8, 0x78_u8)
-            cursor += 1
-          end
-          return cursor
-        end
-        cursor += 1
-      end
-      nil
-    end
-
-    private def skip_variable(bytes : Bytes, start : Int64) : Int64
-      cursor = start + 1
-      cursor += 1 if bytes[start.to_i32] == 0x40_u8 && cursor < bytes.size && bytes[cursor.to_i32] == 0x40_u8
-      return cursor unless cursor < bytes.size && identifier_start_byte?(bytes[cursor.to_i32])
-      skip_identifier(bytes, cursor)
-    end
-
-    private def skip_identifier(bytes : Bytes, start : Int64) : Int64
+    private def skip_identifier(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start + codepoint_width(bytes, start.to_i32)
-      while cursor < bytes.size && identifier_part_byte?(bytes[cursor.to_i32])
+      return limit + 1 if cursor > limit
+      while cursor < limit && identifier_part_byte?(bytes[cursor.to_i32])
         cursor += codepoint_width(bytes, cursor.to_i32)
+        return limit + 1 if cursor > limit
       end
-      if cursor < bytes.size && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
-         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x3d_u8)
+      if cursor < limit && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
+         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < limit && bytes[(cursor + 1).to_i32] == 0x3d_u8)
         cursor += 1
       end
       cursor
     end
 
-    private def skip_number(bytes : Bytes, start : Int64) : Int64
+    private def skip_number(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start
-      while cursor < bytes.size
+      while cursor < limit
         byte = bytes[cursor.to_i32]
         # Integer suffixes and radix spellings are contiguous identifier-part
         # bytes. A dot starts a member access; consuming it here hides numeric
         # receivers such as `1.configure(key: 1)` from the independent index.
         break unless identifier_part_byte?(byte)
         cursor += byte >= 0x80_u8 ? codepoint_width(bytes, cursor.to_i32) : 1_i64
+        return limit + 1 if cursor > limit
       end
       cursor
     end
 
-    private def consume_newline(bytes : Bytes, start : Int64) : Int64
-      bytes[start.to_i32] == 0x0d_u8 && start + 1 < bytes.size && bytes[(start + 1).to_i32] == 0x0a_u8 ? start + 2 : start + 1
+    private def consume_newline(bytes : Bytes, start : Int64, limit : Int64) : Int64
+      bytes[start.to_i32] == 0x0d_u8 && start + 1 < limit && bytes[(start + 1).to_i32] == 0x0a_u8 ? start + 2 : start + 1
     end
 
-    private def pair_token(bytes : Bytes, start : Int64) : String?
+    private def pair_token(bytes : Bytes, start : Int64, limit : Int64) : String?
       PAIRS.each do |candidate|
-        return candidate if pair_at?(bytes, start, candidate)
+        return candidate if pair_at?(bytes, start, candidate, limit)
       end
       nil
     end
 
-    private def pair_at?(bytes : Bytes, start : Int64, value : String) : Bool
-      return false if start + value.bytesize > bytes.size
+    private def pair_at?(bytes : Bytes, start : Int64, value : String, limit : Int64) : Bool
+      return false if start + value.bytesize > limit
       value.bytes.each_with_index.all? { |byte, offset| bytes[(start + offset).to_i32] == byte }
     end
 
