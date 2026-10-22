@@ -479,14 +479,16 @@ module AdamasV2
 
     layout = SyntaxSourceLayout.new(revision)
     if node.call_form == CallForm::IndexRead
-      return false unless children.size == 2 && node.name == "[]" && node.value.nil? && node.integer_literal.nil? &&
+      return false unless children.size >= 1 && node.name == "[]" && node.value.nil? && node.integer_literal.nil? &&
                           node.name_span && node.name_span.not_nil!.start_byte == node.name_span.not_nil!.end_byte
-      receiver, index = children
+      receiver = children.first
+      arguments = children[1..]
       name_span = node.name_span.not_nil!
-      node.span.start_byte == receiver.span.start_byte && node.span.end_byte > index.span.end_byte &&
+      last_argument_end = arguments.last?.try(&.span.end_byte) || receiver.span.end_byte
+      node.span.start_byte == receiver.span.start_byte && node.span.end_byte > last_argument_end &&
         node.span.end_byte <= revision.byte_size && revision.byte_at(node.span.end_byte - 1) == ']'.ord.to_u8 &&
         name_span.start_byte == receiver.span.end_byte &&
-        layout.valid_index_read_layout?(receiver.span, index.span, name_span, node.span, false)
+        layout.valid_index_read_layout?(receiver.span, arguments.map(&.span), name_span, node.span, false)
     elsif node.call_form.try(&.receiver?) == true
       return false unless children.size == 1 && node.name == "size" && node.name_span && node.value.nil? &&
                           node.integer_literal.nil?

@@ -141,7 +141,7 @@ module AdamasV2
       when .parenthesized_direct?
         slot >= 0
       when .index_read?, .index_read_safe?
-        call.children.size == 2 && slot == 0
+        call.children.size >= 1 && slot == 0
       else
         false
       end

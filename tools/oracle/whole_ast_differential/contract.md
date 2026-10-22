@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 225-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 248-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,17 +56,17 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The current projection marker is schema v9; the normalized record schema stays
+The current projection marker is schema v10; the normalized record schema stays
 v3. The array-value extension appended 19 fixtures to the then-current
 202-fixture corpus, producing the frozen 221-row prefix. The current corpus
-appends four call-block fixtures to that prefix, for 225 rows total. Its
-preservation check requires the original 221 fixture and Pin-record prefixes
-to remain byte-identical and all 172 previously matched normalized payloads
-to remain matched and unchanged; candidate rows that were previously
-unsupported or incomparable may become matches as projection support grows.
-The v9 normalized schema already represents `parenthesized_direct`, so this
-eligibility extension changes no schema. Offline tests pin the fixture prefix
-and exact appended fixture IDs, paths, lengths, and source hashes.
+appends four call-block fixtures to that prefix, producing the frozen 225-row
+prefix. The index-argument extension appends 23 rows. Its preservation check pins
+the old 225 fixture rows and source bytes, and requires the 177 previously
+matched normalized payloads to remain matched and unchanged. The v10 marker
+changes manifest projection metadata; the record envelope remains v3.
+Candidate rows that were previously unsupported or incomparable may become
+matches as projection support grows. Offline tests pin the fixture prefix and
+the exact appended fixture IDs, paths, statuses, lengths, and source hashes.
 
 The new multi_assign node preserves separate ordered targets and values.
 Projection accepts only two or more plain Var targets and either one RHS value
@@ -118,6 +118,22 @@ argument followed by `do`. The candidate preserves the `parenthesized_direct`
 call form, ordered arguments, and block payload; it does not erase the call
 form while admitting the do-block route.
 
+The 23 appended index-argument fixtures cover ordered zero-or-more positional
+arguments, nested-call comma ownership, a range as one argument, comma
+newlines and comments, trailing and doubled commas, empty brackets, grouped
+receivers and arguments, safe-index examples, and a newline-before-comma
+syntax-error control. The `memory.write(bytes[cursor,width])` fixture remains a
+coverage gap: receiver-call arguments are outside both probes' closed member
+projection, while nested comma ownership is covered by the direct-call control. The v10 `index_read` form requires the exact `[]` name;
+`index_read_safe` requires the distinct `[]?` name. Both retain a non-null
+receiver, ordered arguments, and a null block. These two names are reserved
+under all non-index call forms, and index writes remain outside this
+projection. The integrated run measured compact `bytes[]?` as a Pin syntax
+error, while whitespace-, newline-, and comment-separated empty safe-index
+forms parsed and matched. Explicit `.[]` and `.[]()` calls parsed in Pin but
+remain reserved-name projection gaps because the candidate rejects them. The
+newline-before-comma control was a Pin syntax error and candidate rejection.
+
 Method definitions retain an optional visibility field only when the parsed
 tree contains an explicit private or protected wrapper around a method.
 Ordinary public definitions retain their prior shape with no visibility field.
@@ -125,15 +141,27 @@ Comparator tests ensure that removing or changing this field changes the
 normalized root, so a wrapper cannot be flattened without preserving its
 measured visibility.
 
+The integrated run used a frozen working-tree input map whose observed Git
+HEAD was `2be35f3d02277da3e3f9673f30aa6661a43e95e6`.
+The run returned controlled exit 1 with 194 matches, 29 distinct refusals, 23
+incomparables, and 2 unsupported gaps. Of the 23 appended index fixtures, 17
+matched, 3 were refused distinctly, and 3 were incomparable; no comparable AST
+mismatches were reported. All 177 previously matched candidate records and
+the 225-row Pin output prefix were preserved exactly. Receipt:
+`/opt/mldata_ssd/adamas-v2/common-index-arguments-248/whole-ast-final-01/whole-ast-diff-hgaz_3ur/receipt.json`
+(SHA-256 `b60013334af847b2aff29ababffcb127c775154b57c8e1e7cbb37b11e6edd215`).
+The contract bytes used by that run had SHA-256
+`30fa1cf63ee457a35d3d0618af719c6a0c1c7f280e0db7e99289ca74166c18d8`; the
+current contract contains post-run prose updates describing the measured
+results and the observed working-tree HEAD. Production, probe, and fixture
+bytes are unchanged from that run.
 The earlier v7 projection and audited 166-row report remain historical
-evidence for their then-current corpus. They are not a v9 comparison result.
-Any claim of Pin/candidate parity for this extension requires the integrated
-runner to execute against the final frozen production, oracle, and fixture
-inputs.
+evidence for their then-current corpus. These scoped results do not establish
+general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 225 fixtures have the match outcome.
+- 0: all 248 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -160,8 +188,12 @@ prefix, authenticates all 27 prefix-loop and 17 common-definition fixture bytes 
 roles, checks all 28 appended multi-assignment fixture bytes and roles, and
 checks the array-value-era 202-row prefix and its 19 fixture bytes and roles,
 then checks the current 221-row prefix plus all four appended call-block
-fixture bytes and roles. Offline Python tests also reject malformed array field sets,
-invalid element types, empty untyped arrays, and reordered array children.
+fixture bytes and roles, and the 225-row prefix plus all 23 index-argument
+fixture bytes, roles, statuses, and hashes. Comparator tests cover ordered
+zero-to-many index arguments, distinct safe/ordinary forms, reserved names,
+receiver and block requirements, nested commas, and scalar-write exclusion.
+Offline Python tests also reject malformed array field sets, invalid element
+types, empty untyped arrays, and reordered array children.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

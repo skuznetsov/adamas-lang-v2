@@ -629,16 +629,17 @@ module AdamasV2
                                                               valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
       index_read = form.index_read? || form.index_read_safe?
       safe_index_read = form.index_read_safe?
-      valid_index_read = if index_read && children.size == 2 && !operator
+      valid_index_read = if index_read && children.size >= 1 && !operator
                            receiver = children[0]
-                           index = children[1]
-                           valid_index_operand = and_expression_operand?(index) || index.kind.range_literal?
+                           arguments = children[1..]
+                           valid_index_arguments = arguments.all? do |argument|
+                             and_expression_operand?(argument) || argument.kind.range_literal?
+                           end
                            name == (safe_index_read ? "[]?" : "[]") &&
                              name_span && name_span.start_byte == name_span.end_byte &&
-                             postfix_receiver_operand?(receiver) && valid_index_operand &&
+                             postfix_receiver_operand?(receiver) && valid_index_arguments &&
                              receiver.span.start_byte < receiver.span.end_byte &&
-                             index.span.start_byte < index.span.end_byte &&
-                             @layout.valid_index_read_layout?(receiver.span, index.span, name_span, node.span, safe_index_read)
+                             @layout.valid_index_read_layout?(receiver.span, arguments.map(&.span), name_span, node.span, safe_index_read)
                          else
                            false
                          end

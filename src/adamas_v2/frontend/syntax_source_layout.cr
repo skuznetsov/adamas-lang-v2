@@ -231,7 +231,7 @@ module AdamasV2
 
     def valid_index_read_layout?(
       receiver_span : SourceSpan,
-      index_span : SourceSpan,
+      argument_spans : Array(SourceSpan),
       name_span : SourceSpan?,
       node_span : SourceSpan,
       safe : Bool,
@@ -243,16 +243,47 @@ module AdamasV2
                           receiver_span.start_byte == node_span.start_byte &&
                           receiver_span.end_byte == name_span.start_byte &&
                           span_matches_at?(name_span.start_byte, "[") &&
-                          index_span.start_byte < index_span.end_byte
+                          node_span.end_byte <= @revision.byte_size
 
       closing = node_span.end_byte - (safe ? 2 : 1)
-      return false unless closing > name_span.start_byte + 1 &&
-                          index_span.start_byte > name_span.start_byte &&
-                          index_span.end_byte <= closing &&
+      return false unless closing >= name_span.start_byte + 1 &&
                           node_span.end_byte > closing &&
-                          @revision.byte_at(closing) == ']'.ord.to_u8 &&
-                          skip_complete_syntax_trivia(name_span.end_byte + 1, index_span.start_byte) == index_span.start_byte &&
-                          skip_complete_syntax_trivia(index_span.end_byte, closing) == closing
+                          @revision.byte_at(closing) == ']'.ord.to_u8
+
+      cursor = name_span.end_byte + 1
+      if argument_spans.empty?
+        # Fused `[]?` is a distinct operator token, not empty `[]` plus `?`.
+        return false if safe && cursor == closing
+        return false unless skip_complete_syntax_trivia(cursor, closing) == closing
+      else
+        argument_spans.each_with_index do |argument_span, index|
+          argument_span.validate_for!(@revision)
+          return false unless argument_span.start_byte < argument_span.end_byte &&
+                              argument_span.start_byte >= cursor &&
+                              argument_span.end_byte <= closing
+
+          if index == 0
+            return false unless skip_complete_syntax_trivia(cursor, argument_span.start_byte) == argument_span.start_byte
+          else
+            comma_start = skip_horizontal_only(cursor, argument_span.start_byte)
+            return false unless comma_start && comma_start < argument_span.start_byte &&
+                                @revision.byte_at(comma_start) == ','.ord.to_u8 &&
+                                skip_complete_syntax_trivia(comma_start + 1, argument_span.start_byte) == argument_span.start_byte
+          end
+          cursor = argument_span.end_byte
+        end
+
+        trailing_marker = skip_horizontal_only(cursor, closing)
+        return false unless trailing_marker
+        trailing_marker_byte = trailing_marker.not_nil!
+        unless trailing_marker_byte == closing
+          if @revision.byte_at(trailing_marker_byte) == ','.ord.to_u8
+            return false unless skip_complete_syntax_trivia(trailing_marker_byte + 1, closing) == closing
+          else
+            return false unless skip_complete_syntax_trivia(cursor, closing) == closing
+          end
+        end
+      end
 
       if safe
         @revision.byte_at(closing + 1) == '?'.ord.to_u8 && node_span.end_byte == closing + 2

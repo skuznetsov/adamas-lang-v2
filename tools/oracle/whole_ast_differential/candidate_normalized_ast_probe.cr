@@ -360,7 +360,7 @@ def normalize_selected_call(
 
   case form
   when CallForm::Implicit
-    raise ProjectionUnsupported.new("implicit Call has index name or arguments") unless name != "[]" && children.empty?
+    raise ProjectionUnsupported.new("implicit Call has index name or arguments") unless !index_call_name?(name) && children.empty?
     jnode("call", {
       "form"     => jstr("implicit"),
       "name"     => jstr(name),
@@ -369,7 +369,7 @@ def normalize_selected_call(
       "block"    => block_value,
     })
   when CallForm::ParenthesizedDirect
-    raise ProjectionUnsupported.new("direct Call cannot use the index name") if name == "[]"
+    raise ProjectionUnsupported.new("direct Call cannot use an index name") if index_call_name?(name)
     jnode("call", {
       "form"     => jstr("parenthesized_direct"),
       "name"     => jstr(name),
@@ -379,7 +379,7 @@ def normalize_selected_call(
     })
   when CallForm::ImplicitArguments
     route_allowed = (allow_implicit_arguments && has_block) || (!allow_implicit_arguments && !has_block)
-    unless route_allowed && name != "[]" && !children.empty? &&
+    unless route_allowed && !index_call_name?(name) && !children.empty? &&
            children.none? { |child| child.kind.named_argument? }
       raise ProjectionUnsupported.new("implicit-argument Call is outside the no-block or do-block positional subset")
     end
@@ -391,7 +391,7 @@ def normalize_selected_call(
       "block"    => block_value,
     })
   when CallForm::Receiver, CallForm::ReceiverParenthesized
-    unless name != "[]" && children.size == 1
+    unless !index_call_name?(name) && children.size == 1
       raise ProjectionUnsupported.new("member Call arguments are outside the selected subset")
     end
     jnode("call", {
@@ -402,19 +402,34 @@ def normalize_selected_call(
       "block"    => block_value,
     })
   when CallForm::IndexRead
-    unless name == "[]" && children.size == 2 && !has_block
-      raise ProjectionUnsupported.new("index read is outside the one-index no-block subset")
+    unless name == "[]" && !children.empty? && !has_block
+      raise ProjectionUnsupported.new("index read is outside the ordered zero-or-more argument subset")
     end
     jnode("call", {
       "form"     => jstr("index_read"),
       "name"     => jstr(name),
       "receiver" => normalize(tree, children[0]),
-      "args"     => jarr([normalize(tree, children[1])]),
+      "args"     => jarr(children[1..].map { |child| normalize(tree, child) }),
+      "block"    => block_value,
+    })
+  when CallForm::IndexReadSafe
+    unless name == "[]?" && !children.empty? && !has_block
+      raise ProjectionUnsupported.new("safe index read is outside the ordered zero-or-more argument subset")
+    end
+    jnode("call", {
+      "form"     => jstr("index_read_safe"),
+      "name"     => jstr(name),
+      "receiver" => normalize(tree, children[0]),
+      "args"     => jarr(children[1..].map { |child| normalize(tree, child) }),
       "block"    => block_value,
     })
   else
     raise ProjectionUnsupported.new("Call form is outside the selected closed subset")
   end
+end
+
+def index_call_name?(name : String) : Bool
+  name == "[]" || name == "[]?"
 end
 
 def normalize_call_with_block(tree : SyntaxTree, wrapper : SyntaxNode, children : Array(SyntaxNode)) : JSON::Any

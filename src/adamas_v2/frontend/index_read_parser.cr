@@ -29,7 +29,7 @@ module AdamasV2
         SyntaxNodeKind::Call,
         access.span,
         name: access.name,
-        children: [access.receiver, access.index],
+        children: [access.receiver] + access.arguments,
         call_form: form,
         name_span: access.name_span(@session.revision)
       )

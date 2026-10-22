@@ -4,7 +4,7 @@ module AdamasV2
   # append anything to the public arena.
   private struct ParsedIndexAccess
     getter receiver : NodeRef
-    getter index : NodeRef
+    getter arguments : Array(NodeRef)
     getter opening_span : SourceSpan
     getter closing_span : SourceSpan
     getter safe_suffix_span : SourceSpan?
@@ -12,7 +12,7 @@ module AdamasV2
 
     def initialize(
       @receiver : NodeRef,
-      @index : NodeRef,
+      @arguments : Array(NodeRef),
       @opening_span : SourceSpan,
       @closing_span : SourceSpan,
       @safe_suffix_span : SourceSpan?,
@@ -33,7 +33,7 @@ module AdamasV2
     end
   end
 
-  # Consumes one receiver[index] or receiver[index]? access without publishing
+  # Consumes one receiver[index, ...] or receiver[index, ...]? access without publishing
   # an operation node. The caller selects read versus write only after this
   # complete, source-owned bracket result is available.
   private class IndexAccessParser
@@ -58,33 +58,64 @@ module AdamasV2
       @session.consume_item
       @session.with_nesting(opening.span, "index read") do
         advance_syntax_trivia
-        if token = @session.current_token
-          if token.kind.right_bracket?
-            if suffix = @session.peek_after_ignored(1).as?(ParseToken)
-              if suffix.kind.question? && suffix.span.start_byte == token.span.end_byte
-                @session.reject(token.span, ParseIssueCode::ExpectedExpression, "safe index read requires one index expression")
+        arguments = [] of NodeRef
+
+        unless @session.current_token.try(&.kind.right_bracket?)
+          loop do
+            if token = @session.current_token
+              if token.kind.comma? || token.kind.right_bracket?
+                @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an index argument")
+              end
+            else
+              @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an index argument")
+            end
+
+            argument = yield
+            if @session.empty_typed_hash_expression?(argument)
+              @session.unsupported(@session.span_for(argument), "empty typed hash cannot be an index expression")
+            end
+            arguments << argument
+
+            # A separator must be on the same logical line as its preceding
+            # argument. Newlines may still lead to the closing bracket.
+            @session.skip_horizontal_and_comments
+            if trivia = @session.current_item.as?(ParseTrivia)
+              if trivia.kind.newline?
+                advance_syntax_trivia
+                break if @session.current_token.try(&.kind.right_bracket?)
+                item = @session.current_item
+                @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ']' after multiline index argument")
               end
             end
-            @session.unsupported(token.span, "empty index argument calls are outside the index-read slice")
+
+            delimiter = @session.current_token
+            if delimiter && delimiter.kind.comma?
+              @session.consume_item
+              advance_syntax_trivia
+              if @session.current_token.try(&.kind.right_bracket?)
+                break
+              end
+              if token = @session.current_token
+                if token.kind.comma?
+                  @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an index argument after ','")
+                end
+              else
+                @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an index argument after ','")
+              end
+              next
+            end
+
+            break if delimiter && delimiter.kind.right_bracket?
+
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ']' after index argument")
           end
-        else
-          @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an index expression")
         end
 
-        index = yield
-        if @session.empty_typed_hash_expression?(index)
-          @session.unsupported(@session.span_for(index), "empty typed hash cannot be an index expression")
-        end
-        advance_syntax_trivia
         closing = @session.current_token
-        if separator = closing
-          if separator.kind.comma?
-            @session.unsupported(separator.span, "multiple index arguments are outside the index-read slice")
-          end
-        end
         unless closing && closing.kind.right_bracket?
           item = @session.current_item
-          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ']' after index expression")
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ']' after index arguments")
         end
         @session.consume_item
 
@@ -92,6 +123,11 @@ module AdamasV2
                                   @session.floor_division_candidate_after?(closing.not_nil!.span.end_byte)
         suffix = yield_to_floor_division ? nil : @session.current_token
         safe = suffix.try { |token| token.kind.question? && token.span.start_byte == closing.not_nil!.span.end_byte } == true
+        # Pin lexes contiguous []? as a single operator, not empty safe brackets.
+        # Require whitespace or another separator between the bracket tokens.
+        if safe && arguments.empty? && opening.span.end_byte == closing.not_nil!.span.start_byte
+          @session.reject(suffix.not_nil!.span, ParseIssueCode::UnexpectedToken, "unexpected compact '[]?'")
+        end
         safe_suffix_span = if safe
                              @session.consume_item.as(ParseToken).span
                            else
@@ -102,7 +138,7 @@ module AdamasV2
 
         ParsedIndexAccess.new(
           receiver,
-          index,
+          arguments,
           opening.span,
           closing.not_nil!.span,
           safe_suffix_span,

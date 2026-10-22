@@ -138,9 +138,8 @@ describe "source-owned postfix index reads" do
     range.children.map { |ref| tree.resolve(ref).name }.should eq(["scalar_start", "scalar_end"])
   end
 
-  it "refuses malformed range delimiters and multiple index operands without publishing a tree" do
+  it "refuses malformed range delimiters without publishing a tree" do
     cases = [
-      {"multiple index operands", "bytes[scalar_start...scalar_end, scalar_start]"},
       {"split delimiter", "bytes[scalar_start. . .scalar_end]"},
       {"overlong delimiter", "bytes[scalar_start....scalar_end]"},
     ]
@@ -241,7 +240,7 @@ describe "source-owned postfix index reads" do
       end.should be_true
     end
 
-    out_of_slice = ["items[]", "items[0, 1]", "items[0] += 1"]
+    out_of_slice = ["items[0] += 1"]
     out_of_slice.each_with_index do |body, index|
       result = postfix_index_read_parse(postfix_index_read_method(body))
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{body}"
@@ -254,10 +253,23 @@ describe "source-owned postfix index reads" do
     malformed.tree.should be_nil
     malformed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
 
-    empty_safe = postfix_index_read_parse(postfix_index_read_method("items[]?"))
-    empty_safe.status.should eq(AdamasV2::ParseStatus::Rejected)
-    empty_safe.tree.should be_nil
-    empty_safe.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    empty_safe_source = postfix_index_read_method("items[ ]?")
+    empty_safe = postfix_index_read_parse(empty_safe_source)
+    empty_safe.status.should eq(AdamasV2::ParseStatus::Complete), empty_safe.issue.try(&.message)
+    empty_safe_tree = empty_safe.tree.not_nil!
+    empty_safe_read = postfix_index_read_node(empty_safe_tree, AdamasV2::CallForm::IndexReadSafe)
+    empty_safe_read.name.should eq("[]?")
+    empty_safe_read.children.size.should eq(1)
+    empty_safe_source.byte_slice(
+      empty_safe_read.span.start_byte.to_i32,
+      (empty_safe_read.span.end_byte - empty_safe_read.span.start_byte).to_i32
+    ).should eq("items[ ]?")
+
+    compact_empty_safe = postfix_index_read_parse(postfix_index_read_method("items[]?"))
+    compact_empty_safe.status.should eq(AdamasV2::ParseStatus::Rejected)
+    compact_empty_safe.tree.should be_nil
+    postfix_index_read_parse(postfix_index_read_method("items[0, 1]")).status
+      .should eq(AdamasV2::ParseStatus::Complete)
 
     type_brackets = postfix_index_read_parse("class IndexReadTypeControl\n  @items : Array[Int32]\nend\n")
     type_brackets.status.should_not eq(AdamasV2::ParseStatus::Complete)

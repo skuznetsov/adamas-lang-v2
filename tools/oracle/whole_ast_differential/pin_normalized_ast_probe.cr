@@ -92,25 +92,25 @@ def simple_instance_variable_name?(name : String) : Bool
   end
 end
 
-def normalize_sequence(nodes : Array(Crystal::ASTNode)) : JSON::Any
+def normalize_sequence(nodes : Array(Crystal::ASTNode), source : String) : JSON::Any
   case nodes.size
   when 0
     jnode("nop")
   when 1
-    normalize(nodes.first)
+    normalize(nodes.first, source)
   else
-    jnode("seq", {"items" => jarr(nodes.map { |node| normalize(node) })})
+    jnode("seq", {"items" => jarr(nodes.map { |node| normalize(node, source) })})
   end
 end
 
-def normalize_block_body(body : Crystal::ASTNode) : JSON::Any
+def normalize_block_body(body : Crystal::ASTNode, source : String) : JSON::Any
   if expressions = body.as?(Crystal::Expressions)
     unless expressions.keyword == Crystal::Expressions::Keyword::None
       raise ProjectionUnsupported.new("Block body Expressions has a nondefault keyword")
     end
-    normalize_sequence(expressions.expressions)
+    normalize_sequence(expressions.expressions, source)
   else
-    normalize(body)
+    normalize(body, source)
   end
 end
 
@@ -127,20 +127,20 @@ def normalize_type_path(node : Crystal::ASTNode) : JSON::Any
   })
 end
 
-def normalize_prefix_loop(node : Crystal::While | Crystal::Until, polarity : String) : JSON::Any
+def normalize_prefix_loop(node : Crystal::While | Crystal::Until, polarity : String, source : String) : JSON::Any
   jnode("prefix_loop", {
     "polarity"  => jstr(polarity),
-    "condition" => normalize(node.cond),
-    "body"      => normalize_block_body(node.body),
+    "condition" => normalize(node.cond, source),
+    "body"      => normalize_block_body(node.body, source),
   })
 end
 
-def normalize_control_transfer(node : Crystal::ControlExpression, kind : String) : JSON::Any
-  value = node.exp ? normalize(node.exp.not_nil!) : JSON::Any.new(nil)
+def normalize_control_transfer(node : Crystal::ControlExpression, kind : String, source : String) : JSON::Any
+  value = node.exp ? normalize(node.exp.not_nil!, source) : JSON::Any.new(nil)
   jnode("control_transfer", {"kind" => jstr(kind), "value" => value})
 end
 
-def normalize_exception_handler(node : Crystal::ExceptionHandler) : JSON::Any
+def normalize_exception_handler(node : Crystal::ExceptionHandler, source : String) : JSON::Any
   raise ProjectionUnsupported.new("suffix ExceptionHandler is outside the explicit/implicit subset") if node.suffix
   rescues = (node.rescues || [] of Crystal::Rescue).map do |arm|
     types : JSON::Any = JSON::Any.new(nil)
@@ -153,17 +153,17 @@ def normalize_exception_handler(node : Crystal::ExceptionHandler) : JSON::Any
     jnode("rescue_arm", {
       "types"  => types,
       "binder" => arm.name ? jstr(arm.name.not_nil!) : JSON::Any.new(nil),
-      "body"   => normalize(arm.body),
+      "body"   => normalize(arm.body, source),
     })
   end
-  else_value = node.else ? jnode("exception_else", {"body" => normalize(node.else.not_nil!)}) : JSON::Any.new(nil)
-  ensure_value = node.ensure ? jnode("exception_ensure", {"body" => normalize(node.ensure.not_nil!)}) : JSON::Any.new(nil)
+  else_value = node.else ? jnode("exception_else", {"body" => normalize(node.else.not_nil!, source)}) : JSON::Any.new(nil)
+  ensure_value = node.ensure ? jnode("exception_ensure", {"body" => normalize(node.ensure.not_nil!, source)}) : JSON::Any.new(nil)
   unless !rescues.empty? || node.ensure
     raise ProjectionUnsupported.new("ExceptionHandler has no rescue or ensure clause")
   end
   jnode("exception_handler", {
     "form"      => jstr(node.implicit ? "implicit" : "explicit"),
-    "protected" => normalize(node.body),
+    "protected" => normalize(node.body, source),
     "rescues"   => jarr(rescues),
     "else"      => else_value,
     "ensure"    => ensure_value,
@@ -186,7 +186,7 @@ def normalize_definition_parameter(argument : Crystal::Arg, require_type : Bool)
   jnode("parameter", {"name" => jstr(argument.name), "type" => type})
 end
 
-def normalize_method_definition(node : Crystal::Def, visibility : String? = nil) : JSON::Any
+def normalize_method_definition(node : Crystal::Def, source : String, visibility : String? = nil) : JSON::Any
   unless node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
          node.splat_index.nil? && node.free_vars.nil? && node.block_arity.nil? &&
          !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
@@ -203,13 +203,13 @@ def normalize_method_definition(node : Crystal::Def, visibility : String? = nil)
       "parameters"  => jarr(parameters),
       "return_type" => return_type,
     }),
-    "body" => jnode("method_body", {"value" => normalize(node.body)}),
+    "body" => jnode("method_body", {"value" => normalize(node.body, source)}),
   }
   fields["visibility"] = jstr(visibility.not_nil!) if visibility
   jnode("method_def", fields)
 end
 
-def normalize_function_definition(node : Crystal::Def) : JSON::Any
+def normalize_function_definition(node : Crystal::Def, source : String) : JSON::Any
   unless node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
          node.return_type && node.splat_index.nil? && node.free_vars.nil? && node.block_arity.nil? &&
          !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
@@ -222,11 +222,11 @@ def normalize_function_definition(node : Crystal::Def) : JSON::Any
       "parameters"  => jarr(parameters),
       "return_type" => normalize_type_path(node.return_type.not_nil!),
     }),
-    "body" => jnode("function_body", {"value" => normalize(node.body)}),
+    "body" => jnode("function_body", {"value" => normalize(node.body, source)}),
   })
 end
 
-def normalize_class_definition(node : Crystal::ClassDef) : JSON::Any
+def normalize_class_definition(node : Crystal::ClassDef, source : String) : JSON::Any
   unless node.superclass.nil? && node.type_vars.nil? && !node.abstract? && !node.struct? &&
          node.splat_index.nil? && node.visibility == Crystal::Visibility::Public
     raise ProjectionUnsupported.new("ClassDef is outside the plain class-body subset")
@@ -246,34 +246,34 @@ def normalize_class_definition(node : Crystal::ClassDef) : JSON::Any
   jnode("class_def", {
     "name" => normalize_type_path(node.name),
     "body" => jnode("class_body", {
-      "members" => jarr(members.map { |member| normalize_method_member(member) }),
+      "members" => jarr(members.map { |member| normalize_method_member(member, source) }),
     }),
   })
 end
 
-def normalize_method_member(node : Crystal::ASTNode) : JSON::Any
+def normalize_method_member(node : Crystal::ASTNode, source : String) : JSON::Any
   case node
   when Crystal::Def
-    normalize_method_definition(node)
+    normalize_method_definition(node, source)
   when Crystal::VisibilityModifier
-    normalize_visibility_modifier(node)
+    normalize_visibility_modifier(node, source)
   else
     raise ProjectionUnsupported.new("method member is outside the simple definition subset")
   end
 end
 
-def normalize_visibility_modifier(node : Crystal::VisibilityModifier) : JSON::Any
+def normalize_visibility_modifier(node : Crystal::VisibilityModifier, source : String) : JSON::Any
   visibility = case node.modifier
                when Crystal::Visibility::Private   then "private"
                when Crystal::Visibility::Protected then "protected"
                else                                     raise ProjectionUnsupported.new("visibility modifier is outside the private/protected subset")
                end
   definition = node.exp.as?(Crystal::Def) || raise ProjectionUnsupported.new("visibility modifier does not wrap a method definition")
-  normalize_method_definition(definition, visibility)
+  normalize_method_definition(definition, source, visibility)
 end
 
-def normalize_root(node : Crystal::ASTNode) : JSON::Any
-  normalized = normalize(node)
+def normalize_root(node : Crystal::ASTNode, source : String) : JSON::Any
+  normalized = normalize(node, source)
   jnode("root", {"kind" => jstr(normalized["tag"].as_s), "value" => normalized})
 end
 
@@ -292,10 +292,10 @@ def append_interpolation_piece(pieces : Array(JSON::Any), piece : JSON::Any) : N
   pieces << piece
 end
 
-def normalize_interpolation(expressions : Array(Crystal::ASTNode)) : JSON::Any
+def normalize_interpolation(expressions : Array(Crystal::ASTNode), source : String) : JSON::Any
   pieces = [] of JSON::Any
   expressions.each do |expression|
-    append_interpolation_piece(pieces, normalize(expression))
+    append_interpolation_piece(pieces, normalize(expression, source))
   end
   if pieces.all? { |piece| piece["tag"].as_s == "string" }
     return jnode("string", {"value" => jstr(pieces.map { |piece| piece["value"].as_s }.join)})
@@ -303,7 +303,7 @@ def normalize_interpolation(expressions : Array(Crystal::ASTNode)) : JSON::Any
   jnode("interpolated", {"pieces" => jarr(pieces)})
 end
 
-def normalize_call_block(block : Crystal::Block, owner : Crystal::Call) : JSON::Any
+def normalize_call_block(block : Crystal::Block, owner : Crystal::Call, source : String) : JSON::Any
   unless block.call && block.call.not_nil!.same?(owner) && block.splat_index.nil? && block.unpacks.nil?
     raise ProjectionUnsupported.new("Block is detached, splatted, or unpacked")
   end
@@ -320,11 +320,67 @@ def normalize_call_block(block : Crystal::Block, owner : Crystal::Call) : JSON::
 
   jnode("block", {
     "parameters" => jarr(parameters),
-    "body"       => normalize_block_body(block.body),
+    "body"       => normalize_block_body(block.body, source),
   })
 end
 
-def normalize_call(node : Crystal::Call) : JSON::Any
+def source_position_for_location(source : String, location : Crystal::Location?) : Tuple(Int32, Int32)?
+  return unless location
+
+  line = 1
+  column = 1
+  byte_offset = 0
+  source.each_char do |character|
+    if line == location.line_number && column == location.column_number
+      return {byte_offset, character.to_s.bytesize}
+    end
+    if character == '\n'
+      line += 1
+      column = 1
+    else
+      column += 1
+    end
+    byte_offset += character.to_s.bytesize
+  end
+  nil
+end
+
+def lexer_trivia_only?(text : String) : Bool
+  in_comment = false
+  text.each_char do |character|
+    if in_comment
+      in_comment = false if character == '\n'
+    elsif character == '#'
+      in_comment = true
+    elsif !character.ascii_whitespace?
+      return false
+    end
+  end
+  true
+end
+
+def compact_empty_index_source_owned?(node : Crystal::Call, source : String) : Bool
+  return false unless node.name == "[]" && node.name_size == 0 && !node.obj.nil? && node.args.empty? &&
+                      !node.args_in_brackets? && !node.has_parentheses? && node.block.nil?
+
+  receiver = node.obj.not_nil!
+  receiver_end = source_position_for_location(source, receiver.end_location)
+  name_start = source_position_for_location(source, node.name_location)
+  call_end = source_position_for_location(source, node.end_location)
+  return false unless receiver_end && name_start && call_end
+
+  receiver_end_offset, receiver_end_width = receiver_end.not_nil!
+  name_offset, _name_width = name_start.not_nil!
+  call_end_offset, _call_end_width = call_end.not_nil!
+  return false if receiver_end_offset + receiver_end_width > name_offset
+  return false unless source.byte_slice(name_offset, 2) == "[]"
+  return false unless call_end_offset == name_offset + 1
+
+  gap = source.byte_slice(receiver_end_offset + receiver_end_width, name_offset - receiver_end_offset - receiver_end_width)
+  lexer_trivia_only?(gap)
+end
+
+def normalize_call(node : Crystal::Call, source : String) : JSON::Any
   unless node.block_arg.nil? && node.named_args.nil? && !node.global? &&
          !node.expansion? && node.visibility == Crystal::Visibility::Public
     raise ProjectionUnsupported.new("Call has named, global, expansion, block-arg, or nonpublic metadata")
@@ -332,25 +388,36 @@ def normalize_call(node : Crystal::Call) : JSON::Any
 
   block_value : JSON::Any = JSON::Any.new(nil)
   if block = node.block
-    block_value = normalize_call_block(block, node)
+    block_value = normalize_call_block(block, node, source)
   end
 
   if node.args_in_brackets?
     raise ProjectionUnsupported.new("index read cannot carry an attached block in this subset") if node.block
-    unless node.name == "[]" && !node.obj.nil? && node.args.size == 1
-      raise ProjectionUnsupported.new("bracket Call is outside the single-index read subset")
+    unless (node.name == "[]" || node.name == "[]?") && !node.obj.nil?
+      raise ProjectionUnsupported.new("bracket Call is outside the selected index-read forms")
     end
     return jnode("call", {
-      "form"     => jstr("index_read"),
-      "name"     => jstr("[]"),
-      "receiver" => normalize(node.obj.not_nil!),
-      "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+      "form"     => jstr(node.name == "[]" ? "index_read" : "index_read_safe"),
+      "name"     => jstr(node.name),
+      "receiver" => normalize(node.obj.not_nil!, source),
+      "args"     => jarr(node.args.map { |argument| normalize(argument, source) }),
       "block"    => block_value,
     })
   end
 
   if receiver = node.obj
-    raise ProjectionUnsupported.new("non-index Call cannot use the index name") if node.name == "[]"
+    if node.name == "[]" || node.name == "[]?"
+      unless node.name == "[]" && compact_empty_index_source_owned?(node, source)
+        raise ProjectionUnsupported.new("non-index Call cannot use a reserved index name")
+      end
+      return jnode("call", {
+        "form"     => jstr("index_read"),
+        "name"     => jstr("[]"),
+        "receiver" => normalize(receiver, source),
+        "args"     => jarr([] of JSON::Any),
+        "block"    => block_value,
+      })
+    end
     unless node.args.empty?
       raise ProjectionUnsupported.new("receiver Call arguments are outside the selected member subset")
     end
@@ -358,13 +425,15 @@ def normalize_call(node : Crystal::Call) : JSON::Any
     return jnode("call", {
       "form"     => jstr(form),
       "name"     => jstr(node.name),
-      "receiver" => normalize(receiver),
+      "receiver" => normalize(receiver, source),
       "args"     => jarr([] of JSON::Any),
       "block"    => block_value,
     })
   end
 
-  raise ProjectionUnsupported.new("non-index Call cannot use the index name") if node.name == "[]"
+  if node.name == "[]" || node.name == "[]?"
+    raise ProjectionUnsupported.new("non-index Call cannot use a reserved index name")
+  end
 
   if node.args.empty? && !node.has_parentheses?
     return jnode("call", {
@@ -384,7 +453,7 @@ def normalize_call(node : Crystal::Call) : JSON::Any
       "form"     => jstr("implicit_arguments"),
       "name"     => jstr(node.name),
       "receiver" => JSON::Any.new(nil),
-      "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+      "args"     => jarr(node.args.map { |argument| normalize(argument, source) }),
       "block"    => block_value,
     })
   end
@@ -392,29 +461,29 @@ def normalize_call(node : Crystal::Call) : JSON::Any
     "form"     => jstr("parenthesized_direct"),
     "name"     => jstr(node.name),
     "receiver" => JSON::Any.new(nil),
-    "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+    "args"     => jarr(node.args.map { |argument| normalize(argument, source) }),
     "block"    => block_value,
   })
 end
 
-def normalize(node : Crystal::ASTNode) : JSON::Any
+def normalize(node : Crystal::ASTNode, source : String) : JSON::Any
   case node
   when Crystal::ClassDef
-    normalize_class_definition(node)
+    normalize_class_definition(node, source)
   when Crystal::VisibilityModifier
-    normalize_visibility_modifier(node)
+    normalize_visibility_modifier(node, source)
   when Crystal::Def
     if node.return_type
-      normalize_function_definition(node)
+      normalize_function_definition(node, source)
     else
-      normalize_method_definition(node)
+      normalize_method_definition(node, source)
     end
   when Crystal::ExceptionHandler
-    normalize_exception_handler(node)
+    normalize_exception_handler(node, source)
   when Crystal::Assign
     jnode("assign", {
-      "target" => normalize(node.target),
-      "value"  => normalize(node.value),
+      "target" => normalize(node.target, source),
+      "value"  => normalize(node.value, source),
     })
   when Crystal::MultiAssign
     targets = node.targets
@@ -424,8 +493,8 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
       raise ProjectionUnsupported.new("MultiAssign is outside the plain-variable target and one-or-matched-value subset")
     end
     jnode("multi_assign", {
-      "targets" => jarr(targets.map { |target| normalize(target) }),
-      "values"  => jarr(values.map { |value| normalize(value) }),
+      "targets" => jarr(targets.map { |target| normalize(target, source) }),
+      "values"  => jarr(values.map { |value| normalize(value, source) }),
     })
   when Crystal::Nop
     jnode("nop")
@@ -448,12 +517,12 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
   when Crystal::StringLiteral
     jnode("string", {"value" => jstr(node.value)})
   when Crystal::StringInterpolation
-    normalize_interpolation(node.expressions)
+    normalize_interpolation(node.expressions, source)
   when Crystal::RangeLiteral
     jnode("range_literal", {
       "exclusive" => jbool(node.exclusive?),
-      "left"      => normalize(node.from),
-      "right"     => normalize(node.to),
+      "left"      => normalize(node.from, source),
+      "right"     => normalize(node.to, source),
     })
   when Crystal::ArrayLiteral
     raise ProjectionUnsupported.new("named ArrayLiteral is outside the selected projection") if node.name
@@ -462,47 +531,47 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     end
     element_type = node.of ? normalize_type_path(node.of.not_nil!) : JSON::Any.new(nil)
     jnode("array_literal", {
-      "elements"     => jarr(node.elements.map { |element| normalize(element) }),
+      "elements"     => jarr(node.elements.map { |element| normalize(element, source) }),
       "element_type" => element_type,
     })
   when Crystal::And
-    jnode("and", {"left" => normalize(node.left), "right" => normalize(node.right)})
+    jnode("and", {"left" => normalize(node.left, source), "right" => normalize(node.right, source)})
   when Crystal::Or
-    jnode("or", {"left" => normalize(node.left), "right" => normalize(node.right)})
+    jnode("or", {"left" => normalize(node.left, source), "right" => normalize(node.right, source)})
   when Crystal::Expressions
     case node.keyword
     when Crystal::Expressions::Keyword::None
-      jnode("seq", {"items" => jarr(node.expressions.map { |child| normalize(child) })})
+      jnode("seq", {"items" => jarr(node.expressions.map { |child| normalize(child, source) })})
     when Crystal::Expressions::Keyword::Paren
       raise ProjectionUnsupported.new("parenthesized expression has unexpected arity") unless node.expressions.size == 1
-      jnode("group", {"value" => normalize(node.expressions.first)})
+      jnode("group", {"value" => normalize(node.expressions.first, source)})
     else
       raise ProjectionUnsupported.new("unsupported Expressions keyword")
     end
   when Crystal::While
-    normalize_prefix_loop(node, "while")
+    normalize_prefix_loop(node, "while", source)
   when Crystal::Until
-    normalize_prefix_loop(node, "until")
+    normalize_prefix_loop(node, "until", source)
   when Crystal::Return
-    normalize_control_transfer(node, "return")
+    normalize_control_transfer(node, "return", source)
   when Crystal::Break
-    normalize_control_transfer(node, "break")
+    normalize_control_transfer(node, "break", source)
   when Crystal::Next
-    normalize_control_transfer(node, "next")
+    normalize_control_transfer(node, "next", source)
   when Crystal::Call
-    normalize_call(node)
+    normalize_call(node, source)
   when Crystal::If
     jnode("if", {
-      "condition" => normalize(node.cond),
-      "then"      => normalize(node.then),
-      "else"      => node.else ? normalize(node.else.not_nil!) : jnode("nop"),
+      "condition" => normalize(node.cond, source),
+      "then"      => normalize(node.then, source),
+      "else"      => node.else ? normalize(node.else.not_nil!, source) : jnode("nop"),
       "ternary"   => jbool(node.ternary?),
     })
   when Crystal::Unless
     jnode("unless", {
-      "condition" => normalize(node.cond),
-      "then"      => normalize(node.then),
-      "else"      => node.else ? normalize(node.else.not_nil!) : jnode("nop"),
+      "condition" => normalize(node.cond, source),
+      "then"      => normalize(node.then, source),
+      "else"      => node.else ? normalize(node.else.not_nil!, source) : jnode("nop"),
     })
   when Crystal::Case
     raise ProjectionUnsupported.new("subjectless or empty Case is outside this subset") if node.cond.nil? || node.whens.empty? || node.exhaustive?
@@ -510,13 +579,13 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     node.whens.each do |arm|
       raise ProjectionUnsupported.new("exhaustive When is outside this subset") if arm.exhaustive?
       arms << jnode("when", {
-        "conditions" => jarr(arm.conds.map { |condition| normalize(condition) }),
-        "body"       => normalize(arm.body),
+        "conditions" => jarr(arm.conds.map { |condition| normalize(condition, source) }),
+        "body"       => normalize(arm.body, source),
       })
     end
-    else_value = node.else ? normalize(node.else.not_nil!) : jnode("nop")
+    else_value = node.else ? normalize(node.else.not_nil!, source) : jnode("nop")
     jnode("case", {
-      "subject" => normalize(node.cond.not_nil!),
+      "subject" => normalize(node.cond.not_nil!, source),
       "whens"   => jarr(arms),
       "else"    => else_value,
     })
@@ -552,7 +621,7 @@ rows.each do |row|
   begin
     ast = Crystal::Parser.parse(source)
     begin
-      normalized = normalize_root(ast)
+      normalized = normalize_root(ast, source)
       puts jrecord({"fixture" => jstr(id), "parser_status" => jstr("ast"), "source_sha256" => jstr(digest), "projection_status" => jstr("mapped"), "normalized" => normalized}).to_json
     rescue error : ProjectionUnsupported
       puts jrecord({"fixture" => jstr(id), "parser_status" => jstr("ast"), "source_sha256" => jstr(digest), "projection_status" => jstr("incomparable"), "projection_error" => jstr(error.reason)}).to_json

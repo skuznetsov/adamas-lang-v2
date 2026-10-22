@@ -55,13 +55,18 @@ syntax and selected-projection evidence, not array execution or source closure.
 
 The common call-block entry now passes the measured root, control-body,
 assignment-RHS, free-function, and nominal-method `do ... end` forms; the
-previous `CallBlockBody`-stops-at-`do` note is stale. The immutable v26 capture
-still reports Stable / Rejected / NotReady at 197 units (64 Complete / 133
-Unsupported / 0 Rejected): its root-partition guard rejects a Pin-rooted unit.
-The capture did not close source coverage; the v27 rooted census is pending
-under the existing private external-SSD temporary-directory authority. No
-native execution, full Crystal compatibility, or S1/bootstrap claim is
-included.
+previous `CallBlockBody`-stops-at-`do` note is stale. The audited v27 capture is
+Stable / Rejected / NotReady at 197 units (66 Complete / 131 Unsupported / 0
+Rejected). All 64 v26 Complete units survived; the empty typed-array and hash
+parser units advanced to Complete. In that capture, the first local boundary
+was the plural index argument in `memory.write(bytes[cursor, width])`; the
+first Pin boundary was `@counter += 1` in `sync/mutex.cr`. The retained v27 receipt's
+`source_hash_scope` prose is stale; root authenticated the actual frozen
+211-file source map and unchanged Pin record. See the
+[v27 report](</opt/mldata_ssd/adamas-v2/common-call-block-source-capture-20261022-01/capture-01/probe-report.json>).
+This remains incomplete source coverage and adds no native execution, full
+Crystal compatibility, or S1/bootstrap claim. Refresh on source, profile,
+driver, or pinned-input changes.
 
 The preceding contextual-name increment's operator-named parameter mismatch is
 repaired. The
@@ -850,3 +855,35 @@ CompileSession Probe15, at the input state based on HEAD `30c41da`, remained `St
 **Direct MethodBody brace CallWithBlock (2026-10-19):** At base HEAD `35411be` plus the frozen 413-row declared input set, the bounded parser/AST/source-owner/binding/refusal slice is VERIFIED; adversary review was ROBUST within the exercised scope. The route admits one complete brace call-block statement in an authenticated receiver-free nominal method body, including the tested private visibility wrapper. GREEN04 passed format on 15 paths, focus (2 specs / 56 examples), and full (198 specs / 2,410 examples), all without failures, errors, or pending examples. The [SDD](docs/METHOD_BODY_BRACE_CALL_BLOCK_SDD.md), [full report](</opt/mldata_ssd/adamas-v2/method-body-brace-call-block-20261018-01/verification-green-04/reports/full-spec.json>) (SHA-256 `815629422fb87ea663e73ba059162f5bd87eea52d009c751e68f1e070449c62b`), and [receipt](</opt/mldata_ssd/adamas-v2/method-body-brace-call-block-20261018-01/verification-green-04/steps/full-spec/step-result.json>) (SHA-256 `48bd7f587a766750db87e03626719ed0a4f1b3aac1b6a31d34d7e89cd7f277f6`) bind the gate. This establishes no block execution/capture, typing, native support, Pin AST parity, or S1/bootstrap capability.
 
 CompileSession Probe16 remained `Stable / Rejected / NotReady`, diagnostic-only: 192 units (33 Complete, 159 Unsupported), 190 local and two pinned require edges resolved; all 189 common statuses were unchanged and the three new helper units were Unsupported. Its first local diagnostic, `lex_item.cr` `[6170,6193)` at `IsA`, is only a next-falsifier pointer. The proposed next check is a direct nominal method containing `components << path_value` followed by `eof.is_a?(RawByteRange)`, with fake predicate text under `<<-TAG`/`<<-'TAG'` and a malformed-prefix public-tree forgery; this remains unimplemented. See the [Probe16 report](</opt/mldata_ssd/adamas-v2/source-closure-frontier-20261018-16/runs/compile-session-20261019T035825.241878Z/reports/probe-report.json>) (SHA-256 `4b44c6fed66b1fa4a6dc0d0813230bbc62587d17aa50989def2061909db2d172`) and [receipt](</opt/mldata_ssd/adamas-v2/source-closure-frontier-20261018-16/runs/compile-session-20261019T035825.241878Z/steps/compile-session-probe/step-result.json>) (SHA-256 `069fdd8888d6605887c909bda5ec07619c20f48a4b27cc477893b5880cccc37a`). It is not whole-source closure or S1 evidence. Refresh relevant gates after parser, owner, binding, declared-input, or toolchain changes. Generated scratch/cache/temp belongs under `/opt/mldata_ssd`; the repository `.cache` symlink resolves there on another filesystem. After receipt review, completed `.bc`/`.o` caches are disposable; retain reports/receipts and avoid broad `/private/tmp` or `~/.cache` cleanup. The S0 → S1 → S2 → S3 goal remains active.
+
+## Common index argument grammar (2026-10-22)
+
+The existing `IndexAccessParser` now carries ordered zero-or-more expression
+arguments; `IndexReadParser` publishes the receiver followed by every argument.
+Safe and ordinary reads retain separate forms and names. Pin rejects compact
+`bytes[]?`; separated empty-safe forms parse and compare successfully. The
+compact prediction was refuted by the first 241-row integrated run and corrected
+with a parser/source-tree falsifier before the final gates. Scalar indexed
+writes retain exactly one index; the frozen Python consumers are unchanged.
+
+The focused gate passed 95 examples and the unfiltered pinned Crystal 1.21.1
+suite passed 3,211 with zero failures/errors/pending and stable input maps. The
+final 248-row whole-root differential records 194 matches, 29 distinct refusals,
+23 incomparable rows and two historical unsupported gaps, with no comparable
+AST mismatch. All 177 prior matching entire Pin/candidate records and all 225
+prior comparison outcomes survived; the 225 Pin JSONL rows are a byte-identical
+prefix. Root independently checked raw logs, live input hashes and owned cleanup
+and returned ROBUST within this syntax/source-integrity/projection scope.
+
+[Scope and exact gate references](docs/COMMON_INDEX_ARGUMENTS_SDD.md).
+[Whole-AST receipt](</opt/mldata_ssd/adamas-v2/common-index-arguments-248/whole-ast-final-01/whole-ast-diff-hgaz_3ur/receipt.json>)
+has SHA-256 `b60013334af847b2aff29ababffcb127c775154b57c8e1e7cbb37b11e6edd215`;
+[root audit](</opt/mldata_ssd/adamas-v2/common-index-arguments-248/whole-ast-final-01/whole-ast-diff-hgaz_3ur/root-audit.json>)
+has SHA-256 `6ac4905bdd7038f85e3ff6860ac81c61d1a739a9f406e43ec6d5d8b5ad8ba0fc`.
+The test identity is the recorded working-tree map at anchor `2be35f3`, not
+that commit alone. Source capture is still pending for this slice; this is no
+semantic/native indexing, full Crystal compatibility or S1 claim. Refresh the
+affected gates when covered production, specs, oracle/fixtures or Pin bytes
+change. The next common-grammar seam is compound assignment through the existing
+unpublished assignment-target carrier, including the measured Pin
+`@counter += 1` frontier; do not desugar receiver/index effects eagerly.

@@ -1,0 +1,1 @@
+memory.write(bytes[cursor,width])

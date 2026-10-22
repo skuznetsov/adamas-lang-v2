@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 225-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, 19 array-value composition controls, and 4 call-block entry compositions",
-  "projection_schema": "common-control-ast-normalized/v9",
+  "purpose": "Frozen 248-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, 19 array-value composition controls, 4 call-block entry compositions, and 23 ordered index-argument controls",
+  "projection_schema": "common-control-ast-normalized/v10",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -2055,6 +2055,213 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-entry-04-positional-param-do.cr"
+    },
+    {
+      "id": "index-arguments-01-scalar-control",
+      "path": "fixtures/index-arguments-01-scalar-control.cr",
+      "bytes": 13,
+      "sha256": "1aec5d709ea3b7f858ad1261ff2315278a547a19ed58542ac956650bc1ff1ace",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-01-scalar-control.cr"
+    },
+    {
+      "id": "index-arguments-02-ordered-two-positional",
+      "path": "fixtures/index-arguments-02-ordered-two-positional.cr",
+      "bytes": 20,
+      "sha256": "95313e7c4189812bba3d8e478300b83763bb6a34bebfe2c590af0f333616c6e2",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-02-ordered-two-positional.cr"
+    },
+    {
+      "id": "index-arguments-03-nested-comma-ownership",
+      "path": "fixtures/index-arguments-03-nested-comma-ownership.cr",
+      "bytes": 32,
+      "sha256": "86318645d494942042ffd7abb0c56407f389627c1dc126bdea1591a40fff86b2",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-03-nested-comma-ownership.cr"
+    },
+    {
+      "id": "index-arguments-04-range-is-one-item",
+      "path": "fixtures/index-arguments-04-range-is-one-item.cr",
+      "bytes": 27,
+      "sha256": "0e1be9e75958aa3202899ec9374b388108484f737ae98a58cea13152345be98f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-04-range-is-one-item.cr"
+    },
+    {
+      "id": "index-arguments-05-newline-after-comma",
+      "path": "fixtures/index-arguments-05-newline-after-comma.cr",
+      "bytes": 22,
+      "sha256": "2c08308e78deba3b190e8d6ec7c86079b2f0bbacf67b718d2dd22d331e4e1523",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-05-newline-after-comma.cr"
+    },
+    {
+      "id": "index-arguments-06-comment-after-comma",
+      "path": "fixtures/index-arguments-06-comment-after-comma.cr",
+      "bytes": 58,
+      "sha256": "825478d4941a8fa4907e369ce07a5dfd8136ad8918f9c50b4aabe4ca1c5212e7",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-06-comment-after-comma.cr"
+    },
+    {
+      "id": "index-arguments-07-trailing-comma",
+      "path": "fixtures/index-arguments-07-trailing-comma.cr",
+      "bytes": 21,
+      "sha256": "0c2d92d81c03bc8b467541de63c439a09db18b33bc8d1657f51d8e8f6ee56201",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-07-trailing-comma.cr"
+    },
+    {
+      "id": "index-arguments-08-double-comma-control",
+      "path": "fixtures/index-arguments-08-double-comma-control.cr",
+      "bytes": 21,
+      "sha256": "141ad7b29f2b63a8f7017888ca73e22f968fc8f2599b82cea4f095be53c2412e",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-08-double-comma-control.cr"
+    },
+    {
+      "id": "index-arguments-09-empty-brackets",
+      "path": "fixtures/index-arguments-09-empty-brackets.cr",
+      "bytes": 7,
+      "sha256": "7d0c787019d2c9b650480d14359a75f44343fe26342d421504f3be21434a7cc7",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-09-empty-brackets.cr"
+    },
+    {
+      "id": "index-arguments-10-safe-scalar",
+      "path": "fixtures/index-arguments-10-safe-scalar.cr",
+      "bytes": 14,
+      "sha256": "ab9f79be9b0e746bfe61e04ce7a7bd4b76c29c99366b962b5fb60ed8aeb74523",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-10-safe-scalar.cr"
+    },
+    {
+      "id": "index-arguments-11-safe-two-positional",
+      "path": "fixtures/index-arguments-11-safe-two-positional.cr",
+      "bytes": 21,
+      "sha256": "bcc90228b6e95a72727d9081abd06ff618a0186aaa4637decf1b718266e8b7c6",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-11-safe-two-positional.cr"
+    },
+    {
+      "id": "index-arguments-12-grouped-receiver",
+      "path": "fixtures/index-arguments-12-grouped-receiver.cr",
+      "bytes": 22,
+      "sha256": "7b4ebdbf8dd2aa37fa8ea80b50d84fcfd782acfbc16f0761c80074c48558bf0a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-12-grouped-receiver.cr"
+    },
+    {
+      "id": "index-arguments-13-grouped-nested-argument",
+      "path": "fixtures/index-arguments-13-grouped-nested-argument.cr",
+      "bytes": 34,
+      "sha256": "3c62f6222e0dbffd1b6691b5e9f26005991ae95ebf6187105e14c5d4015e9ced",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-13-grouped-nested-argument.cr"
+    },
+    {
+      "id": "index-arguments-14-memory-write-nested-index",
+      "path": "fixtures/index-arguments-14-memory-write-nested-index.cr",
+      "bytes": 33,
+      "sha256": "a4e5dbccaa8b2054006f16a0ae285508fa991528e5ae5c56eee7bdbb46778cc3",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-14-memory-write-nested-index.cr"
+    },
+    {
+      "id": "index-arguments-15-safe-empty-prediction",
+      "path": "fixtures/index-arguments-15-safe-empty-prediction.cr",
+      "bytes": 8,
+      "sha256": "0bd0da8e403063a3749ebf058258481e4ef9cdbf15a8a301a1b6128842c30445",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-15-safe-empty-prediction.cr"
+    },
+    {
+      "id": "index-arguments-16-newline-before-comma-control",
+      "path": "fixtures/index-arguments-16-newline-before-comma-control.cr",
+      "bytes": 21,
+      "sha256": "043b72bcf0731c2330fc1906125a57df44611ffb44a530c39736288d31c8e563",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-16-newline-before-comma-control.cr"
+    },
+    {
+      "id": "index-arguments-17-safe-empty-spaced",
+      "path": "fixtures/index-arguments-17-safe-empty-spaced.cr",
+      "bytes": 9,
+      "sha256": "72bd7a2c2ec87e1f705ca7d5f285c1d3348bb61f725164ab113807ddff8be680",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-17-safe-empty-spaced.cr"
+    },
+    {
+      "id": "index-arguments-18-safe-empty-newline",
+      "path": "fixtures/index-arguments-18-safe-empty-newline.cr",
+      "bytes": 9,
+      "sha256": "b6610ae83719031143bb67e337cee66e54e97413c5dce507e5024521ed48ad09",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-18-safe-empty-newline.cr"
+    },
+    {
+      "id": "index-arguments-19-safe-empty-comment",
+      "path": "fixtures/index-arguments-19-safe-empty-comment.cr",
+      "bytes": 20,
+      "sha256": "e9eeb54e18e5be318a0ca94afb17a0f925e6230c8531646c29a30fcb5218a42c",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-19-safe-empty-comment.cr"
+    },
+    {
+      "id": "index-arguments-20-explicit-dot-index-parens",
+      "path": "fixtures/index-arguments-20-explicit-dot-index-parens.cr",
+      "bytes": 10,
+      "sha256": "0634be9cf88d76542c372480b6324bed8d135f3418c9688f8645a8ea5bc7687c",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-20-explicit-dot-index-parens.cr"
+    },
+    {
+      "id": "index-arguments-21-explicit-dot-index",
+      "path": "fixtures/index-arguments-21-explicit-dot-index.cr",
+      "bytes": 8,
+      "sha256": "09224d6a00a2e474a97b899a09d51aac7a93a8d065eec17e620833acedf95e8d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-21-explicit-dot-index.cr"
+    },
+    {
+      "id": "index-arguments-22-empty-brackets-spaced",
+      "path": "fixtures/index-arguments-22-empty-brackets-spaced.cr",
+      "bytes": 8,
+      "sha256": "2fd64ac6ac15e39365ec2410a037fc99ebd8bcee392a6f148ac41e8515c17ffb",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-22-empty-brackets-spaced.cr"
+    },
+    {
+      "id": "index-arguments-23-multibyte-before-compact-empty",
+      "path": "fixtures/index-arguments-23-multibyte-before-compact-empty.cr",
+      "bytes": 12,
+      "sha256": "fb1bb3e57bd8bb3d9ca5912c3285ee21d0b7a90d41bab97cd23f6bb5ae480749",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/index-arguments-23-multibyte-before-compact-empty.cr"
     }
   ],
   "proposed_repository_paths": [

@@ -12,7 +12,9 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v9"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v10"
+INDEX_CALL_NAMES = {"[]", "[]?"}
+INDEX_FORM_NAMES = {"index_read": "[]", "index_read_safe": "[]?"}
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -384,7 +386,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "call":
         _exact_keys(node, {"tag", "form", "name", "receiver", "args", "block"}, where)
         form = _string(node["form"], f"{where}.form")
-        if form not in {"implicit", "implicit_arguments", "parenthesized_direct", "receiver", "receiver_parenthesized", "index_read"}:
+        if form not in {"implicit", "implicit_arguments", "parenthesized_direct", "receiver", "receiver_parenthesized", *INDEX_FORM_NAMES}:
             raise ContractError(f"{where}.form is outside the selected-call subset")
         name = _string(node["name"], f"{where}.name")
         args = node["args"]
@@ -394,24 +396,24 @@ def validate_normalized(node, where="$", depth=0, position="value"):
         block = node["block"]
         if block is not None:
             _validate_call_block(block, f"{where}.block", depth)
-            if form == "index_read":
+            if form in INDEX_FORM_NAMES:
                 raise ContractError(f"{where} index reads cannot carry a block in this projection")
         if form == "implicit":
-            if name == "[]" or receiver is not None or args:
+            if name in INDEX_CALL_NAMES or receiver is not None or args:
                 raise ContractError(f"{where} implicit call must have no receiver or arguments")
         elif form == "implicit_arguments":
-            if name == "[]" or receiver is not None or not args:
+            if name in INDEX_CALL_NAMES or receiver is not None or not args:
                 raise ContractError(f"{where} implicit-arguments call requires ordered arguments and no receiver")
         elif form == "parenthesized_direct":
-            if name == "[]" or receiver is not None:
+            if name in INDEX_CALL_NAMES or receiver is not None:
                 raise ContractError(f"{where} direct call must not have a receiver")
         elif form in {"receiver", "receiver_parenthesized"}:
-            if name == "[]" or receiver is None or args:
+            if name in INDEX_CALL_NAMES or receiver is None or args:
                 raise ContractError(f"{where} member call must have a receiver and no arguments")
             validate_normalized(receiver, f"{where}.receiver", depth + 1)
         else:
-            if name != "[]" or receiver is None or len(args) != 1:
-                raise ContractError(f"{where} index read must have name [], one receiver, and one index")
+            if name != INDEX_FORM_NAMES[form] or receiver is None:
+                raise ContractError(f"{where} index read form and reserved name do not match or receiver is absent")
             validate_normalized(receiver, f"{where}.receiver", depth + 1)
         for index, argument in enumerate(args):
             validate_normalized(argument, f"{where}.args[{index}]", depth + 1)

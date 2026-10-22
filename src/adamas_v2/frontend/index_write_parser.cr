@@ -19,6 +19,9 @@ module AdamasV2
       if access.safe?
         @session.unsupported(assignment.span, "safe index access cannot be an assignment target")
       end
+      unless access.arguments.size == 1
+        @session.unsupported(assignment.span, "indexed write requires exactly one index argument")
+      end
 
       receiver_span = @session.span_for(access.receiver)
       value_span = @session.span_for(value)
@@ -26,7 +29,7 @@ module AdamasV2
         SyntaxNodeKind::Call,
         @session.source_span(receiver_span.start_byte, value_span.end_byte),
         name: "[]=",
-        children: [access.receiver, access.index, value],
+        children: [access.receiver, access.arguments[0], value],
         call_form: CallForm::IndexWrite,
         name_span: access.name_span(@session.revision)
       )
