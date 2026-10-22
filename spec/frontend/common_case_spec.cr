@@ -180,10 +180,31 @@ describe "common Case grammar" do
 end
 
 describe "Case grammar boundaries" do
-  it "does not turn the existing top-level each do restriction into a Case grant" do
+  it "publishes a top-level Case inside its callback block with the parameter binding" do
     source = "[1, 2].each do |item|\n  case item\n  when 1\n    item\n  else\n    0\n  end\nend\n"
-    _, result = common_case_parse(source, "top-level-callback")
-    common_case_assert_unsupported!(result, "top-level callback")
+    revision, result = common_case_parse(source, "top-level-callback")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(tree.root)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children[0])
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("each")
+    block = tree.resolve(wrapper.children[1])
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    case_node = tree.resolve(block.children.first)
+    common_case_assert_shape!(revision, tree, case_node)
+    common_case_text(revision, case_node.span).should eq("case item\n  when 1\n    item\n  else\n    0\n  end")
+    common_case_parent(tree, case_node).not_nil!.ref.should eq(block.ref)
+    subject = tree.resolve(case_node.children.first)
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    subject.name.should eq("item")
+    common_case_text(revision, subject.span).should eq("item")
   end
 
   it "publishes Case inside the shared untyped root method grammar" do

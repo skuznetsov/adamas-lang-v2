@@ -64,32 +64,47 @@ above.
 The repaired focused run passed 33 examples with no failures, errors, or
 pending tests at
 [`1249e970`](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T174445Z-1249e970/result.json>).
-The independent unfiltered suite passed 3,174 examples with zero failures,
+The independent unfiltered suite passed 3,196 examples with zero failures,
 errors, or pending tests at
-[`6dea2f41`](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T174719Z-6dea2f41/result.json>).
-The primary audit verified the run's recorded 217 inputs against the live
-sources, stable before/after inputs, no test selectors (`SPEC_SPLIT` absent),
-successful exit, and completed cleanup. Root's adversary verdict is ROBUST
-within this bounded parser, source-ownership, native-refusal, and projection
-scope.
+[`f5992bf7`](</opt/mldata_ssd/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T183748Z-f5992bf7/result.json>).
+Its primary audit matched all 801 recorded inputs to live hashes, confirmed
+`SPEC_SPLIT` was absent, and verified cleanup. Root's adversary verdict is
+ROBUST within this bounded parser, source-ownership, native-refusal, and
+projection scope.
 
-The 221-fixture whole-AST run recorded 172 matches, 26 distinct both-refused
-outcomes, 20 incomparable rows, and three unsupported gaps, with no
-comparable AST mismatch. Its postcheck is
-[`postcheck.json`](</Volumes/Nata's Data/MLData/adamas-v2/array-value-gates-20261022-01/whole-ast-01/postcheck.json>).
-All 202 prior fixture sources, normalized records, and comparison rows were
-preserved byte-for-byte. The 19 appended rows comprise 11 matches, two
-distinct refusals, four incomparables, and two unsupported gaps. The
-projection omits source spans and does not establish whole-corpus parity.
-The projection rules, including the v9 `array_literal` mapping and manifest
-version, are specified in the [whole-AST contract](../tools/oracle/whole_ast_differential/contract.md).
+The 225-fixture whole-AST comparison recorded 177 matches, 26 distinct
+both-refused outcomes, 20 incomparable rows, and two unsupported gaps, with
+no comparable AST mismatch. The original 221-fixture prefix remains intact:
+all 221 Pin records are byte-identical, and all 172 formerly matched candidate
+records retain their match and normalized payload. The existing
+`array-value-10-call-do-body` gap is now a match; four appended root-if,
+assignment, zero-argument-call, and argument-call block controls also match.
+All five selected rows have equal normalized Pin and candidate ASTs. The
+receipt and offline preservation postcheck are
+[`receipt.json`](</opt/mldata_ssd/adamas-v2/common-call-block-entry-gates-20261022-01/whole-ast-01/whole-ast-diff-s69n53_g/receipt.json>)
+(SHA-256 `44c64ae753c2277d0e20ca0765efb4b2f9354226f32d121b40e5cbdae9de36e4`)
+and
+[`postcheck-02.json`](</opt/mldata_ssd/adamas-v2/common-call-block-entry-gates-20261022-01/whole-ast-01/whole-ast-diff-s69n53_g/postcheck-02.json>)
+(SHA-256 `0b15d5293341b366457574c7a16d9a6764b791d99295b80b994a1b6380a9d9f2`).
+The independent raw audit verified all 16 stage-log hashes and the fixture
+source map; the postcheck verified empty open-file logs and runtime cleanup.
+The projection omits source spans and does not establish whole-corpus parity.
+Its rules, including the v9 `array_literal` mapping, are in the
+[whole-AST contract](../tools/oracle/whole_ast_differential/contract.md); the
+call-block boundary is in the
+[common call-block SDD](COMMON_CALL_BLOCK_GRAMMAR_SDD.md).
 
-The remaining root `CallBlockBody` fixture stops at `do` before the array body
-is parsed. Candidate method-body fixtures parse `Complete`; no paired whole-AST
-parity claim is made for that host. This is a call-block grammar gap, not
-evidence against the array value itself and not a reason to add a host wrapper.
-The source-capture census has not been rerun for this slice; no source-closure
-claim follows.
+The v26 capture remains `Rejected`/`NotReady`: a blanket external-root check
+rejected the profile-authenticated `src/sync/mutex.cr` unit. The immutable
+[capture receipt](</opt/mldata_ssd/adamas-v2/array-value-source-capture-20261022-01/capture-01/receipt.json>),
+[probe report](</opt/mldata_ssd/adamas-v2/array-value-source-capture-20261022-01/capture-01/probe-report.json>),
+and [offline audit](</opt/mldata_ssd/adamas-v2/array-value-source-capture-20261022-01/postcheck-v26-resolution-root-audit.json>)
+record 197 units: 64 `Complete`, 133 `Unsupported`, and zero `Rejected`; all
+64 prior Complete units were preserved. Fourteen issue/diagnostic records
+changed, including progress in unchanged `src/adamas_v2/native/scalar_ir.cr`:
+its first diagnostic moved from bytes 2742..2778 to 5965..5969. This offline
+audit does not turn the failed capture into source-closure evidence; no Stage 1
+or bootstrap claim follows, and a fresh source census remains pending.
 
 ## Adversarial boundary
 

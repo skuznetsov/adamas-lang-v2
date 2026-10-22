@@ -411,14 +411,32 @@ describe "parenthesized receiver call-attached do blocks" do
     end
   end
 
-  it "keeps explicit direct calls outside the receiver-call block form" do
+  it "attaches a do block to a parenthesized direct call inside a method" do
     source = "class DirectCallBlockProbe\n  def run\n    helper() do\n      1\n    end\n  end\nend\n"
-    receiver_parenthesized_block_unsupported_at_do!(
-      source,
-      "parenthesized-direct-call",
-      "helper() ",
-      "do block requires a receiver call, a childless implicit call, or an ordinary command call"
-    )
+    result = receiver_parenthesized_block_complete!(source, "parenthesized-direct-call")
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("helper")
+    call.children.should be_empty
+    call.name_span.should_not be_nil
+    receiver_parenthesized_block_source_text(result.revision, call.name_span.not_nil!).should eq("helper")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    value = tree.resolve(block.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    receiver_parenthesized_block_source_text(result.revision, value.span).should eq("1")
+    block.end_span.should_not be_nil
+    receiver_parenthesized_block_source_text(result.revision, block.end_span.not_nil!).should eq("end")
+    wrapper.span.start_byte.should eq(call.span.start_byte)
+    wrapper.span.end_byte.should eq(block.span.end_byte)
+    receiver_parenthesized_block_source_text(result.revision, wrapper.span).should eq("helper() do\n      1\n    end")
   end
 
   it "rejects the receiver-shorthand path before call-form admission" do

@@ -30,12 +30,12 @@ private CASE_CONTROL_FIXTURES     = [
   {id: "if-method", file: "if-method.cr", context: "method", bytes: 185, sha256: "1cd79df6f34712291e73087afadea3c52d4b300c8a0ca6f1d1e36b7714c19afa", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-top-level", file: "if-top-level.cr", context: "top_level", bytes: 90, sha256: "3052a6d0c1a3d8f1b24bd915270391444c78786f228dd48e8b151c67ac838e24", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-free-function", file: "if-free-function.cr", context: "free_function", bytes: 140, sha256: "0c298ac3242030a081c5fecda1a1c42e23733fe28dfa099b70903601e2252ddd", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
-  {id: "if-callback", file: "if-callback.cr", context: "callback", bytes: 124, sha256: "aed59955488ae9d238024bdb02d3dbd7e2de1489fdb816412d2ef74d57f7f45b", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
+  {id: "if-callback", file: "if-callback.cr", context: "callback", bytes: 124, sha256: "aed59955488ae9d238024bdb02d3dbd7e2de1489fdb816412d2ef74d57f7f45b", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-enclosing-loop", file: "if-enclosing-loop.cr", context: "enclosing_loop", bytes: 250, sha256: "2a222a1f5b3a430b0ff5005159ac4a0d1d72b48be6139ccae61f6c2ad763d39d", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "unless-method", file: "unless-method.cr", context: "method", bytes: 189, sha256: "020b254de005ec32dd654897b073ff02c7d644385975c717d05c9d25b215fa59", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "unless-top-level", file: "unless-top-level.cr", context: "top_level", bytes: 94, sha256: "12143ee55e33f3f3ad715fc1ef12beea8062b94b624b4ee2153a964fb6a0fe24", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "unless-free-function", file: "unless-free-function.cr", context: "free_function", bytes: 144, sha256: "af556c51915eb5cda0ec847a9478eb8014b0286cbc40fa17612dfc812dfc00b3", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
-  {id: "unless-callback", file: "unless-callback.cr", context: "callback", bytes: 128, sha256: "7c68afcacca32953539aa63db1c993146754e5954457bf077f24c52104c9ee06", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
+  {id: "unless-callback", file: "unless-callback.cr", context: "callback", bytes: 128, sha256: "7c68afcacca32953539aa63db1c993146754e5954457bf077f24c52104c9ee06", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "unless-enclosing-loop", file: "unless-enclosing-loop.cr", context: "enclosing_loop", bytes: 254, sha256: "37f8c844bcae2f67e46c00e9b4130e20ffdf7b9fcebfad16dd8455bccea6b67e", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "break-method", file: "break-method.cr", context: "method", bytes: 134, sha256: "e2daa6c8263a216927320c18620cf7e9c51be0aca0234357b7ca9692c1fd72bb", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
   {id: "break-top-level", file: "break-top-level.cr", context: "top_level", bytes: 55, sha256: "8577a327e408f60917a8407cbb88370108b0b54d3b7191d0bd6354ecce33a712", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
@@ -168,6 +168,13 @@ private def case_control_assert_host!(tree : AdamasV2::SyntaxTree, case_node : A
       node.kind == AdamasV2::SyntaxNodeKind::Block && node.children.includes?(case_node.ref)
     end
     block = block.not_nil!
+    block.block_parameters.map(&.name).should eq(["flag"]), label
+    parameter = block.block_parameters.first
+    case_control_text(tree.revision, parameter.name_span).should eq("flag"), label
+    subject = tree.resolve(case_node.children.first)
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+    subject.name.should eq("flag"), label
+    case_control_text(tree.revision, subject.span).should eq("flag"), label
     wrapper = tree.nodes.find do |node|
       node.kind == AdamasV2::SyntaxNodeKind::CallWithBlock && node.children.includes?(block.ref)
     end
@@ -303,6 +310,12 @@ private def case_control_assert_action!(source : String, revision : AdamasV2::So
   case_control_text(revision, AdamasV2::SourceSpan.new(revision, start, start + token.bytesize)).should eq(token), label
 
   id = row[:id]
+  if id.in?("if-callback", "unless-callback")
+    action_condition = tree.resolve(action.children.first)
+    action_condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+    action_condition.name.should eq("flag"), label
+    case_control_text(revision, action_condition.span).should eq("flag"), label
+  end
   cases = tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::Case }
   if id.starts_with?("receiver-root-")
     action.span.start_byte.should be < cases.first.span.start_byte, label
@@ -350,15 +363,17 @@ describe "Case control boundary under common Case grammar" do
         result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), issue
         result.tree.should be_nil
         result.root.should be_nil
-        if row[:context] == "callback"
+        if row[:context] == "callback" && row[:control_kind].in?("Return", "Break", "Next")
+          token = row[:control_token]
+          start = source.index(token).not_nil!.to_i64
           case_control_assert_host_refusal!(
             source,
             revision,
             result,
-            "valid same-line syntax is outside the parser slice",
-            12_i64,
-            14_i64,
-            "do",
+            "keyword expression is outside the method expression slice",
+            start,
+            start + token.bytesize.to_i64,
+            token,
             id
           )
         else
@@ -403,7 +418,7 @@ describe "Case control boundary under common Case grammar" do
     end
   end
 
-  it "accepts a standalone If without widening the top-level do/end callback boundary" do
+  it "accepts a standalone If and a top-level do block with owned parameter binding" do
     if_source = "if true\n  1\nend\n"
     if_revision, if_result = case_control_parse(if_source, "no-case-if-without-else")
     if_result.status.should eq(AdamasV2::ParseStatus::Complete), if_result.issue.try(&.message)
@@ -412,16 +427,23 @@ describe "Case control boundary under common Case grammar" do
 
     callback_source = "[true].each do |flag|\n  1\nend\n"
     callback_revision, callback_result = case_control_parse(callback_source, "no-case-top-level-each-do")
-    case_control_assert_host_refusal!(
-      callback_source,
-      callback_revision,
-      callback_result,
-      "valid same-line syntax is outside the parser slice",
-      12_i64,
-      14_i64,
-      "do",
-      "no-case-top-level-each-do"
-    )
+    callback_result.status.should eq(AdamasV2::ParseStatus::Complete), callback_result.issue.try(&.message)
+    callback_result.issue.should be_nil
+    callback_tree = callback_result.tree.not_nil!
+    callback_wrapper = callback_tree.resolve(callback_tree.root)
+    callback_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    callback_wrapper.children.size.should eq(2)
+    callback_call = callback_tree.resolve(callback_wrapper.children[0])
+    callback_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    callback_call.name.should eq("each")
+    callback_block = callback_tree.resolve(callback_wrapper.children[1])
+    callback_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    callback_block.block_parameters.map(&.name).should eq(["flag"])
+    callback_block.children.size.should eq(1)
+    callback_value = callback_tree.resolve(callback_block.children.first)
+    callback_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    case_control_text(callback_revision, callback_value.span).should eq("1")
+    case_control_text(callback_revision, callback_wrapper.span).should eq(callback_source.chomp("\n"))
   end
 end
 

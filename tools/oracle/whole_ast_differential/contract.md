@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 221-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 225-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -57,11 +57,16 @@ a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
 The current projection marker is schema v9; the normalized record schema stays
-v3. All 202 prior Pin and candidate fixture records retain their exact
-serialized content, and v9 changes only the manifest's `projection_schema`
-marker for that prefix. The corpus appends 19 array-value fixtures, for 221
-rows total. Offline tests pin the prior-prefix digest and the exact appended
-fixture IDs, paths, lengths, and source hashes.
+v3. The array-value extension appended 19 fixtures to the then-current
+202-fixture corpus, producing the frozen 221-row prefix. The current corpus
+appends four call-block fixtures to that prefix, for 225 rows total. Its
+preservation check requires the original 221 fixture and Pin-record prefixes
+to remain byte-identical and all 172 previously matched normalized payloads
+to remain matched and unchanged; candidate rows that were previously
+unsupported or incomparable may become matches as projection support grows.
+The v9 normalized schema already represents `parenthesized_direct`, so this
+eligibility extension changes no schema. Offline tests pin the fixture prefix
+and exact appended fixture IDs, paths, lengths, and source hashes.
 
 The new multi_assign node preserves separate ordered targets and values.
 Projection accepts only two or more plain Var targets and either one RHS value
@@ -107,6 +112,12 @@ gap. Bare empty arrays and a direct postfix-size form are parser-error controls;
 nonempty typed arrays remain a candidate parser-coverage gap. These records do
 not imply support for those excluded forms.
 
+The four appended call-block fixtures cover a root `if` body, an assigned
+`each` call, and direct-parenthesized calls with zero or one positional
+argument followed by `do`. The candidate preserves the `parenthesized_direct`
+call form, ordered arguments, and block payload; it does not erase the call
+form while admitting the do-block route.
+
 Method definitions retain an optional visibility field only when the parsed
 tree contains an explicit private or protected wrapper around a method.
 Ordinary public definitions retain their prior shape with no visibility field.
@@ -122,7 +133,7 @@ inputs.
 
 Exit codes:
 
-- 0: all 221 fixtures have the match outcome.
+- 0: all 225 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -147,8 +158,9 @@ projection shapes, and mismatch classification. It preserves the original
 extension, checks the exact four separator fixture hashes in the original
 prefix, authenticates all 27 prefix-loop and 17 common-definition fixture bytes and
 roles, checks all 28 appended multi-assignment fixture bytes and roles, and
-checks the appended array-value corpus's 202-row prefix plus all 19 fixture
-bytes and roles. Offline Python tests also reject malformed array field sets,
+checks the array-value-era 202-row prefix and its 19 fixture bytes and roles,
+then checks the current 221-row prefix plus all four appended call-block
+fixture bytes and roles. Offline Python tests also reject malformed array field sets,
 invalid element types, empty untyped arrays, and reordered array children.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both

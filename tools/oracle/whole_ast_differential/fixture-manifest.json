@@ -1,7 +1,7 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 221-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, and 19 array-value composition controls",
+  "purpose": "Frozen 225-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, 19 array-value composition controls, and 4 call-block entry compositions",
   "projection_schema": "common-control-ast-normalized/v9",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
@@ -2019,6 +2019,42 @@
       "expected_pin_parser_status": "syntax_error",
       "comparison_role": "common_control",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/array-value-19-bare-size-postfix-control.cr"
+    },
+    {
+      "id": "call-block-entry-01-root-if-each-do",
+      "path": "fixtures/call-block-entry-01-root-if-each-do.cr",
+      "bytes": 51,
+      "sha256": "44d4cacd9801a2675f8bd4e85d105a35e8ee66aed03c221c95f97726acb0aedb",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-entry-01-root-if-each-do.cr"
+    },
+    {
+      "id": "call-block-entry-02-root-assigned-each-do",
+      "path": "fixtures/call-block-entry-02-root-assigned-each-do.cr",
+      "bytes": 41,
+      "sha256": "b92ef29de3ced64f38f970ed29dcdba03bf082b9645511b358494c0528eea6da",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-entry-02-root-assigned-each-do.cr"
+    },
+    {
+      "id": "call-block-entry-03-empty-parens-do",
+      "path": "fixtures/call-block-entry-03-empty-parens-do.cr",
+      "bytes": 19,
+      "sha256": "01fa026f235200f483cf3f067fa73757adbd055f1d37edd2ad6b0d22ef5a59cf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-entry-03-empty-parens-do.cr"
+    },
+    {
+      "id": "call-block-entry-04-positional-param-do",
+      "path": "fixtures/call-block-entry-04-positional-param-do.cr",
+      "bytes": 30,
+      "sha256": "2e11288e94236989b4e0b89bebe622c71441d1ccc84fd84566e6fc3ac4098b7e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-entry-04-positional-param-do.cr"
     }
   ],
   "proposed_repository_paths": [

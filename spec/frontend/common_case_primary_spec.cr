@@ -20,7 +20,7 @@ private CASE_RED_FIXTURES     = [
   {"01-nominal-method.cr", "fee0be218bc877ff07f7c75b58901be5e7f9357715ffc30c3aeace121e7e6d6c", "Pin AST", "Complete", 1},
   {"02-file-top-level.cr", "3fbaa2f08169545d1ef876106ed0f8457c6e8080def7bbdb4ffeb17e7937543d", "Pin AST", "Complete", 1},
   {"03-free-function.cr", "67c8ff33cb207bbe8dca1b75e37954aaa333948559a039ef35620d700cf76022", "Pin AST", "Complete", 1},
-  {"04-each-do-body.cr", "9c875fd44c3119e878b887140de5cf848afdc3755a24319135e97891dbfdaa18", "Pin AST", "Unsupported", 0},
+  {"04-each-do-body.cr", "9c875fd44c3119e878b887140de5cf848afdc3755a24319135e97891dbfdaa18", "Pin AST", "Complete", 1},
   {"05-if-body.cr", "cefa7f33c1370c938e9b9e47954e1c569a5d9323f4fb0a8f3cf382f2b5bb9389", "Pin AST", "Complete", 1},
   {"06-local-assignment-rhs.cr", "bfee8ec656a145c967a6d619e221d0bf45b68145961fff3e453eb35639f43e64", "Pin AST", "Complete", 1},
   {"07-direct-call-argument.cr", "1c853e2f5e19fe66d588eeb3bf81384f8644a650350099e2ae108fa0ed89db91", "Pin AST", "Complete", 1},
@@ -146,6 +146,19 @@ describe "ordinary subject-bearing Case grammar" do
           body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody), fixture_name
           body.children.should eq([case_nodes.first.ref]), fixture_name
           case_red_assert_subject!(revision, tree, case_nodes.first, AdamasV2::SyntaxNodeKind::Var, "value", "value", fixture_name)
+        when "04-each-do-body.cr"
+          wrapper = tree.resolve(tree.root)
+          wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock), fixture_name
+          wrapper.children.size.should eq(2), fixture_name
+          call = tree.resolve(wrapper.children[0])
+          call.kind.should eq(AdamasV2::SyntaxNodeKind::Call), fixture_name
+          call.name.should eq("each"), fixture_name
+          block = tree.resolve(wrapper.children[1])
+          block.kind.should eq(AdamasV2::SyntaxNodeKind::Block), fixture_name
+          block.block_parameters.map(&.name).should eq(["item"]), fixture_name
+          block.children.should eq([case_nodes.first.ref]), fixture_name
+          case_red_assert_subject!(revision, tree, case_nodes.first, AdamasV2::SyntaxNodeKind::Var, "item", "item", fixture_name)
+          case_red_text(revision, wrapper.span).should eq(source.chomp("\n")), fixture_name
         when "05-if-body.cr"
           control = tree.resolve(tree.root)
           control.kind.should eq(AdamasV2::SyntaxNodeKind::If), fixture_name

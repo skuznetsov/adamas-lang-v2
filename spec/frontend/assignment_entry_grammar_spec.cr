@@ -180,7 +180,7 @@ describe "scalar assignment entry preservation" do
     assignment_entry_unsupported!(
       nested_local_source,
       "nested-local-method-block",
-      "do block requires a receiver call, a childless implicit call, or an ordinary command call",
+      "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments",
       nested_local_source.index("do |item|").not_nil!.to_i64,
       "do"
     )
@@ -216,7 +216,7 @@ describe "scalar assignment entry preservation" do
     assignment_entry_unsupported!(
       nested_local_ivar_source,
       "nested-local-under-ivar-block",
-      "do block requires a receiver call, a childless implicit call, or an ordinary command call",
+      "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments",
       nested_local_ivar_source.index("do |item|").not_nil!.to_i64,
       "do"
     )

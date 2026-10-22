@@ -42,16 +42,26 @@ absent and owned cleanup removed 44,885,860 bytes. This does not establish full
 source closure, runtime/native execution, full Crystal compatibility, or
 S1/bootstrap. See the [Capture-01 report](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/probe-report.json>), [receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/receipt.json>), and [root audit](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/root-audit.json>).
 
-Common empty typed-array values are **VERIFIED within measured parser,
-source-ownership, native-refusal, selected projection, and preservation
-scope** in the [SDD](docs/COMMON_ARRAY_VALUE_SDD.md). Focused-33 and the
-unfiltered 3,174-example suite passed. The 221-row whole-AST comparison has no
-comparable mismatch and preserves all prior 202 inputs, records, and outcomes;
-its controlled nonmatch classes remain explicit. Root `CallBlockBody` parsing
-still stops at `do`, and malformed-colon diagnostics remain tree-free but
-classified differently by the candidate. No fresh source-capture census,
-array runtime/lowering, full Crystal compatibility, or S1/bootstrap claim is
-included. See the [full result](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T174719Z-6dea2f41/result.json>) and [whole-AST postcheck](</Volumes/Nata's Data/MLData/adamas-v2/array-value-gates-20261022-01/whole-ast-01/postcheck.json>).
+Common empty typed-array values are **VERIFIED within the measured parser,
+source-ownership, and selected projection scope** in the
+[SDD](docs/COMMON_ARRAY_VALUE_SDD.md). Empty arrays compose in measured shared
+binary/logical, grouped, ternary, range-endpoint, Case-subject, and index-
+argument positions. Grouping preserves the value/type distinction: a grouped
+typed-empty array can be an index receiver, while an ungrouped suffix such as
+`[] of Int32[0]` remains type syntax; direct ArrayLiteral postfix receivers
+remain refused. Nonempty typed arrays and splats remain Unsupported, and the
+known malformed-colon diagnostic-classification difference remains. This is
+syntax and selected-projection evidence, not array execution or source closure.
+
+The common call-block entry now passes the measured root, control-body,
+assignment-RHS, free-function, and nominal-method `do ... end` forms; the
+previous `CallBlockBody`-stops-at-`do` note is stale. The immutable v26 capture
+still reports Stable / Rejected / NotReady at 197 units (64 Complete / 133
+Unsupported / 0 Rejected): its root-partition guard rejects a Pin-rooted unit.
+The capture did not close source coverage; the v27 rooted census is pending
+under the existing private external-SSD temporary-directory authority. No
+native execution, full Crystal compatibility, or S1/bootstrap claim is
+included.
 
 The preceding contextual-name increment's operator-named parameter mismatch is
 repaired. The
@@ -106,21 +116,27 @@ not counted as green evidence. See [the handler SDD](docs/COMMON_EXCEPTION_HANDL
 for that scope and its limits.
 
 Common call-attached block composition is **VERIFIED within the measured
-parser, source-ownership/binding, fail-closed consumer, regression, and
-full-root AST-projection scope**. Format12 passed, Focus12 passed 616 examples,
-and Full05 passed 3,084 examples with zero failures/errors/pending. Whole-AST05
-preserved the prior 92 outcomes and matched all 26 new positive full roots;
-four invalid additions were distinctly refused by both parsers (107 matches,
-one gap, four incomparable, ten both-refused across 122 rows). Source-capture
-retry04 preserved all 55 previously `Complete` units and measured 58
-`Complete`, 132 `Unsupported`, and zero `Rejected` across 190 units; the source
-closure remains `Stable / Rejected / NotReady`. This does not establish full
-source parity, runtime capture/effects, block semantics/type checking, native
-execution, general Crystal/stdlib compatibility, or bootstrap. See the common
-call-block entry in [FEATURES.md](FEATURES.md), [AST receipt](</opt/mldata_ssd/adamas-v2/call-block-projection-gates-20261022-05/whole_ast/temp-root/whole-ast-diff-kog1uf_4/receipt.json>),
-[full-suite result](</opt/mldata_ssd/adamas-v2/call-block-projection-gates-20261022-05/full/result.json>), and
-[source-capture audit](</opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/common-call-block-source-capture-20261022-04/capture-01/root-audit.json>).
-S0 → S1 → S2 → S3 remains the active objective and no S1 exists yet.
+parser, source-ownership/binding, regression, and selected whole-root
+AST-projection scope**. Parser characterization covers five host forms: root,
+control-body, assignment-RHS, free-function, and nominal-method. The pinned
+unfiltered suite passed 3,196 examples with zero failures/errors/pending in
+run `20261022T183748Z-f5992bf7`. WholeAST225 recorded 177 matches, 26
+both-refused outcomes, 20 incomparable rows, and two gaps. Its five targeted
+fixture sources are the existing Array do-body fixture plus four appended
+entry controls (root-if, assignment, `helper()`, and `helper(1)`); all five now
+match. All 221 prior Pin records and 172 prior matching candidate records were
+preserved. Root's independent audit was ROBUST within the declared full/AST
+checks, with no runtime process. Brace blocks, named-call combinations, and
+control-body positions outside the measured forms remain bounded by their
+existing narrow contracts. This does not establish full-source parity, block
+execution/type checking, native support, general Crystal/stdlib compatibility,
+or bootstrap. The immutable v26 capture remains Stable / Rejected / NotReady at
+197 units (64 Complete / 133 Unsupported / 0 Rejected) because its
+root-partition guard rejects a Pin-rooted unit; the v27 rooted census is
+pending under the existing private external-SSD temporary-directory authority.
+S0 → S1 → S2 → S3 remains the active objective and no S1 exists yet. See
+[FEATURES.md](FEATURES.md) and the
+[common call-block grammar SDD](docs/COMMON_CALL_BLOCK_GRAMMAR_SDD.md).
 
 Logical-OR continuation is **VERIFIED only within the bounded parser and
 source-ownership scope**: an expression may continue after `||`, while

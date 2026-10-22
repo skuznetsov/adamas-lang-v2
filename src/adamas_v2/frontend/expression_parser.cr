@@ -377,6 +377,7 @@ module AdamasV2
       root_local_assignment_rhs : PlainAssignmentRhs? = nil,
       instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
       statement_slot : StatementSlot? = nil,
+      call_block_body_context : StatementContext? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
                                         allow_specialized_assignments
@@ -390,9 +391,10 @@ module AdamasV2
         end
       end
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+      body_context = call_block_body_context || (context.method_body? ? context : nil)
       if token = expression_start
         if token.kind.bang?
-          not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
+          not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block, body_context) }
         end
       end
       expression = parse(
@@ -402,14 +404,14 @@ module AdamasV2
         root_local_assignment_rhs,
         allow_instance_variable_assignments ? instance_variable_assignment_rhs : nil
       )
-      return expression unless context.method_body?
+      return expression unless body_context
 
       if root_assignment_skips_call_block?(expression, expression_start, root_local_assignment_rhs,
            allow_instance_variable_assignments ? instance_variable_assignment_rhs : nil)
         return expression
       end
 
-      attach_call_block(expression, statements, allow_call_block)
+      attach_call_block(expression, statements, allow_call_block, body_context)
     end
 
     private def root_assignment_skips_call_block?(
@@ -435,24 +437,26 @@ module AdamasV2
       context : StatementContext,
       statements : StatementContinuation,
       allow_call_block : Bool,
+      call_block_body_context : StatementContext? = nil,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
         not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+        body_context = call_block_body_context || (context.method_body? ? context : nil)
         if token = @session.current_token
           if token.kind.bang?
-            not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
+            not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block, body_context) }
           end
         end
         expression = with_brace_call_blocks_suppressed do
           parse(context, not_operand_finisher)
         end
-        braced = @receiver_brace_postfix_controls.attach(expression, context, allow_call_block) do |body_context|
-          with_brace_call_blocks_suppressed { parse(body_context) }
+        braced = @receiver_brace_postfix_controls.attach(expression, context, allow_call_block) do |brace_body_context|
+          with_brace_call_blocks_suppressed { parse(brace_body_context) }
         end
         if braced != expression
           braced
         else
-          attach_call_block(expression, statements, allow_call_block)
+          attach_call_block(expression, statements, allow_call_block, body_context)
         end
       end
     end
@@ -461,6 +465,7 @@ module AdamasV2
       expression : NodeRef,
       statements : StatementContinuation,
       allow_call_block : Bool,
+      body_context : StatementContext? = nil,
     ) : NodeRef
       @session.skip_horizontal_and_comments
       opening = @session.current_token
@@ -469,11 +474,21 @@ module AdamasV2
         @session.unsupported(opening.span, "call blocks after receiver shorthand are outside the method expression slice")
       end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
-      unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression) || command_call_with_arguments?(expression)
-        @session.unsupported(opening.span, "do block requires a receiver call, a childless implicit call, or an ordinary command call")
+      unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression) ||
+             command_call_with_arguments?(expression) || parenthesized_direct_call_without_named_arguments?(expression)
+        @session.unsupported(opening.span, "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments")
       end
 
-      parse_call_block(expression, opening, statements)
+      selected_body_context = body_context || @session.unsupported(opening.span, "call-block statement context is unavailable")
+      parse_call_block(expression, opening, statements, selected_body_context)
+    end
+
+    private def parenthesized_direct_call_without_named_arguments?(expression : NodeRef) : Bool
+      call = @session.node_for(expression)
+      call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
+        call.children.none? do |argument_ref|
+          @session.node_for(argument_ref).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block)
+        end
     end
 
     # Shared by method/member grammar for syntax-only constant paths.
@@ -1424,7 +1439,12 @@ module AdamasV2
       )
     end
 
-    private def parse_call_block(call_ref : NodeRef, opening : ParseToken, statements : StatementContinuation) : NodeRef
+    private def parse_call_block(
+      call_ref : NodeRef,
+      opening : ParseToken,
+      statements : StatementContinuation,
+      body_context : StatementContext,
+    ) : NodeRef
       @session.consume_item
       @session.with_nesting(opening.span, "call block") do
         parameters, header_span = @block_parameter_parser.parse_after_do
@@ -1432,7 +1452,7 @@ module AdamasV2
         body_parser.consume_opening_separators
         body_refs = @session.with_call_block_binding_scope(parameters, opening.span.start_byte) do
           @session.with_loop_transfer_callback_scope do
-            body_parser.parse_until_end(statements, "call block", StatementSlot::CallBlockBody)
+            body_parser.parse_until_end(statements, "call block", body_context, StatementSlot::CallBlockBody)
           end
         end
         ending = consume_call_block_end!

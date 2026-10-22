@@ -470,11 +470,52 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     end
   end
 
-  it "keeps ParenthesizedDirect do blocks outside the new brace route" do
+  it "admits a ParenthesizedDirect nested do block inside an authenticated method block" do
     source = call_block_body_brace_probe(
       "closing = current_marker(\"}\") do\n  predicate()\nend"
     )
-    call_block_body_brace_refusal(source, "parenthesized-direct-do", "do")
+    result = call_block_body_brace_parse(source, "parenthesized-direct-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    wrappers = tree.nodes.select(&.kind.call_with_block?)
+    wrappers.size.should eq(2)
+    outer = wrappers.find do |wrapper|
+      tree.resolve(wrapper.children.first).name == "work"
+    end.not_nil!
+    outer_call = tree.resolve(outer.children.first)
+    outer_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    outer_block = tree.resolve(outer.children.last)
+    outer_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    outer_block.children.size.should eq(1)
+
+    assignment = tree.resolve(outer_block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("closing")
+    nested = tree.resolve(assignment.children.last)
+    nested.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    inner_call = tree.resolve(nested.children.first)
+    inner_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    inner_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    inner_call.name.should eq("current_marker")
+    inner_call.children.size.should eq(1)
+    argument = tree.resolve(inner_call.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+    call_block_body_brace_text(result.revision, argument.span).should eq("\"}\"")
+    inner_block = tree.resolve(nested.children.last)
+    inner_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    inner_block.block_parameters.should be_empty
+    inner_block.children.size.should eq(1)
+    body_call = tree.resolve(inner_block.children.first)
+    body_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body_call.name.should eq("predicate")
+    call_block_body_brace_text(result.revision, body_call.span).should eq("predicate()")
+    call_block_body_brace_text(result.revision, inner_block.end_span.not_nil!).should eq("end")
+    call_block_body_brace_text(result.revision, outer_block.end_span.not_nil!).should eq("end")
   end
 
   it "rejects a source-authentic brace call block under a nested argument owner" do

@@ -854,7 +854,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v9")
-        self.assertEqual(len(manifest["fixtures"]), 221)
+        self.assertEqual(len(manifest["fixtures"]), 225)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -867,7 +867,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 221)
+        self.assertEqual(len(rows), 225)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
@@ -894,7 +894,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 221)
+        self.assertEqual(len(rows), 225)
         prefix = rows[:122]
         self.assertEqual(
             hashlib.sha256(json.dumps(prefix, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
@@ -940,7 +940,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 221)
+        self.assertEqual(len(rows), 225)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:149], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "84b71f35a6d8688837e44b602c9cfedf70b8bc8c08a48e32147655fb7d484df1",
@@ -1000,7 +1000,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 221)
+        self.assertEqual(len(rows), 225)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:166], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "4e20afa6937a1dd5d461186f64fd29f7e886bac59a446792882d4a6f201cb321",
@@ -1035,7 +1035,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 221)
+        self.assertEqual(len(rows), 225)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:174], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "964620a2769f3bf8adb7ee1e4b9868977c281da6720ec8fde10d620203af844d",
@@ -1083,7 +1083,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 221)
+        self.assertEqual(len(rows), 225)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:202], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "615999589db64f87d61b88aa57acd80385b38e1ef10e6ceae4501d5d708ebf56",
@@ -1109,7 +1109,7 @@ class ComparatorContractTests(unittest.TestCase):
             ("array-value-18-nonempty-typed-parser-gap", "ast", "coverage_gap", 16, "d17f179f9964cac4e667012cf6a09a735c8ffadf0c5f9e8a80ebdceb01bd1622"),
             ("array-value-19-bare-size-postfix-control", "syntax_error", "common_control", 17, "7ec5aa3e5b7d794a7257e0f2d8b30e2f9222d0237faf6b59cbcf89c41ecd49b1"),
         )
-        added = rows[202:]
+        added = rows[202:221]
         self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
         for row, (fixture_id, pin_status, role, size, digest) in zip(added, expected):
             with self.subTest(fixture=fixture_id):
@@ -1117,6 +1117,35 @@ class ComparatorContractTests(unittest.TestCase):
                 self.assertEqual(row["source_repo_path"], "tools/oracle/whole_ast_differential/" + row["path"])
                 self.assertEqual(row["expected_pin_parser_status"], pin_status)
                 self.assertEqual(row["comparison_role"], role)
+                self.assertEqual(row["bytes"], size)
+                self.assertEqual(row["sha256"], digest)
+                self.assertEqual(len(source), size)
+                self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+
+    def test_call_block_entry_fixtures_append_to_the_frozen_221_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 225)
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:221], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "eea6aed496bab8dd301f51194a2155072eb4b71d96b57db5d7221fb291239414",
+        )
+        expected = (
+            ("call-block-entry-01-root-if-each-do", "fixtures/call-block-entry-01-root-if-each-do.cr", 51, "44d4cacd9801a2675f8bd4e85d105a35e8ee66aed03c221c95f97726acb0aedb"),
+            ("call-block-entry-02-root-assigned-each-do", "fixtures/call-block-entry-02-root-assigned-each-do.cr", 41, "b92ef29de3ced64f38f970ed29dcdba03bf082b9645511b358494c0528eea6da"),
+            ("call-block-entry-03-empty-parens-do", "fixtures/call-block-entry-03-empty-parens-do.cr", 19, "01fa026f235200f483cf3f067fa73757adbd055f1d37edd2ad6b0d22ef5a59cf"),
+            ("call-block-entry-04-positional-param-do", "fixtures/call-block-entry-04-positional-param-do.cr", 30, "2e11288e94236989b4e0b89bebe622c71441d1ccc84fd84566e6fc3ac4098b7e"),
+        )
+        added = rows[221:]
+        self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
+        for row, (fixture_id, relative_path, size, digest) in zip(added, expected):
+            with self.subTest(fixture=fixture_id):
+                source = (packet / relative_path).read_bytes()
+                self.assertEqual(row["path"], relative_path)
+                self.assertEqual(row["source_repo_path"], "tools/oracle/whole_ast_differential/" + relative_path)
+                self.assertEqual(row["expected_pin_parser_status"], "ast")
+                self.assertEqual(row["comparison_role"], "admitted_match_candidate")
                 self.assertEqual(row["bytes"], size)
                 self.assertEqual(row["sha256"], digest)
                 self.assertEqual(len(source), size)

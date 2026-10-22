@@ -420,7 +420,7 @@ describe "Generic instance-variable parameter boundary guards" do
       error = expect_raises(ArgumentError) do
         AdamasV2::SyntaxTree.new(forged[0], forged[1], forged[2], forged[3])
       end
-      error.message.not_nil!.should contain("recursive type constructors must occupy a type child slot")
+      error.message.should eq("receiver-free MethodDef must be a root definition or a nominal body member")
     end
   end
 

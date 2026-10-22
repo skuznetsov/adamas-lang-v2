@@ -640,7 +640,7 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_unsupported!(source, "control condition has no direct-method grant")
   end
 
-  it "admits measured assignment and unary block expressions but keeps call arguments guarded" do
+  it "admits measured assignment, unary, and parenthesized direct call block expressions" do
     assignment_source = "class LoopOwner\n  def run : Int32\n    result = loop do\n      1\n    end\n  end\nend\n"
     assignment_result = class_variable_call_block_complete!(assignment_source, "assignment RHS block")
     assignment_tree = assignment_result.tree.not_nil!
@@ -660,7 +660,28 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_text(unary_result.revision, unary.span).should eq("!loop do\n      1\n    end")
 
     argument_source = "class LoopOwner\n  def run : Int32\n    consume(1) do\n      1\n    end\n  end\nend\n"
-    class_variable_call_block_unsupported!(argument_source, "call argument block")
+    argument_result = class_variable_call_block_complete!(argument_source, "parenthesized direct call block")
+    argument_tree = argument_result.tree.not_nil!
+    wrapper = argument_tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    call = argument_tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("consume")
+    call.children.size.should eq(1)
+    argument = argument_tree.resolve(call.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    class_variable_call_block_text(argument_result.revision, argument.span).should eq("1")
+    block = argument_tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    body = argument_tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    class_variable_call_block_text(argument_result.revision, body.span).should eq("1")
+    class_variable_call_block_text(argument_result.revision, wrapper.span).should eq(
+      "consume(1) do\n      1\n    end"
+    )
   end
 
   it "keeps a missing enclosing method or nominal terminator tree-free" do

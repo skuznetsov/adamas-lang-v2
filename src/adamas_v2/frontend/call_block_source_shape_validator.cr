@@ -160,10 +160,54 @@ module AdamasV2
           call.children.empty?
         when CallForm::ImplicitArguments
           valid_implicit_arguments_layout?(call.span, call.name_span, call.children.map { |ref| node_for(ref) })
+        when CallForm::ParenthesizedDirect
+          valid_parenthesized_direct_layout?(call)
         else
           false
         end
       end
+    end
+
+    private def valid_parenthesized_direct_layout?(call : SyntaxNode) : Bool
+      name_span = call.name_span
+      return false unless name_span && no_named_arguments?(call) &&
+                          call.span.start_byte == name_span.start_byte &&
+                          name_span.end_byte <= call.span.end_byte - 2
+
+      arguments = call.children.map { |ref| node_for(ref) }
+      return false unless arguments.none? { |argument| argument.kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) }
+
+      close_byte = call.span.end_byte - 1
+      return false unless source_code_token_matches?(close_byte, call.span.end_byte, ")")
+
+      opening = @layout.skip_syntax_trivia(name_span.end_byte, close_byte)
+      return false unless opening && source_code_token_matches?(opening, opening + 1, "(")
+
+      cursor = opening + 1
+      if arguments.empty?
+        return @layout.skip_complete_syntax_trivia(cursor, close_byte) == close_byte
+      end
+
+      arguments.each_with_index do |argument, index|
+        next_cursor = @layout.skip_complete_syntax_trivia(cursor, argument.span.start_byte)
+        return false unless next_cursor == argument.span.start_byte &&
+                            argument.span.start_byte < argument.span.end_byte && argument.span.end_byte <= close_byte
+        cursor = argument.span.end_byte
+        next if index == arguments.size - 1
+
+        comma = @layout.skip_horizontal_only(cursor, close_byte)
+        return false unless comma && comma < close_byte && source_code_token_matches?(comma, comma + 1, ",")
+        cursor = comma + 1
+      end
+
+      tail = @layout.skip_complete_syntax_trivia(cursor, close_byte)
+      return true if tail == close_byte
+
+      trailing_comma = @layout.skip_horizontal_only(cursor, close_byte)
+      return false unless trailing_comma && trailing_comma < close_byte &&
+                          source_code_token_matches?(trailing_comma, trailing_comma + 1, ",")
+
+      @layout.skip_complete_syntax_trivia(trailing_comma + 1, close_byte) == close_byte
     end
 
     def valid_body_sequence?(children : Array(SyntaxNode), body_start : Int64, body_end : Int64) : Bool

@@ -11,8 +11,13 @@ module AdamasV2
       consume_separators(false)
     end
 
-    def parse_until_end(statements : StatementContinuation, construct : String, slot : StatementSlot) : Array(NodeRef)
-      parse_until(statements, construct, StatementContext::MethodBody, slot, StatementBodyTerminator::EndKeyword).statements
+    def parse_until_end(
+      statements : StatementContinuation,
+      construct : String,
+      context : StatementContext,
+      slot : StatementSlot,
+    ) : Array(NodeRef)
+      parse_until(statements, construct, context, slot, StatementBodyTerminator::EndKeyword).statements
     end
 
     def parse_until_exception_boundary(

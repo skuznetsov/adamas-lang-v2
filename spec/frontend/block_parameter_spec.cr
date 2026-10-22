@@ -208,11 +208,31 @@ describe "call-attached do-block parameters" do
     tree.nodes.count(&.kind.call_with_block?).should eq(1)
   end
 
-  it "keeps condition attachment outside compound roots and top-level expression slots" do
+  it "keeps compound condition attachment outside the slot and binds a top-level call block" do
     compound = "class RootGuard\n def run\n  false if true && @values.all? do |value|\n   value\n  end\n end\nend\n"
-    top_level = "@values.each do |value|\n value\nend\n"
     block_parameter_unsupported!(compound, "compound-condition-block")
-    block_parameter_unsupported!(top_level, "top-level-call-block")
+
+    top_level = "@values.each do |value|\n value\nend\n"
+    tree = block_parameter_complete!(top_level, "top-level-call-block")
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("each")
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["value"])
+    parameter = block.block_parameters.first
+    String.new(tree.revision.bytes[parameter.name_span.start_byte.to_i...parameter.name_span.end_byte.to_i]).should eq("value")
+    block.children.size.should eq(1)
+    read = tree.resolve(block.children.first)
+    read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    read.name.should eq("value")
+    read.span.start_byte.should eq(top_level.rindex("value").not_nil!.to_i64)
+    String.new(tree.revision.bytes[read.span.start_byte.to_i...read.span.end_byte.to_i]).should eq("value")
+    wrapper.span.start_byte.should eq(call.span.start_byte)
+    wrapper.span.end_byte.should eq(block.span.end_byte)
   end
 
   it "rejects malformed, duplicate, reserved, and empty named headers without a tree" do

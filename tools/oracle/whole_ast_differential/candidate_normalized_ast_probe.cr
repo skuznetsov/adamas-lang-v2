@@ -467,7 +467,7 @@ def normalize_call_with_block(tree : SyntaxTree, wrapper : SyntaxNode, children 
       raise ProjectionUnsupported.new("brace block direct Call is outside the one-argument subset")
     end
   else
-    unless form.try(&.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::Receiver, CallForm::ReceiverParenthesized))
+    unless form.try(&.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect, CallForm::Receiver, CallForm::ReceiverParenthesized))
       raise ProjectionUnsupported.new("do block call form is outside the admitted route")
     end
     if form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) && resolved_children(tree, call).size != 1

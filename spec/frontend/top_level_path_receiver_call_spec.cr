@@ -451,10 +451,38 @@ describe "top-level relative Path receiver calls" do
       {"absolute owner Path", "::Left.answer()\n"},
       {"command call", "Left.answer 1\n"},
       {"ordinary block", "Left.answer { 1 }\n"},
-      {"do-end block", "Left.answer() do\n  1\nend\n"},
     ].each do |label, source|
       top_level_path_receiver_assert_tree_free(source, "unprojected-#{label}")
     end
+  end
+
+  it "attaches a do block to a top-level relative Path receiver call" do
+    source = "Left.answer() do\n  1\nend\n"
+    result = top_level_path_receiver_parse(source, "top-level-path-receiver-do-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    top_level_path_receiver_assert_method_call(
+      tree,
+      call,
+      AdamasV2::CallForm::ReceiverParenthesized,
+      ["Left"]
+    )
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    value = tree.resolve(block.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    top_level_path_receiver_text(tree, value.span).should eq("1")
+    block.end_span.should_not be_nil
+    top_level_path_receiver_text(tree, block.end_span.not_nil!).should eq("end")
+    wrapper.span.start_byte.should eq(call.span.start_byte)
+    wrapper.span.end_byte.should eq(block.span.end_byte)
+    top_level_path_receiver_text(tree, wrapper.span).should eq("Left.answer() do\n  1\nend")
   end
 
   it "publishes a source-owned shorthand on a top-level Path receiver call" do

@@ -198,6 +198,16 @@ module AdamasV2
       skip_horizontal_and_comments
       item = @session.expression_start_item(context)
       if item.is_a?(ParseStringOpen)
+        if !context.method_body? &&
+           (context.top_level? || context.control_body? || context.function_body?)
+          return call_block_statement_expression_continuation(
+            allow_specialized_assignments,
+            true,
+            false,
+            false,
+            slot
+          ).call(context)
+        end
         return parse_expression(
           context,
           allow_specialized_assignments,
@@ -324,6 +334,16 @@ module AdamasV2
                                       class_variable_op_assignments
                                     )
                                   end
+      if !context.method_body? &&
+         (context.top_level? || context.control_body? || context.function_body?)
+        return call_block_statement_expression_continuation(
+          allow_specialized_assignments,
+          true,
+          false,
+          false,
+          slot
+        ).call(context)
+      end
       expression = parse_expression(
         context,
         allow_specialized_assignments,
@@ -552,9 +572,52 @@ module AdamasV2
           allow_class_variable_op_assignments,
           root_local_assignment_rhs: root_local_assignment_rhs,
           instance_variable_assignment_rhs: instance_variable_assignment_rhs,
-          statement_slot: statement_slot
+          statement_slot: statement_slot,
+          call_block_body_context: call_block_statement_context(context)
         )
       end
+    end
+
+    private def call_block_statement_expression_continuation(
+      allow_specialized_assignments : Bool,
+      allow_call_block : Bool,
+      allow_instance_variable_assignments : Bool,
+      allow_class_variable_op_assignments : Bool,
+      statement_slot : StatementSlot,
+    ) : ExpressionContinuation
+      ->(context : StatementContext) do
+        nested_rhs = call_block_statement_expression_continuation(
+          allow_specialized_assignments,
+          allow_call_block,
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments,
+          statement_slot
+        )
+        @expressions.parse_statement(
+          context,
+          statement_continuation,
+          allow_specialized_assignments,
+          allow_call_block,
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments,
+          root_local_assignment_rhs: statement_assignment_rhs(
+            allow_specialized_assignments,
+            allow_call_block,
+            allow_class_variable_op_assignments,
+            statement_slot,
+            nested_rhs
+          ),
+          statement_slot: statement_slot,
+          call_block_body_context: call_block_statement_context(context)
+        )
+      end
+    end
+
+    private def call_block_statement_context(context : StatementContext) : StatementContext?
+      return StatementContext::MethodBody if context.method_body?
+      return StatementContext::FunctionBody if context.function_body?
+      return StatementContext::ControlBody if context.top_level? || context.control_body?
+      nil
     end
 
     private def method_call_block_condition_continuation(
@@ -564,7 +627,12 @@ module AdamasV2
       # inherit method-level specialized or visibility assignment authority.
       statements = method_statement_continuation(false, false, false)
       ->(context : StatementContext) do
-        @expressions.parse_condition_with_call_block(context, statements, allow_call_block)
+        @expressions.parse_condition_with_call_block(
+          context,
+          statements,
+          allow_call_block,
+          call_block_statement_context(context)
+        )
       end
     end
 

@@ -750,13 +750,36 @@ module AdamasV2
           else
             raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
           end
-        elsif node.kind.method_def? && receiver_free_owner_validator.valid?(index, parent_index, allow_visibility_wrapper: true)
-          unless receiver_free_owner_validator.valid_source_prefix?(index, parent_index, allow_visibility_wrapper: true)
-            raise ArgumentError.new("receiver-free nominal MethodDef must preserve its source-authenticated member prefix")
+        elsif node.kind.method_def?
+          if receiver_free_owner_validator.valid?(index, parent_index, allow_visibility_wrapper: true)
+            unless receiver_free_owner_validator.valid_source_prefix?(index, parent_index, allow_visibility_wrapper: true)
+              raise ArgumentError.new("receiver-free nominal MethodDef must preserve its source-authenticated member prefix")
+            end
+          elsif !receiver_free_root_method_owner?(index, parent_index)
+            raise ArgumentError.new("receiver-free MethodDef must be a root definition or a nominal body member")
           end
         end
       end
       owner_facts
+    end
+
+    private def receiver_free_root_method_owner?(method_index : Int32, parent_index : Array(Int32)) : Bool
+      method = @nodes[method_index]?
+      return false unless method && method.kind.method_def?
+
+      member_index = method_index
+      method_parent = parent_index[method_index]?
+      return false unless method_parent
+      if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
+        wrapper = @nodes[method_parent]
+        return false unless wrapper.children.size == 1 && wrapper.children.first == method.ref
+        member_index = method_parent
+      end
+
+      root_index = @root.index.to_i32
+      return true if member_index == root_index
+
+      @nodes[root_index].kind == SyntaxNodeKind::Expressions && parent_index[member_index]? == root_index
     end
 
     private def validate_receiver_nominal_body_owner!(
