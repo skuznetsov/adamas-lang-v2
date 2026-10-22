@@ -887,10 +887,36 @@ describe "nominal block-if assignment conditions" do
     inline_control.span.end_byte.should eq(inline_end.end_byte)
     nominal_if_assignment_source_text(inline_gap.revision, inline_end).should eq("end")
 
+    same_line_else_source = source.sub("1\n    else", "1     else")
+    same_line_else_source.should_not eq(source)
+    same_line_else_source.bytesize.should eq(source.bytesize)
+    same_line_else_tree = nominal_if_assignment_rebase_tree(tree, same_line_else_source)
+    same_line_else_tree.root.index.should eq(tree.root.index)
+    same_line_else_tree.nodes.size.should eq(tree.nodes.size)
+    same_line_else_control = same_line_else_tree.nodes.find(&.kind.if?).not_nil!
+    same_line_else_control.ref.index.should eq(control.ref.index)
+    same_line_else_control.children.map(&.index).should eq(control.children.map(&.index))
+    same_line_condition, same_line_then, same_line_else = same_line_else_control.children.map do |ref|
+      same_line_else_tree.resolve(ref)
+    end
+    same_line_condition.kind.bool_literal?.should be_true
+    same_line_then.integer_literal.not_nil!.value.should eq(1_i64)
+    same_line_else.integer_literal.not_nil!.value.should eq(2_i64)
+    same_line_gap = AdamasV2::SourceSpan.new(
+      same_line_else_tree.revision,
+      same_line_then.span.end_byte,
+      same_line_else.span.start_byte
+    )
+    nominal_if_assignment_source_text(same_line_else_tree.revision, same_line_gap).should eq("     else\n      ")
+    same_line_end = same_line_else_control.end_span.not_nil!
+    same_line_end.start_byte.should eq(control.end_span.not_nil!.start_byte)
+    same_line_end.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    same_line_else_control.span.end_byte.should eq(same_line_end.end_byte)
+    nominal_if_assignment_source_text(same_line_else_tree.revision, same_line_end).should eq("end")
+
     forged_sources = [
       {"comment-owned-condition", source.sub("if  true", "if #true")},
       {"condition-to-then", source.sub("if  true\n      1", "if  true       1")},
-      {"then-to-else", source.sub("1\n    else", "1     else")},
       {"else-keyword-missing", source.sub("else\n      2", "#lse\n      2")},
       {"else-body-to-end", source.sub("2\n    end", "2     end")},
     ]
@@ -937,9 +963,35 @@ describe "nominal block-if assignment conditions" do
     inline_control.span.end_byte.should eq(inline_end.end_byte)
     nominal_if_assignment_source_text(inline_gap.revision, inline_end).should eq("end")
 
+    same_line_else_source = source.sub("1\n    else", "1     else")
+    same_line_else_source.should_not eq(source)
+    same_line_else_source.bytesize.should eq(source.bytesize)
+    same_line_else_tree = nominal_if_assignment_rebase_tree(tree, same_line_else_source)
+    same_line_else_tree.root.index.should eq(tree.root.index)
+    same_line_else_tree.nodes.size.should eq(tree.nodes.size)
+    same_line_else_control = same_line_else_tree.nodes.find(&.kind.unless?).not_nil!
+    same_line_else_control.ref.index.should eq(control.ref.index)
+    same_line_else_control.children.map(&.index).should eq(control.children.map(&.index))
+    same_line_condition, same_line_then, same_line_else = same_line_else_control.children.map do |ref|
+      same_line_else_tree.resolve(ref)
+    end
+    same_line_condition.kind.bool_literal?.should be_true
+    same_line_then.integer_literal.not_nil!.value.should eq(1_i64)
+    same_line_else.integer_literal.not_nil!.value.should eq(2_i64)
+    same_line_gap = AdamasV2::SourceSpan.new(
+      same_line_else_tree.revision,
+      same_line_then.span.end_byte,
+      same_line_else.span.start_byte
+    )
+    nominal_if_assignment_source_text(same_line_else_tree.revision, same_line_gap).should eq("     else\n      ")
+    same_line_end = same_line_else_control.end_span.not_nil!
+    same_line_end.start_byte.should eq(control.end_span.not_nil!.start_byte)
+    same_line_end.end_byte.should eq(control.end_span.not_nil!.end_byte)
+    same_line_else_control.span.end_byte.should eq(same_line_end.end_byte)
+    nominal_if_assignment_source_text(same_line_else_tree.revision, same_line_end).should eq("end")
+
     forged_sources = [
       source.sub("unless true\n      1", "unless true       1"),
-      source.sub("1\n    else", "1     else"),
       source.sub("else\n      2", "#lse\n      2"),
       source.sub("2\n    end", "2     end"),
     ]

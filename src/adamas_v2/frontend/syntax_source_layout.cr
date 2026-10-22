@@ -1,9 +1,11 @@
 module AdamasV2
   private class SyntaxSourceLayout
     @prefix_not_source_index : PrefixNotSourceIndex?
+    @range_lexical_facts : RevisionLexicalFacts?
 
     def initialize(@revision : SourceRevision)
       @prefix_not_source_index = nil
+      @range_lexical_facts = nil
     end
 
     # Authenticates the byte at +bang_start+ as an authored prefix token.
@@ -13,6 +15,26 @@ module AdamasV2
     def valid_prefix_not_token?(bang_start : Int64) : Bool
       index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision)
       index.prefix_token_at?(bang_start)
+    end
+
+    # Authenticates a range delimiter as one code token in a completely
+    # framed source revision. Literal text and comments are opaque in these
+    # facts, and nested interpolation scopes are admitted only after their
+    # enclosing literal has been authenticated.
+    def range_operator_token_at?(start_byte : Int64, end_byte : Int64, expected_kind : LexTokenKind) : Bool
+      expected_text = case expected_kind
+                      when .inclusive_range_delimiter?
+                        ".."
+                      when .exclusive_range_delimiter?
+                        "..."
+                      else
+                        return false
+                      end
+      return false unless end_byte > start_byte && end_byte - start_byte == expected_text.bytesize.to_i64
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      token = facts.code_token_at(start_byte, end_byte)
+      token.try(&.text) == expected_text
     end
 
     def valid_instance_variable_spelling?(name : String) : Bool
@@ -240,19 +262,46 @@ module AdamasV2
       end
     end
 
-    # The range node owns the exact contiguous exclusive delimiter between
-    # the already-validated endpoint expressions. Trivia around the delimiter
-    # is deliberately not part of this slice.
-    def valid_exclusive_index_range_layout?(node : SyntaxNode, lower : SyntaxNode, upper : SyntaxNode) : Bool
-      return false unless lower.span.start_byte < lower.span.end_byte &&
-                          upper.span.start_byte < upper.span.end_byte &&
-                          lower.span.end_byte + 3 == upper.span.start_byte &&
-                          node.span.start_byte == lower.span.start_byte && node.span.end_byte == upper.span.end_byte &&
-                          lower.span.end_byte < upper.span.start_byte
+    # The range node owns two parse_or endpoint slots and one contiguous
+    # delimiter token. Pin admits horizontal whitespace around that token;
+    # comments and line separators terminate the endpoint expression instead.
+    def valid_range_literal_layout?(node : SyntaxNode, lower : SyntaxNode, upper : SyntaxNode, operator : String) : Bool
+      return false unless operator.in?("..", "...")
 
-      @revision.byte_at(lower.span.end_byte) == '.'.ord.to_u8 &&
-        @revision.byte_at(lower.span.end_byte + 1) == '.'.ord.to_u8 &&
-        @revision.byte_at(lower.span.end_byte + 2) == '.'.ord.to_u8
+      lower_missing = lower.kind.nop?
+      upper_missing = upper.kind.nop?
+      return false unless (lower_missing || lower.span.start_byte < lower.span.end_byte) &&
+                          (upper_missing || upper.span.start_byte < upper.span.end_byte)
+
+      expected_kind = operator == ".." ? LexTokenKind::InclusiveRangeDelimiter : LexTokenKind::ExclusiveRangeDelimiter
+
+      operator_start = if lower_missing
+                         lower.span.start_byte
+                       elsif upper_missing
+                         upper.span.start_byte - operator.bytesize.to_i64
+                       else
+                         skip_horizontal_only(lower.span.end_byte, upper.span.start_byte)
+                       end
+      return false unless operator_start && operator_start >= 0
+      operator_start_value = operator_start.not_nil!
+      operator_end = operator_start_value + operator.bytesize.to_i64
+
+      lower_gap_valid = if lower_missing
+                          lower.span.start_byte == operator_start_value && lower.span.end_byte == operator_start_value
+                        else
+                          skip_horizontal_only(lower.span.end_byte, operator_start_value) == operator_start_value
+                        end
+      upper_gap_valid = if upper_missing
+                          upper.span.start_byte == operator_end && upper.span.end_byte == operator_end
+                        else
+                          skip_horizontal_only(operator_end, upper.span.start_byte) == upper.span.start_byte
+                        end
+
+      return false unless node.span.start_byte == lower.span.start_byte && node.span.end_byte == upper.span.end_byte &&
+                          lower_gap_valid && upper_gap_valid &&
+                          range_operator_token_at?(operator_start_value, operator_end, expected_kind)
+
+      true
     end
 
     def valid_index_write_layout?(

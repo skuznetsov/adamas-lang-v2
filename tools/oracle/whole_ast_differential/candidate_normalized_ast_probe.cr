@@ -137,29 +137,83 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     jnode("string", {"value" => jstr(node.value.not_nil!)})
   when SyntaxNodeKind::InterpolatedString
     normalize_interpolated_pieces(tree, children)
+  when SyntaxNodeKind::RangeLiteral
+    operator = node.value || raise ProjectionUnsupported.new("RangeLiteral has no source-owned operator")
+    unless (operator == ".." || operator == "...") && children.size == 2
+      raise ProjectionUnsupported.new("RangeLiteral is outside the exact two-endpoint operator subset")
+    end
+    jnode("range_literal", {
+      "exclusive" => jbool(operator == "..."),
+      "left"      => normalize(tree, children[0]),
+      "right"     => normalize(tree, children[1]),
+    })
+  when SyntaxNodeKind::And
+    raise ProjectionUnsupported.new("And has unexpected arity") unless children.size == 2
+    jnode("and", {"left" => normalize(tree, children[0]), "right" => normalize(tree, children[1])})
+  when SyntaxNodeKind::Or
+    raise ProjectionUnsupported.new("Or has unexpected arity") unless children.size == 2
+    jnode("or", {"left" => normalize(tree, children[0]), "right" => normalize(tree, children[1])})
   when SyntaxNodeKind::Expressions
     jnode("seq", {"items" => jarr(children.map { |child| normalize(tree, child) })})
   when SyntaxNodeKind::ExpressionsParen
     raise ProjectionUnsupported.new("parenthesized expression has unexpected arity") unless children.size == 1
     jnode("group", {"value" => normalize(tree, children.first)})
   when SyntaxNodeKind::Call
-    raise ProjectionUnsupported.new("Call has receiver/arguments or missing name") unless children.empty? && node.name
+    name = node.name || raise ProjectionUnsupported.new("Call has no name")
     form = node.call_form || raise ProjectionUnsupported.new("Call has no form")
-    unless form == CallForm::Implicit || form == CallForm::ParenthesizedDirect
-      raise ProjectionUnsupported.new("Call form is outside the closed bare-name subset")
+    case form
+    when CallForm::Implicit
+      raise ProjectionUnsupported.new("implicit Call has index name or arguments") unless name != "[]" && children.empty?
+      jnode("call", {
+        "form"     => jstr("implicit"),
+        "name"     => jstr(name),
+        "receiver" => JSON::Any.new(nil),
+        "args"     => jarr([] of JSON::Any),
+      })
+    when CallForm::ParenthesizedDirect
+      raise ProjectionUnsupported.new("direct Call cannot use the index name") if name == "[]"
+      jnode("call", {
+        "form"     => jstr("parenthesized_direct"),
+        "name"     => jstr(name),
+        "receiver" => JSON::Any.new(nil),
+        "args"     => jarr(children.map { |child| normalize(tree, child) }),
+      })
+    when CallForm::Receiver, CallForm::ReceiverParenthesized
+      raise ProjectionUnsupported.new("member Call is outside the no-argument subset") unless children.size == 1
+      jnode("call", {
+        "form"     => jstr(form == CallForm::Receiver ? "receiver" : "receiver_parenthesized"),
+        "name"     => jstr(name),
+        "receiver" => normalize(tree, children.first),
+        "args"     => jarr([] of JSON::Any),
+      })
+    when CallForm::IndexRead
+      unless name == "[]" && children.size == 2
+        raise ProjectionUnsupported.new("index read is outside the one-index subset")
+      end
+      jnode("call", {
+        "form"     => jstr("index_read"),
+        "name"     => jstr(name),
+        "receiver" => normalize(tree, children[0]),
+        "args"     => jarr([normalize(tree, children[1])]),
+      })
+    else
+      raise ProjectionUnsupported.new("Call form is outside the selected closed subset")
     end
-    jnode("call", {
-      "form"     => jstr(form == CallForm::Implicit ? "implicit" : "parenthesized_direct"),
-      "name"     => jstr(node.name.not_nil!),
-      "receiver" => JSON::Any.new(nil),
-      "args"     => jarr([] of JSON::Any),
-    })
   when SyntaxNodeKind::If
     raise ProjectionUnsupported.new("If has unexpected arity") unless children.size == 3
     jnode("if", {
       "condition" => normalize(tree, children[0]),
       "then"      => normalize(tree, children[1]),
       "else"      => normalize(tree, children[2]),
+      "ternary"   => jbool(false),
+    })
+  when SyntaxNodeKind::Ternary
+    raise ProjectionUnsupported.new("Ternary has unexpected arity") unless children.size == 3
+    jnode("if", {
+      "condition" => normalize(tree, children[0]),
+      "then"      => normalize(tree, children[1]),
+      "else"      => normalize(tree, children[2]),
+      "ternary"   => jbool(true),
     })
   when SyntaxNodeKind::Unless
     raise ProjectionUnsupported.new("Unless has unexpected arity") unless children.size == 3

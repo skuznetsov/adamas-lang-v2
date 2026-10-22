@@ -236,7 +236,6 @@ module AdamasV2
       ordinary_context = ordinary_context.with_ternary_delimiters
       ordinary_context = ordinary_context.with_brace_call_block_tokens
       ordinary_context = ordinary_context.with_floor_division_tokens
-      ordinary_context = ordinary_context.with_exclusive_index_range_delimiter_tokens
       ordinary_context = ordinary_context.with_symbol_literals
       @ordinary_context = ordinary_context
       @type_syntax_context = ordinary_context.with_base_decision(LexScanDecision::TypeSyntax)

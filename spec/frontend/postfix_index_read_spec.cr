@@ -69,56 +69,31 @@ describe "source-owned postfix index reads" do
     spaced.tree.should be_nil
   end
 
-  it "admits only the exclusive Var range as the sole ordinary index operand in the pinned receiver-method wrapper" do
+  it "admits common range expressions as ordinary index operands" do
+    cases = [
+      {"exclusive Var bounds", "bytes[scalar_start...scalar_end]", "..."},
+      {"inclusive bounds", "bytes[scalar_start..scalar_end]", ".."},
+      {"arithmetic endpoints", "bytes[scalar_start + 1...scalar_end - 1]", "..."},
+      {"horizontal trivia", "bytes[scalar_start ... scalar_end]", "..."},
+      {"beginless", "bytes[...scalar_end]", "..."},
+      {"endless", "bytes[scalar_start...]", "..."},
+    ]
     {"private", "public"}.each do |visibility|
-      source = postfix_index_read_frontier_probe("bytes[scalar_start...scalar_end]", visibility)
-      expected_wrapper = visibility == "private" ? "private module SyntaxFrontierProbe\n" : "module SyntaxFrontierProbe\n"
-      source.starts_with?(expected_wrapper).should be_true
-      result = postfix_index_read_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{visibility}: #{result.issue.try(&.message)}"
-      tree = result.tree.not_nil!
-      method = tree.nodes.find(&.kind.method_def?).not_nil!
-      method.name.should eq("read")
-      method.children.size.should eq(3)
-      receiver = tree.resolve(method.children.first)
-      receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
-
-      read = postfix_index_read_node(tree, AdamasV2::CallForm::IndexRead)
-      read.name.should eq("[]")
-      read.children.size.should eq(2)
-      source.byte_slice(read.span.start_byte.to_i32, (read.span.end_byte - read.span.start_byte).to_i32).should eq("bytes[scalar_start...scalar_end]")
-      receiver_var = tree.resolve(read.children[0])
-      receiver_var.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
-      receiver_var.name.should eq("bytes")
-
-      range = tree.resolve(read.children[1])
-      range.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
-      range.value.should eq("...")
-      range.name.should be_nil
-      range.name_span.should be_nil
-      range.call_form.should be_nil
-      range.integer_literal.should be_nil
-      range.path_is_absolute.should be_false
-      range.is_struct.should be_false
-      range.is_abstract.should be_false
-      range.visibility.should be_nil
-      range.end_span.should be_nil
-      range.header_span.should be_nil
-      range.block_parameters.should be_empty
-      range.children.size.should eq(2)
-
-      lower, upper = range.children.map { |ref| tree.resolve(ref) }
-      lower.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
-      lower.name.should eq("scalar_start")
-      upper.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
-      upper.name.should eq("scalar_end")
-      source.byte_slice(lower.span.start_byte.to_i32, (lower.span.end_byte - lower.span.start_byte).to_i32).should eq(lower.name)
-      source.byte_slice(upper.span.start_byte.to_i32, (upper.span.end_byte - upper.span.start_byte).to_i32).should eq(upper.name)
-      lower.span.end_byte.should eq(upper.span.start_byte - "...".bytesize)
-      source.byte_slice(lower.span.end_byte.to_i32, (upper.span.start_byte - lower.span.end_byte).to_i32).should eq("...")
-      range.span.start_byte.should eq(lower.span.start_byte)
-      range.span.end_byte.should eq(upper.span.end_byte)
-      tree.nodes.count { |node| node.kind == AdamasV2::SyntaxNodeKind::RangeLiteral }.should eq(1)
+      cases.each do |label, expression, operator|
+        source = postfix_index_read_frontier_probe(expression, visibility)
+        result = postfix_index_read_parse(source)
+        result.status.should eq(AdamasV2::ParseStatus::Complete), "#{visibility} #{label}: #{result.issue.try(&.message)}"
+        tree = result.tree.not_nil!
+        read = postfix_index_read_node(tree, AdamasV2::CallForm::IndexRead)
+        read.name.should eq("[]")
+        read.children.size.should eq(2)
+        range = tree.resolve(read.children[1])
+        range.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+        range.value.should eq(operator)
+        range.children.size.should eq(2)
+        source.byte_slice(range.span.start_byte.to_i32, (range.span.end_byte - range.span.start_byte).to_i32)
+          .should eq(expression.byte_slice("bytes[".bytesize, expression.bytesize - "bytes[]".bytesize))
+      end
     end
   end
 
@@ -163,24 +138,11 @@ describe "source-owned postfix index reads" do
     range.children.map { |ref| tree.resolve(ref).name }.should eq(["scalar_start", "scalar_end"])
   end
 
-  it "refuses open, inclusive, multi-index, non-Var, safe-suffix, and off-index ranges without publishing a tree" do
+  it "refuses malformed range delimiters and multiple index operands without publishing a tree" do
     cases = [
-      {"inclusive range", "bytes[scalar_start..scalar_end]"},
-      {"beginless range", "bytes[...scalar_end]"},
-      {"endless range", "bytes[scalar_start...]"},
       {"multiple index operands", "bytes[scalar_start...scalar_end, scalar_start]"},
-      {"non-Var lower endpoint", "bytes[0...scalar_end]"},
-      {"non-Var upper endpoint", "bytes[scalar_start...1]"},
-      {"wildcard lower endpoint", "bytes[_...scalar_end]"},
-      {"wildcard upper endpoint", "bytes[scalar_start..._]"},
-      {"range expression endpoint", "bytes[scalar_start...scalar_end + 1]"},
-      {"space before delimiter", "bytes[scalar_start ...scalar_end]"},
-      {"space after delimiter", "bytes[scalar_start... scalar_end]"},
       {"split delimiter", "bytes[scalar_start. . .scalar_end]"},
-      {"comment at delimiter gap", "bytes[scalar_start # gap\n...scalar_end]"},
-      {"safe indexed read", "bytes[scalar_start...scalar_end]?"},
-      {"range in call argument", "consume(scalar_start...scalar_end)"},
-      {"range outside index access", "scalar_start...scalar_end"},
+      {"overlong delimiter", "bytes[scalar_start....scalar_end]"},
     ]
     cases.each do |label, expression|
       result = postfix_index_read_parse(postfix_index_read_frontier_probe(expression))

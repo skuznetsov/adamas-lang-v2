@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Fixed 25-fixture corpus for per-run whole-root normalized AST comparison, including nine string/interpolation cases and one Unicode coverage-gap guard. Fixture source_repo_path fields are provenance only; runtime reads only vendored fixture bytes.",
-  "projection_schema": "common-control-ast-normalized/v2",
+  "purpose": "Frozen 72-fixture corpus for whole-root normalized AST comparison: original common controls, string/interpolation cases, measured range/operator/trivia cases, and explicit projection coverage gaps. Fixture source_repo_path fields are provenance only; runtime reads only vendored fixture bytes.",
+  "projection_schema": "common-control-ast-normalized/v3",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -255,12 +255,444 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "coverage_gap",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/25-unicode-escape-coverage-gap.cr"
+    },
+    {
+      "id": "range-original-01-bounded-inclusive",
+      "path": "fixtures/range-original-01-bounded-inclusive.cr",
+      "bytes": 5,
+      "sha256": "c7f72628382dface2ee04385237c66000a9ed5d3bbcc8ee229577c247a76817b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-01-bounded-inclusive.cr"
+    },
+    {
+      "id": "range-original-02-bounded-exclusive",
+      "path": "fixtures/range-original-02-bounded-exclusive.cr",
+      "bytes": 6,
+      "sha256": "38f3c084a2ccc7db32a467df085ae20ea4e95448dfb1787368f3b7697f787b03",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-02-bounded-exclusive.cr"
+    },
+    {
+      "id": "range-original-03-beginless-inclusive",
+      "path": "fixtures/range-original-03-beginless-inclusive.cr",
+      "bytes": 9,
+      "sha256": "343da9354b79d4212fc7e5cdd4f00b1642a5382aa2da3e64f1bb24a2923da2ff",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-03-beginless-inclusive.cr"
+    },
+    {
+      "id": "range-original-04-beginless-exclusive",
+      "path": "fixtures/range-original-04-beginless-exclusive.cr",
+      "bytes": 10,
+      "sha256": "6b64e25eaf312ba9eae64da5727ee149b19420cecce93cd6a60b2bb60b9dd34b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-04-beginless-exclusive.cr"
+    },
+    {
+      "id": "range-original-05-endless-inclusive",
+      "path": "fixtures/range-original-05-endless-inclusive.cr",
+      "bytes": 8,
+      "sha256": "b068a0fb3306f18250139f33af2c8d75ff2e366311dc5b37f0588d1834c17cd6",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-05-endless-inclusive.cr"
+    },
+    {
+      "id": "range-original-06-endless-exclusive",
+      "path": "fixtures/range-original-06-endless-exclusive.cr",
+      "bytes": 9,
+      "sha256": "9b52f2b440df823d580bd00d9ea39a051a2ae72c637095ca33974941ba4da9d1",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-06-endless-exclusive.cr"
+    },
+    {
+      "id": "range-original-07-empty-inclusive-grouped",
+      "path": "fixtures/range-original-07-empty-inclusive-grouped.cr",
+      "bytes": 5,
+      "sha256": "205d3841dcdbe0ed3d1575ec96bf22649eb090c24399c7d3d5e2803f170b0939",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-07-empty-inclusive-grouped.cr"
+    },
+    {
+      "id": "range-original-08-empty-exclusive-grouped",
+      "path": "fixtures/range-original-08-empty-exclusive-grouped.cr",
+      "bytes": 6,
+      "sha256": "eb3e3ab4c5657be3fce42bb25c22f9fe9e8fcee8e649dc5908b11a72a009ae0e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-08-empty-exclusive-grouped.cr"
+    },
+    {
+      "id": "range-original-09-chain-inclusive-exclusive",
+      "path": "fixtures/range-original-09-chain-inclusive-exclusive.cr",
+      "bytes": 9,
+      "sha256": "33e502fd0a1a75c12f1a3ad14d6cdf8bbbc1b72dd7deb22da2f3913a822acecd",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-09-chain-inclusive-exclusive.cr"
+    },
+    {
+      "id": "range-original-10-chain-exclusive-inclusive",
+      "path": "fixtures/range-original-10-chain-exclusive-inclusive.cr",
+      "bytes": 9,
+      "sha256": "603961c32d8e22762890de56c82d5021d6d1f0705947e1d93c8d95110d8e7f16",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-10-chain-exclusive-inclusive.cr"
+    },
+    {
+      "id": "range-original-11-boolean-precedence",
+      "path": "fixtures/range-original-11-boolean-precedence.cr",
+      "bytes": 30,
+      "sha256": "349fe9efdd8f90a22cd5909084476b8d9b729be99404fc9dbe55e8fc1892e8ec",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-11-boolean-precedence.cr"
+    },
+    {
+      "id": "range-original-12-ternary-arms",
+      "path": "fixtures/range-original-12-ternary-arms.cr",
+      "bytes": 21,
+      "sha256": "b410074d3c1d04b5f9bb55c0b344caa0fada149cccaeb55402d78f364348eae9",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-12-ternary-arms.cr"
+    },
+    {
+      "id": "range-original-13-decimal-dot-boundary",
+      "path": "fixtures/range-original-13-decimal-dot-boundary.cr",
+      "bytes": 10,
+      "sha256": "a2a3cc47a4412d8c38e7eb73e6e3e97eea431a8b6bf64edf670d05fb79f100f8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "fixtures/range-original-13-decimal-dot-boundary.cr"
+    },
+    {
+      "id": "range-original-14-member-after-range",
+      "path": "fixtures/range-original-14-member-after-range.cr",
+      "bytes": 12,
+      "sha256": "6af2f462d4579fc41e4566343b8a952d5e4cd8922540df9039f78c1d29c38693",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-14-member-after-range.cr"
+    },
+    {
+      "id": "range-original-15-multiple-call-arguments",
+      "path": "fixtures/range-original-15-multiple-call-arguments.cr",
+      "bytes": 21,
+      "sha256": "dfdf17b285fa1b30f0c495d9fa6322bb9e16bbb1978e8992b6f87ad8dcbfe4dc",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-15-multiple-call-arguments.cr"
+    },
+    {
+      "id": "range-original-16-beginless-call-argument",
+      "path": "fixtures/range-original-16-beginless-call-argument.cr",
+      "bytes": 18,
+      "sha256": "8ed01abef771c3dc35c2bfe0d3903148e8f682a984dd098204ba05bb2838c947",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-16-beginless-call-argument.cr"
+    },
+    {
+      "id": "range-original-17-range-in-index-expression",
+      "path": "fixtures/range-original-17-range-in-index-expression.cr",
+      "bytes": 12,
+      "sha256": "92c151e72bee2eeadccc24ca89a84beb468cb5483e53bf19f9270c9705c2dabf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-17-range-in-index-expression.cr"
+    },
+    {
+      "id": "range-original-18-newline-before-operator",
+      "path": "fixtures/range-original-18-newline-before-operator.cr",
+      "bytes": 13,
+      "sha256": "2b3a404fa883c68bc6902063d9fed2dafe9dab130d9aa552478d1d8084b7705a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-18-newline-before-operator.cr"
+    },
+    {
+      "id": "range-original-19-newline-after-operator",
+      "path": "fixtures/range-original-19-newline-after-operator.cr",
+      "bytes": 13,
+      "sha256": "884fcf4276c91f2c41c81dc6aea5f412197a58d12c198de40c0369d2a39aa533",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-original-19-newline-after-operator.cr"
+    },
+    {
+      "id": "range-original-20-four-dot-boundary",
+      "path": "fixtures/range-original-20-four-dot-boundary.cr",
+      "bytes": 7,
+      "sha256": "f92444fe5e0f5c5213453dc6c914aa8c06200266729bcb7a4581c74687eb0d4b",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "fixtures/range-original-20-four-dot-boundary.cr"
+    },
+    {
+      "id": "range-trivia-01-horizontal-space",
+      "path": "fixtures/range-trivia-01-horizontal-space.cr",
+      "bytes": 6,
+      "sha256": "6b95a2da656c73d8ad0e0d648e1db3688581824969a5040d8e372b06cd8d671b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-01-horizontal-space.cr"
+    },
+    {
+      "id": "range-trivia-02-horizontal-tab-exclusive",
+      "path": "fixtures/range-trivia-02-horizontal-tab-exclusive.cr",
+      "bytes": 7,
+      "sha256": "5d63a7f6af7d45a6a0f0818a06e573fe7008766d69aef1663df377e90ac48bcd",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-02-horizontal-tab-exclusive.cr"
+    },
+    {
+      "id": "range-trivia-03-space-after-operator",
+      "path": "fixtures/range-trivia-03-space-after-operator.cr",
+      "bytes": 5,
+      "sha256": "0609095b81438def15d6e91093cc9556afe685a2b141bdc8365367faa0efa612",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-03-space-after-operator.cr"
+    },
+    {
+      "id": "range-trivia-04-space-before-operator",
+      "path": "fixtures/range-trivia-04-space-before-operator.cr",
+      "bytes": 5,
+      "sha256": "50ef5285ab1752a5346d31fb8ec49f0f0ca3402cc2746a96250835b84bf0972f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-04-space-before-operator.cr"
+    },
+    {
+      "id": "range-trivia-05-comment-before-operator",
+      "path": "fixtures/range-trivia-05-comment-before-operator.cr",
+      "bytes": 31,
+      "sha256": "90224f663ffbb1917e2c12be6a31a162a0ba09b10d57a8d2b3213636584c8f43",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-05-comment-before-operator.cr"
+    },
+    {
+      "id": "range-trivia-06-comment-after-operator",
+      "path": "fixtures/range-trivia-06-comment-after-operator.cr",
+      "bytes": 30,
+      "sha256": "eb4c1d929ad70572e250c027b0825979a06b3be60b4bfb9e5671c03806c4fcc8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-06-comment-after-operator.cr"
+    },
+    {
+      "id": "range-trivia-07-newline-before-operator",
+      "path": "fixtures/range-trivia-07-newline-before-operator.cr",
+      "bytes": 5,
+      "sha256": "48790da277041d6c1c083017b1d9b2351b23d420fafc78342e3ba648e899a314",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-07-newline-before-operator.cr"
+    },
+    {
+      "id": "range-trivia-08-newline-after-operator",
+      "path": "fixtures/range-trivia-08-newline-after-operator.cr",
+      "bytes": 5,
+      "sha256": "e40eb7892292f49c35e975fbedc493d0e5ee7b85ba3ccd48212c7ce5cb9f8e39",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-08-newline-after-operator.cr"
+    },
+    {
+      "id": "range-trivia-09-semicolon-before-beginless",
+      "path": "fixtures/range-trivia-09-semicolon-before-beginless.cr",
+      "bytes": 6,
+      "sha256": "ac09150aef7d9e38edd67acd9af4a07d6ce709528f00da79e2e0d435f28324a3",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-09-semicolon-before-beginless.cr"
+    },
+    {
+      "id": "range-trivia-10-semicolon-after-endless",
+      "path": "fixtures/range-trivia-10-semicolon-after-endless.cr",
+      "bytes": 6,
+      "sha256": "8c8e30baebcfb8b452b67dcc972d163f9c6628fe58c8d9372688ff4b4ef144e5",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-10-semicolon-after-endless.cr"
+    },
+    {
+      "id": "range-trivia-11-semicolon-after-bounded",
+      "path": "fixtures/range-trivia-11-semicolon-after-bounded.cr",
+      "bytes": 7,
+      "sha256": "3220995e1c57df1cff910152e6e519a237b825a55f199b8e21ee5cc6c0d34303",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-11-semicolon-after-bounded.cr"
+    },
+    {
+      "id": "range-trivia-12-call-beginless",
+      "path": "fixtures/range-trivia-12-call-beginless.cr",
+      "bytes": 9,
+      "sha256": "94448d903e5af3295a1927ecedb1f2afd97125616785a0d22f9e679a8cee6e51",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-12-call-beginless.cr"
+    },
+    {
+      "id": "range-trivia-13-call-endless",
+      "path": "fixtures/range-trivia-13-call-endless.cr",
+      "bytes": 9,
+      "sha256": "5d36aa04ccd7205384cff2ed3ab48ea4e918d40e695a402ccf0728b378e0e785",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-13-call-endless.cr"
+    },
+    {
+      "id": "range-trivia-14-index-beginless",
+      "path": "fixtures/range-trivia-14-index-beginless.cr",
+      "bytes": 8,
+      "sha256": "b12dcaa206c03aa5ab37a435a4d7e1f70c0e52b4daa5ce9675037d7bc257bc6b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-14-index-beginless.cr"
+    },
+    {
+      "id": "range-trivia-15-index-endless",
+      "path": "fixtures/range-trivia-15-index-endless.cr",
+      "bytes": 8,
+      "sha256": "397bf24c29170d0017ee93fe8af0d06683c030d9dccbe76bca19997d33fc2d16",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-15-index-endless.cr"
+    },
+    {
+      "id": "range-trivia-16-group-beginless",
+      "path": "fixtures/range-trivia-16-group-beginless.cr",
+      "bytes": 5,
+      "sha256": "5c7981e202b814d653081ac038032cbc60837c7353a02ee75f1b5364c3875262",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-16-group-beginless.cr"
+    },
+    {
+      "id": "range-trivia-17-group-endless",
+      "path": "fixtures/range-trivia-17-group-endless.cr",
+      "bytes": 5,
+      "sha256": "d9ef35cf2b270d89b9e1bc4ded23cd31a47965beefc5686c714138877bd6fc20",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-17-group-endless.cr"
+    },
+    {
+      "id": "range-trivia-18-hash-beginless",
+      "path": "fixtures/range-trivia-18-hash-beginless.cr",
+      "bytes": 12,
+      "sha256": "2ff238b675c5d86206ec5b17a9bd5abc04e88058078f41862ba0b4feb469b303",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "fixtures/range-trivia-18-hash-beginless.cr"
+    },
+    {
+      "id": "range-trivia-19-hash-endless",
+      "path": "fixtures/range-trivia-19-hash-endless.cr",
+      "bytes": 12,
+      "sha256": "1773b7cebf2fffcc6af6f4e1799dba0b7ecdc2bf048ed702fbe35f9b12079456",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "fixtures/range-trivia-19-hash-endless.cr"
+    },
+    {
+      "id": "range-trivia-20-call-comma-boundary",
+      "path": "fixtures/range-trivia-20-call-comma-boundary.cr",
+      "bytes": 13,
+      "sha256": "04c13ef95ab121058223fe5f98ca3e9baa5ee3eb9820355d3e85c636c92a26ca",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-20-call-comma-boundary.cr"
+    },
+    {
+      "id": "range-trivia-21-signed-endpoints",
+      "path": "fixtures/range-trivia-21-signed-endpoints.cr",
+      "bytes": 16,
+      "sha256": "ff7ba632bec375ad1ba0217d8a1da419e41d67f17c76a8e28ee7f550acc81e59",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "fixtures/range-trivia-21-signed-endpoints.cr"
+    },
+    {
+      "id": "range-trivia-22-four-dot-spelling",
+      "path": "fixtures/range-trivia-22-four-dot-spelling.cr",
+      "bytes": 6,
+      "sha256": "3f97487937a228ce2322d4ba8268451b1ab9f974113c845e4819ea305bddc34b",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "fixtures/range-trivia-22-four-dot-spelling.cr"
+    },
+    {
+      "id": "range-trivia-23-grouped-range-member-dot",
+      "path": "fixtures/range-trivia-23-grouped-range-member-dot.cr",
+      "bytes": 13,
+      "sha256": "6b95b308f0ae0e5a8d622eaa02af04ba2a4b401e8281ec706299e3f59f31b334",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-trivia-23-grouped-range-member-dot.cr"
+    },
+    {
+      "id": "range-trivia-24-string-interpolation-and-decoys",
+      "path": "fixtures/range-trivia-24-string-interpolation-and-decoys.cr",
+      "bytes": 37,
+      "sha256": "37691a7dd6f9ff8cbd09e652877e026aa741309f2f2419018f6d1b708744407b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "fixtures/range-trivia-24-string-interpolation-and-decoys.cr"
+    },
+    {
+      "id": "range-interpolation-string-text-decoys",
+      "path": "fixtures/range-interpolation-string-text-decoys.cr",
+      "bytes": 40,
+      "sha256": "e5394084aea73a9389132cbcca4bebeaa9fb2a7d3cabbfa299c838e3817ff4c6",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-interpolation-string-text-decoys.cr"
+    },
+    {
+      "id": "range-keyword-01-if-else-inclusive",
+      "path": "fixtures/range-keyword-01-if-else-inclusive.cr",
+      "bytes": 23,
+      "sha256": "514ec42e089e0cf663e68fcd617a1f5b0a28e20f249af7f4bf291ff8e3148dd4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-keyword-01-if-else-inclusive.cr"
+    },
+    {
+      "id": "range-keyword-02-when-then-inclusive",
+      "path": "fixtures/range-keyword-02-when-then-inclusive.cr",
+      "bytes": 37,
+      "sha256": "ce3d46a02f944bbef5ad5a7feb3c7d1c851eddca233d38532dd0a58c75089d4a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/range-keyword-02-when-then-inclusive.cr"
     }
   ],
-  "proposed_repository_paths": [],
+  "proposed_repository_paths": [
+    "spec/frontend/common_range_expression_spec.cr",
+    "tools/oracle/whole_ast_differential/candidate_normalized_ast_probe.cr",
+    "tools/oracle/whole_ast_differential/compare_normalized_ast.py",
+    "tools/oracle/whole_ast_differential/pin_normalized_ast_probe.cr",
+    "tools/oracle/whole_ast_differential/test_compare_normalized_ast.py",
+    "tools/oracle/whole_ast_differential/runner_support.py"
+  ],
   "reused_repository_paths": [
     "spec/frontend/fixtures/common_if/08-top-level-case-subject-if.cr",
     "spec/frontend/fixtures/common_if/14-pin-only-empty-then.cr",
-    "spec/frontend/fixtures/common_if/15-pin-only-empty-else.cr"
+    "spec/frontend/fixtures/common_if/15-pin-only-empty-else.cr",
+    "spec/frontend/source_span_lexer_spec.cr",
+    "spec/frontend/ternary_expression_spec.cr"
   ]
 }

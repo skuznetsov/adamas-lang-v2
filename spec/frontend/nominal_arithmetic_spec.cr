@@ -274,7 +274,26 @@ describe "nominal arithmetic expressions" do
     nominal_arithmetic_source_text(floor_division, floor_right.span).should eq("2")
     nominal_arithmetic_source_text(floor_division, floor_root.span).should eq("1 // 2")
 
-    ["1 / 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1.", "1..", "1..2", "1_u32.to_i32"].each do |expression|
+    ["1..", "1..2"].each_with_index do |expression, index|
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      range = tree.nodes.find(&.kind.range_literal?).not_nil!
+      range.value.should eq("..")
+      endpoints = range.children.map { |ref| tree.resolve(ref) }
+      endpoints.size.should eq(2)
+      endpoints[0].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      endpoints[0].value.should eq("1")
+      if index == 0
+        endpoints[1].kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+      else
+        endpoints[1].kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        endpoints[1].value.should eq("2")
+      end
+    end
+
+    ["1 / 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1.", "1_u32.to_i32"].each do |expression|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression

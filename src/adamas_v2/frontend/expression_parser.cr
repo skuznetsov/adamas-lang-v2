@@ -16,7 +16,7 @@ module AdamasV2
     @index_reads : IndexReadParser
     @index_writes : IndexWriteParser
     @plain_assignments : PlainAssignmentParser
-    @exclusive_index_ranges : ExclusiveIndexRangeParser
+    @range_expressions : RangeExpressionParser
     @empty_typed_hashes : EmptyTypedHashParser
     @brace_literals : BraceLiteralParser
     @empty_typed_arrays : EmptyTypedArrayParser
@@ -51,7 +51,10 @@ module AdamasV2
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
       @plain_assignments = PlainAssignmentParser.new(@session)
-      @exclusive_index_ranges = ExclusiveIndexRangeParser.new(@session)
+      @range_expressions = RangeExpressionParser.new(
+        @session,
+        ->(value : ExpressionValue) { materialize_expression_value(value) }
+      )
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @types)
       parse_expression = ->(body_context : StatementContext) { parse(body_context) }
       @brace_literals = BraceLiteralParser.new(@session, parse_expression)
@@ -114,7 +117,15 @@ module AdamasV2
       @session.with_brace_call_block_tokens do
         @session.with_empty_typed_hash_preflight do
           value = @session.with_ternary_delimiters do
-            parsed = parse_or(context, not_operand_finisher)
+            first_endpoint = true
+            parsed = @range_expressions.parse do
+              if first_endpoint
+                first_endpoint = false
+                parse_or(context, not_operand_finisher)
+              else
+                parse_or(context)
+              end
+            end
             if question = @session.current_token
               if question.kind.question?
                 condition = materialize_expression_value(parsed)
@@ -271,7 +282,7 @@ module AdamasV2
     private def parse_ternary_arm(context : StatementContext) : NodeRef
       @session.with_empty_typed_hash_preflight do
         @session.with_ternary_delimiters do
-          value = parse_or(context)
+          value = @range_expressions.parse { parse_or(context) }
           if question = @session.current_token
             if question.kind.question?
               condition = materialize_expression_value(value)
@@ -350,10 +361,6 @@ module AdamasV2
       return expression unless context.method_body?
 
       attach_call_block(expression, statements, allow_call_block)
-    end
-
-    def validate_statement_root!(root : NodeRef) : Nil
-      @exclusive_index_ranges.validate_statement_root!(root)
     end
 
     # Postfix conditions are expression slots, not statement slots. They can
@@ -728,7 +735,7 @@ module AdamasV2
           end
         end
         access = @index_accesses.parse_after(expression_ref, true) do
-          @exclusive_index_ranges.parse_index(expression_ref) { parse(context) }
+          parse(context)
         end
         if access
           if compound = @op_assignments.operator_after_ignored

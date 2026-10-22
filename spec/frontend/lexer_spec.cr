@@ -21,23 +21,27 @@ private def fixture_range(range : JSON::Any) : Tuple(Int64, Int64)
 end
 
 describe AdamasV2::Lexer do
-  it "keeps exclusive-range dots opaque in the default public lexer" do
-    source = "..."
+  it "emits common range operators globally while keeping literal and comment text opaque" do
+    source = "1..2 3...4 \".. ...\" # .. ...\n"
     revision = AdamasV2::SourceRevision.capture(
-      AdamasV2::SourceUnitKey.new("lexer-spec", "mem://default-exclusive-range-opacity", "root"),
+      AdamasV2::SourceUnitKey.new("lexer-spec", "mem://common-range-token-opacity", "root"),
       source.to_slice
     )
     result = AdamasV2::Lexer.new(revision).lex
 
-    result.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
-    result.items.size.should eq(1)
-    unsupported = result.items.first.as(AdamasV2::LexUnsupported)
-    unsupported.kind.should eq(AdamasV2::LexUnsupportedKind::Syntax)
-    unsupported.span.start_byte.should eq(0_i64)
-    unsupported.span.end_byte.should eq(source.bytesize.to_i64)
-    result.items.any? do |item|
-      item.as?(AdamasV2::LexToken).try(&.kind.exclusive_index_range_delimiter?) == true
-    end.should be_false
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    range_tokens = result.items.select(AdamasV2::LexToken).select do |token|
+      token.kind.in?(AdamasV2::LexTokenKind::InclusiveRangeDelimiter, AdamasV2::LexTokenKind::ExclusiveRangeDelimiter)
+    end
+    range_tokens.map { |token| {token.kind, token.value} }.should eq([
+      {AdamasV2::LexTokenKind::InclusiveRangeDelimiter, ".."},
+      {AdamasV2::LexTokenKind::ExclusiveRangeDelimiter, "..."},
+    ])
+    range_tokens.map { |token| {token.span.start_byte, token.span.end_byte} }.should eq([
+      {1_i64, 3_i64},
+      {6_i64, 9_i64},
+    ])
+    result.items.select(AdamasV2::LexToken).count { |token| token.kind.string_literal? }.should eq(1)
     result.reconstruct(revision).should eq(source.to_slice)
   end
 

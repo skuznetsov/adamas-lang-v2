@@ -165,19 +165,8 @@ module AdamasV2
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
-      direct_range_statement = context.method_body? && @session.exclusive_index_range_direct_statement?
-      parse = -> {
-        if context.method_body?
-          @session.with_empty_typed_hash_preflight do
-            parse_statement_inner(
-              context,
-              slot,
-              allow_specialized_assignments,
-              allow_instance_variable_assignments,
-              allow_class_variable_op_assignments
-            )
-          end
-        else
+      if context.method_body?
+        @session.with_empty_typed_hash_preflight do
           parse_statement_inner(
             context,
             slot,
@@ -186,25 +175,15 @@ module AdamasV2
             allow_class_variable_op_assignments
           )
         end
-      }
-      statement = if direct_range_statement
-                    @session.with_exclusive_index_range_direct_statement { parse.call }
-                  else
-                    parse.call
-                  end
-      if direct_range_statement
-        @expressions.validate_statement_root!(statement)
-        node = @session.node_for(statement)
-        if node.kind.assign? && node.children.size == 2
-          target = @session.node_for(node.children[0])
-          if target.kind.var?
-            if name = target.name
-              @session.bind_exclusive_index_range_direct_local(name)
-            end
-          end
-        end
+      else
+        parse_statement_inner(
+          context,
+          slot,
+          allow_specialized_assignments,
+          allow_instance_variable_assignments,
+          allow_class_variable_op_assignments
+        )
       end
-      statement
     end
 
     private def parse_statement_inner(

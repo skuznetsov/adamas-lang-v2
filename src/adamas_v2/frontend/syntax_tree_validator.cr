@@ -102,6 +102,7 @@ module AdamasV2
         source_member = @if_chain_source_index.not_nil!.member_at(node.span.start_byte)
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
+      validate_method_signature_body_separators!
 
       TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
 
@@ -163,11 +164,6 @@ module AdamasV2
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)
       visibility_receiver_method_owner_facts = validate_receiver_method_ownership!(parent_index)
-      ExclusiveIndexRangeOwnershipValidator.new(
-        @revision,
-        @nodes,
-        visibility_receiver_method_owner_facts
-      ).validate_ownership!(parent_index)
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_type_declaration_owners!(parent_index, nominal_body_source_owner_fact)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
@@ -239,6 +235,20 @@ module AdamasV2
       ).validate!
 
       {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members}
+    end
+
+    private def validate_method_signature_body_separators! : Nil
+      @nodes.each do |method|
+        next unless method.kind.method_def?
+
+        children = method.children.map { |child| @nodes[child.index.to_i32] }
+        signature = children.find(&.kind.method_signature?)
+        body = children.find(&.kind.method_body?)
+        unless signature && body &&
+               @layout.complete_statement_separator_gap?(signature.span.end_byte, body.span.start_byte)
+          raise ArgumentError.new("MethodDef requires a complete source separator between its signature and body")
+        end
+      end
     end
 
     private def validate_call_block_ownership!(

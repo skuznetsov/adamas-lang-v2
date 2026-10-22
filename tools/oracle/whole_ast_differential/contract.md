@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 25-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 72-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,22 +56,39 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The v2 normalized projection covers the original control-flow corpus plus
-decoded string literals and ordered interpolation pieces. Adjacent text and
-interpolated string-literal expressions coalesce; if every piece is text, the
-whole normalized value is a `string`, otherwise it is `interpolated`. Bare
-names keep their actual Pin/candidate call shape. Spans and other metadata
-omitted by the projection are not compared. Pin parser syntax errors,
-candidate `unsupported`, `rejected`, and `budgetexceeded`, and either side's
-`incomparable` projection remain distinct outcomes. Fixture roles distinguish
-the original common controls, nine string/interpolation match candidates, and
-one Unicode-escape coverage-gap guard. The guard is expected to expose the
-candidate's current Unicode-escape refusal; its observed outcome is not
-pre-written into the comparator.
+The v3 normalized projection covers the original control-flow and string
+corpus plus measured range-expression trees. `range_literal` preserves the
+ordered left and right endpoints, explicit `nop` endpoints, and the inclusive
+or exclusive operator flag. `and` and `or` preserve operand order. `if` carries
+a required `ternary` flag so a ternary node remains distinct from a regular
+conditional. The selected call forms are bare implicit calls, direct
+parenthesized calls, no-argument receiver calls, and one-index reads; all
+retained arguments and receivers are recursively projected. Pin calls and
+candidate variables remain distinct, including inside interpolation.
+
+Adjacent interpolation text and interpolated string-literal expressions
+coalesce; if every piece is text, the whole normalized value is a `string`,
+otherwise it is `interpolated`. Spans and other metadata omitted by the
+projection are not compared. The range corpus includes the original 20 cases,
+24 measured trivia/context cases, and a direct interpolated-string root with
+string-text and comment decoys. Horizontal spaces and tabs, comments,
+newlines, semicolons, call/index/group contexts, signed endpoints, grouped
+member access, interpolation, and same-line `else`/`then` range terminators
+are represented by exact vendored bytes.
+
+Fixture roles identify 17 common controls, 49 admitted match candidates, and
+six explicit coverage gaps. The gaps include Unicode, decimal-number, and
+signed-endpoint projection limits, two hash roots, and an assignment root;
+these entire roots remain incomparable because their required values are
+outside the closed projection (`HashLiteral` and `Assign` are not projected).
+The two four-dot cases are measured Pin syntax errors and remain common
+controls. The comparator does not pre-write expected candidate outcomes. Pin
+parser syntax errors, candidate `unsupported`, `rejected`, and `budgetexceeded`,
+and either side's `incomparable` projection remain distinct outcomes.
 
 Exit codes:
 
-- `0`: all 25 fixtures have the `match` outcome.
+- `0`: all 72 fixtures have the `match` outcome.
 - `1`: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - `2`: input, record, tool, process, cleanup, or integrity failure.
@@ -85,8 +102,9 @@ for uncommitted source; the observed HEAD and actual source hashes are recorded.
 
 `test_compare_normalized_ast.py` exercises the strict offline record and
 projection contract, including malformed root placement, orphan `when`, row
-ordering, source tampering, string-piece order/coalescing, whole-root string
-folding, and mismatch classification.
+ordering, source tampering, string-piece order/coalescing, range endpoint and
+exclusivity shape, ordered boolean children, ternary identity, selected call
+forms, whole-root string folding, and mismatch classification.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v2"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v3"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -202,7 +202,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case"}:
+        if kind not in {"nop", "number", "bool", "var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -253,16 +253,49 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "group":
         _exact_keys(node, {"tag", "value"}, where)
         child("value")
+    elif tag == "range_literal":
+        _exact_keys(node, {"tag", "exclusive", "left", "right"}, where)
+        if type(node["exclusive"]) is not bool:
+            raise ContractError(f"{where}.exclusive must be boolean")
+        child("left")
+        child("right")
+    elif tag in {"and", "or"}:
+        _exact_keys(node, {"tag", "left", "right"}, where)
+        child("left")
+        child("right")
     elif tag == "call":
         _exact_keys(node, {"tag", "form", "name", "receiver", "args"}, where)
         form = _string(node["form"], f"{where}.form")
-        if form not in {"implicit", "parenthesized_direct"}:
-            raise ContractError(f"{where}.form is outside the bare-call subset")
-        _string(node["name"], f"{where}.name")
-        if node["receiver"] is not None or node["args"] != []:
-            raise ContractError(f"{where} must describe a bare zero-argument call")
+        if form not in {"implicit", "parenthesized_direct", "receiver", "receiver_parenthesized", "index_read"}:
+            raise ContractError(f"{where}.form is outside the selected-call subset")
+        name = _string(node["name"], f"{where}.name")
+        args = node["args"]
+        if type(args) is not list:
+            raise ContractError(f"{where}.args must be a list")
+        receiver = node["receiver"]
+        if form == "implicit":
+            if name == "[]" or receiver is not None or args:
+                raise ContractError(f"{where} implicit call must have no receiver or arguments")
+        elif form == "parenthesized_direct":
+            if name == "[]" or receiver is not None:
+                raise ContractError(f"{where} direct call must not have a receiver")
+        elif form in {"receiver", "receiver_parenthesized"}:
+            if name == "[]" or receiver is None or args:
+                raise ContractError(f"{where} member call must have a receiver and no arguments")
+            validate_normalized(receiver, f"{where}.receiver", depth + 1)
+        else:
+            if name != "[]" or receiver is None or len(args) != 1:
+                raise ContractError(f"{where} index read must have name [], one receiver, and one index")
+            validate_normalized(receiver, f"{where}.receiver", depth + 1)
+        for index, argument in enumerate(args):
+            validate_normalized(argument, f"{where}.args[{index}]", depth + 1)
     elif tag in {"if", "unless"}:
-        _exact_keys(node, {"tag", "condition", "then", "else"}, where)
+        expected = {"tag", "condition", "then", "else"}
+        if tag == "if":
+            expected.add("ternary")
+        _exact_keys(node, expected, where)
+        if tag == "if" and type(node["ternary"]) is not bool:
+            raise ContractError(f"{where}.ternary must be boolean")
         for field in ("condition", "then", "else"):
             child(field)
     elif tag == "case":

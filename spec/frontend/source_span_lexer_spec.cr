@@ -293,4 +293,30 @@ describe "SourceSpan lexer boundaries" do
     malformed_lexed.reconstruct(malformed_revision).should eq(malformed_source.to_slice)
     malformed_lexed.raw_ledger.last.end_byte.should eq(malformed_revision.byte_size)
   end
+
+  it "keeps range operators source-exact and ignores matching bytes in comments and strings" do
+    source = "1 .. 2; 3...4 # .. ...\n\"... ..\""
+    revision, lexed = source_span_lex(source)
+
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    ranges = lexed.items.select(AdamasV2::LexToken).select do |token|
+      token.kind.in?(
+        AdamasV2::LexTokenKind::InclusiveRangeDelimiter,
+        AdamasV2::LexTokenKind::ExclusiveRangeDelimiter
+      )
+    end
+    ranges.map(&.kind).should eq([
+      AdamasV2::LexTokenKind::InclusiveRangeDelimiter,
+      AdamasV2::LexTokenKind::ExclusiveRangeDelimiter,
+    ])
+    ranges.map(&.value).should eq(["..", "..."])
+    ranges.each_with_index do |token, index|
+      expected_span = [{2_i64, 4_i64}, {9_i64, 12_i64}][index]
+      {token.span.start_byte, token.span.end_byte}.should eq(expected_span)
+      token.raw_bytes(revision).should eq(token.value.to_slice)
+      source.byte_slice(token.span.start_byte.to_i32, (token.span.end_byte - token.span.start_byte).to_i32).should eq(token.value)
+    end
+    lexed.raw_ledger.last.end_byte.should eq(revision.byte_size)
+    lexed.reconstruct(revision).should eq(source.to_slice)
+  end
 end

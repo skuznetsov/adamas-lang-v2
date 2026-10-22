@@ -240,17 +240,27 @@ describe "source-owned indexed writes" do
     end
   end
 
-  it "keeps exclusive ranges out of indexed assignment and op-assignment targets" do
-    {
-      {"range indexed assignment", "items[lower...upper] = value"},
-      {"range indexed op-assignment", "items[lower...upper] += value"},
-    }.each do |label, body|
-      result = index_write_parse(index_write_range_method(body))
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete), "#{label} unexpectedly parsed"
-      result.tree.should be_nil, "#{label} published a partial tree"
-      result.root.should be_nil, "#{label} published a root"
-      result.issue.should_not be_nil, "#{label} did not report a refusal"
-    end
+  it "admits exclusive ranges in indexed plain-assignment targets" do
+    result = index_write_parse(index_write_range_method("items[lower...upper] = value"))
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    range = tree.nodes.find(&.kind.range_literal?).not_nil!
+    range.value.should eq("...")
+    endpoints = range.children.map { |ref| tree.resolve(ref) }
+    endpoints.size.should eq(2)
+    endpoints[0].name.should eq("lower")
+    endpoints[1].name.should eq("upper")
+  end
+
+  it "keeps indexed compound assignment outside the parser slice for scalar and range indices" do
+    index_write_expect_unsupported(
+      index_write_method("items[0] += value"),
+      "scalar-index compound assignment"
+    )
+    index_write_expect_unsupported(
+      index_write_range_method("items[lower...upper] += value"),
+      "range-index compound assignment"
+    )
   end
 
   it "admits an indexed assignment in an existing visibility-wrapped method body" do

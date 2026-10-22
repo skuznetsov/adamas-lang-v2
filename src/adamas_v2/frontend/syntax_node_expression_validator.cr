@@ -31,6 +31,15 @@ module AdamasV2
         SyntaxNodeKind::Case)
     end
 
+    # Range delimiters surround parse_or expressions. Keep this grammar
+    # category narrower than an arbitrary expression slot: ternaries and
+    # assignment forms are parsed outside the range operator unless grouped.
+    def self.parse_or_endpoint_kind?(kind : SyntaxNodeKind) : Bool
+      ordinary_expression_kind?(kind) &&
+        !kind.in?(SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Ternary,
+          SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign)
+    end
+
     def self.receiver_expression_kind?(kind : SyntaxNodeKind) : Bool
       ordinary_expression_kind?(kind) || kind.implicit_block_receiver? || kind.when_implicit_receiver?
     end
@@ -151,24 +160,16 @@ module AdamasV2
       when .range_literal?
         lower = children[0]?
         upper = children[1]?
-        valid_endpoints = if lower && upper
-                            lower_names = ExclusiveIndexRangeEndpointShape.variable_names(lower, ExclusiveIndexRangeEndpointRole::Lower, @layout) do |ref|
-                              endpoint_node_for(ref)
-                            end
-                            upper_names = ExclusiveIndexRangeEndpointShape.variable_names(upper, ExclusiveIndexRangeEndpointRole::Upper, @layout) do |ref|
-                              endpoint_node_for(ref)
-                            end
-                            !!(lower_names && upper_names)
-                          else
-                            false
-                          end
-        unless children.size == 2 && lower && upper && node.value == "..." && node.name.nil? &&
+        operator = node.value
+        valid_endpoints = !!(lower && upper && valid_range_endpoint?(lower, allow_chained_lower: true) &&
+                             valid_range_endpoint?(upper, allow_chained_lower: false))
+        unless children.size == 2 && lower && upper && operator && operator.in?("..", "...") && node.name.nil? &&
                node.integer_literal.nil? && node.call_form.nil? && node.name_span.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
                node.end_span.nil? && node.header_span.nil? && node.block_parameters.empty? &&
                valid_endpoints &&
-               @layout.valid_exclusive_index_range_layout?(node, lower, upper)
-          raise ArgumentError.new("RangeLiteral requires role-valid source-owned endpoints and a contiguous exclusive delimiter")
+               @layout.valid_range_literal_layout?(node, lower, upper, operator.not_nil!)
+          raise ArgumentError.new("RangeLiteral requires two ordered parse_or endpoints and one exact source-owned range operator")
         end
       when .call?
         validate_call_shape!(node, children)
@@ -300,6 +301,7 @@ module AdamasV2
         validate_control_shape!(node, children, "unless", input.if_chain_source_member)
       when .or?
         unless children.size == 2 && no_payload && no_call_metadata &&
+               children.none?(&.kind.range_literal?) &&
                children.none? { |child| child.kind.call_with_block? && !brace_call_block_expression?(child) } &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                valid_logical_layout?("||", children.first.span, children.last.span)
@@ -419,9 +421,10 @@ module AdamasV2
         if then_body.kind.nop?
           return false unless then_body.children.empty? && then_span.start_byte == else_start && then_span.end_byte == else_start
         else
+          # The exact `else` marker and complete trivia gap authenticate this
+          # structural boundary; Crystal permits it without a line break.
           return false unless then_span.end_byte <= else_start &&
-                              @layout.skip_complete_control_separators(then_span.end_byte, else_start) == else_start &&
-                              has_actual_control_separator?(then_span.end_byte, else_start)
+                              @layout.skip_complete_control_separators(then_span.end_byte, else_start) == else_start
         end
 
         after_else = else_start + "else".bytesize.to_i64
@@ -619,8 +622,7 @@ module AdamasV2
       valid_index_read = if index_read && children.size == 2 && !operator
                            receiver = children[0]
                            index = children[1]
-                           valid_index_operand = and_expression_operand?(index) ||
-                                                 (!safe_index_read && receiver.kind.var? && index.kind.range_literal?)
+                           valid_index_operand = and_expression_operand?(index) || index.kind.range_literal?
                            name == (safe_index_read ? "[]?" : "[]") &&
                              name_span && name_span.start_byte == name_span.end_byte &&
                              and_expression_operand?(receiver) && valid_index_operand &&
@@ -636,7 +638,7 @@ module AdamasV2
                             value = children[2]
                             name == "[]=" && name_span && name_span.start_byte == name_span.end_byte &&
                               node.integer_literal.nil? && and_expression_operand?(receiver) &&
-                              and_expression_operand?(index) && assignment_value_operand?(value) &&
+                              (and_expression_operand?(index) || index.kind.range_literal?) && assignment_value_operand?(value) &&
                               @layout.valid_index_write_layout?(receiver.span, index.span, name_span, node.span, value.span)
                           else
                             false
@@ -1040,11 +1042,28 @@ module AdamasV2
         SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
     end
 
+    # Range grammar wraps parse_or, so a left-associated chain may use the
+    # preceding RangeLiteral as its lower edge; an ungrouped RangeLiteral on
+    # the upper edge would encode right association that parse_or cannot emit.
+    private def valid_range_endpoint?(node : SyntaxNode, allow_chained_lower : Bool) : Bool
+      if node.kind.nop?
+        facts = SyntaxNodeShapeFacts.new(node)
+        return node.children.empty? && facts.no_payload && facts.no_call_metadata &&
+          node.span.start_byte == node.span.end_byte
+      end
+
+      return false unless node.span.start_byte < node.span.end_byte
+      return allow_chained_lower if node.kind.range_literal?
+
+      SyntaxNodeExpressionValidator.parse_or_endpoint_kind?(node.kind)
+    end
+
     # Assignment RHS slots admit the existing typed-empty collection atoms.
     # Keep that extension local: their operator-composition rules remain
     # narrower in receiver, index, and binary-expression positions.
     private def assignment_value_operand?(node : SyntaxNode) : Bool
-      and_expression_operand?(node) || node.kind.array_literal? || node.kind.hash_literal?
+      and_expression_operand?(node) || node.kind.in?(SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::HashLiteral,
+        SyntaxNodeKind::RangeLiteral)
     end
 
     # Only brace CallWithBlock is an ordinary postfix expression operand here.

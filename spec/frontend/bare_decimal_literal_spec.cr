@@ -183,10 +183,14 @@ describe "bare decimal integer literals" do
     tokens.first.span.end_byte.should eq(5_i64)
   end
 
-  it "authenticates the integer before a range-like dot without admitting range parsing" do
+  it "authenticates integer endpoints while admitting common range parsing" do
     source = "1..2"
     parser_result = BareDecimalLiteralSpecSupport.parse(source)
-    parser_result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    parser_result.status.should eq(AdamasV2::ParseStatus::Complete), parser_result.issue.try(&.message)
+    tree = parser_result.tree.not_nil!
+    range = tree.nodes.find(&.kind.range_literal?).not_nil!
+    range.value.should eq("..")
+    range.children.map { |ref| tree.resolve(ref).value }.should eq(["1", "2"])
 
     tree = BareDecimalLiteralSpecSupport.number_tree(source, "1", "1", 1_i64)
     tree.nodes.size.should eq(1)

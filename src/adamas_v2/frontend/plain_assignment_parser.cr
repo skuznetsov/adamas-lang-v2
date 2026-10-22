@@ -83,9 +83,6 @@ module AdamasV2
         end
       when .index?
         access = target.index_access || raise ArgumentError.new("indexed assignment target is missing access metadata")
-        if @session.node_for(access.index).kind.range_literal?
-          @session.unsupported(assignment.span, "exclusive index ranges cannot be indexed-write targets")
-        end
         if access.safe?
           @session.unsupported(assignment.span, "safe index access cannot be an assignment target")
         end

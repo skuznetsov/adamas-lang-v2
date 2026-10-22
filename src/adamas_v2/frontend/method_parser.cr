@@ -167,7 +167,7 @@ module AdamasV2
                                 false
                               end
         statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
-        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, self_case_candidate, names)
+        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, self_case_candidate)
       end
     end
 
@@ -179,16 +179,13 @@ module AdamasV2
       statements : StatementContinuation,
       statement_slot : StatementSlot,
       self_case_candidate : Bool,
-      parameter_names : Set(String),
     ) : NodeRef
       @session.with_loop_transfer_method_scope(
         direct_root: receiver.nil?,
         owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
         self_case_candidate: self_case_candidate
       ) do
-        body_statements = @session.with_exclusive_index_range_method_scope(!receiver.nil?, parameter_names) do
-          parse_method_body(statements, statement_slot)
-        end
+        body_statements = parse_method_body(statements, statement_slot)
         super_statement = body_statements.find do |statement|
           node = @session.node_for(statement)
           node.kind.call? && node.name == "super" && node.call_form.try(&.parenthesized_direct?) == true

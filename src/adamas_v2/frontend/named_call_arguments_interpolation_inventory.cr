@@ -39,9 +39,15 @@ module AdamasV2
     getter complete : Bool
 
     @atoms : Array(NamedCallArgumentsLexicalAtomFact)
+    @tokens : Array(NamedCallArgumentsInterpolationToken)
 
-    def initialize(atoms : Array(NamedCallArgumentsLexicalAtomFact), @complete : Bool)
+    def initialize(tokens : Array(NamedCallArgumentsInterpolationToken), atoms : Array(NamedCallArgumentsLexicalAtomFact), @complete : Bool)
+      @tokens = tokens.dup
       @atoms = atoms.dup
+    end
+
+    def tokens : Array(NamedCallArgumentsInterpolationToken)
+      @tokens.dup
     end
 
     def atoms : Array(NamedCallArgumentsLexicalAtomFact)
@@ -119,7 +125,8 @@ module AdamasV2
       "rescue", "return", "select", "self", "struct", "then", "true", "type",
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
-    PAIRS = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
+    EXPRESSION_VALUE_KEYWORDS = {"false", "nil", "self", "true"}
+    PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
 
     @revision : SourceRevision
 
@@ -176,15 +183,24 @@ module AdamasV2
       NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete)
     end
 
-    # Returns only opaque literals at the requested code scope. Nested literal
-    # contents are represented by interpolation ranges on their owning atom,
-    # so consumers can start a fresh lexical/control stack for each child.
-    def lexical_atoms(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsLexicalAtomScanFact
+    # Returns code tokens and opaque literal atoms from the same requested
+    # scope. Nested literal contents are represented by interpolation ranges
+    # on their owning atom, so consumers can start a fresh lexical/control
+    # stack for each child without treating literal text as code.
+    def lexical_atoms(
+      start_byte : Int64,
+      end_byte : Int64,
+      include_code_tokens : Bool = false,
+    ) : NamedCallArgumentsLexicalAtomScanFact
       unless start_byte >= 0 && start_byte <= end_byte && end_byte <= @revision.byte_size
-        return NamedCallArgumentsLexicalAtomScanFact.new([] of NamedCallArgumentsLexicalAtomFact, false)
+        return NamedCallArgumentsLexicalAtomScanFact.new(
+          [] of NamedCallArgumentsInterpolationToken,
+          [] of NamedCallArgumentsLexicalAtomFact,
+          false,
+        )
       end
-      _tokens, atoms, _nested_ranges, complete = interpolation_tokens(start_byte, end_byte)
-      NamedCallArgumentsLexicalAtomScanFact.new(atoms, complete)
+      tokens, atoms, _nested_ranges, complete = interpolation_tokens(start_byte, end_byte, include_code_tokens)
+      NamedCallArgumentsLexicalAtomScanFact.new(tokens, atoms, complete)
     end
 
     # Consumes only source ranges authenticated by the literal frame scanner.
@@ -469,6 +485,7 @@ module AdamasV2
     private def interpolation_tokens(
       start_byte : Int64,
       end_byte : Int64,
+      strict_code_tokens : Bool = false,
     ) : Tuple(Array(NamedCallArgumentsInterpolationToken), Array(NamedCallArgumentsLexicalAtomFact), Array(Tuple(Int64, Int64)), Bool)
       bytes = @revision.bytes
       tokens = [] of NamedCallArgumentsInterpolationToken
@@ -541,6 +558,17 @@ module AdamasV2
           return {tokens, atoms, nested_ranges, false} if cursor > end_byte
           text = "<literal>"
         else
+          if strict_code_tokens && byte == 0x3a_u8 && !pair_at?(bytes, cursor, "::", end_byte)
+            symbol = if cursor <= Int32::MAX.to_i64
+                       SymbolLiteralSourceShape.read(bytes, cursor.to_i32)
+                     else
+                       nil
+                     end
+            return {tokens, atoms, nested_ranges, false} if symbol && symbol[1].to_i64 > end_byte
+            unless symbol || token_can_precede_separator_colon?(tokens.last?)
+              return {tokens, atoms, nested_ranges, false}
+            end
+          end
           if pair = pair_token(bytes, cursor, end_byte)
             text = pair
             cursor += pair.bytesize
@@ -574,6 +602,11 @@ module AdamasV2
     private def token_can_end_expression?(token : NamedCallArgumentsInterpolationToken) : Bool
       return true if token.text == "<literal>" || token.text.in?(")", "]", "}")
       token.identifier && !KEYWORDS.includes?(token.text)
+    end
+
+    private def token_can_precede_separator_colon?(token : NamedCallArgumentsInterpolationToken?) : Bool
+      return false unless token
+      token_can_end_expression?(token) || (token.identifier && EXPRESSION_VALUE_KEYWORDS.includes?(token.text))
     end
 
     private def code_frame(start : Int64) : NamedCallArgumentsInterpolationFrame

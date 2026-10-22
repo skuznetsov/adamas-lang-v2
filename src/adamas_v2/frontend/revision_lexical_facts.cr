@@ -7,10 +7,22 @@ module AdamasV2
     getter end_byte : Int64
     getter root : Bool
 
+    @tokens : Array(NamedCallArgumentsInterpolationToken)
     @atoms : Array(NamedCallArgumentsLexicalAtomFact)
 
-    def initialize(@start_byte : Int64, @end_byte : Int64, @root : Bool, atoms : Array(NamedCallArgumentsLexicalAtomFact))
+    def initialize(
+      @start_byte : Int64,
+      @end_byte : Int64,
+      @root : Bool,
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      atoms : Array(NamedCallArgumentsLexicalAtomFact),
+    )
+      @tokens = tokens.dup
       @atoms = atoms.dup
+    end
+
+    def tokens : Array(NamedCallArgumentsInterpolationToken)
+      @tokens.dup
     end
 
     def atoms : Array(NamedCallArgumentsLexicalAtomFact)
@@ -25,9 +37,11 @@ module AdamasV2
     getter complete : Bool
 
     @scopes : Array(RevisionLexicalScope)
+    @code_tokens_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsInterpolationToken)
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, include_code_tokens : Bool = false)
       @scopes = [] of RevisionLexicalScope
+      @code_tokens_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsInterpolationToken
       @complete = @revision.valid_utf8?
       return unless @complete
 
@@ -54,11 +68,24 @@ module AdamasV2
           return
         end
 
-        scan = inventory.lexical_atoms(start_byte, end_byte)
+        scan = inventory.lexical_atoms(start_byte, end_byte, include_code_tokens)
         unless scan.complete
           @complete = false
           @scopes.clear
           return
+        end
+
+        tokens = scan.tokens
+        if include_code_tokens
+          previous_token_finish = start_byte
+          tokens.each do |token|
+            unless token.start_byte >= previous_token_finish && token.start_byte < token.end_byte && token.end_byte <= end_byte
+              @complete = false
+              @scopes.clear
+              return
+            end
+            previous_token_finish = token.end_byte
+          end
         end
 
         atoms = scan.atoms
@@ -90,13 +117,36 @@ module AdamasV2
           end
         end
 
-        @scopes << RevisionLexicalScope.new(start_byte, end_byte, root, atoms)
+        retained_tokens = include_code_tokens ? tokens : [] of NamedCallArgumentsInterpolationToken
+        @scopes << RevisionLexicalScope.new(start_byte, end_byte, root, retained_tokens, atoms)
         cursor += 1
+      end
+
+      if include_code_tokens
+        @scopes.each do |scope|
+          scope.tokens.each do |token|
+            span = {token.start_byte, token.end_byte}
+            if @code_tokens_by_span.has_key?(span)
+              @complete = false
+              @scopes.clear
+              @code_tokens_by_span.clear
+              return
+            end
+            @code_tokens_by_span[span] = token
+          end
+        end
       end
     end
 
     def scopes : Array(RevisionLexicalScope)
       @scopes.dup
+    end
+
+    # Returns one source-owned code token only when every root and nested
+    # interpolation scope was framed and validated successfully.
+    def code_token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
+      return nil unless @complete && start_byte < end_byte
+      @code_tokens_by_span[{start_byte, end_byte}]?
     end
   end
 end

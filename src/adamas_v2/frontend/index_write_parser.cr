@@ -13,9 +13,6 @@ module AdamasV2
       assignment : ParseToken,
       value : NodeRef,
     ) : NodeRef
-      if @session.node_for(access.index).kind.range_literal?
-        @session.unsupported(assignment.span, "exclusive index ranges cannot be indexed-write targets")
-      end
       unless assignment.kind.assign?
         @session.unsupported(assignment.span, "indexed write requires a plain '=' operator")
       end

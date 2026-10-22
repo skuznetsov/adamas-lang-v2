@@ -20,20 +20,33 @@ The bounded pinned Crystal 1.21.1 oracle profile has been recovered and verified
 
 ## Current verified boundary
 
-Common string interpolation is **VERIFIED only within the measured parser,
-source-ownership, Legacy projection, selected whole-root Pin comparison, and
-refusal scope**. The full suite passed 2,980 examples with zero
-failures/errors/pending; the expanded differential matched 24 of 25 roots and
-retains one explicit Unicode-escape Unsupported gap. Ordinary-string
-adversarial review was ROBUST within its bounded checks. The fresh
-CompileSession capture is Stable / Rejected / NotReady at 192 units (49
-Complete / 143 Unsupported), with two prior Unsupported units now Complete
-and no prior Complete loss. This establishes no source closure, semantics,
-lowering/native readiness, general lexer completeness, or bootstrap. See the
-[interpolation SDD and evidence ledger](docs/COMMON_STRING_INTERPOLATION_SDD.md).
+Common range grammar is **VERIFIED within measured parser, source-integrity,
+selected whole-root Pin comparison, and downstream-refusal scope**. The full
+suite passed 2,985 examples with zero failures/errors/pending; focus passed 204,
+and formatting passed 35 paths. The differential matched 64/72 roots with zero
+comparable mismatches, one Unsupported gap, five incomparable roots, and two
+distinct refusals. It omits source offsets and establishes no semantics.
 
-The next parser frontier, common range grammar, is **PROPOSED**; implementation
-has not begun.
+The common range production replaces the exclusive-index mode and syntax-owner
+restrictions, preserves exact source/Nop/precedence guards, and composes through
+the shared expression grammar. Root checks and bounded adversarial review were
+ROBUST within this scope. The fresh source capture is Stable / Rejected /
+NotReady at 190 units (53 Complete / 137 Unsupported), with four newly Complete
+files and no prior Complete loss; the net two-file reduction is consolidation.
+Public V5 transport remains at its pre-existing fail-closed source-drift boundary.
+No source closure, native range execution, or S1/bootstrap is claimed. See the
+[range SDD and evidence](docs/COMMON_RANGE_GRAMMAR_SDD.md).
+
+Common string interpolation remains verified within its earlier measured scope;
+its historical gate and limitations are preserved in the
+[interpolation SDD](docs/COMMON_STRING_INTERPOLATION_SDD.md).
+
+The next parser frontier is **IN_PROGRESS at characterization/design**: one
+shared exception-handler production for explicit `begin` and implicit method
+tails. Two pinned 12-case packets measure handler topology, clause order,
+binder-only rescue, empty clauses, and two If/Unless preservation controls.
+Production implementation has not begun. Resume from that measured frontier;
+S0 → S1 → S2 → S3 remains the active objective and no S1 exists yet.
 
 Logical-OR continuation is **VERIFIED only within the bounded parser and
 source-ownership scope**: an expression may continue after `||`, while

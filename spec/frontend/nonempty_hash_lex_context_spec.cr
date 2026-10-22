@@ -28,8 +28,6 @@ module AdamasV2
         enabled.with_brace_call_block_tokens(false),
         enabled.with_floor_division_tokens,
         enabled.with_floor_division_tokens(false),
-        enabled.with_exclusive_index_range_delimiter_tokens,
-        enabled.with_exclusive_index_range_delimiter_tokens(false),
         enabled.with_symbol_literals,
         enabled.with_symbol_literals(false),
       ]
@@ -47,8 +45,6 @@ module AdamasV2
         disabled.with_brace_call_block_tokens(false),
         disabled.with_floor_division_tokens,
         disabled.with_floor_division_tokens(false),
-        disabled.with_exclusive_index_range_delimiter_tokens,
-        disabled.with_exclusive_index_range_delimiter_tokens(false),
         disabled.with_symbol_literals,
         disabled.with_symbol_literals(false),
         enabled.with_common_brace_fat_arrow_tokens(false),
@@ -59,6 +55,29 @@ module AdamasV2
 
       enabled.should eq(LexScanContext.new(LexScanDecision::Legacy).with_common_brace_fat_arrow_tokens)
       enabled.should_not eq(disabled)
+    end
+
+    it "scans inclusive and exclusive range delimiters in the common context" do
+      source = "1..2;3...4"
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("nonempty-hash-lex-context", "mem://nonempty-hash-lex-context/common-ranges", "root"),
+        source.to_slice
+      )
+      cursor = TokenCursor.new(revision)
+
+      ranges = [] of {LexTokenKind, String}
+      while token = cursor.current_token
+        if token.kind.in?(LexTokenKind::InclusiveRangeDelimiter, LexTokenKind::ExclusiveRangeDelimiter)
+          ranges << {token.kind, token.value}
+        end
+        cursor.advance_raw(1)
+      end
+
+      ranges.should eq([
+        {LexTokenKind::InclusiveRangeDelimiter, ".."},
+        {LexTokenKind::ExclusiveRangeDelimiter, "..."},
+      ])
+      cursor.context.should eq(LexScanContext.new(LexScanDecision::Legacy))
     end
 
     it "reprobes a private cursor with the permission and restores default and IndexRead refusal" do

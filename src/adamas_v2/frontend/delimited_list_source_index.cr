@@ -192,7 +192,6 @@ module AdamasV2
         ternary_delimiters_enabled: true,
         brace_call_block_tokens_enabled: true,
         floor_division_tokens_enabled: true,
-        exclusive_index_range_delimiter_tokens_enabled: true,
         symbol_literals_enabled: true
       )
     end

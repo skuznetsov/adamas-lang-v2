@@ -186,4 +186,35 @@ describe "Ternary expression parser RED" do
     tree.nodes.count { |node| node.kind.to_s == "If" }.should eq(1)
     ternary_red_nodes(tree).should be_empty
   end
+
+  it "keeps inclusive and exclusive ranges in ternary conditions and nested arms" do
+    source = "1..2 ? 3...4 : false ? 5..6 : 7...8"
+    result = parse_ternary_red_source(source, "range-ternary-nesting")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    outer = expect_ternary_red_node(
+      tree, source, source, ["1..2", "3...4", "false ? 5..6 : 7...8"]
+    )
+    condition = tree.resolve(outer.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+    condition.value.should eq("..")
+    true_arm = tree.resolve(outer.children[1])
+    true_arm.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+    true_arm.value.should eq("...")
+
+    nested = tree.resolve(outer.children[2])
+    nested.kind.should eq(AdamasV2::SyntaxNodeKind::Ternary)
+    nested.children.map { |ref| ternary_red_slice(source, tree.resolve(ref).span) }.should eq(
+      ["false", "5..6", "7...8"]
+    )
+    nested.children[1..].map { |ref| tree.resolve(ref) }.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::RangeLiteral,
+      AdamasV2::SyntaxNodeKind::RangeLiteral,
+    ])
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::RangeLiteral }
+      .sort_by(&.span.start_byte)
+      .map { |node| {ternary_red_slice(source, node.span), node.value} }
+      .should eq([{"1..2", ".."}, {"3...4", "..."}, {"5..6", ".."}, {"7...8", "..."}])
+  end
 end

@@ -179,7 +179,7 @@ module AdamasV2
       buffered_brace.kind.should eq(LexTokenKind::LeftBrace)
     end
 
-    it "rescans a cached exclusive-range delimiter suffix after scoped-context abort" do
+    it "keeps a cached common exclusive-range token across scoped-context abort" do
       revision = LexScanCursorSpecHelpers.revision("x...;")
       cursor = TokenCursor.new(revision)
       cursor.raw_item_at(0).as(ParseToken).value.should eq("x")
@@ -187,34 +187,38 @@ module AdamasV2
       original_context = cursor.context
       checkpoint = cursor.committed_checkpoint
 
-      opaque = cursor.raw_item_at(0).as(ParseUnsupported)
-      opaque.span.start_byte.should eq(1_i64)
-      opaque.span.end_byte.should eq(5_i64)
+      common = cursor.raw_item_at(0).as(ParseToken)
+      common.kind.should eq(LexTokenKind::ExclusiveRangeDelimiter)
+      common.value.should eq("...")
+      common.span.start_byte.should eq(1_i64)
+      common.span.end_byte.should eq(4_i64)
+      cursor.raw_item_at(1).as(ParseToken).kind.should eq(LexTokenKind::Semicolon)
+      cursor.committed_checkpoint.same?(checkpoint).should be_true
 
       expect_raises(ParserAbort) do
-        cursor.with_exclusive_index_range_delimiter_tokens do
-          cursor.context.exclusive_index_range_delimiter_tokens_enabled?.should be_true
+        cursor.with_ternary_delimiters do
+          cursor.context.ternary_delimiters_enabled?.should be_true
           delimiter = cursor.raw_item_at(0).as(ParseToken)
-          delimiter.kind.should eq(LexTokenKind::ExclusiveIndexRangeDelimiter)
+          delimiter.kind.should eq(LexTokenKind::ExclusiveRangeDelimiter)
           delimiter.value.should eq("...")
           delimiter.span.start_byte.should eq(1_i64)
           delimiter.span.end_byte.should eq(4_i64)
+          delimiter.same_occurrence?(common).should be_true
           cursor.raw_item_at(1).as(ParseToken).kind.should eq(LexTokenKind::Semicolon)
           cursor.committed_checkpoint.same?(checkpoint).should be_true
           raise ParserAbort.new(
             ParseStatus::Unsupported,
-            ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "exclusive delimiter scope abort probe", SourceSpan.new(revision, 1_i64, 4_i64))
+            ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "common range scope abort probe", SourceSpan.new(revision, 1_i64, 4_i64))
           )
         end
       end
 
       cursor.context.should eq(original_context)
-      cursor.context.exclusive_index_range_delimiter_tokens_enabled?.should be_false
       cursor.committed_checkpoint.same?(checkpoint).should be_true
-      rescanned = cursor.raw_item_at(0).as(ParseUnsupported)
-      rescanned.span.start_byte.should eq(1_i64)
-      rescanned.span.end_byte.should eq(5_i64)
-      rescanned.kind.should eq(LexUnsupportedKind::Syntax)
+      rescanned = cursor.raw_item_at(0).as(ParseToken)
+      rescanned.kind.should eq(LexTokenKind::ExclusiveRangeDelimiter)
+      rescanned.same_occurrence?(common).should be_true
+      cursor.raw_item_at(1).as(ParseToken).kind.should eq(LexTokenKind::Semicolon)
     end
 
     it "restores nested base and ternary contexts after a brace overlay ParserAbort" do

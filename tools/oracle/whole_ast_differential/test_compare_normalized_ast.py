@@ -31,12 +31,27 @@ def interpolated(pieces):
     return {"tag": "interpolated", "pieces": pieces}
 
 
+def range_literal(left, right, exclusive=False):
+    return {"tag": "range_literal", "exclusive": exclusive, "left": left, "right": right}
+
+
+def call(form, name, receiver=None, args=None):
+    return {
+        "tag": "call",
+        "form": form,
+        "name": name,
+        "receiver": receiver,
+        "args": [] if args is None else args,
+    }
+
+
 def if_node(condition=None, then=None, otherwise=None):
     return {
         "tag": "if",
         "condition": condition if condition is not None else var("flag"),
         "then": then if then is not None else number("1"),
         "else": otherwise if otherwise is not None else number("2"),
+        "ternary": False,
     }
 
 
@@ -63,7 +78,7 @@ def fixture_manifest(source=SOURCE):
         "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v2",
+        "projection_schema": "common-control-ast-normalized/v3",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -170,6 +185,80 @@ class ComparatorContractTests(unittest.TestCase):
         actual = root({"tag": "seq", "items": [var("second"), var("first")]}, kind="seq")
         result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(actual)])
         self.assertEqual(result["results"][0]["difference"]["path"], "$.value.items[0].name")
+
+    def test_range_literal_keeps_ordered_nop_endpoints_and_exclusivity(self):
+        expected = root(range_literal(number("1"), {"tag": "nop"}, exclusive=True), kind="range_literal")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+        reversed_endpoints = root(range_literal({"tag": "nop"}, number("1"), exclusive=True), kind="range_literal")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(reversed_endpoints)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.left.kind")
+
+        altered_exclusivity = root(range_literal(number("1"), {"tag": "nop"}), kind="range_literal")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(altered_exclusivity)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.exclusive")
+
+    def test_range_literal_requires_exact_fields_types_and_ordered_children(self):
+        malformed_values = (
+            {"tag": "range_literal", "left": number("1"), "right": number("2")},
+            {"tag": "range_literal", "exclusive": 1, "left": number("1"), "right": number("2")},
+            {"tag": "range_literal", "exclusive": False, "left": number("1"), "right": number("2"), "operator": ".."},
+        )
+        for value in malformed_values:
+            with self.subTest(value=value):
+                self.assert_contract_error(lambda v=value: self.compare(pin=[pin_record(root(v, kind="range_literal"))]))
+
+    def test_and_or_and_ternary_flags_are_ordered_and_distinct(self):
+        expected = root({"tag": "and", "left": var("left"), "right": var("right")}, kind="and")
+        actual = root({"tag": "and", "left": var("right"), "right": var("left")}, kind="and")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(actual)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.left.name")
+
+        expected = root({"tag": "or", "left": var("left"), "right": var("right")}, kind="or")
+        actual = root({"tag": "or", "left": var("right"), "right": var("left")}, kind="or")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(actual)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.left.name")
+
+        pin_tree = root({"tag": "or", "left": {"tag": "and", "left": var("a"), "right": var("b")}, "right": var("c")}, kind="or")
+        candidate_tree = root({"tag": "and", "left": var("a"), "right": {"tag": "or", "left": var("b"), "right": var("c")}}, kind="and")
+        result = self.compare(pin=[pin_record(pin_tree)], candidate=[candidate_record(candidate_tree)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.kind")
+
+        ordinary_if = root(if_node(), kind="if")
+        ternary_if = root({**if_node(), "ternary": True}, kind="if")
+        result = self.compare(pin=[pin_record(ordinary_if)], candidate=[candidate_record(ternary_if)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.ternary")
+
+        malformed = copy.deepcopy(ordinary_if)
+        del malformed["value"]["ternary"]
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed)]), "keys differ")
+
+        malformed_binary = root({"tag": "and", "left": var("left")}, kind="and")
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed_binary)]), "keys differ")
+
+    def test_selected_call_forms_retain_recursive_receiver_and_arguments(self):
+        value = root(call("parenthesized_direct", "consume", args=[range_literal(number("1"), number("2"))]), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(value)], candidate=[candidate_record(value)])["results"][0]["outcome"], "match")
+
+        value = root(call("receiver", "member", receiver={"tag": "group", "value": range_literal(number("1"), number("2"))}), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(value)], candidate=[candidate_record(value)])["results"][0]["outcome"], "match")
+
+        value = root(call("receiver_parenthesized", "member", receiver=var("object")), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(value)], candidate=[candidate_record(value)])["results"][0]["outcome"], "match")
+
+        value = root(call("index_read", "[]", receiver=var("items"), args=[range_literal({"tag": "nop"}, number("2"))]), kind="call")
+        self.assertEqual(self.compare(pin=[pin_record(value)], candidate=[candidate_record(value)])["results"][0]["outcome"], "match")
+
+        malformed = root(call("index_read", "[]", receiver=var("items"), args=[number("1"), number("2")]), kind="call")
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed)]), "one receiver, and one index")
+
+        var_value = root(var("items"), kind="var")
+        call_value = root(call("implicit", "items"), kind="call")
+        result = self.compare(pin=[pin_record(call_value)], candidate=[candidate_record(var_value)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
 
     def test_plain_string_root_matches_by_decoded_value(self):
         expected = root(string("café\n"), kind="string")

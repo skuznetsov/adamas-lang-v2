@@ -90,6 +90,60 @@ def normalize_interpolation(expressions : Array(Crystal::ASTNode)) : JSON::Any
   jnode("interpolated", {"pieces" => jarr(pieces)})
 end
 
+def normalize_call(node : Crystal::Call) : JSON::Any
+  unless node.block.nil? && node.block_arg.nil? && node.named_args.nil? && !node.global? &&
+         !node.expansion? && node.visibility == Crystal::Visibility::Public
+    raise ProjectionUnsupported.new("Call has block, named, global, expansion, or nonpublic metadata")
+  end
+
+  if node.args_in_brackets?
+    unless node.name == "[]" && !node.obj.nil? && node.args.size == 1
+      raise ProjectionUnsupported.new("bracket Call is outside the single-index read subset")
+    end
+    return jnode("call", {
+      "form"     => jstr("index_read"),
+      "name"     => jstr("[]"),
+      "receiver" => normalize(node.obj.not_nil!),
+      "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+    })
+  end
+
+  if receiver = node.obj
+    raise ProjectionUnsupported.new("non-index Call cannot use the index name") if node.name == "[]"
+    unless node.args.empty?
+      raise ProjectionUnsupported.new("receiver Call arguments are outside the selected member subset")
+    end
+    form = node.has_parentheses? ? "receiver_parenthesized" : "receiver"
+    return jnode("call", {
+      "form"     => jstr(form),
+      "name"     => jstr(node.name),
+      "receiver" => normalize(receiver),
+      "args"     => jarr([] of JSON::Any),
+    })
+  end
+
+  raise ProjectionUnsupported.new("non-index Call cannot use the index name") if node.name == "[]"
+
+  if node.args.empty? && !node.has_parentheses?
+    return jnode("call", {
+      "form"     => jstr("implicit"),
+      "name"     => jstr(node.name),
+      "receiver" => JSON::Any.new(nil),
+      "args"     => jarr([] of JSON::Any),
+    })
+  end
+
+  unless node.has_parentheses?
+    raise ProjectionUnsupported.new("implicit-argument Call is outside the selected call subset")
+  end
+  jnode("call", {
+    "form"     => jstr("parenthesized_direct"),
+    "name"     => jstr(node.name),
+    "receiver" => JSON::Any.new(nil),
+    "args"     => jarr(node.args.map { |argument| normalize(argument) }),
+  })
+end
+
 def normalize(node : Crystal::ASTNode) : JSON::Any
   case node
   when Crystal::Nop
@@ -108,6 +162,16 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     jnode("string", {"value" => jstr(node.value)})
   when Crystal::StringInterpolation
     normalize_interpolation(node.expressions)
+  when Crystal::RangeLiteral
+    jnode("range_literal", {
+      "exclusive" => jbool(node.exclusive?),
+      "left"      => normalize(node.from),
+      "right"     => normalize(node.to),
+    })
+  when Crystal::And
+    jnode("and", {"left" => normalize(node.left), "right" => normalize(node.right)})
+  when Crystal::Or
+    jnode("or", {"left" => normalize(node.left), "right" => normalize(node.right)})
   when Crystal::Expressions
     case node.keyword
     when Crystal::Expressions::Keyword::None
@@ -119,22 +183,13 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
       raise ProjectionUnsupported.new("unsupported Expressions keyword")
     end
   when Crystal::Call
-    unless node.obj.nil? && node.args.empty? && node.block.nil? && node.block_arg.nil? && node.named_args.nil? && !node.global? && !node.expansion? && !node.args_in_brackets? && node.visibility == Crystal::Visibility::Public
-      raise ProjectionUnsupported.new("Call is outside the closed zero-argument bare-name subset")
-    end
-    form = node.has_parentheses? ? "parenthesized_direct" : "implicit"
-    jnode("call", {
-      "form"     => jstr(form),
-      "name"     => jstr(node.name),
-      "receiver" => JSON::Any.new(nil),
-      "args"     => jarr([] of JSON::Any),
-    })
+    normalize_call(node)
   when Crystal::If
-    raise ProjectionUnsupported.new("ternary If is outside this subset") if node.ternary?
     jnode("if", {
       "condition" => normalize(node.cond),
       "then"      => normalize(node.then),
       "else"      => node.else ? normalize(node.else.not_nil!) : jnode("nop"),
+      "ternary"   => jbool(node.ternary?),
     })
   when Crystal::Unless
     jnode("unless", {

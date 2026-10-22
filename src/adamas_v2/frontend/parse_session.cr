@@ -15,9 +15,6 @@ module AdamasV2
     @empty_typed_hash_preflight_depth : Int32
     @definition_scope_depth : Int32
     @constant_assignment_rhs_scope_depth : Int32
-    @exclusive_index_range_method_scopes : Array(Bool)
-    @exclusive_index_range_bound_names : Array(Set(String))
-    @exclusive_index_range_statement_depth : Int32
     @source_layout : SyntaxSourceLayout
     @has_is_a_predicate : Bool
     @has_generic_application_node : Bool
@@ -45,9 +42,6 @@ module AdamasV2
       @empty_typed_hash_preflight_depth = 0
       @definition_scope_depth = 0
       @constant_assignment_rhs_scope_depth = 0
-      @exclusive_index_range_method_scopes = [] of Bool
-      @exclusive_index_range_bound_names = [] of Set(String)
-      @exclusive_index_range_statement_depth = 0
       @source_layout = SyntaxSourceLayout.new(@revision)
       @has_is_a_predicate = false
       @has_generic_application_node = false
@@ -118,6 +112,50 @@ module AdamasV2
       @cursor.peek_after_ignored(offset)
     end
 
+    # Recognize Crystal's keyword/label boundary without switching lexer
+    # modes. Only whitespace and newlines may separate the keyword from the
+    # colon, and the colon must be followed immediately by whitespace. A
+    # comment between the keyword and colon stops the lookahead.
+    def keyword_colon_space_follows?(keyword : ParseToken) : Bool
+      offset = 0
+      while item = @cursor.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space? || trivia.kind.comment?
+            offset += 1
+            next
+          end
+        end
+        break
+      end
+
+      actual = @cursor.raw_item_at(offset).try(&.as?(ParseToken))
+      return false unless actual && actual.same_occurrence?(keyword)
+
+      # Crystal's keyword/label check is character-based. A colon after a
+      # keyword is not necessarily emitted as a Colon token by the current
+      # lexical context, so authenticate the bounded source bytes after the
+      # already-authenticated current keyword instead of requiring that token.
+      byte = keyword.span.end_byte
+      while byte < @revision.byte_size
+        current = @revision.byte_at(byte)
+        if current.in?(0x20_u8, 0x09_u8, 0x0a_u8)
+          byte += 1
+        elsif current == 0x0d_u8 && byte + 1 < @revision.byte_size && @revision.byte_at(byte + 1) == 0x0a_u8
+          byte += 2
+        else
+          break
+        end
+      end
+      return false if byte >= @revision.byte_size || @revision.byte_at(byte) != 0x3a_u8
+
+      after_colon = byte + 1
+      return false if after_colon >= @revision.byte_size
+
+      following = @revision.byte_at(after_colon)
+      following.in?(0x20_u8, 0x09_u8, 0x0a_u8) ||
+        (following == 0x0d_u8 && after_colon + 1 < @revision.byte_size && @revision.byte_at(after_colon + 1) == 0x0a_u8)
+    end
+
     # Observe, without demanding, a source-authentic binary // immediately
     # after a completed expression operand. The scanner's default slash event
     # extends to EOF, so its range is used only to locate the first slash byte;
@@ -181,12 +219,6 @@ module AdamasV2
 
     def with_floor_division_tokens(&block : -> T) : T forall T
       @cursor.with_floor_division_tokens do
-        yield
-      end
-    end
-
-    def with_exclusive_index_range_delimiter_tokens(&block : -> T) : T forall T
-      @cursor.with_exclusive_index_range_delimiter_tokens do
         yield
       end
     end
@@ -373,44 +405,6 @@ module AdamasV2
 
     def in_call_block_scope? : Bool
       @call_block_depth > 0
-    end
-
-    def exclusive_index_range_method_scope? : Bool
-      @exclusive_index_range_method_scopes.last? == true
-    end
-
-    def exclusive_index_range_direct_statement? : Bool
-      exclusive_index_range_method_scope? && @exclusive_index_range_statement_depth == 0
-    end
-
-    def exclusive_index_range_local_bound?(name : String) : Bool
-      @exclusive_index_range_bound_names.last?.try(&.includes?(name)) == true
-    end
-
-    def bind_exclusive_index_range_direct_local(name : String) : Nil
-      if names = @exclusive_index_range_bound_names.last?
-        names.add(name)
-      end
-    end
-
-    def with_exclusive_index_range_method_scope(enabled : Bool, parameter_names : Set(String), &block : -> T) : T forall T
-      @exclusive_index_range_method_scopes << enabled
-      @exclusive_index_range_bound_names << (enabled ? parameter_names.dup : Set(String).new)
-      begin
-        yield
-      ensure
-        @exclusive_index_range_bound_names.pop
-        @exclusive_index_range_method_scopes.pop
-      end
-    end
-
-    def with_exclusive_index_range_direct_statement(&block : -> T) : T forall T
-      @exclusive_index_range_statement_depth += 1
-      begin
-        yield
-      ensure
-        @exclusive_index_range_statement_depth -= 1
-      end
     end
 
     def with_proc_literal_body_scope(&block : -> T) : T forall T
@@ -676,6 +670,13 @@ module AdamasV2
           message = operator == "--" ? "postfix decrement is not supported, use `exp -= 1`" : "postfix increment is not supported, use `exp += 1`"
           reject(source_span(byte_offset, byte_offset), ParseIssueCode::UnexpectedToken, message)
         end
+        if unsupported.kind.syntax? && leading_dot_number?(unsupported.span)
+          reject(
+            source_span(unsupported.span.start_byte, unsupported.span.start_byte + 1),
+            ParseIssueCode::UnexpectedToken,
+            ".1 style number literal is not supported, put 0 before dot",
+          )
+        end
         raise ParserAbort.new(
           ParseStatus::Unsupported,
           ParseIssue.new(ParseIssueCode::UnsupportedSyntax, "source suffix is outside the parser slice", unsupported.span)
@@ -704,6 +705,14 @@ module AdamasV2
       return "++" if first == 0x2b_u8 && second == 0x2b_u8
 
       nil
+    end
+
+    private def leading_dot_number?(span : SourceSpan) : Bool
+      return false if span.start_byte < 0 || span.start_byte + 1 >= @revision.byte_size
+      return false unless @revision.byte_at(span.start_byte) == 0x2e_u8
+
+      digit = @revision.byte_at(span.start_byte + 1)
+      digit >= 0x30_u8 && digit <= 0x39_u8
     end
 
     def unsupported(range : SourceSpan | RawByteRange, message : String) : NoReturn
