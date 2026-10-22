@@ -95,14 +95,17 @@ module AdamasV2
       context : StatementContext,
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
       statement_slot : StatementSlot? = nil,
+      root_local_assignment_rhs : PlainAssignmentRhs? = nil,
+      instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
     ) : NodeRef
       previous_slot = @prefix_statement_slot
       previous_start = @prefix_statement_start_byte
       previous_statement_slot = @statement_slot
       previous_statement_start = @statement_start_byte
       root_token = @session.expression_start_item(context).as?(ParseToken)
+      invocation_start_byte = root_token.try(&.span.start_byte)
       @statement_slot = statement_slot
-      @statement_start_byte = root_token.try(&.span.start_byte)
+      @statement_start_byte = invocation_start_byte
       if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
         @prefix_statement_slot = statement_slot
         @prefix_statement_start_byte = root_token.span.start_byte
@@ -111,7 +114,13 @@ module AdamasV2
         @prefix_statement_start_byte = nil
       end
       begin
-        parse_inner(context, not_operand_finisher)
+        parse_inner(
+          context,
+          not_operand_finisher,
+          invocation_start_byte,
+          root_local_assignment_rhs,
+          instance_variable_assignment_rhs
+        )
       ensure
         @prefix_statement_slot = previous_slot
         @prefix_statement_start_byte = previous_start
@@ -123,6 +132,9 @@ module AdamasV2
     private def parse_inner(
       context : StatementContext,
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      invocation_start_byte : Int64? = nil,
+      root_local_assignment_rhs : PlainAssignmentRhs? = nil,
+      instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
         @session.with_empty_typed_hash_preflight do
@@ -152,8 +164,16 @@ module AdamasV2
           if target = value.assignment_target
             if assignment = @session.current_token
               if assignment.kind.assign?
-                value = ExpressionValue.node(@plain_assignments.parse(target, context) do |_target, _assignment, rhs_context|
-                  parse(rhs_context)
+                value = ExpressionValue.node(@plain_assignments.parse(target, context) do |selected_target, selected_assignment, rhs_context|
+                  if root_local_assignment_rhs && selected_target.kind.local? &&
+                     selected_target.span.start_byte == invocation_start_byte
+                    root_local_assignment_rhs.call(selected_target, selected_assignment, rhs_context)
+                  elsif instance_variable_assignment_rhs && selected_target.kind.instance_variable? &&
+                        selected_target.span.start_byte == invocation_start_byte
+                    instance_variable_assignment_rhs.call(selected_target, selected_assignment, rhs_context)
+                  else
+                    parse(rhs_context)
+                  end
                 end)
               elsif multi_assignment_start?(target, assignment)
                 multi_assignments = MultiAssignmentParser.new(@session, @plain_assignments)
@@ -224,6 +244,7 @@ module AdamasV2
       end
     end
 
+    # Specialized nominal initializer adapters use the same assignment production.
     def parse_plain_assignment(
       target : ParseToken,
       context : StatementContext,
@@ -356,7 +377,8 @@ module AdamasV2
       allow_call_block : Bool = true,
       allow_instance_variable_assignments : Bool = false,
       allow_class_variable_op_assignments : Bool? = nil,
-      instance_variable_assignment : Proc(ParseToken, StatementContext, NodeRef)? = nil,
+      root_local_assignment_rhs : PlainAssignmentRhs? = nil,
+      instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
       statement_slot : StatementSlot? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
@@ -369,11 +391,6 @@ module AdamasV2
         if class_variable_op_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
           return parse_class_variable_op_assignment(target, operator, context)
         end
-        if allow_instance_variable_assignments && target.kind.instance_variable? && assignment_ahead?
-          if assignment = instance_variable_assignment
-            return assignment.call(target, context)
-          end
-        end
       end
       not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
       if token = expression_start
@@ -381,10 +398,38 @@ module AdamasV2
           not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block) }
         end
       end
-      expression = parse(context, not_operand_finisher, statement_slot)
+      expression = parse(
+        context,
+        not_operand_finisher,
+        statement_slot,
+        root_local_assignment_rhs,
+        allow_instance_variable_assignments ? instance_variable_assignment_rhs : nil
+      )
       return expression unless context.method_body?
 
+      if root_assignment_skips_call_block?(expression, expression_start, root_local_assignment_rhs,
+           allow_instance_variable_assignments ? instance_variable_assignment_rhs : nil)
+        return expression
+      end
+
       attach_call_block(expression, statements, allow_call_block)
+    end
+
+    private def root_assignment_skips_call_block?(
+      expression : NodeRef,
+      root_token : ParseToken?,
+      root_local_assignment_rhs : PlainAssignmentRhs?,
+      instance_variable_assignment_rhs : PlainAssignmentRhs?,
+    ) : Bool
+      return false unless root_token
+      node = @session.node_for(expression)
+      return false unless node.kind.assign?
+      target_ref = node.children.first?
+      return false unless target_ref
+      target = @session.node_for(target_ref)
+      return false unless target.span.start_byte == root_token.span.start_byte
+      (root_local_assignment_rhs != nil && target.kind.var?) ||
+        (instance_variable_assignment_rhs != nil && target.kind.instance_variable?)
     end
 
     # Postfix conditions are expression slots, not statement slots. They can
@@ -1341,11 +1386,6 @@ module AdamasV2
       else
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
       end
-    end
-
-    private def assignment_ahead? : Bool
-      item = @session.peek_after_ignored(1)
-      item.is_a?(ParseToken) && item.kind.assign?
     end
 
     private def class_variable_compound_assignment_ahead? : ParseToken?

@@ -71,11 +71,30 @@ module AdamasV2
       statement_expression : ExpressionContinuation,
       expressions : ExpressionContinuation,
       postfix_conditions : ExpressionContinuation,
+      suppress_postfix_for_root_local_assignment : Bool = false,
     ) : NodeRef
       first = @session.expression_start_item(context).as?(ParseToken)
       following = first && first.kind.class_variable? ? @session.peek_after_ignored(1).as?(ParseToken) : nil
       compound_statement = following && following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
       expression = statement_expression.call(context)
+      finish_expression(
+        expression,
+        context,
+        postfix_conditions,
+        first,
+        compound_statement,
+        suppress_postfix_for_root_local_assignment
+      )
+    end
+
+    private def finish_expression(
+      expression : NodeRef,
+      context : StatementContext,
+      postfix_conditions : ExpressionContinuation,
+      root_token : ParseToken?,
+      compound_statement : Bool?,
+      suppress_postfix_for_root_local_assignment : Bool,
+    ) : NodeRef
       if compound_statement && @session.current_token.try(&.kind.keyword?) && @session.current_token.try(&.value.in?("if", "unless"))
         @session.unsupported(@session.current_token.not_nil!.span, "postfix control cannot wrap a ClassVariable OpAssign")
       end
@@ -86,7 +105,20 @@ module AdamasV2
           end
         end
       end
+      if suppress_postfix_for_root_local_assignment && root_local_assignment?(expression, root_token)
+        return expression
+      end
       parse_postfix(expression, context, postfix_conditions)
+    end
+
+    private def root_local_assignment?(expression : NodeRef, root_token : ParseToken?) : Bool
+      return false unless root_token
+      node = @session.node_for(expression)
+      return false unless node.kind.assign?
+      target_ref = node.children.first?
+      return false unless target_ref
+      target = @session.node_for(target_ref)
+      target.kind.var? && target.span.start_byte == root_token.span.start_byte
     end
 
     private def parse_return(

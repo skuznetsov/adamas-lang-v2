@@ -316,53 +316,32 @@ module AdamasV2
                                       else
                                         allow_instance_variable_assignments.not_nil!
                                       end
-      assignment_target_ahead = assignment_ahead?(token) ||
-                                (context.method_body? && instance_variable_assignments && instance_variable_assignment_ahead?(token))
-
-      if assignment_target_ahead
-        assignment_rhs_expression = if context.method_body?
-                                      method_statement_expression_continuation(
-                                        allow_specialized_assignments,
-                                        true,
-                                        instance_variable_assignments,
-                                        class_variable_op_assignments
-                                      )
-                                    end
-        assignment = ->(assignment_context : StatementContext) do
-          parse_assignment(
-            token,
-            assignment_context,
-            allow_specialized_assignments,
-            allow_class_variable_op_assignments: class_variable_op_assignments,
-            statement_slot: slot,
-            statement_position: true,
-            rhs_expression: assignment_rhs_expression
-          )
-        end
-        if context.method_body?
-          @control_flow.parse_expression(
-            context,
-            assignment,
-            expression_continuation,
-            method_call_block_condition_continuation(true)
-          )
-        else
-          assignment.call(context)
-        end
-      else
-        expression = parse_expression(
-          context,
+      assignment_rhs_expression = if context.method_body?
+                                    method_statement_expression_continuation(
+                                      allow_specialized_assignments,
+                                      true,
+                                      instance_variable_assignments,
+                                      class_variable_op_assignments
+                                    )
+                                  end
+      expression = parse_expression(
+        context,
+        allow_specialized_assignments,
+        true,
+        instance_variable_assignments,
+        class_variable_op_assignments,
+        statement_slot: slot,
+        root_local_assignment_rhs: statement_assignment_rhs(
           allow_specialized_assignments,
-          true,
-          instance_variable_assignments,
-          class_variable_op_assignments,
-          statement_slot: slot
+          allow_class_variable_op_assignments: class_variable_op_assignments,
+          statement_slot: slot,
+          rhs_expression: assignment_rhs_expression
         )
-        if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
-          @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
-        end
-        expression
+      )
+      if context.method_body? && slot.call_block_body? && @session.empty_typed_array_expression?(expression)
+        @session.unsupported(@session.span_for(expression), "empty typed arrays are outside CallBlockBody expression slots")
       end
+      expression
     end
 
     private def parse_require(keyword : ParseToken) : NodeRef
@@ -397,66 +376,47 @@ module AdamasV2
       end
     end
 
-    private def assignment_ahead?(target : ParseToken) : Bool
-      return false unless ContextualNameGrammar.local_assignment_target?(target.kind, target.value)
-
-      following_item = @session.peek_after_ignored(1)
-      following_item.is_a?(ParseToken) && following_item.kind.assign?
-    end
-
-    private def instance_variable_assignment_ahead?(target : ParseToken) : Bool
-      return false unless target.kind.instance_variable?
-
-      following_item = @session.peek_after_ignored(1)
-      following_item.is_a?(ParseToken) && following_item.kind.assign?
-    end
-
-    private def parse_assignment(
-      target : ParseToken,
-      context : StatementContext,
+    private def statement_assignment_rhs(
       allow_specialized_assignments : Bool,
       allow_call_block : Bool = true,
       allow_class_variable_op_assignments : Bool? = nil,
       statement_slot : StatementSlot = StatementSlot::Disabled,
-      statement_position : Bool = false,
       rhs_expression : ExpressionContinuation? = nil,
-    ) : NodeRef
-      @expressions.parse_plain_assignment(target, context) do |assignment_target, _assignment, rhs_context|
+    ) : PlainAssignmentRhs
+      ->(assignment_target : PlainAssignmentTarget, _assignment : ParseToken, rhs_context : StatementContext) do
         target_token = assignment_target.token || raise ArgumentError.new("statement assignment target has no token")
 
         # This is only a lookahead for the special Begin assignment route.
         # Do not demand a token in the default lexical context: a method-body
         # RHS may start with a context-dependent symbol literal, which the
         # expression parser will reclassify at its own entry point.
-        if begin_token = @session.raw_item_at(0).as?(ParseToken)
-          if ContextualNameGrammar.typed_local_target?(target_token.kind, target_token.value) &&
-             begin_token.kind.keyword? && begin_token.value == "begin"
-            opening = @session.current_call_block_body_opening_start?
-            proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
-            callback_body = context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
-                            @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
-                            @session.loop_transfer_statement_authorized?(statement_slot)
-            unless proc_body || callback_body
-              unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
-            end
-
-            entry = BeginRescueEntry.new(
-              proc_body ? BeginRescueEntryKind::ProcAssignmentRhs : BeginRescueEntryKind::CallBlockAssignmentRhs,
-              begin_token.span.start_byte,
-              target_token.span.start_byte,
-              statement_slot,
-              target_token.value,
-              proc_body ? nil : opening
-            )
-            next @begin_rescue_parser.parse(
-              begin_token,
-              entry,
-              statement_continuation
-            )
+        begin_token = @session.raw_item_at(0).as?(ParseToken)
+        if begin_token &&
+           ContextualNameGrammar.typed_local_target?(target_token.kind, target_token.value) &&
+           begin_token.kind.keyword? && begin_token.value == "begin"
+          opening = @session.current_call_block_body_opening_start?
+          proc_body = rhs_context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
+          callback_body = rhs_context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
+                          @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
+                          @session.loop_transfer_statement_authorized?(statement_slot)
+          unless proc_body || callback_body
+            unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
           end
-        end
 
-        if continuation = rhs_expression
+          entry = BeginRescueEntry.new(
+            proc_body ? BeginRescueEntryKind::ProcAssignmentRhs : BeginRescueEntryKind::CallBlockAssignmentRhs,
+            begin_token.span.start_byte,
+            target_token.span.start_byte,
+            statement_slot,
+            target_token.value,
+            proc_body ? nil : opening
+          )
+          @begin_rescue_parser.parse(
+            begin_token,
+            entry,
+            statement_continuation
+          )
+        elsif continuation = rhs_expression
           continuation.call(rhs_context)
         else
           parse_expression(
@@ -476,12 +436,20 @@ module AdamasV2
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
       statement_slot : StatementSlot? = nil,
+      root_local_assignment_rhs : PlainAssignmentRhs? = nil,
+      suppress_postfix_for_root_local_assignment : Bool = false,
     ) : NodeRef
       # Proc bodies share ExpressionParser's source-owned atom, suffix, and
       # arithmetic rules. The Proc-body owner validator narrows the resulting
       # tree before publication, while this keeps command calls and scoped
       # operators from acquiring a duplicate grammar here.
-      return @expressions.parse(context, statement_slot: statement_slot) if context.proc_body?
+      if context.proc_body?
+        return @expressions.parse(
+          context,
+          statement_slot: statement_slot,
+          root_local_assignment_rhs: root_local_assignment_rhs
+        )
+      end
 
       if context.method_body?
         instance_variable_assignments = if allow_instance_variable_assignments.nil?
@@ -501,13 +469,19 @@ module AdamasV2
             allow_call_block,
             instance_variable_assignments,
             class_variable_op_assignments,
-            statement_slot
+            statement_slot,
+            root_local_assignment_rhs
           ),
           expression_continuation,
-          method_call_block_condition_continuation(allow_call_block)
+          method_call_block_condition_continuation(allow_call_block),
+          suppress_postfix_for_root_local_assignment: suppress_postfix_for_root_local_assignment
         )
       end
-      @expressions.parse(context, statement_slot: statement_slot)
+      @expressions.parse(
+        context,
+        statement_slot: statement_slot,
+        root_local_assignment_rhs: root_local_assignment_rhs
+      )
     end
 
     private def expression_continuation : ExpressionContinuation
@@ -516,12 +490,13 @@ module AdamasV2
 
     private def case_subject_continuation : CaseSubjectContinuation
       ->(context : StatementContext) do
-        token = @session.expression_start_item(context).as?(ParseToken)
-        subject = if token && assignment_ahead?(token)
-                    parse_assignment(token, context, false, false)
-                  else
-                    parse_expression(context, false, false)
-                  end
+        subject = parse_expression(
+          context,
+          false,
+          false,
+          root_local_assignment_rhs: statement_assignment_rhs(false, false),
+          suppress_postfix_for_root_local_assignment: true
+        )
         reject_case_subject_call_with_block!(subject)
         subject
       end
@@ -547,6 +522,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool,
       allow_class_variable_op_assignments : Bool,
       statement_slot : StatementSlot? = nil,
+      root_local_assignment_rhs : PlainAssignmentRhs? = nil,
     ) : ExpressionContinuation
       # Nested callbacks retain the independently selected local, IVar, and
       # visibility-self ClassVariable policies.
@@ -564,16 +540,12 @@ module AdamasV2
             allow_class_variable_op_assignments
           ).call(rhs_context)
         end
-        instance_variable_assignment = ->(target : ParseToken, assignment_context : StatementContext) do
-          parse_assignment(
-            target,
-            assignment_context,
-            allow_specialized_assignments,
-            allow_call_block,
-            allow_class_variable_op_assignments: allow_class_variable_op_assignments,
-            rhs_expression: assignment_rhs_expression
-          )
-        end
+        instance_variable_assignment_rhs = statement_assignment_rhs(
+          allow_specialized_assignments,
+          allow_call_block,
+          allow_class_variable_op_assignments: allow_class_variable_op_assignments,
+          rhs_expression: assignment_rhs_expression
+        )
         @expressions.parse_statement(
           context,
           statements,
@@ -581,7 +553,8 @@ module AdamasV2
           allow_call_block,
           allow_instance_variable_assignments,
           allow_class_variable_op_assignments,
-          instance_variable_assignment: instance_variable_assignment,
+          root_local_assignment_rhs: root_local_assignment_rhs,
+          instance_variable_assignment_rhs: instance_variable_assignment_rhs,
           statement_slot: statement_slot
         )
       end
@@ -600,14 +573,12 @@ module AdamasV2
 
     private def method_if_condition_continuation : ExpressionContinuation
       ->(context : StatementContext) do
-        token = @session.current_token
-        condition = if token && assignment_ahead?(token)
-                      # A block-if assignment initializes an ordinary local binding. It
-                      # does not inherit statement-slot permissions or call-block parsing.
-                      parse_assignment(token, context, false, false)
-                    else
-                      @expressions.parse(context)
-                    end
+        # A block-if assignment initializes an ordinary local binding. It
+        # does not inherit statement-slot permissions or call-block parsing.
+        condition = @expressions.parse(
+          context,
+          root_local_assignment_rhs: statement_assignment_rhs(false, false)
+        )
         reject_block_if_compound_assignment!(condition)
         condition
       end
@@ -615,21 +586,17 @@ module AdamasV2
 
     private def method_while_condition_continuation : ExpressionContinuation
       ->(context : StatementContext) do
-        token = @session.current_token
-        if token && assignment_ahead?(token)
-          # Preserve the While condition's expression-only RHS grammar. In
-          # particular, do not route it through Parser#parse_expression,
-          # which adds statement-level postfix-control handling.
-          parse_assignment(
-            token,
-            context,
+        # Preserve the While condition's expression-only RHS grammar. In
+        # particular, do not route it through Parser#parse_expression,
+        # which adds statement-level postfix-control handling.
+        @expressions.parse(
+          context,
+          root_local_assignment_rhs: statement_assignment_rhs(
             false,
             false,
             rhs_expression: ->(rhs_context : StatementContext) { @expressions.parse(rhs_context) }
           )
-        else
-          @expressions.parse(context)
-        end
+        )
       end
     end
 

@@ -311,10 +311,19 @@ Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal me
 
 ## Current frontier and return pointer
 
-The latest parser increment is bounded multi-assignment; its source capture is
-audited but remains NotReady with 133 Unsupported units. Resume the umbrella
-S0 → S1 → S2 → S3 goal from that source-closure frontier; this parser slice does
-not establish a bootstrap stage.
+The current parser increment is the shared scalar-assignment entry, VERIFIED
+within characterized preservation and selected AST-comparison scope. Migrated
+`ParserRun` statement, `if`, `while`, and `case` paths use the common
+`PlainAssignmentParser` production; the nominal-member local/CVar initializer
+compatibility facade remains. Focused 10 and full 3,162 passed with zero
+failures/errors/pending; Format-04 checked four paths unchanged. WholeAST-202
+recorded 161 matches, 24 both-refused, 16 incomparable, one gap, and no AST
+mismatch; all 202 prior row outcomes were preserved (controlled exit 1). Root
+review was ROBUST within this scope. The prior 197-unit capture (64 Complete /
+133 Unsupported) is historical after these parser inputs changed; no new
+source-closure or S1/bootstrap result follows. The next frontier is a proposed
+typed-array value composition probe, not admitted grammar. See the
+[scalar-entry SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#shared-scalar-assignment-entry).
 
 The common prefix-loop syntax and ownership slice is **VERIFIED within the measured parser, source-shape, transfer-owner, and refusal scope**. One shared parser backs the existing `while` hosts and admits the measured `until`, empty-body, nested-loop, and callback-contained forms while preserving the Proc reset guard. Format26 passed with no changed paths, Focus49 passed 817 examples, and Full04 passed 3,094 examples, all with zero failures/errors/pending. The fresh 149-row normalized whole-root comparison recorded 125 matches, 16 distinct refusals, seven incomparable roots, and one unsupported projection gap; its appended 27 rows contributed 18 matches, six refusals, and three gaps. The original 122 fixture bytes, manifest rows, Pin statuses, row outcomes, and mapped known shapes were preserved. The earlier v7 27-row policy result and the historical 122-row result remain historical; the latter's candidate-source certificate predates the receiver-op classification guard. Source-capture retry02 measured 192 units: 60 `Complete`, 132 `Unsupported`, 0 `Rejected`, preserving all 60 prior `Complete` units (including the 58-unit baseline). The census remains `Stable / Rejected / NotReady` because 132 units remain Unsupported. Retry01's compound-assignment classification regression in `compile_session.cr` is preserved as historical evidence and was recovered in retry02. `Until` still fails closed in scalar lowering; no runtime, general Crystal compatibility, or S0–S3 bootstrap is claimed. The next syntax frontier is the proposed common `def` SDD; no implementation is claimed there. See the [common prefix-loop SDD](docs/COMMON_PREFIX_LOOP_GRAMMAR_SDD.md).
 

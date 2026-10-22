@@ -1,17 +1,12 @@
 # Compositional Grammar Migration
 
-**Current status: Earlier bounded slices, common nonempty hash, and
-context-independent receiver shorthand/named-call grammar are VERIFIED only
-within their measured scopes.** The latest unfiltered suite passed 2,664
-examples with zero failures/errors/pending; the exact 33-path format check and
-25-example focused shorthand gate passed. The direct source capture is Stable /
-Rejected / NotReady: 188 units, 46 Complete and 142 Unsupported. Relative to
-the 189-unit Hash baseline, six surviving source files advanced from Unsupported
-to Complete and one obsolete Unsupported validator was removed; no surviving
-unit regressed. This is not full Crystal compatibility, semantic or native
-support, normalized Pin AST parity, or S0–S3 bootstrap. Earlier pilots retain
-their historical evidence scopes, and the open public-tree binding limitation
-remains separate from this measured syntax claim.
+**Historical snapshot:** The bounded slices, common nonempty hash,
+and context-independent receiver shorthand/named-call grammar were VERIFIED
+only within their measured scopes. The recorded unfiltered suite passed 2,664
+examples; the associated source capture reported 188 units, 46 Complete and
+142 Unsupported. Those results are historical and do not describe later parser
+work. No full Crystal compatibility, semantic or native support, normalized
+Pin AST parity, or S0–S3 bootstrap claim follows from them.
 
 ## Historical comparison pilot: scope and implementation
 
@@ -180,12 +175,11 @@ and existing method/block/proc adapters.
 
 ## Common assignment RHS and postfix precedence
 
-**Status: IN_PROGRESS; pinned grammar and root-reproduced RED captured,
-implementation not yet verified.** Local and instance-variable statement assignments must share
-one RHS production. Target-specific binding effects remain separate from RHS
-grammar. The existing IVar shortcut parses a plain expression and returns
-before call-block attachment; the local route can also consume postfix control
-inside the RHS. Neither behavior is the intended common grammar.
+**Historical pre-refactor snapshot.** This section records the original
+local/instance-variable entry split and the Pin evidence that motivated the
+change. Its design statements describe the pre-refactor proposal, not the
+current parser contract; see [Shared scalar-assignment entry](#shared-scalar-assignment-entry)
+for the current implementation boundary and gate status.
 
 Pinned Crystal 1.21.1 accepts receiver and receiverless do-block calls on both
 RHS forms. For `target = value if condition`, including a do-block call value,
@@ -2052,6 +2046,68 @@ open. `::Configure` Proc context remains Unsupported while the relative
 `Configure.run` Proc case is Complete. Native lowering, semantic argument
 binding, general Crystal compatibility, normalized Pin AST parity and S0–S3
 bootstrap remain open. Evidence decays when parser/validator, source, fixtures,
-launcher or pinned compiler bytes change. The next frontier is common
-assignment grammar, including indexed targets; 14 indexed-write first
-diagnostics are prioritization evidence only.
+launcher or pinned compiler bytes change. At that earlier point, the next
+frontier was common assignment grammar, including indexed targets; 14
+indexed-write first diagnostics were prioritization evidence only. The current
+scalar-entry work is described below.
+
+## Shared scalar-assignment entry
+
+Status: **VERIFIED within characterized assignment-entry preservation and
+selected AST-comparison scope.** The shared scalar `=` production is in
+`PlainAssignmentParser`. Migrated `ParserRun` statement, `if`, `while`, and
+`case` paths enter through `ExpressionParser.parse_inner`; the thin
+`ExpressionParser.parse_plain_assignment` facade remains for nominal-member
+local and CVar initializer consumers and delegates to the same production.
+Target ownership and caller-specific RHS policy remain with those consumers.
+
+In the current implementation, the root-local RHS adapter is selected for
+that parse invocation and is not passed into recursive parsing. The legacy
+method IVar callback is independently selected per invocation where its
+existing caller permits it. Grouped and MultiAssign RHS do not inherit the
+root-local adapter. These callback choices, the Begin/rescue typed-local and
+owner/slot guards, and the CVar/index refusals describe this implementation;
+they are not Crystal language restrictions or permanent grammar policy.
+Broader value contexts belong in separately tested changes.
+
+The current characterization admits direct Proc and method CallBlock Begin
+assignments while nested/grouped and other method statement forms remain
+Unsupported. Plain `case item = value if enabled` has an Assign subject whose
+RHS is an If; grouped `case (item = value) if enabled` has an If subject
+containing the grouped Assign. This refactor preserves those measured outcomes
+and shape distinctions; they are not permanent grammar limits.
+
+Format-04 checked four exact Crystal paths without changes. The focused
+public-Parser characterization passed 10 examples and the unfiltered
+`scripts/test.py` suite passed 3,162 examples, both with zero failures, errors,
+or pending examples. The [full result](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T163207Z-3772448c/result.json>)
+and [root audit](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T163207Z-3772448c/root-audit.json>)
+record that run. The bounded [WholeAST runner](../scripts/run_whole_ast_differential.py)
+returned controlled exit 1: 161 normalized matches, 24 distinct both-refused
+rows, 16 incomparable rows, one `unsupported_gap`, and no AST mismatch. All
+202 complete Pin/candidate records (including diagnostics) and comparator
+outcomes match the preceding corpus, and its 74 self-tests passed; see
+the [receipt](</opt/mldata_ssd/adamas-v2/whole-ast-diff-hxesj0q4/receipt.json>)
+and [root audit](</opt/mldata_ssd/adamas-v2/whole-ast-diff-hxesj0q4/root-audit.json>).
+Root adversary review was ROBUST within this preservation scope. The strongest
+falsifier is an adapter leaking into a nested/foreign host, changing a
+wrapper's AST, or moving local initialization after RHS parsing. Roll back
+the three-source parser integration as a unit; retain the characterization as
+a preservation requirement. Refresh this evidence when parser/validator, source,
+spec/fixtures, runner/normalizer/manifest, or pinned compiler inputs change.
+This does not claim new source coverage, complete Pin AST parity, native
+execution, or S1/bootstrap progress. The earlier 197-unit source capture
+(64 Complete / 133 Unsupported) predates these inputs and is historical.
+
+Re-run the DoD with the pinned Python 3.12 launcher, replacing these path
+placeholders with fresh owned locations:
+
+```sh
+env -u SPEC_SPLIT /opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/test.py --crystal PINNED_CRYSTAL --temp-root PATH_TO_OWNED_SCRATCH -- --error-trace
+/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/run_whole_ast_differential.py --crystal PINNED_CRYSTAL --temp-root PATH_TO_OWNED_SSD_DIR
+```
+
+The suite must report 3,162 examples with zero failures/errors/pending; the
+WholeAST run must preserve the 202 row outcomes and report no AST mismatch.
+Both receipts must show unchanged declared inputs and completed owned-runtime
+cleanup.
