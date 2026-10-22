@@ -227,6 +227,9 @@ module AdamasV2
     ) : NodeRef
       keyword = @session.current_token
       return expression unless keyword && keyword.kind.keyword? && keyword.value.in?("if", "unless")
+      if @session.node_for(expression).kind.multi_assign?
+        @session.unsupported(keyword.span, "postfix control on MultiAssign is outside the admitted statement-owner slice")
+      end
 
       @session.consume_item
       condition = condition_expression.call(context)

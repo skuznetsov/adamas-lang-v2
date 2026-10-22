@@ -47,6 +47,10 @@ def assignment(target, value):
     return {"tag": "assign", "target": target, "value": value}
 
 
+def multi_assignment(targets, values):
+    return {"tag": "multi_assign", "targets": targets, "values": values}
+
+
 def rescue_arm(body, types=None, binder=None):
     return {"tag": "rescue_arm", "types": types, "binder": binder, "body": body}
 
@@ -152,7 +156,7 @@ def fixture_manifest(source=SOURCE):
         "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v7",
+        "projection_schema": "common-control-ast-normalized/v8",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -660,6 +664,76 @@ class ComparatorContractTests(unittest.TestCase):
         self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
         self.assertEqual(result["results"][0]["difference"]["path"], "$.value.value.args")
 
+    def test_multi_assignment_projection_keeps_ordered_targets_and_values(self):
+        expected = root(
+            multi_assignment([var("a"), var("b")], [call("implicit", "a"), var("b")]),
+            kind="multi_assign",
+        )
+        self.assertEqual(
+            self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])[
+                "results"
+            ][0]["outcome"],
+            "match",
+        )
+
+        changed_targets = root(
+            multi_assignment([var("b"), var("a")], [call("implicit", "a"), var("b")]),
+            kind="multi_assign",
+        )
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(changed_targets)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.targets[0].name")
+
+        changed_values = root(
+            multi_assignment([var("a"), var("b")], [var("b"), call("implicit", "a")]),
+            kind="multi_assign",
+        )
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(changed_values)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.values[0].args")
+
+    def test_multi_assignment_projection_rejects_non_plain_targets_and_invalid_arity(self):
+        invalid = (
+            (multi_assignment([var("a")], [number("1")]), "at least two"),
+            (multi_assignment([var("a"), call("implicit", "b")], [number("1")]), "plain Var target"),
+            (multi_assignment([var("a"), var("b")], []), "one or the target count"),
+            (multi_assignment([var("a"), var("b")], [number("1"), number("2"), number("3")]), "one or the target count"),
+        )
+        for node, message in invalid:
+            with self.subTest(node=node):
+                with self.assertRaisesRegex(diff.ContractError, message):
+                    diff.validate_normalized(root(node, kind="multi_assign"), position="outer_root")
+
+    def test_method_visibility_is_retained_only_for_measured_private_wrappers(self):
+        private_method = method_definition("m", var("body"))
+        private_method["visibility"] = "private"
+        expected = root(private_method, kind="method_def")
+        self.assertEqual(
+            self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])[
+                "results"
+            ][0]["outcome"],
+            "match",
+        )
+        public_method = method_definition("m", var("body"))
+        self.assertEqual(
+            self.compare(pin=[pin_record(root(private_method, kind="method_def"))], candidate=[candidate_record(root(public_method, kind="method_def"))])[
+                "results"
+            ][0]["outcome"],
+            "ast_shape_mismatch",
+        )
+        protected_method = method_definition("m", var("body"))
+        protected_method["visibility"] = "protected"
+        self.assertEqual(
+            self.compare(pin=[pin_record(root(private_method, kind="method_def"))], candidate=[candidate_record(root(protected_method, kind="method_def"))])[
+                "results"
+            ][0]["outcome"],
+            "ast_shape_mismatch",
+        )
+        invalid = method_definition("m", var("body"))
+        invalid["visibility"] = "public"
+        with self.assertRaisesRegex(diff.ContractError, "visibility is outside"):
+            diff.validate_normalized(root(invalid, kind="method_def"), position="outer_root")
+
     def test_handler_projection_rejects_malformed_order_and_incomplete_wrappers(self):
         typed = rescue_arm(call("implicit", "typed"), [type_path("Error")])
         catchall = rescue_arm(call("implicit", "catchall"), None, "error")
@@ -740,8 +814,8 @@ class ComparatorContractTests(unittest.TestCase):
     def test_compositional_nested_handler_fixture_is_frozen_as_a_whole_root_input(self):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v7")
-        self.assertEqual(len(manifest["fixtures"]), 174)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v8")
+        self.assertEqual(len(manifest["fixtures"]), 202)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -754,7 +828,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 174)
+        self.assertEqual(len(rows), 202)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
@@ -781,7 +855,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 174)
+        self.assertEqual(len(rows), 202)
         prefix = rows[:122]
         self.assertEqual(
             hashlib.sha256(json.dumps(prefix, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
@@ -827,7 +901,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 174)
+        self.assertEqual(len(rows), 202)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:149], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "84b71f35a6d8688837e44b602c9cfedf70b8bc8c08a48e32147655fb7d484df1",
@@ -887,7 +961,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 174)
+        self.assertEqual(len(rows), 202)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:166], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "4e20afa6937a1dd5d461186f64fd29f7e886bac59a446792882d4a6f201cb321",
@@ -902,7 +976,7 @@ class ComparatorContractTests(unittest.TestCase):
             ("contextual-keyword-atoms-root", 170, "1363a59134f91520cdd508295733f244ac92799cbd7fbd1623edd059e2dd7ddb"),
             ("contextual-keyword-bound-unbound", 317, "60781fc889f77bf0aa0b684912ddb6b298eefa3ca099a2f21412afa9c436a5ef"),
         )
-        added = rows[166:]
+        added = rows[166:174]
         self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
         for row, (fixture_id, size, digest) in zip(added, expected):
             with self.subTest(fixture=fixture_id):
@@ -917,6 +991,54 @@ class ComparatorContractTests(unittest.TestCase):
         local_fixture = (packet / added[-1]["path"]).read_text(encoding="utf-8")
         self.assertIn("def unbound_type\n  type\nend\n", local_fixture)
         self.assertIn("def bound_type\n  type = 1\n  type\nend\n", local_fixture)
+
+    def test_multi_assignment_fixtures_extend_the_frozen_174_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 202)
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:174], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "964620a2769f3bf8adb7ee1e4b9868977c281da6720ec8fde10d620203af844d",
+        )
+        expected_ids = [
+            "multi-assign-01-root-fresh", "multi-assign-02-root-duplicate-rhs-a",
+            "multi-assign-03-root-self-read-rhs-b", "multi-assign-04-root-duplicate-targets",
+            "multi-assign-05-root-single-rhs", "multi-assign-06-root-later-reads",
+            "multi-assign-07-root-parenthesized-call-commas", "multi-assign-08-root-command-call-commas",
+            "multi-assign-09-root-nested-scalar-rhs", "multi-assign-10-root-nested-target-a-rhs",
+            "multi-assign-11-root-nested-target-b-rhs", "multi-assign-12-root-multiline-targets",
+            "multi-assign-13-root-multiline-values", "multi-assign-14-root-semicolon-followup",
+            "multi-assign-15-root-too-many-values", "multi-assign-16-method-nominal-fresh",
+            "multi-assign-17-method-nominal-single-rhs", "multi-assign-18-method-private-nominal-fresh",
+            "multi-assign-19-method-private-nominal-single-rhs", "multi-assign-20-root-def-fresh",
+            "multi-assign-21-root-private-def-fresh", "multi-assign-22-root-three-fresh",
+            "multi-assign-23-root-three-self-read-c", "multi-assign-24-root-three-duplicate-targets",
+            "multi-assign-25-root-three-single-rhs", "multi-assign-26-root-three-bound-prefix",
+            "multi-assign-27-root-private-typed-method", "multi-assign-28-root-protected-typed-method",
+        ]
+        added = rows[174:]
+        self.assertEqual([row["id"] for row in added], expected_ids)
+        for row in added:
+            with self.subTest(fixture=row["id"]):
+                source = (packet / row["path"]).read_bytes()
+                self.assertEqual(row["source_repo_path"], "tools/oracle/whole_ast_differential/" + row["path"])
+                self.assertEqual(row["bytes"], len(source))
+                self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
+        expected_typed_visibility = (
+            ("multi-assign-27-root-private-typed-method", "private"),
+            ("multi-assign-28-root-protected-typed-method", "protected"),
+        )
+        for row, (fixture_id, visibility) in zip(added[-2:], expected_typed_visibility):
+            with self.subTest(fixture=fixture_id):
+                source = (packet / row["path"]).read_bytes()
+                self.assertEqual(row["id"], fixture_id)
+                self.assertEqual(row["expected_pin_parser_status"], "ast")
+                self.assertEqual(row["comparison_role"], "admitted_match_candidate")
+                self.assertEqual(
+                    source,
+                    f"{visibility} def build(value : Int32) : Int32\n  left, right = 1, value\n  right\nend\n".encode("utf-8"),
+                )
 
     def test_interpolation_does_not_rewrite_a_bare_call_as_a_variable(self):
         pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": [], "block": None}]), kind="interpolated")

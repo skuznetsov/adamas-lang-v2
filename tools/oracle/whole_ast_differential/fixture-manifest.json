@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 174-fixture corpus for whole-root normalized AST comparison: the original 122 controls and measured candidates, 27 prefix-loop fixtures, 17 Pin-observed common-definition fixtures, and 8 Pin-observed contextual-keyword role fixtures",
-  "projection_schema": "common-control-ast-normalized/v7",
+  "purpose": "Frozen 202-fixture corpus: 174 audited prior inputs plus 28 Pin-observed multi-assignment fixtures",
+  "projection_schema": "common-control-ast-normalized/v8",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -1596,6 +1596,258 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-bound-unbound.cr"
+    },
+    {
+      "id": "multi-assign-01-root-fresh",
+      "path": "fixtures/multi-assign-01-root-fresh.cr",
+      "bytes": 25,
+      "sha256": "66e88e6e396525d57de24254a4f91c6354a82655dba24a27def46187b1d59237",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-01-root-fresh.cr"
+    },
+    {
+      "id": "multi-assign-02-root-duplicate-rhs-a",
+      "path": "fixtures/multi-assign-02-root-duplicate-rhs-a.cr",
+      "bytes": 25,
+      "sha256": "2d26183a87d2bd48e2926758585fdf1ec5b8307757de19199d8d7fc4ed36c842",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-02-root-duplicate-rhs-a.cr"
+    },
+    {
+      "id": "multi-assign-03-root-self-read-rhs-b",
+      "path": "fixtures/multi-assign-03-root-self-read-rhs-b.cr",
+      "bytes": 12,
+      "sha256": "b604ce07dc29e795f0aa1d692559dbe4c4401e65dc64ea22d75f16b7823884c3",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-03-root-self-read-rhs-b.cr"
+    },
+    {
+      "id": "multi-assign-04-root-duplicate-targets",
+      "path": "fixtures/multi-assign-04-root-duplicate-targets.cr",
+      "bytes": 22,
+      "sha256": "7e6cddd79397dac4bdbc241ab140fa0fac90b649daf6be23cc8b8e930ce0939c",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-04-root-duplicate-targets.cr"
+    },
+    {
+      "id": "multi-assign-05-root-single-rhs",
+      "path": "fixtures/multi-assign-05-root-single-rhs.cr",
+      "bytes": 25,
+      "sha256": "7c881f24f41e9b18c32334aa3509324f791c33ebc4e88e5fff63c607bbc55873",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-05-root-single-rhs.cr"
+    },
+    {
+      "id": "multi-assign-06-root-later-reads",
+      "path": "fixtures/multi-assign-06-root-later-reads.cr",
+      "bytes": 25,
+      "sha256": "807d122770bff0d462fb975aa4981a20adb0ebe0518948a642c70d738618c42b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-06-root-later-reads.cr"
+    },
+    {
+      "id": "multi-assign-07-root-parenthesized-call-commas",
+      "path": "fixtures/multi-assign-07-root-parenthesized-call-commas.cr",
+      "bytes": 31,
+      "sha256": "6431efca55fb4ab16b7a85ceebd7c5d5da9f27348212c0174427dd503a301970",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-07-root-parenthesized-call-commas.cr"
+    },
+    {
+      "id": "multi-assign-08-root-command-call-commas",
+      "path": "fixtures/multi-assign-08-root-command-call-commas.cr",
+      "bytes": 33,
+      "sha256": "5c5374ae7d0e945d99de543832e2dd37d3fa2e7a397857f0d9eee3b7dbe51adf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-08-root-command-call-commas.cr"
+    },
+    {
+      "id": "multi-assign-09-root-nested-scalar-rhs",
+      "path": "fixtures/multi-assign-09-root-nested-scalar-rhs.cr",
+      "bytes": 34,
+      "sha256": "a26e0d342e61eef361b92c7e423db943cb76d125b12237c3422db3dd9955d3a8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-09-root-nested-scalar-rhs.cr"
+    },
+    {
+      "id": "multi-assign-10-root-nested-target-a-rhs",
+      "path": "fixtures/multi-assign-10-root-nested-target-a-rhs.cr",
+      "bytes": 31,
+      "sha256": "f3ac9a492af7748421aa081b9f63d668694aa515aae4302c2e7db0bac123d331",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-10-root-nested-target-a-rhs.cr"
+    },
+    {
+      "id": "multi-assign-11-root-nested-target-b-rhs",
+      "path": "fixtures/multi-assign-11-root-nested-target-b-rhs.cr",
+      "bytes": 31,
+      "sha256": "23197c8884d2d54a5d57bfaab9df966aff7c618a64b173c8573c2c520392567d",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-11-root-nested-target-b-rhs.cr"
+    },
+    {
+      "id": "multi-assign-12-root-multiline-targets",
+      "path": "fixtures/multi-assign-12-root-multiline-targets.cr",
+      "bytes": 27,
+      "sha256": "5f6fab5fd0bce5436d0bd7a238c6c230fde98395b34f4939d1d6c88de3163bc6",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-12-root-multiline-targets.cr"
+    },
+    {
+      "id": "multi-assign-13-root-multiline-values",
+      "path": "fixtures/multi-assign-13-root-multiline-values.cr",
+      "bytes": 29,
+      "sha256": "cdcd921418c33c3728b33e351e050362425ac1c2906a4d66c5975c99559fbf0b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-13-root-multiline-values.cr"
+    },
+    {
+      "id": "multi-assign-14-root-semicolon-followup",
+      "path": "fixtures/multi-assign-14-root-semicolon-followup.cr",
+      "bytes": 26,
+      "sha256": "17beae4e711d8c4f104bd5a764004ff91f1a62cddb528eae4fce6518fce4557a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-14-root-semicolon-followup.cr"
+    },
+    {
+      "id": "multi-assign-15-root-too-many-values",
+      "path": "fixtures/multi-assign-15-root-too-many-values.cr",
+      "bytes": 10,
+      "sha256": "6e97affcff239862d90e8f4d795de855337eae641bd71ede293a60df19a885e5",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-15-root-too-many-values.cr"
+    },
+    {
+      "id": "multi-assign-16-method-nominal-fresh",
+      "path": "fixtures/multi-assign-16-method-nominal-fresh.cr",
+      "bytes": 59,
+      "sha256": "81698db170de37991242b48e895e26051f8062c8388dbae1f59f4b646d9cb4cd",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-16-method-nominal-fresh.cr"
+    },
+    {
+      "id": "multi-assign-17-method-nominal-single-rhs",
+      "path": "fixtures/multi-assign-17-method-nominal-single-rhs.cr",
+      "bytes": 59,
+      "sha256": "4789193e39541d038b20810e936c198031382e3ea6f5dcceeced61afe3045f17",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-17-method-nominal-single-rhs.cr"
+    },
+    {
+      "id": "multi-assign-18-method-private-nominal-fresh",
+      "path": "fixtures/multi-assign-18-method-private-nominal-fresh.cr",
+      "bytes": 67,
+      "sha256": "57ac7d9d536b4e683458d675286890a213f31ad65a9d86bef03a760003273b3b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-18-method-private-nominal-fresh.cr"
+    },
+    {
+      "id": "multi-assign-19-method-private-nominal-single-rhs",
+      "path": "fixtures/multi-assign-19-method-private-nominal-single-rhs.cr",
+      "bytes": 67,
+      "sha256": "b3b1784e8b401d04166315c293bf62852b0840aed559a07156f7cf24117c303f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-19-method-private-nominal-single-rhs.cr"
+    },
+    {
+      "id": "multi-assign-20-root-def-fresh",
+      "path": "fixtures/multi-assign-20-root-def-fresh.cr",
+      "bytes": 39,
+      "sha256": "ee5eb794bbd1cd19c39482e846c40273ccfee7f281db8702cbdd82e522e50c0f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-20-root-def-fresh.cr"
+    },
+    {
+      "id": "multi-assign-21-root-private-def-fresh",
+      "path": "fixtures/multi-assign-21-root-private-def-fresh.cr",
+      "bytes": 47,
+      "sha256": "82aedf8b1dc2fa5f11340432443cccf1d443fd83a32f487eb3300c824a4d69e2",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-21-root-private-def-fresh.cr"
+    },
+    {
+      "id": "multi-assign-22-root-three-fresh",
+      "path": "fixtures/multi-assign-22-root-three-fresh.cr",
+      "bytes": 34,
+      "sha256": "c9a42fba89f278e4c76ffb441fc1e6e17959f4906ee43a80185770e5c6658883",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-22-root-three-fresh.cr"
+    },
+    {
+      "id": "multi-assign-23-root-three-self-read-c",
+      "path": "fixtures/multi-assign-23-root-three-self-read-c.cr",
+      "bytes": 18,
+      "sha256": "0d6f3e801b066d15020e4879415e99e5bc56f987517a47fd6447b19f60c8173f",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-23-root-three-self-read-c.cr"
+    },
+    {
+      "id": "multi-assign-24-root-three-duplicate-targets",
+      "path": "fixtures/multi-assign-24-root-three-duplicate-targets.cr",
+      "bytes": 31,
+      "sha256": "6abf90278648d98aeac7db9aeb54e4f40b102b3467c3651c26737b9fd12e8213",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-24-root-three-duplicate-targets.cr"
+    },
+    {
+      "id": "multi-assign-25-root-three-single-rhs",
+      "path": "fixtures/multi-assign-25-root-three-single-rhs.cr",
+      "bytes": 33,
+      "sha256": "4b2294469103975e9a05efde5d772d3ffa92875ef2e0edc27b46091d9d42f1d4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-25-root-three-single-rhs.cr"
+    },
+    {
+      "id": "multi-assign-26-root-three-bound-prefix",
+      "path": "fixtures/multi-assign-26-root-three-bound-prefix.cr",
+      "bytes": 41,
+      "sha256": "b55efeb44163e98b99cf2471203a39eb1fe0f63150f113f1fbee478c4f12abdf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-26-root-three-bound-prefix.cr"
+    },
+    {
+      "bytes": 78,
+      "comparison_role": "admitted_match_candidate",
+      "expected_pin_parser_status": "ast",
+      "id": "multi-assign-27-root-private-typed-method",
+      "path": "fixtures/multi-assign-27-root-private-typed-method.cr",
+      "sha256": "ca5a6dcd6f2279ac8dda601a9f0ea7f1d8061bb3e761e0d0b1f5d6c8220b4697",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-27-root-private-typed-method.cr"
+    },
+    {
+      "bytes": 80,
+      "comparison_role": "admitted_match_candidate",
+      "expected_pin_parser_status": "ast",
+      "id": "multi-assign-28-root-protected-typed-method",
+      "path": "fixtures/multi-assign-28-root-protected-typed-method.cr",
+      "sha256": "e5fcad1be78edfcfa34f333333d4012e2ef229b3189a1402e6777f7d24fef974",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-28-root-protected-typed-method.cr"
     }
   ],
   "proposed_repository_paths": [

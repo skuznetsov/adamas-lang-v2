@@ -179,6 +179,7 @@ module AdamasV2
       keyword : ParseToken,
       statements : StatementContinuation,
       receiver_statements : StatementContinuation,
+      allow_self_receiver : Bool = true,
     ) : NodeRef
       next_member = @session.peek_after_ignored(1).as?(ParseToken)
       if next_member && @constants.handles?(next_member)
@@ -202,6 +203,9 @@ module AdamasV2
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end
       receiver_header = visibility_self_receiver_header?(declaration)
+      if receiver_header && !allow_self_receiver
+        @session.unsupported(keyword.span, "visibility-wrapped self receiver methods are outside the root parser slice")
+      end
       selected_statements = receiver_header ? receiver_statements : statements
       method = if receiver_header
                  @methods.parse_definition(

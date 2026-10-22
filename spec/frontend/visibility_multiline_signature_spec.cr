@@ -46,6 +46,43 @@ describe "receiver-free visibility multiline signatures" do
         result.status.should eq(AdamasV2::ParseStatus::Complete), "#{id}: #{result.issue.try(&.message)}"
         result.issue.should be_nil
         tree = result.tree.not_nil!
+
+        if id == "root_visibility_wrapper"
+          wrapper = tree.resolve(tree.root)
+          wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier), id
+          wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private), id
+          wrapper.children.size.should eq(1), id
+          wrapper.span.validate_for!(result.revision)
+          source.byte_slice(
+            wrapper.span.start_byte.to_i32,
+            (wrapper.span.end_byte - wrapper.span.start_byte).to_i32
+          ).should eq(source.rstrip), id
+
+          method = tree.resolve(wrapper.children.first)
+          method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef), id
+          method.name.should eq("build"), id
+          method.name_span.should_not be_nil
+          name_span = method.name_span.not_nil!
+          name_span.validate_for!(result.revision)
+          source.byte_slice(
+            name_span.start_byte.to_i32,
+            (name_span.end_byte - name_span.start_byte).to_i32
+          ).should eq("build"), id
+          method.children.size.should eq(2), id
+          signature = tree.resolve(method.children.first)
+          signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature), id
+          signature.children.size.should eq(2), id
+          tree.resolve(signature.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter), id
+          tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path), id
+          body = tree.resolve(method.children.last)
+          body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody), id
+          body.children.size.should eq(1), id
+          value = tree.resolve(body.children.first)
+          value.kind.should eq(AdamasV2::SyntaxNodeKind::Var), id
+          value.name.should eq("value"), id
+          next
+        end
+
         tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef), id
 
         owner = tree.resolve(tree.root)
@@ -208,12 +245,11 @@ describe "receiver-free visibility multiline signatures" do
     end
   end
 
-  it "keeps self parameters, unsupported layouts, and root visibility wrappers refused" do
+  it "keeps self parameters, unsupported layouts, and root self-receiver wrappers refused" do
     {
       "self_parameter_private",
       "untyped_multiline_private",
       "default_rhs_linebreak_private",
-      "root_visibility_wrapper",
     }.each do |id|
       row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == id }.not_nil!
       result = visibility_multiline_signature_parse(visibility_multiline_signature_source(row), id)

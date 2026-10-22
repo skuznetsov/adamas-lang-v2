@@ -104,6 +104,7 @@ module AdamasV2
     ExceptionElseArm
     ExceptionEnsureArm
     Until
+    MultiAssign
   end
 
   enum CallForm
@@ -144,6 +145,7 @@ module AdamasV2
     getter end_span : SourceSpan?
     getter integer_literal : IntegerLiteralPayload?
     getter header_span : SourceSpan?
+    getter multi_assignment_layout : MultiAssignmentLayout?
 
     @children : Array(NodeRef)
     @block_parameters : Array(BlockParameterMetadata)
@@ -165,6 +167,7 @@ module AdamasV2
       @integer_literal : IntegerLiteralPayload? = nil,
       block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
       @header_span : SourceSpan? = nil,
+      @multi_assignment_layout : MultiAssignmentLayout? = nil,
     )
       @children = children.dup
       @block_parameters = block_parameters.map do |parameter|

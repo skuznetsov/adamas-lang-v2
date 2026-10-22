@@ -72,7 +72,8 @@ module SyntaxTreeMutationHelpers
         original.end_span,
         original.integer_literal,
         original.block_parameters,
-        original.header_span
+        original.header_span,
+        original.multi_assignment_layout
       )
     end
 

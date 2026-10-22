@@ -26,7 +26,24 @@ definitions produce root-owned `MethodDef`. Progressive parameter binding and
 the measured contextual-name roles remain bounded; structural owners retain
 precedence. No native inventory or lowering support is added.
 
-The operator-named contextual-parameter mismatch is repaired. The
+The common multi-assignment increment admits flat two-or-more local targets in
+direct file-root and MethodBody statement slots, including measured private and
+protected wrappers. Full-02 passed 3,152 examples and Format-02 checked 25 paths.
+WholeAST-02 compared 202 rows (161 matches, 24 distinct both-refused, 16
+incomparable, one unsupported gap) with no AST mismatch; its controlled exit 1
+records those scoped nonmatches. Root review was ROBUST within measured parser,
+source-integrity, native-refusal, and selected-AST scope. A fresh source capture
+was Stable / Rejected / NotReady at 197 units (64 Complete / 133 Unsupported / 0
+Rejected), with 133 untruncated diagnostics. All 63 prior Complete units
+survived; one existing validator advanced to Complete, and the three new
+MultiAssign modules remain Unsupported. The independent audit verified 211
+source hashes, 197 unit bytes, 10 logs, and five successful stages; runtime was
+absent and owned cleanup removed 44,885,860 bytes. This does not establish full
+source closure, runtime/native execution, full Crystal compatibility, or
+S1/bootstrap. See the [Capture-01 report](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/probe-report.json>), [receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/receipt.json>), and [root audit](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/root-audit.json>).
+
+The preceding contextual-name increment's operator-named parameter mismatch is
+repaired. The
 `operator-composition-red-01` regression first reproduced the source-index
 error; the final adversary covers 24 operator × contextual-parameter
 combinations. Focused-07 passed 162 examples, Format-08 checked four paths,
@@ -36,7 +53,7 @@ both-refused outcomes, 16 incomparable rows, one `unsupported_gap`, and no AST
 mismatch; 70 comparator self-tests passed. Root review was ROBUST within the
 admitted parser roles.
 
-The final source capture is Stable / Rejected / NotReady at 194 units (63
+That contextual-name source capture is Stable / Rejected / NotReady at 194 units (63
 Complete / 131 Unsupported / 0 Rejected), with 131 untruncated diagnostics.
 All 60 prior Complete units survived with no removals; two prior Unsupported
 units and the new contextual-name helper advanced to Complete. The earlier
@@ -293,6 +310,11 @@ Same-line untyped parameters are **VERIFIED only** in parenthesized, receiver-fr
 Explicit-receiver `nil?` syntax is **VERIFIED only** for the admitted nominal method-expression receiver paths, measured dot trivia, and immediately adjacent empty parentheses. Twenty-four eligible full-AST fixtures (206 pin nodes) match; three pin-accepted out-of-slice contexts remain tree-free `Unsupported`. Bare `nil??` remains tree-free `Unsupported`. At the ternary boundary, adjacent `value.nil?? true : false` is an ordinary Call named `nil?` plus Ternary; spaced `value.nil? ? true : false` is NilPredicate plus Ternary ([NilPredicate SDD](docs/NIL_PREDICATE_SDD.md), [ternary packet](.landmark/evidence/ternary-expression-syntax.json)). This adds no Nil semantics, runtime, or bootstrap.
 
 ## Current frontier and return pointer
+
+The latest parser increment is bounded multi-assignment; its source capture is
+audited but remains NotReady with 133 Unsupported units. Resume the umbrella
+S0 → S1 → S2 → S3 goal from that source-closure frontier; this parser slice does
+not establish a bootstrap stage.
 
 The common prefix-loop syntax and ownership slice is **VERIFIED within the measured parser, source-shape, transfer-owner, and refusal scope**. One shared parser backs the existing `while` hosts and admits the measured `until`, empty-body, nested-loop, and callback-contained forms while preserving the Proc reset guard. Format26 passed with no changed paths, Focus49 passed 817 examples, and Full04 passed 3,094 examples, all with zero failures/errors/pending. The fresh 149-row normalized whole-root comparison recorded 125 matches, 16 distinct refusals, seven incomparable roots, and one unsupported projection gap; its appended 27 rows contributed 18 matches, six refusals, and three gaps. The original 122 fixture bytes, manifest rows, Pin statuses, row outcomes, and mapped known shapes were preserved. The earlier v7 27-row policy result and the historical 122-row result remain historical; the latter's candidate-source certificate predates the receiver-op classification guard. Source-capture retry02 measured 192 units: 60 `Complete`, 132 `Unsupported`, 0 `Rejected`, preserving all 60 prior `Complete` units (including the 58-unit baseline). The census remains `Stable / Rejected / NotReady` because 132 units remain Unsupported. Retry01's compound-assignment classification regression in `compile_session.cr` is preserved as historical evidence and was recovered in retry02. `Until` still fails closed in scalar lowering; no runtime, general Crystal compatibility, or S0–S3 bootstrap is claimed. The next syntax frontier is the proposed common `def` SDD; no implementation is claimed there. See the [common prefix-loop SDD](docs/COMMON_PREFIX_LOOP_GRAMMAR_SDD.md).
 

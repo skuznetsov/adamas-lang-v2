@@ -185,8 +185,8 @@
       "file": "root_visibility_wrapper.cr",
       "source_bytes": 53,
       "source_sha256": "159210ba129f82460a315bfcce0a877b45278b26dbd6f67ccf2a8f6c2eb43415",
-      "expected_candidate_status": "unsupported",
-      "provenance": "authored-negative-control"
+      "expected_candidate_status": "complete",
+      "provenance": "authored-positive-control"
     }
   ]
 }

@@ -17,4 +17,16 @@ module AdamasV2
       raise ArgumentError.new("integer literal spelling cannot be empty") if @raw_spelling.empty?
     end
   end
+
+  # Source-authenticated shape metadata for one flat multi-assignment node.
+  # The child prefix length is explicit so validators never infer assignment
+  # ownership from Var-vs-expression node kinds.
+  struct MultiAssignmentLayout
+    getter target_count : Int32
+    getter assignment_span : SourceSpan
+
+    def initialize(@target_count : Int32, @assignment_span : SourceSpan)
+      raise ArgumentError.new("MultiAssign target count must be at least two") if @target_count < 2
+    end
+  end
 end

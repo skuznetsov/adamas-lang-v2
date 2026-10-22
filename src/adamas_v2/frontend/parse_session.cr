@@ -305,8 +305,9 @@ module AdamasV2
       integer_literal : IntegerLiteralPayload? = nil,
       block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
       header_span : SourceSpan? = nil,
+      multi_assignment_layout : MultiAssignmentLayout? = nil,
     ) : NodeRef
-      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span)
+      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout)
       @has_is_a_predicate = true if kind.is_a_predicate?
       @has_generic_application_node = true if kind.generic_application?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
@@ -314,6 +315,10 @@ module AdamasV2
       @has_loop_transfer_node = true if kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
       @has_return_node = true if kind.return?
       ref
+    end
+
+    def multi_assignment_allowed?(slot : StatementSlot?) : Bool
+      slot.try { |value| value.in?(StatementSlot::TopLevel, StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) } || false
     end
 
     def span_for(ref : NodeRef) : SourceSpan

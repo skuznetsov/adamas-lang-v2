@@ -59,6 +59,8 @@ module AdamasV2
         end
       when .proc_literal?
         walk_proc_literal(node)
+      when .multi_assign?
+        process_source_multi_assignment(node)
       when .assign?
         walk_source_assignment(node)
       when .op_assign?
@@ -94,6 +96,45 @@ module AdamasV2
         end
       else
         node.children.each { |child| walk_source(node_for(child)) }
+      end
+    end
+
+    private def process_source_multi_assignment(assignment : SyntaxNode) : Nil
+      unless @function_depth == 0 && (@method_depth > 0 || @nominal_depth == 0)
+        raise ArgumentError.new("MultiAssign has no admitted lexical binding owner")
+      end
+
+      layout = assignment.multi_assignment_layout ||
+               raise ArgumentError.new("MultiAssign requires layout metadata")
+      target_count = layout.target_count
+      unless target_count >= 2 && assignment.children.size > target_count
+        raise ArgumentError.new("MultiAssign has an invalid target/value split")
+      end
+
+      value_count = assignment.children.size - target_count
+      unless value_count == 1 || value_count == target_count
+        raise ArgumentError.new("MultiAssign has an unsupported RHS count")
+      end
+
+      target_names = Array(String).new(target_count) do |index|
+        local_name!(node_for(assignment.children[index]), "Multi-assignment binding: ")
+      end
+      last_name = target_names.last
+      first_value = node_for(assignment.children[target_count])
+      previous = @bindings[last_name]?
+      if previous == ProcLiteralBindingState::Initializing
+        raise ArgumentError.new("Multi-assignment binding: local #{last_name} is still initializing")
+      end
+
+      @bindings[last_name] = ProcLiteralBindingState::Initializing if previous.nil?
+      walk_source(first_value)
+      @bindings[last_name] = ProcLiteralBindingState::Bound
+
+      (target_count + 1...assignment.children.size).each do |index|
+        walk_source(node_for(assignment.children[index]))
+      end
+      target_names[0...-1].each do |name|
+        @bindings[name] = ProcLiteralBindingState::Bound
       end
     end
 

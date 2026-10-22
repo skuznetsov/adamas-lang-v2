@@ -27,6 +27,8 @@ module AdamasV2
         node.children.each { |child| walk_top_level(node_for(child)) }
       when .module_def?, .class_def?
         walk_nominal_body(last_child(node))
+      when .multi_assign?
+        process_root_multi_assignment(node)
       when .assign?
         target = first_child(node)
         if node.children.size == 2
@@ -53,6 +55,41 @@ module AdamasV2
         end
       else
         node.children.each { |child| walk_top_level(node_for(child)) }
+      end
+    end
+
+    private def process_root_multi_assignment(assignment : SyntaxNode) : Nil
+      layout = assignment.multi_assignment_layout ||
+               raise ArgumentError.new("root MultiAssign requires layout metadata")
+      target_count = layout.target_count
+      unless target_count >= 2 && assignment.children.size > target_count
+        raise ArgumentError.new("root MultiAssign has an invalid target/value split")
+      end
+
+      value_count = assignment.children.size - target_count
+      unless value_count == 1 || value_count == target_count
+        raise ArgumentError.new("root MultiAssign has an unsupported RHS count")
+      end
+
+      target_names = Array(String).new(target_count) do |index|
+        local_name!(node_for(assignment.children[index]))
+      end
+      last_name = target_names.last
+      first_value = node_for(assignment.children[target_count])
+      previous = @bindings[last_name]?
+      if previous == NominalBodyBindingState::Initializing
+        raise ArgumentError.new("local #{last_name} is still initializing")
+      end
+
+      @bindings[last_name] = NominalBodyBindingState::Initializing if previous.nil?
+      walk_top_level(first_value)
+      @bindings[last_name] = NominalBodyBindingState::Bound
+
+      (target_count + 1...assignment.children.size).each do |index|
+        walk_top_level(node_for(assignment.children[index]))
+      end
+      target_names[0...-1].each do |name|
+        @bindings[name] = NominalBodyBindingState::Bound
       end
     end
 

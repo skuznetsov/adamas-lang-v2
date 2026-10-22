@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v7"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v8"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -285,7 +285,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
+        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -427,6 +427,20 @@ def validate_normalized(node, where="$", depth=0, position="value"):
         _exact_keys(node, {"tag", "target", "value"}, where)
         child("target")
         child("value")
+    elif tag == "multi_assign":
+        _exact_keys(node, {"tag", "targets", "values"}, where)
+        targets = node["targets"]
+        values = node["values"]
+        if type(targets) is not list or len(targets) < 2:
+            raise ContractError(f"{where}.targets must contain at least two plain Var targets")
+        if type(values) is not list or not values or len(values) not in (1, len(targets)):
+            raise ContractError(f"{where}.values must contain one or the target count")
+        for index, target in enumerate(targets):
+            validate_normalized(target, f"{where}.targets[{index}]", depth + 1)
+            if target["tag"] != "var":
+                raise ContractError(f"{where}.targets[{index}] must be a plain Var target")
+        for index, value in enumerate(values):
+            validate_normalized(value, f"{where}.values[{index}]", depth + 1)
     elif tag == "type_path":
         _exact_keys(node, {"tag", "absolute", "segments"}, where)
         if type(node["absolute"]) is not bool:
@@ -452,8 +466,13 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             if member["tag"] != "method_def":
                 raise ContractError(f"{where}.members[{index}] is outside the projected method subset")
     elif tag == "method_def":
-        _exact_keys(node, {"tag", "name", "signature", "body"}, where)
+        required = {"tag", "name", "signature", "body"}
+        _exact_keys(node, required | ({"visibility"} if "visibility" in node else set()), where)
         _string(node["name"], f"{where}.name")
+        if "visibility" in node:
+            visibility = _string(node["visibility"], f"{where}.visibility")
+            if visibility not in {"private", "protected"}:
+                raise ContractError(f"{where}.visibility is outside the projected modifier subset")
         child("signature")
         child("body")
         if node["signature"]["tag"] != "method_signature" or node["body"]["tag"] != "method_body":

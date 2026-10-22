@@ -100,7 +100,7 @@ def normalize_type_path(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
   })
 end
 
-def normalize_method_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+def normalize_method_definition(tree : SyntaxTree, node : SyntaxNode, visibility : String? = nil) : JSON::Any
   children = resolved_children(tree, node)
   unless node.kind == SyntaxNodeKind::MethodDef && node.name && node.visibility.nil? && children.size == 2 &&
          children[0].kind == SyntaxNodeKind::MethodSignature && children[1].kind == SyntaxNodeKind::MethodBody
@@ -112,7 +112,7 @@ def normalize_method_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::An
     return_type = normalize_type_path(tree, signature_children.pop)
   end
   parameters = signature_children.map { |parameter| normalize_method_parameter(tree, parameter) }
-  jnode("method_def", {
+  fields = {
     "name"      => jstr(node.name.not_nil!),
     "signature" => jnode("method_signature", {
       "parameters"  => jarr(parameters),
@@ -121,7 +121,33 @@ def normalize_method_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::An
     "body" => jnode("method_body", {
       "value" => normalize_body(tree, resolved_children(tree, children[1])),
     }),
-  })
+  }
+  fields["visibility"] = jstr(visibility.not_nil!) if visibility
+  jnode("method_def", fields)
+end
+
+def normalize_visibility_modifier(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == SyntaxNodeKind::VisibilityModifier && children.size == 1 && node.name.nil? && node.value.nil?
+    raise ProjectionUnsupported.new("VisibilityModifier is outside the one-method wrapper subset")
+  end
+  visibility = case node.visibility
+               when DeclarationVisibility::Private   then "private"
+               when DeclarationVisibility::Protected then "protected"
+               else                                       raise ProjectionUnsupported.new("VisibilityModifier lacks private/protected metadata")
+               end
+  normalize_method_definition(tree, children.first, visibility)
+end
+
+def normalize_method_member(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  case node.kind
+  when SyntaxNodeKind::MethodDef
+    normalize_method_definition(tree, node)
+  when SyntaxNodeKind::VisibilityModifier
+    normalize_visibility_modifier(tree, node)
+  else
+    raise ProjectionUnsupported.new("nominal member is outside the simple method subset")
+  end
 end
 
 def normalize_method_parameter(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
@@ -145,13 +171,13 @@ def normalize_class_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     raise ProjectionUnsupported.new("ClassDef is outside the plain class-body subset")
   end
   members = resolved_children(tree, children[1])
-  unless !members.empty? && members.all? { |member| member.kind == SyntaxNodeKind::MethodDef }
+  unless !members.empty? && members.all? { |member| member.kind.in?(SyntaxNodeKind::MethodDef, SyntaxNodeKind::VisibilityModifier) }
     raise ProjectionUnsupported.new("NominalBody contains a non-method or empty member list")
   end
   jnode("class_def", {
     "name" => normalize_type_path(tree, children[0]),
     "body" => jnode("class_body", {
-      "members" => jarr(members.map { |member| normalize_method_definition(tree, member) }),
+      "members" => jarr(members.map { |member| normalize_method_member(tree, member) }),
     }),
   })
 end
@@ -536,6 +562,8 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     normalize_function_definition(tree, node)
   when SyntaxNodeKind::MethodDef
     normalize_method_definition(tree, node)
+  when SyntaxNodeKind::VisibilityModifier
+    normalize_visibility_modifier(tree, node)
   when SyntaxNodeKind::While
     normalize_prefix_loop(tree, node, "while")
   when SyntaxNodeKind::Until
@@ -555,6 +583,30 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     jnode("assign", {
       "target" => normalize(tree, children[0]),
       "value"  => normalize(tree, children[1]),
+    })
+  when SyntaxNodeKind::MultiAssign
+    layout = node.multi_assignment_layout || raise ProjectionUnsupported.new("MultiAssign lacks source-owned target layout")
+    target_count = layout.target_count
+    assignment_span = layout.assignment_span
+    assignment_start = assignment_span.start_byte.to_i
+    assignment_end = assignment_span.end_byte.to_i
+    unless target_count >= 2 && assignment_end == assignment_start + 1 &&
+           assignment_start >= node.span.start_byte.to_i && assignment_end <= node.span.end_byte.to_i &&
+           String.new(tree.revision.bytes[assignment_start...assignment_end]) == "="
+      raise ProjectionUnsupported.new("MultiAssign assignment operator span is not an exact source-owned '=' token")
+    end
+    value_count = children.size - target_count
+    unless value_count == 1 || value_count == target_count
+      raise ProjectionUnsupported.new("MultiAssign has an unsupported target/value arity")
+    end
+    targets = children[0...target_count]
+    values = children[target_count..]
+    unless targets.size == target_count && targets.all? { |target| target.kind == SyntaxNodeKind::Var }
+      raise ProjectionUnsupported.new("MultiAssign is outside the plain Var target subset")
+    end
+    jnode("multi_assign", {
+      "targets" => jarr(targets.map { |target| normalize(tree, target) }),
+      "values"  => jarr(values.map { |value| normalize(tree, value) }),
     })
   when SyntaxNodeKind::RangeLiteral
     operator = node.value || raise ProjectionUnsupported.new("RangeLiteral has no source-owned operator")

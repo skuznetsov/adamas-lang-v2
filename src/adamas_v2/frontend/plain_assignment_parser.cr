@@ -1,6 +1,17 @@
 module AdamasV2
   private alias PlainAssignmentRhs = Proc(PlainAssignmentTarget, ParseToken, StatementContext, NodeRef)
 
+  # The source target and its first RHS remain unpublished until a statement
+  # owner chooses scalar Assign or a wider flat assignment node.
+  private struct PlainAssignmentParts
+    getter target : PlainAssignmentTarget
+    getter assignment : ParseToken
+    getter value : NodeRef
+
+    def initialize(@target : PlainAssignmentTarget, @assignment : ParseToken, @value : NodeRef)
+    end
+  end
+
   # Owns the one low-precedence assignment production shared by statements and
   # ordinary expression slots. Callers choose an RHS adapter when a legacy
   # control form needs a distinct continuation; target consumption, binding,
@@ -18,6 +29,16 @@ module AdamasV2
       context : StatementContext,
       &parse_rhs : PlainAssignmentRhs
     ) : NodeRef
+      publish_scalar(parse_parts(target, context) do |selected_target, assignment, rhs_context|
+        yield selected_target, assignment, rhs_context
+      end)
+    end
+
+    def parse_parts(
+      target : PlainAssignmentTarget,
+      context : StatementContext,
+      &parse_rhs : PlainAssignmentRhs
+    ) : PlainAssignmentParts
       target_token = target.token
       unless target.prefix_consumed
         token = @session.current_token
@@ -50,6 +71,13 @@ module AdamasV2
       end
       bind_local!(target)
 
+      PlainAssignmentParts.new(target, assignment, value)
+    end
+
+    def publish_scalar(parts : PlainAssignmentParts) : NodeRef
+      target = parts.target
+      assignment = parts.assignment
+      value = parts.value
       if access = target.index_access
         @index_writes.publish(access, assignment, value)
       else
@@ -63,6 +91,24 @@ module AdamasV2
       end
     end
 
+    def bind_local_target!(target : PlainAssignmentTarget) : Nil
+      bind_local!(target)
+    end
+
+    def validate_local_target!(target : PlainAssignmentTarget) : Nil
+      token = target.token || raise ArgumentError.new("local assignment target has no source token")
+      unless target.kind.local? && ContextualNameGrammar.local_assignment_target?(token.kind, token.value)
+        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "multi-assignment target is not a local name")
+      end
+      validate_local_name!(token, token.span)
+    end
+
+    def publish_local_target!(target : PlainAssignmentTarget) : NodeRef
+      validate_local_target!(target)
+      token = target.token || raise ArgumentError.new("local assignment target has no source token")
+      @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+    end
+
     private def validate_target!(target : PlainAssignmentTarget, assignment : ParseToken) : Nil
       token = target.token
       case target.kind
@@ -70,12 +116,7 @@ module AdamasV2
         unless token
           @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "local assignment target is missing")
         end
-        if token.kind.underscore?
-          @session.unsupported(token.span, "discard assignment is outside the parser slice")
-        end
-        if token.value.ends_with?('?') || token.value.ends_with?('!')
-          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "suffix method names cannot be assignment targets")
-        end
+        validate_local_name!(token, assignment.span)
       when .instance_variable?
         unless token && token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
           @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid instance-variable assignment target")
@@ -89,6 +130,17 @@ module AdamasV2
         if access.safe?
           @session.unsupported(assignment.span, "safe index access cannot be an assignment target")
         end
+      end
+    end
+
+    private def validate_local_name!(token : ParseToken, failure_span : SourceSpan) : Nil
+      if token.kind.underscore?
+        @session.unsupported(token.span, "discard assignment is outside the parser slice")
+      end
+      unless ContextualNameGrammar.local_binding_name?(token.value) &&
+             (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) &&
+             !token.value.ends_with?('?') && !token.value.ends_with?('!')
+        @session.reject(failure_span, ParseIssueCode::InvalidAssignmentTarget, "suffix method names cannot be assignment targets")
       end
     end
 

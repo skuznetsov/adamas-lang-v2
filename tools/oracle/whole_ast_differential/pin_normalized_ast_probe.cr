@@ -186,7 +186,7 @@ def normalize_definition_parameter(argument : Crystal::Arg, require_type : Bool)
   jnode("parameter", {"name" => jstr(argument.name), "type" => type})
 end
 
-def normalize_method_definition(node : Crystal::Def) : JSON::Any
+def normalize_method_definition(node : Crystal::Def, visibility : String? = nil) : JSON::Any
   unless node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
          node.splat_index.nil? && node.free_vars.nil? && node.block_arity.nil? &&
          !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
@@ -197,14 +197,16 @@ def normalize_method_definition(node : Crystal::Def) : JSON::Any
   if declared_return = node.return_type
     return_type = normalize_type_path(declared_return)
   end
-  jnode("method_def", {
+  fields = {
     "name"      => jstr(node.name),
     "signature" => jnode("method_signature", {
       "parameters"  => jarr(parameters),
       "return_type" => return_type,
     }),
     "body" => jnode("method_body", {"value" => normalize(node.body)}),
-  })
+  }
+  fields["visibility"] = jstr(visibility.not_nil!) if visibility
+  jnode("method_def", fields)
 end
 
 def normalize_function_definition(node : Crystal::Def) : JSON::Any
@@ -238,15 +240,36 @@ def normalize_class_definition(node : Crystal::ClassDef) : JSON::Any
             else
               [body] of Crystal::ASTNode
             end
-  unless !members.empty? && members.all? { |member| member.is_a?(Crystal::Def) }
+  unless !members.empty? && members.all? { |member| member.is_a?(Crystal::Def) || member.is_a?(Crystal::VisibilityModifier) }
     raise ProjectionUnsupported.new("ClassDef contains a non-method or empty member list")
   end
   jnode("class_def", {
     "name" => normalize_type_path(node.name),
     "body" => jnode("class_body", {
-      "members" => jarr(members.map { |member| normalize_method_definition(member.as(Crystal::Def)) }),
+      "members" => jarr(members.map { |member| normalize_method_member(member) }),
     }),
   })
+end
+
+def normalize_method_member(node : Crystal::ASTNode) : JSON::Any
+  case node
+  when Crystal::Def
+    normalize_method_definition(node)
+  when Crystal::VisibilityModifier
+    normalize_visibility_modifier(node)
+  else
+    raise ProjectionUnsupported.new("method member is outside the simple definition subset")
+  end
+end
+
+def normalize_visibility_modifier(node : Crystal::VisibilityModifier) : JSON::Any
+  visibility = case node.modifier
+               when Crystal::Visibility::Private   then "private"
+               when Crystal::Visibility::Protected then "protected"
+               else                                     raise ProjectionUnsupported.new("visibility modifier is outside the private/protected subset")
+               end
+  definition = node.exp.as?(Crystal::Def) || raise ProjectionUnsupported.new("visibility modifier does not wrap a method definition")
+  normalize_method_definition(definition, visibility)
 end
 
 def normalize_root(node : Crystal::ASTNode) : JSON::Any
@@ -378,6 +401,8 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
   case node
   when Crystal::ClassDef
     normalize_class_definition(node)
+  when Crystal::VisibilityModifier
+    normalize_visibility_modifier(node)
   when Crystal::Def
     if node.return_type
       normalize_function_definition(node)
@@ -390,6 +415,17 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     jnode("assign", {
       "target" => normalize(node.target),
       "value"  => normalize(node.value),
+    })
+  when Crystal::MultiAssign
+    targets = node.targets
+    values = node.values
+    unless targets.size >= 2 && targets.all? { |target| target.is_a?(Crystal::Var) } &&
+           (values.size == 1 || values.size == targets.size)
+      raise ProjectionUnsupported.new("MultiAssign is outside the plain-variable target and one-or-matched-value subset")
+    end
+    jnode("multi_assign", {
+      "targets" => jarr(targets.map { |target| normalize(target) }),
+      "values"  => jarr(values.map { |value| normalize(value) }),
     })
   when Crystal::Nop
     jnode("nop")

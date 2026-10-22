@@ -28,6 +28,7 @@ module AdamasV2
         node.name_span.try(&.validate_for!(@revision))
         node.end_span.try(&.validate_for!(@revision))
         node.header_span.try(&.validate_for!(@revision))
+        node.multi_assignment_layout.try(&.assignment_span.validate_for!(@revision))
         node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
         if !node.kind.block? && !node.block_parameters.empty?
@@ -90,6 +91,13 @@ module AdamasV2
         @nodes[index].children.each { |child| pending << child.index.to_i32 }
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
+
+      # Authenticate MultiAssign metadata before constructing any other
+      # source index. The source validator owns the target/value split and
+      # punctuation; the owner validator limits it to measured statement
+      # routes in the file root and direct method bodies.
+      MultiAssignmentSourceValidator.new(@revision, @nodes).validate!
+      MultiAssignmentOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @if_chain_source_index = IfChainSourceIndex.new(@revision)

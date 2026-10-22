@@ -56,10 +56,15 @@ module AdamasV2
       end
 
       if declaration.kind.keyword? && declaration.value == "def"
-        unless context.nominal_body?
-          @session.unsupported(keyword.span, "visible method wrappers are supported only in nominal bodies")
+        unless context.top_level? || context.nominal_body?
+          @session.unsupported(keyword.span, "visible method wrappers are supported only at the root or in nominal bodies")
         end
-        return @members.parse_visibility_modifier(keyword, @visibility_method_statements, @visibility_receiver_method_statements)
+        return @members.parse_visibility_modifier(
+          keyword,
+          @visibility_method_statements,
+          @visibility_receiver_method_statements,
+          allow_self_receiver: context.nominal_body?
+        )
       end
 
       if declaration.kind.keyword? && declaration.value == "abstract" && abstract_class_follows?(declaration)
