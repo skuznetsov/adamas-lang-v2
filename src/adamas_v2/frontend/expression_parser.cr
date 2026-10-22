@@ -186,6 +186,15 @@ module AdamasV2
 
           expression = materialize_expression_value(value)
           if operator = @op_assignments.operator_after_ignored
+            left_node = @session.node_for(expression)
+            if left_node.kind.call? &&
+               left_node.call_form == CallForm::Receiver &&
+               left_node.children.size == 1
+              @session.unsupported(
+                operator.span,
+                "receiver property compound assignment is outside the parser slice"
+              )
+            end
             expression = @op_assignments.parse(
               expression,
               operator,
@@ -674,7 +683,7 @@ module AdamasV2
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)
         else
-          if token.value.in?("if", "unless", "while", "case")
+          if token.value.in?("if", "unless", "while", "until", "case")
             if control_expression = @scalar_control_expression
               statement_slot = if @prefix_statement_start_byte == token.span.start_byte
                                  @prefix_statement_slot

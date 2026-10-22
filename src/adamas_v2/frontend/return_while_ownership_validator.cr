@@ -10,6 +10,7 @@ module AdamasV2
     @nodes : Array(SyntaxNode)
     @root : NodeRef
     @source_index : IfChainSourceIndex
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @layout : SyntaxSourceLayout
     @postfix_control_source_edge_fact : PostfixControlSourceEdgeFact
 
@@ -18,8 +19,11 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @source_index : IfChainSourceIndex,
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     )
       @layout = SyntaxSourceLayout.new(@revision)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, @source_index)
       @postfix_control_source_edge_fact = PostfixControlSourceEdgeFact.new(@nodes, @layout)
     end
 
@@ -77,7 +81,7 @@ module AdamasV2
         return false unless parent_index && parent_index >= 0
         parent = @nodes[parent_index]?
         return false unless parent
-        return true if parent.kind.while?
+        return true if parent.kind.while? || parent.kind.until?
         current = parent_index
       end
       false
@@ -124,8 +128,9 @@ module AdamasV2
           next
         end
 
-        if parent.kind.while?
-          return false unless child_slot == 1 && parent.children.size == 2
+        if parent.kind.while? || parent.kind.until?
+          return false unless child_slot == 1 && parent.children.size == 2 &&
+                              @prefix_loop_source_shape_validator.valid_loop?(parent)
           saw_while = true
           current = parent_index
           next

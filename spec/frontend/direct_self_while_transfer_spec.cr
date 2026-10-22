@@ -445,7 +445,7 @@ describe "direct-self nominal While Break and Next" do
     end
   end
 
-  it "does not admit a While nested under an outer control, callback, or Proc owner" do
+  it "admits callback While transfers while retaining outer-control and Proc refusals" do
     outer_if = "module LoopTransferOuterIfProbe\n" +
                "  def self.walk(index : Int32) : Tuple(Int32, Int32)?\n" +
                "    if index > 0\n" +
@@ -489,10 +489,31 @@ describe "direct-self nominal While Break and Next" do
     {
       {"outer-if", outer_if},
       {"case", case_owner},
-      {"callback", callback_owner},
       {"proc", proc_owner},
     }.each do |label, source|
       direct_self_while_transfer_assert_rejected(source, "wrong-owner-#{label}")
     end
+
+    callback_result = direct_self_while_transfer_parse(callback_owner, "callback-while-transfer")
+    callback_result.status.should eq(AdamasV2::ParseStatus::Complete), callback_result.issue.try(&.message)
+    callback_result.issue.should be_nil
+    callback_tree = callback_result.tree.not_nil!
+    callback_tree.nodes.count(&.kind.while?).should eq(1)
+    callback_tree.nodes.count(&.kind.break?).should eq(1)
+    call_block = callback_tree.nodes.find(&.kind.call_with_block?).not_nil!
+    callback_block = callback_tree.resolve(call_block.children.last)
+    callback_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    callback_block.children.size.should eq(1)
+    callback_while = callback_tree.resolve(callback_block.children.first)
+    callback_while.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    callback_while.children.size.should eq(2)
+    callback_body = callback_tree.resolve(callback_while.children.last)
+    callback_body.kind.should eq(AdamasV2::SyntaxNodeKind::Break)
+    (callback_while.span.start_byte >= callback_block.span.start_byte).should be_true
+    (callback_while.span.end_byte <= callback_block.span.end_byte).should be_true
+    direct_self_while_transfer_text(callback_result, callback_block.end_span.not_nil!).should eq("end")
+    callback_loop_end_start = callback_while.span.end_byte - "end".bytesize.to_i64
+    callback_loop_end = AdamasV2::SourceSpan.new(callback_result.revision, callback_loop_end_start, callback_while.span.end_byte)
+    direct_self_while_transfer_text(callback_result, callback_loop_end).should eq("end")
   end
 end

@@ -1,6 +1,7 @@
 module AdamasV2
   private class SyntaxNodeExpressionValidator
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @not_validator : NotNodeShapeValidator
 
     def initialize(
@@ -8,9 +9,12 @@ module AdamasV2
       @layout : SyntaxSourceLayout,
       @nodes : Array(SyntaxNode),
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     )
       @call_block_source_shape_validator = call_block_source_shape_validator ||
                                            CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision))
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
     end
 
@@ -26,7 +30,7 @@ module AdamasV2
       kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString,
+        SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
@@ -241,12 +245,10 @@ module AdamasV2
         end
       when .if?
         validate_control_shape!(node, children, "if", input.if_chain_source_member)
-      when .while?
-        unless children.size == 2 && no_payload && no_call_metadata && @layout.span_matches_at?(node.span.start_byte, "while") &&
-               @layout.span_matches_at?(node.span.end_byte - 3, "end") &&
-               children.first.span.start_byte >= node.span.start_byte + 5 &&
-               children.last.span.end_byte <= node.span.end_byte - 3
-          raise ArgumentError.new("While nodes require condition/body children and complete keyword span")
+      when .while?, .until?
+        unless no_payload && no_call_metadata && @prefix_loop_source_shape_validator.valid_loop?(node)
+          spelling = node.kind.while? ? "While" : "Until"
+          raise ArgumentError.new("#{spelling} nodes require an authenticated source frame, ordered condition/body children, and matching end")
         end
       when .string_literal?
         value = node.value
@@ -950,7 +952,7 @@ module AdamasV2
     private def and_expression_operand?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
-        SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
+        SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,

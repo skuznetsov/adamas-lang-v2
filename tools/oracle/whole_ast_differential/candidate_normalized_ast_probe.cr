@@ -100,21 +100,37 @@ def normalize_method_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::An
   children = resolved_children(tree, node)
   unless node.kind == SyntaxNodeKind::MethodDef && node.name && node.visibility.nil? && children.size == 2 &&
          children[0].kind == SyntaxNodeKind::MethodSignature && children[1].kind == SyntaxNodeKind::MethodBody
-    raise ProjectionUnsupported.new("MethodDef is outside the receiver-free empty-signature subset")
+    raise ProjectionUnsupported.new("MethodDef is outside the receiver-free simple-signature subset")
   end
   signature_children = resolved_children(tree, children[0])
-  unless signature_children.empty?
-    raise ProjectionUnsupported.new("MethodSignature parameters or return type are outside the empty-signature subset")
+  return_type = JSON::Any.new(nil)
+  if signature_children.last?.try(&.kind.path?)
+    return_type = normalize_type_path(tree, signature_children.pop)
   end
+  parameters = signature_children.map { |parameter| normalize_method_parameter(tree, parameter) }
   jnode("method_def", {
     "name"      => jstr(node.name.not_nil!),
     "signature" => jnode("method_signature", {
-      "parameters"  => jarr([] of JSON::Any),
-      "return_type" => JSON::Any.new(nil),
+      "parameters"  => jarr(parameters),
+      "return_type" => return_type,
     }),
     "body" => jnode("method_body", {
       "value" => normalize_body(tree, resolved_children(tree, children[1])),
     }),
+  })
+end
+
+def normalize_method_parameter(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  name = node.name || raise ProjectionUnsupported.new("MethodParameter has no name")
+  unless node.kind == SyntaxNodeKind::MethodParameter && simple_block_parameter_name?(name) &&
+         node.value.nil? && node.call_form.nil? && node.visibility.nil? && children.size <= 1 &&
+         (children.empty? || children.first.kind == SyntaxNodeKind::Path)
+    raise ProjectionUnsupported.new("MethodParameter is outside the simple-name optional-Path subset")
+  end
+  jnode("parameter", {
+    "name" => jstr(name),
+    "type" => children.empty? ? JSON::Any.new(nil) : normalize_type_path(tree, children.first),
   })
 end
 
@@ -140,22 +156,64 @@ def normalize_function_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::
   children = resolved_children(tree, node)
   unless node.kind == SyntaxNodeKind::FunctionDef && node.name && children.size == 2 &&
          children[0].kind == SyntaxNodeKind::FunctionSignature && children[1].kind == SyntaxNodeKind::FunctionBody
-    raise ProjectionUnsupported.new("FunctionDef is outside the typed top-level empty-parameter subset")
+    raise ProjectionUnsupported.new("FunctionDef is outside the typed top-level simple-parameter subset")
   end
   signature_children = resolved_children(tree, children[0])
-  unless signature_children.size == 1
-    raise ProjectionUnsupported.new("FunctionSignature parameters are outside the empty-parameter subset")
+  unless !signature_children.empty? && signature_children.last.kind == SyntaxNodeKind::Path &&
+         signature_children[0...-1].all? { |parameter| parameter.kind == SyntaxNodeKind::Parameter }
+    raise ProjectionUnsupported.new("FunctionSignature is outside the typed simple-parameter subset")
+  end
+  return_type = normalize_type_path(tree, signature_children.last)
+  parameters = signature_children[0...-1].map do |parameter|
+    parameter_children = resolved_children(tree, parameter)
+    name = parameter.name || raise ProjectionUnsupported.new("Parameter has no name")
+    unless simple_block_parameter_name?(name) && parameter.value.nil? && parameter.call_form.nil? &&
+           parameter_children.size == 1 && parameter_children.first.kind == SyntaxNodeKind::Path
+      raise ProjectionUnsupported.new("Parameter is outside the simple-name Path-type subset")
+    end
+    jnode("parameter", {
+      "name" => jstr(name),
+      "type" => normalize_type_path(tree, parameter_children.first),
+    })
   end
   jnode("function_def", {
     "name"      => jstr(node.name.not_nil!),
     "signature" => jnode("function_signature", {
-      "parameters"  => jarr([] of JSON::Any),
-      "return_type" => normalize_type_path(tree, signature_children.first),
+      "parameters"  => jarr(parameters),
+      "return_type" => return_type,
     }),
     "body" => jnode("function_body", {
       "value" => normalize_body(tree, resolved_children(tree, children[1])),
     }),
   })
+end
+
+def normalize_prefix_loop(tree : SyntaxTree, node : SyntaxNode, polarity : String) : JSON::Any
+  children = resolved_children(tree, node)
+  expected_kind = polarity == "while" ? SyntaxNodeKind::While : SyntaxNodeKind::Until
+  unless node.kind == expected_kind && children.size == 2 && node.name.nil? && node.value.nil? &&
+         node.call_form.nil? && node.name_span.nil? && node.end_span.nil? && node.header_span.nil? &&
+         node.integer_literal.nil? && node.visibility.nil? && !node.path_is_absolute &&
+         !node.is_struct && !node.is_abstract && node.block_parameters.empty?
+    raise ProjectionUnsupported.new("prefix loop is outside the two-child source shape without metadata")
+  end
+  jnode("prefix_loop", {
+    "polarity"  => jstr(polarity),
+    "condition" => normalize(tree, children[0]),
+    "body"      => normalize(tree, children[1]),
+  })
+end
+
+def normalize_control_transfer(tree : SyntaxTree, node : SyntaxNode, expected_kind : SyntaxNodeKind, kind : String) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == expected_kind && (children.empty? || children.size == 1) &&
+         node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
+         !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+         node.end_span.nil? && node.integer_literal.nil? && node.block_parameters.empty? && node.header_span.nil?
+    raise ProjectionUnsupported.new("#{kind.capitalize} is outside the optional single-value source shape")
+  end
+  value = children.empty? ? JSON::Any.new(nil) : normalize(tree, children.first)
+  jnode("control_transfer", {"kind" => jstr(kind), "value" => value})
 end
 
 def normalize_rescue_arm(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
@@ -469,6 +527,16 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     normalize_function_definition(tree, node)
   when SyntaxNodeKind::MethodDef
     normalize_method_definition(tree, node)
+  when SyntaxNodeKind::While
+    normalize_prefix_loop(tree, node, "while")
+  when SyntaxNodeKind::Until
+    normalize_prefix_loop(tree, node, "until")
+  when SyntaxNodeKind::Return
+    normalize_control_transfer(tree, node, SyntaxNodeKind::Return, "return")
+  when SyntaxNodeKind::Break
+    normalize_control_transfer(tree, node, SyntaxNodeKind::Break, "break")
+  when SyntaxNodeKind::Next
+    normalize_control_transfer(tree, node, SyntaxNodeKind::Next, "next")
   when SyntaxNodeKind::CallWithBlock
     normalize_call_with_block(tree, node, children)
   when SyntaxNodeKind::ExceptionHandler

@@ -5,8 +5,9 @@ module AdamasV2
     @session : ParseSession
     @statement_body_parser : StatementBodyParser
     @prefix_conditionals : PrefixConditionalParser
+    @prefix_loops : PrefixLoopParser
 
-    def initialize(@session : ParseSession, @prefix_conditionals : PrefixConditionalParser)
+    def initialize(@session : ParseSession, @prefix_conditionals : PrefixConditionalParser, @prefix_loops : PrefixLoopParser)
       @statement_body_parser = StatementBodyParser.new(@session)
     end
 
@@ -18,23 +19,19 @@ module AdamasV2
       statements : StatementContinuation,
       postfix_conditions : ExpressionContinuation,
       if_conditions : ExpressionContinuation,
-      while_conditions : ExpressionContinuation,
+      prefix_loop_conditions : ExpressionContinuation,
     ) : NodeRef
       unless context.method_body?
         @session.unsupported(keyword.span, "method control form is outside its admitted context")
       end
-      if keyword.value == "while" && @session.in_call_block_scope?
-        @session.unsupported(keyword.span, "while is outside the method control slice inside call-block bodies")
-      end
-
       if keyword.kind.keyword?
         case keyword.value
         when "if"
           return parse_prefix_conditional(keyword, context, slot, if_conditions, statements)
         when "unless"
           return parse_prefix_conditional(keyword, context, slot, if_conditions, statements)
-        when "while"
-          return parse_while(keyword, slot, while_conditions, statements)
+        when "while", "until"
+          return parse_while(keyword, slot, prefix_loop_conditions, statements)
         when "return"
           return parse_return(keyword, context, expressions, postfix_conditions)
         when "break", "next"
@@ -129,38 +126,25 @@ module AdamasV2
       expressions : ExpressionContinuation,
       statements : StatementContinuation,
     ) : NodeRef
-      @session.consume_item
-      @session.with_nesting(keyword.span, "while") do
-        condition = expressions.call(StatementContext::MethodBody)
-        unless consume_separators
-          item = @session.current_item
-          @session.unsupported(item ? item.span : @session.eof_span, "while condition must be followed by a control separator")
-        end
-
-        body_slot = if slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
-                       @session.loop_transfer_method_host?
-                      StatementSlot::WhileBody
-                    else
-                      StatementSlot::ControlBody
-                    end
-        body = begin
+      body_slot = if slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
+                     @session.loop_transfer_method_host?
+                    StatementSlot::WhileBody
+                  else
+                    StatementSlot::ControlBody
+                  end
+      @prefix_loops.parse(
+        keyword,
+        StatementContext::MethodBody,
+        StatementContext::MethodBody,
+        body_slot,
+        expressions,
+        -> { consume_separators },
+        ->(body_context : StatementContext, parsed_slot : StatementSlot) do
           @session.with_loop_transfer_body_scope do
-            parse_body(["end"], statements, body_slot)
+            parse_body(["end"], statements, parsed_slot, body_context)
           end
         end
-        ending = consume_end!("while")
-        complete_span = @session.source_span(keyword.span.start_byte, ending.span.end_byte)
-        if body.empty?
-          @session.unsupported(complete_span, "empty while bodies are outside the method control slice")
-        end
-
-        body_ref = body_node(body, ending.span.start_byte)
-        @session.append(
-          SyntaxNodeKind::While,
-          complete_span,
-          children: [condition, body_ref]
-        )
-      end
+      )
     end
 
     private def parse_loop_transfer(
@@ -301,31 +285,6 @@ module AdamasV2
         end
       end
       separated
-    end
-
-    private def body_node(statements : Array(NodeRef), empty_anchor : Int64) : NodeRef
-      return statements.first if statements.size == 1
-      if statements.size > 1
-        first_span = @session.span_for(statements.first)
-        last_span = @session.span_for(statements.last)
-        return @session.append(
-          SyntaxNodeKind::Expressions,
-          @session.source_span(first_span.start_byte, last_span.end_byte),
-          children: statements
-        )
-      end
-      @session.append(SyntaxNodeKind::Nop, @session.source_span(empty_anchor, empty_anchor))
-    end
-
-    private def consume_end!(construct : String) : ParseToken
-      token = @session.current_token
-      if token && token.kind.keyword? && token.value == "end"
-        @session.consume_item.as(ParseToken)
-      elsif token
-        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close #{construct}")
-      end
     end
   end
 end

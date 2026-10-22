@@ -41,6 +41,7 @@ module AdamasV2
     @expressions : ExpressionParser
     @function_definition_parser : FunctionDefinitionParser
     @prefix_conditionals : PrefixConditionalParser
+    @prefix_loops : PrefixLoopParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
@@ -51,12 +52,13 @@ module AdamasV2
       @statement_body_parser = StatementBodyParser.new(@session)
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
       @prefix_conditionals = PrefixConditionalParser.new(@session)
+      @prefix_loops = PrefixLoopParser.new(@session)
       scalar_control_expression = ->(token : ParseToken, context : StatementContext, slot : StatementSlot?) do
         if token.kind.keyword? && token.value == "case"
           parse_case_statement(token, context, @session.loop_transfer_case_expression_authorized?)
         elsif token.kind.keyword? && token.value.in?("if", "unless")
           parse_prefix_conditional_expression(token, context, slot, proc_body_statements)
-        elsif token.kind.keyword? && token.value == "while" &&
+        elsif token.kind.keyword? && token.value.in?("while", "until") &&
               (context.top_level? || context.function_body? || context.control_body?)
           parse_while(token, context)
         else
@@ -66,7 +68,7 @@ module AdamasV2
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
       @function_definition_parser = FunctionDefinitionParser.new(@session, @expressions, -> { parse_function_body })
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
-      @control_flow = ControlFlowParser.new(@session, @prefix_conditionals)
+      @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
       @case_parser = CaseParser.new(@session)
       @begin_rescue_parser = BeginRescueParser.new(@session)
       @yield_statement_parser = YieldStatementParser.new(@session)
@@ -255,7 +257,7 @@ module AdamasV2
         )
       end
 
-      if context.method_body? && token.kind.keyword? && token.value.in?("while", "return", "break", "next")
+      if context.method_body? && token.kind.keyword? && token.value.in?("while", "until", "return", "break", "next")
         return @control_flow.parse_statement(
           token,
           context,
@@ -652,6 +654,7 @@ module AdamasV2
                 SyntaxNodeKind::If,
                 SyntaxNodeKind::Unless,
                 SyntaxNodeKind::While,
+                SyntaxNodeKind::Until,
                 SyntaxNodeKind::Case,
                 SyntaxNodeKind::WhenArm,
                 SyntaxNodeKind::WhenBody,
@@ -772,21 +775,18 @@ module AdamasV2
     end
 
     private def parse_while(open : ParseToken, context : StatementContext) : NodeRef
-      consume_item
-      @session.with_nesting(open.span, "while") do
-        condition = parse_expression(context)
-        unsupported_separator = !consume_control_separators
-        body_context = context.function_body? ? StatementContext::FunctionBody : StatementContext::ControlBody
-        statements = parse_control_body(["end"], body_context)
-        terminator = consume_control_end!("while")
-        complete_span = source_span(open.span.start_byte, terminator.span.end_byte)
-        if statements.empty? || unsupported_separator
-          unsupported(complete_span, "this valid while form is outside the bounded control slice")
+      body_context = context.function_body? ? StatementContext::FunctionBody : StatementContext::ControlBody
+      @prefix_loops.parse(
+        open,
+        context,
+        body_context,
+        StatementSlot::ControlBody,
+        ->(condition_context : StatementContext) { parse_expression(condition_context) },
+        -> { consume_control_separators },
+        ->(parse_context : StatementContext, slot : StatementSlot) do
+          parse_control_body(["end"], parse_context, statement_continuation, slot)
         end
-
-        body = body_node(statements)
-        @session.append(SyntaxNodeKind::While, complete_span, children: [condition, body.not_nil!])
-      end
+      )
     end
 
     private def consume_control_separators : Bool

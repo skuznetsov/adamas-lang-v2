@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 122-fixture corpus for whole-root normalized AST comparison: original controls, string/interpolation cases, measured range/operator/trivia cases, 15 measured exception-handler AST cases, four measured Pin syntax-error controls, one compositional nested-handler candidate for measurement, explicit projection coverage gaps, 13 measured call-block boundary fixtures, 13 measured call-block family fixtures, and four measured call-block separator fixtures",
-  "projection_schema": "common-control-ast-normalized/v5",
+  "purpose": "Frozen 149-fixture corpus for whole-root normalized AST comparison: original 122 controls and measured candidates plus 27 measured prefix-loop fixtures (18 mapped candidates, six Pin syntax-error controls, and three projection gaps)",
+  "projection_schema": "common-control-ast-normalized/v7",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -1128,6 +1128,249 @@
       "expected_pin_parser_status": "ast",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-separator-pin4-do_header_two_comments_after_comma.cr",
       "comparison_role": "admitted_match_candidate"
+    },
+    {
+      "id": "prefix-loop-01-nominal_while",
+      "path": "fixtures/prefix-loop-01-nominal_while.cr",
+      "bytes": 90,
+      "sha256": "b85bf3c55586520615bd3a91101cec66e86a1165d106f38e52d96b0ae999cbe8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-02-nominal_until",
+      "path": "fixtures/prefix-loop-02-nominal_until.cr",
+      "bytes": 90,
+      "sha256": "6111b9a15f197ac4d16903e057bd428f9dc222118e3c487beb96c71cf181d842",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-03-mixed_nested_transfers",
+      "path": "fixtures/prefix-loop-03-mixed_nested_transfers.cr",
+      "bytes": 140,
+      "sha256": "90d023b97e89c913e1093a6c1d748e7037477c23c948544499b26cf4112043e5",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-04-return_under_until_if",
+      "path": "fixtures/prefix-loop-04-return_under_until_if.cr",
+      "bytes": 153,
+      "sha256": "42c81982ebbb78f65039029c180b9096946916b0f2beab414d16770766be4c36",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-05-empty_until",
+      "path": "fixtures/prefix-loop-05-empty_until.cr",
+      "bytes": 73,
+      "sha256": "83d64212efc0f98715dc249b630911eb258f0c5a07ded578ee553a4624c2022d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-06-semicolon_until",
+      "path": "fixtures/prefix-loop-06-semicolon_until.cr",
+      "bytes": 80,
+      "sha256": "b12fb2509c02bdd10fa39ec9467081751075756c80f885f520e2b7eab7331ca2",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-07-until_inside_call_block",
+      "path": "fixtures/prefix-loop-07-until_inside_call_block.cr",
+      "bytes": 137,
+      "sha256": "4a8314d7f42c33dddcffddbc93a8dad9a893cc6f23ce97e9fa9518e6909a8d7d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-08-missing_end",
+      "path": "fixtures/prefix-loop-08-missing_end.cr",
+      "bytes": 78,
+      "sha256": "1a693d9966b01d7258f0b68bf0033864d48d3f6d074bc80a5c28d08f3b2fb7aa",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-09-until_do_separator",
+      "path": "fixtures/prefix-loop-09-until_do_separator.cr",
+      "bytes": 94,
+      "sha256": "3ca2ca31df0d18e9ad58192b606b3f1e7638785582eda7236074c7c33a6c3011",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-10-empty_polarity_pair",
+      "path": "fixtures/prefix-loop-10-empty_polarity_pair.cr",
+      "bytes": 109,
+      "sha256": "cbdbdb1eacd15d9c8eaff942798b988d87a3f5387435caf759d94414df8f868f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-11-both_polarities_in_call_block",
+      "path": "fixtures/prefix-loop-11-both_polarities_in_call_block.cr",
+      "bytes": 198,
+      "sha256": "295b7da65aeeb53521f01d92315469a34c92e0ca827a99dca1cbdbbba3b271f1",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-12-outer_while_inner_until_block",
+      "path": "fixtures/prefix-loop-12-outer_while_inner_until_block.cr",
+      "bytes": 215,
+      "sha256": "5a8c9a4bc82c051d782b6668f4e8210998f094940fe3bec193c6beb85301ded4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-13-outer_until_inner_while_block",
+      "path": "fixtures/prefix-loop-13-outer_until_inner_while_block.cr",
+      "bytes": 215,
+      "sha256": "c6cda186306ec6c3192ce27e5ddf011e7de2021d48fee06b624ab1e908283d72",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-14-while_variable_do",
+      "path": "fixtures/prefix-loop-14-while_variable_do.cr",
+      "bytes": 107,
+      "sha256": "97e1ce251ed902c93613ccd20921f426959dc8032e5d749d421a2ddf0a62eb33",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-15-until_variable_do",
+      "path": "fixtures/prefix-loop-15-until_variable_do.cr",
+      "bytes": 107,
+      "sha256": "d2c3d6cdce6449fc9d2db47c0de502f4a22c8e8af74b4207cd67c747b69c1523",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-16-while_call_do",
+      "path": "fixtures/prefix-loop-16-while_call_do.cr",
+      "bytes": 114,
+      "sha256": "32d37e730970843613bdd9daf1d4a3523384e43bbf38283e7a5fdbd2e4d31921",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-17-until_call_do",
+      "path": "fixtures/prefix-loop-17-until_call_do.cr",
+      "bytes": 114,
+      "sha256": "cb7449b6964b4c2e6c155f295a9f49b7d319ca8b31cc81fc3d5bb1252ab6e5a5",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-18-outer_loop_block_no_inner",
+      "path": "fixtures/prefix-loop-18-outer_loop_block_no_inner.cr",
+      "bytes": 160,
+      "sha256": "836b826da3ba6fe8e24ef611a4202849a9bd7ba1f78e06590f0206fe62d9c572",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-19-outer_loop_proc_no_inner",
+      "path": "fixtures/prefix-loop-19-outer_loop_proc_no_inner.cr",
+      "bytes": 124,
+      "sha256": "e652d72f1b03a6b66e5f9b5208ea5c04506c4b8d19775e4e8d32edcb162bfe0b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-20-top_level_until",
+      "path": "fixtures/prefix-loop-20-top_level_until.cr",
+      "bytes": 17,
+      "sha256": "ce2390094a723a98c075054b4a4c73e078d729721c17715856e8897642bb9f6e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-21-function_body_until",
+      "path": "fixtures/prefix-loop-21-function_body_until.cr",
+      "bytes": 77,
+      "sha256": "c5ca007c067c576d6dd8897bfef40996f1f1beb9af75f13d55b41131da7485f9",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-22-condition_assignment_both_polarities",
+      "path": "fixtures/prefix-loop-22-condition_assignment_both_polarities.cr",
+      "bytes": 241,
+      "sha256": "e3e779fbc4c016bf7dd3345f91959b6174759ec9a6b1c8ea30cbe8594a70392c",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/prefix_loop_spec.cr"
+    },
+    {
+      "id": "prefix-loop-23-parser_slice_empty_while",
+      "path": "fixtures/prefix-loop-23-parser_slice_empty_while.cr",
+      "bytes": 16,
+      "sha256": "36f15c8b1a48547265032d99c560506d1e313c0419d88fd5f699882a1be4953b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/parser_slice_spec.cr"
+    },
+    {
+      "id": "prefix-loop-24-direct_self_callback_while",
+      "path": "fixtures/prefix-loop-24-direct_self_callback_while.cr",
+      "bytes": 172,
+      "sha256": "5e2b35a6cab983d7b3e76b2f3b168a74caae0c336df9126e34a4f1c4c35edfb5",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "spec/frontend/direct_self_while_transfer_spec.cr"
+    },
+    {
+      "id": "prefix-loop-25-class_variable_empty_method_while",
+      "path": "fixtures/prefix-loop-25-class_variable_empty_method_while.cr",
+      "bytes": 60,
+      "sha256": "5a2d6a93e44c5dffe56f73a8803b1f94dd2625d70b19ce0a148ede517f40c58b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/class_variable_call_block_spec.cr"
+    },
+    {
+      "id": "prefix-loop-26-method_while_if_callback",
+      "path": "fixtures/prefix-loop-26-method_while_if_callback.cr",
+      "bytes": 172,
+      "sha256": "4d411f94f3986a9b83e848ee90e4046ded49082c662b1741fe88d5f2f73a5082",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/method_while_spec.cr"
+    },
+    {
+      "id": "prefix-loop-27-case_callback_while_break",
+      "path": "fixtures/prefix-loop-27-case_callback_while_break.cr",
+      "bytes": 216,
+      "sha256": "1897e9d4d755924f7678c3bc59939306c1dd47eef0fe70a96834e2f2a2ce1d5f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "spec/frontend/case_when_while_body_spec.cr"
     }
   ],
   "proposed_repository_paths": [

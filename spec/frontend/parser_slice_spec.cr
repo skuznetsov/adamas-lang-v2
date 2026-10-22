@@ -1023,19 +1023,36 @@ describe AdamasV2::Parser do
     parser_slice_assert_prefix_if_with_both_arms_empty("if true; end")
   end
 
-  it "rejects missing terminators before classifying valid unsupported control forms" do
+  it "rejects missing terminators and publishes an empty While body at its end anchor" do
     {
       "if true; 1"                     => AdamasV2::ParseStatus::Rejected,
       "if true; else; 2"               => AdamasV2::ParseStatus::Rejected,
       "while false; 1"                 => AdamasV2::ParseStatus::Rejected,
       "if true; then; 1; else; 2; end" => AdamasV2::ParseStatus::Rejected,
-      "while false; end"               => AdamasV2::ParseStatus::Unsupported,
+      "while false; end"               => AdamasV2::ParseStatus::Complete,
       "if true 1 else 2 end"           => AdamasV2::ParseStatus::Unsupported,
     }.each do |source, expected_status|
       result = parser_slice_result(source)
       result.status.should eq(expected_status)
       result.tree.should be_nil unless expected_status.complete?
     end
+
+    empty_while_source = "while false; end"
+    empty_while_result = parser_slice_result(empty_while_source)
+    empty_while_result.status.should eq(AdamasV2::ParseStatus::Complete)
+    empty_while_tree = empty_while_result.tree.not_nil!
+    empty_while = empty_while_tree.resolve(empty_while_tree.root)
+    empty_while.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    empty_while.children.size.should eq(2)
+    empty_while_tree.resolve(empty_while.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    empty_while_body = empty_while_tree.resolve(empty_while.children.last)
+    empty_while_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    empty_while_body.children.should be_empty
+    empty_while_end_start = empty_while.span.end_byte - "end".bytesize.to_i64
+    empty_while_end = AdamasV2::SourceSpan.new(empty_while_result.revision, empty_while_end_start, empty_while.span.end_byte)
+    parser_span_text(empty_while_end, empty_while_result.revision).should eq("end")
+    empty_while_body.span.start_byte.should eq(empty_while_end_start)
+    empty_while_body.span.end_byte.should eq(empty_while_end_start)
 
     {"if true; 1", "if true; else; 2", "while false; 1"}.each do |source|
       result = parser_slice_result(source)

@@ -103,6 +103,7 @@ module AdamasV2
     ExceptionHandler
     ExceptionElseArm
     ExceptionEnsureArm
+    Until
   end
 
   enum CallForm

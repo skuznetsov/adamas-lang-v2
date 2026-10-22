@@ -8,10 +8,17 @@ module AdamasV2
     @nodes : Array(SyntaxNode)
     @layout : SyntaxSourceLayout
     @postfix_control_source_edge_fact : PostfixControlSourceEdgeFact
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
 
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
+    )
       @layout = SyntaxSourceLayout.new(@revision)
       @postfix_control_source_edge_fact = PostfixControlSourceEdgeFact.new(@nodes, @layout)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision))
     end
 
     def self.valid?(
@@ -19,8 +26,9 @@ module AdamasV2
       nodes : Array(SyntaxNode),
       transfer_index : Int32,
       parents : Array(Int32),
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     ) : Bool
-      new(revision, nodes).valid?(transfer_index, parents)
+      new(revision, nodes, prefix_loop_source_shape_validator).valid?(transfer_index, parents)
     end
 
     def valid?(transfer_index : Int32, parents : Array(Int32)) : Bool
@@ -45,7 +53,7 @@ module AdamasV2
           return false unless body_child?(parent, child_slot) &&
                               valid_traversed_control_source_edges?(parent_index, parents)
           current_index = parent_index
-        elsif parent.kind.while?
+        elsif parent.kind.while? || parent.kind.until?
           return false unless child_slot == 1 && valid_while_source_shape?(parent_index, parents)
           return direct_method_while_owner?(parent_index, parents)
         else
@@ -90,8 +98,8 @@ module AdamasV2
         return parent.children.size == 1 && slot == 0
       end
 
-      if parent.kind.while?
-        return parent.children.size == 2 && slot == 1
+      if parent.kind.while? || parent.kind.until?
+        return parent.children.size == 2 && slot == 1 && @prefix_loop_source_shape_validator.valid_loop?(parent)
       end
 
       if parent.kind.in?(SyntaxNodeKind::If, SyntaxNodeKind::Unless)
@@ -151,7 +159,8 @@ module AdamasV2
 
     private def direct_method_while_owner?(while_index : Int32, parents : Array(Int32)) : Bool
       while_node = @nodes[while_index]?
-      return false unless while_node && while_node.kind.while?
+      return false unless while_node && (while_node.kind.while? || while_node.kind.until?) &&
+                          @prefix_loop_source_shape_validator.valid_loop?(while_node)
       statement_parent_index = parents[while_index]?
       return false unless statement_parent_index && valid_index?(statement_parent_index)
       statement_parent = @nodes[statement_parent_index]
@@ -188,21 +197,11 @@ module AdamasV2
     private def valid_while_source_shape?(index : Int32, parents : Array(Int32)) : Bool
       return false unless valid_index?(index)
       node = @nodes[index]
-      return false unless node.kind.while? && node.children.size == 2 && plain_node?(node) &&
-                          node.span.end_byte >= node.span.start_byte + 8
-      condition = child_node(node.children[0], index, parents)
-      body = child_node(node.children[1], index, parents)
-      return false unless condition && body && condition.span.start_byte < condition.span.end_byte &&
-                          body.span.start_byte < body.span.end_byte
-
-      end_start = node.span.end_byte - 3
-      @layout.keyword_matches_at?(node.span.start_byte, "while") &&
-        @layout.keyword_matches_at?(end_start, "end") &&
-        @layout.skip_complete_syntax_trivia(node.span.start_byte + 5, condition.span.start_byte) == condition.span.start_byte &&
-        condition.span.end_byte <= body.span.start_byte &&
-        complete_statement_separator?(condition.span.end_byte, body.span.start_byte) &&
-        body.span.end_byte <= end_start &&
-        complete_statement_separator?(body.span.end_byte, end_start)
+      return false unless (node.kind.while? || node.kind.until?) && node.children.size == 2 && plain_node?(node)
+      node.children.all? do |child_ref|
+        child_index = child_ref.index.to_i32
+        child_index >= 0 && child_index < @nodes.size && parents[child_index]? == index
+      end && @prefix_loop_source_shape_validator.valid_loop?(node)
     end
 
     private def complete_statement_separator?(start_byte : Int64, end_byte : Int64) : Bool

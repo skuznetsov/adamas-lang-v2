@@ -99,12 +99,18 @@ describe "local compound assignment syntax" do
     span.end_byte.should eq(operator_start + 2)
   end
 
-  it "classifies receiver targets and keeps unadmitted indexed compound syntax tree-free" do
+  it "keeps receiver-property and unadmitted indexed compound syntax tree-free" do
     receiver_source = "class Probe\n  def update(receiver : Int32) : Int32\n    receiver.to_s += 1\n  end\nend"
     receiver = local_op_assignment_result(receiver_source)
-    receiver.status.should eq(AdamasV2::ParseStatus::Rejected), receiver.issue.try(&.message)
+    receiver.status.should eq(AdamasV2::ParseStatus::Unsupported), receiver.issue.try(&.message)
     receiver.tree.should be_nil
-    receiver.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    receiver.root.should be_nil
+    receiver_issue = receiver.issue.not_nil!
+    receiver_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    receiver_operator_start = receiver_source.index("+=").not_nil!.to_i64
+    receiver_issue_span = receiver_issue.range.as(AdamasV2::SourceSpan)
+    receiver_issue_span.start_byte.should eq(receiver_operator_start)
+    receiver_issue_span.end_byte.should eq(receiver_operator_start + 2)
 
     index_source = "class Probe\n  def update(values : Array(Int32)) : Int32\n    values[0] += 1\n  end\nend"
     indexed = local_op_assignment_result(index_source)

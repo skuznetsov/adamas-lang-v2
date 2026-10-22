@@ -6,10 +6,12 @@ module AdamasV2
   private class SyntaxTreeValidator
     @shape_validator : SyntaxNodeShapeValidator?
     @if_chain_source_index : IfChainSourceIndex?
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator?
 
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, @nodes : Array(SyntaxNode))
       @shape_validator = nil.as(SyntaxNodeShapeValidator?)
       @if_chain_source_index = nil.as(IfChainSourceIndex?)
+      @prefix_loop_source_shape_validator = nil.as(PrefixLoopSourceShapeValidator?)
       @layout = SyntaxSourceLayout.new(@revision)
     end
 
@@ -91,8 +93,19 @@ module AdamasV2
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @if_chain_source_index = IfChainSourceIndex.new(@revision)
+      @prefix_loop_source_shape_validator = PrefixLoopSourceShapeValidator.new(
+        @revision,
+        @layout,
+        @nodes,
+        @if_chain_source_index.not_nil!,
+      )
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
-      @shape_validator = SyntaxNodeShapeValidator.new(@revision, @nodes, call_block_source_shape_validator)
+      @shape_validator = SyntaxNodeShapeValidator.new(
+        @revision,
+        @nodes,
+        call_block_source_shape_validator,
+        @prefix_loop_source_shape_validator.not_nil!,
+      )
       @nodes.each do |node|
         node_refs = node.children
         children = [] of SyntaxNode
@@ -148,7 +161,8 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        call_block_source_shape_validator
+        call_block_source_shape_validator,
+        prefix_loop_source_shape_validator: @prefix_loop_source_shape_validator.not_nil!,
       )
       authenticated_brace_call_block_routes = call_block_owner.validate_ownership!(parent_index)
       authenticated_common_call_block_routes = call_block_owner.common_owner_route_mask
@@ -183,7 +197,12 @@ module AdamasV2
         authenticated_common_call_block_routes
       )
       CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
-      LoopTransferOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
+      LoopTransferOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        @prefix_loop_source_shape_validator.not_nil!,
+      ).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       AssignmentSourceAssociationValidator.new(@nodes, parent_index).validate!
@@ -199,7 +218,8 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        @if_chain_source_index.not_nil!
+        @if_chain_source_index.not_nil!,
+        @prefix_loop_source_shape_validator.not_nil!,
       ).validate_ownership!(parent_index, if_chain_members)
 
       receiver_brace_members = ReceiverBracePostfixControlOwnerValidator.new(
@@ -210,7 +230,8 @@ module AdamasV2
         @if_chain_source_index.not_nil!,
         if_chain_members,
         visibility_receiver_method_owner_facts,
-        authenticated_brace_call_block_routes
+        authenticated_brace_call_block_routes,
+        @prefix_loop_source_shape_validator.not_nil!,
       ).validate_ownership!(parent_index)
 
       proc_if_consumer_members = IfProcConsumerProjection.new(
@@ -237,7 +258,8 @@ module AdamasV2
         call_block_source_shape_validator,
         exception_handler_owner,
         call_block_owner.parameter_names_by_method,
-        method_body_brace_call_block_routes
+        method_body_brace_call_block_routes,
+        @prefix_loop_source_shape_validator.not_nil!,
       ).validate!
 
       {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members}

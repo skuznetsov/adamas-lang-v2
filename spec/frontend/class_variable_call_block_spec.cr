@@ -584,9 +584,21 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_text(nested_result.revision, nested_return_node.span).should eq("return 1")
   end
 
-  it "keeps empty method while bodies outside the bounded slice" do
+  it "publishes an empty method While body as a Nop at its own end anchor" do
     source = "class LoopOwner\n  def run\n    while false\n    end\n  end\nend\n"
-    class_variable_call_block_unsupported!(source, "empty method while body")
+    result = class_variable_call_block_complete!(source, "empty method while body")
+    tree = result.tree.not_nil!
+    loop_node = tree.nodes.find(&.kind.while?).not_nil!
+    loop_node.children.size.should eq(2)
+    tree.resolve(loop_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    body = tree.resolve(loop_node.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    body.children.should be_empty
+    ending_start = loop_node.span.end_byte - "end".bytesize.to_i64
+    ending = AdamasV2::SourceSpan.new(result.revision, ending_start, loop_node.span.end_byte)
+    class_variable_call_block_text(result.revision, ending).should eq("end")
+    body.span.start_byte.should eq(ending_start)
+    body.span.end_byte.should eq(ending_start)
   end
 
   it "preserves Var classification for a local with the same spelling as the implicit call" do

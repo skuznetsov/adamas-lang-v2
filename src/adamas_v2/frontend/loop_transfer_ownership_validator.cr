@@ -6,9 +6,17 @@ module AdamasV2
     @nodes : Array(SyntaxNode)
     @root : NodeRef
     @layout : SyntaxSourceLayout
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
 
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      @root : NodeRef,
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
+    )
       @layout = SyntaxSourceLayout.new(@revision)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision))
     end
 
     def first_unadmitted : SyntaxNode?
@@ -32,7 +40,13 @@ module AdamasV2
     private def admitted_transfer?(index : Int32, parents : Array(Int32)) : Bool
       return false unless parents.size == @nodes.size && index >= 0 && index < @nodes.size
       valid_statement_location?(index, parents, false, false, 0) ||
-        DirectSelfWhileTransferOwnerFact.valid?(@revision, @nodes, index, parents)
+        DirectSelfWhileTransferOwnerFact.valid?(
+          @revision,
+          @nodes,
+          index,
+          parents,
+          @prefix_loop_source_shape_validator,
+        )
     end
 
     # Walk only statement-body child edges. `in_while_body` is the sole
@@ -68,8 +82,8 @@ module AdamasV2
         return valid_statement_location?(parent_index, parents, in_while_body, in_case_arm, remaining + 1)
       end
 
-      if parent.kind.while?
-        return false unless child_index == 1
+      if parent.kind.while? || parent.kind.until?
+        return false unless child_index == 1 && @prefix_loop_source_shape_validator.valid_loop?(parent)
         return valid_statement_location?(parent_index, parents, true, in_case_arm, remaining + 1)
       end
 
@@ -230,8 +244,8 @@ module AdamasV2
         return valid_callback_statement_location?(parent_index, parents, remaining + 1)
       end
 
-      if parent.kind.while?
-        return false unless child_index == 1
+      if parent.kind.while? || parent.kind.until?
+        return false unless child_index == 1 && @prefix_loop_source_shape_validator.valid_loop?(parent)
         return valid_callback_statement_location?(parent_index, parents, remaining + 1)
       end
 

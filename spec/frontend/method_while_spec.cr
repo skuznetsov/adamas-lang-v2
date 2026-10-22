@@ -177,19 +177,6 @@ private def method_while_fake_control_wrapper_nodes(
   nodes
 end
 
-private def method_while_assert_no_tree_inside_call_block!(source : String) : Nil
-  result = method_while_parse(source)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-  result.tree.should be_nil
-  result.root.should be_nil
-  issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-  issue.range.start_byte.should eq(source.index("while false").not_nil!.to_i64)
-  issue.range.end_byte.should eq(issue.range.start_byte + "while".bytesize)
-  issue.range.should be_a(AdamasV2::SourceSpan)
-  method_while_source_text(result, issue.range.as(AdamasV2::SourceSpan)).should eq("while")
-end
-
 describe "method-body while boundary" do
   it "keeps nested method-level if and while nodes source-owned with ordered children" do
     source = <<-CRYSTAL
@@ -251,7 +238,7 @@ describe "method-body while boundary" do
     tree.nodes.each { |node| node.span.validate_for!(result.revision) }
   end
 
-  it "refuses direct, if-nested, and unless-nested while inside do blocks without publishing a tree" do
+  it "admits direct, if-nested, and unless-nested While inside do blocks with source-owned spans" do
     sources = [
       <<-CRYSTAL,
         class MethodWhileCallBlockProbe
@@ -301,7 +288,38 @@ describe "method-body while boundary" do
         CRYSTAL
     ]
 
-    sources.each { |source| method_while_assert_no_tree_inside_call_block!(source) }
+    sources.each do |source|
+      result = method_while_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      tree.nodes.count(&.kind.call_with_block?).should eq(1)
+      tree.nodes.count(&.kind.while?).should eq(2)
+      call_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+      block = tree.resolve(call_block.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      loop_node = tree.nodes.find do |candidate|
+        candidate.kind.while? && candidate.span.start_byte >= block.span.start_byte && candidate.span.end_byte <= block.span.end_byte
+      end.not_nil!
+      loop_node.children.size.should eq(2)
+      condition = tree.resolve(loop_node.children.first)
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+      condition.value.should eq("false")
+      loop_body = tree.resolve(loop_node.children.last)
+      loop_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      loop_body.value.should eq("1")
+      (loop_node.span.start_byte >= block.span.start_byte).should be_true
+      (loop_node.span.end_byte <= block.span.end_byte).should be_true
+      method_while_source_text(result, loop_node.span).should start_with("while false")
+      loop_end_start = loop_node.span.end_byte - "end".bytesize.to_i64
+      loop_end = AdamasV2::SourceSpan.new(result.revision, loop_end_start, loop_node.span.end_byte)
+      method_while_source_text(result, loop_end).should eq("end")
+      method_while_source_text(result, block.end_span.not_nil!).should eq("end")
+      outside_loop = tree.nodes.find do |candidate|
+        candidate.kind.while? && candidate.ref != loop_node.ref
+      end.not_nil!
+      outside_loop.span.start_byte.should be > call_block.span.end_byte
+    end
   end
 
   it "restores method-level while admission after an ordinary do block" do

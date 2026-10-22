@@ -62,13 +62,34 @@ def exception_handler(protected=None, rescues=None, else_arm=None, ensure_arm=No
     }
 
 
-def method_definition(name, body):
+def method_definition(name, body, parameters=None, return_type=None):
     return {
         "tag": "method_def",
         "name": name,
-        "signature": {"tag": "method_signature", "parameters": [], "return_type": None},
+        "signature": {
+            "tag": "method_signature",
+            "parameters": [] if parameters is None else parameters,
+            "return_type": return_type,
+        },
         "body": {"tag": "method_body", "value": body},
     }
+
+
+def function_definition(name, body, parameters, return_type):
+    return {
+        "tag": "function_def",
+        "name": name,
+        "signature": {"tag": "function_signature", "parameters": parameters, "return_type": return_type},
+        "body": {"tag": "function_body", "value": body},
+    }
+
+
+def prefix_loop(polarity, condition, body):
+    return {"tag": "prefix_loop", "polarity": polarity, "condition": condition, "body": body}
+
+
+def control_transfer(kind, value=None):
+    return {"tag": "control_transfer", "kind": kind, "value": value}
 
 
 def class_definition(name, members):
@@ -131,7 +152,7 @@ def fixture_manifest(source=SOURCE):
         "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v5",
+        "projection_schema": "common-control-ast-normalized/v7",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -620,7 +641,7 @@ class ComparatorContractTests(unittest.TestCase):
 
         malformed = root(class_definition(type_path("Example"), [method_definition("run", var("work"))]), kind="class_def")
         malformed["value"]["body"]["members"][0]["signature"]["parameters"].append(var("unexpected"))
-        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed)]), "empty-parameter subset")
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed)]), "must retain a parameter node")
 
         malformed = root(class_definition(type_path("Example"), [method_definition("run", var("work"))]), kind="class_def")
         malformed["value"]["body"]["members"][0]["signature"]["surprise"] = True
@@ -681,8 +702,8 @@ class ComparatorContractTests(unittest.TestCase):
     def test_compositional_nested_handler_fixture_is_frozen_as_a_whole_root_input(self):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v5")
-        self.assertEqual(len(manifest["fixtures"]), 122)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v7")
+        self.assertEqual(len(manifest["fixtures"]), 149)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -695,7 +716,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 122)
+        self.assertEqual(len(rows), 149)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
@@ -706,7 +727,7 @@ class ComparatorContractTests(unittest.TestCase):
             ("call-block-separator-pin4-brace_header_two_comments_after_comma", 130, "2837505090e59b209237571f20a0512894aa244d7f08df08334a07ff78542592"),
             ("call-block-separator-pin4-do_header_two_comments_after_comma", 133, "0e916ca13bc77e55820d3abbd94fe2ab4fa7f0f98c91e3129bcbce8393b34678"),
         )
-        actual = rows[118:]
+        actual = rows[118:122]
         self.assertEqual([row["id"] for row in actual], [item[0] for item in expected])
         for row, (fixture_id, size, digest) in zip(actual, expected):
             with self.subTest(fixture=fixture_id):
@@ -717,6 +738,52 @@ class ComparatorContractTests(unittest.TestCase):
                 self.assertEqual(row["comparison_role"], "admitted_match_candidate")
                 self.assertEqual(len(source), size)
                 self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+
+    def test_prefix_loop_fixtures_are_an_append_only_measured_extension(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 149)
+        prefix = rows[:122]
+        self.assertEqual(
+            hashlib.sha256(json.dumps(prefix, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "9771da8ac21258956181a832334401b55fc4ae454677de198b20b148c50e4f5c",
+        )
+        added = rows[122:]
+        expected_ids = [
+            "prefix-loop-01-nominal_while", "prefix-loop-02-nominal_until",
+            "prefix-loop-03-mixed_nested_transfers", "prefix-loop-04-return_under_until_if",
+            "prefix-loop-05-empty_until", "prefix-loop-06-semicolon_until",
+            "prefix-loop-07-until_inside_call_block", "prefix-loop-08-missing_end",
+            "prefix-loop-09-until_do_separator", "prefix-loop-10-empty_polarity_pair",
+            "prefix-loop-11-both_polarities_in_call_block", "prefix-loop-12-outer_while_inner_until_block",
+            "prefix-loop-13-outer_until_inner_while_block", "prefix-loop-14-while_variable_do",
+            "prefix-loop-15-until_variable_do", "prefix-loop-16-while_call_do",
+            "prefix-loop-17-until_call_do", "prefix-loop-18-outer_loop_block_no_inner",
+            "prefix-loop-19-outer_loop_proc_no_inner", "prefix-loop-20-top_level_until",
+            "prefix-loop-21-function_body_until", "prefix-loop-22-condition_assignment_both_polarities",
+            "prefix-loop-23-parser_slice_empty_while", "prefix-loop-24-direct_self_callback_while",
+            "prefix-loop-25-class_variable_empty_method_while", "prefix-loop-26-method_while_if_callback",
+            "prefix-loop-27-case_callback_while_break",
+        ]
+        self.assertEqual([row["id"] for row in added], expected_ids)
+        admitted = {expected_ids[index - 1] for index in (*range(1, 8), *range(10, 14), 18, 20, 21, 22, 23, 25, 26)}
+        syntax_errors = {expected_ids[index - 1] for index in (8, 9, 14, 15, 16, 17)}
+        gaps = {expected_ids[index - 1] for index in (19, 24, 27)}
+        for row in added:
+            fixture_id = row["id"]
+            if fixture_id in admitted:
+                expected = ("ast", "admitted_match_candidate")
+            elif fixture_id in syntax_errors:
+                expected = ("syntax_error", "common_control")
+            else:
+                expected = ("ast", "coverage_gap")
+                self.assertIn(fixture_id, gaps)
+            with self.subTest(fixture=fixture_id):
+                source = (packet / row["path"]).read_bytes()
+                self.assertEqual((row["expected_pin_parser_status"], row["comparison_role"]), expected)
+                self.assertEqual(row["bytes"], len(source))
+                self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
 
     def test_interpolation_does_not_rewrite_a_bare_call_as_a_variable(self):
         pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": [], "block": None}]), kind="interpolated")
@@ -897,6 +964,125 @@ class ComparatorContractTests(unittest.TestCase):
         path.rename(real)
         path.symlink_to(real.name)
         self.assert_contract_error(lambda: diff.authenticate_fixtures(self.manifest, self.root), "symlink")
+
+
+class PrefixLoopProjectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "fixtures").mkdir()
+        (self.root / "fixtures/08-top-level-case-subject-if.cr").write_bytes(SOURCE)
+        self.manifest = fixture_manifest()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def compare_values(self, pin_value, candidate_value, kind):
+        pin = pin_record(root(pin_value, kind=kind))
+        candidate = candidate_record(root(candidate_value, kind=kind))
+        return diff.compare_records(self.manifest, self.root, [pin], [candidate])["results"][0]
+
+    def test_loop_polarity_condition_order_and_literal_payload_are_preserved(self):
+        expected = prefix_loop("while", var("keep_going"), number("1"))
+        self.assertEqual(self.compare_values(expected, expected, "prefix_loop")["outcome"], "match")
+        variants = (
+            prefix_loop("until", var("keep_going"), number("1")),
+            prefix_loop("while", number("1"), var("keep_going")),
+            prefix_loop("while", var("keep_going"), number("2")),
+        )
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.assertEqual(self.compare_values(expected, variant, "prefix_loop")["outcome"], "ast_shape_mismatch")
+
+        for malformed in (
+            {"tag": "prefix_loop", "polarity": "other", "condition": var("keep_going"), "body": number("1")},
+            {"tag": "prefix_loop", "polarity": "while", "condition": var("keep_going"), "body": number("1"), "end": "end"},
+        ):
+            with self.subTest(malformed=malformed):
+                with self.assertRaises(diff.ContractError):
+                    self.compare_values(malformed, malformed, "prefix_loop")
+
+    def test_control_transfer_kind_value_and_grouped_value_order_are_preserved(self):
+        empty_transfer = control_transfer("next")
+        self.assertEqual(self.compare_values(empty_transfer, empty_transfer, "control_transfer")["outcome"], "match")
+        single_value = control_transfer("return", number("1"))
+        self.assertEqual(self.compare_values(single_value, single_value, "control_transfer")["outcome"], "match")
+
+        expected = control_transfer("break", {"tag": "seq", "items": [var("first"), var("second")]})
+        self.assertEqual(self.compare_values(expected, expected, "control_transfer")["outcome"], "match")
+        variants = (
+            control_transfer("next", {"tag": "seq", "items": [var("first"), var("second")]}),
+            control_transfer("return", {"tag": "seq", "items": [var("first"), var("second")]}),
+            control_transfer("break", {"tag": "seq", "items": [var("second"), var("first")]}),
+            control_transfer("break", {"tag": "seq", "items": [var("first"), var("changed")]}),
+            control_transfer("break"),
+        )
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.assertEqual(self.compare_values(expected, variant, "control_transfer")["outcome"], "ast_shape_mismatch")
+
+    def test_control_transfer_projection_rejects_unknown_kinds_and_extra_fields(self):
+        invalid = (
+            {"tag": "control_transfer", "kind": "throw", "value": None},
+            {"tag": "control_transfer", "kind": "break", "value": None, "target": "outer"},
+        )
+        for value in invalid:
+            with self.subTest(value=value):
+                with self.assertRaises(diff.ContractError):
+                    self.compare_values(value, value, "control_transfer")
+
+    def test_method_parameters_retain_name_order_type_and_return_type(self):
+        first = {"tag": "parameter", "name": "left", "type": type_path("Int32")}
+        second = {"tag": "parameter", "name": "right", "type": type_path("String")}
+        expected = method_definition("combine", var("left"), [first, second], type_path("Bool"))
+        variants = (
+            method_definition("combine", var("left"), [{**first, "name": "other"}, second], type_path("Bool")),
+            method_definition("combine", var("left"), [second, first], type_path("Bool")),
+            method_definition("combine", var("left"), [first, {**second, "type": type_path("Bytes")}], type_path("Bool")),
+            method_definition("combine", var("left"), [first, second], type_path("Int32")),
+        )
+        whole_root = lambda method: class_definition(type_path("Widget"), [method])
+        self.assertEqual(self.compare_values(whole_root(expected), whole_root(expected), "class_def")["outcome"], "match")
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.assertEqual(self.compare_values(whole_root(expected), whole_root(variant), "class_def")["outcome"], "ast_shape_mismatch")
+
+    def test_function_parameters_retain_order_types_and_required_return_type(self):
+        first = {"tag": "parameter", "name": "source", "type": type_path("String")}
+        second = {"tag": "parameter", "name": "count", "type": type_path("Int32")}
+        expected = function_definition("copy", var("source"), [first, second], type_path("Bool"))
+        self.assertEqual(self.compare_values(expected, expected, "function_def")["outcome"], "match")
+        variants = (
+            function_definition("copy", var("source"), [second, first], type_path("Bool")),
+            function_definition("copy", var("source"), [{**first, "type": type_path("Bytes")}, second], type_path("Bool")),
+            function_definition("copy", var("source"), [{**first, "name": "input"}, second], type_path("Bool")),
+            function_definition("copy", var("source"), [first, second], type_path("UInt32")),
+        )
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.assertEqual(self.compare_values(expected, variant, "function_def")["outcome"], "ast_shape_mismatch")
+
+        missing_parameter_type = copy.deepcopy(expected)
+        missing_parameter_type["signature"]["parameters"][0]["type"] = None
+        self.assert_contract_error_for_value(missing_parameter_type, "function_def")
+        missing_return_type = copy.deepcopy(expected)
+        missing_return_type["signature"]["return_type"] = None
+        self.assert_contract_error_for_value(missing_return_type, "function_def")
+
+        method_with_default_metadata = method_definition(
+            "combine", var("left"), [{**first, "default": number("0")}, second], type_path("Bool"),
+        )
+        self.assert_contract_error_for_value(method_with_default_metadata, "method_def")
+
+    def test_nominal_sibling_method_order_is_not_erased(self):
+        expected = class_definition(type_path("Widget"), [method_definition("first", var("a")), method_definition("second", var("b"))])
+        reordered = class_definition(type_path("Widget"), [method_definition("second", var("b")), method_definition("first", var("a"))])
+        self.assertEqual(self.compare_values(expected, reordered, "class_def")["outcome"], "ast_shape_mismatch")
+
+    def assert_contract_error_for_value(self, value, kind):
+        row = pin_record(root(value, kind=kind))
+        with self.assertRaises(diff.ContractError):
+            diff.compare_records(self.manifest, self.root, [row], [candidate_record(row["normalized"])])
 
 
 if __name__ == "__main__":

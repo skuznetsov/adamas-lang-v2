@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v5"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v7"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -277,7 +277,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "exception_handler", "class_def", "function_def", "method_def"}:
+        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -339,6 +339,20 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             raise ContractError(f"{where}.exclusive must be boolean")
         child("left")
         child("right")
+    elif tag == "prefix_loop":
+        _exact_keys(node, {"tag", "polarity", "condition", "body"}, where)
+        polarity = _string(node["polarity"], f"{where}.polarity")
+        if polarity not in {"while", "until"}:
+            raise ContractError(f"{where}.polarity must retain while/until identity")
+        child("condition")
+        child("body")
+    elif tag == "control_transfer":
+        _exact_keys(node, {"tag", "kind", "value"}, where)
+        kind = _string(node["kind"], f"{where}.kind")
+        if kind not in {"return", "break", "next"}:
+            raise ContractError(f"{where}.kind must retain return/break/next identity")
+        if node["value"] is not None:
+            child("value")
     elif tag in {"and", "or"}:
         _exact_keys(node, {"tag", "left", "right"}, where)
         child("left")
@@ -438,10 +452,16 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             raise ContractError(f"{where} must retain method signature and body wrappers")
     elif tag == "method_signature":
         _exact_keys(node, {"tag", "parameters", "return_type"}, where)
-        if type(node["parameters"]) is not list or node["parameters"]:
-            raise ContractError(f"{where}.parameters is outside the empty-parameter subset")
+        if type(node["parameters"]) is not list:
+            raise ContractError(f"{where}.parameters must be an ordered list")
+        for index, parameter in enumerate(node["parameters"]):
+            validate_normalized(parameter, f"{where}.parameters[{index}]", depth + 1)
+            if parameter["tag"] != "parameter":
+                raise ContractError(f"{where}.parameters[{index}] must retain a parameter node")
         if node["return_type"] is not None:
-            raise ContractError(f"{where}.return_type is outside the untyped method subset")
+            child("return_type")
+            if node["return_type"]["tag"] != "type_path":
+                raise ContractError(f"{where}.return_type must be null or a type path")
     elif tag == "method_body":
         _exact_keys(node, {"tag", "value"}, where)
         child("value")
@@ -454,11 +474,23 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             raise ContractError(f"{where} must retain function signature and body wrappers")
     elif tag == "function_signature":
         _exact_keys(node, {"tag", "parameters", "return_type"}, where)
-        if type(node["parameters"]) is not list or node["parameters"]:
-            raise ContractError(f"{where}.parameters is outside the empty-parameter subset")
+        if type(node["parameters"]) is not list:
+            raise ContractError(f"{where}.parameters must be an ordered list")
+        for index, parameter in enumerate(node["parameters"]):
+            validate_normalized(parameter, f"{where}.parameters[{index}]", depth + 1)
+            if parameter["tag"] != "parameter" or parameter["type"] is None:
+                raise ContractError(f"{where}.parameters[{index}] must retain a typed parameter")
         child("return_type")
         if node["return_type"]["tag"] != "type_path":
             raise ContractError(f"{where}.return_type must retain a type path")
+    elif tag == "parameter":
+        _exact_keys(node, {"tag", "name", "type"}, where)
+        if not _simple_block_parameter_name(node["name"]):
+            raise ContractError(f"{where}.name is outside the simple parameter subset")
+        if node["type"] is not None:
+            child("type")
+            if node["type"]["tag"] != "type_path":
+                raise ContractError(f"{where}.type must be null or a type path")
     elif tag == "function_body":
         _exact_keys(node, {"tag", "value"}, where)
         child("value")

@@ -257,15 +257,34 @@ describe "Case in an ordinary method While body" do
     issue.message.should eq("receiver-qualified method requires a result restriction")
   end
 
-  it "keeps While inside a callback body Unsupported" do
+  it "admits a callback While with structured Case and Break ownership" do
     source = "module CaseWhileCallbackProbe\n  private class Scanner\n    private def scan\n      invoke do\n        while true\n          case 1\n          when 1\n            break\n          end\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("callback-owner", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("while is outside the method control slice inside call-block bodies")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    tree.nodes.count(&.kind.while?).should eq(1)
+    tree.nodes.count(&.kind.case?).should eq(1)
+    tree.nodes.count(&.kind.break?).should eq(1)
+    call_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    block = tree.resolve(call_block.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    loop_node = tree.resolve(block.children.first)
+    loop_node.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    loop_body = tree.resolve(loop_node.children.last)
+    loop_body.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    loop_body.end_span.should_not be_nil
+    case_when_while_body_text(source, loop_body.end_span.not_nil!).should eq("end")
+    (loop_node.span.start_byte >= block.span.start_byte).should be_true
+    (loop_node.span.end_byte <= block.span.end_byte).should be_true
+    loop_end_start = loop_node.span.end_byte - "end".bytesize.to_i64
+    loop_end = AdamasV2::SourceSpan.new(result.revision, loop_end_start, loop_node.span.end_byte)
+    case_when_while_body_text(source, loop_end).should eq("end")
+    case_when_while_body_text(source, block.end_span.not_nil!).should eq("end")
+    tree.nodes.each { |node| node.span.validate_for!(result.revision) }
   end
 
   it "rejects a Case grafted into the While condition slot" do

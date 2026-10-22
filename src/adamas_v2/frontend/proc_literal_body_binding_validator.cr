@@ -14,6 +14,7 @@ module AdamasV2
     @function_depth : Int32
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @method_body_brace_parameter_names : Hash(Int32, Set(String))
     @method_body_brace_routes : Array(Bool)
     @active_method_body_brace_parameter_names : Set(String)?
@@ -26,8 +27,11 @@ module AdamasV2
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
       @method_body_brace_parameter_names : Hash(Int32, Set(String)) = {} of Int32 => Set(String),
       @method_body_brace_routes : Array(Bool) = [] of Bool,
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     )
       @layout = SyntaxSourceLayout.new(@revision)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision))
       @bindings = {} of String => ProcLiteralBindingState
       @nominal_depth = 0
       @method_depth = 0
@@ -399,8 +403,8 @@ module AdamasV2
         else
           walk_proc_expression(statement, diagnostic_prefix)
         end
-      when .while?
-        if statement.children.size == 2
+      when .while?, .until?
+        if statement.children.size == 2 && @prefix_loop_source_shape_validator.valid_loop?(statement)
           walk_proc_expression(node_for(statement.children[0]), diagnostic_prefix)
           walk_proc_statement(node_for(statement.children[1]), diagnostic_prefix)
         else

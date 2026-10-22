@@ -141,16 +141,48 @@ module AdamasV2
     end
   end
 
+  # One complete prefix-loop frame discovered by the same source-only stack
+  # that tracks If chains. Scope bounds keep an interpolation's loop/end pair
+  # separate from its enclosing expression scope.
+  private struct PrefixLoopSourceFact
+    getter kind : String
+    getter start_byte : Int64
+    getter keyword_end_byte : Int64
+    getter end_start_byte : Int64
+    getter end_end_byte : Int64
+    getter code_scope_id : Tuple(Int64, Int64)
+
+    def initialize(
+      @kind : String,
+      @start_byte : Int64,
+      @keyword_end_byte : Int64,
+      @end_start_byte : Int64,
+      @end_end_byte : Int64,
+      scope_start_byte : Int64,
+      scope_end_byte : Int64,
+    )
+      @code_scope_id = {scope_start_byte, scope_end_byte}
+    end
+  end
+
   private class IfChainSourceIndex
     private class ControlFrame
       getter kind : String
       getter start_byte : Int64
       getter keyword_end_byte : Int64
+      getter scope_start_byte : Int64
+      getter scope_end_byte : Int64
       getter markers : Array(IfChainSourceMarker)
       property else_marker_start_byte : Int64?
       property else_marker_end_byte : Int64?
 
-      def initialize(@kind : String, @start_byte : Int64, @keyword_end_byte : Int64)
+      def initialize(
+        @kind : String,
+        @start_byte : Int64,
+        @keyword_end_byte : Int64,
+        @scope_start_byte : Int64,
+        @scope_end_byte : Int64,
+      )
         @markers = [] of IfChainSourceMarker
         @else_marker_start_byte = nil
         @else_marker_end_byte = nil
@@ -163,6 +195,10 @@ module AdamasV2
       def unless? : Bool
         @kind == "unless"
       end
+
+      def prefix_loop? : Bool
+        @kind.in?("while", "until")
+      end
     end
 
     @revision : SourceRevision
@@ -170,12 +206,20 @@ module AdamasV2
     @controls : Array(IfChainSourceControl)
     @members_by_start : Hash(Int64, IfChainSourceMember)
     @controls_by_marker_start : Hash(Int64, IfChainSourceControl)
+    @prefix_loops : Array(PrefixLoopSourceFact)
+    @prefix_loops_by_start : Hash(Int64, PrefixLoopSourceFact)
+    @prefix_loop_facts_complete : Bool
+    @prefix_loop_fact_conflict : Bool
 
     def initialize(@revision : SourceRevision)
       @markers = [] of IfChainSourceMarker
       @controls = [] of IfChainSourceControl
       @members_by_start = {} of Int64 => IfChainSourceMember
       @controls_by_marker_start = {} of Int64 => IfChainSourceControl
+      @prefix_loops = [] of PrefixLoopSourceFact
+      @prefix_loops_by_start = {} of Int64 => PrefixLoopSourceFact
+      @prefix_loop_facts_complete = false
+      @prefix_loop_fact_conflict = false
       scan if @revision.valid_utf8?
     end
 
@@ -202,6 +246,16 @@ module AdamasV2
       @controls.find { |control| control.start_byte == start_byte }
     end
 
+    def prefix_loop_at(start_byte : Int64) : PrefixLoopSourceFact?
+      return nil unless @prefix_loop_facts_complete
+      @prefix_loops_by_start[start_byte]?
+    end
+
+    def prefix_loops : Array(PrefixLoopSourceFact)
+      return [] of PrefixLoopSourceFact unless @prefix_loop_facts_complete
+      @prefix_loops.dup
+    end
+
     private def scan : Nil
       facts = RevisionLexicalFacts.new(@revision)
       return unless facts.complete
@@ -212,8 +266,16 @@ module AdamasV2
           @controls.clear
           @members_by_start.clear
           @controls_by_marker_start.clear
+          @prefix_loops.clear
+          @prefix_loops_by_start.clear
+          @prefix_loop_facts_complete = false
           return
         end
+      end
+      @prefix_loop_facts_complete = !@prefix_loop_fact_conflict
+      unless @prefix_loop_facts_complete
+        @prefix_loops.clear
+        @prefix_loops_by_start.clear
       end
       @markers.sort_by!(&.start_byte)
       @controls.sort_by!(&.start_byte)
@@ -347,8 +409,8 @@ module AdamasV2
             special_control_word = word.in?("do", "elsif", "else", "end")
             expression_control = bare_keyword && expects_expression && expression_control_keyword?(word)
             if bare_keyword && (statement_start || special_control_word || prefix_target || expression_control)
-              process_statement_keyword(word, word_start, cursor, stack, statement_open_kind)
-              if {"if", "unless", "while", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
+              process_statement_keyword(word, word_start, cursor, stack, statement_open_kind, scope.start_byte, scope.end_byte)
+              if {"if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
                 statement_open_kind = word
               elsif word == "do"
                 statement_open_kind = "do"
@@ -417,13 +479,15 @@ module AdamasV2
       end_byte : Int64,
       stack : Array(ControlFrame),
       statement_open_kind : String?,
+      scope_start_byte : Int64,
+      scope_end_byte : Int64,
     ) : Nil
       case word
-      when "if", "unless", "while", "case", "def", "class", "module", "struct", "enum", "begin"
-        stack << ControlFrame.new(word, start_byte, end_byte)
+      when "if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"
+        stack << ControlFrame.new(word, start_byte, end_byte, scope_start_byte, scope_end_byte)
       when "do"
         # Crystal's while ... do shares the While frame and has one final end.
-        stack << ControlFrame.new("do", start_byte, end_byte) unless statement_open_kind == "while"
+        stack << ControlFrame.new("do", start_byte, end_byte, scope_start_byte, scope_end_byte) unless statement_open_kind == "while"
       when "elsif"
         owner = stack.last?
         owner_start = nil.as(Int64?)
@@ -444,6 +508,25 @@ module AdamasV2
         end
       when "end"
         if frame = stack.pop?
+          if frame.prefix_loop?
+            fact = PrefixLoopSourceFact.new(
+              frame.kind,
+              frame.start_byte,
+              frame.keyword_end_byte,
+              start_byte,
+              end_byte,
+              frame.scope_start_byte,
+              frame.scope_end_byte,
+            )
+            if @prefix_loop_fact_conflict || @prefix_loops_by_start.has_key?(fact.start_byte)
+              @prefix_loops.clear
+              @prefix_loops_by_start.clear
+              @prefix_loop_fact_conflict = true
+              return
+            end
+            @prefix_loops << fact
+            @prefix_loops_by_start[fact.start_byte] = fact
+          end
           return unless frame.if? && !frame.markers.empty?
 
           control = IfChainSourceControl.new(
@@ -471,7 +554,7 @@ module AdamasV2
     # through calls, groups, Case subjects and nested conditions, while a
     # completed expression followed by postfix `if` remains a value suffix.
     private def expression_control_keyword?(word : String) : Bool
-      word.in?("if", "unless", "while", "case", "begin")
+      word.in?("if", "unless", "while", "until", "case", "begin")
     end
 
     private def expression_prefix_keyword?(word : String) : Bool

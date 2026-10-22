@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 122-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 149-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,10 +56,13 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The v5 normalized projection covers the original control-flow and string
-corpus, measured range-expression trees, the measured exception-handler
-fixtures, and the measured call-block boundary, family, and separator
-fixtures.
+The v7 normalized projection covers the original control-flow and string
+corpus, measured range-expression trees, exception-handler fixtures,
+call-block boundary/family/separator fixtures, and the appended prefix-loop
+corpus. The 27 added loop fixtures comprise 18 mapped candidates, six Pin
+syntax-error controls, and three explicit projection gaps. The normalized AST
+intentionally omits source spans and locations; those are covered by separate
+source-shape checks and do not participate in normalized equality.
 `range_literal` preserves the
 ordered left and right endpoints, explicit `nop` endpoints, and the inclusive
 or exclusive operator flag. `and` and `or` preserve operand order. `if` carries
@@ -89,14 +92,26 @@ that the retained name matches the exact source span. `ReadInstanceVar` remains
 outside the projection.
 
 Handler roots preserve class or typed-function definition wrappers, names and
-the admitted empty-parameter signature shape. Handler nodes preserve explicit
+the projected signature data. Method signatures retain ordered simple
+parameter names, optional Path type restrictions, and an optional Path return
+type. Typed function signatures retain ordered simple parameters with required
+Path type restrictions and a required Path return type. Defaults, aliases,
+generic types, modifiers, receivers, and unsupported signature metadata remain
+outside the projection. Handler nodes preserve explicit
 versus implicit form, the protected body, ordered rescue arms, ordered Path
 type segments and absolute-path flag, optional binder, and optional else and
 ensure bodies. The class-member fixture also retains both sides of ordinary
-assignments. Definitions with parameters, generic/aliased types, modifiers,
-other member kinds, and unsupported assignment forms remain outside this
-projection. Handler wrappers and source spans are intentionally omitted; a
-match therefore does not establish delimiter-span or full AST equivalence.
+assignments. Other member kinds and unsupported assignment forms remain
+outside this projection. Handler wrappers and source spans are intentionally
+omitted; a match therefore does not establish delimiter-span or full AST
+equivalence.
+
+`prefix_loop` preserves `while` versus `until` polarity and recursively retains
+the ordered condition and body. Empty bodies normalize as `nop`, and
+multi-statement bodies remain ordered `seq` nodes. `control_transfer`
+preserves `return`, `break`, or `next` and its optional value, including the
+order and payload of grouped values. These tags do not assert runtime transfer
+semantics or authorization across block/proc boundaries.
 
 Adjacent interpolation text and interpolated string-literal expressions
 coalesce; if every piece is text, the whole normalized value is a `string`,
@@ -112,12 +127,11 @@ Fixture roles currently identify the original 17 common controls, 49 original
 admitted candidates, six original projection-gap rows, 15 measured handler
 AST cases, four measured Pin syntax-error controls, one added compositional
 handler candidate, 26 call-block AST candidates, and four call-block
-syntax-error controls. The call-block additions comprise 13 boundary fixtures,
-13 family fixtures, and four separator fixtures. Roles describe corpus intent,
-not candidate outcomes. The
-`Assign` node is now projected with both target and value, so the existing
-assignment-root coverage row must be classified from fresh differential
-records; no result is assumed here. The remaining known projection limits
+syntax-error controls, followed by the 27 prefix-loop rows. The call-block
+additions comprise 13 boundary fixtures, 13 family fixtures, and four
+separator fixtures. Roles describe corpus intent, not candidate outcomes. The
+`Assign` node is projected with both target and value, preserving both sides
+of the assignment in the enclosing root. The remaining known projection limits
 include Unicode and decimal-number cases, signed endpoints, and hash roots.
 The two four-dot cases, four malformed handler fixtures, and four malformed
 call-block controls are measured Pin syntax errors and remain common controls.
@@ -130,7 +144,7 @@ remain distinct outcomes.
 
 Exit codes:
 
-- `0`: all 122 fixtures have the `match` outcome.
+- `0`: all 149 fixtures have the `match` outcome.
 - `1`: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - `2`: input, record, tool, process, cleanup, or integrity failure.
@@ -148,9 +162,11 @@ ordering, source tampering, string-piece order/coalescing, range endpoint and
 exclusivity shape, ordered boolean children, ternary identity, selected call
 forms, distinct instance-variable receiver identity in full enclosing roots,
 whole-root string folding, handler definition/body wrappers, clause order,
-type paths, binders, assignment sides, malformed handler shapes, and
-mismatch classification. It also pins the original 118-row manifest prefix and
-the exact four separator fixture hashes in the 122-row roster.
+type paths, binders, assignment sides, prefix-loop polarity and children,
+transfer kind/value/order, method and function parameter signatures, malformed
+projection shapes, and mismatch classification. It preserves the original
+122-row manifest prefix, checks the exact four separator fixture hashes in
+that prefix, and authenticates all 27 appended fixture bytes and roles.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

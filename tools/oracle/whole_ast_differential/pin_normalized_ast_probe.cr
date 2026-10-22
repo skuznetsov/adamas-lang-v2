@@ -119,6 +119,19 @@ def normalize_type_path(node : Crystal::ASTNode) : JSON::Any
   })
 end
 
+def normalize_prefix_loop(node : Crystal::While | Crystal::Until, polarity : String) : JSON::Any
+  jnode("prefix_loop", {
+    "polarity"  => jstr(polarity),
+    "condition" => normalize(node.cond),
+    "body"      => normalize_block_body(node.body),
+  })
+end
+
+def normalize_control_transfer(node : Crystal::ControlExpression, kind : String) : JSON::Any
+  value = node.exp ? normalize(node.exp.not_nil!) : JSON::Any.new(nil)
+  jnode("control_transfer", {"kind" => jstr(kind), "value" => value})
+end
+
 def normalize_exception_handler(node : Crystal::ExceptionHandler) : JSON::Any
   raise ProjectionUnsupported.new("suffix ExceptionHandler is outside the explicit/implicit subset") if node.suffix
   rescues = (node.rescues || [] of Crystal::Rescue).map do |arm|
@@ -149,32 +162,54 @@ def normalize_exception_handler(node : Crystal::ExceptionHandler) : JSON::Any
   })
 end
 
+def normalize_definition_parameter(argument : Crystal::Arg, require_type : Bool) : JSON::Any
+  restriction = argument.restriction
+  annotations_empty = argument.parsed_annotations.nil? || argument.parsed_annotations.not_nil!.empty?
+  unless simple_block_parameter_name?(argument.name) && argument.external_name == argument.name &&
+         argument.default_value.nil? && annotations_empty &&
+         (restriction.nil? || restriction.is_a?(Crystal::Path)) && (!require_type || !restriction.nil?)
+    raise ProjectionUnsupported.new("Def parameter is outside the simple-name optional-Path subset")
+  end
+
+  type : JSON::Any = JSON::Any.new(nil)
+  if restriction
+    type = normalize_type_path(restriction)
+  end
+  jnode("parameter", {"name" => jstr(argument.name), "type" => type})
+end
+
 def normalize_method_definition(node : Crystal::Def) : JSON::Any
-  unless node.receiver.nil? && node.args.empty? && node.block_arg.nil? && node.double_splat.nil? &&
-         node.return_type.nil? && node.splat_index.nil? && node.free_vars.nil? &&
+  unless node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
+         node.splat_index.nil? && node.free_vars.nil? && node.block_arity.nil? &&
          !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
-    raise ProjectionUnsupported.new("Def is outside the receiver-free empty-signature subset")
+    raise ProjectionUnsupported.new("Def is outside the receiver-free simple-signature subset")
+  end
+  parameters = node.args.map { |argument| normalize_definition_parameter(argument, false) }
+  return_type : JSON::Any = JSON::Any.new(nil)
+  if declared_return = node.return_type
+    return_type = normalize_type_path(declared_return)
   end
   jnode("method_def", {
     "name"      => jstr(node.name),
     "signature" => jnode("method_signature", {
-      "parameters"  => jarr([] of JSON::Any),
-      "return_type" => JSON::Any.new(nil),
+      "parameters"  => jarr(parameters),
+      "return_type" => return_type,
     }),
     "body" => jnode("method_body", {"value" => normalize(node.body)}),
   })
 end
 
 def normalize_function_definition(node : Crystal::Def) : JSON::Any
-  unless node.receiver.nil? && node.args.empty? && node.block_arg.nil? && node.double_splat.nil? &&
-         node.return_type && node.splat_index.nil? && node.free_vars.nil? &&
+  unless node.receiver.nil? && node.block_arg.nil? && node.double_splat.nil? &&
+         node.return_type && node.splat_index.nil? && node.free_vars.nil? && node.block_arity.nil? &&
          !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
-    raise ProjectionUnsupported.new("typed Def is outside the top-level empty-parameter subset")
+    raise ProjectionUnsupported.new("typed Def is outside the top-level simple-parameter subset")
   end
+  parameters = node.args.map { |argument| normalize_definition_parameter(argument, true) }
   jnode("function_def", {
     "name"      => jstr(node.name),
     "signature" => jnode("function_signature", {
-      "parameters"  => jarr([] of JSON::Any),
+      "parameters"  => jarr(parameters),
       "return_type" => normalize_type_path(node.return_type.not_nil!),
     }),
     "body" => jnode("function_body", {"value" => normalize(node.body)}),
@@ -390,6 +425,16 @@ def normalize(node : Crystal::ASTNode) : JSON::Any
     else
       raise ProjectionUnsupported.new("unsupported Expressions keyword")
     end
+  when Crystal::While
+    normalize_prefix_loop(node, "while")
+  when Crystal::Until
+    normalize_prefix_loop(node, "until")
+  when Crystal::Return
+    normalize_control_transfer(node, "return")
+  when Crystal::Break
+    normalize_control_transfer(node, "break")
+  when Crystal::Next
+    normalize_control_transfer(node, "next")
   when Crystal::Call
     normalize_call(node)
   when Crystal::If

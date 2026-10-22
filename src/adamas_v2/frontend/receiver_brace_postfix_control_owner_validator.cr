@@ -13,6 +13,7 @@ module AdamasV2
     @root : NodeRef
     @index : ReceiverBracePostfixControlSourceIndex
     @if_chain_index : IfChainSourceIndex
+    @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @if_chain_members : Set(NodeRef)
     @layout : SyntaxSourceLayout
     @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?)
@@ -29,8 +30,11 @@ module AdamasV2
       @if_chain_members : Set(NodeRef),
       @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
       @proc_body_brace_call_block_routes : Array(Bool),
+      prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     )
       @layout = SyntaxSourceLayout.new(@revision)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, @if_chain_index)
       @body_validator = ReceiverBracePostfixControlBodyValidator.new
       @postfix_controls_by_condition = Hash(Tuple(Int64, Int64, String), Array(SyntaxNode)).new
       index_postfix_controls
@@ -244,8 +248,8 @@ module AdamasV2
           next
         end
 
-        if parent.kind.while?
-          return owner_refusal unless child_slot == 1
+        if parent.kind.while? || parent.kind.until?
+          return owner_refusal unless child_slot == 1 && @prefix_loop_source_shape_validator.valid_loop?(parent)
           current_index = parent_index
           next
         end
