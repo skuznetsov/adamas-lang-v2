@@ -1,19 +1,12 @@
 module AdamasV2
-  private enum OpAssignmentTargetPolicy
-    LocalVariable
-    ClassVariable
-  end
-
-  private alias OpAssignmentRhsPreparation = Proc(ParseToken, Nil)
-  private alias OpAssignmentValueValidation = Proc(NodeRef, Nil)
-
-  # Shares the source-owned OpAssign boundary across the two expression
-  # grammars and the existing ClassVariable entry points. Target and placement
-  # policy remain with each caller; local binding state is never mutated here.
+  # Owns the shared source production for the measured compound operators.
+  # Target eligibility and publication stay with PlainAssignmentParser so
+  # callers cannot create a second lvalue policy beside ordinary assignment.
   private class OpAssignmentParser
     @session : ParseSession
+    @plain_assignments : PlainAssignmentParser
 
-    def initialize(@session : ParseSession)
+    def initialize(@session : ParseSession, @plain_assignments : PlainAssignmentParser)
     end
 
     def operator_after_ignored(offset : Int32 = 0) : ParseToken?
@@ -22,6 +15,24 @@ module AdamasV2
       return nil unless operator_name(token)
 
       token
+    end
+
+    def operator_after_target(target : ParseToken) : ParseToken?
+      operator = operator_after_ignored(1)
+      return nil unless operator
+      layout = SyntaxSourceLayout.new(@session.revision)
+      return nil unless layout.skip_horizontal_only(target.span.end_byte, operator.span.start_byte) == operator.span.start_byte
+
+      operator
+    end
+
+    def operator_after_expression_span(span : SourceSpan) : ParseToken?
+      operator = operator_after_ignored
+      return nil unless operator
+      layout = SyntaxSourceLayout.new(@session.revision)
+      return nil unless layout.skip_horizontal_only(span.end_byte, operator.span.start_byte) == operator.span.start_byte
+
+      operator
     end
 
     def operator_name(token : ParseToken) : String?
@@ -34,29 +45,23 @@ module AdamasV2
     end
 
     def parse(
-      target : NodeRef,
+      target : PlainAssignmentTarget,
       operator : ParseToken,
-      policy : OpAssignmentTargetPolicy,
       context : StatementContext,
       rhs_parser : ExpressionContinuation,
-      prepare_rhs : OpAssignmentRhsPreparation? = nil,
-      validate_value : OpAssignmentValueValidation? = nil,
     ) : NodeRef
       stem = operator_name(operator)
       unless stem
         @session.reject(operator.span, ParseIssueCode::UnexpectedToken, "expected a compound assignment operator")
       end
 
-      target_node = @session.node_for(target)
-      case policy
-      when .local_variable?
-        unless target_node.kind.var? && target_node.children.empty? && !target_node.name.nil?
-          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an existing local variable")
+      unless target.prefix_consumed
+        target_token = target.token || raise ArgumentError.new("unconsumed compound target has no token")
+        actual_target = @session.current_token
+        unless actual_target && actual_target.same_occurrence?(target_token)
+          @session.reject(target.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment target is not at the current source position")
         end
-      when .class_variable?
-        unless target_node.kind.class_variable? && target_node.children.empty? && !target_node.name.nil?
-          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires a class-variable target")
-        end
+        @session.consume_item
       end
 
       @session.skip_horizontal_and_comments
@@ -64,23 +69,25 @@ module AdamasV2
       unless actual && actual.same_occurrence?(operator)
         @session.unsupported(operator.span, "expected a compound assignment operator")
       end
-      @session.consume_item
 
-      if prepare = prepare_rhs
-        prepare.call(operator)
-      else
-        @session.skip_horizontal_and_comments
+      @plain_assignments.validate_op_assignment_target!(target, operator)
+      @session.consume_item
+      target_ref = @plain_assignments.publish_op_assignment_target!(target)
+      @plain_assignments.skip_rhs_layout
+      unless @session.raw_item_at(0)
+        @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
       end
 
-      value = rhs_parser.call(context)
-      validate_value.try(&.call(value))
-      target_span = @session.span_for(target)
+      value = @session.with_nesting(operator.span, "compound assignment RHS") do
+        rhs_parser.call(context)
+      end
+      target_span = @session.span_for(target_ref)
       value_span = @session.span_for(value)
       @session.append(
         SyntaxNodeKind::OpAssign,
         @session.source_span(target_span.start_byte, value_span.end_byte),
         name: stem.not_nil!,
-        children: [target, value],
+        children: [target_ref, value],
         name_span: operator.span
       )
     end

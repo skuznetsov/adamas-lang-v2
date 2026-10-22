@@ -4,14 +4,12 @@ module AdamasV2
   private class NominalMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
-    @op_assignments : OpAssignmentParser
     @methods : MethodParser
     @properties : PropertyMemberParser
     @constants : ConstantMemberParser
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
-      @op_assignments = OpAssignmentParser.new(@session)
       @methods = MethodParser.new(@session, @expressions)
       @properties = PropertyMemberParser.new(@session, proc_body_statements)
       @constants = ConstantMemberParser.new(@session, proc_body_statements)
@@ -49,7 +47,7 @@ module AdamasV2
       end
 
       if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) &&
-         @op_assignments.operator_after_ignored(1)
+         @expressions.compound_assignment_operator_after(token)
         @session.unsupported(token.span, "local OpAssign is outside the ordinary local-statement slice")
       end
 
@@ -342,9 +340,10 @@ module AdamasV2
     end
 
     private def parse_class_variable_assignment(variable : ParseToken) : NodeRef
-      name = @expressions.validated_class_variable_name(variable)
+      @expressions.validated_class_variable_name(variable)
       following = @session.peek_after_ignored(1).as?(ParseToken)
-      unless following && (following.kind.assign? || following.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign))
+      compound_operator = @expressions.compound_assignment_operator_after(variable)
+      unless following && (following.kind.assign? || compound_operator != nil)
         if following && following.kind.colon?
           @session.unsupported(following.span, "typed nominal class-variable members are outside the parser slice")
         end
@@ -358,42 +357,8 @@ module AdamasV2
         @session.unsupported(variable.span, "nominal ClassVariable continuations are outside the parser slice")
       end
 
-      assign = following
-
-      if @op_assignments.operator_name(assign)
-        @session.consume_item
-        assign = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an assignment operator after class variable")
-        unless assign.kind.in?(LexTokenKind::PlusAssign, LexTokenKind::MinusAssign, LexTokenKind::StarAssign)
-          @session.reject(assign.span, ParseIssueCode::UnexpectedToken, "expected an assignment operator after class variable")
-        end
-        target = @session.append(SyntaxNodeKind::ClassVariable, variable.span, name: name)
-        return @op_assignments.parse(
-          target,
-          assign,
-          OpAssignmentTargetPolicy::ClassVariable,
-          StatementContext::NominalBody,
-          ->(context : StatementContext) { @expressions.parse(context) },
-          ->(operator : ParseToken) do
-            skip_class_variable_initializer_trivia
-            if item = @session.current_item
-              if token = item.as?(ParseToken)
-                if token.kind.keyword? && token.value == "end"
-                  @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-                end
-              end
-            else
-              @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
-            end
-          end,
-          ->(value : NodeRef) do
-            if @session.empty_typed_hash_expression?(value)
-              @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
-            end
-            if @session.empty_typed_array_expression?(value)
-              @session.unsupported(@session.span_for(value), "empty typed arrays are outside nominal class-variable initializer slots")
-            end
-          end
-        )
+      if operator = compound_operator
+        return @expressions.parse_class_variable_op_assignment(variable, operator, StatementContext::NominalBody)
       end
 
       @expressions.parse_plain_assignment(variable, StatementContext::NominalBody) do |_target, assignment, rhs_context|

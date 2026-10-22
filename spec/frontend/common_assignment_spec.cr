@@ -165,8 +165,24 @@ describe "common assignment grammar corrected RED candidates" do
     tree.nodes.any? { |node| node.kind.call? && node.name == "==" }.should be_true
   end
 
-  it "rejects indexed compound assignment from this syntax and lowering slice" do
-    common_assignment_probe_unsupported!("indexed_compound_assignment")
+  it "admits indexed compound assignment with a source-owned read target" do
+    result = common_assignment_probe_complete!("indexed_compound_assignment")
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+    assignment.name.should eq("+")
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    target.name.should eq("[]")
+    target.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    target.children.size.should eq(2)
+    common_assignment_probe_text(result, tree.resolve(target.children[0])).should eq("items")
+    common_assignment_probe_text(result, tree.resolve(target.children[1])).should eq("0")
+    common_assignment_probe_text(result, tree.resolve(assignment.children.last)).should eq("value")
+    common_assignment_probe_text(result, assignment).should eq("items[0] += value")
+    operator_span = assignment.name_span.not_nil!
+    operator_span.validate_for!(result.revision)
+    String.new(result.revision.bytes[operator_span.start_byte.to_i...operator_span.end_byte.to_i]).should eq("+=")
   end
 
   it "right-associates local assignments without changing target and value slots" do

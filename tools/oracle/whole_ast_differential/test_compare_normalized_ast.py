@@ -55,6 +55,10 @@ def multi_assignment(targets, values):
     return {"tag": "multi_assign", "targets": targets, "values": values}
 
 
+def op_assignment(target, op, value):
+    return {"tag": "op_assign", "target": target, "op": op, "value": value}
+
+
 def rescue_arm(body, types=None, binder=None):
     return {"tag": "rescue_arm", "types": types, "binder": binder, "body": body}
 
@@ -160,7 +164,7 @@ def fixture_manifest(source=SOURCE):
         "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v10",
+        "projection_schema": "common-control-ast-normalized/v11",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -817,6 +821,109 @@ class ComparatorContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(diff.ContractError, message):
                     diff.validate_normalized(root(node, kind="multi_assign"), position="outer_root")
 
+    def test_op_assignment_projection_preserves_stem_targets_rhs_and_outer_control(self):
+        targets = (
+            var("counter"),
+            instance_var("@counter"),
+            {"tag": "class_var", "name": "@@counter"},
+            call("index_read", "[]", receiver=var("items"), args=[]),
+            call(
+                "index_read",
+                "[]",
+                receiver=call("parenthesized_direct", "make", args=[]),
+                args=[var("cursor"), call("parenthesized_direct", "width", args=[])],
+            ),
+        )
+        for op, target in zip(("+", "-", "*", "+", "-"), targets):
+            with self.subTest(op=op, target=target):
+                value = root(op_assignment(target, op, array_literal([], type_path("Int32"))), kind="op_assign")
+                self.assertEqual(
+                    self.compare(pin=[pin_record(value)], candidate=[candidate_record(value)])[
+                        "results"
+                    ][0]["outcome"],
+                    "match",
+                )
+
+        expected = root(
+            if_node(then=op_assignment(instance_var("@counter"), "+", call("parenthesized_direct", "rhs", args=[]))),
+            kind="if",
+        )
+        self.assertEqual(
+            self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])[
+                "results"
+            ][0]["outcome"],
+            "match",
+        )
+
+    def test_op_assignment_comparison_detects_operator_target_and_index_argument_order(self):
+        expected = root(
+            op_assignment(
+                call("index_read", "[]", receiver=var("items"), args=[var("cursor"), var("width")]),
+                "+",
+                call("parenthesized_direct", "rhs", args=[]),
+            ),
+            kind="op_assign",
+        )
+        reversed_args = copy.deepcopy(expected)
+        reversed_args["value"]["target"]["args"].reverse()
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(reversed_args)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.target.args[0].name")
+
+        changed_operator = copy.deepcopy(expected)
+        changed_operator["value"]["op"] = "-"
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(changed_operator)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.op")
+
+        changed_target = copy.deepcopy(expected)
+        changed_target["value"]["target"]["receiver"] = var("other_items")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(changed_target)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.target.receiver.name")
+
+    def test_op_assignment_validator_is_closed_over_stems_target_roles_and_fields(self):
+        invalid = (
+            (op_assignment(var("counter"), "||", number("1")), "operator"),
+            (op_assignment(var("counter"), "&&", number("1")), "operator"),
+            (op_assignment(var("counter"), "+=", number("1")), "operator"),
+            (op_assignment(call("index_read_safe", "[]?", receiver=var("items"), args=[var("index")]), "+", number("1")), "ordinary index_read"),
+            (op_assignment(call("receiver", "field", receiver=var("items")), "+", number("1")), "target"),
+            (op_assignment(call("parenthesized_direct", "build", args=[]), "+", number("1")), "target"),
+            (op_assignment({"tag": "group", "value": instance_var("@counter")}, "+", number("1")), "target"),
+        )
+        for node, message in invalid:
+            with self.subTest(node=node):
+                self.assert_contract_error(
+                    lambda value=node: diff.validate_normalized(
+                        root(value, kind="op_assign"), position="outer_root"
+                    ),
+                    message,
+                )
+
+        bad_class_variable = op_assignment({"tag": "class_var", "name": "@@1counter"}, "+", number("1"))
+        self.assert_contract_error(
+            lambda: diff.validate_normalized(root(bad_class_variable, kind="op_assign"), position="outer_root"),
+            "simple class-variable",
+        )
+
+        malformed = root(op_assignment(var("counter"), "+", number("1")), kind="op_assign")
+        for mutate in (
+            lambda node: node["value"].update(extra=True),
+            lambda node: node["value"].pop("op"),
+            lambda node: node["value"].update(op=None),
+        ):
+            with self.subTest(mutate=mutate):
+                value = copy.deepcopy(malformed)
+                mutate(value)
+                self.assert_contract_error(
+                    lambda value=value: diff.validate_normalized(value, position="outer_root")
+                )
+
+        self.assert_contract_error(
+            lambda: diff.validate_normalized({"tag": "class_var", "name": "@@counter"})
+        )
+
     def test_method_visibility_is_retained_only_for_measured_private_wrappers(self):
         private_method = method_definition("m", var("body"))
         private_method["visibility"] = "private"
@@ -927,8 +1034,8 @@ class ComparatorContractTests(unittest.TestCase):
     def test_compositional_nested_handler_fixture_is_frozen_as_a_whole_root_input(self):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v10")
-        self.assertEqual(len(manifest["fixtures"]), 248)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v11")
+        self.assertEqual(len(manifest["fixtures"]), 281)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -941,7 +1048,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
@@ -968,7 +1075,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         prefix = rows[:122]
         self.assertEqual(
             hashlib.sha256(json.dumps(prefix, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
@@ -1014,7 +1121,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:149], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "84b71f35a6d8688837e44b602c9cfedf70b8bc8c08a48e32147655fb7d484df1",
@@ -1074,7 +1181,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:166], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "4e20afa6937a1dd5d461186f64fd29f7e886bac59a446792882d4a6f201cb321",
@@ -1109,7 +1216,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:174], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "964620a2769f3bf8adb7ee1e4b9868977c281da6720ec8fde10d620203af844d",
@@ -1157,7 +1264,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:202], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "615999589db64f87d61b88aa57acd80385b38e1ef10e6ceae4501d5d708ebf56",
@@ -1200,7 +1307,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
+        self.assertEqual(len(rows), 281)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:221], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "eea6aed496bab8dd301f51194a2155072eb4b71d96b57db5d7221fb291239414",
@@ -1229,8 +1336,8 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 248)
-        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v10")
+        self.assertEqual(len(rows), 281)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v11")
         self.assertEqual(diff.RECORD_SCHEMA, "common-control-ast-record/v3")
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:225], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
@@ -1261,7 +1368,7 @@ class ComparatorContractTests(unittest.TestCase):
             ("index-arguments-22-empty-brackets-spaced", 8, "2fd64ac6ac15e39365ec2410a037fc99ebd8bcee392a6f148ac41e8515c17ffb", "ast", "admitted_match_candidate"),
             ("index-arguments-23-multibyte-before-compact-empty", 12, "fb1bb3e57bd8bb3d9ca5912c3285ee21d0b7a90d41bab97cd23f6bb5ae480749", "ast", "admitted_match_candidate"),
         )
-        added = rows[225:]
+        added = rows[225:248]
         self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
         for row, (fixture_id, size, digest, pin_status, role) in zip(added, expected):
             relative_path = f"fixtures/{fixture_id}.cr"
@@ -1270,6 +1377,95 @@ class ComparatorContractTests(unittest.TestCase):
                 self.assertEqual(row["path"], relative_path)
                 self.assertEqual(row["source_repo_path"], "tools/oracle/whole_ast_differential/" + relative_path)
                 self.assertEqual(row["expected_pin_parser_status"], pin_status)
+                self.assertEqual(row["comparison_role"], role)
+                self.assertEqual(row["bytes"], size)
+                self.assertEqual(row["sha256"], digest)
+                self.assertEqual(len(source), size)
+                self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+
+    def test_op_assignment_fixtures_append_to_the_frozen_248_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 281)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v11")
+        self.assertEqual(diff.RECORD_SCHEMA, "common-control-ast-record/v3")
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:248], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "689ac5a950ed995e51e0d8d14004576bed379971b25461f37919fa2bd6449f41",
+        )
+        expected = (
+            ("op-assignment-01-ivar-add", 13, "210a2042a8cb0c455c2c27720d352210743acfff6751135ca726004d339ed85c", "ast", "admitted_match_candidate"),
+            ("op-assignment-02-ivar-subtract", 13, "4a04f7dace4beea45dc204ede3efa52fa86525dffa070dce0c7540735586bed6", "ast", "admitted_match_candidate"),
+            ("op-assignment-03-ivar-multiply", 13, "6ddc1a0b1b80d1e9d70a372384bb98df88c75bc6989199672c448aa5714dc493", "ast", "admitted_match_candidate"),
+            ("op-assignment-04-bound-local", 24, "bdede67d95d863a6411010c425facf02299d5f05572f595fca3045c91f9df7da", "ast", "admitted_match_candidate"),
+            ("op-assignment-05-indexed-call-target", 23, "5b4366e0c269527f6a7c67bda78d1b760501e943a0aaff330e7ca029a5e6d0b6", "ast", "admitted_match_candidate"),
+            ("op-assignment-06-multi-index-target", 20, "a86e26dbc4e8916568010309601ade9b9de49f970e14c7298d0469c49f6ff15d", "ast", "admitted_match_candidate"),
+            ("op-assignment-07-zero-index-target", 16, "0aaac3f03c8c0af328ac91a494c94b9c4a0922ea9f6f0d056722c5de8b23b2ab", "ast", "admitted_match_candidate"),
+            ("op-assignment-08-nested-call-index-target", 21, "151701a501218fb16cd44c500eb846b4a04c29d9ac55c15be161d44035971721", "ast", "admitted_match_candidate"),
+            ("op-assignment-09-postfix-if-association", 27, "ef8378b3c554eedcdd2afb413da2db179a2461fdee614c118f5c5175b854f4a8", "ast", "admitted_match_candidate"),
+            ("op-assignment-10-bound-local-typed-rhs-newline", 46, "b4580ed7b8cc8cc59a1adf8bf2863957e5a2d14d5f24fde6cb3f88d871d5fd65", "ast", "admitted_match_candidate"),
+            ("op-assignment-11-bound-local-typed-rhs-comment", 73, "42df3e9e46b9fe2b394c5a5ae78a0d0f8ce0dc5dad73aabca2a2fa270ded24dd", "ast", "admitted_match_candidate"),
+            ("op-assignment-12-ivar-typed-rhs-newline", 25, "427fe9b90acafe7f4d3a26613c3bd68d031813140db60a641a2d267e3af7264e", "ast", "admitted_match_candidate"),
+            ("op-assignment-13-ivar-typed-rhs-comment", 52, "9a89840a448a61f9861f51adb18779841dff7ea5849f6c31d4a0e19b2a760154", "ast", "admitted_match_candidate"),
+            ("op-assignment-14-method-cvar-typed-rhs-newline", 65, "c1e679e004f02c92de754fa1bdf51f4335de8da247521cbe2749a9ac73579a6f", "ast", "admitted_match_candidate"),
+            ("op-assignment-15-method-cvar-typed-rhs-comment", 92, "e1da7d513ee9cc04b7415c1958f394908ec7bff10759147d48fa59c2d56619bd", "ast", "admitted_match_candidate"),
+            ("op-assignment-16-linebreak-after-operator", 15, "fa3e87100aae96eb740c5f594be67ed52f3df6d87f1fbb67224deac4ee72e219", "ast", "admitted_match_candidate"),
+            ("op-assignment-17-unbound-local-control", 12, "5dd567aa11f82818f833d14b1b405d9ee641188553a65edcb37b6e9295d962b0", "syntax_error", "common_control"),
+            ("op-assignment-18-safe-index-target-control", 18, "c9398728badac0fe7fcbf83dabd08775721ae4e4a18836e1fb330a50311f74cc", "syntax_error", "common_control"),
+            ("op-assignment-19-grouped-index-target-control", 25, "5a90d1730c0bc253b3479f715539fc09cd25e3de1da091d99c1d865601b5b532", "syntax_error", "common_control"),
+            ("op-assignment-20-grouped-ivar-target-control", 19, "66fb967fb2a562bd94907a8078c0c6e7b8918f65b3772b2a7ce459bce05ace5e", "syntax_error", "common_control"),
+            ("op-assignment-21-missing-target-control", 7, "43bbc9998d46b3316c291d139f29b6019375a4ba9d04c1c117f877f4791e0f06", "syntax_error", "common_control"),
+            ("op-assignment-22-literal-target-control", 6, "c05c4666a2cc96b8a866cfbaf0388ee70b37e2d5f7e117ca86317640d8aa0316", "syntax_error", "common_control"),
+            ("op-assignment-23-call-target-control", 12, "a8f042cf4d6b7ba615df4bb2859f18155139ff0e7160084fe11fd78cf9e50a61", "syntax_error", "common_control"),
+            ("op-assignment-24-linebreak-before-operator-control", 14, "689200968c6388c699bfd3b0a49c4f46128949a88670857979f0cc715ff63947", "syntax_error", "common_control"),
+            ("op-assignment-25-separated-plus-equals-control", 14, "dffafd6a525de68abb1b14548db80c0dbc604e5f77c07ec3045576815353d708", "syntax_error", "common_control"),
+            ("op-assignment-26-index-or-assign-deferred", 18, "fcba037c1230d84af0e070bf84a5a5e37dd9cb1d0654515d3dd4d88c007396cd", "ast", "coverage_gap"),
+            ("op-assignment-27-index-and-assign-deferred", 18, "b9e578911743beb1bb92a10858faacbf446137ed04afef8b47580d198d989836", "ast", "coverage_gap"),
+        )
+        added = rows[248:275]
+        self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
+        for row, (fixture_id, size, digest, pin_status, role) in zip(added, expected):
+            relative_path = f"fixtures/{fixture_id}.cr"
+            with self.subTest(fixture=fixture_id):
+                source = (packet / relative_path).read_bytes()
+                self.assertEqual(row["path"], relative_path)
+                self.assertEqual(row["source_repo_path"], "tools/oracle/whole_ast_differential/" + relative_path)
+                self.assertEqual(row["expected_pin_parser_status"], pin_status)
+                self.assertEqual(row["comparison_role"], role)
+                self.assertEqual(row["bytes"], size)
+                self.assertEqual(row["sha256"], digest)
+                self.assertEqual(len(source), size)
+                self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+
+    def test_grouped_postfix_fixtures_append_to_the_frozen_275_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 281)
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v11")
+        self.assertEqual(diff.RECORD_SCHEMA, "common-control-ast-record/v3")
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:275], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "9af7ace766bbb0397e9ebec4779a803fe44f23464dfa88e2b952f1338c08f558",
+        )
+        expected = (
+            ("op-assignment-28-plain-postfix-if", 21, "4d0e5005b6f49ca1c3fb6efbce4e899c971bbba720920011be4c414d2bd7140f", "common_control"),
+            ("op-assignment-29-plain-grouped-postfix-rhs", 23, "8babfe368fb51a6554c7e017c483cf833441d6ed3897f333b54cb1cbacd9676f", "admitted_match_candidate"),
+            ("op-assignment-30-ivar-grouped-postfix-rhs", 26, "97d1f889657a218882cacf10d5ef32d18e030ec04f54f8017629ca5eb790eb99", "admitted_match_candidate"),
+            ("op-assignment-31-plain-grouped-unless-rhs", 27, "fa2a00e8a55ab0a9400f05a6a0383027a6469425ed53ad1c2328d8c51c63752e", "admitted_match_candidate"),
+            ("op-assignment-32-grouped-postfix-call-argument", 23, "b7a84b71edda9be5ff6316b7291228edf7e5dcfecb599db282ec3bf222af8753", "admitted_match_candidate"),
+            ("op-assignment-33-grouped-postfix-case-subject", 43, "ff50c2e930ccf07b95edc92e431c21500f4eacfd5d020debd40ee3d73a4a5122", "admitted_match_candidate"),
+        )
+        added = rows[275:]
+        self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
+        for row, (fixture_id, size, digest, role) in zip(added, expected):
+            relative_path = f"fixtures/{fixture_id}.cr"
+            with self.subTest(fixture=fixture_id):
+                source = (packet / relative_path).read_bytes()
+                self.assertEqual(row["path"], relative_path)
+                self.assertEqual(row["source_repo_path"], "tools/oracle/whole_ast_differential/" + relative_path)
+                self.assertEqual(row["expected_pin_parser_status"], "ast")
                 self.assertEqual(row["comparison_role"], role)
                 self.assertEqual(row["bytes"], size)
                 self.assertEqual(row["sha256"], digest)

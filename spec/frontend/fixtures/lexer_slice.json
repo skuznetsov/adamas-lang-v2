@@ -2871,15 +2871,15 @@
     {
       "name": "unsupported_plus_assignment",
       "source": "+=",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "PlusAssign",
           "text": "+=",
           "range": [
             0,
@@ -2891,15 +2891,15 @@
     {
       "name": "unsupported_star_assignment",
       "source": "*=",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "StarAssign",
           "text": "*=",
           "range": [
             0,
@@ -3355,15 +3355,15 @@
     {
       "name": "longest_minus_assignment_guard",
       "source": "-=",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "MinusAssign",
           "text": "-=",
           "range": [
             0,
@@ -4097,15 +4097,15 @@
     {
       "name": "unsupported__minus_assign",
       "source": "-=",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "MinusAssign",
           "text": "-=",
           "range": [
             0,

@@ -727,7 +727,7 @@ module AdamasV2
         matches_ascii?(position, "+=") || matches_ascii?(position, "-=") ||
         matches_ascii?(position, "*=") || matches_ascii?(position, "**") ||
         matches_ascii?(position, "++") || matches_ascii?(position, "--") ||
-        matches_ascii?(position, "&&=") ||
+        matches_ascii?(position, "&&=") || matches_ascii?(position, "||=") ||
         matches_ascii?(position, "|||") || matches_ascii?(position, "&=")
     end
 

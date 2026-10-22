@@ -988,18 +988,43 @@ describe "assignment RHS prefix If values" do
     end
   end
 
-  it "keeps a top-level postfix control after a value If outside the existing expression slice" do
+  it "parses a top-level postfix control after a value If around the assignment" do
     source = "value = if true; 1; else; 2; end if true\n"
-    result = assignment_rhs_if_fail(source, "legacy-root-postfix-after-value-if")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("valid same-line syntax is outside the parser slice")
-    range = issue.range.as(AdamasV2::SourceSpan)
-    postfix_start = source.bytesize.to_i64 - "if true\n".bytesize.to_i64
-    range.start_byte.should eq(postfix_start)
-    range.end_byte.should eq(postfix_start + "if".bytesize.to_i64)
-    assignment_rhs_if_text(result.revision, range).should eq("if")
+    result = assignment_rhs_if_parse(source, "root-postfix-after-value-if")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    outer = tree.nodes.find do |node|
+      node.kind.if? && node.span.start_byte == 0 &&
+        assignment_rhs_if_text(result.revision, node.span) == source.rstrip('\n')
+    end.not_nil!
+    outer.children.size.should eq(3)
+    outer_condition = tree.resolve(outer.children[0])
+    outer_condition.kind.bool_literal?.should be_true
+    outer_condition.value.should eq("true")
+
+    assignment = tree.resolve(outer.children[1])
+    assignment.kind.assign?.should be_true
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children[0])
+    inner = tree.resolve(assignment.children[1])
+    target.kind.var?.should be_true
+    target.name.should eq("value")
+    inner.kind.if?.should be_true
+    inner.children.size.should eq(3)
+    tree.resolve(outer.children[2]).kind.nop?.should be_true
+
+    postfix_start = source.rindex(" if true").not_nil!.to_i64
+    assignment.span.start_byte.should eq(0)
+    assignment.span.end_byte.should eq(postfix_start)
+    assignment_rhs_if_text(result.revision, assignment.span).should eq(source[0...postfix_start])
+    inner.span.start_byte.should eq(source.index("if true").not_nil!.to_i64)
+    inner.span.end_byte.should eq(source.index("end if true").not_nil!.to_i64 + "end".bytesize)
+    assignment_rhs_if_text(result.revision, inner.span).should eq("if true; 1; else; 2; end")
+    tree.assignment_rhs_if_member?(inner.ref).should be_false
+    tree.assignment_rhs_if_member?(outer.ref).should be_false
+    outer.span.end_byte.should eq(source.bytesize.to_i64 - 1)
+    assignment_rhs_if_text(result.revision, outer.span).should eq(source.rstrip('\n'))
   end
 
   it "preserves generic typed-FunctionDef value If wrappers and nested assignment branches" do

@@ -1250,11 +1250,26 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "keeps signed operator-prefix and overflow spellings out of admitted tokens" do
-    {"1-=2", "1+=2", "1===2", "1!==2", "1**2"}.each do |source|
+  it "rejects compound assignment on numeric literals at the operator" do
+    {"1-=2", "1+=2"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+      result.root.should be_nil
+
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+      operator = source.index(source.includes?("+=") ? "+=" : "-=").not_nil!.to_i64
+      range = issue.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(operator)
+      range.end_byte.should eq(operator + 2)
+    end
+
+    {"1===2", "1!==2", "1**2"}.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)
       result.tree.should be_nil
+      result.root.should be_nil
     end
 
     parser_slice_result("-9223372036854775808").status.should eq(AdamasV2::ParseStatus::Complete)
@@ -1599,20 +1614,20 @@ describe AdamasV2::Parser do
     range.end_byte.should eq(1_i64)
   end
 
-  it "does not surface a terminal buffered by compound-operand lookahead" do
+  it "reports an unterminated string demanded after a compound-operator newline" do
     source = "class A\n  def f\n    @@x +=\n      \"unterminated"
     result = parser_slice_result(source)
 
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
     result.tree.should be_nil
+    result.root.should be_nil
     issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("line continuation after a compound operator is outside the SourceSpan slice")
-    operator = source.index("@@x +=").not_nil!.to_i64
-    newline = operator + "@@x +=".bytesize.to_i64
-    range = issue.range.as(AdamasV2::SourceSpan)
-    range.start_byte.should eq(newline)
-    range.end_byte.should eq(newline + 1)
+    issue.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+    issue.message.should eq("Unterminated string literal")
+    quote = source.index("\"unterminated").not_nil!.to_i64
+    range = issue.range.as(AdamasV2::RawByteRange)
+    range.start_byte.should eq(quote)
+    range.end_byte.should eq(quote + 1)
   end
 
   it "maps a lexical terminal demanded through current-token access" do

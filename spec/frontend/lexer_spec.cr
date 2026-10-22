@@ -621,20 +621,36 @@ describe AdamasV2::Lexer do
     result.reconstruct(revision).should eq(source.to_slice)
   end
 
-  it "keeps longer and compound operator spellings opaque and unsupported" do
+  it "recognizes the admitted compound tokens and keeps longer spellings opaque" do
     ["===", "<=>", "<<=", "<<<", "<<-", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"
       unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
-      expected_status = operator == "/=" ? AdamasV2::LexStatus::UnsupportedContext : AdamasV2::LexStatus::UnsupportedSyntax
-      result.status.should eq(expected_status)
-      tail = result.items.last.as(AdamasV2::LexUnsupported)
-      tail.span.start_byte.should eq(1_i64)
-      String.new(tail.raw_bytes(revision)).should eq(source.byte_slice(1, source.bytesize - 1))
+      if {"+=", "-=", "*="}.includes?(operator)
+        result.status.should eq(AdamasV2::LexStatus::Complete)
+        token_kind = case operator
+                     when "+=" then "PlusAssign"
+                     when "-=" then "MinusAssign"
+                     else           "StarAssign"
+                     end
+        tokens = result.items.map(&.as?(AdamasV2::LexToken)).compact
+        tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq([
+          {"IntegerLiteral", "1", 0_i64, 1_i64},
+          {token_kind, operator, 1_i64, 3_i64},
+          {"IntegerLiteral", "2", 3_i64, 4_i64},
+        ])
+        result.items.size.should eq(3)
+      else
+        expected_status = operator == "/=" ? AdamasV2::LexStatus::UnsupportedContext : AdamasV2::LexStatus::UnsupportedSyntax
+        result.status.should eq(expected_status)
+        tail = result.items.last.as(AdamasV2::LexUnsupported)
+        tail.span.start_byte.should eq(1_i64)
+        String.new(tail.raw_bytes(revision)).should eq(source.byte_slice(1, source.bytesize - 1))
+        result.items.select(AdamasV2::LexToken).map(&.value).should eq(["1"])
+      end
       result.reconstruct(revision).should eq(source.to_slice)
-      result.items.select(AdamasV2::LexToken).map(&.value).should eq(["1"])
     end
   end
 

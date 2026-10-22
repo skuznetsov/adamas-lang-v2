@@ -240,13 +240,29 @@ describe "source-owned postfix index reads" do
       end.should be_true
     end
 
-    out_of_slice = ["items[0] += 1"]
-    out_of_slice.each_with_index do |body, index|
-      result = postfix_index_read_parse(postfix_index_read_method(body))
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{body}"
-      result.tree.should be_nil
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    end
+    compound_source = postfix_index_read_method("items[0] += 1")
+    compound = postfix_index_read_parse(compound_source)
+    compound.status.should eq(AdamasV2::ParseStatus::Complete), compound.issue.try(&.message)
+    compound.issue.should be_nil
+    compound_tree = compound.tree.not_nil!
+    op_assignment = compound_tree.nodes.find(&.kind.op_assign?).not_nil!
+    op_assignment.name.should eq("+")
+    op_assignment.children.size.should eq(2)
+    compound_target = compound_tree.resolve(op_assignment.children.first)
+    compound_target.kind.call?.should be_true
+    compound_target.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    compound_target.name.should eq("[]")
+    compound_target.children.size.should eq(2)
+    compound_tree.resolve(compound_target.children.first).name.should eq("items")
+    compound_tree.resolve(compound_target.children.last).value.should eq("0")
+    compound_tree.resolve(op_assignment.children.last).value.should eq("1")
+    compound_source.byte_slice(
+      op_assignment.span.start_byte.to_i32,
+      (op_assignment.span.end_byte - op_assignment.span.start_byte).to_i32
+    ).should eq("items[0] += 1")
+    compound_operator = op_assignment.name_span.not_nil!
+    compound_operator.start_byte.should eq(compound_source.index("+=").not_nil!.to_i64)
+    compound_operator.end_byte.should eq(compound_operator.start_byte + 2)
 
     malformed = postfix_index_read_parse(postfix_index_read_method("items[0"))
     malformed.status.should eq(AdamasV2::ParseStatus::Rejected)

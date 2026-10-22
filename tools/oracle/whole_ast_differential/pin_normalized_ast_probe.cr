@@ -92,6 +92,10 @@ def simple_instance_variable_name?(name : String) : Bool
   end
 end
 
+def simple_class_variable_name?(name : String) : Bool
+  name.starts_with?("@@") && simple_instance_variable_name?(name.byte_slice(1, name.bytesize - 1))
+end
+
 def normalize_sequence(nodes : Array(Crystal::ASTNode), source : String) : JSON::Any
   case nodes.size
   when 0
@@ -100,6 +104,27 @@ def normalize_sequence(nodes : Array(Crystal::ASTNode), source : String) : JSON:
     normalize(nodes.first, source)
   else
     jnode("seq", {"items" => jarr(nodes.map { |node| normalize(node, source) })})
+  end
+end
+
+def normalize_op_assignment_target(node : Crystal::ASTNode, source : String) : JSON::Any
+  case node
+  when Crystal::Var, Crystal::InstanceVar
+    normalize(node, source)
+  when Crystal::ClassVar
+    name = node.name
+    unless simple_class_variable_name?(name)
+      raise ProjectionUnsupported.new("OpAssign ClassVar is outside the simple source-name subset")
+    end
+    jnode("class_var", {"name" => jstr(name)})
+  when Crystal::Call
+    normalized = normalize(node, source)
+    unless normalized["tag"].as_s == "call" && normalized["form"].as_s == "index_read"
+      raise ProjectionUnsupported.new("OpAssign Call target is not an ordinary index read")
+    end
+    normalized
+  else
+    raise ProjectionUnsupported.new("OpAssign target is outside the Var, InstanceVar, ClassVar, or index-read subset")
   end
 end
 
@@ -483,6 +508,16 @@ def normalize(node : Crystal::ASTNode, source : String) : JSON::Any
   when Crystal::Assign
     jnode("assign", {
       "target" => normalize(node.target, source),
+      "value"  => normalize(node.value, source),
+    })
+  when Crystal::OpAssign
+    op = node.op
+    unless op == "+" || op == "-" || op == "*"
+      raise ProjectionUnsupported.new("OpAssign operator is outside the selected +, -, * stems")
+    end
+    jnode("op_assign", {
+      "target" => normalize_op_assignment_target(node.target, source),
+      "op"     => jstr(op),
       "value"  => normalize(node.value, source),
     })
   when Crystal::MultiAssign

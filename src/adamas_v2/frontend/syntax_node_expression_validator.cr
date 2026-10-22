@@ -229,8 +229,7 @@ module AdamasV2
         operator_span = node.name_span
         target = children.first?
         value = children.last?
-        valid_target = target && target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::ClassVariable) &&
-                       target.integer_literal.nil? && target.children.empty? && !target.name.nil?
+        valid_target = target && valid_compound_assignment_target?(target)
         valid_shape = children.size == 2 && operator && operator.in?("+", "-", "*") && operator_span &&
                       node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
                       !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
@@ -241,7 +240,7 @@ module AdamasV2
           if target.try(&.kind.class_variable?)
             raise ArgumentError.new("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
           end
-          raise ArgumentError.new("OpAssign requires a source-owned Var or ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
+          raise ArgumentError.new("OpAssign requires a source-owned local, instance/class variable, or ordinary index-read target, nonempty value, exact operator anchor, and no unrelated metadata")
         end
       when .if?
         validate_control_shape!(node, children, "if", input.if_chain_source_member)
@@ -527,10 +526,22 @@ module AdamasV2
       return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
       return false unless operator_span.start_byte >= target.end_byte && operator_span.end_byte <= value.start_byte
       return false unless @layout.span_matches?(operator_span, operator + "=")
+      return false unless @layout.line_terminator_free?(target.end_byte, operator_span.start_byte)
 
       operator_start = @layout.skip_syntax_trivia(target.end_byte, operator_span.start_byte)
       return false unless operator_start == operator_span.start_byte
       @layout.skip_syntax_trivia(operator_span.end_byte, value.start_byte) == value.start_byte
+    end
+
+    private def valid_compound_assignment_target?(target : SyntaxNode) : Bool
+      case target.kind
+      when .var?, .instance_variable?, .class_variable?
+        target.integer_literal.nil? && target.children.empty? && !target.name.nil?
+      when .call?
+        target.call_form.try(&.index_read?) == true
+      else
+        false
+      end
     end
 
     private def valid_return_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool

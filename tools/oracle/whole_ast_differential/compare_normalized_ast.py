@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v10"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v11"
 INDEX_CALL_NAMES = {"[]", "[]?"}
 INDEX_FORM_NAMES = {"index_read": "[]", "index_read_safe": "[]?"}
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -243,6 +243,10 @@ def _simple_instance_variable_name(name):
     return identifier_start(identifier[0]) and all(identifier_part(character) for character in identifier[1:])
 
 
+def _simple_class_variable_name(name):
+    return type(name) is str and name.startswith("@@") and _simple_instance_variable_name(name[1:])
+
+
 def _validate_call_block(value, where, depth):
     _exact_keys(value, {"tag", "parameters", "body"}, where)
     if value["tag"] != "block":
@@ -276,8 +280,11 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif position == "when_arm":
         if tag != "when":
             raise ContractError(f"{where} must be a direct case.whens member")
+    elif position == "op_assign_target":
+        if tag not in {"var", "instance_var", "class_var", "call"}:
+            raise ContractError(f"{where} is outside the OpAssign target subset")
     elif position == "value":
-        if tag in {"root", "when"}:
+        if tag in {"root", "when", "class_var"}:
             raise ContractError(f"{where} has reserved tag {tag!r} outside its allowed position")
     else:
         raise ContractError(f"{where} has an unknown normalized position")
@@ -287,7 +294,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "array_literal", "and", "or", "assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
+        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "array_literal", "and", "or", "assign", "op_assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -311,6 +318,13 @@ def validate_normalized(node, where="$", depth=0, position="value"):
         name = _string(node["name"], f"{where}.name")
         if not _simple_instance_variable_name(name):
             raise ContractError(f"{where}.name is outside the simple instance-variable subset")
+    elif tag == "class_var":
+        if position != "op_assign_target":
+            raise ContractError(f"{where} has reserved tag 'class_var' outside its allowed position")
+        _exact_keys(node, {"tag", "name"}, where)
+        name = _string(node["name"], f"{where}.name")
+        if not _simple_class_variable_name(name):
+            raise ContractError(f"{where}.name is outside the simple class-variable subset")
     elif tag == "string":
         _exact_keys(node, {"tag", "value"}, where)
         _string(node["value"], f"{where}.value", nonempty=False)
@@ -444,6 +458,18 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "assign":
         _exact_keys(node, {"tag", "target", "value"}, where)
         child("target")
+        child("value")
+    elif tag == "op_assign":
+        _exact_keys(node, {"tag", "target", "op", "value"}, where)
+        operator = _string(node["op"], f"{where}.op")
+        if operator not in {"+", "-", "*"}:
+            raise ContractError(f"{where}.op is outside the selected +, -, * operator stems")
+        target = node["target"]
+        validate_normalized(target, f"{where}.target", depth + 1, position="op_assign_target")
+        if target["tag"] not in {"var", "instance_var", "class_var", "call"}:
+            raise ContractError(f"{where}.target is outside the selected OpAssign target subset")
+        if target["tag"] == "call" and target["form"] != "index_read":
+            raise ContractError(f"{where}.target must use ordinary index_read")
         child("value")
     elif tag == "multi_assign":
         _exact_keys(node, {"tag", "targets", "values"}, where)

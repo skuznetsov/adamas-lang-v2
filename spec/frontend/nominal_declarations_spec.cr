@@ -998,13 +998,14 @@ describe AdamasV2::Parser do
 
     separated_operator = "class A\n  @@lock\n  += 1\nend\n"
     separated = nominal_parser_result(separated_operator)
-    separated.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    separated.status.should eq(AdamasV2::ParseStatus::Rejected)
     separated.tree.should be_nil
     separated_issue = separated.issue.not_nil!
-    separated_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    separated_issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
     separated_range = separated_issue.range.as(AdamasV2::SourceSpan)
-    separated_range.start_byte.should eq(19_i64)
-    separated_range.end_byte.should eq(separated_operator.bytesize.to_i64)
+    separated_operator_start = separated_operator.index("+=").not_nil!.to_i64
+    separated_range.start_byte.should eq(separated_operator_start)
+    separated_range.end_byte.should eq(separated_operator_start + "+=".bytesize)
   end
 
   it "admits nominal ClassVariable compound assignments with exact target, operator, and value children" do
@@ -1055,11 +1056,9 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "rejects missing compound operands and defers newline continuation operands" do
+  it "rejects empty compound operands and keeps unimplemented keyword operands unsupported" do
     [
-      "class A\n  def f\n    @@x += end\n  end\nend\n",
       "class A\n  def f\n    @@x +=",
-      "class A\n  def f\n    @@x +=\n  end",
       "class A\n  def f\n    @@x +=\n",
     ].each do |source|
       result = nominal_parser_result(source)
@@ -1068,10 +1067,24 @@ describe AdamasV2::Parser do
       result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
     end
 
+    empty_group = nominal_parser_result("class A\n  def f\n    @@x += ()\n  end\nend\n")
+    empty_group.status.should eq(AdamasV2::ParseStatus::Rejected)
+    empty_group.tree.should be_nil
+
+    keyword_operand = nominal_parser_result("class A\n  def f\n    @@x += end\n  end\nend\n")
+    keyword_operand.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    keyword_operand.tree.should be_nil
+    keyword_operand.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+
     continued = nominal_parser_result("class A\n  def f\n    @@x +=\n      1_u64\n  end\nend\n")
-    continued.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    continued.tree.should be_nil
-    continued.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    continued.status.should eq(AdamasV2::ParseStatus::Complete), continued.issue.try(&.message)
+    continued.issue.should be_nil
+    continued_write = continued.tree.not_nil!.nodes.find(&.kind.op_assign?).not_nil!
+    continued_tree = continued.tree.not_nil!
+    continued_tree.resolve(continued_write.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    continued_value = continued_tree.resolve(continued_write.children.last)
+    continued_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_source_text(continued_value.span, continued.revision).should eq("1_u64")
   end
 
   it "keeps method OpAssign permission at the statement entry and out of expression recursion" do
@@ -1126,7 +1139,7 @@ describe AdamasV2::Parser do
     {
       {:assign_target, "Assign nodes require a source-owned variable target, value, and no payload"},
       {:missing_edge, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
-      {:reordered_edges, "OpAssign requires a source-owned Var or ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
+      {:reordered_edges, "OpAssign requires a source-owned local, instance/class variable, or ordinary index-read target, nonempty value, exact operator anchor, and no unrelated metadata"},
       {:wrong_operator_anchor, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
     }.each do |role, expected_message|
       error = expect_raises(ArgumentError) do

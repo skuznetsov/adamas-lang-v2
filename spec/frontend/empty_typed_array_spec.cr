@@ -359,18 +359,49 @@ describe "empty explicitly typed array atom" do
     empty_typed_array_text(revision, type_path.span).should eq("Int32")
   end
 
-  it "keeps nominal ClassVariable, compound, and untyped Property slots outside the supported slice" do
+  it "keeps simple nominal ClassVariable and untyped Property slots outside the slice" do
     sources = {
       {"class Probe\n  @@values = [] of Int32\nend\n", "class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-class-variable-rhs"},
-      {"class Probe\n  @@values += [] of Int32\nend\n", "class-variable-op-assign-rhs"},
-      {"class Probe\n  @@values += ([] of Int32)\nend\n", "grouped-class-variable-op-assign-rhs"},
-      {"class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "method-class-variable-op-assign-rhs"},
-      {"class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-op-assign-rhs"},
       {"class Probe\n  property values = [] of Int32\nend\n", "untyped-property-rhs"},
     }
     sources.each do |source, label|
       empty_typed_array_expect_unsupported(source, label)
+    end
+  end
+
+  it "admits typed arrays as nominal and method ClassVariable OpAssign values" do
+    sources = {
+      {"class Probe\n  @@values += [] of Int32\nend\n", "class-variable-op-assign-rhs", "[] of Int32", false},
+      {"class Probe\n  @@values += ([] of Int32)\nend\n", "grouped-class-variable-op-assign-rhs", "[] of Int32", true},
+      {"class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "method-class-variable-op-assign-rhs", "[] of Int32", false},
+      {"class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "grouped-method-class-variable-op-assign-rhs", "[] of Int32", true},
+    }
+    sources.each do |source, label, expected_array, grouped|
+      revision, result = empty_typed_array_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+      assignment.name.should eq("+")
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+      target.name.should eq("@@values")
+      value = tree.resolve(assignment.children.last)
+      if grouped
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+        value.children.size.should eq(1)
+        value = tree.resolve(value.children.first)
+      end
+      value.kind.to_s.should eq("ArrayLiteral")
+      empty_typed_array_text(revision, value.span).should eq(expected_array)
+      operator_span = assignment.name_span.not_nil!
+      operator_start = source.index("+=").not_nil!.to_i64
+      operator_span.start_byte.should eq(operator_start)
+      operator_span.end_byte.should eq(operator_start + 2)
+      expected_value = grouped ? "(#{expected_array})" : expected_array
+      empty_typed_array_text(revision, assignment.span).should eq("@@values += #{expected_value}")
     end
   end
 

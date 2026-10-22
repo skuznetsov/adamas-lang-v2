@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 248-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 281-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,14 +56,23 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The current projection marker is schema v10; the normalized record schema stays
+The current projection marker is schema v11; the normalized record schema stays
 v3. The array-value extension appended 19 fixtures to the then-current
 202-fixture corpus, producing the frozen 221-row prefix. The current corpus
 appends four call-block fixtures to that prefix, producing the frozen 225-row
 prefix. The index-argument extension appends 23 rows. Its preservation check pins
 the old 225 fixture rows and source bytes, and requires the 177 previously
-matched normalized payloads to remain matched and unchanged. The v10 marker
-changes manifest projection metadata; the record envelope remains v3.
+matched normalized payloads to remain matched and unchanged. The index-argument
+extension used marker v10; its manifest metadata changed while the record
+envelope remained v3. The compound-assignment extension appends 27 rows to the
+248-row prefix and uses marker v11, with record envelope v3 unchanged. Six later
+rows extend the corpus to 281 fixtures; their roles are described below. Its
+closed `op_assign` payload retains the operator stem, target, and RHS; supported
+targets are Var, InstanceVar, ClassVar, and ordinary `[]` index reads with
+ordered zero-or-more positional arguments. ClassVar is admitted only as the
+direct OpAssign target. Safe/grouped/property targets and `||=`/`&&=` remain
+outside this projection. The AST probes authenticate source node shape; parser
+binding and ownership remain candidate responsibilities.
 Candidate rows that were previously unsupported or incomparable may become
 matches as projection support grows. Offline tests pin the fixture prefix and
 the exact appended fixture IDs, paths, statuses, lengths, and source hashes.
@@ -80,13 +89,16 @@ value lists. Every target child must be a Var. The parser's authenticated tree
 and source-association checks remain responsible for source comma ownership.
 No source spans are emitted in the normalized node.
 
-The 28 appended fixtures cover root assignment, direct and private method
-hosts, two- and three-target forms, duplicate targets, one-RHS and matched-RHS
+The first 27 compound-assignment fixtures cover root assignment, direct and
+private method hosts, two- and three-target forms, duplicate targets, one-RHS and matched-RHS
 forms, later reads, nested scalar RHS assignments, call argument commas,
 multiline and semicolon boundaries, and Pin syntax-error controls for
 RHS-before-binding and surplus values. Their Pin statuses are descriptive
 fixture metadata; comparison outcomes are computed from the saved whole-root
-records. The raw Pin evidence and independent graph audit are retained under
+records. Rows 28–33 were appended after the 275-fixture run: one plain
+outer-postfix control and five grouped-postfix composition cases. These remain
+unmeasured pending the final 281-row gate. The raw Pin evidence and independent
+graph audit are retained under
 /opt/mldata_ssd/adamas-v2/multi-target-assignment-raw-retention-20261022-01/free-def-host-release-20261022-01/pin-run-root/whole-ast-diff-qai9dzik
 (root-audit SHA-256
 b83aa446e633ce1f6d070135802e19ad01b849d4fc736c1b06fbab39caf4fe8d).
@@ -124,7 +136,8 @@ newlines and comments, trailing and doubled commas, empty brackets, grouped
 receivers and arguments, safe-index examples, and a newline-before-comma
 syntax-error control. The `memory.write(bytes[cursor,width])` fixture remains a
 coverage gap: receiver-call arguments are outside both probes' closed member
-projection, while nested comma ownership is covered by the direct-call control. The v10 `index_read` form requires the exact `[]` name;
+projection, while nested comma ownership is covered by the direct-call control.
+The v10 index-read forms remain distinct: `index_read` requires the exact `[]` name;
 `index_read_safe` requires the distinct `[]?` name. Both retain a non-null
 receiver, ordered arguments, and a null block. These two names are reserved
 under all non-index call forms, and index writes remain outside this
@@ -141,8 +154,9 @@ Comparator tests ensure that removing or changing this field changes the
 normalized root, so a wrapper cannot be flattened without preserving its
 measured visibility.
 
-The integrated run used a frozen working-tree input map whose observed Git
-HEAD was `2be35f3d02277da3e3f9673f30aa6661a43e95e6`.
+The historical v10 integrated run over the then-current 248-row corpus used a
+frozen working-tree input map whose observed Git HEAD was
+`2be35f3d02277da3e3f9673f30aa6661a43e95e6`.
 The run returned controlled exit 1 with 194 matches, 29 distinct refusals, 23
 incomparables, and 2 unsupported gaps. Of the 23 appended index fixtures, 17
 matched, 3 were refused distinctly, and 3 were incomparable; no comparable AST
@@ -153,15 +167,19 @@ the 225-row Pin output prefix were preserved exactly. Receipt:
 The contract bytes used by that run had SHA-256
 `30fa1cf63ee457a35d3d0618af719c6a0c1c7f280e0db7e99289ca74166c18d8`; the
 current contract contains post-run prose updates describing the measured
-results and the observed working-tree HEAD. Production, probe, and fixture
-bytes are unchanged from that run.
+results and the observed working-tree HEAD. The current v11 probes and 27
+compound-assignment fixtures were added after that run. A later 275-fixture
+run measured those fixtures. Six rows (28–33) were appended afterward: one
+plain outer-postfix control and five grouped-postfix composition cases. They
+remain unmeasured pending the final 281-row gate. These historical results
+describe only the earlier 248-row corpus.
 The earlier v7 projection and audited 166-row report remain historical
 evidence for their then-current corpus. These scoped results do not establish
 general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 248 fixtures have the match outcome.
+- 0: all 281 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.

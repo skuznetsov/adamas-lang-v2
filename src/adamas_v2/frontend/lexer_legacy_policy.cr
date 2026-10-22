@@ -41,24 +41,7 @@ module AdamasV2
     end
 
     def compound_assignment_at?(position : Int32, history : LexScanHistory?) : Bool
-      return false unless matches_ascii?(position, "+=") || matches_ascii?(position, "-=") || matches_ascii?(position, "*=")
-
-      node = history
-      while current = node
-        candidate = current.candidate
-        case candidate.event_kind
-        when LexScanCandidateKind::Trivia
-          trivia = candidate.trivia_kind.not_nil!
-          return false if trivia.newline?
-          return false unless trivia.horizontal_space? || trivia.comment?
-        when LexScanCandidateKind::Token
-          return candidate.token_kind.not_nil!.in?(LexTokenKind::Identifier, LexTokenKind::ClassVariable)
-        else
-          return false
-        end
-        node = current.previous
-      end
-      false
+      matches_ascii?(position, "+=") || matches_ascii?(position, "-=") || matches_ascii?(position, "*=")
     end
 
     private def previous_token(start : LexScanHistory?) : LexScanHistory?

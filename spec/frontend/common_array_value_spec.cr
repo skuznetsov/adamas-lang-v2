@@ -375,8 +375,6 @@ describe "empty typed arrays as common expression values" do
       {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
       {"class Probe\n  def value\n    [1, 2] of Int32\n  end\nend\n", "nonempty-typed-array"},
       {"class Probe\n  def value\n    Array(Int32) { 1, 2 }\n  end\nend\n", "named-array"},
-      {"class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "class-variable-op-assign"},
-      {"class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "grouped-class-variable-op-assign"},
       {"class Probe\n  @@values = [] of Int32\nend\n", "nominal-class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-nominal-class-variable-rhs"},
       {"class Probe\n  property values = [] of Int32\nend\n", "untyped-property-rhs"},
@@ -397,6 +395,35 @@ describe "empty typed arrays as common expression values" do
       arrays = tree.nodes.select { |node| node.kind.to_s == "ArrayLiteral" }
       arrays.size.should eq(1), label
       common_array_value_text(revision, arrays.first.span).should eq(array_source)
+    end
+  end
+
+  it "admits typed arrays as direct and grouped ClassVariable OpAssign values" do
+    sources = [
+      {"direct", "class Probe\n  def value\n    @@values += [] of Int32\n  end\nend\n", "[] of Int32", false},
+      {"grouped", "class Probe\n  def value\n    @@values += ([] of Int32)\n  end\nend\n", "[] of Int32", true},
+    ]
+    sources.each do |label, source, expected_array, grouped|
+      revision, tree = common_array_value_expect_complete(source, "class-variable-op-assign-#{label}")
+      assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+      assignment.name.should eq("+")
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+      target.name.should eq("@@values")
+      value = tree.resolve(assignment.children.last)
+      if grouped
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+        value.children.size.should eq(1)
+        value = tree.resolve(value.children.first)
+      end
+      value.kind.to_s.should eq("ArrayLiteral")
+      common_array_value_text(revision, value.span).should eq(expected_array)
+      expected_value = grouped ? "(#{expected_array})" : expected_array
+      common_array_value_text(revision, assignment.span).should eq("@@values += #{expected_value}")
+      operator_span = assignment.name_span.not_nil!
+      operator_span.validate_for!(revision)
+      common_array_value_text(revision, operator_span).should eq("+=")
     end
   end
 end

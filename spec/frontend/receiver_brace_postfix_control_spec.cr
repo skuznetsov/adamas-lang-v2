@@ -219,6 +219,23 @@ describe "postfix receiver brace conditions" do
 
   it "rejects source-level postfix receiver braces outside a nominal method body" do
     source = "fallback() if items.ready? { |token| consume(token) }\n"
-    receiver_brace_postfix_refusal(source, "top-level")
+    result = receiver_brace_postfix_refusal(source, "top-level")
+    result.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
+  end
+
+  it "keeps grouped postfix receiver-brace conditions outside assignment and argument owners" do
+    cases = {
+      "root-if"                => "(fallback() if items.ready? { |token| consume(token) })\n",
+      "root-unless"            => "(fallback() unless items.ready? { |token| consume(token) })\n",
+      "method-rhs-if"          => "class GroupedBraceRhs\n  def check(items : String) : Int32\n    value = (0 if items.ready? { |token| consume(token) })\n    0\n  end\nend\n",
+      "method-rhs-unless"      => "class GroupedBraceRhsUnless\n  def check(items : String) : Int32\n    value = (0 unless items.ready? { |token| consume(token) })\n    0\n  end\nend\n",
+      "method-argument-if"     => "class GroupedBraceArgument\n  def check(items : String) : Int32\n    consume((0 if items.ready? { |token| consume(token) }))\n    0\n  end\nend\n",
+      "method-argument-unless" => "class GroupedBraceArgumentUnless\n  def check(items : String) : Int32\n    consume((0 unless items.ready? { |token| consume(token) }))\n    0\n  end\nend\n",
+    }
+
+    cases.each do |label, source|
+      result = receiver_brace_postfix_refusal(source, label)
+      result.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
+    end
   end
 end

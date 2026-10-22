@@ -1,0 +1,2 @@
+@counter +=
+  [] of Int32

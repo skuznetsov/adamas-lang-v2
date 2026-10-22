@@ -78,6 +78,10 @@ module AdamasV2
         end
       end
 
+      if name.kind.plus_assign? || name.kind.minus_assign? || name.kind.star_assign?
+        @session.reject(name.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator cannot be a method name")
+      end
+
       DefinitionPrefixParts.new(keyword, receiver, name)
     end
 

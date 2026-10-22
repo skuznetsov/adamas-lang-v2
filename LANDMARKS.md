@@ -856,7 +856,7 @@ CompileSession Probe15, at the input state based on HEAD `30c41da`, remained `St
 
 CompileSession Probe16 remained `Stable / Rejected / NotReady`, diagnostic-only: 192 units (33 Complete, 159 Unsupported), 190 local and two pinned require edges resolved; all 189 common statuses were unchanged and the three new helper units were Unsupported. Its first local diagnostic, `lex_item.cr` `[6170,6193)` at `IsA`, is only a next-falsifier pointer. The proposed next check is a direct nominal method containing `components << path_value` followed by `eof.is_a?(RawByteRange)`, with fake predicate text under `<<-TAG`/`<<-'TAG'` and a malformed-prefix public-tree forgery; this remains unimplemented. See the [Probe16 report](</opt/mldata_ssd/adamas-v2/source-closure-frontier-20261018-16/runs/compile-session-20261019T035825.241878Z/reports/probe-report.json>) (SHA-256 `4b44c6fed66b1fa4a6dc0d0813230bbc62587d17aa50989def2061909db2d172`) and [receipt](</opt/mldata_ssd/adamas-v2/source-closure-frontier-20261018-16/runs/compile-session-20261019T035825.241878Z/steps/compile-session-probe/step-result.json>) (SHA-256 `069fdd8888d6605887c909bda5ec07619c20f48a4b27cc477893b5880cccc37a`). It is not whole-source closure or S1 evidence. Refresh relevant gates after parser, owner, binding, declared-input, or toolchain changes. Generated scratch/cache/temp belongs under `/opt/mldata_ssd`; the repository `.cache` symlink resolves there on another filesystem. After receipt review, completed `.bc`/`.o` caches are disposable; retain reports/receipts and avoid broad `/private/tmp` or `~/.cache` cleanup. The S0 → S1 → S2 → S3 goal remains active.
 
-## Common index argument grammar (2026-10-22)
+## Common index argument grammar (v28 historical snapshot, 2026-10-22)
 
 The existing `IndexAccessParser` now carries ordered zero-or-more expression
 arguments; `IndexReadParser` publishes the receiver followed by every argument.
@@ -881,9 +881,46 @@ has SHA-256 `b60013334af847b2aff29ababffcb127c775154b57c8e1e7cbb37b11e6edd215`;
 [root audit](</opt/mldata_ssd/adamas-v2/common-index-arguments-248/whole-ast-final-01/whole-ast-diff-hgaz_3ur/root-audit.json>)
 has SHA-256 `6ac4905bdd7038f85e3ff6860ac81c61d1a739a9f406e43ec6d5d8b5ad8ba0fc`.
 The test identity is the recorded working-tree map at anchor `2be35f3`, not
-that commit alone. Source capture is still pending for this slice; this is no
-semantic/native indexing, full Crystal compatibility or S1 claim. Refresh the
-affected gates when covered production, specs, oracle/fixtures or Pin bytes
-change. The next common-grammar seam is compound assignment through the existing
-unpublished assignment-target carrier, including the measured Pin
-`@counter += 1` frontier; do not desugar receiver/index effects eagerly.
+that commit alone. The v28 source-capture follow-up is Stable / Rejected / NotReady
+at 197 units (66 Complete / 131 Unsupported / 0 Rejected), preserving all 66
+Complete units from v27. The next recorded source boundary is
+`lex_string_interpolation_frame.cr` `[9257,9261)`, in a module-self while/next
+form; it is a diagnostic pointer, not an established cause. See the
+[v28 report](</opt/mldata_ssd/adamas-v2/common-call-block-source-capture-20261022-02/capture-02/probe-report.json>).
+This is no semantic/native indexing, full Crystal compatibility or S1 claim.
+Refresh the affected gates when covered production, specs, oracle/fixtures or
+Pin bytes change. The subsequent compound-assignment frontier is recorded
+below; it reuses the existing assignment-target carrier and does not eagerly
+desugar receiver or index effects.
+
+## Common compound-assignment grammar (2026-10-22)
+
+The shared parser admits `+=`, `-=`, and `*=` for measured local Var,
+instance-variable, class-variable, and ordinary IndexRead targets within their
+existing syntax and ownership corridors. Source-layout and tree validators
+authenticate target/operator/value structure. Native lowering refuses
+nonlocal targets before lowering the RHS. This establishes bounded syntax and
+refusal behavior only; update semantics and runtime support for nonlocal
+targets remain unimplemented.
+
+The pinned focused gate passed 515 examples; the unfiltered suite passed 3,245
+with zero failures/errors/pending, and the exact 36-path format check passed.
+WholeAST-03 compared 281 rows (216 matches, 38 both-refused, 25 incomparable,
+two unsupported gaps) with no comparable mismatch; the prior 275-row prefix
+was preserved.
+
+The v29 source capture is Stable / Rejected / NotReady at 199 units (69
+Complete / 130 Unsupported / 0 Rejected). It preserves all 197 v28 units and
+all 66 prior Complete units; two Unsupported units advanced and two units were
+added. The capture's original pinned-record equality guard **failed** because
+the mutex diagnostic span moved with the parser. A separate bounded offline
+audit accepted that parser-dependent diagnostic movement while checking the
+Pin identity/provenance and prior-unit preservation; it does not replace or
+rewrite the failed capture. See the [grammar contract](docs/COMMON_OP_ASSIGNMENT_GRAMMAR_SDD.md),
+[v29 report](</opt/mldata_ssd/adamas-v2/common-op-assignment-source-capture-20261022-01/capture-01/probe-report.json>),
+[failed receipt](</opt/mldata_ssd/adamas-v2/common-op-assignment-source-capture-20261022-01/capture-01/receipt.json>), and
+[offline audit result](</Volumes/Nata's Data/MLData/adamas-v2/common-op-assignment-source-capture-20261022-01/offline-audit-01/result.json>)
+(SHA-256 `2c82d0768743f5e396de514ca7a1fb3fe92d64e537325236b5cf5a7f057828d6`).
+The next local Unsupported diagnostic is `lex_string_interpolation_frame.cr`
+`[9257,9261)`, a pointer rather than an established cause. This is not source
+closure, native execution, or S1/bootstrap evidence.

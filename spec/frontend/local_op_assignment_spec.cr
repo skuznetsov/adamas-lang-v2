@@ -99,7 +99,7 @@ describe "local compound assignment syntax" do
     span.end_byte.should eq(operator_start + 2)
   end
 
-  it "keeps receiver-property and unadmitted indexed compound syntax tree-free" do
+  it "keeps receiver-property targets outside the slice and admits indexed compound targets" do
     receiver_source = "class Probe\n  def update(receiver : Int32) : Int32\n    receiver.to_s += 1\n  end\nend"
     receiver = local_op_assignment_result(receiver_source)
     receiver.status.should eq(AdamasV2::ParseStatus::Unsupported), receiver.issue.try(&.message)
@@ -114,15 +114,28 @@ describe "local compound assignment syntax" do
 
     index_source = "class Probe\n  def update(values : Array(Int32)) : Int32\n    values[0] += 1\n  end\nend"
     indexed = local_op_assignment_result(index_source)
-    indexed.status.should eq(AdamasV2::ParseStatus::Unsupported), indexed.issue.try(&.message)
-    indexed.tree.should be_nil
-    issue = indexed.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("source suffix is outside the parser slice")
-    issue_span = issue.range.as(AdamasV2::SourceSpan)
+    indexed.status.should eq(AdamasV2::ParseStatus::Complete), indexed.issue.try(&.message)
+    indexed.issue.should be_nil
+    tree = indexed.tree.not_nil!
+    op_assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+    op_assignment.name.should eq("+")
+    op_assignment.children.size.should eq(2)
+    target = tree.resolve(op_assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    target.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    target.name.should eq("[]")
+    target.children.size.should eq(2)
+    tree.resolve(target.children[0]).name.should eq("values")
+    tree.resolve(target.children[1]).value.should eq("0")
+    value = tree.resolve(op_assignment.children.last)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    local_op_assignment_text(tree, op_assignment.span).should eq("values[0] += 1")
+    operator_span = op_assignment.name_span.not_nil!
     operator_start = index_source.index("+=").not_nil!.to_i64
-    issue_span.start_byte.should eq(operator_start)
-    issue_span.end_byte.should eq(index_source.bytesize.to_i64)
+    operator_span.start_byte.should eq(operator_start)
+    operator_span.end_byte.should eq(operator_start + 2)
+    local_op_assignment_text(tree, operator_span).should eq("+=")
   end
 
   it "rejects an empty RHS and leaves unconfirmed operators unsupported" do
@@ -149,7 +162,7 @@ describe "local compound assignment syntax" do
 
   it "rejects unparenthesized compound assignments in either ternary arm at both expression entries" do
     {
-      {"true-arm", "left", "true ? left", AdamasV2::ParseIssueCode::ExpectedExpression},
+      {"true-arm", "left", "true ? left", AdamasV2::ParseIssueCode::InvalidAssignmentTarget},
       {"false-arm", "right", "true ? left : right", AdamasV2::ParseIssueCode::InvalidAssignmentTarget},
     }.each do |arm, target, prefix, expected_issue|
       {"+=", "-=", "*="}.each do |operator|

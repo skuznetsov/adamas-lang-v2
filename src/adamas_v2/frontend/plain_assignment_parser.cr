@@ -19,9 +19,11 @@ module AdamasV2
   private class PlainAssignmentParser
     @session : ParseSession
     @index_writes : IndexWriteParser
+    @index_reads : IndexReadParser
 
     def initialize(@session : ParseSession)
       @index_writes = IndexWriteParser.new(@session)
+      @index_reads = IndexReadParser.new(@session)
     end
 
     def parse(
@@ -58,7 +60,7 @@ module AdamasV2
       @session.consume_item
 
       begin_local_binding!(target, assignment)
-      skip_assignment_rhs_layout
+      skip_rhs_layout
       # This checks only whether any source event exists. Do not demand it in
       # the default lexical context: an expression entry may reclassify a
       # context-dependent token such as a bare symbol literal.
@@ -107,6 +109,51 @@ module AdamasV2
       validate_local_target!(target)
       token = target.token || raise ArgumentError.new("local assignment target has no source token")
       @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+    end
+
+    # Compound assignment may mutate an already-bound local or one of the
+    # existing source-owned nonlocal target forms. It never creates a binding.
+    def validate_op_assignment_target!(target : PlainAssignmentTarget, operator : ParseToken) : Nil
+      token = target.token
+      case target.kind
+      when .local?
+        unless token && ContextualNameGrammar.local_assignment_target?(token.kind, token.value)
+          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an existing local variable")
+        end
+        validate_local_name!(token, operator.span)
+        case @session.binding_state(token.value)
+        when ParseBindingState::Bound
+        when ParseBindingState::Initializing
+          @session.reject(operator.span, ParseIssueCode::SelfInitialization, "#{token.value} is still initializing")
+        else
+          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an existing local variable")
+        end
+      when .instance_variable?
+        unless token && token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
+          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "invalid instance-variable compound assignment target")
+        end
+      when .class_variable?
+        unless token && token.kind.class_variable? && SyntaxSourceLayout.new(@session.revision).valid_class_variable_spelling?(token.value)
+          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "invalid class-variable compound assignment target")
+        end
+      when .index?
+        access = target.index_access || raise ArgumentError.new("indexed compound target has no access metadata")
+        if access.safe?
+          @session.unsupported(operator.span, "safe index access cannot be a compound assignment target")
+        end
+      end
+    end
+
+    def publish_op_assignment_target!(target : PlainAssignmentTarget) : NodeRef
+      if access = target.index_access
+        return @index_reads.publish(access)
+      end
+
+      publish_target(target)
+    end
+
+    def skip_rhs_layout : Nil
+      skip_assignment_rhs_layout
     end
 
     private def validate_target!(target : PlainAssignmentTarget, assignment : ParseToken) : Nil

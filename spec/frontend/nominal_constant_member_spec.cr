@@ -373,19 +373,32 @@ describe "Legacy colon scanner control" do
   end
 end
 
-describe "Legacy compound assignment control" do
-  it "keeps eager and ordinary method-path compound assignments on the old route" do
+describe "compound assignment token and constant-target boundary" do
+  it "recognizes compound tokens while retaining the ordinary constant-target refusal" do
     constant_source = "module M\n  VALUE += 1\nend\n"
     constant_revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("nominal-constant", "mem://nominal-constant/legacy-compound", "root"),
       constant_source.to_slice
     )
-    AdamasV2::Lexer.new(constant_revision).lex.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+    lexed = AdamasV2::Lexer.new(constant_revision).lex
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    compound = lexed.items.compact_map(&.as?(AdamasV2::LexToken)).find { |token| token.kind == AdamasV2::LexTokenKind::PlusAssign }.not_nil!
+    compound.span.start_byte.should eq(constant_source.index("+=").not_nil!.to_i64)
+    compound.span.end_byte.should eq(compound.span.start_byte + 2)
+    String.new(compound.raw_bytes(constant_revision)).should eq("+=")
+    lexed.reconstruct(constant_revision).should eq(constant_source.to_slice)
 
     method_source = "class C\n  def value\n    Other::VALUE += 1\n  end\nend\n"
     result = nominal_constant_parse(method_source, "legacy method Path compound")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
     result.tree.should be_nil
-    result.issue.not_nil!.message.should eq("source suffix is outside the parser slice")
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    operator_start = method_source.index("+=").not_nil!.to_i64
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(operator_start)
+    range.end_byte.should eq(operator_start + "+=".bytesize)
+    String.new(result.revision.bytes[range.start_byte.to_i...range.end_byte.to_i]).should eq("+=")
   end
 end

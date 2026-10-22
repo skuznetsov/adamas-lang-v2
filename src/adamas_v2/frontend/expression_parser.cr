@@ -25,6 +25,7 @@ module AdamasV2
     @nonempty_arrays : NonemptyArrayLiteralParser
     @ternary_parser : TernaryParser
     @op_assignments : OpAssignmentParser
+    @postfix_controls : PostfixControlParser
     @shorthand_blocks : ShorthandBlockParser
     @arithmetic : NominalArithmeticParser
     @block_parameter_parser : BlockParameterParser
@@ -65,7 +66,8 @@ module AdamasV2
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @types)
       @nonempty_arrays = NonemptyArrayLiteralParser.new(@session, ->(body_context : StatementContext) { parse(body_context) })
       @ternary_parser = TernaryParser.new(@session)
-      @op_assignments = OpAssignmentParser.new(@session)
+      @op_assignments = OpAssignmentParser.new(@session, @plain_assignments)
+      @postfix_controls = PostfixControlParser.new(@session)
       @shorthand_blocks = ShorthandBlockParser.new(@session)
       @block_parameter_parser = BlockParameterParser.new(@session)
       @brace_call_blocks = BraceCallBlockSyntaxParser.new(@session, @block_parameter_parser)
@@ -180,8 +182,13 @@ module AdamasV2
                 value = ExpressionValue.node(multi_assignments.parse(target, context) do |rhs_context|
                   parse(rhs_context)
                 end)
-              elsif target.kind.index? && @op_assignments.operator_after_ignored
-                @session.unsupported(assignment.span, "indexed compound assignment is outside the parser slice")
+              elsif operator = @op_assignments.operator_after_ignored
+                value = ExpressionValue.node(@op_assignments.parse(
+                  target,
+                  operator,
+                  context,
+                  ->(rhs_context : StatementContext) { parse(rhs_context) }
+                ))
               else
                 value = ExpressionValue.node(materialize_expression_value(value))
               end
@@ -230,13 +237,7 @@ module AdamasV2
                 "receiver property compound assignment is outside the parser slice"
               )
             end
-            expression = @op_assignments.parse(
-              expression,
-              operator,
-              OpAssignmentTargetPolicy::LocalVariable,
-              context,
-              ->(rhs_context : StatementContext) { parse(rhs_context) }
-            )
+            @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an eligible assignment target")
           end
           reject_empty_typed_collection_operator_composition!(expression)
           expression
@@ -386,7 +387,7 @@ module AdamasV2
                                       end
       expression_start = @session.expression_start_token(context)
       if target = expression_start
-        if class_variable_op_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?)
+        if class_variable_op_assignments && target.kind.class_variable? && (operator = class_variable_compound_assignment_ahead?(target))
           return parse_class_variable_op_assignment(target, operator, context)
         end
       end
@@ -508,6 +509,29 @@ module AdamasV2
     # as ordinary bare names without widening expression-call dispatch.
     def parse_nominal_property_name(token : ParseToken) : NodeRef
       parse_name(token)
+    end
+
+    def compound_assignment_operator_after(target : ParseToken) : ParseToken?
+      @op_assignments.operator_after_target(target)
+    end
+
+    def parse_class_variable_op_assignment(target : ParseToken, operator : ParseToken, context : StatementContext) : NodeRef
+      unless context.method_body? || context.nominal_body?
+        @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted direct owner")
+      end
+
+      validated_class_variable_name(target)
+      current = @session.current_token
+      unless current && current.same_occurrence?(target)
+        @session.reject(target.span, ParseIssueCode::InvalidAssignmentTarget, "ClassVariable OpAssign target is not at the current source position")
+      end
+      @session.consume_item
+      @op_assignments.parse(
+        PlainAssignmentTarget.class_variable(target, prefix_consumed: true),
+        operator,
+        context,
+        ->(rhs_context : StatementContext) { parse(rhs_context) }
+      )
     end
 
     private def parse_or(
@@ -710,7 +734,7 @@ module AdamasV2
         @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
       when .class_variable?
         name = validated_class_variable_name(token)
-        if operator = class_variable_compound_assignment_ahead?
+        if operator = class_variable_compound_assignment_ahead?(token)
           @session.unsupported(operator.span, "ClassVariable OpAssign is only admitted at a method statement or local-assignment RHS entry")
         end
         @session.consume_item
@@ -775,6 +799,10 @@ module AdamasV2
         @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before &&")
       when .right_paren?
         @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before ')'")
+      when .assign?
+        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "assignment operator requires an eligible target")
+      when .plus_assign?, .minus_assign?, .star_assign?
+        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator requires an eligible target")
       else
         @session.unsupported(token.span, "method expression token is outside the SourceSpan slice")
       end
@@ -816,14 +844,14 @@ module AdamasV2
           parse(context)
         end
         if access
-          if compound = @op_assignments.operator_after_ignored
-            @session.unsupported(compound.span, "indexed compound assignment is outside the parser slice")
-          end
           unless @session.floor_division_candidate_after?(access.span.end_byte)
             if assignment = @session.current_token
               if assignment.kind.assign?
                 return ExpressionValue.pending(PlainAssignmentTarget.index(access))
               end
+            end
+            if @op_assignments.operator_after_expression_span(access.span)
+              return ExpressionValue.pending(PlainAssignmentTarget.index(access))
             end
           end
           expression = ExpressionValue.node(@index_reads.publish(access))
@@ -955,7 +983,8 @@ module AdamasV2
                  return nil
                end
       following = @session.peek_after_ignored(1).as?(ParseToken)
-      return nil unless following && (following.kind.assign? ||
+      compound_operator = kind.class_variable? ? nil : @op_assignments.operator_after_target(token)
+      return nil unless following && (following.kind.assign? || compound_operator != nil ||
                         (multi_assignment_root_target?(token) && following.kind.comma?))
 
       @session.consume_item
@@ -1277,6 +1306,13 @@ module AdamasV2
         end
         # Grouping uses the same expression grammar as the surrounding call.
         inner = parse(context)
+        inner = @postfix_controls.parse(
+          inner,
+          context,
+          ->(condition_context : StatementContext) do
+            parse_condition_with_call_block(condition_context, @proc_body_statements, false)
+          end
+        )
         @session.skip_horizontal_and_comments
         while item = @session.current_item
           break unless item.is_a?(ParseTrivia) && item.kind.newline?
@@ -1400,43 +1436,8 @@ module AdamasV2
       end
     end
 
-    private def class_variable_compound_assignment_ahead? : ParseToken?
-      @op_assignments.operator_after_ignored(1)
-    end
-
-    private def parse_class_variable_op_assignment(target : ParseToken, operator : ParseToken, context : StatementContext) : NodeRef
-      unless context.method_body?
-        @session.unsupported(operator.span, "ClassVariable OpAssign is outside an admitted method statement")
-      end
-
-      name = validated_class_variable_name(target)
-      @session.consume_item
-      target_ref = @session.append(SyntaxNodeKind::ClassVariable, target.span, name: name)
-      @op_assignments.parse(
-        target_ref,
-        operator,
-        OpAssignmentTargetPolicy::ClassVariable,
-        context,
-        ->(rhs_context : StatementContext) { parse(rhs_context) },
-        ->(actual_operator : ParseToken) do
-          @session.skip_horizontal_and_comments
-          if item = @session.current_item
-            if item.is_a?(ParseTrivia) && item.kind.newline?
-              @session.reject(actual_operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{actual_operator.value}") if missing_compound_operand_after_newlines?
-              @session.unsupported(item.span, "line continuation after a compound operator is outside the SourceSpan slice")
-            elsif missing_compound_operand_terminator?(item)
-              @session.reject(actual_operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{actual_operator.value}")
-            end
-          else
-            @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{actual_operator.value}")
-          end
-        end,
-        ->(value : NodeRef) do
-          if @session.empty_typed_array_expression?(value)
-            @session.unsupported(@session.span_for(value), "empty typed arrays are outside ClassVariable OpAssign RHS slots")
-          end
-        end
-      )
+    private def class_variable_compound_assignment_ahead?(target : ParseToken) : ParseToken?
+      @op_assignments.operator_after_target(target)
     end
 
     private def parse_call_block(
@@ -1482,26 +1483,6 @@ module AdamasV2
       else
         @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' to close call block")
       end
-    end
-
-    private def missing_compound_operand_after_newlines? : Bool
-      offset = 1
-      while item = @session.raw_item_at(offset)
-        if item.is_a?(ParseTrivia)
-          offset += 1
-          next
-        end
-        return missing_compound_operand_terminator?(item)
-      end
-      true
-    end
-
-    private def missing_compound_operand_terminator?(item : ParseEvent) : Bool
-      token = item.as?(ParseToken)
-      return false unless token
-      return true if token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Semicolon, LexTokenKind::Comma, LexTokenKind::Colon)
-
-      token.kind.keyword? && token.value.in?("end", "else", "elsif", "rescue", "ensure")
     end
 
     private def parenthesized_call_ahead? : Bool

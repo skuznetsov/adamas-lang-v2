@@ -331,8 +331,23 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_unsupported!(source, "nested class definition")
   end
 
-  it "rejects a pin-invalid missing compound-assignment value without a tree" do
+  it "refuses the end keyword as a compound-assignment call operand" do
     source = "class A\n def f\n  @@mutex.synchronize do\n   @@counter +=\n  end\n end\nend\n"
+    result = class_variable_call_block_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end_start = source.index("end", source.index("@@counter +=").not_nil!).not_nil!.to_i64
+    range = issue.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(end_start)
+    range.end_byte.should eq(end_start + 3)
+  end
+
+  it "rejects a truly missing compound-assignment operand at end of file" do
+    source = "class A\n def f\n  @@counter +="
     result = class_variable_call_block_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Rejected)
     result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)

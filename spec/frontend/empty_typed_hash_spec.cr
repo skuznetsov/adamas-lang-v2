@@ -334,16 +334,39 @@ describe "empty explicitly typed hash atom" do
     )
   end
 
-  it "refuses untyped nominal Property and class-variable initializer slots" do
+  it "refuses untyped nominal Property and simple class-variable initializer slots" do
     sources = {
       {"class Probe\n  property values = {} of Int32 => String\nend\n", "untyped-property-rhs"},
       {"class Probe\n  @@cache = {} of Int32 => String\nend\n", "class-variable-assign-rhs"},
-      {"class Probe\n  @@cache += ({} of Int32 => String)\nend\n", "class-variable-op-assign-rhs"},
     }
 
     sources.each do |source, label|
       empty_typed_hash_expect_unsupported(source, label)
     end
+  end
+
+  it "admits an empty typed hash as a grouped ClassVariable OpAssign value" do
+    source = "class Probe\n  @@cache += ({} of Int32 => String)\nend\n"
+    tree = empty_typed_hash_expect_complete(
+      source,
+      "class-variable-op-assign-rhs",
+      "Int32",
+      "String"
+    )
+    assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+    assignment.name.should eq("+")
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@cache")
+    value = tree.resolve(assignment.children.last)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    value.children.size.should eq(1)
+    hash = tree.resolve(value.children.first)
+    hash.kind.to_s.should eq("HashLiteral")
+    operator_span = assignment.name_span.not_nil!
+    operator_span.start_byte.should eq(source.index("+=").not_nil!.to_i64)
+    operator_span.end_byte.should eq(operator_span.start_byte + 2)
   end
 
   it "refuses direct, grouped, and assignment-wrapped Case subjects and hash arm statements" do

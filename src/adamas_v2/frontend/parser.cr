@@ -200,13 +200,7 @@ module AdamasV2
       if item.is_a?(ParseStringOpen)
         if !context.method_body? &&
            (context.top_level? || context.control_body? || context.function_body?)
-          return call_block_statement_expression_continuation(
-            allow_specialized_assignments,
-            true,
-            false,
-            false,
-            slot
-          ).call(context)
+          return parse_non_method_statement_expression(context, allow_specialized_assignments, slot)
         end
         return parse_expression(
           context,
@@ -336,13 +330,7 @@ module AdamasV2
                                   end
       if !context.method_body? &&
          (context.top_level? || context.control_body? || context.function_body?)
-        return call_block_statement_expression_continuation(
-          allow_specialized_assignments,
-          true,
-          false,
-          false,
-          slot
-        ).call(context)
+        return parse_non_method_statement_expression(context, allow_specialized_assignments, slot)
       end
       expression = parse_expression(
         context,
@@ -359,6 +347,35 @@ module AdamasV2
         )
       )
       expression
+    end
+
+    private def parse_non_method_statement_expression(
+      context : StatementContext,
+      allow_specialized_assignments : Bool,
+      slot : StatementSlot,
+    ) : NodeRef
+      # Apply postfix control at the outer statement entry only. The nested
+      # assignment RHS callback remains the raw expression grammar so a
+      # conditional RHS stays inside its assignment.
+      @control_flow.parse_expression(
+        context,
+        call_block_statement_expression_continuation(
+          allow_specialized_assignments,
+          true,
+          false,
+          false,
+          slot
+        ),
+        expression_continuation,
+        ->(condition_context : StatementContext) do
+          @expressions.parse_condition_with_call_block(
+            condition_context,
+            statement_continuation,
+            false,
+            call_block_statement_context(condition_context)
+          )
+        end
+      )
     end
 
     private def parse_require(keyword : ParseToken) : NodeRef

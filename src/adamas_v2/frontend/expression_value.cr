@@ -63,8 +63,8 @@ module AdamasV2
     Index
   end
 
-  # The source-owned target is provisional until the shared low-precedence
-  # assignment parser consumes an exact '='. It contains no arena node.
+  # The source-owned target is provisional until a shared assignment parser
+  # consumes its exact operator. It contains no arena node.
   private struct PlainAssignmentTarget
     getter kind : PlainAssignmentTargetKind
     getter token : ParseToken?

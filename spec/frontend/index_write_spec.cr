@@ -252,15 +252,45 @@ describe "source-owned indexed writes" do
     endpoints[1].name.should eq("upper")
   end
 
-  it "keeps indexed compound assignment outside the parser slice for scalar and range indices" do
-    index_write_expect_unsupported(
-      index_write_method("items[0] += value"),
-      "scalar-index compound assignment"
-    )
-    index_write_expect_unsupported(
-      index_write_range_method("items[lower...upper] += value"),
-      "range-index compound assignment"
-    )
+  it "publishes scalar and range indexed compound targets as ordered OpAssign children" do
+    {
+      {index_write_method("items[0] += value"), "items[0] += value", "0", "scalar-index"},
+      {index_write_range_method("items[lower...upper] += value"), "items[lower...upper] += value", "lower...upper", "range-index"},
+    }.each do |source, expression, index_source, label|
+      result = index_write_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+      assignment.name.should eq("+")
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children.first)
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      target.name.should eq("[]")
+      target.call_form.should eq(AdamasV2::CallForm::IndexRead)
+      target.children.size.should eq(2)
+      tree.resolve(target.children.first).name.should eq("items")
+      index = tree.resolve(target.children.last)
+      if index_source == "lower...upper"
+        index.kind.should eq(AdamasV2::SyntaxNodeKind::RangeLiteral)
+      else
+        index.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        index.value.should eq("0")
+      end
+      index_write_text(result.revision, target).should eq("items[#{index_source}]")
+      value = tree.resolve(assignment.children.last)
+      value.name.should eq("value")
+      index_write_text(result.revision, assignment).should eq(expression)
+      operator_span = assignment.name_span.not_nil!
+      operator_span.validate_for!(result.revision)
+      String.new(result.revision.bytes[operator_span.start_byte.to_i...operator_span.end_byte.to_i]).should eq("+=")
+      if index.kind.range_literal?
+        index.value.should eq("...")
+        index.children.size.should eq(2)
+        tree.resolve(index.children.first).name.should eq("lower")
+        tree.resolve(index.children.last).name.should eq("upper")
+      end
+    end
   end
 
   it "admits an indexed assignment in an existing visibility-wrapped method body" do

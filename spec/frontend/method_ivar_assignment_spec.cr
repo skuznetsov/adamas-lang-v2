@@ -23,6 +23,7 @@ private def method_ivar_expected_status(name : String) : AdamasV2::ParseStatus
        "public_method_local_assignment_preservation",
        "public_receiver_call_do_block_assignment",
        "receiver_qualified_method_assignment",
+       "compound_instance_variable_assignment",
        "top_level_assignment",
        "top_level_function_assignment",
        "unbound_rhs_name_then_read",
@@ -163,6 +164,22 @@ describe "method-body instance-variable assignment" do
         tree = result.tree.not_nil!
         assignment = method_ivar_assert_assignment_source!(result, "@value", "@value = 1", "1")
         tree.root.should eq(assignment.ref)
+      when "compound_instance_variable_assignment"
+        # This frozen corpus role records the pre-widening policy.
+        tree = result.tree.not_nil!
+        compound = tree.nodes.find(&.kind.op_assign?).not_nil!
+        compound.name.should eq("+")
+        compound.children.size.should eq(2)
+        target = tree.resolve(compound.children.first)
+        target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+        target.name.should eq("@field")
+        value = tree.resolve(compound.children.last)
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        value.value.should eq("1")
+        method_ivar_source_text(compound, result.revision).should eq("@field += 1")
+        operator_span = compound.name_span.not_nil!
+        operator_span.validate_for!(result.revision)
+        String.new(result.revision.bytes[operator_span.start_byte.to_i...operator_span.end_byte.to_i]).should eq("+=")
       when "top_level_function_assignment"
         tree = result.tree.not_nil!
         assignment = method_ivar_assert_assignment_source!(result, "@value", "@value = 1", "1")

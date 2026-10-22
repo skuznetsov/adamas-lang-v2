@@ -67,6 +67,10 @@ def simple_instance_variable_name?(name : String) : Bool
   end
 end
 
+def simple_class_variable_name?(name : String) : Bool
+  name.starts_with?("@@") && simple_instance_variable_name?(name.byte_slice(1, name.bytesize - 1))
+end
+
 def source_text(revision : SourceRevision, node : SyntaxNode) : String
   String.new(revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
 end
@@ -137,6 +141,31 @@ def normalize_visibility_modifier(tree : SyntaxTree, node : SyntaxNode) : JSON::
                else                                       raise ProjectionUnsupported.new("VisibilityModifier lacks private/protected metadata")
                end
   normalize_method_definition(tree, children.first, visibility)
+end
+
+def normalize_op_assignment_target(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  case node.kind
+  when SyntaxNodeKind::Var
+    raise ProjectionUnsupported.new("OpAssign Var target has children") unless children.empty?
+    normalize(tree, node)
+  when SyntaxNodeKind::InstanceVariable
+    normalize(tree, node)
+  when SyntaxNodeKind::ClassVariable
+    name = node.name || raise ProjectionUnsupported.new("OpAssign ClassVariable has no name")
+    unless children.empty? && node.value.nil? && simple_class_variable_name?(name) && source_text(tree.revision, node) == name
+      raise ProjectionUnsupported.new("OpAssign ClassVariable is outside the exact source-owned simple-name subset")
+    end
+    jnode("class_var", {"name" => jstr(name)})
+  when SyntaxNodeKind::Call
+    normalized = normalize_selected_call(tree, node)
+    unless normalized["form"].as_s == "index_read"
+      raise ProjectionUnsupported.new("OpAssign Call target is not an ordinary index read")
+    end
+    normalized
+  else
+    raise ProjectionUnsupported.new("OpAssign target is outside the Var, InstanceVariable, ClassVariable, or index-read subset")
+  end
 end
 
 def normalize_method_member(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
@@ -597,6 +626,26 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     raise ProjectionUnsupported.new("Assign has unexpected arity") unless children.size == 2
     jnode("assign", {
       "target" => normalize(tree, children[0]),
+      "value"  => normalize(tree, children[1]),
+    })
+  when SyntaxNodeKind::OpAssign
+    op = node.name || raise ProjectionUnsupported.new("OpAssign has no operator stem")
+    operator_span = node.name_span || raise ProjectionUnsupported.new("OpAssign has no source-owned operator span")
+    operator_start = operator_span.start_byte.to_i
+    operator_end = operator_span.end_byte.to_i
+    operator_text = String.new(tree.revision.bytes[operator_start...operator_end])
+    unless children.size == 2 && (op == "+" || op == "-" || op == "*") &&
+           node.value.nil? && node.call_form.nil? && node.visibility.nil? && node.end_span.nil? &&
+           node.header_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
+           node.block_parameters.empty? && node.span.start_byte == children[0].span.start_byte &&
+           node.span.end_byte == children[1].span.end_byte && operator_start >= node.span.start_byte.to_i &&
+           operator_end <= node.span.end_byte.to_i && operator_text == op + "=" &&
+           operator_span.start_byte >= children[0].span.end_byte && operator_span.end_byte <= children[1].span.start_byte
+      raise ProjectionUnsupported.new("OpAssign is outside the exact source-owned two-child operator shape")
+    end
+    jnode("op_assign", {
+      "target" => normalize_op_assignment_target(tree, children[0]),
+      "op"     => jstr(op),
       "value"  => normalize(tree, children[1]),
     })
   when SyntaxNodeKind::MultiAssign

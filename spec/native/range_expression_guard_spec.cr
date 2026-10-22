@@ -71,16 +71,39 @@ private def expect_native_indexed_range_refusal(source : String, label : String,
   rejected_span.end_byte.should eq(target.span.end_byte)
 end
 
-private def expect_indexed_op_assignment_unsupported(source : String, label : String) : Nil
+private def expect_indexed_op_assignment_refusal(source : String, label : String, helper_rhs : Bool = false) : Nil
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("range-native-guard", "mem://range-native-guard/#{label}", "root"),
     source.to_slice
   )
   parsed = AdamasV2::Parser.new(revision).parse
-  parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
-  parsed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-  parsed.tree.should be_nil
-  parsed.root.should be_nil
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+  parsed.issue.should be_nil
+  tree = parsed.tree.not_nil!
+  assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+  assignment.name.should eq("+")
+  assignment.children.size.should eq(2)
+  target = tree.resolve(assignment.children.first)
+  target.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+  target.call_form.should eq(AdamasV2::CallForm::IndexRead)
+  target.name.should eq("[]")
+  target.children.size.should eq(2)
+  if helper_rhs
+    rhs = tree.resolve(assignment.children.last)
+    rhs.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    rhs.name.should eq("helper")
+  end
+
+  lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [assignment.ref], assignment.span)
+  lowered.success?.should be_false
+  lowered.tree.should be_nil
+  diagnostic = lowered.diagnostic.not_nil!
+  diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  diagnostic.range.should be_a(AdamasV2::SourceSpan)
+  rejected_span = diagnostic.range.as(AdamasV2::SourceSpan)
+  rejected_span.validate_for!(revision)
+  rejected_span.start_byte.should eq(assignment.span.start_byte)
+  rejected_span.end_byte.should eq(assignment.span.end_byte)
 end
 
 describe "range expression native lowering guard" do
@@ -101,10 +124,12 @@ describe "range expression native lowering guard" do
     expect_native_indexed_range_refusal(source, "indexed-write", "index write")
   end
 
-  it "does not pass unsupported indexed op-assignments to scalar lowering" do
+  it "refuses indexed OpAssign roots before lowering unsupported values" do
     range_source = "class RangeNativeIndexRangeOpAssign\n  def write(items : Array(Int32), lower : Int32, upper : Int32, value : Int32)\n    items[lower...upper] += value\n  end\nend\n"
     scalar_source = "class RangeNativeIndexScalarOpAssign\n  def write(items : Array(Int32), value : Int32)\n    items[1] += value\n  end\nend\n"
-    expect_indexed_op_assignment_unsupported(range_source, "indexed-range-op-assignment")
-    expect_indexed_op_assignment_unsupported(scalar_source, "indexed-scalar-op-assignment")
+    helper_source = "class RangeNativeIndexHelperOpAssign\n  def write(items : Array(Int32))\n    items[1] += helper()\n  end\nend\n"
+    expect_indexed_op_assignment_refusal(range_source, "indexed-range-op-assignment")
+    expect_indexed_op_assignment_refusal(scalar_source, "indexed-scalar-op-assignment")
+    expect_indexed_op_assignment_refusal(helper_source, "indexed-helper-op-assignment", helper_rhs: true)
   end
 end

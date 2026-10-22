@@ -223,19 +223,19 @@ describe "SourceSpan lexer boundaries" do
     lexed.reconstruct(revision).should eq(source.to_slice)
   end
 
-  it "keeps non-local and newline-separated compound spellings opaque and lossless" do
-    ["@value -= 1", "1 *= 2", "local\n+= 1"].each do |source|
+  it "records compound tokens losslessly without deciding assignment grammar" do
+    [
+      {"@value -= 1", "-=", AdamasV2::LexTokenKind::MinusAssign},
+      {"1 *= 2", "*=", AdamasV2::LexTokenKind::StarAssign},
+      {"local\n+= 1", "+=", AdamasV2::LexTokenKind::PlusAssign},
+    ].each do |source, spelling, kind|
       revision, lexed = source_span_lex(source)
-      lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax), source
-      lexed.items.any? do |item|
-        if token = item.as?(AdamasV2::LexToken)
-          token.kind == AdamasV2::LexTokenKind::PlusAssign ||
-            token.kind == AdamasV2::LexTokenKind::MinusAssign ||
-            token.kind == AdamasV2::LexTokenKind::StarAssign
-        else
-          false
-        end
-      end.should be_false
+      lexed.status.should eq(AdamasV2::LexStatus::Complete), source
+      token = lexed.items.compact_map(&.as?(AdamasV2::LexToken)).find { |item| item.kind == kind }.not_nil!
+      token.value.should eq(spelling)
+      token.span.start_byte.should eq(source.index(spelling).not_nil!.to_i64)
+      token.span.end_byte.should eq(token.span.start_byte + spelling.bytesize)
+      String.new(token.raw_bytes(revision)).should eq(spelling)
       lexed.raw_ledger.last.end_byte.should eq(revision.byte_size)
       lexed.reconstruct(revision).should eq(source.to_slice)
     end

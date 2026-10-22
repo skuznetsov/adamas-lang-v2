@@ -4,11 +4,13 @@ module AdamasV2
   private class ControlFlowParser
     @session : ParseSession
     @statement_body_parser : StatementBodyParser
+    @postfix_controls : PostfixControlParser
     @prefix_conditionals : PrefixConditionalParser
     @prefix_loops : PrefixLoopParser
 
     def initialize(@session : ParseSession, @prefix_conditionals : PrefixConditionalParser, @prefix_loops : PrefixLoopParser)
       @statement_body_parser = StatementBodyParser.new(@session)
+      @postfix_controls = PostfixControlParser.new(@session)
     end
 
     def parse_statement(
@@ -108,7 +110,7 @@ module AdamasV2
       if suppress_postfix_for_root_local_assignment && root_local_assignment?(expression, root_token)
         return expression
       end
-      parse_postfix(expression, context, postfix_conditions)
+      @postfix_controls.parse(expression, context, postfix_conditions)
     end
 
     private def root_local_assignment?(expression : NodeRef, root_token : ParseToken?) : Bool
@@ -139,7 +141,7 @@ module AdamasV2
         @session.source_span(keyword.span.start_byte, finish),
         children: value ? [value.not_nil!] : [] of NodeRef
       )
-      parse_postfix(result, context, postfix_conditions)
+      @postfix_controls.parse(result, context, postfix_conditions)
     end
 
     private def return_has_value? : Bool
@@ -204,7 +206,7 @@ module AdamasV2
         @session.source_span(keyword.span.start_byte, finish),
         children: value ? [value.not_nil!] : [] of NodeRef
       )
-      parse_postfix(result, context, postfix_conditions)
+      @postfix_controls.parse(result, context, postfix_conditions)
     end
 
     private def reject_unrepresented_transfer_argument_shape!(keyword : ParseToken) : Nil
@@ -250,30 +252,6 @@ module AdamasV2
         raw_offset += 1
       end
       nil
-    end
-
-    private def parse_postfix(
-      expression : NodeRef,
-      context : StatementContext,
-      condition_expression : ExpressionContinuation,
-    ) : NodeRef
-      keyword = @session.current_token
-      return expression unless keyword && keyword.kind.keyword? && keyword.value.in?("if", "unless")
-      if @session.node_for(expression).kind.multi_assign?
-        @session.unsupported(keyword.span, "postfix control on MultiAssign is outside the admitted statement-owner slice")
-      end
-
-      @session.consume_item
-      condition = condition_expression.call(context)
-      expression_span = @session.span_for(expression)
-      condition_span = @session.span_for(condition)
-      nop = @session.append(SyntaxNodeKind::Nop, @session.source_span(condition_span.end_byte, condition_span.end_byte))
-      kind = keyword.value == "unless" ? SyntaxNodeKind::Unless : SyntaxNodeKind::If
-      @session.append(
-        kind,
-        @session.source_span(expression_span.start_byte, condition_span.end_byte),
-        children: [condition, expression, nop]
-      )
     end
 
     private def parse_body(
