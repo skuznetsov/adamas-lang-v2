@@ -537,35 +537,35 @@ module AdamasV2
     def finish(root : NodeRef) : SyntaxTree
       nodes = nodes_snapshot
       named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, nodes)
-      begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
-      begin_rescue_owner = BeginRescueOwnershipValidator.new(
+      exception_handler_source_index = ExceptionHandlerSourceIndex.new(@revision, named_call_source_index)
+      exception_handler_owner = ExceptionHandlerOwnershipValidator.new(
         @revision,
         nodes,
         root,
-        begin_rescue_source_index
+        exception_handler_source_index
       )
-      if offender_span = begin_rescue_owner.first_unadmitted_span?
-        unsupported(offender_span, "Begin/rescue source occurrence is outside the admitted syntax slice")
-      elsif offender = begin_rescue_owner.first_unadmitted
-        unsupported(offender.span, "Begin/rescue is outside an admitted source-owned owner")
+      if offender_span = exception_handler_owner.first_unadmitted_span?
+        unsupported(offender_span, "exception-handler source occurrence is outside the admitted syntax slice")
+      elsif offender = exception_handler_owner.first_unadmitted
+        unsupported(offender.span, "exception handler is outside an admitted source-owned owner")
       end
 
-      begin_ensure_yield_owner = BeginEnsureYieldOwnershipValidator.new(
+      yield_owner = YieldOwnershipValidator.new(
         @revision,
         nodes,
         root,
-        begin_rescue_source_index,
-        begin_rescue_owner
+        exception_handler_source_index,
+        exception_handler_owner
       )
-      if offender_span = begin_ensure_yield_owner.first_unadmitted_span?
+      if offender_span = yield_owner.first_unadmitted_span?
         unsupported(
           offender_span,
-          BeginEnsureYieldOwnershipValidator::SOURCE_REFUSAL
+          YieldOwnershipValidator::SOURCE_REFUSAL
         )
-      elsif offender = begin_ensure_yield_owner.first_unadmitted
+      elsif offender = yield_owner.first_unadmitted
         unsupported(
           offender.span,
-          BeginEnsureYieldOwnershipValidator::OWNER_REFUSAL
+          YieldOwnershipValidator::OWNER_REFUSAL
         )
       end
 
@@ -591,7 +591,7 @@ module AdamasV2
              @revision,
              nodes,
              root,
-             begin_rescue_owner,
+             exception_handler_owner,
              proc_if_consumer_preflight,
              authenticated_brace_call_block_routes
            ).first_unadmitted
@@ -604,7 +604,7 @@ module AdamasV2
              nodes_snapshot,
              root,
              authenticated_brace_call_block_routes,
-             begin_rescue_owner
+             exception_handler_owner
            ).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
         end
@@ -628,7 +628,7 @@ module AdamasV2
         if failure = GenericApplicationOwnershipValidator.new(
              nodes,
              authenticated_brace_call_block_routes,
-             begin_rescue_owner
+             exception_handler_owner
            )
              .first_unadmitted_with_error(root)
           offender, reason = failure

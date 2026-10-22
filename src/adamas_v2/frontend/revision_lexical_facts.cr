@@ -30,61 +30,121 @@ module AdamasV2
     end
   end
 
+  # A closed literal atom retained only by the explicitly prefix-scoped API.
+  # Child interpolation ranges are intentionally not exported from this type.
+  private struct RevisionLexicalPrefixAtom
+    getter start_byte : Int64
+    getter finish_byte : Int64
+    getter kind : String
+
+    def initialize(@start_byte : Int64, @finish_byte : Int64, @kind : String)
+    end
+  end
+
+  # Source-order facts bounded by the first incomplete code-scope boundary.
+  # The parent identity and literal kind keep interpolation facts scoped to
+  # the exact closed frame that admitted them.
+  private struct RevisionLexicalPrefixScope
+    getter scope_id : Int32
+    getter parent_scope_id : Int32?
+    getter parent_literal_start_byte : Int64?
+    getter parent_literal_kind : String?
+    getter start_byte : Int64
+    getter end_byte : Int64
+    getter root : Bool
+
+    @tokens : Array(NamedCallArgumentsInterpolationToken)
+    @atoms : Array(RevisionLexicalPrefixAtom)
+
+    def initialize(
+      @scope_id : Int32,
+      @parent_scope_id : Int32?,
+      @parent_literal_start_byte : Int64?,
+      @parent_literal_kind : String?,
+      @start_byte : Int64,
+      @end_byte : Int64,
+      @root : Bool,
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      atoms : Array(RevisionLexicalPrefixAtom),
+    )
+      @tokens = tokens.dup
+      @atoms = atoms.dup
+    end
+
+    def tokens : Array(NamedCallArgumentsInterpolationToken)
+      @tokens.dup
+    end
+
+    def atoms : Array(RevisionLexicalPrefixAtom)
+      @atoms.dup
+    end
+  end
+
   # Literal-aware lexical ranges shared by source indexes. This is a bounded
   # framing projection, not a parser: each opaque literal contributes child
   # interpolation scopes, and each child is independently scanned for atoms.
   private class RevisionLexicalFacts
     getter complete : Bool
+    getter prefix_code_end_byte : Int64
 
     @scopes : Array(RevisionLexicalScope)
     @code_tokens_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsInterpolationToken)
+    @prefix_code_scopes : Array(RevisionLexicalPrefixScope)
 
-    def initialize(@revision : SourceRevision, include_code_tokens : Bool = false)
+    def initialize(
+      @revision : SourceRevision,
+      include_code_tokens : Bool = false,
+      include_prefix_code_tokens : Bool = false,
+    )
       @scopes = [] of RevisionLexicalScope
       @code_tokens_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsInterpolationToken
+      @prefix_code_scopes = [] of RevisionLexicalPrefixScope
       @complete = @revision.valid_utf8?
+      @prefix_code_end_byte = @complete ? @revision.byte_size : 0_i64
       return unless @complete
 
       inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
-      pending = [{0_i64, @revision.byte_size, true}]
+      pending = [{0_i64, @revision.byte_size, true, nil, nil, nil}] of Tuple(Int64, Int64, Bool, Int32?, Int64?, String?)
       seen = Set(Tuple(Int64, Int64)).new
       enqueued = Set(Tuple(Int64, Int64)).new
       enqueued << {0_i64, @revision.byte_size}
+      prefix_candidates = [] of RevisionLexicalPrefixScope
+      prefix_token_spans = Set(Tuple(Int64, Int64)).new
+      first_incomplete_end : Int64? = nil
       cursor = 0
 
       while cursor < pending.size
         range = pending[cursor]
         scope_range = {range[0], range[1]}
         unless seen.add?(scope_range)
-          @complete = false
-          @scopes.clear
+          invalidate_facts!
           return
         end
 
-        start_byte, end_byte, root = range
+        start_byte, end_byte, root, parent_scope_id, parent_literal_start_byte, parent_literal_kind = range
         unless start_byte >= 0 && start_byte <= end_byte && end_byte <= @revision.byte_size
-          @complete = false
-          @scopes.clear
+          invalidate_facts!
           return
         end
 
-        scan = inventory.lexical_atoms(start_byte, end_byte, include_code_tokens)
-        unless scan.complete
-          @complete = false
-          @scopes.clear
-          return
-        end
+        scope_id = cursor.to_i32
+        scan_code_tokens = include_code_tokens || include_prefix_code_tokens
+        scan = inventory.lexical_atoms(start_byte, end_byte, scan_code_tokens)
 
         tokens = scan.tokens
-        if include_code_tokens
+        if scan_code_tokens
           previous_token_finish = start_byte
           tokens.each do |token|
             unless token.start_byte >= previous_token_finish && token.start_byte < token.end_byte && token.end_byte <= end_byte
-              @complete = false
-              @scopes.clear
+              invalidate_facts!
               return
             end
             previous_token_finish = token.end_byte
+
+            if include_prefix_code_tokens && !prefix_token_spans.add?({token.start_byte, token.end_byte})
+              invalidate_facts!
+              return
+            end
           end
         end
 
@@ -92,8 +152,7 @@ module AdamasV2
         previous_finish = start_byte
         atoms.each do |atom|
           unless atom.start_byte >= previous_finish && atom.start_byte < atom.finish_byte && atom.finish_byte <= end_byte
-            @complete = false
-            @scopes.clear
+            invalidate_facts!
             return
           end
 
@@ -103,23 +162,86 @@ module AdamasV2
             child_start, child_end = child
             unless child_start >= atom.start_byte && child_start <= child_end && child_end <= atom.finish_byte &&
                    child_start >= previous_child_finish
-              @complete = false
-              @scopes.clear
+              invalidate_facts!
               return
             end
             previous_child_finish = child_end
             unless enqueued.add?(child)
-              @complete = false
-              @scopes.clear
+              invalidate_facts!
               return
             end
-            pending << {child[0], child[1], false}
+            pending << {child[0], child[1], false, scope_id, atom.start_byte, atom.kind}
           end
         end
 
-        retained_tokens = include_code_tokens ? tokens : [] of NamedCallArgumentsInterpolationToken
-        @scopes << RevisionLexicalScope.new(start_byte, end_byte, root, retained_tokens, atoms)
+        unless scan.complete
+          @complete = false
+          unless include_prefix_code_tokens
+            @scopes.clear
+            return
+          end
+
+          # A failed scope may still provide source-ordered facts before its
+          # first unsupported boundary. The last emitted token is a safe
+          # conservative bound; the scanner never emits a partial token.
+          boundary = start_byte
+          tokens.each { |token| boundary = Math.max(boundary, token.end_byte) }
+          atoms.each { |atom| boundary = Math.max(boundary, atom.finish_byte) }
+          first_incomplete_end = Math.min(first_incomplete_end || boundary, boundary)
+        end
+
+        if scan.complete
+          retained_tokens = include_code_tokens ? tokens : [] of NamedCallArgumentsInterpolationToken
+          @scopes << RevisionLexicalScope.new(start_byte, end_byte, root, retained_tokens, atoms)
+        end
+
+        if include_prefix_code_tokens
+          prefix_atoms = atoms.map do |atom|
+            RevisionLexicalPrefixAtom.new(atom.start_byte, atom.finish_byte, atom.kind)
+          end
+          prefix_candidates << RevisionLexicalPrefixScope.new(
+            scope_id, parent_scope_id, parent_literal_start_byte, parent_literal_kind,
+            start_byte, end_byte, root, tokens, prefix_atoms
+          )
+        end
+
         cursor += 1
+      end
+
+      if include_prefix_code_tokens
+        @prefix_code_end_byte = first_incomplete_end || @revision.byte_size
+        admitted_scopes = Set(Int32).new
+        admitted_string_atoms = {} of Int32 => Set(Int64)
+        prefix_candidates.each do |scope|
+          unless scope.root
+            parent_id = scope.parent_scope_id
+            parent_literal_start = scope.parent_literal_start_byte
+            next unless parent_id && parent_literal_start && scope.parent_literal_kind == "string"
+            next unless admitted_scopes.includes?(parent_id)
+            next unless admitted_string_atoms[parent_id]?.try(&.includes?(parent_literal_start)) == true
+          end
+          next if !scope.root && scope.start_byte >= @prefix_code_end_byte
+
+          bounded_end = Math.min(scope.end_byte, @prefix_code_end_byte)
+          tokens = scope.tokens.select { |token| token.end_byte <= bounded_end }
+          # Keep empty scopes when they are ancestors of a nested interpolation:
+          # their authenticated framing is part of that child's provenance.
+          atoms = scope.atoms.select { |atom| atom.finish_byte <= bounded_end }
+          @prefix_code_scopes << RevisionLexicalPrefixScope.new(
+            scope.scope_id, scope.parent_scope_id, scope.parent_literal_start_byte, scope.parent_literal_kind,
+            scope.start_byte, bounded_end, scope.root, tokens, atoms
+          )
+          admitted_scopes << scope.scope_id
+          admitted_string_atoms[scope.scope_id] = atoms.each_with_object(Set(Int64).new) do |atom, starts|
+            starts << atom.start_byte if atom.kind == "string"
+          end
+        end
+      end
+
+      unless @complete
+        @scopes.clear
+        @code_tokens_by_span.clear
+        return
       end
 
       if include_code_tokens
@@ -127,9 +249,7 @@ module AdamasV2
           scope.tokens.each do |token|
             span = {token.start_byte, token.end_byte}
             if @code_tokens_by_span.has_key?(span)
-              @complete = false
-              @scopes.clear
-              @code_tokens_by_span.clear
+              invalidate_facts!
               return
             end
             @code_tokens_by_span[span] = token
@@ -142,11 +262,26 @@ module AdamasV2
       @scopes.dup
     end
 
+    # Returns separately scoped source-order tokens through the first
+    # incomplete boundary. Unlike +scopes+, these facts do not claim that the
+    # full revision is complete and carry no child interpolation ranges.
+    def prefix_code_scopes : Array(RevisionLexicalPrefixScope)
+      @prefix_code_scopes.dup
+    end
+
     # Returns one source-owned code token only when every root and nested
     # interpolation scope was framed and validated successfully.
     def code_token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
       return nil unless @complete && start_byte < end_byte
       @code_tokens_by_span[{start_byte, end_byte}]?
+    end
+
+    private def invalidate_facts! : Nil
+      @complete = false
+      @scopes.clear
+      @code_tokens_by_span.clear
+      @prefix_code_scopes.clear
+      @prefix_code_end_byte = 0_i64
     end
   end
 end

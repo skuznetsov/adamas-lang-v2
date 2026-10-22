@@ -59,6 +59,106 @@ def normalize_sequence(nodes : Array(Crystal::ASTNode)) : JSON::Any
   end
 end
 
+def normalize_type_path(node : Crystal::ASTNode) : JSON::Any
+  unless path = node.as?(Crystal::Path)
+    raise ProjectionUnsupported.new("type name is not a Path")
+  end
+  unless !path.names.empty? && path.names.all? { |name| !name.empty? } && path.visibility == Crystal::Visibility::Public
+    raise ProjectionUnsupported.new("Path has unsupported names or visibility")
+  end
+  jnode("type_path", {
+    "absolute" => jbool(path.global?),
+    "segments" => jarr(path.names.map { |name| jstr(name) }),
+  })
+end
+
+def normalize_exception_handler(node : Crystal::ExceptionHandler) : JSON::Any
+  raise ProjectionUnsupported.new("suffix ExceptionHandler is outside the explicit/implicit subset") if node.suffix
+  rescues = (node.rescues || [] of Crystal::Rescue).map do |arm|
+    types : JSON::Any = JSON::Any.new(nil)
+    if path_nodes = arm.types
+      unless !path_nodes.empty? && path_nodes.all? { |type_node| type_node.is_a?(Crystal::Path) }
+        raise ProjectionUnsupported.new("Rescue types are not an ordered nonempty Path list")
+      end
+      types = jarr(path_nodes.map { |type_node| normalize_type_path(type_node) })
+    end
+    jnode("rescue_arm", {
+      "types"  => types,
+      "binder" => arm.name ? jstr(arm.name.not_nil!) : JSON::Any.new(nil),
+      "body"   => normalize(arm.body),
+    })
+  end
+  else_value = node.else ? jnode("exception_else", {"body" => normalize(node.else.not_nil!)}) : JSON::Any.new(nil)
+  ensure_value = node.ensure ? jnode("exception_ensure", {"body" => normalize(node.ensure.not_nil!)}) : JSON::Any.new(nil)
+  unless !rescues.empty? || node.ensure
+    raise ProjectionUnsupported.new("ExceptionHandler has no rescue or ensure clause")
+  end
+  jnode("exception_handler", {
+    "form"      => jstr(node.implicit ? "implicit" : "explicit"),
+    "protected" => normalize(node.body),
+    "rescues"   => jarr(rescues),
+    "else"      => else_value,
+    "ensure"    => ensure_value,
+  })
+end
+
+def normalize_method_definition(node : Crystal::Def) : JSON::Any
+  unless node.receiver.nil? && node.args.empty? && node.block_arg.nil? && node.double_splat.nil? &&
+         node.return_type.nil? && node.splat_index.nil? && node.free_vars.nil? &&
+         !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
+    raise ProjectionUnsupported.new("Def is outside the receiver-free empty-signature subset")
+  end
+  jnode("method_def", {
+    "name"      => jstr(node.name),
+    "signature" => jnode("method_signature", {
+      "parameters"  => jarr([] of JSON::Any),
+      "return_type" => JSON::Any.new(nil),
+    }),
+    "body" => jnode("method_body", {"value" => normalize(node.body)}),
+  })
+end
+
+def normalize_function_definition(node : Crystal::Def) : JSON::Any
+  unless node.receiver.nil? && node.args.empty? && node.block_arg.nil? && node.double_splat.nil? &&
+         node.return_type && node.splat_index.nil? && node.free_vars.nil? &&
+         !node.macro_def? && !node.abstract? && node.visibility == Crystal::Visibility::Public
+    raise ProjectionUnsupported.new("typed Def is outside the top-level empty-parameter subset")
+  end
+  jnode("function_def", {
+    "name"      => jstr(node.name),
+    "signature" => jnode("function_signature", {
+      "parameters"  => jarr([] of JSON::Any),
+      "return_type" => normalize_type_path(node.return_type.not_nil!),
+    }),
+    "body" => jnode("function_body", {"value" => normalize(node.body)}),
+  })
+end
+
+def normalize_class_definition(node : Crystal::ClassDef) : JSON::Any
+  unless node.superclass.nil? && node.type_vars.nil? && !node.abstract? && !node.struct? &&
+         node.splat_index.nil? && node.visibility == Crystal::Visibility::Public
+    raise ProjectionUnsupported.new("ClassDef is outside the plain class-body subset")
+  end
+  members = case body = node.body
+            when Crystal::Expressions
+              unless body.keyword == Crystal::Expressions::Keyword::None
+                raise ProjectionUnsupported.new("class body Expressions has a nondefault keyword")
+              end
+              body.expressions
+            else
+              [body] of Crystal::ASTNode
+            end
+  unless !members.empty? && members.all? { |member| member.is_a?(Crystal::Def) }
+    raise ProjectionUnsupported.new("ClassDef contains a non-method or empty member list")
+  end
+  jnode("class_def", {
+    "name" => normalize_type_path(node.name),
+    "body" => jnode("class_body", {
+      "members" => jarr(members.map { |member| normalize_method_definition(member.as(Crystal::Def)) }),
+    }),
+  })
+end
+
 def normalize_root(node : Crystal::ASTNode) : JSON::Any
   normalized = normalize(node)
   jnode("root", {"kind" => jstr(normalized["tag"].as_s), "value" => normalized})
@@ -146,6 +246,21 @@ end
 
 def normalize(node : Crystal::ASTNode) : JSON::Any
   case node
+  when Crystal::ClassDef
+    normalize_class_definition(node)
+  when Crystal::Def
+    if node.return_type
+      normalize_function_definition(node)
+    else
+      normalize_method_definition(node)
+    end
+  when Crystal::ExceptionHandler
+    normalize_exception_handler(node)
+  when Crystal::Assign
+    jnode("assign", {
+      "target" => normalize(node.target),
+      "value"  => normalize(node.value),
+    })
   when Crystal::Nop
     jnode("nop")
   when Crystal::NumberLiteral

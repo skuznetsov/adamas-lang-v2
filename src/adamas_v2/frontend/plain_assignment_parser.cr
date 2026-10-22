@@ -38,7 +38,10 @@ module AdamasV2
 
       begin_local_binding!(target, assignment)
       skip_assignment_rhs_layout
-      unless @session.current_item
+      # This checks only whether any source event exists. Do not demand it in
+      # the default lexical context: an expression entry may reclassify a
+      # context-dependent token such as a bare symbol literal.
+      unless @session.raw_item_at(0)
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
 
@@ -112,7 +115,10 @@ module AdamasV2
       # comments and token authentication at the RHS entry.
       loop do
         @session.skip_horizontal_and_comments
-        item = @session.current_item
+        # The pending RHS may be context-sensitive (for example `:rescue`).
+        # Only newline layout is needed here, so inspect the raw event and let
+        # the expression entry own token classification.
+        item = @session.raw_item_at(0)
         break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.consume_item
       end

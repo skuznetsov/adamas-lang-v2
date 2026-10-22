@@ -1,11 +1,10 @@
 require "set"
 
 module AdamasV2
-  # A byte-only, demand-driven index of authored prefix bang tokens. It is not
-  # a second parser: callers still decide whether a token is syntactically
-  # consumed as Not. This index only prevents a source-owned node from
-  # borrowing a bang from an identifier suffix, comment, string, or member
-  # access outside the admitted prefix context.
+  # A framed source-origin index for prefix bang tokens. Syntax and precedence
+  # remain the parser's responsibility; this index only excludes bangs that
+  # occur in literal text, comments, identifier suffixes, member access, or
+  # unsupported source regions.
   private class PrefixNotSourceIndex
     private enum PreviousToken
       Start
@@ -24,318 +23,221 @@ module AdamasV2
 
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
-    @cursor : Int64
-    @previous : PreviousToken
-    @line_boundary : Bool
-    @stopped : Bool
-    @character_source_bytes : Bytes?
 
     def initialize(@revision : SourceRevision)
       @prefix_bang_offsets = Set(Int64).new
-      @cursor = 0_i64
-      @previous = PreviousToken::Start
-      @line_boundary = true
-      @stopped = !@revision.valid_utf8?
-      @character_source_bytes = nil
+      index_framed_prefix_tokens
     end
 
     def prefix_token_at?(offset : Int64) : Bool
-      return false if offset < 0 || offset >= @revision.byte_size
-
-      index_through(offset) unless @stopped
-      @prefix_bang_offsets.includes?(offset)
+      offset >= 0 && offset < @revision.byte_size && @prefix_bang_offsets.includes?(offset)
     end
 
-    private def index_through(offset : Int64) : Nil
-      while !@stopped && @cursor <= offset && @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        case byte
-        when 0x20_u8, 0x09_u8
-          @cursor += 1
-        when 0x0a_u8
-          @line_boundary = true
-          @cursor += 1
-        when 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @line_boundary = true
-            @cursor += 2
-          else
-            @stopped = true
+    private def index_framed_prefix_tokens : Nil
+      facts = RevisionLexicalFacts.new(@revision, include_prefix_code_tokens: true)
+      source_end = facts.prefix_code_end_byte
+      candidates = [] of Int64
+      admitted_scopes = Set(Int32).new
+      admitted_string_atoms = {} of Int32 => Set(Int64)
+
+      facts.prefix_code_scopes.each do |scope|
+        unless scope.root
+          next if scope.parent_literal_kind != "string"
+          parent_scope_id = scope.parent_scope_id
+          parent_literal_start = scope.parent_literal_start_byte
+          next unless parent_scope_id && parent_literal_start
+          next unless admitted_scopes.includes?(parent_scope_id)
+          next unless admitted_string_atoms[parent_scope_id]?.try(&.includes?(parent_literal_start)) == true
+        end
+        next if scope.start_byte >= source_end
+
+        scope_candidates = [] of Int64
+        scope_context_end = source_end
+        atoms_by_span = {} of Tuple(Int64, Int64) => RevisionLexicalPrefixAtom
+        scope.atoms.each do |atom|
+          atoms_by_span[{atom.start_byte, atom.finish_byte}] = atom
+        end
+
+        previous = PreviousToken::Start
+        previous_finish = scope.start_byte
+        tokens = scope.tokens
+        tokens.each_with_index do |token, index|
+          break if token.end_byte > source_end
+
+          unless safe_trivia_gap?(previous_finish, token.start_byte)
+            scope_context_end = Math.min(scope_context_end, previous_finish)
+            break
           end
-        when 0x23_u8
-          if ascii_at?(@cursor, "#<loc:")
-            @stopped = true
-          else
-            skip_comment
+
+          atom = atoms_by_span[{token.start_byte, token.end_byte}]?
+          if atom && atom.kind.in?("percent", "regex")
+            scope_context_end = Math.min(scope_context_end, token.start_byte)
+            break
           end
-        when 0x22_u8
-          skip_plain_string
-        when 0x27_u8
-          skip_character_literal
-        when 0x25_u8
-          # Percent literal forms are outside this scanner slice.
-          @stopped = true
-        when 0x21_u8
-          scan_bang
-        when 0x3b_u8
-          @previous = PreviousToken::StatementBoundary
-          @line_boundary = false
-          @cursor += 1
-        when 0x2e_u8
-          @previous = PreviousToken::Dot
-          @line_boundary = false
-          @cursor += 1
-        when 0x2c_u8
-          @previous = PreviousToken::Comma
-          @line_boundary = false
-          @cursor += 1
-        when 0x28_u8, 0x5b_u8, 0x7b_u8
-          @previous = PreviousToken::OpeningDelimiter
-          @line_boundary = false
-          @cursor += 1
-        when 0x29_u8, 0x5d_u8, 0x7d_u8
-          @previous = PreviousToken::Other
-          @line_boundary = false
-          @cursor += 1
-        when 0x40_u8
-          scan_instance_or_class_variable
-        when 0x30_u8..0x39_u8
-          scan_number
+
+          if token.text == "!" && !following_tilde?(token, tokens, index)
+            if prefix_position?(previous, token.line_before)
+              scope_candidates << token.start_byte
+              previous = PreviousToken::Bang
+            else
+              previous = PreviousToken::Other
+            end
+          else
+            next_previous = previous_token_after(token, atom, previous)
+            unless next_previous
+              scope_context_end = Math.min(scope_context_end, token.start_byte)
+              break
+            end
+            previous = next_previous
+          end
+
+          previous_finish = token.end_byte
+        end
+
+        scope_candidates.each do |offset|
+          candidates << offset if offset < scope_context_end
+        end
+
+        admitted_scopes << scope.scope_id
+        string_atoms = Set(Int64).new
+        scope.atoms.each do |atom|
+          string_atoms << atom.start_byte if atom.kind == "string" && atom.finish_byte <= scope_context_end
+        end
+        admitted_string_atoms[scope.scope_id] = string_atoms
+      end
+
+      candidates.each do |offset|
+        @prefix_bang_offsets << offset if offset < source_end
+      end
+    end
+
+    private def previous_token_after(
+      token : NamedCallArgumentsInterpolationToken,
+      atom : RevisionLexicalPrefixAtom?,
+      previous : PreviousToken,
+    ) : PreviousToken?
+      text = token.text
+
+      if atom
+        return PreviousToken::Other if atom.kind.in?("string", "character")
+        return nil
+      end
+
+      if text == "<literal>"
+        return previous_token_after_literal_placeholder(token)
+      end
+
+      if token.identifier
+        return PreviousToken::PrefixKeyword if !previous.dot? && PREFIX_KEYWORDS.includes?(text)
+        return PreviousToken::Identifier
+      end
+
+      case text
+      when ";"
+        PreviousToken::StatementBoundary
+      when ","
+        PreviousToken::Comma
+      when "(", "[", "{"
+        PreviousToken::OpeningDelimiter
+      when ")", "]", "}"
+        PreviousToken::Other
+      when ".", "..", "...", "&.", "::"
+        PreviousToken::Dot
+      when "!", "!=", "!~"
+        PreviousToken::PrefixOperator
+      else
+        if prefix_operator_token?(text)
+          PreviousToken::PrefixOperator
         else
-          if identifier_start_at?(@cursor)
-            scan_identifier
-          elsif prefix_operator_byte?(byte)
-            @previous = PreviousToken::PrefixOperator
-            @line_boundary = false
-            @cursor += operator_width
-          else
-            # Unknown syntax before the target is not proof that a later bang
-            # begins an expression. The parser may have a more precise mode.
-            @stopped = true
-          end
+          nil
         end
       end
     end
 
-    private def scan_bang : Nil
-      if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1).in?(0x3d_u8, 0x7e_u8)
-        @previous = PreviousToken::PrefixOperator
-        @line_boundary = false
-        @cursor += if @revision.byte_at(@cursor + 1) == 0x3d_u8 &&
-                      @cursor + 2 < @revision.byte_size && @revision.byte_at(@cursor + 2) == 0x3d_u8
-                     3
-                   else
-                     2
-                   end
-        return
+    private def previous_token_after_literal_placeholder(token : NamedCallArgumentsInterpolationToken) : PreviousToken?
+      first = @revision.byte_at(token.start_byte)
+      if first.in?(0x30_u8..0x39_u8)
+        PreviousToken::Other
+      elsif first == 0x40_u8
+        cursor = token.start_byte + 1
+        if cursor < token.end_byte && @revision.byte_at(cursor) == 0x40_u8
+          cursor += 1
+        end
+        return nil if cursor >= token.end_byte || @revision.byte_at(cursor) == 0x5f_u8
+        return nil unless identifier_start_byte?(@revision.byte_at(cursor))
+        PreviousToken::Identifier
+      else
+        # Dollar variables and unrecognized opaque tokens were outside the old
+        # prefix-origin slice; keep them as a fail-closed boundary.
+        nil
       end
-
-      prefix = prefix_position?
-      if prefix
-        @prefix_bang_offsets << @cursor
-      end
-      # A rejected bang is an opaque token. It cannot authenticate the next
-      # bang in an invalid member/suffix chain as a nested prefix operator.
-      @previous = prefix ? PreviousToken::Bang : PreviousToken::Other
-      @line_boundary = false
-      @cursor += 1
     end
 
-    private def prefix_position? : Bool
-      return false if @previous.dot?
-      return true if @line_boundary
+    private def prefix_position?(previous : PreviousToken, line_before : Bool) : Bool
+      return false if previous.dot?
+      return true if line_before
 
-      @previous.in?(PreviousToken::Start, PreviousToken::PrefixKeyword,
+      previous.in?(PreviousToken::Start, PreviousToken::PrefixKeyword,
         PreviousToken::PrefixOperator, PreviousToken::OpeningDelimiter,
         PreviousToken::Comma, PreviousToken::Bang, PreviousToken::StatementBoundary)
     end
 
-    private def skip_comment : Nil
-      while @cursor < @revision.byte_size && !@revision.byte_at(@cursor).in?(0x00_u8, 0x0a_u8)
-        if @revision.byte_at(@cursor) == 0x0d_u8 &&
-           (@cursor + 1 >= @revision.byte_size || @revision.byte_at(@cursor + 1) != 0x0a_u8)
-          @stopped = true
-          return
-        end
-        @cursor += codepoint_width_at(@cursor)
-      end
+    private def following_tilde?(token : NamedCallArgumentsInterpolationToken, tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32) : Bool
+      following = tokens[index + 1]?
+      !!(following && following.text == "~" && following.start_byte == token.end_byte)
     end
 
-    private def skip_plain_string : Nil
-      cursor = @cursor + 1
-      while cursor < @revision.byte_size
+    private def prefix_operator_token?(text : String) : Bool
+      return false if text.empty?
+      text.starts_with?("=") || text.starts_with?(":") || text.starts_with?("+") ||
+        text.starts_with?("-") || text.starts_with?("*") || text.starts_with?("/") ||
+        text.starts_with?("&") || text.starts_with?("|") || text.starts_with?("^") ||
+        text.starts_with?("~") || text.starts_with?("<") ||
+        text.starts_with?(">") || text.starts_with?("?")
+    end
+
+    private def safe_trivia_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
         byte = @revision.byte_at(cursor)
-        if byte == 0x22_u8
-          @cursor = cursor + 1
-          @previous = PreviousToken::Other
-          @line_boundary = false
-          return
+        case byte
+        when 0x20_u8, 0x09_u8
+          cursor += 1
+        when 0x0a_u8
+          cursor += 1
+        when 0x0d_u8
+          return false if cursor + 1 >= end_byte || @revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          return false if ascii_at?(cursor, "#<loc:")
+          cursor += 1
+          while cursor < end_byte && !@revision.byte_at(cursor).in?(0x0a_u8, 0x0d_u8)
+            cursor += 1
+          end
+          if cursor < end_byte && @revision.byte_at(cursor) == 0x0d_u8
+            return false if cursor + 1 >= end_byte || @revision.byte_at(cursor + 1) != 0x0a_u8
+            cursor += 2
+          elsif cursor < end_byte
+            cursor += 1
+          end
+        else
+          # Form feeds, NUL, and unknown bytes are not prefix trivia.
+          return false
         end
-
-        if byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x5c_u8) ||
-           (byte == 0x23_u8 && cursor + 1 < @revision.byte_size && @revision.byte_at(cursor + 1) == 0x7b_u8)
-          @stopped = true
-          return
-        end
-        cursor += codepoint_width_at(cursor)
       end
-      @stopped = true
+      true
     end
 
-    private def skip_character_literal : Nil
-      if @cursor > Int32::MAX.to_i64
-        @stopped = true
-        return
-      end
-
-      start_byte = @cursor.to_i32
-      bytes = character_source_bytes
-      if CharacterLiteralSourceShape.deferred_escape?(bytes, start_byte)
-        @stopped = true
-        return
-      end
-
-      if literal = CharacterLiteralSourceShape.read(bytes, start_byte)
-        @cursor = literal.finish_byte.to_i64
-        @previous = PreviousToken::Other
-        @line_boundary = false
-      else
-        @stopped = true
-      end
-    end
-
-    private def character_source_bytes : Bytes
-      @character_source_bytes ||= @revision.bytes
-    end
-
-    private def scan_instance_or_class_variable : Nil
-      start = @cursor
-      cursor = start + 1
-      cursor += 1 if cursor < @revision.byte_size && @revision.byte_at(cursor) == 0x40_u8
-      unless cursor < @revision.byte_size && identifier_start_at?(cursor) && @revision.byte_at(cursor) != 0x5f_u8
-        @stopped = true
-        return
-      end
-
-      cursor += codepoint_width_at(cursor)
-      while cursor < @revision.byte_size && identifier_part_at?(cursor)
-        cursor += codepoint_width_at(cursor)
-      end
-      @cursor = cursor
-      @previous = PreviousToken::Identifier
-      @line_boundary = false
-    end
-
-    private def scan_number : Nil
-      while @cursor < @revision.byte_size && ascii_digit?(@revision.byte_at(@cursor))
-        @cursor += 1
-      end
-      @previous = PreviousToken::Other
-      @line_boundary = false
-    end
-
-    private def scan_identifier : Nil
-      start = @cursor
-      after_member_dot = @previous.dot?
-      @cursor += codepoint_width_at(@cursor)
-      while @cursor < @revision.byte_size && identifier_part_at?(@cursor)
-        @cursor += codepoint_width_at(@cursor)
-      end
-
-      if @cursor < @revision.byte_size && @revision.byte_at(@cursor).in?(0x3f_u8, 0x21_u8) &&
-         !(@cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x3d_u8)
-        @cursor += 1
-      end
-
-      @previous = if !after_member_dot && prefix_keyword_at?(start, @cursor)
-                    PreviousToken::PrefixKeyword
-                  else
-                    PreviousToken::Identifier
-                  end
-      @line_boundary = false
-    end
-
-    private def identifier_start_at?(offset : Int64) : Bool
-      codepoint = codepoint_at(offset)[0]
-      ascii_letter?(codepoint) || codepoint == 0x5f || codepoint > 0x9f
-    end
-
-    private def identifier_part_at?(offset : Int64) : Bool
-      codepoint = codepoint_at(offset)[0]
-      ascii_letter?(codepoint) || codepoint == 0x5f || codepoint > 0x9f || (codepoint >= 0x30 && codepoint <= 0x39)
-    end
-
-    private def codepoint_at(offset : Int64) : Tuple(Int32, Int32)
-      first = @revision.byte_at(offset).to_i32
-      if first < 0x80
-        {first, 1}
-      elsif first < 0xe0
-        second = @revision.byte_at(offset + 1).to_i32
-        {((first & 0x1f) << 6) | (second & 0x3f), 2}
-      elsif first < 0xf0
-        second = @revision.byte_at(offset + 1).to_i32
-        third = @revision.byte_at(offset + 2).to_i32
-        {((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f), 3}
-      else
-        second = @revision.byte_at(offset + 1).to_i32
-        third = @revision.byte_at(offset + 2).to_i32
-        fourth = @revision.byte_at(offset + 3).to_i32
-        {((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f), 4}
-      end
-    end
-
-    private def codepoint_width_at(offset : Int64) : Int64
-      first = @revision.byte_at(offset)
-      if first < 0x80_u8
-        1_i64
-      elsif first < 0xe0_u8
-        2_i64
-      elsif first < 0xf0_u8
-        3_i64
-      else
-        4_i64
-      end
+    private def identifier_start_byte?(byte : UInt8) : Bool
+      byte.in?(0x41_u8..0x5a_u8) || byte.in?(0x61_u8..0x7a_u8) || byte == 0x5f_u8 || byte >= 0x80_u8
     end
 
     private def ascii_at?(offset : Int64, spelling : String) : Bool
       return false if offset < 0 || offset + spelling.bytesize.to_i64 > @revision.byte_size
-      spelling.to_slice.each_with_index.all? { |byte, index| @revision.byte_at(offset + index.to_i64) == byte }
-    end
-
-    private def prefix_keyword_at?(start : Int64, finish : Int64) : Bool
-      PREFIX_KEYWORDS.each do |keyword|
-        next unless finish - start == keyword.bytesize.to_i64
-        return true if ascii_at?(start, keyword)
+      spelling.to_slice.each_with_index.all? do |byte, index|
+        @revision.byte_at(offset + index.to_i64) == byte
       end
-      false
-    end
-
-    private def prefix_operator_byte?(byte : UInt8) : Bool
-      byte.in?(0x3d_u8, 0x3a_u8, 0x2b_u8, 0x2d_u8, 0x2a_u8, 0x2f_u8,
-        0x25_u8, 0x26_u8, 0x7c_u8, 0x5e_u8, 0x7e_u8, 0x3c_u8,
-        0x3e_u8, 0x3f_u8)
-    end
-
-    private def operator_width : Int64
-      start = @cursor
-      first = @revision.byte_at(start)
-      if first.in?(0x3d_u8, 0x3c_u8, 0x3e_u8, 0x26_u8, 0x7c_u8) &&
-         start + 1 < @revision.byte_size && @revision.byte_at(start + 1) == first
-        2_i64
-      elsif first.in?(0x3d_u8, 0x3c_u8, 0x3e_u8) &&
-            start + 1 < @revision.byte_size && @revision.byte_at(start + 1) == 0x3d_u8
-        2_i64
-      else
-        1_i64
-      end
-    end
-
-    private def ascii_digit?(byte : UInt8) : Bool
-      byte.in?(0x30_u8..0x39_u8)
-    end
-
-    private def ascii_letter?(codepoint : Int32) : Bool
-      (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a)
     end
   end
 end

@@ -43,10 +43,8 @@ module AdamasV2
     @prefix_conditionals : PrefixConditionalParser
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @control_flow : ControlFlowParser
-    @begin_rescue_body_parser : BeginRescueBodyParser
     @case_parser : CaseParser
     @begin_rescue_parser : BeginRescueParser
-    @begin_body_family_parser : BeginBodyFamilyParser
     @yield_statement_parser : YieldStatementParser
 
     def initialize(@session : ParseSession)
@@ -86,12 +84,6 @@ module AdamasV2
           parse_statement(context, StatementSlot::Disabled, false, true, true)
         end,
         proc_body_statements
-      )
-      @begin_rescue_body_parser = BeginRescueBodyParser.new(@session, @control_flow)
-      @begin_body_family_parser = BeginBodyFamilyParser.new(
-        @session,
-        @begin_rescue_parser,
-        @begin_rescue_body_parser
       )
     end
 
@@ -235,7 +227,7 @@ module AdamasV2
       if token.kind.keyword? && token.value == "yield"
         direct_method_yield = slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
                               @session.loop_transfer_statement_authorized?(slot)
-        begin_body_yield = slot == StatementSlot::BeginEnsureBody
+        begin_body_yield = slot == StatementSlot::ExceptionBody
         unless context.method_body? && @session.loop_transfer_method_host? &&
                (direct_method_yield || begin_body_yield)
           unsupported(token.span, "bare yield is outside an admitted direct method statement")
@@ -249,19 +241,10 @@ module AdamasV2
           unsupported(token.span, "Begin ensure/rescue is outside an admitted direct MethodBody statement")
         end
         entry = BeginRescueEntry.new(BeginRescueEntryKind::DirectMethodBody, token.span.start_byte, token.span.start_byte, slot)
-        return @begin_body_family_parser.parse(
-          token,
-          entry,
-          statement_continuation,
-          begin_rescue_protected_expression_continuation,
-          begin_rescue_return_continuation
-        )
+        return @begin_rescue_parser.parse(token, entry, statement_continuation)
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless")
-        if slot == StatementSlot::BeginEnsureBody
-          unsupported(token.span, "control statements are outside the direct Begin/ensure body slice")
-        end
         return parse_expression(
           context,
           allow_specialized_assignments,
@@ -273,9 +256,6 @@ module AdamasV2
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("while", "return", "break", "next")
-        if slot == StatementSlot::BeginEnsureBody
-          unsupported(token.span, "control statements are outside the direct Begin/ensure body slice")
-        end
         return @control_flow.parse_statement(
           token,
           context,
@@ -434,7 +414,11 @@ module AdamasV2
       @expressions.parse_plain_assignment(target, context) do |assignment_target, _assignment, rhs_context|
         target_token = assignment_target.token || raise ArgumentError.new("statement assignment target has no token")
 
-        if begin_token = current_token
+        # This is only a lookahead for the special Begin assignment route.
+        # Do not demand a token in the default lexical context: a method-body
+        # RHS may start with a context-dependent symbol literal, which the
+        # expression parser will reclassify at its own entry point.
+        if begin_token = @session.raw_item_at(0).as?(ParseToken)
           if target_token.kind.identifier? && begin_token.kind.keyword? && begin_token.value == "begin"
             opening = @session.current_call_block_body_opening_start?
             proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
@@ -456,9 +440,7 @@ module AdamasV2
             next @begin_rescue_parser.parse(
               begin_token,
               entry,
-              begin_rescue_protected_expression_continuation,
-              begin_rescue_return_continuation,
-              expression_continuation
+              statement_continuation
             )
           end
         end
@@ -519,37 +501,6 @@ module AdamasV2
 
     private def expression_continuation : ExpressionContinuation
       ->(context : StatementContext) { @expressions.parse(context) }
-    end
-
-    private def begin_rescue_protected_expression_continuation : ExpressionContinuation
-      ->(context : StatementContext) do
-        token = @session.expression_start_item(context).as?(ParseToken)
-        if token && token.kind.keyword? && token.value == "return"
-          @begin_rescue_body_parser.parse_protected_return(
-            token,
-            context,
-            expression_continuation,
-            control_body_statement_continuation,
-            method_call_block_condition_continuation(false),
-            method_if_condition_continuation
-          )
-        else
-          @begin_rescue_body_parser.parse_protected_expression(
-            context,
-            ->(expression_context : StatementContext) { parse_expression(expression_context, false, false) }
-          )
-        end
-      end
-    end
-
-    private def begin_rescue_return_continuation : Proc(ParseToken, NodeRef)
-      ->(keyword : ParseToken) do
-        @begin_rescue_body_parser.parse_rescue_return(
-          keyword,
-          expression_continuation,
-          control_body_statement_continuation
-        )
-      end
     end
 
     private def case_subject_continuation : CaseSubjectContinuation
@@ -705,7 +656,7 @@ module AdamasV2
                 SyntaxNodeKind::WhenArm,
                 SyntaxNodeKind::WhenBody,
                 SyntaxNodeKind::ElseArm,
-                SyntaxNodeKind::BeginRescue,
+                SyntaxNodeKind::ExceptionHandler,
                 SyntaxNodeKind::RescueArm,
                 SyntaxNodeKind::FunctionDef,
                 SyntaxNodeKind::FunctionBody,
@@ -804,9 +755,20 @@ module AdamasV2
     end
 
     private def parse_function_body : Tuple(NodeRef?, ParseToken)
-      body_statements = parse_control_body(["end"], StatementContext::FunctionBody)
+      body_sequence = @statement_body_parser.parse_until_exception_boundary(
+        statement_continuation,
+        "function",
+        StatementContext::FunctionBody,
+        StatementSlot::ControlBody
+      )
+      clauses = ExceptionClauseParser.new(@session)
+      body = if clauses.clause_starts?(body_sequence)
+               clauses.parse_implicit(body_sequence, statement_continuation, StatementContext::FunctionBody)
+             else
+               body_node(body_sequence.statements)
+             end
       terminator = consume_control_end!("def")
-      {body_node(body_statements), terminator}
+      {body, terminator}
     end
 
     private def parse_while(open : ParseToken, context : StatementContext) : NodeRef

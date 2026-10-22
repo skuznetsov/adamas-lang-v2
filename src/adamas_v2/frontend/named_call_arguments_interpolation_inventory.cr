@@ -565,7 +565,7 @@ module AdamasV2
                        nil
                      end
             return {tokens, atoms, nested_ranges, false} if symbol && symbol[1].to_i64 > end_byte
-            unless symbol || token_can_precede_separator_colon?(tokens.last?)
+            unless symbol || tokens_can_precede_separator_colon?(tokens)
               return {tokens, atoms, nested_ranges, false}
             end
           end
@@ -607,6 +607,21 @@ module AdamasV2
     private def token_can_precede_separator_colon?(token : NamedCallArgumentsInterpolationToken?) : Bool
       return false unless token
       token_can_end_expression?(token) || (token.identifier && EXPRESSION_VALUE_KEYWORDS.includes?(token.text))
+    end
+
+    private def tokens_can_precede_separator_colon?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+    ) : Bool
+      token = tokens.last?
+      return false unless token
+      return true if token_can_precede_separator_colon?(token)
+      return false unless token.text == "?" && token.end_byte == token.start_byte + 1_i64
+      return false if tokens.size < 2
+
+      closing_bracket = tokens[tokens.size - 2]
+      closing_bracket.text == "]" &&
+        closing_bracket.end_byte == closing_bracket.start_byte + 1_i64 &&
+        closing_bracket.end_byte == token.start_byte
     end
 
     private def code_frame(start : Int64) : NamedCallArgumentsInterpolationFrame

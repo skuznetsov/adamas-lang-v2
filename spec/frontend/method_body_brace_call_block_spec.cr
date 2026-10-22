@@ -260,7 +260,7 @@ describe "receiver brace call blocks in direct method bodies" do
 
     tree.nodes.any?(&.kind.visibility_modifier?).should be_true
     tree.nodes.any? { |node| node.kind.method_def? && node.name == "run" }.should be_true
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     arm = tree.resolve(begin_node.children[1])
     arm.kind.rescue_arm?.should be_true
     arm.name.should eq("err")
@@ -342,7 +342,7 @@ describe "receiver brace call blocks in direct method bodies" do
     do_block.header_span.should be_nil
     do_block.block_parameters.should be_empty
 
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     first_arm = tree.resolve(begin_node.children[1])
     first_arm.name.should eq("first")
     first_return = tree.resolve(first_arm.children.last)

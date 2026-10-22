@@ -84,7 +84,7 @@ private def begin_rescue_owner_parsed_tree(source : String, label : String) : Ad
 end
 
 module AdamasV2
-  describe BeginRescueSourceIndex do
+  describe ExceptionHandlerSourceIndex do
     it "reports only real Begin keywords and inventories interpolation code" do
       interpolation_open = begin_rescue_owner_interpolation_open
       source = "class BeginKeywordProbe\n" +
@@ -137,7 +137,7 @@ module AdamasV2
     end
   end
 
-  describe BeginRescueOwnershipValidator do
+  describe ExceptionHandlerOwnershipValidator do
     it "refuses every source Begin even when the tree has no BeginRescue tags" do
       interpolation_open = begin_rescue_owner_interpolation_open
       source = "value = \"" + interpolation_open + "begin\n  1\nend}\"\n"
@@ -152,11 +152,11 @@ module AdamasV2
         nil,
         [] of AdamasV2::NodeRef
       )
-      validator = BeginRescueOwnershipValidator.new(
+      validator = ExceptionHandlerOwnershipValidator.new(
         revision,
         [root_node],
         root,
-        BeginRescueSourceIndex.new(revision)
+        ExceptionHandlerSourceIndex.new(revision)
       )
 
       begin_span = source.byte_index("begin").not_nil!.to_i64
@@ -166,10 +166,13 @@ module AdamasV2
       expect_raises(ArgumentError) { validator.validate_ownership!([-1_i32]) }
     end
 
-    it "rejects orphan RescueArm and RescueTypeList tags without a Begin tag" do
+    it "rejects orphan handler, clause, and type tags without a source-owned ExceptionHandler" do
       {
+        AdamasV2::SyntaxNodeKind::ExceptionHandler,
         AdamasV2::SyntaxNodeKind::RescueArm,
         AdamasV2::SyntaxNodeKind::RescueTypeList,
+        AdamasV2::SyntaxNodeKind::ExceptionElseArm,
+        AdamasV2::SyntaxNodeKind::ExceptionEnsureArm,
       }.each do |kind|
         source = "x"
         revision = begin_rescue_owner_revision(source, "orphan-#{kind}")
@@ -181,11 +184,11 @@ module AdamasV2
           root_ref, AdamasV2::SyntaxNodeKind::Nop, span, nil, nil, [tag_ref]
         )
         tag = AdamasV2::SyntaxNode.new(tag_ref, kind, span, nil, nil, [] of AdamasV2::NodeRef)
-        validator = BeginRescueOwnershipValidator.new(
+        validator = ExceptionHandlerOwnershipValidator.new(
           revision,
           [root, tag],
           root_ref,
-          BeginRescueSourceIndex.new(revision)
+          ExceptionHandlerSourceIndex.new(revision)
         )
 
         validator.first_unadmitted.should_not be_nil
@@ -213,15 +216,13 @@ module AdamasV2
       arena = AdamasV2::ArenaId.create(tree.revision, "return-value-pruned-tree")
       nodes, remapped = begin_rescue_owner_rebase_nodes(tree.nodes, tree.revision, arena, removed)
       root = remapped[tree.root.index.to_i32]
-      owner = BeginRescueOwnershipValidator.new(
-        tree.revision,
-        nodes,
-        root,
-        BeginRescueSourceIndex.new(tree.revision)
-      )
-
-      owner.first_unadmitted.not_nil!.kind.begin_rescue?.should be_true
-      expect_raises(ArgumentError) { owner.validate_ownership!(begin_rescue_owner_parent_index(nodes)) }
+      pruned_return = nodes.find(&.kind.return?).not_nil!
+      pruned_return.children.should be_empty
+      pruned_return.span.start_byte.should eq(return_node.span.start_byte)
+      pruned_return.span.end_byte.should eq(return_node.span.end_byte)
+      expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(tree.revision, arena, root, nodes)
+      end
     end
 
     it "rejects a RescueTypeList tag nested under a Return expression value" do
@@ -284,11 +285,11 @@ module AdamasV2
         [references[value_node.ref.index.to_i32]]
       )
       root = references[tree.root.index.to_i32]
-      owner = BeginRescueOwnershipValidator.new(
+      owner = ExceptionHandlerOwnershipValidator.new(
         tree.revision,
         nodes,
         root,
-        BeginRescueSourceIndex.new(tree.revision)
+        ExceptionHandlerSourceIndex.new(tree.revision)
       )
 
       owner.first_unadmitted.should_not be_nil
@@ -308,7 +309,7 @@ module AdamasV2
       end
       CRYSTAL
       tree = begin_rescue_owner_parsed_tree(source, "protected-expression-type-tag")
-      begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+      begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
       protected_call = tree.resolve(begin_node.children.first)
       protected_call.kind.call?.should be_true
       receiver = tree.resolve(protected_call.children.first)
@@ -355,11 +356,11 @@ module AdamasV2
         nil,
         [references[receiver.ref.index.to_i32]]
       )
-      owner = BeginRescueOwnershipValidator.new(
+      owner = ExceptionHandlerOwnershipValidator.new(
         tree.revision,
         nodes,
         references[tree.root.index.to_i32],
-        BeginRescueSourceIndex.new(tree.revision)
+        ExceptionHandlerSourceIndex.new(tree.revision)
       )
 
       owner.first_unadmitted.should_not be_nil
@@ -386,14 +387,14 @@ module AdamasV2
       arena = AdamasV2::ArenaId.create(revision, "separator-mutated-tree")
       nodes, remapped = begin_rescue_owner_rebase_nodes(tree.nodes, revision, arena)
       root = remapped[tree.root.index.to_i32]
-      owner = BeginRescueOwnershipValidator.new(
+      owner = ExceptionHandlerOwnershipValidator.new(
         revision,
         nodes,
         root,
-        BeginRescueSourceIndex.new(revision)
+        ExceptionHandlerSourceIndex.new(revision)
       )
 
-      owner.first_unadmitted.not_nil!.kind.begin_rescue?.should be_true
+      owner.first_unadmitted.should_not be_nil
       expect_raises(ArgumentError) { owner.validate_ownership!(begin_rescue_owner_parent_index(nodes)) }
     end
   end

@@ -212,7 +212,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     proc_body_begin_rescue_text(result, target.span).should eq("source_provider")
 
     begin_node = tree.resolve(assignment.children.last)
-    begin_node.kind.begin_rescue?.should be_true
+    begin_node.kind.to_s.should eq("ExceptionHandler")
     begin_node.children.size.should eq(2)
     proc_body_begin_rescue_text(result, begin_node.header_span.not_nil!).should eq("begin")
     proc_body_begin_rescue_text(result, begin_node.end_span.not_nil!).should eq("end")
@@ -399,7 +399,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     result = proc_body_begin_rescue_parse(source, "later-rescue-binder")
     tree = proc_body_begin_rescue_tree!(result, "later-rescue-binder")
     assignment = tree.nodes.find do |node|
-      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.to_s == "ExceptionHandler"
     end.not_nil!
     begin_node = tree.resolve(assignment.children.last)
     begin_node.children.size.should eq(3)
@@ -441,7 +441,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
       result = proc_body_begin_rescue_parse(source, label)
       tree = proc_body_begin_rescue_tree!(result, label)
       assignment = tree.nodes.find do |node|
-        node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+        node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.to_s == "ExceptionHandler"
       end.not_nil!
       begin_node = tree.resolve(assignment.children.last)
       tree.resolve(begin_node.children.first).kind.to_s.should eq(protected_kind)
@@ -497,7 +497,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     error = expect_raises(ArgumentError) do
       proc_body_begin_rescue_rebind_tree(tree, changed_source, "begin-rescue-renamed-binder")
     end
-    error.message.not_nil!.should contain("RescueArm requires an exact named binder, typed Path list, admitted body, and source spans")
+    error.message.not_nil!.should contain("RescueArm requires an exact rescue header, optional binder/type list, and one body")
 
     rescue_arm = tree.nodes.find(&.kind.rescue_arm?).not_nil!
     error = expect_raises(ArgumentError) do
@@ -509,9 +509,9 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
         end
       end
     end
-    error.message.not_nil!.should contain("RescueArm requires an exact named binder, typed Path list, admitted body, and source spans")
+    error.message.not_nil!.should contain("RescueArm requires an exact rescue header, optional binder/type list, and one body")
 
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     error = expect_raises(ArgumentError) do
       proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-reordered-arms") do |node|
         if node.ref.index == begin_node.ref.index
@@ -536,7 +536,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     error.message.not_nil!.should contain("syntax child spans must be ordered and non-overlapping")
 
     assignment = tree.nodes.find do |node|
-      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.to_s == "ExceptionHandler"
     end.not_nil!
     error = expect_raises(ArgumentError) do
       proc_body_begin_rescue_rebuild_tree(tree, "begin-rescue-assignment-slot-swap") do |node|
@@ -598,7 +598,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     result = proc_body_begin_rescue_parse(source, "begin-rescue-binding-forgery")
     tree = proc_body_begin_rescue_tree!(result, "begin-rescue-binding-forgery")
     assignment = tree.nodes.find do |node|
-      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.begin_rescue?
+      node.kind.assign? && node.children.size == 2 && tree.resolve(node.children.last).kind.to_s == "ExceptionHandler"
     end.not_nil!
     begin_node = tree.resolve(assignment.children.last)
     protected_read = tree.resolve(begin_node.children.first)
@@ -657,7 +657,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     error.message.not_nil!.should contain("Proc body binding:")
   end
 
-  it "keeps expression-bodied rescue outside existing method and callback owners" do
+  it "admits source-valid expression-bodied rescue calls in methods and callbacks" do
     method_source = <<-CRYSTAL
       class ProcRescueMethodBoundary
         def run
@@ -669,7 +669,22 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
         end
       end
       CRYSTAL
-    proc_body_begin_rescue_unsupported!(method_source, "method-expression-rescue")
+    method_tree = proc_body_begin_rescue_tree!(
+      proc_body_begin_rescue_parse(method_source, "method-expression-rescue"),
+      "method-expression-rescue"
+    )
+    method_handler = method_tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+    method_handler.children.size.should eq(2)
+    method_arm = method_tree.resolve(method_handler.children[1])
+    method_arm.kind.rescue_arm?.should be_true
+    method_call = method_tree.resolve(method_arm.children.last)
+    method_call.kind.call?.should be_true
+    method_call.name.should eq("raises")
+    method_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    method_call.children.size.should eq(1)
+    method_argument = method_tree.resolve(method_call.children.first)
+    method_argument.kind.var?.should be_true
+    method_argument.name.should eq("error")
 
     callback_source = <<-CRYSTAL
       class ProcRescueCallbackBoundary
@@ -684,10 +699,25 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
         end
       end
       CRYSTAL
-    proc_body_begin_rescue_unsupported!(callback_source, "callback-expression-rescue")
+    callback_tree = proc_body_begin_rescue_tree!(
+      proc_body_begin_rescue_parse(callback_source, "callback-expression-rescue"),
+      "callback-expression-rescue"
+    )
+    callback_handler = callback_tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+    callback_handler.children.size.should eq(2)
+    callback_arm = callback_tree.resolve(callback_handler.children[1])
+    callback_arm.kind.rescue_arm?.should be_true
+    callback_call = callback_tree.resolve(callback_arm.children.last)
+    callback_call.kind.call?.should be_true
+    callback_call.name.should eq("raises")
+    callback_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    callback_call.children.size.should eq(1)
+    callback_argument = callback_tree.resolve(callback_call.children.first)
+    callback_argument.kind.var?.should be_true
+    callback_argument.name.should eq("error")
   end
 
-  it "does not widen method or callback rescue bodies to source-valid ordinary calls" do
+  it "admits source-valid ordinary calls in method and callback rescue bodies" do
     method_source = <<-CRYSTAL
       class ProcBeginLegacyReturnOwner
         def run
@@ -716,31 +746,49 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
 
     sources.each do |entry|
       label, source = entry
-      result = proc_body_begin_rescue_parse(source, "legacy-#{label}-return-control")
-      tree = proc_body_begin_rescue_tree!(result, "legacy-#{label}-return-control")
-      proc_body_begin_rescue_rebuild_tree(tree, "legacy-#{label}-return-rebuild") { |node| node }
-      proc_body_begin_rescue_rebind_tree(tree, source, "legacy-#{label}-return-rebind")
+      result = proc_body_begin_rescue_parse(source, "common-#{label}-return-control")
+      tree = proc_body_begin_rescue_tree!(result, "common-#{label}-return-control")
+      proc_body_begin_rescue_rebuild_tree(tree, "common-#{label}-return-rebuild") { |node| node }
+      proc_body_begin_rescue_rebind_tree(tree, source, "common-#{label}-return-rebind")
 
       mutated_source = proc_body_begin_rescue_replace_text(source, "return", "worker")
-      proc_body_begin_rescue_unsupported!(mutated_source, "legacy-#{label}-ordinary-call-source")
+      source_result = proc_body_begin_rescue_parse(mutated_source, "common-#{label}-ordinary-call-source")
+      source_tree = proc_body_begin_rescue_tree!(
+        source_result,
+        "common-#{label}-ordinary-call-source"
+      )
+      source_call = source_tree.nodes.find do |node|
+        node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit && node.name == "worker"
+      end.not_nil!
+      proc_body_begin_rescue_text(source_result, source_call.span).should eq("worker")
 
-      error = expect_raises(ArgumentError) do
-        proc_body_begin_rescue_rebind_tree_with(tree, mutated_source, "legacy-#{label}-ordinary-call-forgery") do |node|
-          if node.kind.return?
-            # The source and every span now name a real implicit call, not a Return-shaped forgery.
-            proc_body_begin_rescue_replace_classification(
-              node,
-              AdamasV2::SyntaxNodeKind::Call,
-              AdamasV2::CallForm::Implicit,
-              "worker",
-              node.span
-            )
-          else
-            node
-          end
+      rebound_tree = proc_body_begin_rescue_rebind_tree_with(
+        tree,
+        mutated_source,
+        "common-#{label}-ordinary-call-rebind"
+      ) do |node|
+        if node.kind.return?
+          proc_body_begin_rescue_replace_classification(
+            node,
+            AdamasV2::SyntaxNodeKind::Call,
+            AdamasV2::CallForm::Implicit,
+            "worker",
+            node.span
+          )
+        else
+          node
         end
       end
-      error.message.not_nil!.should contain("Begin/rescue requires an exact source-owned bounded nominal owner")
+
+      {source_tree, rebound_tree}.each do |valid_tree|
+        handler = valid_tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+        handler.children.size.should eq(2)
+        arm = valid_tree.resolve(handler.children.last)
+        body = valid_tree.resolve(arm.children.last)
+        body.kind.call?.should be_true
+        body.call_form.should eq(AdamasV2::CallForm::Implicit)
+        body.name.should eq("worker")
+      end
     end
   end
 end

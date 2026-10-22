@@ -305,7 +305,7 @@ describe "symbol literals" do
     result = symbol_literal_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     protected_node = tree.resolve(begin_node.children.first)
     protected_node.kind.to_s.should eq("SymbolLiteral")
     protected_node.value.should eq("rescue")

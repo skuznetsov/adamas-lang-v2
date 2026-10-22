@@ -1,15 +1,14 @@
 require "set"
 
 module AdamasV2
-  # Immutable source facts used to authenticate the bounded Begin/rescue
-  # syntax family. Keyword discovery is delegated to the shared lexical-scope
-  # inventory exposed by the named-call index: root code and each interpolation
-  # body are scanned as separate code scopes, with literal text and comments
-  # remaining opaque. This class does not introduce another lexer or flatten
-  # control-flow state across scopes.
-  private class BeginRescueSourceIndex
+  # Shared exception-handler facts projected from the named-call source index.
+  # Keyword discovery remains in the common framed scanner; these facts retain
+  # code-scope identity so every delimiter in one handler can be authenticated
+  # against the same independently scanned body.
+  private class ExceptionHandlerSourceIndex
     @begin_keyword_spans : Array(SourceSpan)?
     @keyword_spans : Hash(String, Array(SourceSpan)?)
+    @keyword_facts : Hash(String, Array(NamedCallArgumentsScopedKeywordFact)?)
     @named_call_spans : Set(Tuple(Int64, Int64))
     @named_call_source_index : NamedCallArgumentsSourceIndex
 
@@ -19,9 +18,12 @@ module AdamasV2
 
     def initialize(@revision : SourceRevision, @named_call_source_index : NamedCallArgumentsSourceIndex)
       @keyword_spans = {} of String => Array(SourceSpan)?
-      {"begin", "def", "end", "ensure", "rescue", "return", "unless", "yield"}.each do |keyword|
+      @keyword_facts = {} of String => Array(NamedCallArgumentsScopedKeywordFact)?
+      {"begin", "def", "else", "end", "ensure", "rescue", "return", "unless", "yield"}.each do |keyword|
         spans = @named_call_source_index.keyword_spans(keyword)
         @keyword_spans[keyword] = spans.try(&.dup)
+        facts = @named_call_source_index.keyword_facts(keyword)
+        @keyword_facts[keyword] = facts.try(&.dup)
       end
       spans = @keyword_spans["begin"]?
       @begin_keyword_spans = spans.try(&.dup)
@@ -44,6 +46,12 @@ module AdamasV2
       spans.try(&.dup)
     end
 
+    def keyword_facts(spelling : String) : Array(NamedCallArgumentsScopedKeywordFact)?
+      facts = @keyword_facts[spelling]?
+      return nil unless facts
+      facts.try(&.dup)
+    end
+
     def includes_begin_token?(span : SourceSpan) : Bool
       spans = @begin_keyword_spans
       !!(spans && spans.any? { |candidate| same_span?(candidate, span) })
@@ -54,10 +62,27 @@ module AdamasV2
       !!(spans && spans.any? { |candidate| same_span?(candidate, span) })
     end
 
+    def keyword_fact_at?(span : SourceSpan, spelling : String) : NamedCallArgumentsScopedKeywordFact?
+      @named_call_source_index.keyword_fact_at?(span, spelling)
+    end
+
+    def same_code_scope?(
+      left : SourceSpan,
+      left_spelling : String,
+      right : SourceSpan,
+      right_spelling : String,
+    ) : Bool
+      left_fact = keyword_fact_at?(left, left_spelling)
+      return false unless left_fact
+      right_fact = keyword_fact_at?(right, right_spelling)
+      !!(right_fact && left_fact.code_scope_id == right_fact.code_scope_id)
+    end
+
     def source_inventory_complete? : Bool
-      !@begin_keyword_spans.nil? && {"def", "end", "ensure", "rescue", "return", "unless", "yield"}.all? do |keyword|
+      !@begin_keyword_spans.nil? && {"def", "else", "end", "ensure", "rescue", "return", "unless", "yield"}.all? do |keyword|
         spans = @keyword_spans[keyword]?
-        spans && !spans.nil?
+        facts = @keyword_facts[keyword]?
+        spans && !spans.nil? && facts && !facts.nil?
       end
     end
 

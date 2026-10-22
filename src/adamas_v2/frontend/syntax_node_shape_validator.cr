@@ -8,8 +8,8 @@ module AdamasV2
     @symbol_literal_validator : SymbolLiteralShapeValidator
     @named_call_argument_validator : NamedCallArgumentShapeValidator
     @named_type_argument_validator : NamedTypeArgumentShapeValidator
-    @begin_rescue_validator : BeginRescueShapeValidator
-    @begin_ensure_yield_validator : BeginEnsureYieldShapeValidator
+    @exception_handler_validator : ExceptionHandlerShapeValidator
+    @yield_validator : YieldShapeValidator
     @generic_application_validator : GenericApplicationShapeValidator
     @method_block_parameter_validator : MethodBlockParameterShapeValidator
     @nonempty_array_validator : NonemptyArrayLiteralValidator
@@ -24,8 +24,8 @@ module AdamasV2
       @symbol_literal_validator = SymbolLiteralShapeValidator.new(revision)
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
       @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(revision)
-      @begin_rescue_validator = BeginRescueShapeValidator.new(revision, layout)
-      @begin_ensure_yield_validator = BeginEnsureYieldShapeValidator.new(revision, nodes)
+      @exception_handler_validator = ExceptionHandlerShapeValidator.new(revision, layout)
+      @yield_validator = YieldShapeValidator.new
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
@@ -82,10 +82,13 @@ module AdamasV2
         @method_block_parameter_validator.validate!(input)
       when SyntaxNodeKind::Case, SyntaxNodeKind::WhenArm, SyntaxNodeKind::WhenHeader, SyntaxNodeKind::WhenBody, SyntaxNodeKind::ElseArm
         @case_validator.validate_shape!(input)
-      when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList
-        @begin_rescue_validator.validate!(input)
-      when SyntaxNodeKind::Yield, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
-        @begin_ensure_yield_validator.validate!(input)
+      when SyntaxNodeKind::ExceptionHandler, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList,
+           SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm
+        @exception_handler_validator.validate!(input)
+      when SyntaxNodeKind::Yield
+        @yield_validator.validate!(input)
+      when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
+        raise ArgumentError.new("legacy exception syntax nodes do not carry common handler authority")
       when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
         @expression_validator.validate!(input, facts)
       when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::EnumMember, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include

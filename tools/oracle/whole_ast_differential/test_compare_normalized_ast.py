@@ -35,6 +35,46 @@ def range_literal(left, right, exclusive=False):
     return {"tag": "range_literal", "exclusive": exclusive, "left": left, "right": right}
 
 
+def type_path(*segments, absolute=False):
+    return {"tag": "type_path", "absolute": absolute, "segments": list(segments)}
+
+
+def assignment(target, value):
+    return {"tag": "assign", "target": target, "value": value}
+
+
+def rescue_arm(body, types=None, binder=None):
+    return {"tag": "rescue_arm", "types": types, "binder": binder, "body": body}
+
+
+def exception_handler(protected=None, rescues=None, else_arm=None, ensure_arm=None, form="explicit"):
+    return {
+        "tag": "exception_handler",
+        "form": form,
+        "protected": var("work") if protected is None else protected,
+        "rescues": [] if rescues is None else rescues,
+        "else": else_arm,
+        "ensure": ensure_arm,
+    }
+
+
+def method_definition(name, body):
+    return {
+        "tag": "method_def",
+        "name": name,
+        "signature": {"tag": "method_signature", "parameters": [], "return_type": None},
+        "body": {"tag": "method_body", "value": body},
+    }
+
+
+def class_definition(name, members):
+    return {
+        "tag": "class_def",
+        "name": name,
+        "body": {"tag": "class_body", "members": members},
+    }
+
+
 def call(form, name, receiver=None, args=None):
     return {
         "tag": "call",
@@ -78,7 +118,7 @@ def fixture_manifest(source=SOURCE):
         "schema": "common-control-ast-diff/v2",
         "status": "FROZEN_FIXTURE_CORPUS",
         "purpose": "one authenticated structural differential",
-        "projection_schema": "common-control-ast-normalized/v3",
+        "projection_schema": "common-control-ast-normalized/v4",
         "comparison_root": {
             "pin_strategy": "parser_return_value",
             "candidate_strategy": "syntax_tree_root",
@@ -260,6 +300,146 @@ class ComparatorContractTests(unittest.TestCase):
         result = self.compare(pin=[pin_record(call_value)], candidate=[candidate_record(var_value)])
         self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
 
+    def test_exception_handler_preserves_the_complete_class_method_root(self):
+        protected = {"tag": "seq", "items": [call("implicit", "before"), call("implicit", "work")]}
+        rescue_body = {"tag": "seq", "items": [
+            assignment(var("first"), var("exception")),
+            assignment(var("second"), var("exception")),
+        ]}
+        handler = exception_handler(
+            protected=protected,
+            rescues=[rescue_arm(
+                rescue_body,
+                types=[type_path("Socket", "Error"), type_path("IO", "Error")],
+                binder="exception",
+            )],
+            else_arm={"tag": "exception_else", "body": {"tag": "seq", "items": [call("implicit", "success_one"), call("implicit", "success_two")]}},
+            ensure_arm={"tag": "exception_ensure", "body": {"tag": "seq", "items": [call("implicit", "cleanup_one"), call("implicit", "cleanup_two")]}},
+            form="implicit",
+        )
+        whole_root = root(
+            class_definition(type_path("NominalAllClauses"), [method_definition("recover", handler)]),
+            kind="class_def",
+        )
+        result = self.compare(pin=[pin_record(whole_root)], candidate=[candidate_record(whole_root)])
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+    def test_exception_handler_keeps_form_arm_order_types_binder_and_body_distinct(self):
+        first = rescue_arm(call("implicit", "first"), [type_path("Socket", "Error"), type_path("IO", "Error")], "error")
+        second = rescue_arm(call("implicit", "second"), [type_path("Socket", "Error"), type_path("IO", "Error")], "error")
+        expected = root(exception_handler(
+            protected=call("implicit", "work"),
+            rescues=[first, second],
+            else_arm={"tag": "exception_else", "body": call("implicit", "success")},
+            ensure_arm={"tag": "exception_ensure", "body": call("implicit", "cleanup")},
+            form="implicit",
+        ), kind="exception_handler")
+
+        altered = copy.deepcopy(expected)
+        altered["value"]["form"] = "explicit"
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(altered)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.form")
+
+        altered = copy.deepcopy(expected)
+        altered["value"]["rescues"].reverse()
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(altered)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.rescues[0].body.name")
+
+        altered = copy.deepcopy(expected)
+        altered["value"]["rescues"][0]["types"][0]["segments"][0] = "Other"
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(altered)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.rescues[0].types[0].segments[0]")
+
+        altered = copy.deepcopy(expected)
+        altered["value"]["rescues"][0]["binder"] = "other"
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(altered)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.rescues[0].binder")
+
+        altered = copy.deepcopy(expected)
+        altered["value"]["ensure"]["body"] = call("implicit", "different_cleanup")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(altered)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.ensure.body.name")
+
+    def test_typed_function_root_and_implicit_handler_are_retained(self):
+        value = root({
+            "tag": "function_def",
+            "name": "recover",
+            "signature": {"tag": "function_signature", "parameters": [], "return_type": type_path("Int32")},
+            "body": {"tag": "function_body", "value": exception_handler(
+                protected=call("implicit", "work"),
+                rescues=[rescue_arm(call("implicit", "fallback"), [type_path("Error")])],
+                form="implicit",
+            )},
+        }, kind="function_def")
+        self.assertEqual(self.compare(pin=[pin_record(value)], candidate=[candidate_record(value)])["results"][0]["outcome"], "match")
+
+        changed = copy.deepcopy(value)
+        changed["value"]["signature"]["return_type"] = type_path("UInt32")
+        result = self.compare(pin=[pin_record(value)], candidate=[candidate_record(changed)])
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.signature.return_type.segments[0]")
+
+    def test_untyped_method_root_is_mapped_before_candidate_unsupported_gap(self):
+        value = root(method_definition("recover", var("work")), kind="method_def")
+        result = self.compare(
+            pin=[pin_record(value)],
+            candidate=[candidate_record(status="unsupported")],
+        )
+        self.assertEqual(result["results"][0]["outcome"], "unsupported_gap")
+
+    def test_assignment_projection_preserves_both_sides_and_type_shape(self):
+        expected = root(assignment(var("result"), call("implicit", "compute")), kind="assign")
+        self.assertEqual(self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])["results"][0]["outcome"], "match")
+        changed_target = root(assignment(call("implicit", "result"), call("implicit", "compute")), kind="assign")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(changed_target)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.target.args")
+
+        changed_value = root(assignment(var("result"), var("compute")), kind="assign")
+        result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(changed_value)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.value.args")
+
+    def test_handler_projection_rejects_malformed_order_and_incomplete_wrappers(self):
+        typed = rescue_arm(call("implicit", "typed"), [type_path("Error")])
+        catchall = rescue_arm(call("implicit", "catchall"), None, "error")
+        invalid = (
+            exception_handler(rescues=[]),
+            exception_handler(rescues=[], else_arm={"tag": "exception_else", "body": var("else")}),
+            exception_handler(rescues=[var("not_a_rescue_arm")]),
+            exception_handler(rescues=[catchall, typed]),
+            exception_handler(rescues=[rescue_arm(var("body"), [])]),
+            exception_handler(rescues=[rescue_arm(var("body"), [type_path()])]),
+            exception_handler(rescues=[typed], ensure_arm={"tag": "exception_else", "body": var("ensure")}),
+            exception_handler(rescues=[typed], form="suffix"),
+        )
+        for value in invalid:
+            with self.subTest(value=value):
+                self.assert_contract_error(lambda v=value: self.compare(pin=[pin_record(root(v, kind="exception_handler"))]))
+
+        malformed = root(class_definition(type_path("Example"), [method_definition("run", var("work"))]), kind="class_def")
+        malformed["value"]["body"]["members"][0]["signature"]["parameters"].append(var("unexpected"))
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed)]), "empty-parameter subset")
+
+        malformed = root(class_definition(type_path("Example"), [method_definition("run", var("work"))]), kind="class_def")
+        malformed["value"]["body"]["members"][0]["signature"]["surprise"] = True
+        self.assert_contract_error(lambda: self.compare(pin=[pin_record(malformed)]), "keys differ")
+
+    def test_pin_syntax_error_controls_remain_distinct_from_normalized_matches(self):
+        pin = {
+            "schema": diff.RECORD_SCHEMA,
+            "fixture": FIXTURE_ID,
+            "parser_status": "syntax_error",
+            "source_sha256": hashlib.sha256(SOURCE).hexdigest(),
+            "message": "malformed rescue order",
+            "line": 4,
+            "column": 1,
+        }
+        candidate = candidate_record(status="rejected")
+        manifest = copy.deepcopy(self.manifest)
+        manifest["fixtures"][0]["expected_pin_parser_status"] = "syntax_error"
+        result = self.compare(pin=[pin], candidate=[candidate], manifest=manifest)
+        self.assertEqual(result["results"][0]["outcome"], "both_refused_distinctly")
+
     def test_plain_string_root_matches_by_decoded_value(self):
         expected = root(string("café\n"), kind="string")
         result = self.compare(pin=[pin_record(expected)], candidate=[candidate_record(expected)])
@@ -293,6 +473,19 @@ class ComparatorContractTests(unittest.TestCase):
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b'"#{"literal"}"\n')
         self.assertEqual(row["expected_pin_parser_status"], "ast")
+        self.assertEqual(row["bytes"], len(source))
+        self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
+
+    def test_compositional_nested_handler_fixture_is_frozen_as_a_whole_root_input(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v4")
+        self.assertEqual(len(manifest["fixtures"]), 92)
+        row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
+        source = (packet / row["path"]).read_bytes()
+        self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
+        self.assertEqual(row["expected_pin_parser_status"], "ast")
+        self.assertEqual(row["comparison_role"], "admitted_match_candidate")
         self.assertEqual(row["bytes"], len(source))
         self.assertEqual(row["sha256"], hashlib.sha256(source).hexdigest())
 

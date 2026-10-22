@@ -16,11 +16,11 @@ module AdamasV2
     String.build { |builder| builder << '#' << '{' }
   end
 
-  def self.begin_rescue_scope_keyword_starts(index : BeginRescueSourceIndex, spelling : String) : Array(Int64)
+  def self.begin_rescue_scope_keyword_starts(index : ExceptionHandlerSourceIndex, spelling : String) : Array(Int64)
     index.keyword_spans(spelling).not_nil!.map(&.start_byte)
   end
 
-  describe BeginRescueSourceIndex do
+  describe ExceptionHandlerSourceIndex do
     it "keeps outer and interpolation Begin/rescue/end facts in their own lexical scopes" do
       interpolation_open = AdamasV2.begin_rescue_scope_interpolation_open
       source = "def run\n" +
@@ -37,7 +37,7 @@ module AdamasV2
                "  end\n" +
                "end\n"
       revision = AdamasV2.begin_rescue_scope_revision(source, "outer-and-inner")
-      index = BeginRescueSourceIndex.new(revision)
+      index = ExceptionHandlerSourceIndex.new(revision)
 
       index.source_inventory_complete?.should be_true
       index.begin_keyword_spans.should_not be_nil
@@ -63,7 +63,7 @@ module AdamasV2
     it "does not turn keyword spellings in text or comments into Begin/rescue/end facts" do
       source = "value = \"begin rescue end\"\n" +
                "# begin rescue end }\n"
-      index = BeginRescueSourceIndex.new(AdamasV2.begin_rescue_scope_revision(source, "lookalikes-only"))
+      index = ExceptionHandlerSourceIndex.new(AdamasV2.begin_rescue_scope_revision(source, "lookalikes-only"))
 
       index.source_inventory_complete?.should be_true
       index.begin_keyword_spans.not_nil!.should be_empty
@@ -75,7 +75,7 @@ module AdamasV2
       interpolation_open = AdamasV2.begin_rescue_scope_interpolation_open
       source = "def run\n  value = \"prefix " + interpolation_open +
                "begin\n    protected_work\n  rescue InnerFault\n    recover\n"
-      index = BeginRescueSourceIndex.new(AdamasV2.begin_rescue_scope_revision(source, "unterminated-interpolation"))
+      index = ExceptionHandlerSourceIndex.new(AdamasV2.begin_rescue_scope_revision(source, "unterminated-interpolation"))
 
       index.source_inventory_complete?.should be_false
       index.begin_keyword_spans.should be_nil

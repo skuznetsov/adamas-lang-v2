@@ -31,8 +31,9 @@ module AdamasV2
         if !node.kind.block? && !node.block_parameters.empty?
           raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
         end
-        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginRescue, SyntaxNodeKind::RescueArm,
-             SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm,
+        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::ExceptionHandler,
+             SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm,
+             SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm,
              SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::StringInterpolationExpression)
           raise ArgumentError.new("only source-owned header nodes may carry a header span")
         end
@@ -116,20 +117,20 @@ module AdamasV2
         ParenthesizedSuperOwnerFact.new(@revision, @nodes, named_call_source_index)
           .validate_ownership!(parent_index)
       end
-      begin_rescue_source_index = BeginRescueSourceIndex.new(@revision, named_call_source_index)
-      begin_rescue_owner = BeginRescueOwnershipValidator.new(
+      exception_handler_source_index = ExceptionHandlerSourceIndex.new(@revision, named_call_source_index)
+      exception_handler_owner = ExceptionHandlerOwnershipValidator.new(
         @revision,
         @nodes,
         @root,
-        begin_rescue_source_index
+        exception_handler_source_index
       )
-      begin_rescue_owner.validate_ownership!(parent_index)
-      BeginEnsureYieldOwnershipValidator.new(
+      exception_handler_owner.validate_ownership!(parent_index)
+      YieldOwnershipValidator.new(
         @revision,
         @nodes,
         @root,
-        begin_rescue_source_index,
-        begin_rescue_owner
+        exception_handler_source_index,
+        exception_handler_owner
       ).validate_ownership!(parent_index)
 
       named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
@@ -137,7 +138,7 @@ module AdamasV2
         @nodes,
         @root,
         named_call_source_index,
-        begin_rescue_owner
+        exception_handler_owner
       ).validate_ownership!(parent_index)
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
@@ -158,7 +159,7 @@ module AdamasV2
         @nodes,
         @root,
         authenticated_brace_call_block_routes,
-        begin_rescue_owner
+        exception_handler_owner
       ).validate_ownership!(parent_index)
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
@@ -170,7 +171,7 @@ module AdamasV2
       generic_applications = GenericApplicationOwnershipValidator.new(
         @nodes,
         authenticated_brace_call_block_routes,
-        begin_rescue_owner
+        exception_handler_owner
       ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_recursive_type_child_ownership!(parent_index, generic_applications)
@@ -219,7 +220,7 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        begin_rescue_owner,
+        exception_handler_owner,
         proc_if_consumer_members,
         authenticated_brace_call_block_routes
       ).validate_ownership!(parent_index)
@@ -229,7 +230,7 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        begin_rescue_owner,
+        exception_handler_owner,
         brace_call_block_owner.parameter_names_by_method,
         method_body_brace_call_block_routes
       ).validate!

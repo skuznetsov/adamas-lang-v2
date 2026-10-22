@@ -4,7 +4,7 @@ module AdamasV2
   private class ProcLiteralOwnershipValidator
     @layout : SyntaxSourceLayout
     @block_parameter_validator : BlockParameterMetadataValidator
-    @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @assignment_rhs_if_members : Set(NodeRef)
     @brace_call_block_routes : Array(Bool)
     @owner_parent_index : Array(Int32)
@@ -15,7 +15,7 @@ module AdamasV2
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
-      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+      @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
       assignment_rhs_if_members : Set(NodeRef) = Set(NodeRef).new,
       @brace_call_block_routes : Array(Bool) = [] of Bool,
     )
@@ -283,7 +283,7 @@ module AdamasV2
                             local_name_source_owned?(target, allow_suffix: false)
         value = resolve_ref(value_ref)
         return false unless value
-        return valid_proc_begin_rescue_tree?(value) if value.kind.begin_rescue?
+        return valid_proc_exception_handler_tree?(value) if value.kind.exception_handler?
         valid_proc_body_expression_tree?(value_ref)
       else
         valid_proc_body_expression_tree?(root_ref)
@@ -293,30 +293,81 @@ module AdamasV2
     private def valid_proc_body_expression_tree?(root_ref : NodeRef) : Bool
       node = resolve_ref(root_ref)
       return false unless node
-      return false if node.kind.begin_rescue?
+      return false if node.kind.exception_handler?
 
       valid_body_expression_tree?(root_ref)
     end
 
-    # A Begin/rescue expression is accepted only as the complete RHS of the
-    # plain assignment already checked by BeginRescueOwnershipValidator.
-    private def valid_proc_begin_rescue_tree?(begin_node : SyntaxNode) : Bool
-      owner = @begin_rescue_owner
-      index = begin_node.ref.index.to_i32
-      return false unless owner && owner.proc_assignment_route?(index)
-      return false if begin_node.children.size < 2 ||
-                      !owner.proc_body_expression_edge?(index, 0)
+    # An exception handler is accepted only as the complete RHS of the plain
+    # assignment already checked by ExceptionHandlerOwnershipValidator.
+    private def valid_proc_exception_handler_tree?(handler : SyntaxNode) : Bool
+      owner = @exception_handler_owner
+      index = handler.ref.index.to_i32
+      return false unless owner && handler.kind.exception_handler? && owner.proc_assignment_route?(index)
+      return false if handler.children.size < 2 || !owner.proc_body_expression_edge?(index, 0)
 
-      protected_node = resolve_ref(begin_node.children.first)
-      return false unless protected_node && valid_proc_protected_expression_tree?(protected_node)
+      protected_node = resolve_ref(handler.children.first)
+      return false unless protected_node && valid_proc_handler_body_tree?(protected_node, protected_region: true)
 
-      begin_node.children.skip(1).all? do |arm_ref|
+      handler.children.skip(1).all? do |arm_ref|
         arm = resolve_ref(arm_ref)
-        next false unless arm && arm.kind.rescue_arm? && arm.children.size == 2 &&
-                          owner.proc_body_expression_edge?(arm.ref.index.to_i32, 1)
-        type_list = resolve_ref(arm.children[0])
-        body = resolve_ref(arm.children[1])
-        type_list && type_list.kind.rescue_type_list? && body && valid_body_expression_tree?(body.ref)
+        next false unless arm
+        case arm.kind
+        when .rescue_arm?
+          body_slot = proc_rescue_body_slot(arm)
+          next false unless body_slot && owner.proc_body_expression_edge?(arm.ref.index.to_i32, body_slot)
+          type_list = body_slot == 1 ? resolve_ref(arm.children.first) : nil
+          next false if body_slot == 1 && (!type_list || !type_list.kind.rescue_type_list? ||
+                        type_list.children.empty? || !type_list.children.all? { |ref| resolve_ref(ref).try { |path| valid_path_node?(path) } == true })
+          next false unless proc_rescue_binder_owned?(arm)
+          body = resolve_ref(arm.children[body_slot])
+          !!(body && valid_proc_handler_body_tree?(body, protected_region: false))
+        when .exception_else_arm?, .exception_ensure_arm?
+          body = arm.children.size == 1 ? resolve_ref(arm.children.first) : nil
+          !!(body && owner.proc_body_expression_edge?(arm.ref.index.to_i32, 0) &&
+            valid_proc_handler_body_tree?(body, protected_region: false))
+        else
+          false
+        end
+      end
+    end
+
+    private def proc_rescue_body_slot(arm : SyntaxNode) : Int32?
+      return nil unless arm.kind.rescue_arm?
+      if first = arm.children.first?.try { |ref| resolve_ref(ref) }
+        return 1 if first.kind.rescue_type_list? && arm.children.size == 2
+      end
+      arm.children.size == 1 ? 0 : nil
+    end
+
+    private def proc_rescue_binder_owned?(arm : SyntaxNode) : Bool
+      name = arm.name
+      name_span = arm.name_span
+      return name.nil? && name_span.nil? if name.nil? || name_span.nil?
+      name != "_" && @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+        @layout.span_matches?(name_span, name)
+    end
+
+    private def valid_proc_handler_body_tree?(body : SyntaxNode, protected_region : Bool) : Bool
+      return body.children.empty? if body.kind.nop?
+      statements = [] of SyntaxNode
+      if body.kind.expressions?
+        body.children.each do |ref|
+          statement = resolve_ref(ref)
+          return false unless statement
+          statements << statement
+        end
+      else
+        statements << body
+      end
+      statements.all? do |statement|
+        if statement.kind.assign?
+          valid_body_statement_tree?(statement.ref)
+        elsif protected_region
+          valid_proc_protected_expression_tree?(statement)
+        else
+          valid_proc_body_expression_tree?(statement.ref)
+        end
       end
     end
 

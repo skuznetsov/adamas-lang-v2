@@ -100,6 +100,9 @@ module AdamasV2
     InterpolatedString
     StringInterpolationText
     StringInterpolationExpression
+    ExceptionHandler
+    ExceptionElseArm
+    ExceptionEnsureArm
   end
 
   enum CallForm

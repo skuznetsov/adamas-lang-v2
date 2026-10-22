@@ -69,6 +69,161 @@ def normalize_body(tree : SyntaxTree, nodes : Array(SyntaxNode)) : JSON::Any
   end
 end
 
+def normalize_type_path(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  unless node.kind == SyntaxNodeKind::Path
+    raise ProjectionUnsupported.new("type name is not a Path")
+  end
+  segments = resolved_children(tree, node)
+  unless !segments.empty? && segments.all? { |segment| segment.kind == SyntaxNodeKind::PathSegment && segment.name && resolved_children(tree, segment).empty? }
+    raise ProjectionUnsupported.new("Path has unsupported segment shape")
+  end
+  jnode("type_path", {
+    "absolute" => jbool(node.path_is_absolute),
+    "segments" => jarr(segments.map { |segment| jstr(segment.name.not_nil!) }),
+  })
+end
+
+def normalize_method_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == SyntaxNodeKind::MethodDef && node.name && node.visibility.nil? && children.size == 2 &&
+         children[0].kind == SyntaxNodeKind::MethodSignature && children[1].kind == SyntaxNodeKind::MethodBody
+    raise ProjectionUnsupported.new("MethodDef is outside the receiver-free empty-signature subset")
+  end
+  signature_children = resolved_children(tree, children[0])
+  unless signature_children.empty?
+    raise ProjectionUnsupported.new("MethodSignature parameters or return type are outside the empty-signature subset")
+  end
+  jnode("method_def", {
+    "name"      => jstr(node.name.not_nil!),
+    "signature" => jnode("method_signature", {
+      "parameters"  => jarr([] of JSON::Any),
+      "return_type" => JSON::Any.new(nil),
+    }),
+    "body" => jnode("method_body", {
+      "value" => normalize_body(tree, resolved_children(tree, children[1])),
+    }),
+  })
+end
+
+def normalize_class_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == SyntaxNodeKind::ClassDef && !node.is_struct && !node.is_abstract && children.size == 2 &&
+         children[0].kind == SyntaxNodeKind::Path && children[1].kind == SyntaxNodeKind::NominalBody
+    raise ProjectionUnsupported.new("ClassDef is outside the plain class-body subset")
+  end
+  members = resolved_children(tree, children[1])
+  unless !members.empty? && members.all? { |member| member.kind == SyntaxNodeKind::MethodDef }
+    raise ProjectionUnsupported.new("NominalBody contains a non-method or empty member list")
+  end
+  jnode("class_def", {
+    "name" => normalize_type_path(tree, children[0]),
+    "body" => jnode("class_body", {
+      "members" => jarr(members.map { |member| normalize_method_definition(tree, member) }),
+    }),
+  })
+end
+
+def normalize_function_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == SyntaxNodeKind::FunctionDef && node.name && children.size == 2 &&
+         children[0].kind == SyntaxNodeKind::FunctionSignature && children[1].kind == SyntaxNodeKind::FunctionBody
+    raise ProjectionUnsupported.new("FunctionDef is outside the typed top-level empty-parameter subset")
+  end
+  signature_children = resolved_children(tree, children[0])
+  unless signature_children.size == 1
+    raise ProjectionUnsupported.new("FunctionSignature parameters are outside the empty-parameter subset")
+  end
+  jnode("function_def", {
+    "name"      => jstr(node.name.not_nil!),
+    "signature" => jnode("function_signature", {
+      "parameters"  => jarr([] of JSON::Any),
+      "return_type" => normalize_type_path(tree, signature_children.first),
+    }),
+    "body" => jnode("function_body", {
+      "value" => normalize_body(tree, resolved_children(tree, children[1])),
+    }),
+  })
+end
+
+def normalize_rescue_arm(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == SyntaxNodeKind::RescueArm && node.name_span.nil? == node.name.nil? && (children.size == 1 || children.size == 2)
+    raise ProjectionUnsupported.new("RescueArm binder or child shape is invalid")
+  end
+
+  types : JSON::Any = JSON::Any.new(nil)
+  body = children.last
+  if children.size == 2
+    type_list = children.first
+    unless type_list.kind == SyntaxNodeKind::RescueTypeList
+      raise ProjectionUnsupported.new("RescueArm first child is not a RescueTypeList")
+    end
+    type_nodes = resolved_children(tree, type_list)
+    unless !type_nodes.empty? && type_nodes.all? { |type_node| type_node.kind == SyntaxNodeKind::Path }
+      raise ProjectionUnsupported.new("RescueTypeList is empty or contains a non-Path")
+    end
+    types = jarr(type_nodes.map { |type_node| normalize_type_path(tree, type_node) })
+  end
+
+  jnode("rescue_arm", {
+    "types"  => types,
+    "binder" => node.name ? jstr(node.name.not_nil!) : JSON::Any.new(nil),
+    "body"   => normalize(tree, body),
+  })
+end
+
+def normalize_exception_clause(tree : SyntaxTree, node : SyntaxNode, kind : SyntaxNodeKind, tag : String) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == kind && node.header_span && children.size == 1
+    raise ProjectionUnsupported.new("#{tag} clause has invalid header or body shape")
+  end
+  jnode(tag, {"body" => normalize(tree, children.first)})
+end
+
+def normalize_exception_handler(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
+  children = resolved_children(tree, node)
+  unless node.kind == SyntaxNodeKind::ExceptionHandler && children.size >= 2
+    raise ProjectionUnsupported.new("ExceptionHandler has no protected body or clauses")
+  end
+
+  explicit = !node.header_span.nil? && !node.end_span.nil?
+  implicit = node.header_span.nil? && node.end_span.nil?
+  unless explicit || implicit
+    raise ProjectionUnsupported.new("ExceptionHandler has mixed explicit/implicit delimiter metadata")
+  end
+
+  index = 1
+  rescues = [] of JSON::Any
+  while index < children.size && children[index].kind == SyntaxNodeKind::RescueArm
+    rescues << normalize_rescue_arm(tree, children[index])
+    index += 1
+  end
+
+  else_arm : JSON::Any = JSON::Any.new(nil)
+  ensure_arm : JSON::Any = JSON::Any.new(nil)
+  has_ensure = false
+  if index < children.size && children[index].kind == SyntaxNodeKind::ExceptionElseArm
+    else_arm = normalize_exception_clause(tree, children[index], SyntaxNodeKind::ExceptionElseArm, "exception_else")
+    index += 1
+  end
+  if index < children.size && children[index].kind == SyntaxNodeKind::ExceptionEnsureArm
+    ensure_arm = normalize_exception_clause(tree, children[index], SyntaxNodeKind::ExceptionEnsureArm, "exception_ensure")
+    has_ensure = true
+    index += 1
+  end
+  unless index == children.size && (!rescues.empty? || has_ensure)
+    raise ProjectionUnsupported.new("ExceptionHandler clause order or required clauses are invalid")
+  end
+
+  jnode("exception_handler", {
+    "form"      => jstr(explicit ? "explicit" : "implicit"),
+    "protected" => normalize(tree, children.first),
+    "rescues"   => jarr(rescues),
+    "else"      => else_arm,
+    "ensure"    => ensure_arm,
+  })
+end
+
 def normalize_root(tree : SyntaxTree) : JSON::Any
   root = tree.resolve(tree.root)
   normalized = normalize(tree, root)
@@ -137,6 +292,20 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     jnode("string", {"value" => jstr(node.value.not_nil!)})
   when SyntaxNodeKind::InterpolatedString
     normalize_interpolated_pieces(tree, children)
+  when SyntaxNodeKind::ClassDef
+    normalize_class_definition(tree, node)
+  when SyntaxNodeKind::FunctionDef
+    normalize_function_definition(tree, node)
+  when SyntaxNodeKind::MethodDef
+    normalize_method_definition(tree, node)
+  when SyntaxNodeKind::ExceptionHandler
+    normalize_exception_handler(tree, node)
+  when SyntaxNodeKind::Assign
+    raise ProjectionUnsupported.new("Assign has unexpected arity") unless children.size == 2
+    jnode("assign", {
+      "target" => normalize(tree, children[0]),
+      "value"  => normalize(tree, children[1]),
+    })
   when SyntaxNodeKind::RangeLiteral
     operator = node.value || raise ProjectionUnsupported.new("RangeLiteral has no source-owned operator")
     unless (operator == ".." || operator == "...") && children.size == 2

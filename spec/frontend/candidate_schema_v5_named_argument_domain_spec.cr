@@ -152,7 +152,7 @@ describe "candidate schema v4/v5 append-only producer domains" do
     v5_document["tree"].as_h["nodes"].as_a.any? { |node| node.as_h["kind"].as_s == "NamedArgument" }.should be_true
   end
 
-  it "replays frozen c29d Begin fixtures through the active v5 runner" do
+  it "preserves frozen c29d Begin trees while refusing current handlers outside v5" do
     fixture_root = "spec/frontend/fixtures/begin_rescue_expression/current-v5-successor-c29d791c"
     manifest_path = File.join(fixture_root, "capture-manifest.json")
     manifest = JSON.parse(File.read(manifest_path)).as_h
@@ -210,6 +210,31 @@ describe "candidate schema v4/v5 append-only producer domains" do
         candidate["projection"].as_h["status"].as_s.should eq("Complete")
         accepted_trees << candidate["tree"]
 
+        historical_node_kinds = candidate["tree"].as_h["nodes"].as_a.map { |node| node.as_h["kind"].as_s }
+        historical_family_counts = %w(BeginRescue RescueArm RescueTypeList).map do |kind|
+          historical_node_kinds.count(kind)
+        end
+        expected_historical_family_counts = if case_name == "assignment_positive" || case_name == "method_positive"
+                                              [1, 2, 2]
+                                            else
+                                              [0, 0, 0]
+                                            end
+        historical_family_counts.should eq(expected_historical_family_counts)
+
+        revision = AdamasV2::SourceRevision.capture(
+          AdamasV2::SourceUnitKey.new("c29d-v5-replay", "mem://#{case_name}", "root"),
+          source.to_slice,
+        )
+        parsed = AdamasV2::Parser.new(revision).parse
+        parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+        current_node_kinds = parsed.tree.not_nil!.nodes.map { |node| node.kind.to_s }
+        if historical_family_counts[0] > 0
+          current_node_kinds.should contain("ExceptionHandler")
+          current_node_kinds.should_not contain("BeginRescue")
+        else
+          current_node_kinds.should_not contain("ExceptionHandler")
+        end
+
         member_path = if index == 0
                         "src/adamas_v2.cr"
                       else
@@ -257,7 +282,6 @@ describe "candidate schema v4/v5 append-only producer domains" do
 
       rows = index["members"].as_a
       rows.size.should eq(4)
-      family_kinds = %w(BeginRescue RescueArm RescueTypeList)
       rows.each_with_index do |row, index_in_run|
         row_fields = row.as_h
         member_path = expected_paths[index_in_run]
@@ -269,7 +293,10 @@ describe "candidate schema v4/v5 append-only producer domains" do
         row_fields["capture_status"].as_s.should eq("Published")
         row_fields["artifact"].as_s.should eq("member-#{index_in_run.to_s.rjust(6, '0')}.json")
         row_fields["parse_status"].as_s.should eq("Complete")
-        row_fields["projection_status"].as_s.should eq("Complete")
+        historical_node_kinds = accepted_trees[index_in_run].as_h["nodes"].as_a.map { |node| node.as_h["kind"].as_s }
+        historical_has_begin_rescue = historical_node_kinds.includes?("BeginRescue")
+        expected_projection_status = historical_has_begin_rescue ? "Rejected" : "Complete"
+        row_fields["projection_status"].as_s.should eq(expected_projection_status)
 
         artifact_bytes = File.read(File.join(output_dir, row_fields["artifact"].as_s))
         artifact_bytes.bytesize.to_i64.should eq(row_fields["artifact_bytes"].as_i64)
@@ -291,24 +318,25 @@ describe "candidate schema v4/v5 append-only producer domains" do
         parse["status"].as_s.should eq("Complete")
         parse["issue"].as_nil.should be_nil
         projection = artifact["projection"].as_h
-        projection["status"].as_s.should eq("Complete")
-        projection["issue"].as_nil.should be_nil
-        artifact["tree"].should eq(accepted_trees[index_in_run])
-
-        node_kinds = artifact["tree"].as_h["nodes"].as_a.map { |node| node.as_h["kind"].as_s }
-        expected_family_counts = if index_in_run == 1 || index_in_run == 3
-                                   [1, 2, 2]
-                                 else
-                                   [0, 0, 0]
-                                 end
-        family_kinds.map { |kind| node_kinds.count(kind) }.should eq(expected_family_counts)
+        projection["status"].as_s.should eq(expected_projection_status)
+        if historical_has_begin_rescue
+          issue = projection["issue"].as_h
+          issue["code"].as_s.should eq("InvalidCandidateTree")
+          issue["message"].as_s.should eq(
+            "syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain"
+          )
+          artifact["tree"].should eq(JSON::Any.new(nil))
+        else
+          projection["issue"].as_nil.should be_nil
+          artifact["tree"].should eq(accepted_trees[index_in_run])
+        end
       end
     ensure
       FileUtils.rm_rf(base)
     end
   end
 
-  it "refuses predecessor, zero, and nonzero unknown Begin identities before normal capture publishes an artifact" do
+  it "refuses predecessor, zero, and nonzero unknown rescue identities before normal capture publishes an artifact" do
     source = <<-CRYSTAL
       class ProducerGuardProbe
         def run
@@ -326,7 +354,8 @@ describe "candidate schema v4/v5 append-only producer domains" do
     )
     parsed = AdamasV2::Parser.new(revision).parse
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    parsed.tree.not_nil!.nodes.any? { |node| node.kind.to_s == "BeginRescue" }.should be_true
+    parsed.tree.not_nil!.nodes.any? { |node| node.kind.to_s == "ExceptionHandler" }.should be_true
+    parsed.tree.not_nil!.nodes.any? { |node| node.kind.to_s == "RescueArm" }.should be_true
 
     predecessor_path = "tools/candidate/schema_history/source_closure_candidate_schema_v5.48c3f04bfdfcf5722e553a05047212718f75f7ed0fa8b60d238b4702c2cd1a26.json"
     predecessor_sha256 = Digest::SHA256.hexdigest(File.read(predecessor_path))

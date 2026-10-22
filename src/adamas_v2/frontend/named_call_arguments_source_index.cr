@@ -75,6 +75,27 @@ module AdamasV2
     end
   end
 
+  # One keyword token tied to the code scope that authenticated it. The bounds
+  # form an opaque identity within a single source-index instance; callers must
+  # compare this identity instead of treating the flattened byte inventory as
+  # one shared lexical stack.
+  private struct NamedCallArgumentsScopedKeywordFact
+    getter text : String
+    getter span : SourceSpan
+    getter code_scope_id : Tuple(Int64, Int64)
+    getter scope_start_byte : Int64
+    getter scope_end_byte : Int64
+
+    def initialize(
+      @text : String,
+      @span : SourceSpan,
+      @scope_start_byte : Int64,
+      @scope_end_byte : Int64,
+    )
+      @code_scope_id = {@scope_start_byte, @scope_end_byte}
+    end
+  end
+
   private struct NamedCallArgumentsDoBodyRange
     getter block_start_byte : Int64
     getter body_start_byte : Int64
@@ -132,6 +153,7 @@ module AdamasV2
     @expression_start_cache : Hash(Int32, Int32?)
     @root_tokens : Array(NamedCallArgumentsToken)
     @keyword_spans_by_spelling : Hash(String, Array(SourceSpan))
+    @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
     @keyword_inventory_complete : Bool
     @complete : Bool
 
@@ -147,6 +169,7 @@ module AdamasV2
       @expression_start_cache = {} of Int32 => Int32?
       @root_tokens = [] of NamedCallArgumentsToken
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
+      @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
       return unless @complete
@@ -171,12 +194,21 @@ module AdamasV2
         tokens.each_with_index do |token, index|
           next unless token.identifier && KEYWORDS.includes?(token.text)
           next unless keyword_token?(tokens, index.to_i32, token.text)
+          span = SourceSpan.new(@revision, token.start_byte, token.end_byte)
           @keyword_spans_by_spelling[token.text] ||= [] of SourceSpan
-          @keyword_spans_by_spelling[token.text] << SourceSpan.new(@revision, token.start_byte, token.end_byte)
+          @keyword_spans_by_spelling[token.text] << span
+          @keyword_facts_by_spelling[token.text] ||= [] of NamedCallArgumentsScopedKeywordFact
+          @keyword_facts_by_spelling[token.text] << NamedCallArgumentsScopedKeywordFact.new(
+            token.text,
+            span,
+            scope.start_byte,
+            scope.end_byte,
+          )
         end
         tokens_by_scope << tokens
       end
       @keyword_spans_by_spelling.each_value { |spans| spans.sort_by!(&.start_byte) }
+      @keyword_facts_by_spelling.each_value { |facts| facts.sort_by!(&.span.start_byte) }
       @keyword_inventory_complete = true
 
       tokens_by_scope.each do |tokens|
@@ -215,6 +247,26 @@ module AdamasV2
     def keyword_spans(spelling : String) : Array(SourceSpan)?
       return nil unless @keyword_inventory_complete && KEYWORDS.includes?(spelling)
       (@keyword_spans_by_spelling[spelling]? || [] of SourceSpan).dup
+    end
+
+    # Returns complete scope-preserving keyword facts for one spelling. Unlike
+    # keyword_spans, these facts retain the independently framed code-scope
+    # identity needed when several interpolation bodies occur in one source.
+    def keyword_facts(spelling : String) : Array(NamedCallArgumentsScopedKeywordFact)?
+      return nil unless @keyword_inventory_complete && KEYWORDS.includes?(spelling)
+      (@keyword_facts_by_spelling[spelling]? || [] of NamedCallArgumentsScopedKeywordFact).dup
+    end
+
+    def keyword_fact_at?(span : SourceSpan, spelling : String) : NamedCallArgumentsScopedKeywordFact?
+      span.validate_for!(@revision)
+      return nil unless @keyword_inventory_complete && KEYWORDS.includes?(spelling)
+      facts = @keyword_facts_by_spelling[spelling]?
+      return nil unless facts
+      facts.find do |fact|
+        fact.span.start_byte == span.start_byte && fact.span.end_byte == span.end_byte
+      end
+    rescue ArgumentError
+      nil
     end
 
     def calls : Array(NamedCallArgumentsCallFact)

@@ -12,18 +12,22 @@ private def begin_rescue_expression_slice(source : String, span : AdamasV2::Sour
   source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
 end
 
-private def begin_rescue_expression_tree!(result : AdamasV2::ParseResult) : AdamasV2::SyntaxTree
+private def begin_rescue_expression_tree!(
+  result : AdamasV2::ParseResult,
+  label : String? = nil,
+) : AdamasV2::SyntaxTree
   issue = result.issue.try do |item|
     "#{item.message} at #{item.range.start_byte}..#{item.range.end_byte}"
   end
-  result.status.should eq(AdamasV2::ParseStatus::Complete), issue
+  diagnostic = label ? "#{label}: #{issue}" : issue
+  result.status.should eq(AdamasV2::ParseStatus::Complete), diagnostic
   result.tree.should_not be_nil
   result.tree.not_nil!
 end
 
 private def begin_rescue_expression_unsupported(source : String, label : String) : AdamasV2::ParseResult
   result = begin_rescue_expression_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
   result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
   result.tree.should be_nil
   result
@@ -52,7 +56,7 @@ describe "bounded Begin/rescue expressions" do
       CRYSTAL
 
     tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(source, "binders-and-types"))
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     begin_node.children.size.should eq(4)
     begin_node.header_span.try { |span| begin_rescue_expression_slice(source, span) }.should eq("begin")
     ending = begin_node.end_span.not_nil!
@@ -127,7 +131,7 @@ describe "bounded Begin/rescue expressions" do
       CRYSTAL
 
     tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(source, "callback-assignment"))
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     parent = tree.nodes.find do |node|
       node.kind.assign? && node.children.size == 2 && tree.resolve(node.children[1]).ref == begin_node.ref
     end.not_nil!
@@ -153,7 +157,7 @@ describe "bounded Begin/rescue expressions" do
       CRYSTAL
 
     tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(source, "protected-unless-return"))
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     protected_node = tree.resolve(begin_node.children.first)
     protected_node.kind.unless?.should be_true
     protected_node.end_span.should be_nil
@@ -182,7 +186,7 @@ describe "bounded Begin/rescue expressions" do
       CRYSTAL
 
     tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(source, "return-boundaries"))
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     protected_node = tree.resolve(begin_node.children.first)
     protected_node.kind.unless?.should be_true
     protected_return = tree.resolve(protected_node.children[1])
@@ -218,8 +222,11 @@ describe "bounded Begin/rescue expressions" do
         end
       end
       CRYSTAL
-    unsupported = begin_rescue_expression_unsupported(rescue_postfix, "rescue-return-postfix-boundary")
-    unsupported.issue.not_nil!.range.start_byte.should eq(rescue_postfix.byte_index("unless").not_nil!.to_i64)
+    malformed = begin_rescue_expression_parse(rescue_postfix, "rescue-return-postfix-boundary")
+    malformed.status.should eq(AdamasV2::ParseStatus::Rejected)
+    malformed.tree.should be_nil
+    malformed.root.should be_nil
+    malformed.issue.should_not be_nil
 
     condition_gap = <<-CRYSTAL
       class BeginRescueUnlessConditionBoundaryProbe
@@ -251,10 +258,10 @@ describe "bounded Begin/rescue expressions" do
       CRYSTAL
 
     tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(source, "text-only"))
-    tree.nodes.any?(&.kind.begin_rescue?).should be_false
+    tree.nodes.any? { |node| node.kind.to_s == "ExceptionHandler" }.should be_false
   end
 
-  it "keeps malformed explicit BeginRescue constructor trees as ArgumentError" do
+  it "keeps malformed explicit ExceptionHandler constructor trees as ArgumentError" do
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("begin-rescue-constructor-spec", "mem://begin-rescue-constructor", "root"),
       "begin\nend".to_slice
@@ -263,7 +270,7 @@ describe "bounded Begin/rescue expressions" do
     arena = AdamasV2::SyntaxArenaBuilder.new(revision, AdamasV2::ParseBudget.new)
     protected_node = arena.append(AdamasV2::SyntaxNodeKind::Nop, span.call(6_i64, 6_i64))
     begin_node = arena.append(
-      AdamasV2::SyntaxNodeKind::BeginRescue,
+      AdamasV2::SyntaxNodeKind::ExceptionHandler,
       span.call(0_i64, 9_i64),
       children: [protected_node],
       end_span: span.call(6_i64, 9_i64),
@@ -271,32 +278,144 @@ describe "bounded Begin/rescue expressions" do
     )
 
     error = expect_raises(ArgumentError) { arena.finish(begin_node) }
-    error.message.not_nil!.should contain("BeginRescue requires")
+    error.message.not_nil!.should contain("ExceptionHandler requires")
   end
 
-  it "returns tree-free Unsupported for unadmitted owners, headers, bodies, and nested blocks" do
+  it "admits common rescue clauses and supported control bodies" do
+    method_prefix = "class SharedBeginRescueProbe\n  def run\n"
+    method_suffix = "  end\nend\n"
+    cases = {
+      "bare-rescue"                        => method_prefix + "    begin\n      work\n    rescue\n      return 1\n    end\n" + method_suffix,
+      "binder-only-rescue"                 => method_prefix + "    begin\n      work\n    rescue item\n      return item\n    end\n" + method_suffix,
+      "else-arm"                           => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary\n      return item\n    else\n      return 1\n    end\n" + method_suffix,
+      "ensure-arm"                         => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary\n      return item\n    ensure\n      cleanup\n    end\n" + method_suffix,
+      "multiple-body-statements"           => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary\n      first = item\n      second = item\n    end\n" + method_suffix,
+      "postfix-rescue-return"              => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary\n      return item if ready\n    end\n" + method_suffix,
+      "ordinary-postfix-protected-control" => method_prefix + "    begin\n      work unless ready\n    rescue item: Fault::Primary\n      return item\n    end\n" + method_suffix,
+    }
+
+    cases.each do |label, source|
+      tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(source, label), label)
+      handlers = tree.nodes.select { |node| node.kind.to_s == "ExceptionHandler" }
+      handlers.size.should eq(1), label
+      handler = handlers.first
+      rescue_arms = handler.children[1..].map { |ref| tree.resolve(ref) }.select(&.kind.rescue_arm?)
+      rescue_arms.size.should eq(1), label
+      arm = rescue_arms.first
+
+      case label
+      when "bare-rescue"
+        arm.name.should be_nil
+        arm.children.size.should eq(1)
+      when "binder-only-rescue"
+        arm.name.should eq("item")
+        arm.children.size.should eq(1)
+      when "else-arm"
+        tree.resolve(handler.children.last).kind.to_s.should eq("ExceptionElseArm")
+      when "ensure-arm"
+        tree.resolve(handler.children.last).kind.to_s.should eq("ExceptionEnsureArm")
+      when "multiple-body-statements"
+        body = tree.resolve(arm.children.last)
+        body.kind.expressions?.should be_true
+        body.children.size.should eq(2)
+      when "ordinary-postfix-protected-control"
+        tree.resolve(handler.children.first).kind.unless?.should be_true
+      end
+    end
+  end
+
+  it "returns tree-free Unsupported for unadmitted owners, types, and nested blocks" do
     valid_arm = "rescue item: Fault::Primary\n  return item\n"
     method_prefix = "class RejectedBeginRescueProbe\n  def run\n"
     method_suffix = "  end\nend\n"
     cases = {
-      "top-level"                          => "begin\n  work\n  #{valid_arm}end\n",
-      "assignment-outside-callback"        => method_prefix + "    value = begin\n      work\n      #{valid_arm}    end\n" + method_suffix,
-      "receiver-free-callback"             => method_prefix + "    transact do\n      value = begin\n        work\n        #{valid_arm}      end\n      value\n    end\n" + method_suffix,
-      "bare-rescue"                        => method_prefix + "    begin\n      work\n    rescue\n      return 1\n    end\n" + method_suffix,
-      "untyped-rescue"                     => method_prefix + "    begin\n      work\n    rescue item\n      return item\n    end\n" + method_suffix,
-      "missing-rescue"                     => method_prefix + "    begin\n      work\n    end\n" + method_suffix,
-      "nested-begin"                       => method_prefix + "    begin\n      begin\n        work\n      end\n      #{valid_arm}    end\n" + method_suffix,
-      "else-arm"                           => method_prefix + "    begin\n      work\n      #{valid_arm}    else\n      return 1\n    end\n" + method_suffix,
-      "ensure-arm"                         => method_prefix + "    begin\n      work\n      #{valid_arm}    ensure\n      return 1\n    end\n" + method_suffix,
-      "multiple-body-statements"           => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary\n      return item\n      item\n    end\n" + method_suffix,
-      "non-path-rescue-type"               => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary | nil\n      return item\n    end\n" + method_suffix,
-      "postfix-rescue-return"              => method_prefix + "    begin\n      work\n    rescue item: Fault::Primary\n      return item if ready\n    end\n" + method_suffix,
-      "ordinary-postfix-protected-control" => method_prefix + "    begin\n      work unless ready\n      #{valid_arm}    end\n" + method_suffix,
-      "protected-call-block"               => method_prefix + "    begin\n      work do\n        1\n      end\n      #{valid_arm}    end\n" + method_suffix,
+      "top-level"                   => "begin\n  work\n  #{valid_arm}end\n",
+      "assignment-outside-callback" => method_prefix + "    value = begin\n      work\n      #{valid_arm}    end\n" + method_suffix,
+      "receiver-free-callback"      => method_prefix + "    transact do\n      value = begin\n        work\n        #{valid_arm}      end\n      value\n    end\n" + method_suffix,
+      "missing-rescue"              => method_prefix + "    begin\n      work\n    end\n" + method_suffix,
+      "nested-begin"                => method_prefix + "    begin\n      begin\n        work\n      end\n      #{valid_arm}    end\n" + method_suffix,
     }
 
     cases.each do |label, source|
       begin_rescue_expression_unsupported(source, label)
     end
+  end
+
+  it "admits a protected call block with a typed rescue and source-owned delimiters" do
+    valid_arm = "rescue item: Fault::Primary\n  return item\n"
+    method_prefix = "class RejectedBeginRescueProbe\n  def run\n"
+    method_suffix = "  end\nend\n"
+    source = method_prefix + "    begin\n      work do\n        1\n      end\n      #{valid_arm}    end\n" + method_suffix
+    result = begin_rescue_expression_parse(source, "protected-call-block")
+    tree = begin_rescue_expression_tree!(result, "protected-call-block")
+    handler = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["CallWithBlock", "RescueArm"])
+
+    method = tree.nodes.find { |node| node.kind.to_s == "MethodDef" && node.name == "run" }.not_nil!
+    method_body = tree.resolve(method.children.last)
+    method_body.children.should eq([handler.ref])
+    method_body.span.start_byte.should eq(handler.span.start_byte)
+    method_body.span.end_byte.should eq(handler.span.end_byte)
+
+    header = handler.header_span.not_nil!
+    ending = handler.end_span.not_nil!
+    begin_rescue_expression_slice(source, header).should eq("begin")
+    begin_rescue_expression_slice(source, ending).should eq("end")
+    header.start_byte.should eq(source.byte_index("begin").not_nil!.to_i64)
+    ending.start_byte.should eq(
+      source.byte_index("  return item\n    end").not_nil!.to_i64 + "  return item\n    ".bytesize.to_i64
+    )
+    handler.span.start_byte.should eq(header.start_byte)
+    handler.span.end_byte.should eq(ending.end_byte)
+    method_end = method.end_span.not_nil!
+    begin_rescue_expression_slice(source, method_end).should eq("end")
+    method_end.start_byte.should eq(source.byte_index("  end\nend").not_nil!.to_i64 + "  ".bytesize.to_i64)
+    handler.span.end_byte.should be < method_end.start_byte
+
+    protected_call = tree.resolve(handler.children.first)
+    protected_call.kind.call_with_block?.should be_true
+    protected_call.children.size.should eq(2)
+    call = tree.resolve(protected_call.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("work")
+    block = tree.resolve(protected_call.children.last)
+    block.kind.block?.should be_true
+    block.children.size.should eq(1)
+    number = tree.resolve(block.children.first)
+    number.kind.number_literal?.should be_true
+    begin_rescue_expression_slice(source, number.span).should eq("1")
+
+    arm = tree.resolve(handler.children.last)
+    arm.name.should eq("item")
+    begin_rescue_expression_slice(source, arm.name_span.not_nil!).should eq("item")
+    arm.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["RescueTypeList", "Return"])
+    types = tree.resolve(arm.children.first)
+    type = tree.resolve(types.children.first)
+    type.kind.path?.should be_true
+    begin_rescue_expression_slice(source, type.span).should eq("Fault::Primary")
+    body = tree.resolve(arm.children.last)
+    body.kind.return?.should be_true
+    value = tree.resolve(body.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("item")
+  end
+
+  it "rejects lowercase nil in a rescue type union as syntax without a tree" do
+    source = <<-CR
+      class RejectedBeginRescueProbe
+        def run
+          begin
+            work
+          rescue item: Fault::Primary | nil
+            return item
+          end
+        end
+      end
+      CR
+    result = begin_rescue_expression_parse(source, "lowercase-nil-rescue-union")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.should_not be_nil
   end
 end

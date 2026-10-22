@@ -41,11 +41,18 @@ Common string interpolation remains verified within its earlier measured scope;
 its historical gate and limitations are preserved in the
 [interpolation SDD](docs/COMMON_STRING_INTERPOLATION_SDD.md).
 
-The next parser frontier is **IN_PROGRESS at characterization/design**: one
-shared exception-handler production for explicit `begin` and implicit method
-tails. Two pinned 12-case packets measure handler topology, clause order,
-binder-only rescue, empty clauses, and two If/Unless preservation controls.
-Production implementation has not begun. Resume from that measured frontier;
+The common explicit and implicit exception-handler grammar is **VERIFIED within
+the bounded syntax, source-ownership, and immutable-tree refusal scope**.
+Focused/full/format gates passed, and AST06 matched 81 of 92 normalized roots
+with no comparable mismatches; its exit 1 reflects the declared gap,
+incomparable rows, and refusals. Source-capture packet05 preserved every
+formerly Complete unit. Its independent audit verified provenance/source
+binding, no-loss, and cleanup, while overall closure remains Rejected/NotReady
+with 134 Unsupported units. This audit did not establish parser correctness.
+Packet03's prefix-Not runtime crash and packet04's failed harness verdict
+remain recorded and are not counted as green evidence. See [the handler SDD](docs/COMMON_EXCEPTION_HANDLER_SDD.md)
+for receipts, audit scope, comparison categories, and limits. The next shared
+call-block boundary remains **PROPOSED**.
 S0 → S1 → S2 → S3 remains the active objective and no S1 exists yet.
 
 Logical-OR continuation is **VERIFIED only within the bounded parser and

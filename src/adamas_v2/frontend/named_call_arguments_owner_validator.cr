@@ -12,7 +12,7 @@ module AdamasV2
     @root : NodeRef
     @source_index : NamedCallArgumentsSourceIndex
     @layout : SyntaxSourceLayout
-    @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
@@ -22,9 +22,9 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @source_index : NamedCallArgumentsSourceIndex,
-      begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+      exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
     )
-      @begin_rescue_owner = begin_rescue_owner
+      @exception_handler_owner = exception_handler_owner
       @layout = SyntaxSourceLayout.new(@revision)
       @calls_by_span = Hash(Tuple(Int64, Int64), Array(SyntaxNode)).new do |nodes, span|
         nodes[span] = [] of SyntaxNode
@@ -53,8 +53,8 @@ module AdamasV2
       raise ArgumentError.new("named-call source index is incomplete") unless @source_index.complete?
       @root.validate_for!(@root.owner, @nodes.size.to_i64)
       parent_slot = build_parent_slots(parent_index)
-      if begin_rescue_owner = @begin_rescue_owner
-        raise ArgumentError.new(ERROR) unless begin_rescue_owner.parent_routes_match?(parent_index, parent_slot)
+      if exception_handler_owner = @exception_handler_owner
+        raise ArgumentError.new(ERROR) unless exception_handler_owner.parent_routes_match?(parent_index, parent_slot)
       end
 
       source_occurrences = @source_index.occurrences

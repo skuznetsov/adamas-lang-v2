@@ -185,18 +185,27 @@ module AdamasV2
         owner_static_candidate: loop_transfer_owner_static_candidate?(receiver, signature),
         self_case_candidate: self_case_candidate
       ) do
-        body_statements = parse_method_body(statements, statement_slot)
-        super_statement = body_statements.find do |statement|
+        body_sequence = parse_method_body(statements, statement_slot)
+        clauses = ExceptionClauseParser.new(@session)
+        implicit_handler = if clauses.clause_starts?(body_sequence)
+                             clauses.parse_implicit(body_sequence, statements, StatementContext::MethodBody)
+                           end
+        body_statements = implicit_handler ? [implicit_handler.not_nil!] : body_sequence.statements
+        super_statement = body_sequence.statements.find do |statement|
           node = @session.node_for(statement)
           node.kind.call? && node.name == "super" && node.call_form.try(&.parenthesized_direct?) == true
         end
         if super_call = super_statement
-          unless body_statements.size == 1 && body_statements.first == super_call
+          unless implicit_handler.nil? && body_sequence.statements.size == 1 && body_sequence.statements.first == super_call
             @session.unsupported(@session.span_for(super_call), "parenthesized super must be the sole MethodBody statement")
           end
         end
         ending = consume_end!("method definition")
-        body_ref = body_node(body_statements)
+        body_ref = if implicit_handler
+                     implicit_handler
+                   else
+                     body_node(body_statements)
+                   end
         body_span = body_ref ? @session.span_for(body_ref.not_nil!) : @session.source_span(ending.span.start_byte, ending.span.start_byte)
         body = @session.append(SyntaxNodeKind::MethodBody, body_span, children: body_ref ? [body_ref.not_nil!] : [] of NodeRef)
         method_children = if receiver
@@ -553,8 +562,13 @@ module AdamasV2
       @session.unsupported(keyword.span, "method header requires a statement separator") unless separated
     end
 
-    private def parse_method_body(statements : StatementContinuation, slot : StatementSlot) : Array(NodeRef)
-      StatementBodyParser.new(@session).parse_until_end(statements, "method", slot)
+    private def parse_method_body(statements : StatementContinuation, slot : StatementSlot) : StatementSequence
+      StatementBodyParser.new(@session).parse_until_exception_boundary(
+        statements,
+        "method",
+        StatementContext::MethodBody,
+        slot
+      )
     end
 
     private def consume_end!(construct : String) : ParseToken

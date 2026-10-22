@@ -12,7 +12,7 @@ module AdamasV2
     @nominal_depth : Int32
     @method_depth : Int32
     @function_depth : Int32
-    @begin_rescue_owner : BeginRescueOwnershipValidator?
+    @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @method_body_brace_parameter_names : Hash(Int32, Set(String))
     @method_body_brace_routes : Array(Bool)
     @active_method_body_brace_parameter_names : Set(String)?
@@ -21,7 +21,7 @@ module AdamasV2
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
-      @begin_rescue_owner : BeginRescueOwnershipValidator? = nil,
+      @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
       @method_body_brace_parameter_names : Hash(Int32, Set(String)) = {} of Int32 => Set(String),
       @method_body_brace_routes : Array(Bool) = [] of Bool,
     )
@@ -73,12 +73,12 @@ module AdamasV2
         else
           node.children.each { |child| walk_source(node_for(child)) }
         end
-      when .begin_rescue?
+      when .exception_handler?
         if active_method_body_brace_projection?
-          unless authenticated_begin_rescue_family?
-            raise ArgumentError.new("MethodBody brace CallWithBlock binding: Begin/rescue owner is not admitted")
+          unless authenticated_exception_handler?(node)
+            raise ArgumentError.new("MethodBody brace CallWithBlock binding: exception handler owner is not admitted")
           end
-          walk_method_begin_rescue(node)
+          walk_method_exception_handler(node)
         else
           node.children.each { |child| walk_source(node_for(child)) }
         end
@@ -264,30 +264,62 @@ module AdamasV2
       )
     end
 
-    private def walk_method_begin_rescue(begin_node : SyntaxNode) : Nil
-      unless authenticated_begin_rescue_family? && begin_node.kind.begin_rescue? && begin_node.children.size >= 2
-        raise ArgumentError.new("MethodBody brace CallWithBlock binding: Begin/rescue has no admitted source owner")
+    private def walk_method_exception_handler(handler : SyntaxNode) : Nil
+      owner = @exception_handler_owner
+      handler_index = handler.ref.index.to_i32
+      unless owner && owner.authenticated_handler?(handler_index) && handler.children.size >= 2 &&
+             owner.handler_body_expression_edge?(handler_index, 0)
+        raise ArgumentError.new("MethodBody brace CallWithBlock binding: exception handler has no admitted source owner")
       end
 
-      # The BeginRescue owner has already authenticated the complete source
-      # family. Child order is protected expression followed by rescue arms,
-      # matching the parser's binder-before-arm-body replay.
-      walk_source(node_for(begin_node.children.first))
-      begin_node.children.skip(1).each do |arm_ref|
+      walk_source(node_for(handler.children.first))
+      handler.children.skip(1).each do |arm_ref|
         arm = node_for(arm_ref)
-        name = arm.name
-        body_ref = arm.children[1]?
-        unless arm.kind.rescue_arm? && name && name != "_" && body_ref
-          raise ArgumentError.new("MethodBody brace CallWithBlock binding: RescueArm has no source-owned binder and body")
+        case arm.kind
+        when .rescue_arm?
+          body_slot = rescue_body_slot(arm)
+          unless body_slot && owner.handler_body_expression_edge?(arm.ref.index.to_i32, body_slot)
+            raise ArgumentError.new("MethodBody brace CallWithBlock binding: RescueArm has no owned body")
+          end
+          bind_rescue_name!(arm, "MethodBody brace CallWithBlock binding: ")
+          walk_source(node_for(arm.children[body_slot]))
+        when .exception_else_arm?, .exception_ensure_arm?
+          body_ref = arm.children.first?
+          unless arm.children.size == 1 && body_ref && owner.handler_body_expression_edge?(arm.ref.index.to_i32, 0)
+            raise ArgumentError.new("MethodBody brace CallWithBlock binding: exception clause has no owned body")
+          end
+          walk_source(node_for(body_ref))
+        else
+          raise ArgumentError.new("MethodBody brace CallWithBlock binding: unknown exception clause")
         end
-        @bindings[name] = ProcLiteralBindingState::Bound
-        walk_source(node_for(body_ref))
       end
     end
 
-    private def authenticated_begin_rescue_family? : Bool
-      owner = @begin_rescue_owner
-      !!(owner && owner.first_unadmitted.nil? && owner.first_unadmitted_span?.nil?)
+    private def authenticated_exception_handler?(handler : SyntaxNode) : Bool
+      owner = @exception_handler_owner
+      !!(owner && owner.authenticated_handler?(handler.ref.index.to_i32))
+    end
+
+    private def rescue_body_slot(arm : SyntaxNode) : Int32?
+      return nil unless arm.kind.rescue_arm?
+      if first = arm.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+        return 1 if first.kind.rescue_type_list? && arm.children.size == 2
+      end
+      arm.children.size == 1 ? 0 : nil
+    end
+
+    private def bind_rescue_name!(arm : SyntaxNode, diagnostic_prefix : String) : Nil
+      name = arm.name
+      name_span = arm.name_span
+      if name.nil? || name_span.nil?
+        raise ArgumentError.new("#{diagnostic_prefix}RescueArm binder metadata is incomplete") unless name.nil? && name_span.nil?
+        return
+      end
+      unless name != "_" && @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+             @layout.span_matches?(name_span, name)
+        raise ArgumentError.new("#{diagnostic_prefix}RescueArm binder is not source-owned")
+      end
+      @bindings[name] = ProcLiteralBindingState::Bound
     end
 
     private def active_method_body_brace_projection? : Bool
@@ -362,39 +394,53 @@ module AdamasV2
       end
 
       @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
-      if value.kind.begin_rescue?
-        walk_proc_begin_rescue(value)
+      if value.kind.exception_handler?
+        walk_proc_exception_handler(value)
       else
         walk_proc_expression(value)
       end
       @bindings[name] = ProcLiteralBindingState::Bound
     end
 
-    private def walk_proc_begin_rescue(begin_node : SyntaxNode) : Nil
-      owner = @begin_rescue_owner
-      begin_index = begin_node.ref.index.to_i32
-      unless owner && owner.proc_assignment_route?(begin_index) && begin_node.children.size >= 2 &&
-             owner.proc_body_expression_edge?(begin_index, 0)
-        raise ArgumentError.new("Proc body binding: Begin/rescue has no exact assignment owner")
+    private def walk_proc_exception_handler(handler : SyntaxNode) : Nil
+      owner = @exception_handler_owner
+      handler_index = handler.ref.index.to_i32
+      unless owner && owner.proc_assignment_route?(handler_index) && handler.children.size >= 2 &&
+             owner.proc_body_expression_edge?(handler_index, 0)
+        raise ArgumentError.new("Proc body binding: exception handler has no exact assignment owner")
       end
 
-      walk_proc_expression(node_for(begin_node.children.first))
-      begin_node.children.skip(1).each do |arm_ref|
+      walk_proc_handler_body(node_for(handler.children.first))
+      handler.children.skip(1).each do |arm_ref|
         arm = node_for(arm_ref)
-        name = arm.name
-        name_span = arm.name_span
-        unless arm.kind.rescue_arm? && name && name_span && name != "_" &&
-               @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
-               @layout.span_matches?(name_span, name) && owner.proc_body_expression_edge?(arm.ref.index.to_i32, 1)
-          raise ArgumentError.new("Proc body binding: rescue binder is not source-owned")
+        case arm.kind
+        when .rescue_arm?
+          body_slot = rescue_body_slot(arm)
+          unless body_slot && owner.proc_body_expression_edge?(arm.ref.index.to_i32, body_slot)
+            raise ArgumentError.new("Proc body binding: RescueArm has no owned body")
+          end
+          bind_rescue_name!(arm, "Proc body binding: ")
+          walk_proc_handler_body(node_for(arm.children[body_slot]))
+        when .exception_else_arm?, .exception_ensure_arm?
+          body_ref = arm.children.first?
+          unless arm.children.size == 1 && body_ref && owner.proc_body_expression_edge?(arm.ref.index.to_i32, 0)
+            raise ArgumentError.new("Proc body binding: exception clause has no owned body")
+          end
+          walk_proc_handler_body(node_for(body_ref))
+        else
+          raise ArgumentError.new("Proc body binding: unknown exception clause")
         end
+      end
+    end
 
-        # S0 pushes each rescue name immediately before its own arm and keeps
-        # it for later arms and the rest of this Proc scope.
-        @bindings[name] = ProcLiteralBindingState::Bound
-        body_ref = arm.children[1]?
-        raise ArgumentError.new("Proc body binding: RescueArm has no expression body") unless body_ref
-        walk_proc_expression(node_for(body_ref))
+    private def walk_proc_handler_body(body : SyntaxNode) : Nil
+      return if body.kind.nop? && body.children.empty?
+      if body.kind.expressions?
+        body.children.each { |child| walk_proc_statement(node_for(child)) }
+      elsif body.kind.assign?
+        walk_proc_statement(body)
+      else
+        walk_proc_expression(body)
       end
     end
 
@@ -413,8 +459,8 @@ module AdamasV2
         end
       when .call_with_block?
         walk_proc_call_with_block(node, diagnostic_prefix)
-      when .begin_rescue?
-        raise ArgumentError.new("#{diagnostic_prefix}Begin/rescue requires a complete assignment RHS")
+      when .exception_handler?
+        raise ArgumentError.new("#{diagnostic_prefix}exception handler requires a complete assignment RHS")
       when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
         # Type operands are not lexical value reads.
       else

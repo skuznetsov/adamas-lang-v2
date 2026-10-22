@@ -12,7 +12,23 @@ module AdamasV2
     end
 
     def parse_until_end(statements : StatementContinuation, construct : String, slot : StatementSlot) : Array(NodeRef)
-      parse_until(statements, construct, StatementContext::MethodBody, slot, StatementBodyTerminator::EndKeyword)
+      parse_until(statements, construct, StatementContext::MethodBody, slot, StatementBodyTerminator::EndKeyword).statements
+    end
+
+    def parse_until_exception_boundary(
+      statements : StatementContinuation,
+      construct : String,
+      context : StatementContext,
+      slot : StatementSlot,
+    ) : StatementSequence
+      parse_until(
+        statements,
+        construct,
+        context,
+        slot,
+        StatementBodyTerminator::EndKeyword,
+        ["rescue", "else", "ensure"]
+      )
     end
 
     def parse_until_right_brace(
@@ -21,7 +37,7 @@ module AdamasV2
       context : StatementContext,
       slot : StatementSlot,
     ) : Array(NodeRef)
-      parse_until(statements, construct, context, slot, StatementBodyTerminator::RightBrace)
+      parse_until(statements, construct, context, slot, StatementBodyTerminator::RightBrace).statements
     end
 
     def parse_control_sequence(
@@ -34,6 +50,27 @@ module AdamasV2
       other_form_message : String,
       &consume_separators : -> Bool
     ) : Array(NodeRef)
+      parse_control_sequence_result(
+        stop_words,
+        statements,
+        context,
+        slot,
+        unexpected_trivia_message,
+        same_line_message,
+        other_form_message
+      ) { yield }.statements
+    end
+
+    def parse_control_sequence_result(
+      stop_words : Array(String),
+      statements : StatementContinuation,
+      context : StatementContext,
+      slot : StatementSlot,
+      unexpected_trivia_message : String,
+      same_line_message : String,
+      other_form_message : String,
+      &consume_separators : -> Bool
+    ) : StatementSequence
       parse_sequence(
         statements,
         context,
@@ -53,7 +90,8 @@ module AdamasV2
       context : StatementContext,
       slot : StatementSlot,
       terminator : StatementBodyTerminator,
-    ) : Array(NodeRef)
+      stop_words : Array(String)? = nil,
+    ) : StatementSequence
       symbol_expression_entry = symbol_expression_entry?(context, slot)
       # MethodParser has already consumed the required header separator before
       # entering this loop. Call-block opening separators are handled by the
@@ -64,7 +102,7 @@ module AdamasV2
         context,
         slot,
         terminator,
-        nil,
+        stop_words,
         symbol_expression_entry,
         "unexpected trivia after #{construct} statement",
         "same-line #{construct} body syntax is outside the SourceSpan slice",
@@ -86,7 +124,7 @@ module AdamasV2
       same_line_message : String,
       other_form_message : String,
       &consume_separators : -> Bool
-    ) : Array(NodeRef)
+    ) : StatementSequence
       result = [] of NodeRef
       loop do
         if symbol_expression_entry
@@ -130,7 +168,7 @@ module AdamasV2
           @session.unsupported(item.span, other_form_message)
         end
       end
-      result
+      StatementSequence.new(result, @session.current_item)
     end
 
     private def terminates?(

@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v3"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v4"
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
 HEX_GIT_COMMIT = re.compile(r"\A[0-9a-f]{40}\Z")
 CANONICAL_I32 = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
@@ -202,7 +202,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or"}:
+        if kind not in {"nop", "number", "bool", "var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "and", "or", "assign", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -312,6 +312,113 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             raise ContractError(f"{where}.conditions must be a nonempty ordered list")
         for index, condition in enumerate(node["conditions"]):
             validate_normalized(condition, f"{where}.conditions[{index}]", depth + 1)
+        child("body")
+    elif tag == "assign":
+        _exact_keys(node, {"tag", "target", "value"}, where)
+        child("target")
+        child("value")
+    elif tag == "type_path":
+        _exact_keys(node, {"tag", "absolute", "segments"}, where)
+        if type(node["absolute"]) is not bool:
+            raise ContractError(f"{where}.absolute must be boolean")
+        segments = node["segments"]
+        if type(segments) is not list or not segments:
+            raise ContractError(f"{where}.segments must be a nonempty ordered list")
+        for index, segment in enumerate(segments):
+            _string(segment, f"{where}.segments[{index}]")
+    elif tag == "class_def":
+        _exact_keys(node, {"tag", "name", "body"}, where)
+        child("name")
+        child("body")
+        if node["name"]["tag"] != "type_path" or node["body"]["tag"] != "class_body":
+            raise ContractError(f"{where} must retain a type-path name and class-body wrapper")
+    elif tag == "class_body":
+        _exact_keys(node, {"tag", "members"}, where)
+        members = node["members"]
+        if type(members) is not list or not members:
+            raise ContractError(f"{where}.members must be a nonempty ordered list")
+        for index, member in enumerate(members):
+            validate_normalized(member, f"{where}.members[{index}]", depth + 1)
+            if member["tag"] != "method_def":
+                raise ContractError(f"{where}.members[{index}] is outside the projected method subset")
+    elif tag == "method_def":
+        _exact_keys(node, {"tag", "name", "signature", "body"}, where)
+        _string(node["name"], f"{where}.name")
+        child("signature")
+        child("body")
+        if node["signature"]["tag"] != "method_signature" or node["body"]["tag"] != "method_body":
+            raise ContractError(f"{where} must retain method signature and body wrappers")
+    elif tag == "method_signature":
+        _exact_keys(node, {"tag", "parameters", "return_type"}, where)
+        if type(node["parameters"]) is not list or node["parameters"]:
+            raise ContractError(f"{where}.parameters is outside the empty-parameter subset")
+        if node["return_type"] is not None:
+            raise ContractError(f"{where}.return_type is outside the untyped method subset")
+    elif tag == "method_body":
+        _exact_keys(node, {"tag", "value"}, where)
+        child("value")
+    elif tag == "function_def":
+        _exact_keys(node, {"tag", "name", "signature", "body"}, where)
+        _string(node["name"], f"{where}.name")
+        child("signature")
+        child("body")
+        if node["signature"]["tag"] != "function_signature" or node["body"]["tag"] != "function_body":
+            raise ContractError(f"{where} must retain function signature and body wrappers")
+    elif tag == "function_signature":
+        _exact_keys(node, {"tag", "parameters", "return_type"}, where)
+        if type(node["parameters"]) is not list or node["parameters"]:
+            raise ContractError(f"{where}.parameters is outside the empty-parameter subset")
+        child("return_type")
+        if node["return_type"]["tag"] != "type_path":
+            raise ContractError(f"{where}.return_type must retain a type path")
+    elif tag == "function_body":
+        _exact_keys(node, {"tag", "value"}, where)
+        child("value")
+    elif tag == "exception_handler":
+        _exact_keys(node, {"tag", "form", "protected", "rescues", "else", "ensure"}, where)
+        form = _string(node["form"], f"{where}.form")
+        if form not in {"explicit", "implicit"}:
+            raise ContractError(f"{where}.form must be explicit or implicit")
+        child("protected")
+        rescues = node["rescues"]
+        if type(rescues) is not list:
+            raise ContractError(f"{where}.rescues must be an ordered list")
+        saw_catchall = False
+        for index, arm in enumerate(rescues):
+            validate_normalized(arm, f"{where}.rescues[{index}]", depth + 1)
+            if arm["tag"] != "rescue_arm":
+                raise ContractError(f"{where}.rescues[{index}] must be a rescue-arm wrapper")
+            if saw_catchall:
+                raise ContractError(f"{where}.rescues has an arm after a catch-all")
+            if arm["types"] is None:
+                saw_catchall = True
+        else_arm = node["else"]
+        ensure_arm = node["ensure"]
+        if else_arm is not None:
+            validate_normalized(else_arm, f"{where}.else", depth + 1)
+            if else_arm["tag"] != "exception_else" or not rescues:
+                raise ContractError(f"{where}.else requires rescue arms and an exception-else wrapper")
+        if ensure_arm is not None:
+            validate_normalized(ensure_arm, f"{where}.ensure", depth + 1)
+            if ensure_arm["tag"] != "exception_ensure":
+                raise ContractError(f"{where}.ensure must use an exception-ensure wrapper")
+        if not rescues and ensure_arm is None:
+            raise ContractError(f"{where} must retain at least one rescue or ensure clause")
+    elif tag == "rescue_arm":
+        _exact_keys(node, {"tag", "types", "binder", "body"}, where)
+        types = node["types"]
+        if types is not None:
+            if type(types) is not list or not types:
+                raise ContractError(f"{where}.types must be null or a nonempty ordered list")
+            for index, type_path in enumerate(types):
+                validate_normalized(type_path, f"{where}.types[{index}]", depth + 1)
+                if type_path["tag"] != "type_path":
+                    raise ContractError(f"{where}.types[{index}] must be a type path")
+        if node["binder"] is not None:
+            _string(node["binder"], f"{where}.binder")
+        child("body")
+    elif tag in {"exception_else", "exception_ensure"}:
+        _exact_keys(node, {"tag", "body"}, where)
         child("body")
     else:
         raise ContractError(f"{where}.tag is unknown: {tag!r}")

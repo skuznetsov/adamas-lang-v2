@@ -1,23 +1,22 @@
 require "set"
 
 module AdamasV2
-  # Reconciles every lexical Begin token with one exact BeginRescue family and
-  # proves the narrow nominal-method owner corridors. Family source/shape facts
-  # are computed once per validator instance and reused by the named-call hook.
-  private class BeginRescueOwnershipValidator
-    ERROR = "Begin/rescue requires an exact source-owned bounded nominal owner"
+  # Reconciles the shared explicit/implicit handler tree with authenticated
+  # code-scope keyword facts and its exact source owner. The same inventory is
+  # reused by named-call, Proc binding, and expression-owner consumers.
+  private class ExceptionHandlerOwnershipValidator
+    ERROR = "exception handler requires exact source-owned delimiters and body regions"
 
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
     @root : NodeRef
-    @source_index : BeginRescueSourceIndex
+    @source_index : ExceptionHandlerSourceIndex
     @layout : SyntaxSourceLayout
     @parents : Array(Int32)
     @slots : Array(Int32)
     @routes_complete : Bool
     @family_indices : Set(Int32)
-    @begin_ensure_indices : Set(Int32)
-    @admitted_begin_indices : Set(Int32)
+    @implicit_handler_indices : Set(Int32)
     @proc_assignment_route_indices : Set(Int32)
     @admitted_family_tag_indices : Set(Int32)
     @first_unadmitted : SyntaxNode?
@@ -27,14 +26,13 @@ module AdamasV2
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
-      @source_index : BeginRescueSourceIndex,
+      @source_index : ExceptionHandlerSourceIndex,
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @parents = Array(Int32).new(@nodes.size, -1)
       @slots = Array(Int32).new(@nodes.size, -1)
       @family_indices = Set(Int32).new
-      @begin_ensure_indices = Set(Int32).new
-      @admitted_begin_indices = Set(Int32).new
+      @implicit_handler_indices = Set(Int32).new
       @proc_assignment_route_indices = Set(Int32).new
       @admitted_family_tag_indices = Set(Int32).new
       @first_unadmitted = nil.as(SyntaxNode?)
@@ -53,40 +51,59 @@ module AdamasV2
 
     # These queries expose only the route inventory produced by this validator
     # pass. Consumers cannot grant authority from Proc ancestry alone.
-    def proc_assignment_route?(begin_index : Int32) : Bool
-      @routes_complete && @first_unadmitted.nil? && @proc_assignment_route_indices.includes?(begin_index)
+    def proc_assignment_route?(handler_index : Int32) : Bool
+      @routes_complete && @first_unadmitted.nil? && @proc_assignment_route_indices.includes?(handler_index)
     end
 
     def proc_body_expression_edge?(parent_index : Int32, child_slot : Int32) : Bool
       return false unless @routes_complete && @first_unadmitted.nil?
-      return false unless parent_index >= 0 && parent_index < @nodes.size
+      handler_index = body_handler_index(parent_index, child_slot)
+      !!(handler_index && @family_indices.includes?(handler_index) &&
+        handler_entry_route?(handler_index, @parents, @slots) && proc_owned_handler?(handler_index))
+    end
 
-      parent = @nodes[parent_index]?
-      return false unless parent
-      if parent.kind.begin_rescue?
-        return child_slot == 0 && proc_assignment_route?(parent_index)
+    def handler_body_expression_edge?(parent_index : Int32, child_slot : Int32) : Bool
+      return false unless @routes_complete && @first_unadmitted.nil?
+      handler_index = body_handler_index(parent_index, child_slot)
+      !!(handler_index && @family_indices.includes?(handler_index) &&
+        handler_entry_route?(handler_index, @parents, @slots))
+    end
+
+    def authenticated_handler?(handler_index : Int32) : Bool
+      @routes_complete && @first_unadmitted.nil? && @family_indices.includes?(handler_index) &&
+        handler_entry_route?(handler_index, @parents, @slots)
+    end
+
+    def nominal_method_handler?(handler_index : Int32) : Bool
+      return false unless authenticated_handler?(handler_index)
+      cursor = handler_index
+      seen = Set(Int32).new
+      loop do
+        return false unless seen.add?(cursor)
+        parent = @parents[cursor]?
+        return false unless parent && parent >= 0
+        parent_node = @nodes[parent]?
+        return false unless parent_node
+        case parent_node.kind
+        when .method_body?
+          method_index = @parents[parent]?
+          return false unless method_index && method_index >= 0
+          return valid_nominal_method_owner?(method_index, @parents)
+        when .function_body?, .function_def?, .proc_literal?
+          return false
+        else
+          cursor = parent
+        end
       end
-      return false unless parent.kind.rescue_arm? && child_slot == 1
-
-      begin_index = @parents[parent_index]?
-      begin_slot = @slots[parent_index]?
-      !!(begin_index && begin_slot && begin_slot > 0 && proc_assignment_route?(begin_index))
     end
 
-    # The new ensure/yield validator may rely on a BeginEnsure only after this
-    # inventory has paired it with one real lexical `begin` token.
-    def begin_ensure_indices : Set(Int32)
-      @begin_ensure_indices.dup
-    end
-
-    # Checks the narrow ordinary direct method-statement corridor used by the
-    # BeginEnsure/Yield slice. This does not expose rescue-family authority.
+    # Direct source-owned method statements remain a separate Yield corridor.
     def direct_method_statement_owner?(node_index : Int32) : Bool
       return false unless @routes_complete && @first_unadmitted.nil?
       return false unless node_index >= 0 && node_index < @nodes.size
 
       node = @nodes[node_index]?
-      return false unless node && node.kind.in?(SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::Yield)
+      return false unless node && node.kind.in?(SyntaxNodeKind::ExceptionHandler, SyntaxNodeKind::Yield)
       direct_method_body_owner?(node_index, @parents, @slots)
     end
 
@@ -108,13 +125,8 @@ module AdamasV2
 
       @family_indices.each do |index|
         node = @nodes[index]?
-        unless node && node.kind.begin_rescue? && valid_family?(index, @parents, @slots)
-          raise ArgumentError.new(ERROR)
-        end
-      end
-      @begin_ensure_indices.each do |index|
-        node = @nodes[index]?
-        unless node && node.kind.begin_ensure? && @admitted_begin_indices.includes?(index)
+        unless node && node.kind.exception_handler? && valid_handler?(index, @parents, @slots) &&
+               handler_entry_route?(index, @parents, @slots)
           raise ArgumentError.new(ERROR)
         end
       end
@@ -131,317 +143,565 @@ module AdamasV2
       return false unless call.kind.call? && same_span?(call.span, call_span)
 
       call_index = call.ref.index.to_i32
-      begin_index = @parents[call_index]?
-      return false unless begin_index && begin_index >= 0 && @slots[call_index]? == 0
-      begin_node = @nodes[begin_index]?
-      return false unless begin_node && begin_node.kind.begin_rescue? && @family_indices.includes?(begin_index)
-      return false unless begin_node.children.first? == call.ref &&
+      handler_index = @parents[call_index]?
+      return false unless handler_index && handler_index >= 0 && @slots[call_index]? == 0
+      handler_node = @nodes[handler_index]?
+      return false unless handler_node && handler_node.kind.exception_handler? && @family_indices.includes?(handler_index)
+      return false unless handler_node.children.first? == call.ref &&
                           @source_index.has_named_call?(call_span) &&
                           @source_index.call_at(call_span).try do |fact|
                             same_span?(fact.call_span, call_span) && fact.call_form == call.call_form
                           end == true
 
-      proc_assignment_route?(begin_index) ||
-        callback_assignment_owns?(begin_index, @parents, @slots, require_named_call: true)
+      proc_assignment_route?(handler_index) ||
+        callback_assignment_owns?(handler_index, @parents, @slots, require_named_call: true)
     end
 
     private def inventory_source_and_family : Nil
-      source_begins = @source_index.begin_keyword_spans
-      tree_begins = [] of Int32
-      tree_family_tags = [] of Int32
+      unless @routes_complete && @source_index.source_inventory_complete?
+        mark_unadmitted(root_node, root_span)
+        return
+      end
+
+      handlers = [] of Int32
+      rescue_arms = [] of Int32
+      type_lists = [] of Int32
+      else_arms = [] of Int32
+      ensure_arms = [] of Int32
+      legacy_nodes = [] of Int32
       @nodes.each_with_index do |node, index|
-        tree_begins << index.to_i32 if node.kind.in?(SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure)
-        tree_family_tags << index.to_i32 if node.kind.rescue_arm? || node.kind.rescue_type_list?
-      end
-
-      unless source_begins
-        offender = tree_begins.first?.try { |index| @nodes[index] }
-        span = source_begins.try(&.first?) || offender.try { |node| lexical_begin_at(node.span.start_byte) } || root_span
-        mark_unadmitted(offender, span)
-        return
-      end
-
-      # No family is a normal fast path, but only after a complete lexical
-      # inventory proves there are no real Begin tokens (including interpolation).
-      if source_begins.empty? && tree_begins.empty? && tree_family_tags.empty?
-        return
-      end
-
-      unless @routes_complete
-        span = source_begins.first?
-        mark_unadmitted(tree_begins.first?.try { |index| @nodes[index] }, span)
-        return
-      end
-
-      tags_by_span = Hash(Tuple(Int64, Int64), Array(Int32)).new { |hash, key| hash[key] = [] of Int32 }
-      tree_begins.each do |index|
-        node = @nodes[index]
-        header = node.header_span
-        if header
-          tags_by_span[{header.start_byte, header.end_byte}] << index
-        else
-          span = lexical_begin_at(node.span.start_byte) || node.span
-          mark_unadmitted(node, span)
+        case node.kind
+        when .exception_handler?
+          handlers << index.to_i32
+        when .rescue_arm?
+          rescue_arms << index.to_i32
+        when .rescue_type_list?
+          type_lists << index.to_i32
+        when .exception_else_arm?
+          else_arms << index.to_i32
+        when .exception_ensure_arm?
+          ensure_arms << index.to_i32
+        when .begin_rescue?, .begin_ensure?, .ensure_arm?
+          legacy_nodes << index.to_i32
         end
       end
 
-      source_begins.each do |span|
-        matching = tags_by_span[{span.start_byte, span.end_byte}]?
-        unless matching && matching.size == 1
-          mark_unadmitted(root_node, span)
-          next
-        end
-        index = matching.first
+      legacy_nodes.each do |index|
         node = @nodes[index]?
-        unless @source_index.includes_begin_token?(span) && node
-          mark_unadmitted(@nodes[index]?, span)
+        mark_unadmitted(node, node.try(&.span))
+      end
+
+      begin_facts = @source_index.keyword_facts("begin").not_nil!
+      rescue_facts = @source_index.keyword_facts("rescue").not_nil!
+      else_facts = @source_index.keyword_facts("else").not_nil!
+      ensure_facts = @source_index.keyword_facts("ensure").not_nil!
+
+      begin_fact_counts = keyword_fact_span_counts(begin_facts)
+      rescue_fact_counts = keyword_fact_span_counts(rescue_facts)
+      else_fact_counts = keyword_fact_span_counts(else_facts)
+      ensure_fact_counts = keyword_fact_span_counts(ensure_facts)
+      handler_header_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+      handlers.each do |index|
+        header = @nodes[index]?.try(&.header_span)
+        increment_span_count(handler_header_counts, header) if header
+      end
+
+      explicit_begin_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+      rescue_key_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+      else_key_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+      ensure_key_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+
+      handlers.each do |index|
+        node = @nodes[index]?
+        unless node && valid_handler?(index, @parents, @slots)
+          mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
           next
         end
-        if node.kind.begin_rescue?
-          unless valid_family?(index, @parents, @slots)
-            mark_unadmitted(node, span)
+
+        if header = node.header_span
+          increment_span_count(explicit_begin_counts, header)
+        else
+          @implicit_handler_indices << index
+        end
+        @family_indices << index
+        @proc_assignment_route_indices << index if proc_assignment_owns?(index, @parents, @slots)
+
+        node.children.skip(1).each do |arm_ref|
+          arm_index = arm_ref.index.to_i32
+          arm = @nodes[arm_index]?
+          arm_slot = @slots[arm_index]?
+          unless arm && @parents[arm_index]? == index && arm_slot && arm_slot > 0
+            mark_unadmitted(arm, arm.try(&.header_span) || arm.try(&.span))
             next
           end
-          @family_indices << index
-          @proc_assignment_route_indices << index if proc_assignment_owns?(index, @parents, @slots)
-          collect_direct_family_tags(node)
-          @admitted_begin_indices << index
-        elsif node.kind.begin_ensure?
-          @begin_ensure_indices << index
-          @admitted_begin_indices << index
-        else
-          mark_unadmitted(node, span)
+
+          case arm.kind
+          when .rescue_arm?
+            header = arm.header_span
+            keyword = header.try do |span|
+              SourceSpan.new(@revision, span.start_byte, span.start_byte + "rescue".bytesize.to_i64)
+            end
+            if keyword
+              increment_span_count(rescue_key_counts, keyword)
+            else
+              mark_unadmitted(arm, arm.span)
+            end
+            @admitted_family_tag_indices << arm_index
+            if type_ref = arm.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+              if type_ref.kind.rescue_type_list? && @parents[type_ref.ref.index.to_i32]? == arm_index &&
+                 @slots[type_ref.ref.index.to_i32]? == 0
+                @admitted_family_tag_indices << type_ref.ref.index.to_i32
+              end
+            end
+          when .exception_else_arm?
+            header = arm.header_span
+            if header
+              increment_span_count(else_key_counts, header)
+            else
+              mark_unadmitted(arm, arm.span)
+            end
+            @admitted_family_tag_indices << arm_index
+          when .exception_ensure_arm?
+            header = arm.header_span
+            if header
+              increment_span_count(ensure_key_counts, header)
+            else
+              mark_unadmitted(arm, arm.span)
+            end
+            @admitted_family_tag_indices << arm_index
+          else
+            mark_unadmitted(arm, arm.span)
+          end
         end
       end
 
-      tree_begins.each do |index|
-        node = @nodes[index]
-        header = node.header_span
-        next if header && source_begins.any? { |span| same_span?(span, header) }
-        mark_unadmitted(node, lexical_begin_at(node.span.start_byte) || header || node.span)
+      begin_facts.each do |fact|
+        matches = span_count(handler_header_counts, fact.span)
+        explicit_matches = span_count(explicit_begin_counts, fact.span)
+        source_matches = span_count(begin_fact_counts, fact.span)
+        mark_unadmitted(root_node, fact.span) unless matches == 1 && explicit_matches == 1 && source_matches == 1
+      end
+      explicit_begin_counts.each do |key, count|
+        next if count == 1 && (begin_fact_counts[key]? || 0) == 1
+        mark_unadmitted(root_node, nil)
       end
 
-      # A duplicate source tag, an invalid family, or a missing source token
-      # cannot be hidden by a valid sibling family.
-      tree_begins.each do |index|
-        next if @admitted_begin_indices.includes?(index)
-        node = @nodes[index]?
-        mark_unadmitted(node, node.try { |item| lexical_begin_at(item.span.start_byte) || item.header_span || item.span })
+      rescue_facts.each do |fact|
+        mark_unadmitted(root_node, fact.span) unless span_count(rescue_key_counts, fact.span) == 1 &&
+                                                     span_count(rescue_fact_counts, fact.span) == 1
+      end
+      rescue_key_counts.each do |key, count|
+        next if count == 1 && (rescue_fact_counts[key]? || 0) == 1
+        mark_unadmitted(root_node, SourceSpan.new(@revision, key[0], key[1]))
       end
 
-      tree_family_tags.each do |index|
+      ensure_facts.each do |fact|
+        mark_unadmitted(root_node, fact.span) unless span_count(ensure_key_counts, fact.span) == 1 &&
+                                                     span_count(ensure_fact_counts, fact.span) == 1
+      end
+      ensure_key_counts.each do |key, count|
+        next if count == 1 && (ensure_fact_counts[key]? || 0) == 1
+        mark_unadmitted(root_node, SourceSpan.new(@revision, key[0], key[1]))
+      end
+
+      # `else` is also owned by If and Case. Every exception else wrapper must
+      # be unique and exact, but the shared keyword inventory is not an else
+      # owner table for the other constructs.
+      else_arms.each do |index|
+        arm = @nodes[index]?
+        header = arm.try(&.header_span)
+        matches = header.try { |span| span_count(else_fact_counts, span) }
+        owned = header.try { |span| span_count(else_key_counts, span) }
+        mark_unadmitted(arm, header || arm.try(&.span)) unless matches == 1 && owned == 1
+      end
+
+      (rescue_arms + type_lists + else_arms + ensure_arms).each do |index|
         next if @admitted_family_tag_indices.includes?(index)
         node = @nodes[index]?
-        mark_unadmitted(node, node.try { |item| item.header_span || item.span })
+        mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
+      end
+
+      handlers.each do |index|
+        next if @family_indices.includes?(index)
+        node = @nodes[index]?
+        mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
+      end
+
+      # Route checks must run only after the full family set is known because
+      # nested handlers authenticate through their enclosing handler's body.
+      @family_indices.each do |index|
+        next if handler_entry_route?(index, @parents, @slots)
+        node = @nodes[index]?
+        mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
       end
     end
 
-    private def valid_family?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      begin_node = @nodes[begin_index]?
-      return false unless begin_node && begin_node.kind.begin_rescue?
-      children = resolved_children(begin_node)
+    private def valid_handler?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
+      handler = @nodes[handler_index]?
+      return false unless handler && handler.kind.exception_handler?
+      children = resolved_children(handler)
       return false unless children && children.size >= 2
-      proc_assignment = proc_assignment_owns?(begin_index, parents, slots)
+      protected_body = children.first?
+      return false unless protected_body && handler_body_root?(protected_body)
 
-      header = begin_node.header_span
-      ending = begin_node.end_span
-      unless header && ending && @source_index.keyword_at?(header, "begin") &&
-             @source_index.keyword_at?(ending, "end") &&
-             @layout.keyword_span_matches?(header, "begin") &&
-             @layout.keyword_span_matches?(ending, "end") &&
-             begin_node.span.start_byte == header.start_byte &&
-             begin_node.span.end_byte == ending.end_byte &&
-             children[1..].all?(&.kind.rescue_arm?)
-        return false
-      end
+      explicit = !handler.header_span.nil?
+      return false if explicit != !handler.end_span.nil?
+      closing_span = handler.end_span
+      delimiter_start = if explicit
+                          header = handler.header_span.not_nil!
+                          return false unless @source_index.keyword_fact_at?(header, "begin") &&
+                                              @layout.keyword_span_matches?(header, "begin")
+                          header.end_byte
+                        else
+                          definition = implicit_definition_details(handler_index, parents)
+                          return false unless definition
+                          closing_span = definition[1]
+                          definition[2]
+                        end
+      return false unless closing_span
+      end_fact = @source_index.keyword_fact_at?(closing_span, "end")
+      return false unless end_fact
+      scope_anchor = if explicit
+                       handler.header_span.not_nil!
+                     else
+                       definition_keyword_span(handler_index, parents)
+                     end
+      return false unless scope_anchor
+      scope_spelling = explicit ? "begin" : "def"
+      scope_fact = @source_index.keyword_fact_at?(scope_anchor, scope_spelling)
+      return false unless scope_fact && scope_fact.code_scope_id == end_fact.code_scope_id
 
-      protected_node = children.first
-      return false unless bounded_protected_expression?(begin_node, protected_node, parents, slots, proc_assignment)
-      return false unless has_required_separator?(header.end_byte, protected_node.span.start_byte)
-
-      previous_end = protected_node.span.end_byte
-      children[1..].each do |arm|
-        arm_header = arm.header_span
-        type_list = arm.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
-        return false unless arm_header && type_list && arm.kind.rescue_arm? &&
-                            valid_arm?(arm, type_list, proc_assignment) &&
-                            has_required_separator?(previous_end, arm_header.start_byte)
-        body = arm.children[1]?.try { |ref| @nodes[ref.index.to_i32]? }
-        return false unless body && has_required_separator?(arm_header.end_byte, body.span.start_byte)
-        previous_end = body.span.end_byte
-      end
-      return false unless has_required_separator?(previous_end, ending.start_byte)
-      return false if children.any? { |child| descendant_begin?(child, begin_node.ref) }
-
-      owner_route?(begin_index, parents, slots, proc_assignment)
-    end
-
-    private def bounded_protected_expression?(
-      begin_node : SyntaxNode,
-      protected_node : SyntaxNode,
-      parents : Array(Int32),
-      slots : Array(Int32),
-      proc_assignment : Bool,
-    ) : Bool
-      return false if protected_node.kind.begin_rescue? || contains_attached_block?(protected_node)
-      return false unless if proc_assignment
-                            proc_expression_root_kind?(protected_node)
-                          else
-                            protected_node.kind.unless? || protected_expression_kind?(protected_node)
-                          end
-
-      if protected_node.kind.unless?
-        valid_protected_unless?(protected_node)
+      if explicit
+        return false unless handler.span.start_byte == handler.header_span.not_nil!.start_byte &&
+                            handler.span.end_byte == closing_span.end_byte &&
+                            handler.span.end_byte > closing_span.start_byte
       else
-        # Keep the protected payload an ordinary measured expression; the only
-        # extra grammar is the exact Return-first postfix Unless handled above.
-        protected_node.span.start_byte >= begin_node.header_span.not_nil!.end_byte
+        return false unless handler.span.start_byte == protected_body.span.start_byte &&
+                            handler.span.end_byte == closing_span.start_byte
+        definition = implicit_definition_details(handler_index, parents)
+        return false unless definition && definition[0].span.end_byte == closing_span.end_byte
+        body = @nodes[parents[handler_index]? || -1]?
+        return false unless body && body.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
+                            body.children.size == 1 && body.children.first == handler.ref && same_span?(body.span, handler.span)
       end
-    end
 
-    private def protected_expression_kind?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
-        SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call,
-        SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::SymbolLiteral,
-        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::StringLiteral,
-        SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
-        SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::CharLiteral,
-        SyntaxNodeKind::IsAPredicate)
-    end
+      rescue_count = 0
+      catch_all_seen = false
+      else_seen = false
+      ensure_seen = false
+      children.skip(1).each_with_index do |arm, offset|
+        arm_index = arm.ref.index.to_i32
+        return false unless parents[arm_index]? == handler_index && slots[arm_index]? == offset + 1
+        header = arm.header_span
+        return false unless header
 
-    private def valid_arm?(arm : SyntaxNode, type_list : SyntaxNode, proc_assignment : Bool) : Bool
-      refs = arm.children
-      return false unless refs.size == 2 && refs[0] == type_list.ref
-      body = @nodes[refs[1].index.to_i32]?
-      return false unless body && (if proc_assignment
-                            proc_expression_root_kind?(body)
-                          else
-                            body.kind.return? && valid_return?(body)
-                          end)
-
-      name = arm.name
-      name_span = arm.name_span
-      header = arm.header_span
-      rescue_keyword = header.try do |span|
-        SourceSpan.new(@revision, span.start_byte, span.start_byte + "rescue".bytesize.to_i64)
+        case arm.kind
+        when .rescue_arm?
+          return false if else_seen || ensure_seen || catch_all_seen
+          rescue_count += 1
+          body_slot = rescue_body_slot(arm)
+          return false unless body_slot
+          type_list = if body_slot == 1
+                        @nodes[arm.children.first.index.to_i32]?
+                      else
+                        nil
+                      end
+          return false if body_slot == 1 && (!type_list || !type_list.kind.rescue_type_list? ||
+                          parents[type_list.ref.index.to_i32]? != arm_index || slots[type_list.ref.index.to_i32]? != 0)
+          catch_all_seen = type_list.nil?
+          keyword = SourceSpan.new(@revision, header.start_byte, header.start_byte + "rescue".bytesize.to_i64)
+          return false unless @source_index.keyword_fact_at?(keyword, "rescue") &&
+                              same_keyword_scope?(scope_anchor, scope_spelling, keyword, "rescue")
+          body = @nodes[arm.children[body_slot].index.to_i32]?
+          return false unless body && valid_handler_region?(body, header.end_byte, next_handler_boundary(children, offset + 1, closing_span.start_byte))
+        when .exception_else_arm?
+          return false if else_seen || ensure_seen || rescue_count == 0
+          else_seen = true
+          return false unless @source_index.keyword_fact_at?(header, "else") &&
+                              same_keyword_scope?(scope_anchor, scope_spelling, header, "else")
+          body = @nodes[arm.children.first.index.to_i32]?
+          return false unless body && valid_handler_region?(body, header.end_byte, next_handler_boundary(children, offset + 1, closing_span.start_byte))
+        when .exception_ensure_arm?
+          return false if ensure_seen
+          ensure_seen = true
+          return false unless @source_index.keyword_fact_at?(header, "ensure") &&
+                              same_keyword_scope?(scope_anchor, scope_spelling, header, "ensure")
+          body = @nodes[arm.children.first.index.to_i32]?
+          return false unless body && valid_handler_region?(body, header.end_byte, next_handler_boundary(children, offset + 1, closing_span.start_byte))
+        else
+          return false
+        end
       end
-      return false unless name && name_span && header && type_list.kind.rescue_type_list? &&
-                          @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
-                          @layout.span_matches?(name_span, name) &&
-                          rescue_keyword && @source_index.keyword_at?(rescue_keyword, "rescue") &&
-                          @layout.keyword_span_matches?(rescue_keyword, "rescue") &&
-                          header.start_byte == arm.span.start_byte &&
-                          header.end_byte == type_list.span.end_byte &&
-                          arm.span.end_byte == body.span.end_byte &&
-                          valid_type_list?(type_list) &&
-                          valid_arm_header_gap?(header, name_span, type_list)
+      return false if rescue_count == 0 && !ensure_seen
+      return false unless valid_handler_region?(protected_body, delimiter_start, first_handler_boundary(children, closing_span.start_byte))
+      return false unless same_code_scope_for_handler?(handler, scope_anchor, scope_spelling, closing_span)
+
       true
-    end
-
-    private def valid_type_list?(type_list : SyntaxNode) : Bool
-      refs = type_list.children
-      return false if refs.empty?
-      paths = refs.map { |ref| @nodes[ref.index.to_i32]? }
-      return false if paths.any?(&.nil?)
-      resolved = paths.map(&.not_nil!)
-      return false unless resolved.all?(&.kind.path?) &&
-                          type_list.span.start_byte == resolved.first.span.start_byte &&
-                          type_list.span.end_byte == resolved.last.span.end_byte
-
-      resolved.each_cons(2).all? do |pair|
-        left = pair[0]
-        right = pair[1]
-        pipe = @layout.skip_horizontal_only(left.span.end_byte, right.span.start_byte)
-        !!(pipe && pipe < right.span.start_byte && @revision.byte_at(pipe) == '|'.ord.to_u8 &&
-          @layout.skip_horizontal_only(pipe + 1, right.span.start_byte) == right.span.start_byte)
-      end
-    end
-
-    private def valid_arm_header_gap?(header : SourceSpan, name_span : SourceSpan, type_list : SyntaxNode) : Bool
-      rescue_end = header.start_byte + "rescue".bytesize.to_i64
-      return false unless rescue_end < name_span.start_byte &&
-                          @layout.skip_horizontal_only(rescue_end, name_span.start_byte) == name_span.start_byte
-      colon = @layout.skip_horizontal_only(name_span.end_byte, type_list.span.start_byte)
-      return false unless colon && colon < type_list.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
-      first_path = @nodes[type_list.children.first.index.to_i32]?
-      !!(first_path && @layout.skip_horizontal_only(colon + 1, first_path.span.start_byte) == first_path.span.start_byte)
-    end
-
-    private def valid_return?(node : SyntaxNode) : Bool
-      return false unless node.kind.return? && node.end_span.nil? && node.name.nil? && node.value.nil? &&
-                          node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute &&
-                          !node.is_struct && !node.is_abstract && node.visibility.nil? &&
-                          node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty? &&
-                          @source_index.keyword_at?(SourceSpan.new(@revision, node.span.start_byte, node.span.start_byte + "return".bytesize), "return")
-
-      refs = node.children
-      return false if refs.size > 1
-      keyword_end = node.span.start_byte + "return".bytesize.to_i64
-      return node.span.end_byte == keyword_end if refs.empty?
-
-      value = @nodes[refs.first.index.to_i32]?
-      !!(value && value.span.start_byte >= keyword_end && value.span.end_byte == node.span.end_byte &&
-        @layout.skip_horizontal_only(keyword_end, value.span.start_byte) == value.span.start_byte)
     rescue ArgumentError
       false
     end
 
-    private def valid_protected_unless?(node : SyntaxNode) : Bool
-      children = resolved_children(node)
-      return false unless children && children.size == 3
-      condition, body, nop = children
-      return false unless body.kind.return? && valid_return?(body) && nop.kind.nop? && nop.children.empty? &&
-                          nop.span.start_byte == condition.span.end_byte && nop.span.end_byte == condition.span.end_byte &&
-                          node.end_span.nil? && node.name.nil? && node.value.nil? && node.call_form.nil? &&
-                          node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
-                          node.visibility.nil? && node.integer_literal.nil? && node.header_span.nil? &&
-                          node.span.start_byte == body.span.start_byte && node.span.end_byte == condition.span.end_byte
+    private def handler_body_root?(node : SyntaxNode) : Bool
+      !node.kind.in?(SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList,
+        SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm,
+        SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm)
+    end
 
-      unless_spans = @source_index.keyword_spans("unless")
-      return false unless unless_spans
-      unless_span = unless_spans.find do |span|
-        body.span.end_byte <= span.start_byte && span.end_byte <= condition.span.start_byte &&
-          @layout.keyword_span_matches?(span, "unless")
+    private def valid_handler_region?(body : SyntaxNode, preceding_end : Int64, next_start : Int64) : Bool
+      return false if preceding_end > next_start || body.span.start_byte < preceding_end || body.span.end_byte > next_start
+      if body.kind.nop?
+        return body.children.empty? && body.span.start_byte == next_start && body.span.end_byte == next_start &&
+          has_required_separator?(preceding_end, next_start)
       end
-      !!(unless_span &&
-        @layout.skip_horizontal_only(body.span.end_byte, unless_span.start_byte) == unless_span.start_byte &&
-        @layout.skip_horizontal_only(unless_span.end_byte, condition.span.start_byte) == condition.span.start_byte)
+      return false unless body.span.start_byte < body.span.end_byte &&
+                          has_required_separator?(preceding_end, body.span.start_byte) &&
+                          has_required_separator?(body.span.end_byte, next_start)
+
+      true
     end
 
-    private def owner_route?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      direct_method_body_owner?(begin_index, parents, slots) ||
-        callback_assignment_owns?(begin_index, parents, slots, require_named_call: false) ||
-        proc_assignment_owns?(begin_index, parents, slots)
+    private def first_handler_boundary(children : Array(SyntaxNode), fallback : Int64) : Int64
+      children[1]?.try(&.span.start_byte) || fallback
     end
 
-    private def owner_route?(
-      begin_index : Int32,
+    private def next_handler_boundary(children : Array(SyntaxNode), next_slot : Int32, fallback : Int64) : Int64
+      children[next_slot + 1]?.try(&.span.start_byte) || fallback
+    end
+
+    private def rescue_body_slot(arm : SyntaxNode) : Int32?
+      return nil unless arm.kind.rescue_arm?
+      if first = arm.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+        return 1 if first.kind.rescue_type_list? && arm.children.size == 2
+      end
+      arm.children.size == 1 ? 0 : nil
+    end
+
+    private def body_handler_index(parent_index : Int32, child_slot : Int32) : Int32?
+      return nil unless parent_index >= 0 && parent_index < @nodes.size
+      parent = @nodes[parent_index]?
+      return nil unless parent
+      if parent.kind.exception_handler?
+        return parent_index if child_slot == 0
+        return nil
+      end
+
+      body_slot = if parent.kind.rescue_arm?
+                    rescue_body_slot(parent)
+                  elsif parent.kind.in?(SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm)
+                    parent.children.size == 1 ? 0 : nil
+                  else
+                    nil
+                  end
+      return nil unless body_slot == child_slot
+      handler_index = @parents[parent_index]?
+      handler_slot = @slots[parent_index]?
+      return nil unless handler_index && handler_index >= 0 && handler_slot && handler_slot > 0
+      handler = @nodes[handler_index]?
+      return nil unless handler && handler.kind.exception_handler? &&
+                        handler.children[handler_slot]? == parent.ref
+      handler_index
+    end
+
+    private def same_keyword_scope?(
+      anchor : SourceSpan,
+      anchor_spelling : String,
+      keyword : SourceSpan,
+      spelling : String,
+    ) : Bool
+      @source_index.same_code_scope?(anchor, anchor_spelling, keyword, spelling)
+    end
+
+    private def same_code_scope_for_handler?(
+      handler : SyntaxNode,
+      anchor : SourceSpan,
+      anchor_spelling : String,
+      ending : SourceSpan,
+    ) : Bool
+      return false unless same_keyword_scope?(anchor, anchor_spelling, ending, "end")
+      handler.children.skip(1).all? do |ref|
+        arm = @nodes[ref.index.to_i32]?
+        header = arm.try(&.header_span)
+        next false unless arm && header
+        spelling = case arm.kind
+                   when .rescue_arm?           then "rescue"
+                   when .exception_else_arm?   then "else"
+                   when .exception_ensure_arm? then "ensure"
+                   else                             next false
+                   end
+        keyword = if spelling == "rescue"
+                    SourceSpan.new(@revision, header.start_byte, header.start_byte + "rescue".bytesize.to_i64)
+                  else
+                    header
+                  end
+        same_keyword_scope?(anchor, anchor_spelling, keyword, spelling)
+      end
+    end
+
+    private def implicit_definition_details(
+      handler_index : Int32,
+      parents : Array(Int32),
+    ) : Tuple(SyntaxNode, SourceSpan, Int64)?
+      body_index = parents[handler_index]?
+      return nil unless body_index && body_index >= 0
+      body = @nodes[body_index]?
+      return nil unless body && body.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
+                        body.children.size == 1 && body.children.first == @nodes[handler_index].ref
+      definition_index = parents[body_index]?
+      return nil unless definition_index && definition_index >= 0
+      definition = @nodes[definition_index]?
+      return nil unless definition && definition.kind.in?(SyntaxNodeKind::MethodDef, SyntaxNodeKind::FunctionDef)
+
+      signature_index = if definition.kind.method_def?
+                          first = definition.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+                          has_receiver = first.try(&.kind.method_self_receiver?) || false
+                          return nil unless definition.children.size == (has_receiver ? 3 : 2)
+                          has_receiver ? 1 : 0
+                        elsif definition.kind.function_def? && definition.children.size == 2
+                          0
+                        else
+                          return nil
+                        end
+      signature = @nodes[definition.children[signature_index].index.to_i32]?
+      return nil unless signature && signature.kind.in?(SyntaxNodeKind::MethodSignature, SyntaxNodeKind::FunctionSignature)
+      body_slot = definition.children.index(body.ref)
+      return nil unless body_slot == definition.children.size - 1
+
+      ending = if definition.kind.method_def?
+                 definition.end_span
+               else
+                 return nil if definition.span.end_byte < 3
+                 SourceSpan.new(@revision, definition.span.end_byte - 3, definition.span.end_byte)
+               end
+      return nil unless ending && @layout.keyword_span_matches?(ending, "end") &&
+                        definition.span.end_byte == ending.end_byte &&
+                        @source_index.keyword_fact_at?(ending, "end")
+      return nil unless @layout.complete_statement_separator_gap?(signature.span.end_byte, body.span.start_byte)
+      {definition, ending, signature.span.end_byte}
+    rescue ArgumentError
+      nil
+    end
+
+    private def definition_keyword_span(handler_index : Int32, parents : Array(Int32)) : SourceSpan?
+      details = implicit_definition_details(handler_index, parents)
+      return nil unless details
+      definition = details[0]
+      span = SourceSpan.new(@revision, definition.span.start_byte, definition.span.start_byte + "def".bytesize.to_i64)
+      @source_index.keyword_fact_at?(span, "def") ? span : nil
+    rescue ArgumentError
+      nil
+    end
+
+    private def handler_entry_route?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
+      handler = @nodes[handler_index]?
+      return false unless handler && handler.kind.exception_handler?
+      return true if @implicit_handler_indices.includes?(handler_index) && implicit_definition_details(handler_index, parents)
+      return false if @implicit_handler_indices.includes?(handler_index)
+
+      direct_method_body_owner?(handler_index, parents, slots) ||
+        callback_assignment_owns?(handler_index, parents, slots, require_named_call: false) ||
+        proc_assignment_owns?(handler_index, parents, slots) ||
+        enclosing_handler_route?(handler_index, parents, slots)
+    end
+
+    private def enclosing_handler_route?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
+      cursor = handler_index
+      seen = Set(Int32).new
+      loop do
+        return false unless seen.add?(cursor)
+        parent_index = parents[cursor]?
+        return false unless parent_index && parent_index >= 0
+        parent = @nodes[parent_index]?
+        return false unless parent
+        if parent.kind.exception_handler?
+          return false unless @family_indices.includes?(parent_index) && handler_descends_through_body?(handler_index, parent_index, parents, slots)
+          return handler_entry_route?(parent_index, parents, slots)
+        end
+        cursor = parent_index
+      end
+    end
+
+    private def handler_descends_through_body?(
+      handler_index : Int32,
+      ancestor_index : Int32,
       parents : Array(Int32),
       slots : Array(Int32),
-      proc_assignment : Bool,
     ) : Bool
-      proc_assignment || owner_route?(begin_index, parents, slots)
+      cursor = handler_index
+      path = [] of Int32
+      while cursor != ancestor_index
+        parent = parents[cursor]?
+        return false unless parent && parent >= 0
+        path << cursor
+        cursor = parent
+        return false if path.size > @nodes.size
+      end
+      child_index = path.last?
+      return false unless child_index
+      child_slot = slots[child_index]?
+      return false unless child_slot && child_slot >= 0
+      direct_child = @nodes[child_index]?
+      return false unless direct_child && @nodes[ancestor_index].children[child_slot]? == direct_child.ref
+      return true if child_slot == 0
+
+      clause = direct_child
+      if clause.kind.rescue_arm?
+        body_slot = rescue_body_slot(clause)
+        return false unless body_slot
+        cursor = handler_index
+        while parents[cursor]? != child_index
+          parent = parents[cursor]?
+          return false unless parent && parent >= 0
+          cursor = parent
+          return false if cursor == ancestor_index
+        end
+        slots[cursor]? == body_slot
+      elsif clause.kind.in?(SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm)
+        cursor = handler_index
+        while parents[cursor]? != child_index
+          parent = parents[cursor]?
+          return false unless parent && parent >= 0
+          cursor = parent
+          return false if cursor == ancestor_index
+        end
+        slots[cursor]? == 0
+      else
+        false
+      end
     end
 
-    private def proc_assignment_owns?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      begin_node = @nodes[begin_index]?
-      return false unless begin_node && begin_node.kind.begin_rescue?
+    private def proc_owned_handler?(handler_index : Int32) : Bool
+      return true if @proc_assignment_route_indices.includes?(handler_index)
+      cursor = handler_index
+      seen = Set(Int32).new
+      loop do
+        return false unless seen.add?(cursor)
+        parent = @parents[cursor]?
+        return false unless parent && parent >= 0
+        parent_node = @nodes[parent]?
+        return false unless parent_node
+        if parent_node.kind.exception_handler?
+          return @proc_assignment_route_indices.includes?(parent) || proc_owned_handler?(parent)
+        end
+        cursor = parent
+      end
+    end
 
-      assignment_index = parents[begin_index]?
-      return false unless assignment_index && assignment_index >= 0 && slots[begin_index]? == 1
+    private def proc_assignment_owns?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
+      handler = @nodes[handler_index]?
+      return false unless handler && handler.kind.exception_handler?
+
+      assignment_index = parents[handler_index]?
+      return false unless assignment_index && assignment_index >= 0 && slots[handler_index]? == 1
       assignment = @nodes[assignment_index]?
       return false unless assignment && assignment.kind.assign? && assignment.children.size == 2 &&
-                          assignment.children[1] == begin_node.ref
+                          assignment.children[1] == handler.ref
       target = @nodes[assignment.children[0].index.to_i32]?
       return false unless target && target.kind.var? && target.children.empty?
       name = target.name
       return false unless name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
                           @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
                           @layout.span_matches?(target.span, name) &&
-                          @layout.valid_horizontal_assignment_layout?(assignment.span, target.span, begin_node.span)
+                          @layout.valid_horizontal_assignment_layout?(assignment.span, target.span, handler.span)
 
       body_index = parents[assignment_index]?
       body_slot = slots[assignment_index]?
@@ -456,16 +716,6 @@ module AdamasV2
                           proc_literal.children.last? == body.ref && slots[body_index]? == proc_literal.children.size - 1 &&
                           proc_literal.children.size >= 2
       true
-    end
-
-    private def proc_expression_root_kind?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
-        SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Path, SyntaxNodeKind::Var,
-        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::Call, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not,
-        SyntaxNodeKind::Ternary, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::IsAPredicate)
     end
 
     private def direct_method_body_owner?(begin_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
@@ -614,52 +864,6 @@ module AdamasV2
       String.new(bytes[prefix_start...prefix_end]).in?("private", "protected")
     end
 
-    private def contains_attached_block?(node : SyntaxNode) : Bool
-      pending = node.children.map(&.index.to_i32)
-      until pending.empty?
-        index = pending.pop
-        child = @nodes[index]?
-        next unless child
-        return true if child.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::CallWithBlock)
-        child.children.each { |ref| pending << ref.index.to_i32 }
-      end
-      false
-    end
-
-    private def descendant_begin?(node : SyntaxNode, excluded : NodeRef) : Bool
-      pending = node.children.map(&.index.to_i32)
-      until pending.empty?
-        index = pending.pop
-        child = @nodes[index]?
-        next unless child
-        return true if child.ref != excluded && child.kind.begin_rescue?
-        child.children.each { |ref| pending << ref.index.to_i32 }
-      end
-      false
-    end
-
-    private def collect_direct_family_tags(begin_node : SyntaxNode) : Nil
-      begin_node.children.each_with_index do |arm_ref, slot|
-        next if slot == 0
-
-        arm_index = arm_ref.index.to_i32
-        arm = @nodes[arm_index]?
-        next unless arm && arm.kind.rescue_arm? && @parents[arm_index]? == begin_node.ref.index.to_i32 &&
-                    @slots[arm_index]? == slot
-
-        @admitted_family_tag_indices << arm_index
-        type_list_ref = arm.children.first?
-        next unless type_list_ref
-
-        type_list_index = type_list_ref.index.to_i32
-        type_list = @nodes[type_list_index]?
-        next unless type_list && type_list.kind.rescue_type_list? &&
-                    @parents[type_list_index]? == arm_index && @slots[type_list_index]? == 0
-
-        @admitted_family_tag_indices << type_list_index
-      end
-    end
-
     private def has_required_separator?(start : Int64, finish : Int64) : Bool
       return false unless start >= 0 && start < finish && finish <= @revision.byte_size
       return false unless @layout.skip_complete_control_separators(start, finish) == finish
@@ -763,6 +967,28 @@ module AdamasV2
 
     private def root_span : SourceSpan?
       root_node.try(&.span)
+    end
+
+    private def keyword_fact_span_counts(
+      facts : Array(NamedCallArgumentsScopedKeywordFact),
+    ) : Hash(Tuple(Int64, Int64), Int32)
+      counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+      facts.each { |fact| increment_span_count(counts, fact.span) }
+      counts
+    end
+
+    private def span_count(counts : Hash(Tuple(Int64, Int64), Int32), span : SourceSpan) : Int32
+      counts[span_key(span)]? || 0
+    end
+
+    private def increment_span_count(counts : Hash(Tuple(Int64, Int64), Int32), span : SourceSpan) : Nil
+      key = span_key(span)
+      counts[key] = (counts[key]? || 0) + 1
+      nil
+    end
+
+    private def span_key(span : SourceSpan) : Tuple(Int64, Int64)
+      {span.start_byte, span.end_byte}
     end
 
     private def mark_unadmitted(node : SyntaxNode?, span : SourceSpan?) : Nil

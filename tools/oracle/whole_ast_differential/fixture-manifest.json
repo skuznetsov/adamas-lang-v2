@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 72-fixture corpus for whole-root normalized AST comparison: original common controls, string/interpolation cases, measured range/operator/trivia cases, and explicit projection coverage gaps. Fixture source_repo_path fields are provenance only; runtime reads only vendored fixture bytes.",
-  "projection_schema": "common-control-ast-normalized/v3",
+  "purpose": "Frozen 92-fixture corpus for whole-root normalized AST comparison: original controls, string/interpolation cases, measured range/operator/trivia cases, 15 measured exception-handler AST cases, four measured Pin syntax-error controls, one compositional nested-handler candidate for measurement, and explicit projection coverage gaps.",
+  "projection_schema": "common-control-ast-normalized/v4",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -678,6 +678,186 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "fixtures/range-keyword-02-when-then-inclusive.cr"
+    },
+    {
+      "id": "method-rescue-01-nominal-all-clauses-binder",
+      "path": "fixtures/method-rescue-01-nominal-all-clauses-binder.cr",
+      "bytes": 240,
+      "sha256": "9e0d11c651603bd0021afc617e96ff051fa5ba5479b7cd158fd84183b3a1224d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-01-nominal-all-clauses-binder.cr"
+    },
+    {
+      "id": "method-rescue-02-nominal-typed-unbound",
+      "path": "fixtures/method-rescue-02-nominal-typed-unbound.cr",
+      "bytes": 87,
+      "sha256": "d10d57157abd64841d4c2b2a0ab2b6b30221b50f85f8dde785859fc6974506a0",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-02-nominal-typed-unbound.cr"
+    },
+    {
+      "id": "method-rescue-03-nominal-binder-only",
+      "path": "fixtures/method-rescue-03-nominal-binder-only.cr",
+      "bytes": 90,
+      "sha256": "6b9b33a611a9fe0b292eee486b58700ac632f3392811c0d36df70a3255c8540c",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-03-nominal-binder-only.cr"
+    },
+    {
+      "id": "method-rescue-04-nominal-ordered-catchall",
+      "path": "fixtures/method-rescue-04-nominal-ordered-catchall.cr",
+      "bytes": 160,
+      "sha256": "378c32f1afe24388c79945de84f467e197d4d3c2ecb606367c44113a3c1c8b03",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-04-nominal-ordered-catchall.cr"
+    },
+    {
+      "id": "method-rescue-05-nominal-empty-rescue-body",
+      "path": "fixtures/method-rescue-05-nominal-empty-rescue-body.cr",
+      "bytes": 73,
+      "sha256": "04047d9a20311eb97c643c00522a35e9889e6521708b2a2f12efbf4301887ff9",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-05-nominal-empty-rescue-body.cr"
+    },
+    {
+      "id": "method-rescue-06-nominal-empty-else",
+      "path": "fixtures/method-rescue-06-nominal-empty-else.cr",
+      "bytes": 91,
+      "sha256": "e240c929fdcacd9a095dc3a661c25c427921f41fb5fda4a19c69e1514c3fa8e8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-06-nominal-empty-else.cr"
+    },
+    {
+      "id": "method-rescue-07-nominal-empty-ensure",
+      "path": "fixtures/method-rescue-07-nominal-empty-ensure.cr",
+      "bytes": 67,
+      "sha256": "b21bf2cbb4b7d4441b02667050881e3864376329353a39517f723cfda93e9b4a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-07-nominal-empty-ensure.cr"
+    },
+    {
+      "id": "method-rescue-08-nominal-empty-protected-body",
+      "path": "fixtures/method-rescue-08-nominal-empty-protected-body.cr",
+      "bytes": 80,
+      "sha256": "b7539635b16be0bb5ef453943066eadfe3a414c444153e9acda6a5aac660caba",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-08-nominal-empty-protected-body.cr"
+    },
+    {
+      "id": "method-rescue-09-nominal-nested-explicit-rescue",
+      "path": "fixtures/method-rescue-09-nominal-nested-explicit-rescue.cr",
+      "bytes": 123,
+      "sha256": "e8844050ad1e8314b870f60993362d4e94a1fac5aa6b49b0531d510d1e946cf4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-09-nominal-nested-explicit-rescue.cr"
+    },
+    {
+      "id": "method-rescue-10-nominal-if-else-then-outer-clauses",
+      "path": "fixtures/method-rescue-10-nominal-if-else-then-outer-clauses.cr",
+      "bytes": 185,
+      "sha256": "f420294a55204db26603bb4e885ee539c87959aac5a6a3001b8673e01eb6b6d5",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-10-nominal-if-else-then-outer-clauses.cr"
+    },
+    {
+      "id": "method-rescue-11-nominal-explicit-begin-then-outer-rescue",
+      "path": "fixtures/method-rescue-11-nominal-explicit-begin-then-outer-rescue.cr",
+      "bytes": 157,
+      "sha256": "40dab7593ccd74ab01cf8d321cb98a50d26a0f4ac294fccbba8482a59bbdca39",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-11-nominal-explicit-begin-then-outer-rescue.cr"
+    },
+    {
+      "id": "method-rescue-12-typed-top-level-all-clauses",
+      "path": "fixtures/method-rescue-12-typed-top-level-all-clauses.cr",
+      "bytes": 67,
+      "sha256": "a3db14f690277928fac10d01ffb3176da7bc189dc18faac5d83b43d27473ca77",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-12-typed-top-level-all-clauses.cr"
+    },
+    {
+      "id": "method-rescue-13-typed-top-level-ensure-only",
+      "path": "fixtures/method-rescue-13-typed-top-level-ensure-only.cr",
+      "bytes": 41,
+      "sha256": "b118daef31dfcb8b0d85e0f2c03a7c2e383a8279caf07b47c70d9761506f4277",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-13-typed-top-level-ensure-only.cr"
+    },
+    {
+      "id": "method-rescue-14-nominal-malformed-rescue-colon",
+      "path": "fixtures/method-rescue-14-nominal-malformed-rescue-colon.cr",
+      "bytes": 91,
+      "sha256": "3cdd5bf0ff42c9d2f78e2b1548f544528d78c2bfbac57e6872a89614a14201a3",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "fixtures/method-rescue-14-nominal-malformed-rescue-colon.cr"
+    },
+    {
+      "id": "method-rescue-15-nominal-catchall-then-typed",
+      "path": "fixtures/method-rescue-15-nominal-catchall-then-typed.cr",
+      "bytes": 120,
+      "sha256": "8cddad27afebb3683be3c25d82f7491b8878150c4974f454f01007b52fb24519",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "fixtures/method-rescue-15-nominal-catchall-then-typed.cr"
+    },
+    {
+      "id": "method-rescue-16-nominal-duplicate-else",
+      "path": "fixtures/method-rescue-16-nominal-duplicate-else.cr",
+      "bytes": 128,
+      "sha256": "80da37585ad92b55ee5fafddf094cbb30163450f946ce74be47fedd3319ebff2",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "fixtures/method-rescue-16-nominal-duplicate-else.cr"
+    },
+    {
+      "id": "method-rescue-17-explicit-empty-protected-rescue",
+      "path": "fixtures/method-rescue-17-explicit-empty-protected-rescue.cr",
+      "bytes": 109,
+      "sha256": "e6c639edd6625bd3fdb3368441db0a04b4b9c5ddc28127a6fb0485782c5ef0f9",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-17-explicit-empty-protected-rescue.cr"
+    },
+    {
+      "id": "method-rescue-18-explicit-empty-ensure-only",
+      "path": "fixtures/method-rescue-18-explicit-empty-ensure-only.cr",
+      "bytes": 94,
+      "sha256": "37e3e1c97adbb21164fe2be50ceb52c739a0c46a4b3fec5141d05f591fae6676",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-18-explicit-empty-ensure-only.cr"
+    },
+    {
+      "id": "method-rescue-19-nominal-binder-only-then-typed",
+      "path": "fixtures/method-rescue-19-nominal-binder-only-then-typed.cr",
+      "bytes": 127,
+      "sha256": "881ceb3adf5a3fd8731895fd22ee766f25ebd56e9e7a70e66380dc9c116fd76e",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "fixtures/method-rescue-19-nominal-binder-only-then-typed.cr"
+    },
+    {
+      "id": "method-rescue-20-nominal-sibling-nested-outer-rescue",
+      "path": "fixtures/method-rescue-20-nominal-sibling-nested-outer-rescue.cr",
+      "bytes": 168,
+      "sha256": "0e559c9454713949bc453f0988d812c968a6caca1878da8456e60afe60d2f27d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "fixtures/method-rescue-20-nominal-sibling-nested-outer-rescue.cr"
     }
   ],
   "proposed_repository_paths": [

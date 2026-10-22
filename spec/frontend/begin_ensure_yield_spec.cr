@@ -114,7 +114,7 @@ private def begin_ensure_yield_assert_begin_ensure(
   tree : AdamasV2::SyntaxTree,
   begin_node : AdamasV2::SyntaxNode,
 ) : Tuple(AdamasV2::SyntaxNode, AdamasV2::SyntaxNode, Array(AdamasV2::SyntaxNode), Array(AdamasV2::SyntaxNode))
-  begin_node.kind.should eq(AdamasV2::SyntaxNodeKind::BeginEnsure)
+  begin_node.kind.should eq(AdamasV2::SyntaxNodeKind::ExceptionHandler)
   begin_node.children.size.should eq(2)
   begin_header = begin_node.header_span.not_nil!
   begin_ensure_yield_slice(source, begin_header).should eq("begin")
@@ -125,7 +125,7 @@ private def begin_ensure_yield_assert_begin_ensure(
 
   protected_body = tree.resolve(begin_node.children[0])
   ensure_arm = tree.resolve(begin_node.children[1])
-  ensure_arm.kind.should eq(AdamasV2::SyntaxNodeKind::EnsureArm)
+  ensure_arm.kind.should eq(AdamasV2::SyntaxNodeKind::ExceptionEnsureArm)
   ensure_arm.children.size.should eq(1)
   ensure_arm.end_span.should be_nil
   ensure_header = ensure_arm.header_span.not_nil!
@@ -492,7 +492,7 @@ describe "bare yield and explicit begin/ensure" do
 
     result = begin_ensure_yield_complete(source, "multiple-statements-and-trivia")
     tree = result.tree.not_nil!
-    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     protected_body, ensure_arm, protected_statements, cleanup_statements =
       begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
 
@@ -547,7 +547,7 @@ describe "bare yield and explicit begin/ensure" do
 
     result = begin_ensure_yield_complete(source, "nonempty-ensure-only")
     tree = result.tree.not_nil!
-    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     _, _, protected_statements, cleanup_statements = begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
     protected_statements.size.should eq(1)
     cleanup_statements.size.should eq(1)
@@ -569,7 +569,7 @@ describe "bare yield and explicit begin/ensure" do
 
     result = begin_ensure_yield_complete(source, "singleton-yield-bodies")
     tree = result.tree.not_nil!
-    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     _, _, protected_statements, cleanup_statements =
       begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
 
@@ -579,7 +579,7 @@ describe "bare yield and explicit begin/ensure" do
     begin_ensure_yield_assert_leaf(source, cleanup_statements.first, "yield")
   end
 
-  it "preserves direct-method BeginRescue with a protected symbol and typed return arm" do
+  it "preserves an explicit handler with a protected symbol and typed return arm" do
     source = <<-CRYSTAL
       class LegacyRescueSymbol
         def run
@@ -594,7 +594,7 @@ describe "bare yield and explicit begin/ensure" do
 
     result = begin_ensure_yield_complete(source, "legacy-rescue-symbol-control")
     tree = result.tree.not_nil!
-    begin_node = tree.nodes.find(&.kind.begin_rescue?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     method_body = tree.nodes.find(&.kind.method_body?).not_nil!
     begin_ensure_yield_body_statements(tree, method_body).any? { |node| node.ref == begin_node.ref }.should be_true
 
@@ -622,7 +622,7 @@ describe "bare yield and explicit begin/ensure" do
 
     {"lf" => lf, "crlf" => crlf, "semicolon" => semicolon}.each do |label, source|
       tree = begin_ensure_yield_complete(source, "separators-#{label}").tree.not_nil!
-      begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+      begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
       _, _, protected_statements, cleanup_statements = begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
       protected_statements.map { |node| begin_ensure_yield_slice(source, node.span) }.should eq(["before"])
       cleanup_statements.map { |node| begin_ensure_yield_slice(source, node.span) }.should eq(["after"])
@@ -674,7 +674,7 @@ describe "bare yield and explicit begin/ensure" do
       error = expect_raises(ArgumentError) do
         begin_ensure_yield_source_only_tree(source, "interpolated-yield-#{label}")
       end
-      error.message.not_nil!.should contain("Begin/ensure/yield source occurrence is outside the admitted syntax slice")
+      error.message.not_nil!.should contain("Yield source occurrence is outside the admitted syntax slice")
       source.byte_slice(yield_start.to_i, "yield".bytesize).should eq("yield")
     end
 
@@ -720,7 +720,7 @@ describe "bare yield and explicit begin/ensure" do
     error = expect_raises(ArgumentError) do
       begin_ensure_yield_rebase_call_as_yield(tree, source, "wrong-owner-yield-graft", "other")
     end
-    error.message.not_nil!.should contain("Begin/ensure/yield is outside an admitted source-owned method body")
+    error.message.not_nil!.should contain("Yield is outside an admitted source-owned method body")
   end
 
   it "rejects a forged Yield that leaves an argument as a sibling statement" do
@@ -760,7 +760,7 @@ describe "bare yield and explicit begin/ensure" do
         "other"
       )
     end
-    error.message.not_nil!.should contain("Begin/ensure/yield source occurrence is outside the admitted syntax slice")
+    error.message.not_nil!.should contain("Yield source occurrence is outside the admitted syntax slice")
   end
 
   it "rejects a deferred Return hidden behind an ExpressionsParen body root" do
@@ -820,7 +820,7 @@ describe "bare yield and explicit begin/ensure" do
     end
   end
 
-  it "keeps empty begin forms outside this slice" do
+  it "keeps clause-free begin outside this slice and preserves an empty ensure body" do
     empty_begin = <<-CRYSTAL
       class EmptyBegin
         def run
@@ -833,6 +833,7 @@ describe "bare yield and explicit begin/ensure" do
       class EmptyEnsure
         def run
           begin
+            work
           ensure
           end
         end
@@ -840,7 +841,18 @@ describe "bare yield and explicit begin/ensure" do
       CRYSTAL
 
     begin_ensure_yield_unsupported(empty_begin, "empty-plain-begin")
-    begin_ensure_yield_unsupported(empty_ensure, "empty-ensure-only")
+    tree = begin_ensure_yield_complete(empty_ensure, "empty-ensure-body").tree.not_nil!
+    handler = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+    handler.children.size.should eq(2)
+    protected_body = tree.resolve(handler.children.first)
+    begin_ensure_yield_slice(empty_ensure, protected_body.span).should eq("work")
+    ensure_arm = tree.resolve(handler.children.last)
+    ensure_arm.kind.should eq(AdamasV2::SyntaxNodeKind::ExceptionEnsureArm)
+    ensure_body = tree.resolve(ensure_arm.children.first)
+    ensure_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    ensure_body.span.start_byte.should eq(ensure_body.span.end_byte)
+    ensure_body.span.start_byte.should eq(handler.end_span.not_nil!.start_byte)
+    begin_ensure_yield_slice(empty_ensure, ensure_body.span).should be_empty
   end
 
   it "keeps malformed and duplicate rescue clauses tree-free" do
@@ -904,7 +916,7 @@ describe "bare yield and explicit begin/ensure" do
     end
   end
 
-  it "rejects forged Begin/ensure child order, duplication, and orphaning" do
+  it "rejects forged ExceptionHandler/ensure child order, duplication, and orphaning" do
     source = <<-CRYSTAL
       class BeginEnsureTopologyProbe
         def run(seed)
@@ -917,7 +929,7 @@ describe "bare yield and explicit begin/ensure" do
       end
       CRYSTAL
     tree = begin_ensure_yield_complete(source, "topology-source").tree.not_nil!
-    begin_node = tree.nodes.find(&.kind.begin_ensure?).not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     protected_ref = begin_node.children[0]
     arm_ref = begin_node.children[1]
 

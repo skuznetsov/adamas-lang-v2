@@ -26,6 +26,15 @@ module AdamasV2
     CallBlockBody
     ProcLiteralBody
     BeginEnsureBody
+    ExceptionBody
+  end
+
+  private struct StatementSequence
+    getter statements : Array(NodeRef)
+    getter boundary : ParseEvent?
+
+    def initialize(@statements : Array(NodeRef), @boundary : ParseEvent?)
+    end
   end
 
   private enum StatementBodyTerminator
