@@ -62,7 +62,7 @@ module AdamasV2
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
       end
 
-      if name.kind.keyword? && name.value == "self"
+      if name.kind.keyword? && name.value == "self" && @session.peek_after_ignored(1).as?(ParseToken).try(&.kind.dot?) == true
         receiver = name
         @session.consume_item
         dot = @session.current_token
@@ -116,7 +116,7 @@ module AdamasV2
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a definition parameter")
       end
-      unless token.kind.identifier?
+      unless ContextualNameGrammar.parameter_name?(token.kind, token.value)
         @session.unsupported(token.span, "definition parameter form is outside the identifier production")
       end
       parse_named_parameter(token, token.value, names, duplicate_message_prefix, after_name_gap) do |colon|

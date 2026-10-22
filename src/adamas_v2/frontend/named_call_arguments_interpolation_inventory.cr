@@ -614,6 +614,7 @@ module AdamasV2
     ) : Bool
       token = tokens.last?
       return false unless token
+      return true if contextual_name_can_precede_separator_colon?(tokens)
       return true if token_can_precede_separator_colon?(token)
       return false unless token.text == "?" && token.end_byte == token.start_byte + 1_i64
       return false if tokens.size < 2
@@ -622,6 +623,144 @@ module AdamasV2
       closing_bracket.text == "]" &&
         closing_bracket.end_byte == closing_bracket.start_byte + 1_i64 &&
         closing_bracket.end_byte == token.start_byte
+    end
+
+    # This is lexical framing only. The parser and its owner validators still
+    # decide whether a contextual spelling is legal in the source position.
+    # Keep the three admitted colon-bearing roles distinct so a keyword seen
+    # elsewhere cannot make an incomplete source index appear complete.
+    private def contextual_name_can_precede_separator_colon?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+    ) : Bool
+      index = tokens.size - 1
+      return false if index < 0
+      token = tokens[index]
+      # An anonymous typed block formal has no identifier before its type
+      # restriction. Admit only the ampersand in a declaration parameter slot;
+      # ordinary `&` expressions still need their own expression-ending rule.
+      return declaration_parameter_slot?(tokens, index) if token.text == "&"
+
+      # Operator method names are valid declaration names even though their
+      # tokens are punctuation rather than identifiers. Keep this exception
+      # tied to the same `def name` / `def self.name` prefix as the parser.
+      return true if method_operator_definition_name?(tokens, index)
+      return false unless token.identifier
+
+      if ContextualNameGrammar.definition_keyword_spelling?(token.text)
+        return true if directly_follows_definition_keyword?(tokens, index)
+        return true if self_receiver_definition_name?(tokens, index)
+      end
+
+      if ContextualNameGrammar.internal_parameter_spelling?(token.text) &&
+         declaration_parameter_slot?(tokens, index)
+        return true
+      end
+
+      ContextualNameGrammar.ordinary_local_keyword_spelling?(token.text) &&
+        typed_local_target_position?(tokens, index)
+    end
+
+    private def method_operator_definition_name?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      index : Int32,
+    ) : Bool
+      return false unless ContextualNameGrammar.method_operator_name?(tokens[index].text)
+      directly_follows_definition_keyword?(tokens, index) || self_receiver_definition_name?(tokens, index)
+    end
+
+    private def directly_follows_definition_keyword?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      index : Int32,
+    ) : Bool
+      return false if index == 0 || tokens[index].line_before
+      tokens[index - 1].text == "def"
+    end
+
+    private def self_receiver_definition_name?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      index : Int32,
+    ) : Bool
+      return false if index < 3
+      return false if tokens[index].line_before || tokens[index - 1].line_before || tokens[index - 2].line_before
+      tokens[index - 1].text == "." && tokens[index - 2].text == "self" && tokens[index - 3].text == "def"
+    end
+
+    private def declaration_parameter_slot?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      index : Int32,
+    ) : Bool
+      return false if index == 0
+      slot_start = index - 1
+      return false unless tokens[slot_start].text.in?("(", ",")
+
+      opening = if tokens[slot_start].text == "("
+                  slot_start
+                else
+                  enclosing_open_parenthesis(tokens, slot_start)
+                end
+      if opening
+        declaration_parameter_list_opening?(tokens, opening)
+      else
+        false
+      end
+    end
+
+    private def enclosing_open_parenthesis(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      before_index : Int32,
+    ) : Int32?
+      expected_openers = [] of String
+      cursor = before_index - 1
+      while cursor >= 0
+        case tokens[cursor].text
+        when ")"
+          expected_openers << "("
+        when "]"
+          expected_openers << "["
+        when "}"
+          expected_openers << "{"
+        when "(", "[", "{"
+          if expected = expected_openers.pop?
+            return nil unless tokens[cursor].text == expected
+          elsif tokens[cursor].text == "("
+            return cursor
+          else
+            return nil
+          end
+        end
+        cursor -= 1
+      end
+      nil
+    end
+
+    private def declaration_parameter_list_opening?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      opening : Int32,
+    ) : Bool
+      name_index = opening - 1
+      return false if name_index < 1
+      method_name = tokens[name_index]
+      if method_name.identifier
+        return true if tokens[name_index - 1].text.in?("def", "fun", "macro")
+
+        return name_index >= 3 && tokens[name_index - 1].text == "." &&
+          tokens[name_index - 2].text == "self" && tokens[name_index - 3].text == "def"
+      end
+      return false unless ContextualNameGrammar.method_operator_name?(method_name.text)
+
+      tokens[name_index - 1].text == "def" ||
+        name_index >= 3 && tokens[name_index - 1].text == "." &&
+          tokens[name_index - 2].text == "self" && tokens[name_index - 3].text == "def"
+    end
+
+    private def typed_local_target_position?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      index : Int32,
+    ) : Bool
+      token = tokens[index]
+      return true if token.line_before
+      return false if index == 0
+      tokens[index - 1].text.in?(";", "then", "do", "else", "rescue", "ensure")
     end
 
     private def code_frame(start : Int64) : NamedCallArgumentsInterpolationFrame

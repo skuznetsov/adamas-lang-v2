@@ -12,8 +12,12 @@ class ProjectionUnsupported < Exception
   end
 end
 
-RECORD_SCHEMA   = "common-control-ast-record/v3"
-MANIFEST_SCHEMA = "common-control-ast-diff/v2"
+RECORD_SCHEMA                 = "common-control-ast-record/v3"
+MANIFEST_SCHEMA               = "common-control-ast-diff/v2"
+DEFINITION_PARAMETER_KEYWORDS = [
+  "annotation", "as", "as?", "do", "else", "elsif", "ensure", "for", "is_a?", "nil?",
+  "of", "rescue", "responds_to?", "super", "then", "type", "uninitialized", "union", "verbatim", "when",
+]
 
 def jstr(value : String) : JSON::Any
   JSON::Any.new(value)
@@ -123,7 +127,7 @@ end
 def normalize_method_parameter(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
   children = resolved_children(tree, node)
   name = node.name || raise ProjectionUnsupported.new("MethodParameter has no name")
-  unless node.kind == SyntaxNodeKind::MethodParameter && simple_block_parameter_name?(name) &&
+  unless node.kind == SyntaxNodeKind::MethodParameter && simple_definition_parameter_name?(name) &&
          node.value.nil? && node.call_form.nil? && node.visibility.nil? && children.size <= 1 &&
          (children.empty? || children.first.kind == SyntaxNodeKind::Path)
     raise ProjectionUnsupported.new("MethodParameter is outside the simple-name optional-Path subset")
@@ -167,7 +171,7 @@ def normalize_function_definition(tree : SyntaxTree, node : SyntaxNode) : JSON::
   parameters = signature_children[0...-1].map do |parameter|
     parameter_children = resolved_children(tree, parameter)
     name = parameter.name || raise ProjectionUnsupported.new("Parameter has no name")
-    unless simple_block_parameter_name?(name) && parameter.value.nil? && parameter.call_form.nil? &&
+    unless simple_definition_parameter_name?(name) && parameter.value.nil? && parameter.call_form.nil? &&
            parameter_children.size == 1 && parameter_children.first.kind == SyntaxNodeKind::Path
       raise ProjectionUnsupported.new("Parameter is outside the simple-name Path-type subset")
     end
@@ -307,6 +311,10 @@ def simple_block_parameter_name?(name : String) : Bool
   end
 end
 
+def simple_definition_parameter_name?(name : String) : Bool
+  DEFINITION_PARAMETER_KEYWORDS.includes?(name) || simple_block_parameter_name?(name)
+end
+
 def normalize_selected_call(
   tree : SyntaxTree,
   node : SyntaxNode,
@@ -344,9 +352,10 @@ def normalize_selected_call(
       "block"    => block_value,
     })
   when CallForm::ImplicitArguments
-    unless allow_implicit_arguments && has_block && name != "[]" && !children.empty? &&
+    route_allowed = (allow_implicit_arguments && has_block) || (!allow_implicit_arguments && !has_block)
+    unless route_allowed && name != "[]" && !children.empty? &&
            children.none? { |child| child.kind.named_argument? }
-      raise ProjectionUnsupported.new("implicit-argument Call is admitted only on the do-block route")
+      raise ProjectionUnsupported.new("implicit-argument Call is outside the no-block or do-block positional subset")
     end
     jnode("call", {
       "form"     => jstr("implicit_arguments"),

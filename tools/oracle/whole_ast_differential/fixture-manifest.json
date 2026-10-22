@@ -1,7 +1,7 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 166-fixture corpus for whole-root normalized AST comparison: the original 122 controls and measured candidates, 27 prefix-loop fixtures, and 17 Pin-observed common-definition fixtures (nine intended mapped candidates, four Pin syntax-error controls, and four projection gaps)",
+  "purpose": "Frozen 174-fixture corpus for whole-root normalized AST comparison: the original 122 controls and measured candidates, 27 prefix-loop fixtures, 17 Pin-observed common-definition fixtures, and 8 Pin-observed contextual-keyword role fixtures",
   "projection_schema": "common-control-ast-normalized/v7",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
@@ -1524,6 +1524,78 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/common-definition-control-04-typed-root-empty-parens.cr"
+    },
+    {
+      "id": "contextual-keyword-def-names-root",
+      "path": "fixtures/contextual-keyword-def-names-root.cr",
+      "bytes": 1057,
+      "sha256": "f9bb80b91e3011b1280142ec47e0342ce994a8c14b5f27eb2a1e0e3c919f2ba8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-def-names-root.cr"
+    },
+    {
+      "id": "contextual-keyword-def-names-nominal",
+      "path": "fixtures/contextual-keyword-def-names-nominal.cr",
+      "bytes": 1442,
+      "sha256": "e6e4a950b4522a8b0cebea1a1b219162e7c23245e467d336c884e30a17c27fd6",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-def-names-nominal.cr"
+    },
+    {
+      "id": "contextual-keyword-param-headers-root",
+      "path": "fixtures/contextual-keyword-param-headers-root.cr",
+      "bytes": 647,
+      "sha256": "fa57f3e91256f07c4861e9a88df7be2bf6a3deb9a4ac1e83520bdd2dd5b0724d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-param-headers-root.cr"
+    },
+    {
+      "id": "contextual-keyword-param-headers-nominal",
+      "path": "fixtures/contextual-keyword-param-headers-nominal.cr",
+      "bytes": 814,
+      "sha256": "2ba20727c052347e0a30b8fd3cf314d663c24ffb975db01e35f94f36e5ec8f31",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-param-headers-nominal.cr"
+    },
+    {
+      "id": "contextual-keyword-typed-param-root",
+      "path": "fixtures/contextual-keyword-typed-param-root.cr",
+      "bytes": 58,
+      "sha256": "ff8454fd98ca434a2429fa2507c7681b4651885fec44163ef37b44950db71fca",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-typed-param-root.cr"
+    },
+    {
+      "id": "contextual-keyword-typed-param-nominal",
+      "path": "fixtures/contextual-keyword-typed-param-nominal.cr",
+      "bytes": 109,
+      "sha256": "da889650d371e870c94b4d7ba4f483e0b9741ce626247fe12640f458f85e08fd",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-typed-param-nominal.cr"
+    },
+    {
+      "id": "contextual-keyword-atoms-root",
+      "path": "fixtures/contextual-keyword-atoms-root.cr",
+      "bytes": 170,
+      "sha256": "1363a59134f91520cdd508295733f244ac92799cbd7fbd1623edd059e2dd7ddb",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-atoms-root.cr"
+    },
+    {
+      "id": "contextual-keyword-bound-unbound",
+      "path": "fixtures/contextual-keyword-bound-unbound.cr",
+      "bytes": 317,
+      "sha256": "60781fc889f77bf0aa0b684912ddb6b298eefa3ca099a2f21412afa9c436a5ef",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/contextual-keyword-bound-unbound.cr"
     }
   ],
   "proposed_repository_paths": [
@@ -1532,7 +1604,15 @@
     "tools/oracle/whole_ast_differential/compare_normalized_ast.py",
     "tools/oracle/whole_ast_differential/pin_normalized_ast_probe.cr",
     "tools/oracle/whole_ast_differential/test_compare_normalized_ast.py",
-    "tools/oracle/whole_ast_differential/runner_support.py"
+    "tools/oracle/whole_ast_differential/runner_support.py",
+    "fixtures/contextual-keyword-def-names-root.cr",
+    "fixtures/contextual-keyword-def-names-nominal.cr",
+    "fixtures/contextual-keyword-param-headers-root.cr",
+    "fixtures/contextual-keyword-param-headers-nominal.cr",
+    "fixtures/contextual-keyword-typed-param-root.cr",
+    "fixtures/contextual-keyword-typed-param-nominal.cr",
+    "fixtures/contextual-keyword-atoms-root.cr",
+    "fixtures/contextual-keyword-bound-unbound.cr"
   ],
   "reused_repository_paths": [
     "spec/frontend/fixtures/common_if/08-top-level-case-subject-if.cr",

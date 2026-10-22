@@ -214,7 +214,7 @@ module AdamasV2
       context : StatementContext,
       &parse_rhs : PlainAssignmentTarget, ParseToken, StatementContext -> NodeRef
     ) : NodeRef
-      assignment_target = if target.kind.identifier? || target.kind.underscore?
+      assignment_target = if ContextualNameGrammar.local_assignment_target?(target.kind, target.value)
                             PlainAssignmentTarget.local(target)
                           elsif target.kind.instance_variable?
                             PlainAssignmentTarget.instance_variable(target)
@@ -647,14 +647,7 @@ module AdamasV2
         path = parse_path("expression", yield_before_floor_division: true)
         @generic_applications.after_path(path)
       when .identifier?, .underscore?
-        if parenthesized_call_ahead?
-          parse_direct_call(token, context)
-        elsif command_arguments_ahead?(token)
-          parse_command_call(token, context)
-        else
-          @session.consume_item
-          parse_name(token)
-        end
+        parse_name_atom(token, context)
       when .left_paren?
         parse_parenthesized(token, context)
       when .left_brace?
@@ -700,7 +693,11 @@ module AdamasV2
               end
             end
           end
-          @session.unsupported(token.span, "keyword expression is outside the method expression slice")
+          if ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)
+            parse_name_atom(token, context)
+          else
+            @session.unsupported(token.span, "keyword expression is outside the method expression slice")
+          end
         end
       when .and?
         @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression before &&")
@@ -876,7 +873,7 @@ module AdamasV2
       token = @session.expression_start_token(context)
       return nil unless token
       kind = token.kind
-      target = if kind.identifier? || kind.underscore?
+      target = if ContextualNameGrammar.local_assignment_target?(kind, token.value)
                  PlainAssignmentTarget.local(token, prefix_consumed: true)
                elsif kind.instance_variable?
                  PlainAssignmentTarget.instance_variable(token, prefix_consumed: true)
@@ -1231,6 +1228,17 @@ module AdamasV2
         @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
       else
         @session.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
+      end
+    end
+
+    private def parse_name_atom(token : ParseToken, context : StatementContext) : NodeRef
+      if parenthesized_call_ahead?
+        parse_direct_call(token, context)
+      elsif command_arguments_ahead?(token)
+        parse_command_call(token, context)
+      else
+        @session.consume_item
+        parse_name(token)
       end
     end
 

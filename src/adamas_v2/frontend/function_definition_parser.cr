@@ -35,7 +35,7 @@ module AdamasV2
         @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
       end
       name = prefix.name
-      unless name.kind.identifier? && !name.value.ends_with?('?') && !name.value.ends_with?('!')
+      unless ContextualNameGrammar.function_name?(name.kind, name.value)
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
       @session.consume_item
@@ -77,7 +77,8 @@ module AdamasV2
               @expressions.parse_type("parameter")
             end
             if token = parameter_part.name_token
-              if token.value.ends_with?('?') || token.value.ends_with?('!')
+              if (token.value.ends_with?('?') || token.value.ends_with?('!')) &&
+                 !ContextualNameGrammar.internal_parameter_keyword?(token.kind, token.value)
                 @session.unsupported(token.span, "function parameter form is outside the parser slice")
               end
             end

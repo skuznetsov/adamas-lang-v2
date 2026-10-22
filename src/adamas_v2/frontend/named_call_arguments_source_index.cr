@@ -120,6 +120,143 @@ module AdamasV2
     end
   end
 
+  # Shared source roles for contextual keyword spellings used as method
+  # parameter names. Both call-block discovery and control-word ownership use
+  # these exact spans, so a formal named `do` or `elsif` cannot become a
+  # structural token while nested expressions in its default remain visible.
+  private class ContextualDeclarationParameterNameSourceIndex
+    CLOSING = {")" => "(", "]" => "[", "}" => "{",
+    }
+
+    @spans : Set(Tuple(Int64, Int64))
+    @complete : Bool
+
+    def initialize(revision : SourceRevision)
+      @spans = Set(Tuple(Int64, Int64)).new
+      @complete = revision.valid_utf8?
+      return unless @complete
+
+      facts = RevisionLexicalFacts.new(revision, include_code_tokens: true)
+      unless facts.complete
+        @complete = false
+        return
+      end
+
+      facts.scopes.each do |scope|
+        unless index_scope(scope.tokens, revision)
+          @spans.clear
+          @complete = false
+          return
+        end
+      end
+    end
+
+    def complete? : Bool
+      @complete
+    end
+
+    def includes?(start_byte : Int64, end_byte : Int64) : Bool
+      @complete && @spans.includes?({start_byte, end_byte})
+    end
+
+    private def index_scope(tokens : Array(NamedCallArgumentsInterpolationToken), revision : SourceRevision) : Bool
+      matching = {} of Int32 => Int32
+      stack = [] of Tuple(String, Int32)
+      tokens.each_with_index do |token, index|
+        if token.text.in?("(", "[", "{")
+          stack << {token.text, index.to_i32}
+        elsif expected_open = CLOSING[token.text]?
+          opening = stack.pop?
+          return false unless opening && opening[0] == expected_open
+          matching[opening[1]] = index.to_i32
+          matching[index.to_i32] = opening[1]
+        end
+      end
+      return false unless stack.empty?
+
+      tokens.each_with_index do |token, index|
+        next unless token.text.in?("def", "fun", "macro")
+        next if member_token?(tokens, index.to_i32)
+
+        name_index = index + 1
+        if tokens[name_index]?.try(&.text) == "self" && tokens[name_index + 1]?.try(&.text) == "." &&
+           declaration_method_name?(tokens, name_index + 2)
+          name_index += 2
+        end
+        name = tokens[name_index]?
+        next unless name && declaration_method_name?(tokens, name_index)
+        opening_index = name_index + 1
+        opening = tokens[opening_index]?
+        next unless opening && opening.text == "(" && horizontal_source_gap?(revision, name.end_byte, opening.start_byte)
+
+        closing = matching[opening_index.to_i32]?
+        return false unless closing
+        index_parameter_names(tokens, opening_index.to_i32, closing, matching)
+      end
+      true
+    end
+
+    private def declaration_method_name?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      index : Int32,
+    ) : Bool
+      token = tokens[index]?
+      return false unless token
+      return true if token.identifier
+      return false unless ContextualNameGrammar.method_operator_name?(token.text)
+
+      index > 0 && tokens[index - 1].text == "def" ||
+        index >= 3 && tokens[index - 1].text == "." && tokens[index - 2].text == "self" &&
+          tokens[index - 3].text == "def"
+    end
+
+    private def index_parameter_names(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      opening : Int32,
+      closing : Int32,
+      matching : Hash(Int32, Int32),
+    ) : Nil
+      cursor = opening + 1
+      while cursor < closing
+        while cursor < closing && tokens[cursor].text.in?("*", "**", "&")
+          cursor += 1
+        end
+        token = tokens[cursor]?
+        if token && token.identifier && ContextualNameGrammar.internal_parameter_spelling?(token.text)
+          @spans << {token.start_byte, token.end_byte}
+        end
+
+        while cursor < closing
+          current = tokens[cursor]
+          if current.text.in?("(", "[", "{")
+            nested_close = matching[cursor]?
+            return unless nested_close
+            cursor = nested_close + 1
+          elsif current.text == ","
+            cursor += 1
+            break
+          else
+            cursor += 1
+          end
+        end
+      end
+    end
+
+    private def member_token?(tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32) : Bool
+      index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
+    end
+
+    private def horizontal_source_gap?(revision : SourceRevision, start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte
+      while cursor < end_byte
+        return false unless revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
+    end
+  end
+
   # This source scanner indexes NamedArgument occurrences from bytes and tokens
   # throughout the source. Declaration parameter-list delimiters are classified
   # by their local `def`/`fun`/`macro` spelling; expression calls are not gated
@@ -135,7 +272,7 @@ module AdamasV2
       "rescue", "return", "select", "self", "struct", "then", "true", "type",
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
-    OPENERS        = {"begin", "case", "class", "def", "enum", "for", "if", "lib", "macro", "module", "select", "struct", "unless", "until", "while"}
+    OPENERS        = {"begin", "case", "class", "def", "enum", "if", "lib", "macro", "module", "select", "struct", "unless", "until", "while"}
     ALWAYS_OPENERS = {"begin", "case", "class", "def", "enum", "lib", "macro", "module", "select", "struct"}
     CLOSING        = {")" => "(", "]" => "[", "}" => "{",
     }
@@ -154,6 +291,7 @@ module AdamasV2
     @root_tokens : Array(NamedCallArgumentsToken)
     @keyword_spans_by_spelling : Hash(String, Array(SourceSpan))
     @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
+    @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @keyword_inventory_complete : Bool
     @complete : Bool
 
@@ -170,10 +308,19 @@ module AdamasV2
       @root_tokens = [] of NamedCallArgumentsToken
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
+      @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision)
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
       return unless @complete
+      unless @declaration_parameter_names.complete?
+        @complete = false
+      end
 
+      # Formal-name role discovery may be incomplete when a declaration or
+      # call delimiter is left open. Keep the overall source index fail-closed,
+      # but continue building the separately framed keyword inventory so
+      # consumers can still use complete lexical facts such as an earlier
+      # `begin` token while call/ownership indexing reports incompleteness.
       facts = RevisionLexicalFacts.new(@revision)
       unless facts.complete
         @complete = false
@@ -194,6 +341,7 @@ module AdamasV2
         tokens.each_with_index do |token, index|
           next unless token.identifier && KEYWORDS.includes?(token.text)
           next unless keyword_token?(tokens, index.to_i32, token.text)
+          next if @declaration_parameter_names.includes?(token.start_byte, token.end_byte)
           span = SourceSpan.new(@revision, token.start_byte, token.end_byte)
           @keyword_spans_by_spelling[token.text] ||= [] of SourceSpan
           @keyword_spans_by_spelling[token.text] << span
@@ -216,9 +364,9 @@ module AdamasV2
         reset_scope_indexes
         pair_delimiters
         break unless @complete
+        discover_declaration_parameter_openings
         discover_do_body_ranges
         break unless @complete
-        discover_declaration_parameter_openings
         discover_calls
         break unless @complete
       end
@@ -451,6 +599,7 @@ module AdamasV2
       token = @tokens[index]?
       return false unless token && token.identifier && KEYWORDS.includes?(token.text)
       return false unless keyword_token?(@tokens, index, token.text)
+      return false if @declaration_parameter_names.includes?(token.start_byte, token.end_byte)
       following = @tokens[index + 1]?
       !(following && following.text == ":" && token.end_byte == following.start_byte)
     end
@@ -751,6 +900,7 @@ module AdamasV2
       # suffix of `receiver::run(...)` in this source-only index.
       return false if index > 0 && @tokens[index - 1].text == "::"
       return true if index > 0 && @tokens[index - 1].text.in?(".", "&.")
+      return true if ContextualNameGrammar.ordinary_local_keyword?(LexTokenKind::Keyword, token.text)
       !CONTROL_WORDS.includes?(token.text)
     end
 

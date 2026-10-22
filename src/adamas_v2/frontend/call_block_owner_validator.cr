@@ -495,7 +495,7 @@ module AdamasV2
     private def valid_local_assignment_target?(target : SyntaxNode) : Bool
       name = target.name
       !!(target.kind.var? && target.children.empty? && name && name != "_" &&
-        !Lexer::KEYWORDS.includes?(name) && @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+        ContextualNameGrammar.local_binding_name?(name) && @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
         @layout.span_matches?(target.span, name))
     end
 

@@ -62,7 +62,7 @@ module AdamasV2
       target = nodes[target_index]?
       return nil unless target && target.ref == target_ref && target.kind.var? && target.children.empty?
       target_name = target.name
-      return nil unless target_name && target_name != "_" && !Lexer::KEYWORDS.includes?(target_name) &&
+      return nil unless target_name && target_name != "_" && ContextualNameGrammar.local_binding_name?(target_name) &&
                         layout.valid_identifier_spelling?(target_name, allow_suffix: false) &&
                         layout.span_matches?(target.span, target_name) &&
                         parents[target_index]? == assignment_index &&

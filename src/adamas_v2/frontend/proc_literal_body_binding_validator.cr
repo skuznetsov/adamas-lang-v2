@@ -559,7 +559,7 @@ module AdamasV2
     private def validate_implicit_name!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : Nil
       name = node.name
       name_span = node.name_span
-      unless name && name_span && node.children.empty? && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+      unless name && name_span && node.children.empty? && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
              @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
              @layout.span_matches?(name_span, name) && @layout.span_matches?(node.span, name)
         raise ArgumentError.new("#{diagnostic_prefix}implicit Call name is not source-owned")
@@ -577,7 +577,7 @@ module AdamasV2
 
     private def local_name!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : String
       name = node.name
-      unless node.kind.var? && node.children.empty? && name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+      unless node.kind.var? && node.children.empty? && name && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
              @layout.valid_identifier_spelling?(name, allow_suffix: false) && @layout.span_matches?(node.span, name)
         raise ArgumentError.new("#{diagnostic_prefix}Var name is not source-owned")
       end

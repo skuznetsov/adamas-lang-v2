@@ -1,0 +1,57 @@
+module AdamasV2
+  # Shared, role-specific admission for lexical keywords that the parser may
+  # treat as names in a small number of measured positions. Structural keyword
+  # productions keep their owners in the surrounding parsers.
+  private module ContextualNameGrammar
+    def self.method_operator_name?(name : String) : Bool
+      name.in?("==", "!=", "<", "<=", ">", ">=")
+    end
+
+    def self.ordinary_local_keyword?(kind : LexTokenKind, name : String) : Bool
+      kind.keyword? && ordinary_local_keyword_spelling?(name)
+    end
+
+    def self.ordinary_local_keyword_spelling?(name : String) : Bool
+      name.in?("for", "of", "out", "type", "uninitialized", "union", "verbatim")
+    end
+
+    def self.typed_local_target?(kind : LexTokenKind, name : String) : Bool
+      kind.identifier? || ordinary_local_keyword?(kind, name)
+    end
+
+    def self.local_assignment_target?(kind : LexTokenKind, name : String) : Bool
+      kind.identifier? || kind.underscore? || ordinary_local_keyword?(kind, name)
+    end
+
+    def self.local_binding_name?(name : String) : Bool
+      !Lexer::KEYWORDS.includes?(name) || ordinary_local_keyword_spelling?(name)
+    end
+
+    def self.definition_keyword_name?(kind : LexTokenKind, name : String) : Bool
+      kind.keyword? && definition_keyword_spelling?(name)
+    end
+
+    def self.definition_keyword_spelling?(name : String) : Bool
+      Lexer::KEYWORDS.includes?(name) && !name.in?("as", "as?", "is_a?", "responds_to?", "nil?")
+    end
+
+    def self.function_name?(kind : LexTokenKind, name : String) : Bool
+      kind.identifier? && !name.ends_with?('?') && !name.ends_with?('!') || definition_keyword_name?(kind, name)
+    end
+
+    def self.parameter_name?(kind : LexTokenKind, name : String) : Bool
+      kind.identifier? || internal_parameter_keyword?(kind, name)
+    end
+
+    def self.internal_parameter_keyword?(kind : LexTokenKind, name : String) : Bool
+      kind.keyword? && internal_parameter_spelling?(name)
+    end
+
+    def self.internal_parameter_spelling?(name : String) : Bool
+      name.in?(
+        "annotation", "as", "as?", "do", "else", "elsif", "ensure", "for", "is_a?", "nil?",
+        "of", "rescue", "responds_to?", "super", "then", "type", "uninitialized", "union", "verbatim", "when"
+      )
+    end
+  end
+end

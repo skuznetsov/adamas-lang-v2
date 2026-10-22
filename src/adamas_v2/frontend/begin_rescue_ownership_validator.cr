@@ -698,7 +698,7 @@ module AdamasV2
       target = @nodes[assignment.children[0].index.to_i32]?
       return false unless target && target.kind.var? && target.children.empty?
       name = target.name
-      return false unless name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+      return false unless name && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
                           @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
                           @layout.span_matches?(target.span, name) &&
                           @layout.valid_horizontal_assignment_layout?(assignment.span, target.span, handler.span)

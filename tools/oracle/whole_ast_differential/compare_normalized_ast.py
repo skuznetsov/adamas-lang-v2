@@ -27,6 +27,10 @@ BLOCK_PARAMETER_KEYWORDS = frozenset({
     "type", "typeof", "uninitialized", "union", "unless", "until", "verbatim",
     "when", "while", "with", "yield",
 })
+DEFINITION_PARAMETER_KEYWORDS = frozenset({
+    "annotation", "as", "as?", "do", "else", "elsif", "ensure", "for", "is_a?", "nil?",
+    "of", "rescue", "responds_to?", "super", "then", "type", "uninitialized", "union", "verbatim", "when",
+})
 
 
 class ContractError(ValueError):
@@ -211,6 +215,10 @@ def _simple_block_parameter_name(name):
     return identifier_start(name[0]) and all(identifier_part(character) for character in name[1:])
 
 
+def _simple_definition_parameter_name(name):
+    return type(name) is str and (name in DEFINITION_PARAMETER_KEYWORDS or _simple_block_parameter_name(name))
+
+
 def _simple_instance_variable_name(name):
     if type(name) is not str or not name.startswith("@") or len(name) < 2:
         return False
@@ -376,8 +384,8 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             if name == "[]" or receiver is not None or args:
                 raise ContractError(f"{where} implicit call must have no receiver or arguments")
         elif form == "implicit_arguments":
-            if name == "[]" or receiver is not None or not args or block is None:
-                raise ContractError(f"{where} implicit-arguments call requires ordered arguments and a block")
+            if name == "[]" or receiver is not None or not args:
+                raise ContractError(f"{where} implicit-arguments call requires ordered arguments and no receiver")
         elif form == "parenthesized_direct":
             if name == "[]" or receiver is not None:
                 raise ContractError(f"{where} direct call must not have a receiver")
@@ -485,7 +493,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
             raise ContractError(f"{where}.return_type must retain a type path")
     elif tag == "parameter":
         _exact_keys(node, {"tag", "name", "type"}, where)
-        if not _simple_block_parameter_name(node["name"]):
+        if not _simple_definition_parameter_name(node["name"]):
             raise ContractError(f"{where}.name is outside the simple parameter subset")
         if node["type"] is not None:
             child("type")

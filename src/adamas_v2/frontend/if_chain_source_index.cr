@@ -208,6 +208,7 @@ module AdamasV2
     @controls_by_marker_start : Hash(Int64, IfChainSourceControl)
     @prefix_loops : Array(PrefixLoopSourceFact)
     @prefix_loops_by_start : Hash(Int64, PrefixLoopSourceFact)
+    @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @prefix_loop_facts_complete : Bool
     @prefix_loop_fact_conflict : Bool
 
@@ -218,6 +219,7 @@ module AdamasV2
       @controls_by_marker_start = {} of Int64 => IfChainSourceControl
       @prefix_loops = [] of PrefixLoopSourceFact
       @prefix_loops_by_start = {} of Int64 => PrefixLoopSourceFact
+      @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision)
       @prefix_loop_facts_complete = false
       @prefix_loop_fact_conflict = false
       scan if @revision.valid_utf8?
@@ -257,11 +259,12 @@ module AdamasV2
     end
 
     private def scan : Nil
+      return unless @declaration_parameter_names.complete?
       facts = RevisionLexicalFacts.new(@revision)
       return unless facts.complete
 
       facts.scopes.each do |scope|
-        unless scan_scope(scope)
+        unless scan_scope(scope, @declaration_parameter_names)
           @markers.clear
           @controls.clear
           @members_by_start.clear
@@ -281,7 +284,7 @@ module AdamasV2
       @controls.sort_by!(&.start_byte)
     end
 
-    private def scan_scope(scope : RevisionLexicalScope) : Bool
+    private def scan_scope(scope : RevisionLexicalScope, parameter_names : ContextualDeclarationParameterNameSourceIndex) : Bool
       stack = [] of ControlFrame
       bytes = @revision.bytes
       atoms_by_start = {} of Int64 => NamedCallArgumentsLexicalAtomFact
@@ -293,6 +296,7 @@ module AdamasV2
       expects_expression = true
       statement_open_kind : String? = nil
       declaration_prefix : String? = nil
+      definition_name_pending = false
 
       while cursor < scope.end_byte
         if atom = atoms_by_start[cursor]?
@@ -313,12 +317,14 @@ module AdamasV2
           statement_start = true
           expects_expression = true
           statement_open_kind = nil
+          definition_name_pending = false
           cursor += 1
         when 0x0d_u8
           if cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x0a_u8
             statement_start = true
             expects_expression = true
             statement_open_kind = nil
+            definition_name_pending = false
             cursor += 2
           else
             # A lone carriage return is outside the parser's source slice. Do
@@ -326,6 +332,7 @@ module AdamasV2
             statement_start = false
             expects_expression = false
             statement_open_kind = nil
+            definition_name_pending = false
             cursor += 1
           end
         when 0x23_u8
@@ -351,6 +358,7 @@ module AdamasV2
           statement_start = true
           expects_expression = true
           statement_open_kind = nil
+          definition_name_pending = false
           previous_member_dot = false
           previous_symbol_colon = false
           declaration_prefix = nil
@@ -401,17 +409,23 @@ module AdamasV2
             label_suffix = cursor < scope.end_byte && bytes[cursor.to_i32] == 0x3a_u8 &&
                            !(cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x3a_u8)
             bare_keyword = !previous_member_dot && !previous_symbol_colon && !label_suffix
+            parameter_name_token = parameter_names.includes?(word_start, cursor)
+            definition_receiver = definition_name_pending && word == "self" && horizontal_dot_after?(bytes, cursor, scope.end_byte)
+            definition_name_token = definition_name_pending && !definition_receiver &&
+                                    ContextualNameGrammar.definition_keyword_spelling?(word)
+            definition_name_pending = false unless definition_receiver
             prefix_target = if bare_keyword && (prefix = declaration_prefix)
                               prefix_opener?(prefix, word)
                             else
                               false
                             end
-            special_control_word = word.in?("do", "elsif", "else", "end")
-            expression_control = bare_keyword && expects_expression && expression_control_keyword?(word)
-            if bare_keyword && (statement_start || special_control_word || prefix_target || expression_control)
+            special_control_word = !definition_name_token && !parameter_name_token && word.in?("do", "elsif", "else", "end")
+            expression_control = !definition_name_token && !parameter_name_token && bare_keyword && expects_expression && expression_control_keyword?(word)
+            if bare_keyword && !definition_name_token && !parameter_name_token && (statement_start || special_control_word || prefix_target || expression_control)
               process_statement_keyword(word, word_start, cursor, stack, statement_open_kind, scope.start_byte, scope.end_byte)
               if {"if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
                 statement_open_kind = word
+                definition_name_pending = word == "def"
               elsif word == "do"
                 statement_open_kind = "do"
               elsif word.in?("elsif", "else", "end")
@@ -433,7 +447,7 @@ module AdamasV2
               declaration_prefix = nil
             end
             statement_start = false
-            expects_expression = bare_keyword &&
+            expects_expression = !parameter_name_token && bare_keyword &&
                                  (expression_control_keyword?(word) || expression_prefix_keyword?(word))
             previous_member_dot = false
             previous_symbol_colon = false
@@ -446,15 +460,18 @@ module AdamasV2
               expects_expression = true
               statement_open_kind = nil
               declaration_prefix = nil
+              definition_name_pending = false
             when 0x28_u8, 0x5b_u8
               statement_start = false
               expects_expression = true
               declaration_prefix = nil
               statement_open_kind = nil
+              definition_name_pending = false
             when 0x7d_u8, 0x29_u8, 0x5d_u8
               statement_start = false
               expects_expression = false
               declaration_prefix = nil
+              definition_name_pending = false
             when 0x2c_u8
               statement_start = false
               expects_expression = true
@@ -463,6 +480,7 @@ module AdamasV2
               statement_start = false
               expects_expression = expression_operator_byte?(byte)
               declaration_prefix = nil
+              definition_name_pending = false
             end
             previous_member_dot = false
             previous_symbol_colon = false
@@ -559,6 +577,14 @@ module AdamasV2
 
     private def expression_prefix_keyword?(word : String) : Bool
       word.in?("elsif", "else", "do", "when", "then")
+    end
+
+    private def horizontal_dot_after?(bytes : Bytes, start_byte : Int64, limit : Int64) : Bool
+      cursor = start_byte
+      while cursor < limit && bytes[cursor.to_i32].in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      cursor < limit && bytes[cursor.to_i32] == 0x2e_u8
     end
 
     private def expression_operator_byte?(byte : UInt8) : Bool

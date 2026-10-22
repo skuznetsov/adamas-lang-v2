@@ -110,13 +110,17 @@ describe "IsA measured syntax RED draft" do
     limited.tree.should be_nil
   end
 
-  it "admits only the measured union keyword method name" do
+  it "admits keyword method names while keeping pseudo-methods and deferred receiver shapes out" do
+    _source, admitted = parse_is_a_red_header("def unless(value : Int32)", "measured-keyword-name")
+    admitted.status.should eq(AdamasV2::ParseStatus::Complete), admitted.issue.try(&.message)
+    admitted_tree = admitted.tree.not_nil!
+    admitted_tree.nodes.count { |node| node.kind.method_def? && node.name == "unless" }.should eq(1)
+
     {
-      "def unless(value : Int32)",
       "def is_a?(value : Int32)",
       "def self.union(value : Int32)",
     }.each_with_index do |header, index|
-      _source, result = parse_is_a_red_header(header, "unmeasured-name-#{index}")
+      _source, result = parse_is_a_red_header(header, "outside-name-profile-#{index}")
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), header
       result.tree.should be_nil
     end

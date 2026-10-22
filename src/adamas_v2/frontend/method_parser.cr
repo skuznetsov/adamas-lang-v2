@@ -73,8 +73,7 @@ module AdamasV2
         @session.unsupported(receiver_token.span, "receiver-qualified method is outside this nominal-member route") unless allow_self_receiver
         receiver_ref = @session.append(SyntaxNodeKind::MethodSelfReceiver, receiver_token.span, value: "self")
       end
-      unless method_name_token?(name.kind) ||
-             (receiver_ref.nil? && name.kind.keyword? && name.value == "union")
+      unless method_name_token?(name)
         if name.kind.integer_literal? || name.kind.char_literal?
           @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
         end
@@ -285,7 +284,7 @@ module AdamasV2
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a method parameter after ','")
           end
 
-          if has_keyword_separator && !token.kind.identifier? && !token.kind.instance_variable?
+          if has_keyword_separator && !ContextualNameGrammar.parameter_name?(token.kind, token.value) && !token.kind.instance_variable?
             @session.unsupported(token.span, "keyword-only separator must be followed by a named parameter")
           end
 
@@ -321,7 +320,7 @@ module AdamasV2
           else
             is_instance_variable = token.kind.instance_variable?
             @session.unsupported(token.span, "receiver-qualified methods do not admit instance-variable parameters") if receiver_parameters && is_instance_variable
-            unless is_instance_variable || token.kind.identifier?
+            unless is_instance_variable || ContextualNameGrammar.parameter_name?(token.kind, token.value)
               @session.unsupported(token.span, "method parameter form is outside the SourceSpan slice")
             end
             parameter_name = if is_instance_variable
@@ -519,9 +518,10 @@ module AdamasV2
       nil
     end
 
-    private def method_name_token?(kind : LexTokenKind) : Bool
-      kind.identifier? || kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
-        LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+    private def method_name_token?(token : ParseToken) : Bool
+      token.kind.identifier? || ContextualNameGrammar.definition_keyword_name?(token.kind, token.value) ||
+        token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
+          LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
     end
 
     private def parse_method_body(statements : StatementContinuation, slot : StatementSlot) : StatementSequence

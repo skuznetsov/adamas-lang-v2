@@ -18,35 +18,32 @@ The local `.cache` symlink targets `/opt/mldata_ssd/adamas-v2/cache-20261016-8a1
 
 The bounded pinned Crystal 1.21.1 oracle profile has been recovered and verified with an immutable Crystal 1.22.0 seed, versioned LLVM 22.1.8 linkage, clean `--verify`, and unchanged lexer/parser fixtures. This closes the local oracle-toolchain drift obligation only; it does not establish any Adamas bootstrap stage or full Crystal language/stdlib compatibility. The umbrella goal remains active, and this recovery does not move the confirmed `self` result-annotation frontier. Cache-target, compiler/toolchain, or guard changes require fresh path and runtime checks.
 
-## Current verified boundary
+## Current bounded parser boundary (2026-10-22; VERIFIED within scope)
 
-Common definition syntax now has one private grammar owner with root and
-nominal adapters. Typed root definitions retain the existing `FunctionDef`
-contract; ordinary untyped root definitions produce root-owned `MethodDef`
-with required identifier parameters, and omitted parentheses are admitted only
-at zero parameters. Nominal headers retain progressive parameter binding before
-later defaults; typed roots bind the complete parameter set around the body;
-root-untyped names are bound in their method-body scope. Root `self` receivers,
-defaults, and mixed typed/untyped headers remain `Unsupported`. This adds no
-native inventory or lowering support.
+Common definition syntax keeps its private grammar owner and root/nominal
+adapters. Typed root definitions retain `FunctionDef`; ordinary untyped root
+definitions produce root-owned `MethodDef`. Progressive parameter binding and
+the measured contextual-name roles remain bounded; structural owners retain
+precedence. No native inventory or lowering support is added.
 
-Focused-02 passed 490 examples and Full-02 passed 3,104, both with zero
-failures/errors/pending on audited inputs. The 166-row AST differential records
-129 normalized matches, 20 distinct both-refused outcomes, 16 incomparable
-rows, and one Unsupported gap; exit 1 reflects the recorded non-match/coverage
-outcomes. Five arithmetic rows cannot establish AST equivalence because both
-closed normalizers stop at `operator+` without emitting ASTs, and four
-default/self-boundary rows remain incomparable. The source capture is Stable /
-Rejected / NotReady at 193 units (60 Complete / 133 Unsupported); it preserved
-all 60 prior Complete units and all 192 prior unit statuses, with no
-Complete gain. This is not source closure, native compilation, full Crystal
-compatibility, or bootstrap evidence. Full-01's stdout summary remains partial
-and is not counted as a passing run. See the [common definition grammar SDD](docs/COMMON_DEFINITION_GRAMMAR_SDD.md),
-[focused result](</opt/mldata_ssd/adamas-v2/common-definition-gates-20261022-01/focused-02/result.json>),
-[full result](</opt/mldata_ssd/adamas-v2/common-definition-gates-20261022-01/full-02/result.json>),
-[AST receipt](</opt/mldata_ssd/adamas-v2/whole-ast-diff-me0z4dgc/receipt.json>),
-[AST audit](</opt/mldata_ssd/adamas-v2/whole-ast-diff-me0z4dgc/root-audit.json>), and
-[source-capture audit](</opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/common-definition-source-capture-20261022-01/capture-01/root-audit.json>).
+The operator-named contextual-parameter mismatch is repaired. The
+`operator-composition-red-01` regression first reproduced the source-index
+error; the final adversary covers 24 operator × contextual-parameter
+combinations. Focused-07 passed 162 examples, Format-08 checked four paths,
+and Full-03 passed 3,125 examples with zero failures/errors/pending. The final
+174-row AST comparison recorded 137 normalized matches, 20 distinct
+both-refused outcomes, 16 incomparable rows, one `unsupported_gap`, and no AST
+mismatch; 70 comparator self-tests passed. Root review was ROBUST within the
+admitted parser roles.
+
+The final source capture is Stable / Rejected / NotReady at 194 units (63
+Complete / 131 Unsupported / 0 Rejected), with 131 untruncated diagnostics.
+All 60 prior Complete units survived with no removals; two prior Unsupported
+units and the new contextual-name helper advanced to Complete. The earlier
+Full-02, AST-7ma75, and 193-unit capture predate the operator repair and are
+historical only. This result is not full source closure, ProductCompiler/native
+support, full Crystal compatibility, or S1/bootstrap evidence. See the
+[contextual-name SDD](docs/CONTEXTUAL_NAME_GRAMMAR_SDD.md), [Focused-07](</opt/mldata_ssd/adamas-v2/contextual-name-gates-20261022-01/focused-07/result.json>), [Full-03 result](</opt/mldata_ssd/adamas-v2/contextual-name-gates-20261022-01/full-03/result.json>), [Full-03 audit](</opt/mldata_ssd/adamas-v2/contextual-name-gates-20261022-01/full-03/root-audit.json>), [Format-08](</opt/mldata_ssd/adamas-v2/contextual-name-gates-20261022-01/format-08/result.json>), [final AST receipt](</opt/mldata_ssd/adamas-v2/whole-ast-diff-ct1rfrlv/receipt.json>), and [source-capture audit](</opt/mldata_ssd/adamas-v2/contextual-name-source-capture-20261022-01/capture-01/root-audit.json>).
 
 **Historical common-range gate evidence (2026-10-20; the 2,985-example and 190-unit census is superseded by the current boundary above):** Common range grammar was **VERIFIED within measured parser, source-integrity,
 selected whole-root Pin comparison, and downstream-refusal scope**. The full

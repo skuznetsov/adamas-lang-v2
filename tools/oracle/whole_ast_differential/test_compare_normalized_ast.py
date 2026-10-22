@@ -408,6 +408,21 @@ class ComparatorContractTests(unittest.TestCase):
         ), kind="call")
         self.assertEqual(self.compare(pin=[pin_record(command)], candidate=[candidate_record(command)])["results"][0]["outcome"], "match")
 
+    def test_no_block_command_calls_preserve_ordered_arguments(self):
+        command = root(call(
+            "implicit_arguments",
+            "consume",
+            args=[var("first"), var("second")],
+        ), kind="call")
+        result = self.compare(pin=[pin_record(command)], candidate=[candidate_record(command)])
+        self.assertEqual(result["results"][0]["outcome"], "match")
+
+        reordered = copy.deepcopy(command)
+        reordered["value"]["args"].reverse()
+        result = self.compare(pin=[pin_record(command)], candidate=[candidate_record(reordered)])
+        self.assertEqual(result["results"][0]["outcome"], "ast_shape_mismatch")
+        self.assertEqual(result["results"][0]["difference"]["path"], "$.value.args[0].name")
+
     def test_block_parameter_and_body_order_change_the_full_class_method_root(self):
         whole_root = root(
             class_definition(type_path("BlockOrder"), [method_definition(
@@ -496,6 +511,11 @@ class ComparatorContractTests(unittest.TestCase):
         duplicate_parameters["value"]["block"]["parameters"] = ["item", "item"]
         malformed.append(duplicate_parameters)
 
+        for name in ("type", "for"):
+            keyword_block_parameter = copy.deepcopy(valid)
+            keyword_block_parameter["value"]["block"]["parameters"] = [name]
+            malformed.append(keyword_block_parameter)
+
         malformed_body = copy.deepcopy(valid)
         malformed_body["value"]["block"]["body"] = None
         malformed.append(malformed_body)
@@ -511,8 +531,26 @@ class ComparatorContractTests(unittest.TestCase):
         unknown_form = root(call("implicit_block_args", "visit", block=call_block()), kind="call")
         malformed.append(unknown_form)
 
-        command_without_block = root(call("implicit_arguments", "visit", args=[var("arg")]), kind="call")
-        malformed.append(command_without_block)
+        empty_command = root(call("implicit_arguments", "visit"), kind="call")
+        malformed.append(empty_command)
+
+        index_command = root(call("implicit_arguments", "[]", args=[var("arg")]), kind="call")
+        malformed.append(index_command)
+
+        receiver_command = root(call(
+            "implicit_arguments", "visit", receiver=var("object"), args=[var("arg")],
+        ), kind="call")
+        malformed.append(receiver_command)
+
+        named_argument_command = root(call(
+            "implicit_arguments", "visit", args=[{"tag": "named_argument", "name": "option", "value": var("arg")}],
+        ), kind="call")
+        malformed.append(named_argument_command)
+
+        malformed_command_block = root(call(
+            "implicit_arguments", "visit", args=[var("arg")], block={"tag": "invalid_block"},
+        ), kind="call")
+        malformed.append(malformed_command_block)
 
         block_on_index_read = root(call(
             "index_read", "[]", receiver=var("items"), args=[number("1")], block=call_block(),
@@ -703,7 +741,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["projection_schema"], "common-control-ast-normalized/v7")
-        self.assertEqual(len(manifest["fixtures"]), 166)
+        self.assertEqual(len(manifest["fixtures"]), 174)
         row = next(item for item in manifest["fixtures"] if item["id"] == "method-rescue-20-nominal-sibling-nested-outer-rescue")
         source = (packet / row["path"]).read_bytes()
         self.assertEqual(source, b"class NominalSiblingNestedOuterRescue\n  def recover\n    begin\n      work\n    rescue InnerError\n      inside\n    end\n    after\n  rescue OuterError\n    outside\n  end\nend\n")
@@ -716,7 +754,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 166)
+        self.assertEqual(len(rows), 174)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:118], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "e013ebae4594ac9560f8ca5afc26901297c28b03fe2f575619614969472a41ed",
@@ -743,7 +781,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 166)
+        self.assertEqual(len(rows), 174)
         prefix = rows[:122]
         self.assertEqual(
             hashlib.sha256(json.dumps(prefix, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
@@ -789,7 +827,7 @@ class ComparatorContractTests(unittest.TestCase):
         packet = Path(__file__).resolve().parent
         manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 166)
+        self.assertEqual(len(rows), 174)
         self.assertEqual(
             hashlib.sha256(json.dumps(rows[:149], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
             "84b71f35a6d8688837e44b602c9cfedf70b8bc8c08a48e32147655fb7d484df1",
@@ -813,7 +851,7 @@ class ComparatorContractTests(unittest.TestCase):
             ("common-definition-control-03-untyped-root-three-required-params", "ast", "admitted_match_candidate", 79, "ee2d3c7b74b1eee07808945a7f8146b8eb838785ea0152692d6eb708d1a01c07"),
             ("common-definition-control-04-typed-root-empty-parens", "ast", "admitted_match_candidate", 40, "ee5ab46363741001ece76d0ffe1542a1e021c03895d191cc026d351792b6370f"),
         )
-        added = rows[149:]
+        added = rows[149:166]
         self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
         for row, (fixture_id, pin_status, role, size, digest) in zip(added, expected):
             with self.subTest(fixture=fixture_id):
@@ -824,6 +862,61 @@ class ComparatorContractTests(unittest.TestCase):
                 self.assertEqual(row["sha256"], digest)
                 self.assertEqual(len(source), size)
                 self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+
+    def test_definition_parameter_role_admits_only_measured_keyword_headers(self):
+        keyword_names = {
+            "annotation", "as", "as?", "do", "else", "elsif", "ensure", "for", "is_a?", "nil?",
+            "of", "rescue", "responds_to?", "super", "then", "type", "uninitialized", "union", "verbatim", "when",
+        }
+        self.assertEqual(len(keyword_names), 20)
+        for name in keyword_names:
+            with self.subTest(name=name):
+                diff.validate_normalized({"tag": "parameter", "name": name, "type": None})
+        diff.validate_normalized({"tag": "parameter", "name": "ordinary_name", "type": type_path("Int32")})
+        for name in ("_", "class", "false", "nil", "ordinary?", "ordinary!"):
+            with self.subTest(rejected_name=name):
+                self.assert_contract_error(
+                    lambda name=name: diff.validate_normalized({"tag": "parameter", "name": name, "type": None}),
+                    "simple parameter subset",
+                )
+        for name in keyword_names:
+            with self.subTest(block_name=name):
+                self.assertFalse(diff._simple_block_parameter_name(name))
+
+    def test_contextual_keyword_fixtures_extend_the_frozen_166_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = json.loads((packet / "fixture-manifest.json").read_text(encoding="utf-8"))
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 174)
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:166], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "4e20afa6937a1dd5d461186f64fd29f7e886bac59a446792882d4a6f201cb321",
+        )
+        expected = (
+            ("contextual-keyword-def-names-root", 1057, "f9bb80b91e3011b1280142ec47e0342ce994a8c14b5f27eb2a1e0e3c919f2ba8"),
+            ("contextual-keyword-def-names-nominal", 1442, "e6e4a950b4522a8b0cebea1a1b219162e7c23245e467d336c884e30a17c27fd6"),
+            ("contextual-keyword-param-headers-root", 647, "fa57f3e91256f07c4861e9a88df7be2bf6a3deb9a4ac1e83520bdd2dd5b0724d"),
+            ("contextual-keyword-param-headers-nominal", 814, "2ba20727c052347e0a30b8fd3cf314d663c24ffb975db01e35f94f36e5ec8f31"),
+            ("contextual-keyword-typed-param-root", 58, "ff8454fd98ca434a2429fa2507c7681b4651885fec44163ef37b44950db71fca"),
+            ("contextual-keyword-typed-param-nominal", 109, "da889650d371e870c94b4d7ba4f483e0b9741ce626247fe12640f458f85e08fd"),
+            ("contextual-keyword-atoms-root", 170, "1363a59134f91520cdd508295733f244ac92799cbd7fbd1623edd059e2dd7ddb"),
+            ("contextual-keyword-bound-unbound", 317, "60781fc889f77bf0aa0b684912ddb6b298eefa3ca099a2f21412afa9c436a5ef"),
+        )
+        added = rows[166:]
+        self.assertEqual([row["id"] for row in added], [item[0] for item in expected])
+        for row, (fixture_id, size, digest) in zip(added, expected):
+            with self.subTest(fixture=fixture_id):
+                source = (packet / row["path"]).read_bytes()
+                self.assertEqual(row["expected_pin_parser_status"], "ast")
+                self.assertEqual(row["comparison_role"], "admitted_match_candidate")
+                self.assertEqual(row["bytes"], size)
+                self.assertEqual(row["sha256"], digest)
+                self.assertEqual(len(source), size)
+                self.assertEqual(hashlib.sha256(source).hexdigest(), digest)
+        self.assertIn("def self\n", (packet / added[0]["path"]).read_text(encoding="utf-8"))
+        local_fixture = (packet / added[-1]["path"]).read_text(encoding="utf-8")
+        self.assertIn("def unbound_type\n  type\nend\n", local_fixture)
+        self.assertIn("def bound_type\n  type = 1\n  type\nend\n", local_fixture)
 
     def test_interpolation_does_not_rewrite_a_bare_call_as_a_variable(self):
         pin_value = root(interpolated([{"tag": "call", "form": "implicit", "name": "name", "receiver": None, "args": [], "block": None}]), kind="interpolated")

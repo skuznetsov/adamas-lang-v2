@@ -555,7 +555,7 @@ module AdamasV2
     private def local_name_source_owned?(node : SyntaxNode, allow_suffix : Bool) : Bool
       name = node.name
       return false unless name
-      name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+      name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
         @layout.valid_identifier_spelling?(name, allow_suffix: allow_suffix) &&
         @layout.span_matches?(node.span, name)
     end

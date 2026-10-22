@@ -389,7 +389,7 @@ module AdamasV2
       slot : StatementSlot,
     ) : Bool
       return false unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
-      return false unless target.kind.identifier?
+      return false unless ContextualNameGrammar.typed_local_target?(target.kind, target.value)
 
       @session.with_scan_decision(LexScanDecision::TypeColon) do
         following = @session.peek_after_ignored(1)
@@ -398,7 +398,7 @@ module AdamasV2
     end
 
     private def assignment_ahead?(target : ParseToken) : Bool
-      return false unless target.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore)
+      return false unless ContextualNameGrammar.local_assignment_target?(target.kind, target.value)
 
       following_item = @session.peek_after_ignored(1)
       following_item.is_a?(ParseToken) && following_item.kind.assign?
@@ -429,7 +429,8 @@ module AdamasV2
         # RHS may start with a context-dependent symbol literal, which the
         # expression parser will reclassify at its own entry point.
         if begin_token = @session.raw_item_at(0).as?(ParseToken)
-          if target_token.kind.identifier? && begin_token.kind.keyword? && begin_token.value == "begin"
+          if ContextualNameGrammar.typed_local_target?(target_token.kind, target_token.value) &&
+             begin_token.kind.keyword? && begin_token.value == "begin"
             opening = @session.current_call_block_body_opening_start?
             proc_body = context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
             callback_body = context.method_body? && statement_slot == StatementSlot::CallBlockBody &&

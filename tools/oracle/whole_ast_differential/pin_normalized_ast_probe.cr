@@ -23,6 +23,10 @@ BLOCK_PARAMETER_KEYWORDS = {
   "type", "typeof", "uninitialized", "union", "unless", "until", "verbatim",
   "when", "while", "with", "yield",
 }
+DEFINITION_PARAMETER_KEYWORDS = [
+  "annotation", "as", "as?", "do", "else", "elsif", "ensure", "for", "is_a?", "nil?",
+  "of", "rescue", "responds_to?", "super", "then", "type", "uninitialized", "union", "verbatim", "when",
+]
 
 def jstr(value : String) : JSON::Any
   JSON::Any.new(value)
@@ -69,6 +73,10 @@ def simple_block_parameter_name?(name : String) : Bool
     (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) ||
       codepoint == 0x5f || (codepoint >= 0x30 && codepoint <= 0x39) || codepoint > 0x9f
   end
+end
+
+def simple_definition_parameter_name?(name : String) : Bool
+  DEFINITION_PARAMETER_KEYWORDS.includes?(name) || simple_block_parameter_name?(name)
 end
 
 def simple_instance_variable_name?(name : String) : Bool
@@ -165,7 +173,7 @@ end
 def normalize_definition_parameter(argument : Crystal::Arg, require_type : Bool) : JSON::Any
   restriction = argument.restriction
   annotations_empty = argument.parsed_annotations.nil? || argument.parsed_annotations.not_nil!.empty?
-  unless simple_block_parameter_name?(argument.name) && argument.external_name == argument.name &&
+  unless simple_definition_parameter_name?(argument.name) && argument.external_name == argument.name &&
          argument.default_value.nil? && annotations_empty &&
          (restriction.nil? || restriction.is_a?(Crystal::Path)) && (!require_type || !restriction.nil?)
     raise ProjectionUnsupported.new("Def parameter is outside the simple-name optional-Path subset")
@@ -346,8 +354,8 @@ def normalize_call(node : Crystal::Call) : JSON::Any
   end
 
   unless node.has_parentheses?
-    unless node.block && !node.args.empty?
-      raise ProjectionUnsupported.new("implicit-argument Call is outside the selected call subset")
+    unless !node.args.empty?
+      raise ProjectionUnsupported.new("implicit-argument Call has no positional arguments")
     end
     return jnode("call", {
       "form"     => jstr("implicit_arguments"),

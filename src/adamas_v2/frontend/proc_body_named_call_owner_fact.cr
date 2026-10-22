@@ -240,7 +240,7 @@ module AdamasV2
       name = target.try(&.name)
       !!(assignment.children[0]? == target.ref &&
         target.kind.var? && target.children.empty? && name && name != "_" &&
-        !Lexer::KEYWORDS.includes?(name) && layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+        ContextualNameGrammar.local_binding_name?(name) && layout.valid_identifier_spelling?(name, allow_suffix: false) &&
         layout.span_matches?(target.span, name) && parents[target.ref.index.to_i32]? == assignment_index)
     end
 

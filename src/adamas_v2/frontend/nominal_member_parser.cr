@@ -48,11 +48,12 @@ module AdamasV2
         @session.unsupported(token.span, "underscore expressions are outside the ordinary local-statement slice")
       end
 
-      if token.kind.identifier? && @op_assignments.operator_after_ignored(1)
+      if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) &&
+         @op_assignments.operator_after_ignored(1)
         @session.unsupported(token.span, "local OpAssign is outside the ordinary local-statement slice")
       end
 
-      if token.kind.identifier? && local_assignment_ahead?
+      if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) && local_assignment_ahead?
         return parse_local_assignment(token)
       end
 

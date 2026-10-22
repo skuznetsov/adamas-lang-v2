@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 166-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 174-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -62,16 +62,19 @@ call-block boundary/family/separator fixtures, and the appended prefix-loop
 corpus, plus the common-definition fixtures. The 27 added loop fixtures
 comprise 18 mapped candidates, six Pin syntax-error controls, and three
 explicit projection gaps. The normalized AST intentionally omits source spans
-and locations; those are covered by separate source-shape checks and do not
-participate in normalized equality.
+and locations; source-shape checks cover those separately. Contextual-name
+comparison preserves spelling and AST roles but does not validate name-span
+ownership, which remains covered by frontend tests and does not participate in
+normalized equality.
 `range_literal` preserves the
 ordered left and right endpoints, explicit `nop` endpoints, and the inclusive
 or exclusive operator flag. `and` and `or` preserve operand order. `if` carries
 a required `ternary` flag so a ternary node remains distinct from a regular
 conditional. The selected call forms are bare implicit calls, direct
 parenthesized calls, no-argument receiver calls, one-index reads, and
-implicit-argument command calls attached to a do block; all retained arguments
-and receivers are recursively projected. Every call has a required `block`
+implicit-argument command calls with ordered positional arguments, either
+without a block or attached to a do block; all retained arguments and receivers
+are recursively projected. Every call has a required `block`
 field, either `null` or an ordered payload with simple distinct parameter
 names and a normalized body. Pin maps only the owning `Crystal::Call.block`,
 checks the block's call association, and refuses splat/unpack metadata. The
@@ -79,8 +82,10 @@ candidate maps an exact `CallWithBlock[Call, Block]` wrapper into that same call
 record while retaining enclosing class, method, and root wrappers. Empty block
 bodies normalize to `nop`, single statements directly, and multiple statements
 to ordered `seq` nodes. Braces and do blocks share this body and header
-normalization; implicit-argument calls remain admitted only through the do
-route. Named, global, expansion, block-argument, nonpublic-visibility, and
+normalization. A no-block command call requires at least one positional
+argument and no receiver; named arguments remain outside the projection.
+Block-attached command calls are admitted only through the do-block route.
+Global, expansion, block-argument, nonpublic-visibility, and
 receiver-argument calls remain outside the projection. Pin calls and candidate
 variables remain distinct, including inside interpolation.
 
@@ -195,9 +200,22 @@ expected candidate outcomes. Pin parser syntax errors, candidate `unsupported`,
 `rejected`, and `budgetexceeded`, and either side's `incomparable` projection
 remain distinct outcomes.
 
+The current corpus appends eight whole-root contextual-keyword fixtures to the
+audited 166-row prefix. They cover the 57 Pin-accepted keyword method names at
+root and in a nominal class, the 20 Pin-accepted keyword parameter headers in
+those two hosts, one explicitly typed `type` parameter in each host, and seven
+ordinary contextual root names in bare, direct-call, and command-call roles,
+plus bound/unbound `type` and local assignment/read forms. Definition-parameter
+normalization admits only the measured
+20-name role set in addition to the prior ordinary identifier subset. The
+block-parameter helper retains its previous keyword rejection. The bound and
+unbound `type` controls preserve the distinct `Var` and `Call` shapes; no
+normalizer rule equates them. Candidate outcomes remain determined by the
+saved whole-root records, not the manifest role labels.
+
 Exit codes:
 
-- `0`: all 166 fixtures have the `match` outcome.
+- `0`: all 174 fixtures have the `match` outcome.
 - `1`: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - `2`: input, record, tool, process, cleanup, or integrity failure.

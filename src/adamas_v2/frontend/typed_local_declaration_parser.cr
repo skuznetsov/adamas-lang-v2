@@ -10,7 +10,8 @@ module AdamasV2
     end
 
     def parse(target : ParseToken, context : StatementContext, &parse_expression : StatementContext -> NodeRef) : NodeRef
-      unless target.kind.identifier? && @layout.valid_identifier_spelling?(target.value, allow_suffix: false) &&
+      unless ContextualNameGrammar.typed_local_target?(target.kind, target.value) &&
+             @layout.valid_identifier_spelling?(target.value, allow_suffix: false) &&
              @layout.span_matches?(target.span, target.value)
         @session.unsupported(target.span, "typed local declaration requires an ordinary source identifier")
       end

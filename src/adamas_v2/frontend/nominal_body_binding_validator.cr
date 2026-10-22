@@ -194,7 +194,7 @@ module AdamasV2
     private def validate_implicit_name!(node : SyntaxNode) : Nil
       name = node.name
       name_span = node.name_span
-      unless name && name_span && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+      unless name && name_span && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
              @layout.valid_identifier_spelling?(name) && @layout.span_matches?(name_span, name) &&
              @layout.span_matches?(node.span, name)
         raise ArgumentError.new("implicit Call name is not source-owned")
@@ -212,7 +212,7 @@ module AdamasV2
 
     private def local_name!(node : SyntaxNode) : String
       name = node.name
-      unless node.kind.var? && name && name != "_" && !Lexer::KEYWORDS.includes?(name) &&
+      unless node.kind.var? && name && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
              @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
              @layout.span_matches?(node.span, name)
         raise ArgumentError.new("local Var name is not source-owned")

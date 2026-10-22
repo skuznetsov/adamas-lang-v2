@@ -1548,7 +1548,6 @@ describe AdamasV2::Parser do
   it "returns no tree for nominal syntax outside the slice and preserves valid function-type guards" do
     unsupported_sources = [
       "module A :: B\nend",
-      "def union(x : Int32 | String) : Int32\n  1\nend",
     ]
     unsupported_sources.each do |source|
       result = nominal_parser_result(source)
@@ -1558,7 +1557,7 @@ describe AdamasV2::Parser do
 
     admitted_function_types = [
       {"generic-parameter", "def generic(x : Array(Int32)) : Int32\n  1\nend", "GenericType", "Array(Int32)", ["Array", "Int32"]},
-      {"union-parameter", "def union_parameter(x : Int32 | String) : Int32\n  1\nend", "UnionType", "Int32 | String", ["Int32", "String"]},
+      {"union-keyword-method-and-parameter", "def union(x : Int32 | String) : Int32\n  1\nend", "UnionType", "Int32 | String", ["Int32", "String"]},
     ]
     admitted_function_types.each do |label, source, expected_kind, expected_type, expected_children|
       result = nominal_parser_result(source)
@@ -1566,6 +1565,9 @@ describe AdamasV2::Parser do
       tree = result.tree.not_nil!
       function = tree.resolve(tree.root)
       function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+      if label == "union-keyword-method-and-parameter"
+        function.name.should eq("union")
+      end
       signature = tree.resolve(function.children.first)
       signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
       parameter = tree.resolve(signature.children.first)
