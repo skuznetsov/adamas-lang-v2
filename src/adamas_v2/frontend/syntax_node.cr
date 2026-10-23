@@ -105,6 +105,7 @@ module AdamasV2
     ExceptionEnsureArm
     Until
     MultiAssign
+    PointerOf
   end
 
   enum CallForm

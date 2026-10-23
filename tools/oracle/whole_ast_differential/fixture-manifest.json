@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 366-fixture corpus extending the measured 340-row prefix with Pin-measured receiver-command calls, parenthesized/block controls, and transfer-valued do-argument tails.",
-  "projection_schema": "common-control-ast-normalized/v12",
+  "purpose": "Frozen 385-fixture corpus preserving the measured 366-row prefix and appending pinned PointerOf expression fixtures with explicit held-out gaps.",
+  "projection_schema": "common-control-ast-normalized/v13",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -3324,6 +3324,177 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-transfer-02-implicit-break-do.cr"
+    },
+    {
+      "id": "pointerof-01-root-number",
+      "path": "fixtures/pointerof-01-root-number.cr",
+      "bytes": 13,
+      "sha256": "dae5b319bb7f47d7bb12637eda7aa9bfdb99e497b97fba34fc9cd6434a12417d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-01-root-number.cr"
+    },
+    {
+      "id": "pointerof-02-root-assigned-local",
+      "path": "fixtures/pointerof-02-root-assigned-local.cr",
+      "bytes": 19,
+      "sha256": "641d234e6cc533ca3fdf43a4938dbdd0e84bbfe2b36963349bbe79e47c8b5843",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-02-root-assigned-local.cr"
+    },
+    {
+      "id": "pointerof-03-root-unbound-name",
+      "path": "fixtures/pointerof-03-root-unbound-name.cr",
+      "bytes": 19,
+      "sha256": "ed4473246cacfe41570fd8872d6abced33b6bb77af8d4380c4bb68a0070b69a0",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-03-root-unbound-name.cr"
+    },
+    {
+      "id": "pointerof-04-method-instance-variable",
+      "path": "fixtures/pointerof-04-method-instance-variable.cr",
+      "bytes": 63,
+      "sha256": "fedf7754dca6588280118e793fd4e40d362ad42487ab561effe1c37e47b91297",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-04-method-instance-variable.cr"
+    },
+    {
+      "id": "pointerof-05-root-constant-path-heldout",
+      "path": "fixtures/pointerof-05-root-constant-path-heldout.cr",
+      "bytes": 23,
+      "sha256": "ca3e000d02ff0bdeb274ed936124f44878c55c3c42c31e4bae57aae09067e705",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-05-root-constant-path-heldout.cr"
+    },
+    {
+      "id": "pointerof-06-multiline-operand",
+      "path": "fixtures/pointerof-06-multiline-operand.cr",
+      "bytes": 76,
+      "sha256": "7ebfeffa3d0128059d561d6102872cae5069dc7b762da524bb28d9902f0d06e7",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-06-multiline-operand.cr"
+    },
+    {
+      "id": "pointerof-07-mutex-receiver-command",
+      "path": "fixtures/pointerof-07-mutex-receiver-command.cr",
+      "bytes": 72,
+      "sha256": "01f5fc5b5c43a1e0f11f60508647fd05db5f86d0e79f4f2826cee60b3e3f031a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-07-mutex-receiver-command.cr"
+    },
+    {
+      "id": "pointerof-08-method-assignment-rhs",
+      "path": "fixtures/pointerof-08-method-assignment-rhs.cr",
+      "bytes": 82,
+      "sha256": "d8709db6ff754ad7b0ef091aef26d7273b0582718b3f79e9ef8ff0e6e3fd9797",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-08-method-assignment-rhs.cr"
+    },
+    {
+      "id": "pointerof-09-typed-proc-body",
+      "path": "fixtures/pointerof-09-typed-proc-body.cr",
+      "bytes": 39,
+      "sha256": "607a81026839d29310d5ac8972bdc7bdb12a250ed1c3041e9e7ea943f021aea4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-09-typed-proc-body.cr"
+    },
+    {
+      "id": "pointerof-10-receiver-command-inside-operand",
+      "path": "fixtures/pointerof-10-receiver-command-inside-operand.cr",
+      "bytes": 76,
+      "sha256": "309945006933fbff0dca789c5aaf597f3bebce32e58dfe236a0dc36e36910fa4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-10-receiver-command-inside-operand.cr"
+    },
+    {
+      "id": "pointerof-11-parenthesized-receiver-brace",
+      "path": "fixtures/pointerof-11-parenthesized-receiver-brace.cr",
+      "bytes": 85,
+      "sha256": "3ba5a16b8befd451e2e40971ba629d5fc8446ed150816cb6939fa108c1ade66a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-11-parenthesized-receiver-brace.cr"
+    },
+    {
+      "id": "pointerof-12-command-do-block",
+      "path": "fixtures/pointerof-12-command-do-block.cr",
+      "bytes": 32,
+      "sha256": "936ce3bccd6169d3add325a90aeeeb4043b748ea3d89d89b7ce60a211ceec020",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-12-command-do-block.cr"
+    },
+    {
+      "id": "pointerof-13-command-brace-heldout",
+      "path": "fixtures/pointerof-13-command-brace-heldout.cr",
+      "bytes": 27,
+      "sha256": "5e9a929e70720827acaab20c9720c924d01ff6b460e46f0549d3432a7c09b6ad",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-13-command-brace-heldout.cr"
+    },
+    {
+      "id": "pointerof-14-break-operand",
+      "path": "fixtures/pointerof-14-break-operand.cr",
+      "bytes": 40,
+      "sha256": "2a786064fb6610e81a07a7774466fd19c23eb14fdc0df166b6b5913c90390230",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-14-break-operand.cr"
+    },
+    {
+      "id": "pointerof-15-next-operand",
+      "path": "fixtures/pointerof-15-next-operand.cr",
+      "bytes": 39,
+      "sha256": "453ffe137fc37da009ac1d5608d21f4fd321ab91fd4aa54d78c05e7e30be8812",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-15-next-operand.cr"
+    },
+    {
+      "id": "pointerof-16-missing-close",
+      "path": "fixtures/pointerof-16-missing-close.cr",
+      "bytes": 18,
+      "sha256": "1113e423904d918b2f6d9c24b0d8112cf07cdbca8c89974ac266441a2da853d0",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-16-missing-close.cr"
+    },
+    {
+      "id": "pointerof-17-no-parentheses",
+      "path": "fixtures/pointerof-17-no-parentheses.cr",
+      "bytes": 12,
+      "sha256": "dc53aaaecc84cf711c98996eed9f0ef0c031b1791526754aeaecdbc3103d68cd",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-17-no-parentheses.cr"
+    },
+    {
+      "id": "pointerof-18-grouped-self-heldout",
+      "path": "fixtures/pointerof-18-grouped-self-heldout.cr",
+      "bytes": 18,
+      "sha256": "bc60262695653121702bdfd69919826197a79807939946475fa4d27a6a118657",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-18-grouped-self-heldout.cr"
+    },
+    {
+      "id": "pointerof-19-direct-assignment",
+      "path": "fixtures/pointerof-19-direct-assignment.cr",
+      "bytes": 17,
+      "sha256": "e47054d42b0b9f7bd6358ca6fd90c01c1d2efda7aabe59f45f9036ebb37367b9",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/pointerof-19-direct-assignment.cr"
     }
   ],
   "proposed_repository_paths": [

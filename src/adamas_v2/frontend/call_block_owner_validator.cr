@@ -223,6 +223,8 @@ module AdamasV2
         parent.children.size >= 2
       when .expressions_paren?
         parent.children.size == 1 && slot == 0
+      when .pointer_of?
+        parent.children.size == 1 && slot == 0
       when .assign?
         # Assign shape/source validation owns the target policy. Here we only
         # admit the value edge of that already-valid assignment expression.

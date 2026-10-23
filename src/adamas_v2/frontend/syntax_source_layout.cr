@@ -410,6 +410,27 @@ module AdamasV2
       target_start == target_span.start_byte && target_end == closing
     end
 
+    def valid_pointer_of_layout?(node : SyntaxNode, operand : SyntaxNode, nodes : Array(SyntaxNode)) : Bool
+      return false unless node.kind.pointer_of? && node.span.start_byte >= 0 &&
+                          node.span.end_byte > node.span.start_byte && node.span.end_byte <= @revision.byte_size &&
+                          keyword_matches_at?(node.span.start_byte, "pointerof")
+      # The language rejects the immediate keyword operand `self`; grouping
+      # changes the operand shape and remains governed by the regular grammar.
+      return false if operand.kind.var? && operand.name == "self"
+
+      keyword_end = node.span.start_byte + "pointerof".bytesize.to_i64
+      closing = node.span.end_byte - 1
+      return false unless @revision.byte_at(closing) == ')'.ord.to_u8
+
+      opening = skip_horizontal_only(keyword_end, closing)
+      return false unless opening && opening < closing && @revision.byte_at(opening) == '('.ord.to_u8 &&
+                          operand.span.start_byte >= opening + 1 && operand.span.end_byte <= closing &&
+                          skip_complete_syntax_trivia(opening + 1, operand.span.start_byte) == operand.span.start_byte
+
+      consumed_end = expression_consumed_end(operand, nodes)
+      !!(consumed_end && consumed_end <= closing && skip_complete_syntax_trivia(consumed_end, closing) == closing)
+    end
+
     def valid_index_read_layout?(
       receiver_span : SourceSpan,
       argument_nodes : Array(SyntaxNode),

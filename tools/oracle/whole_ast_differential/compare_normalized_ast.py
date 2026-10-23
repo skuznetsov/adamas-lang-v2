@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v12"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v13"
 INDEX_CALL_NAMES = {"[]", "[]?"}
 INDEX_FORM_NAMES = {"index_read": "[]", "index_read_safe": "[]?"}
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -318,7 +318,7 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     if tag == "root":
         _exact_keys(node, {"tag", "kind", "value"}, where)
         kind = _string(node["kind"], f"{where}.kind")
-        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "if", "unless", "case", "range_literal", "array_literal", "and", "or", "assign", "op_assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
+        if kind not in {"nop", "number", "bool", "var", "instance_var", "string", "interpolated", "seq", "group", "call", "pointer_of", "if", "unless", "case", "range_literal", "array_literal", "and", "or", "assign", "op_assign", "multi_assign", "prefix_loop", "control_transfer", "exception_handler", "class_def", "function_def", "method_def"}:
             raise ContractError(f"{where}.kind is outside the projection")
         child("value")
         if node["value"]["tag"] != kind:
@@ -381,6 +381,9 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "group":
         _exact_keys(node, {"tag", "value"}, where)
         child("value")
+    elif tag == "pointer_of":
+        _exact_keys(node, {"tag", "expression"}, where)
+        child("expression")
     elif tag == "range_literal":
         _exact_keys(node, {"tag", "exclusive", "left", "right"}, where)
         if type(node["exclusive"]) is not bool:

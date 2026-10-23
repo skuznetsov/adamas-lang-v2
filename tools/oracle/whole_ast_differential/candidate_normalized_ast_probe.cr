@@ -629,6 +629,14 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     normalize_control_transfer(tree, node, SyntaxNodeKind::Break, "break")
   when SyntaxNodeKind::Next
     normalize_control_transfer(tree, node, SyntaxNodeKind::Next, "next")
+  when SyntaxNodeKind::PointerOf
+    unless children.size == 1 && node.name.nil? && node.value.nil? && node.call_form.nil? &&
+           node.name_span.nil? && node.end_span.nil? && node.header_span.nil? &&
+           node.integer_literal.nil? && node.visibility.nil? && !node.path_is_absolute &&
+           !node.is_struct && !node.is_abstract && node.block_parameters.empty?
+      raise ProjectionUnsupported.new("PointerOf is outside the one-child source shape without metadata")
+    end
+    jnode("pointer_of", {"expression" => normalize(tree, children.first)})
   when SyntaxNodeKind::CallWithBlock
     normalize_call_with_block(tree, node, children)
   when SyntaxNodeKind::ExceptionHandler

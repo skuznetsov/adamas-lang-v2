@@ -17,14 +17,14 @@ class RunnerPolicyTests(unittest.TestCase):
     def test_frozen_corpus_count_matches_runner_preflight_gate(self):
         packet = Path(__file__).resolve().parent
         manifest = support.read_json(packet / "fixture-manifest.json")
-        self.assertEqual(support.FIXTURE_COUNT, 366)
-        self.assertEqual(len(support.validate_tool_inputs(manifest, packet)), 366)
+        self.assertEqual(support.FIXTURE_COUNT, 385)
+        self.assertEqual(len(support.validate_tool_inputs(manifest, packet)), 385)
 
     def test_receiver_command_corpus_appends_to_frozen_340_row_prefix(self):
         packet = Path(__file__).resolve().parent
         manifest = support.read_json(packet / "fixture-manifest.json")
         rows = manifest["fixtures"]
-        self.assertEqual(len(rows), 366)
+        self.assertEqual(len(rows), 385)
         prefix = json.dumps(rows[:340], separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.assertEqual(
             hashlib.sha256(prefix).hexdigest(),
@@ -66,12 +66,64 @@ class RunnerPolicyTests(unittest.TestCase):
             "2416fcc8ae128c9b07ad701c49d6d9f64e5b8fffe56bf49fc9a680798507794d",
         )
         self.assertEqual(
-            [row["id"] for row in rows[364:]],
+            [row["id"] for row in rows[364:366]],
             [
                 "receiver-command-transfer-01-receiver-break-do",
                 "receiver-command-transfer-02-implicit-break-do",
             ],
         )
+
+    def test_pointer_of_corpus_appends_to_the_frozen_366_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = support.read_json(packet / "fixture-manifest.json")
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 385)
+        prefix = json.dumps(rows[:366], separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(
+            hashlib.sha256(prefix).hexdigest(),
+            "12e74f888eacbeb68ba485b09ec8db76a6f95390a658d5d485a3d19af1a51e98",
+        )
+        appended = rows[366:]
+        self.assertEqual(
+            [row["id"] for row in appended],
+            [f"pointerof-{index:02d}-{suffix}" for index, suffix in (
+                (1, "root-number"),
+                (2, "root-assigned-local"),
+                (3, "root-unbound-name"),
+                (4, "method-instance-variable"),
+                (5, "root-constant-path-heldout"),
+                (6, "multiline-operand"),
+                (7, "mutex-receiver-command"),
+                (8, "method-assignment-rhs"),
+                (9, "typed-proc-body"),
+                (10, "receiver-command-inside-operand"),
+                (11, "parenthesized-receiver-brace"),
+                (12, "command-do-block"),
+                (13, "command-brace-heldout"),
+                (14, "break-operand"),
+                (15, "next-operand"),
+                (16, "missing-close"),
+                (17, "no-parentheses"),
+                (18, "grouped-self-heldout"),
+                (19, "direct-assignment"),
+            )],
+        )
+        self.assertEqual(
+            [(row["expected_pin_parser_status"], row["comparison_role"]) for row in appended],
+            [
+                *(('ast', 'admitted_match_candidate') for _ in range(4)),
+                ('ast', 'coverage_gap'),
+                *(('ast', 'admitted_match_candidate') for _ in range(7)),
+                ('ast', 'coverage_gap'),
+                ('ast', 'admitted_match_candidate'),
+                ('ast', 'admitted_match_candidate'),
+                ('syntax_error', 'common_control'),
+                ('syntax_error', 'common_control'),
+                ('ast', 'coverage_gap'),
+                ('ast', 'admitted_match_candidate'),
+            ],
+        )
+        self.assertEqual(len(support.validate_tool_inputs(manifest, packet)), 385)
 
     def result(self, outcomes):
         rows = [

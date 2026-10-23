@@ -36,7 +36,7 @@ module AdamasV2
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::PointerOf,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case)
     end
@@ -61,6 +61,15 @@ module AdamasV2
       no_declaration_metadata = facts.no_declaration_metadata
       no_call_metadata = facts.no_call_metadata
       case node.kind
+      when .pointer_of?
+        operand = children.first?
+        unless children.size == 1 && operand && no_payload && no_call_metadata &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               (SyntaxNodeExpressionValidator.ordinary_expression_kind?(operand.kind) ||
+               operand.kind.assign? || operand.kind.break? || operand.kind.next?) &&
+               @layout.valid_pointer_of_layout?(node, operand.not_nil!, @nodes)
+          raise ArgumentError.new("PointerOf requires one source-authenticated expression operand and no metadata")
+        end
       when .not?
         @not_validator.validate!(node, children)
       when .nop?

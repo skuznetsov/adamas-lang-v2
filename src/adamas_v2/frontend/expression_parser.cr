@@ -21,6 +21,7 @@ module AdamasV2
     @plain_assignments : PlainAssignmentParser
     @range_expressions : RangeExpressionParser
     @common_transfers : CommonTransferAtomParser
+    @pointer_of : PointerOfParser
     @transfer_entry_guard : CommonTransferEntryGuard
     @empty_typed_hashes : EmptyTypedHashParser
     @brace_literals : BraceLiteralParser
@@ -65,6 +66,7 @@ module AdamasV2
         ->(value : ExpressionValue) { materialize_expression_value(value) }
       )
       @common_transfers = CommonTransferAtomParser.new(@session)
+      @pointer_of = PointerOfParser.new(@session)
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @types)
       parse_expression = ->(body_context : StatementContext, expression_context : ExpressionParseContext) do
@@ -848,6 +850,10 @@ module AdamasV2
         when "nil"
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)
+        when "pointerof"
+          @pointer_of.parse(token, context) do |operand_context|
+            parse(operand_context, expression_parse_context: expression_parse_context.fresh_expression_boundary)
+          end
         when "break", "next"
           if @session.keyword_colon_space_follows?(token)
             parse_name_atom(token, context, expression_parse_context)
@@ -1673,6 +1679,7 @@ module AdamasV2
 
       following = following_item.as?(ParseToken)
       if following
+        return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"
         return false if !allow_parenthesized_argument && following.kind.left_paren?
         following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
           LexTokenKind::IntegerLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
@@ -1680,6 +1687,12 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def pointer_of_parenthesized_ahead?(keyword : ParseToken) : Bool
+      revision = @session.revision
+      opening = SyntaxSourceLayout.new(revision).skip_horizontal_only(keyword.span.end_byte, revision.byte_size)
+      !!(opening && opening < revision.byte_size && revision.byte_at(opening) == '('.ord.to_u8)
     end
   end
 end

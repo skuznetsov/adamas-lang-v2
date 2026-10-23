@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 366-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 385-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,8 +56,8 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The current projection marker is schema v12; the normalized record schema stays
-v3. The array-value extension appended 19 fixtures to the then-current
+The current projection marker is v13; the normalized record schema stays v3.
+The array-value extension appended 19 fixtures to the then-current
 202-fixture corpus, producing the frozen 221-row prefix. The current corpus
 appends four call-block fixtures to that prefix, producing the frozen 225-row
 prefix. The index-argument extension appends 23 rows. Its preservation check pins
@@ -142,7 +142,7 @@ projection. The complete 340-row result preserved the prior 331 result records
 and raw Pin/candidate prefixes.
 This syntax-tree projection makes no runtime-order or semantic claim.
 
-The current v12 projection keeps the v3 record envelope and the exact first
+The historical v12 projection kept the v3 record envelope and the exact first
 340 fixture rows and source bytes, then appends 24 Pin-derived receiver-command
 fixtures and two measured transfer-tail fixtures, for 366 rows total. The
 transfer-tail rows cover `receiver.foo 1 + break(2) do ... end` and
@@ -181,6 +181,40 @@ ownership mismatch. The [receipt](</opt/mldata_ssd/adamas-v2/receiver-command-wh
 and [root audit](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/root-final-wholeast366-audit.json>)
 (SHA-256 `d9ddd502924d30a5d0a50eeb3d09c6cd28cb5b0da3634e67485dfc8473db2596`)
 are the evidence for these results.
+
+The current v13 projection keeps the v3 record envelope and exact 366-row
+fixture prefix, then appends 19 PointerOf fixtures for 385 total. Its closed
+PointerOf value has exactly `{tag: "pointer_of", expression: <normalized
+operand>}` and carries no source spans or source-authentication claim. The new
+rows classify as 13 matches, two `both_refused_distinctly` rows, two
+incomparable rows (`pointerof-05-root-constant-path-heldout` because Path
+normalization is outside the projection, and `pointerof-09-typed-proc-body`
+because ProcLiteral normalization is outside it), and two `unsupported_gap`
+rows where the candidate returns `Unsupported`:
+`pointerof-13-command-brace-heldout` and
+`pointerof-18-grouped-self-heldout`. Across all 385 rows, the measured result
+is 296 matches, 47 both-refused, 38 incomparable, four unsupported gaps, and
+zero AST shape mismatches; the run returned controlled exit 1 because not all
+rows matched. The 112 offline Python tests passed. Root's audit rehashed all
+218 source inputs plus all declared tool/fixture inputs, all 16 streams, and
+all row/source identities; its independent replay was byte-identical and the
+old 366 result rows were exact. Its adversarial check changed the direct-
+assignment operand literal from `1` to `2` in the normalized candidate
+record, without changing fixture bytes or identity, and produced exactly one
+mismatch at `$.value.expression.value.text`; the other 384 rows were unchanged.
+`pointerof(local : Int32)` is a held-out Pin-valid TypeDeclaration that the
+candidate rejects with `ExpectedRightParen` on the colon at `[16,17)`, while
+expecting `)`. It is a candidate coverage gap, not a Crystal syntax error.
+`typeof`, `sizeof`, `alignof`, and unbound compound assignment also remain
+outside this roster. The 385-row run consumed the prior
+contract bytes with SHA-256
+`399bb7ac75a7da228dabde3df876aafa9c8ba596e8a57c0baa898656e8ca1f43` from
+[`wholeast-contract-pre-final-docs.md`](</opt/mldata_ssd/adamas-v2/pointerof-root-close-20261023-01/wholeast-contract-pre-final-docs.md>);
+this v13 result prose was added after that run. See the [WholeAST-385
+receipt](</Volumes/Nata's Data/MLData/adamas-v2/pointerof-wholeast-385-20261023-01/whole-ast-diff-p__g2k97/receipt.json>)
+(SHA-256 `ffda96979407c16cdc61e3750921a810795eb051b2c50b744505a69e6b9eae8a`)
+and [independent root audit](</opt/mldata_ssd/adamas-v2/pointerof-root-close-20261023-01/root-final-wholeast385-audit-01.json>)
+(SHA-256 `2acf1d627b0006e8a694996cfc83dee4a8f1c93fb9de367d39f5625b979f3bf1`).
 
 The `array_literal` projection has exactly `tag`, ordered `elements`, and
 nullable `element_type` fields. `element_type` is either null or a simple
@@ -262,7 +296,7 @@ general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 366 fixtures have the match outcome.
+- 0: all 385 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -305,12 +339,18 @@ three mixed-target rows. The WholeAST-340 v11 gate preserves all 331 prior
 result records and raw prefixes; eight of nine appended rows matched and one
 was incomparable because receiver-call-arguments projection was refused. The
 v12 receiver-command tests pin the prior 340-row prefix, all 24 receiver-
-command rows, and both transfer-tail rows. WholeAST-366 classified the integrated
-366 rows as 283 match, 45 both-refused, 36 incomparable, two unsupported gaps,
-and zero AST shape mismatches (controlled exit 1); all 364 prior result rows
-were preserved. The two appended rows remain incomparable because their nested
-binary operator calls are outside v12. This is a bounded projection result,
-not full Pin/candidate parity.
+command rows, and both transfer-tail rows. Historically, WholeAST-366
+classified its rows as 283 match, 45 both-refused, 36 incomparable, two
+unsupported gaps, and zero AST shape mismatches (controlled exit 1); all 364
+prior result rows were preserved. The two appended rows were incomparable
+because nested binary operator calls were outside v12. In v13, offline tests
+pin that complete 366-row prefix and all 19 appended PointerOf fixture bytes,
+hashes, statuses, and roles. WholeAST-385 classified the integrated rows as
+296 match, 47 both-refused, 38 incomparable, four unsupported gaps, and zero
+AST shape mismatches (controlled exit 1). The direct-assignment adversary
+changes one operand literal and detects exactly one mismatch while preserving
+the other 384 rows. These remain bounded normalized-shape comparisons, not
+full Pin/candidate parity.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

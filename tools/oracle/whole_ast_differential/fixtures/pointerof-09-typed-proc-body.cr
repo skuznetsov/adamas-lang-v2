@@ -1,0 +1,1 @@
+->(input : Int32) { pointerof(input) }

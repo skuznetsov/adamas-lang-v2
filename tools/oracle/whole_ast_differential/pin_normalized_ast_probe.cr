@@ -653,6 +653,8 @@ def normalize(node : Crystal::ASTNode, source : String) : JSON::Any
     normalize_control_transfer(node, "break", source)
   when Crystal::Next
     normalize_control_transfer(node, "next", source)
+  when Crystal::PointerOf
+    jnode("pointer_of", {"expression" => normalize(node.exp, source)})
   when Crystal::Call
     normalize_call(node, source)
   when Crystal::If

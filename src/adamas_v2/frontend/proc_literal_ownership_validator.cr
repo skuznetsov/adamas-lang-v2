@@ -460,6 +460,9 @@ module AdamasV2
         when .expressions_paren?
           return false unless node.children.size == 1
           node.children.each { |child| pending << child }
+        when .pointer_of?
+          return false unless node.children.size == 1
+          pending << node.children.first
         when .generic_application?
           return false unless node.children.size >= 2 && node.children.all? do |child_ref|
                                 child = resolve_ref(child_ref)

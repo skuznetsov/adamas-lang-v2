@@ -1,0 +1,1 @@
+pointerof a
