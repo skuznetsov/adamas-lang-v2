@@ -8,6 +8,7 @@ module AdamasV2
     @prefix_statement_start_byte : Int64?
     @statement_slot : StatementSlot?
     @statement_start_byte : Int64?
+    @statement_context : StatementContext
     @paths : PathParser
     @types : TypeParser
     @generic_applications : GenericApplicationParser
@@ -47,6 +48,7 @@ module AdamasV2
       @prefix_statement_start_byte = nil
       @statement_slot = nil
       @statement_start_byte = nil
+      @statement_context = StatementContext::TopLevel
       @proc_body_statements = proc_body_statements || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
@@ -111,10 +113,12 @@ module AdamasV2
       previous_start = @prefix_statement_start_byte
       previous_statement_slot = @statement_slot
       previous_statement_start = @statement_start_byte
+      previous_statement_context = @statement_context
       root_token = @session.expression_start_item(context).as?(ParseToken)
       invocation_start_byte = root_token.try(&.span.start_byte)
       @statement_slot = statement_slot
       @statement_start_byte = invocation_start_byte
+      @statement_context = context
       if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
         @prefix_statement_slot = statement_slot
         @prefix_statement_start_byte = root_token.span.start_byte
@@ -136,6 +140,7 @@ module AdamasV2
         @prefix_statement_start_byte = previous_start
         @statement_slot = previous_statement_slot
         @statement_start_byte = previous_statement_start
+        @statement_context = previous_statement_context
       end
     end
 
@@ -1084,12 +1089,12 @@ module AdamasV2
     end
 
     private def multi_assignment_start?(target : PlainAssignmentTarget, token : ParseToken) : Bool
-      token.kind.comma? && @session.multi_assignment_allowed?(@statement_slot) &&
+      token.kind.comma? && @session.multi_assignment_allowed?(@statement_context, @statement_slot) &&
         @statement_start_byte == target.span.start_byte
     end
 
     private def multi_assignment_root_target?(token : ParseToken) : Bool
-      @session.multi_assignment_allowed?(@statement_slot) &&
+      @session.multi_assignment_allowed?(@statement_context, @statement_slot) &&
         @statement_start_byte == token.span.start_byte
     end
 

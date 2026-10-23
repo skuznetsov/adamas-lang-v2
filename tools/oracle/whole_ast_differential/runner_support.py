@@ -23,7 +23,7 @@ PIN_SOURCE_FILES = (
     "src/compiler/crystal/syntax/ast.cr",
 )
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-FIXTURE_COUNT = 322
+FIXTURE_COUNT = 328
 CHILD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin"
 COMPARISON_OUTCOMES = {
     "match",

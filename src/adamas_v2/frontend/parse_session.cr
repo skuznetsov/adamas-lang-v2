@@ -15,6 +15,7 @@ module AdamasV2
     @empty_typed_hash_preflight_depth : Int32
     @definition_scope_depth : Int32
     @constant_assignment_rhs_scope_depth : Int32
+    @multi_assignment_statement_routes : Array(Bool)
     @source_layout : SyntaxSourceLayout
     @has_is_a_predicate : Bool
     @has_generic_application_node : Bool
@@ -41,6 +42,7 @@ module AdamasV2
       @empty_typed_hash_preflight_depth = 0
       @definition_scope_depth = 0
       @constant_assignment_rhs_scope_depth = 0
+      @multi_assignment_statement_routes = [] of Bool
       @source_layout = SyntaxSourceLayout.new(@revision)
       @has_is_a_predicate = false
       @has_generic_application_node = false
@@ -314,8 +316,50 @@ module AdamasV2
       ref
     end
 
-    def multi_assignment_allowed?(slot : StatementSlot?) : Bool
-      slot.try { |value| value.in?(StatementSlot::TopLevel, StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) } || false
+    def multi_assignment_allowed?(context : StatementContext, slot : StatementSlot?) : Bool
+      return false unless @multi_assignment_statement_routes.last? == true
+      return false if in_call_block_scope? || @proc_literal_body_depth > 0
+      return false unless context.top_level? || context.method_body? || context.control_body?
+
+      slot.try do |value|
+        if context.top_level?
+          value.in?(StatementSlot::TopLevel, StatementSlot::ControlBody, StatementSlot::WhileBody)
+        elsif context.method_body?
+          if value.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
+            loop_transfer_direct_root?
+          else
+            value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)
+          end
+        else
+          value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)
+        end
+      end || false
+    end
+
+    # Preserve whether recursive expression parsing is still inside an
+    # admitted root or receiver-free method lexical route. Only statement
+    # slots can create a MultiAssign; expression-only calls/conditions inherit
+    # the route without becoming statement members themselves.
+    def with_multi_assignment_statement_route(
+      context : StatementContext,
+      slot : StatementSlot?,
+      &block : -> T
+    ) : T forall T
+      inherited = @multi_assignment_statement_routes.last? == true
+      direct_root = context.top_level? && slot == StatementSlot::TopLevel
+      direct_method = context.method_body? &&
+                      slot.try(&.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)) == true &&
+                      loop_transfer_direct_root?
+      nested_route = inherited &&
+                     (context.top_level? || context.method_body? || context.control_body?) &&
+                     slot.try(&.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)) == true
+      route = (direct_root || direct_method || nested_route) && !in_call_block_scope? && @proc_literal_body_depth == 0
+      @multi_assignment_statement_routes << route
+      begin
+        yield
+      ensure
+        @multi_assignment_statement_routes.pop
+      end
     end
 
     def span_for(ref : NodeRef) : SourceSpan
@@ -497,6 +541,10 @@ module AdamasV2
 
     def loop_transfer_method_host? : Bool
       @loop_transfer_method_host
+    end
+
+    def loop_transfer_direct_root? : Bool
+      @loop_transfer_method_host && @loop_transfer_direct_root
     end
 
     def loop_transfer_owner_static_candidate? : Bool

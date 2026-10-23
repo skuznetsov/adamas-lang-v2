@@ -167,8 +167,18 @@ module AdamasV2
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
-      if context.method_body?
-        @session.with_empty_typed_hash_preflight do
+      @session.with_multi_assignment_statement_route(context, slot) do
+        if context.method_body?
+          @session.with_empty_typed_hash_preflight do
+            parse_statement_inner(
+              context,
+              slot,
+              allow_specialized_assignments,
+              allow_instance_variable_assignments,
+              allow_class_variable_op_assignments
+            )
+          end
+        else
           parse_statement_inner(
             context,
             slot,
@@ -177,14 +187,6 @@ module AdamasV2
             allow_class_variable_op_assignments
           )
         end
-      else
-        parse_statement_inner(
-          context,
-          slot,
-          allow_specialized_assignments,
-          allow_instance_variable_assignments,
-          allow_class_variable_op_assignments
-        )
       end
     end
 

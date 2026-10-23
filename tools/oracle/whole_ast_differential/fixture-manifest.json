@@ -1,7 +1,7 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 322-fixture corpus extending the measured 305-row prefix with 17 common CallWithBlock expression controls.",
+  "purpose": "Frozen 328-fixture corpus extending the measured 322-row prefix with six local-only multi-assignment control-body cases.",
   "projection_schema": "common-control-ast-normalized/v11",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
@@ -2928,6 +2928,60 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-17-nested-do-blocks-in-parenthesized-call.cr"
+    },
+    {
+      "id": "multi-assign-29-method-if-body-local",
+      "path": "fixtures/multi-assign-29-method-if-body-local.cr",
+      "bytes": 119,
+      "sha256": "7a9c114ca6fc4ad6b311ac59998be175db073aa5c530c9708d960960c1be0543",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-29-method-if-body-local.cr"
+    },
+    {
+      "id": "multi-assign-30-method-unless-body-local",
+      "path": "fixtures/multi-assign-30-method-unless-body-local.cr",
+      "bytes": 127,
+      "sha256": "d1f0658ec14bd1967d3664b799e3d889b9170985cd28b25708fa0e16fde5024f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-30-method-unless-body-local.cr"
+    },
+    {
+      "id": "multi-assign-31-method-while-body-local",
+      "path": "fixtures/multi-assign-31-method-while-body-local.cr",
+      "bytes": 125,
+      "sha256": "c745b35383bcb5b8c9ab25ae212eb6ee674b0163b7583a20ff0078e2cb922267",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-31-method-while-body-local.cr"
+    },
+    {
+      "id": "multi-assign-32-method-until-body-local",
+      "path": "fixtures/multi-assign-32-method-until-body-local.cr",
+      "bytes": 125,
+      "sha256": "97b6c188708ddaa66386a2001a925bfae1803bacbf11962f5773458e63b4f0e2",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-32-method-until-body-local.cr"
+    },
+    {
+      "id": "multi-assign-33-method-nested-if-while-body-local",
+      "path": "fixtures/multi-assign-33-method-nested-if-while-body-local.cr",
+      "bytes": 159,
+      "sha256": "5fef785d65feeffa22265310f07ef1dffb1dfe1cf5f134656be775a1294c7bb5",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-33-method-nested-if-while-body-local.cr"
+    },
+    {
+      "id": "multi-assign-34-method-if-body-sequence-exports",
+      "path": "fixtures/multi-assign-34-method-if-body-sequence-exports.cr",
+      "bytes": 150,
+      "sha256": "0ab5fd98e834190c5a3670aab1769a58c3e8d348f75721dee15196e7bee9194e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-34-method-if-body-sequence-exports.cr"
     }
   ],
   "proposed_repository_paths": [

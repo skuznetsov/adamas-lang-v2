@@ -166,7 +166,23 @@ module AdamasV2
         node.children.each { |child| parent_index[child.index.to_i32] = parent.to_i32 }
       end
       detached_parent_indices.each { |index| parent_index[index] = -1 }
-      MultiAssignmentOwnershipValidator.new(revision, nodes, root).validate_ownership!(parent_index)
+      source_index = IfChainSourceIndex.new(revision)
+      sealed_if_chain_members = IfChainOwnershipValidator.new(revision, nodes, source_index).validate_ownership!
+      prefix_loop_source_shape_validator = PrefixLoopSourceShapeValidator.new(
+        revision,
+        SyntaxSourceLayout.new(revision),
+        nodes,
+        source_index,
+      )
+      membership = StatementMembershipIndex.new(
+        revision,
+        nodes,
+        root,
+        parent_index,
+        sealed_if_chain_members,
+        prefix_loop_source_shape_validator,
+      )
+      MultiAssignmentOwnershipValidator.new(nodes, membership).validate_ownership!
     end
   end
 end
@@ -179,10 +195,9 @@ describe "multi-assignment host integrity" do
     error.message.not_nil!.should start_with("MultiAssign layout:")
   end
 
-  it "keeps Proc, control-flow, and nominal declaration-body hosts explicitly Unsupported" do
+  it "keeps Proc and nominal declaration-body hosts explicitly Unsupported" do
     cases = {
       {"proc", "proc { a, b = 1, 2 }\n"},
-      {"control", "if true\n  a, b = 1, 2\nend\n"},
       {"nominal-body", "class C\n  a, b = 1, 2\nend\n"},
     }
 

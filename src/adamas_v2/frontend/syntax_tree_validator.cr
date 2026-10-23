@@ -93,11 +93,9 @@ module AdamasV2
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
       # Authenticate MultiAssign metadata before constructing any other
-      # source index. The source validator owns the target/value split and
-      # punctuation; the owner validator limits it to measured statement
-      # routes in the file root and direct method bodies.
+      # source index. This proves its local target/value split and punctuation;
+      # statement membership is checked after source-owned body routes exist.
       MultiAssignmentSourceValidator.new(@revision, @nodes).validate!
-      MultiAssignmentOwnershipValidator.new(@revision, @nodes, @root).validate_ownership!(parent_index)
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
       @if_chain_source_index = IfChainSourceIndex.new(@revision)
@@ -251,6 +249,18 @@ module AdamasV2
         authenticated_brace_call_block_routes,
         call_block_source_shape_validator
       ).validate_ownership!(parent_index)
+
+      if @nodes.any? { |node| node.kind.multi_assign? }
+        statement_membership = StatementMembershipIndex.new(
+          @revision,
+          @nodes,
+          @root,
+          parent_index,
+          if_chain_members,
+          @prefix_loop_source_shape_validator.not_nil!,
+        )
+        MultiAssignmentOwnershipValidator.new(@nodes, statement_membership).validate_ownership!
+      end
 
       NominalBodyBindingValidator.new(@revision, @nodes, @root).validate!
       ProcLiteralBodyBindingValidator.new(
