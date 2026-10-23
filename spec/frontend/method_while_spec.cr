@@ -1,21 +1,5 @@
 require "../spec_helper"
-
-module AdamasV2
-  # Keep the production validator private while letting this spec exercise its
-  # real complete-tree refusal pass on forged node arrays.
-  def self.method_while_first_unadmitted_for_spec(
-    revision : SourceRevision,
-    nodes : Array(SyntaxNode),
-    root : NodeRef,
-  ) : SyntaxNode?
-    ReturnWhileOwnershipValidator.new(
-      revision,
-      nodes,
-      root,
-      IfChainSourceIndex.new(revision)
-    ).first_unadmitted
-  end
-end
+require "./syntax_tree_mutation_helpers"
 
 private def method_while_parse(source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -57,124 +41,95 @@ private def method_while_copy_node(
 end
 
 private def method_while_assert_forged_outer_end_gap_rejected!(tree : AdamasV2::SyntaxTree) : Nil
-  nodes = tree.nodes
-  loops = nodes.select(&.kind.while?).sort_by(&.span.start_byte)
+  loops = tree.nodes.select(&.kind.while?).sort_by(&.span.start_byte)
   loops.size.should eq(2)
   outer = loops.first
   inner = loops.last
-  return_node = nodes.find!(&.kind.return?)
   inner_end = inner.span.end_byte
   inner_end_start = inner_end - "end".bytesize.to_i64
   String.new(tree.revision.bytes[inner_end_start.to_i...inner_end.to_i]).should eq("end")
   inner.end_span.should be_nil
   outer.end_span.should be_nil
+  original_children = outer.children
   forged_span = AdamasV2::SourceSpan.new(tree.revision, outer.span.start_byte, inner_end)
-  forged_outer = method_while_copy_node(
-    outer,
-    [outer.children.first, return_node.ref],
-    outer.kind,
-    outer.end_span,
-    forged_span
-  )
-  nodes[outer.ref.index.to_i32] = forged_outer
 
-  reachable = Array(Bool).new(nodes.size, false)
-  pending = [tree.root.index.to_i32]
-  while index = pending.pop?
-    next if reachable[index]
-    reachable[index] = true
-    nodes[index].children.each { |child| pending << child.index.to_i32 }
-  end
-
-  old_to_new = Array(Int32).new(nodes.size, -1)
-  kept = [] of Int32
-  nodes.each_with_index do |_, index|
-    next unless reachable[index]
-    old_to_new[index] = kept.size.to_i32
-    kept << index.to_i32
-  end
-
-  forged_arena = AdamasV2::ArenaId.create(tree.revision, "method-while-forged-end-gap")
-  reindexed = [] of AdamasV2::SyntaxNode
-  kept.each_with_index do |old_index, new_index|
-    node = nodes[old_index]
-    children = [] of AdamasV2::NodeRef
-    node.children.each do |child|
-      mapped = old_to_new[child.index.to_i32]
-      raise "reachable forged-tree child was not remapped" if mapped < 0
-      children << AdamasV2::NodeRef.new(forged_arena, mapped.to_i64)
+  expect_raises(ArgumentError) do
+    SyntaxTreeMutationHelpers.rebase_reachable(tree, "method-while-forged-end-gap") do |node|
+      if node.ref == outer.ref
+        forged = method_while_copy_node(node, node.children, node.kind, node.end_span, forged_span)
+        forged.children.should eq(original_children)
+        forged
+      else
+        node
+      end
     end
-    reindexed << AdamasV2::SyntaxNode.new(
-      AdamasV2::NodeRef.new(forged_arena, new_index.to_i64),
-      node.kind,
-      node.span,
-      node.name,
-      node.value,
-      children,
-      node.call_form,
-      node.name_span,
-      node.path_is_absolute,
-      node.is_struct,
-      node.is_abstract,
-      node.visibility,
-      node.end_span,
-      node.integer_literal,
-      node.block_parameters,
-      node.header_span
-    )
   end
-  root = AdamasV2::NodeRef.new(forged_arena, old_to_new[tree.root.index.to_i32].to_i64)
-  AdamasV2::SyntaxTree.new(tree.revision, forged_arena, root, reindexed)
 end
 
-private def method_while_fake_control_wrapper_nodes(
-  tree : AdamasV2::SyntaxTree,
-  wrapper_kind : AdamasV2::SyntaxNodeKind,
-) : Array(AdamasV2::SyntaxNode)
-  nodes = tree.nodes
-  return_node = nodes.find!(&.kind.return?)
-  while_index = nodes.index! do |node|
-    node.kind.while? && node.children[1]? == return_node.ref
-  end
-  while_node = nodes[while_index]
-  fake_condition_ref = AdamasV2::NodeRef.new(tree.arena_id, nodes.size.to_i64)
-  fake_else_ref = AdamasV2::NodeRef.new(tree.arena_id, (nodes.size + 1).to_i64)
-  fake_control_ref = AdamasV2::NodeRef.new(tree.arena_id, (nodes.size + 2).to_i64)
-  condition_span = AdamasV2::SourceSpan.new(tree.revision, return_node.span.start_byte, return_node.span.start_byte)
-  else_span = AdamasV2::SourceSpan.new(tree.revision, return_node.span.end_byte, return_node.span.end_byte)
-  fake_condition = AdamasV2::SyntaxNode.new(
-    fake_condition_ref,
-    AdamasV2::SyntaxNodeKind::Nop,
-    condition_span,
-    nil,
-    nil,
-    [] of AdamasV2::NodeRef
-  )
-  fake_else = AdamasV2::SyntaxNode.new(
-    fake_else_ref,
-    AdamasV2::SyntaxNodeKind::Nop,
-    else_span,
-    nil,
-    nil,
-    [] of AdamasV2::NodeRef
-  )
-  fake_control = AdamasV2::SyntaxNode.new(
-    fake_control_ref,
-    wrapper_kind,
-    return_node.span,
-    nil,
-    nil,
-    [fake_condition_ref, return_node.ref, fake_else_ref],
-    end_span: return_node.span
+private def method_while_assert_unrepresented_end_gap_rejected!(tree : AdamasV2::SyntaxTree) : Nil
+  loop_node = tree.nodes.find!(&.kind.while?)
+  method_node = tree.nodes.find!(&.kind.method_def?)
+  method_body = tree.resolve(method_node.children.last)
+  method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+  expressions = tree.resolve(method_body.children.first)
+  expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+  expressions.children.size.should eq(2)
+  expressions.children.first.should eq(loop_node.ref)
+  trailing = tree.resolve(expressions.children.last)
+  trailing.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+  gap_start = loop_node.span.end_byte.to_i
+  gap_end = trailing.span.start_byte.to_i
+  bytes = tree.revision.bytes.dup
+  newline_end = gap_start + 1
+  String.new(bytes[gap_start...newline_end]).should eq("\n")
+  inserted_end = "end "
+  (newline_end + inserted_end.bytesize).should be <= gap_end
+  inserted_end.to_slice.each_with_index { |byte, index| bytes[newline_end + index] = byte }
+  forged_revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("method-while-forged-gap", "mem://method-while/forged-gap", "root"),
+    bytes
   )
 
-  children = while_node.children
-  children[1] = fake_control_ref
-  nodes[while_index] = method_while_copy_node(while_node, children, while_node.kind, while_node.end_span)
-  nodes << fake_condition
-  nodes << fake_else
-  nodes << fake_control
-  nodes
+  arena = AdamasV2::SyntaxArenaBuilder.new(forged_revision, AdamasV2::ParseBudget.new)
+  refs = [] of AdamasV2::NodeRef
+  tree.nodes.each do |node|
+    node.multi_assignment_layout.should be_nil
+    node.external_parameter_name.should be_nil
+    children = node.children.map { |child| refs[child.index.to_i] }
+    span = AdamasV2::SourceSpan.new(forged_revision, node.span.start_byte, node.span.end_byte)
+    name_span = node.name_span.try { |candidate| AdamasV2::SourceSpan.new(forged_revision, candidate.start_byte, candidate.end_byte) }
+    end_span = node.end_span.try { |candidate| AdamasV2::SourceSpan.new(forged_revision, candidate.start_byte, candidate.end_byte) }
+    header_span = node.header_span.try { |candidate| AdamasV2::SourceSpan.new(forged_revision, candidate.start_byte, candidate.end_byte) }
+    refs << arena.append(
+      node.kind,
+      span,
+      name: node.name,
+      value: node.value,
+      children: children,
+      call_form: node.call_form,
+      name_span: name_span,
+      path_is_absolute: node.path_is_absolute,
+      is_struct: node.is_struct,
+      is_abstract: node.is_abstract,
+      visibility: node.visibility,
+      end_span: end_span,
+      integer_literal: node.integer_literal,
+      block_parameters: node.block_parameters,
+      header_span: header_span
+    )
+  end
+
+  forged_loop = arena.node_for(refs[loop_node.ref.index.to_i])
+  forged_loop.children.map(&.index).should eq(loop_node.children.map(&.index))
+  forged_expressions = arena.node_for(refs[expressions.ref.index.to_i])
+  forged_expressions.children.map(&.index).should eq(expressions.children.map(&.index))
+  String.new(forged_revision.bytes[gap_start...gap_start + "\nend ".bytesize]).should eq("\nend ")
+
+  error = expect_raises(ArgumentError) do
+    arena.finish(refs[tree.root.index.to_i])
+  end
+  error.message.not_nil!.should eq("Expressions nodes require multiple source-separated children and no payload")
 end
 
 describe "method-body while boundary" do
@@ -380,7 +335,7 @@ describe "method-body while boundary" do
     end
   end
 
-  it "rejects Pin-invalid Return value slots and keeps callback/proc owner routes tree-free" do
+  it "rejects value-required Return slots, parses callback Return, and preserves Proc-owner refusal in While" do
     value_required_sources = [
       <<-CRYSTAL,
         class ReturnWhileConditionRefusalProbe
@@ -436,46 +391,73 @@ describe "method-body while boundary" do
       issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
     end
 
-    owner_policy_sources = [
-      <<-CRYSTAL,
-        class ReturnWhileCallbackRefusalProbe
-          def run : Int32
-            while true
-              consume do
-                return 1
+    measured_owner_sources = [
+      {
+        "callback",
+        <<-CRYSTAL,
+          class ReturnWhileCallbackRefusalProbe
+            def run : Int32
+              while true
+                consume do
+                  return 1
+                end
               end
+              0
             end
-            0
           end
-        end
-        CRYSTAL
-      <<-CRYSTAL,
-        class ReturnWhileProcRefusalProbe
-          def run : Int32
-            while true
-              callback = ->(value : Int32) { return value }
+          CRYSTAL
+        "return 1",
+      },
+      {
+        "proc",
+        <<-CRYSTAL,
+          class ReturnWhileProcRefusalProbe
+            def run : Int32
+              while true
+                callback = ->(value : Int32) { return value }
+              end
+              0
             end
-            0
           end
-        end
-        CRYSTAL
+          CRYSTAL
+        "return value",
+      },
     ]
 
-    owner_policy_sources.each do |source|
+    measured_owner_sources.each do |label, source, expected_return|
       result = method_while_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.tree.should be_nil
-      result.root.should be_nil
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      if label == "proc"
+        result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+        result.tree.should be_nil
+        result.root.should be_nil
+        result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+        next
+      end
+
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      tree.nodes.count(&.kind.while?).should eq(1), label
+      returns = tree.nodes.select(&.kind.return?)
+      returns.size.should eq(1), label
+      returned = returns.first
+      method_while_source_text(result, returned.span).should eq(expected_return), label
+      returned.span.validate_for!(result.revision)
+      tree.nodes.any?(&.kind.call_with_block?).should be_true
     end
   end
 
-  it "rejects same-byte forged If and Unless wrappers without a source opener" do
+  it "rejects If/Unless kind mutations when their source opener disagrees" do
     source = <<-CRYSTAL
-      class ReturnWhileSameByteForgeryProbe
-        def run
+      class ReturnWhileControlSourceProbe
+        def run(flag : Bool)
           while true
-            return 1
+            if flag
+              return 1
+            end
+            unless flag
+              return 2
+            end
           end
         end
       end
@@ -483,17 +465,28 @@ describe "method-body while boundary" do
     result = method_while_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
-    return_node = tree.nodes.find!(&.kind.return?)
+    controls = tree.nodes.select { |node| node.kind.if? || node.kind.unless? }
+    controls.size.should eq(2)
 
-    [AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::Unless].each do |wrapper_kind|
-      forged_nodes = method_while_fake_control_wrapper_nodes(tree, wrapper_kind)
-      offender = AdamasV2.method_while_first_unadmitted_for_spec(tree.revision, forged_nodes, tree.root)
-      offender.should_not be_nil
-      offender.not_nil!.ref.should eq(return_node.ref)
+    controls.each do |control|
+      original_kind = control.kind
+      forged_kind = original_kind.if? ? AdamasV2::SyntaxNodeKind::Unless : AdamasV2::SyntaxNodeKind::If
+      method_while_source_text(result, control.span).should start_with(original_kind.if? ? "if" : "unless")
+      expect_raises(ArgumentError) do
+        SyntaxTreeMutationHelpers.rebase_reachable(tree, "forged-#{original_kind}") do |node|
+          if node.ref == control.ref
+            forged = method_while_copy_node(node, node.children, forged_kind, node.end_span)
+            forged.children.should eq(control.children)
+            forged
+          else
+            node
+          end
+        end
+      end
     end
   end
 
-  it "rejects Returns whose nearest route is a While condition or a non-method owner" do
+  it "rejects malformed While edges and callable-kind mutations through SyntaxTree construction" do
     source = <<-CRYSTAL
       class ReturnWhileNearestOwnerProbe
         def run
@@ -506,32 +499,33 @@ describe "method-body while boundary" do
     result = method_while_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
-    return_node = tree.nodes.find!(&.kind.return?)
+    loop_node = tree.nodes.find!(&.kind.while?)
+    method_node = tree.nodes.find!(&.kind.method_def?)
 
-    condition_nodes = tree.nodes
-    while_index = condition_nodes.index!(&.kind.while?)
-    while_node = condition_nodes[while_index]
-    while_children = while_node.children
-    original_condition = while_children[0]
-    while_children[0] = return_node.ref
-    while_children[1] = original_condition
-    condition_nodes[while_index] = method_while_copy_node(while_node, while_children, while_node.kind, while_node.end_span)
-    condition_offender = AdamasV2.method_while_first_unadmitted_for_spec(tree.revision, condition_nodes, tree.root)
-    condition_offender.should_not be_nil
-    condition_offender.not_nil!.ref.should eq(return_node.ref)
+    # Swapping source-ordered condition/body edges keeps both refs unique and
+    # reachable; SyntaxTree must reject the forged ownership/slot relationship.
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "forged-while-edge-order") do |node|
+        if node.ref == loop_node.ref
+          children = node.children.reverse
+          method_while_copy_node(node, children, node.kind, node.end_span)
+        else
+          node
+        end
+      end
+    end
 
-    wrong_owner_nodes = tree.nodes
-    method_index = wrong_owner_nodes.index!(&.kind.method_def?)
-    method_node = wrong_owner_nodes[method_index]
-    wrong_owner_nodes[method_index] = method_while_copy_node(
-      method_node,
-      method_node.children,
-      AdamasV2::SyntaxNodeKind::FunctionDef,
-      method_node.end_span
-    )
-    owner_offender = AdamasV2.method_while_first_unadmitted_for_spec(tree.revision, wrong_owner_nodes, tree.root)
-    owner_offender.should_not be_nil
-    owner_offender.not_nil!.ref.should eq(return_node.ref)
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "forged-callable-kind") do |node|
+        if node.ref == method_node.ref
+          method_while_copy_node(
+            node, node.children, AdamasV2::SyntaxNodeKind::FunctionDef, node.end_span
+          )
+        else
+          node
+        end
+      end
+    end
   end
 
   it "rejects a forged While end that hides a control token between method statements" do
@@ -539,9 +533,23 @@ describe "method-body while boundary" do
     source = File.read(fixture)
     result = method_while_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-    expect_raises(ArgumentError) do
-      method_while_assert_forged_outer_end_gap_rejected!(result.tree.not_nil!)
-    end
+    method_while_assert_forged_outer_end_gap_rejected!(result.tree.not_nil!)
+  end
+
+  it "rejects an unrepresented end in the generic MethodBody Expressions separator" do
+    source = <<-CRYSTAL
+      class MethodWhileHiddenEndSeparatorProbe
+        def run : Int32
+          while true
+            return 1
+          end
+                    0
+        end
+      end
+      CRYSTAL
+    result = method_while_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    method_while_assert_unrepresented_end_gap_rejected!(result.tree.not_nil!)
   end
 
   it "accepts complete comment and semicolon separators on the Return statement route" do

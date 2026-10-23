@@ -1,23 +1,6 @@
 require "../spec_helper"
 require "./syntax_tree_mutation_helpers"
 
-module AdamasV2
-  # Exercise the complete-tree Return/While refusal pass against deliberately
-  # forged parent routes without publishing a malformed SyntaxTree.
-  def self.common_definition_header_first_unadmitted_for_spec(
-    revision : SourceRevision,
-    nodes : Array(SyntaxNode),
-    root : NodeRef,
-  ) : SyntaxNode?
-    ReturnWhileOwnershipValidator.new(
-      revision,
-      nodes,
-      root,
-      IfChainSourceIndex.new(revision)
-    ).first_unadmitted
-  end
-end
-
 private def common_definition_header_parse(source : String, label : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("common-definition-header", "mem://common-definition-header/#{label}", "root"),
@@ -68,6 +51,94 @@ private def common_definition_header_copy_node(
     node.multi_assignment_layout,
     external_parameter_name: node.external_parameter_name
   )
+end
+
+# Build a root-last canonical tree whose source-backed callable is nested under
+# an Expressions node instead of being a direct root member. SyntaxTree must
+# reject it through the existing root-callable owner authentication.
+private def common_definition_header_nest_root_callable(
+  tree : AdamasV2::SyntaxTree,
+  callable : AdamasV2::SyntaxNode,
+  label : String,
+) : AdamasV2::SyntaxTree
+  root = tree.resolve(tree.root)
+  root.kind.expressions?.should be_true
+  root.children.size.should eq(3)
+  root.children[1].should eq(callable.ref)
+  following_ref = root.children[2]
+  following = tree.resolve(following_ref)
+  following.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  callable.span.end_byte.should be <= following.span.start_byte
+  old_root_index = tree.root.index.to_i32
+  new_arena = AdamasV2::ArenaId.create(tree.revision, label)
+  callable_ref = AdamasV2::NodeRef.new(new_arena, callable.ref.index)
+  following_node_ref = AdamasV2::NodeRef.new(new_arena, following_ref.index)
+  wrapper_ref = AdamasV2::NodeRef.new(new_arena, old_root_index.to_i64)
+  new_root_ref = AdamasV2::NodeRef.new(new_arena, (old_root_index + 1).to_i64)
+  wrapper_span = AdamasV2::SourceSpan.new(
+    tree.revision, callable.span.start_byte, following.span.end_byte
+  )
+  nodes = [] of AdamasV2::SyntaxNode
+
+  tree.nodes.each_with_index do |node, index|
+    next if index == old_root_index
+    children = node.children.map { |child| AdamasV2::NodeRef.new(new_arena, child.index) }
+    nodes << AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(new_arena, index.to_i64),
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span,
+      node.multi_assignment_layout,
+      external_parameter_name: node.external_parameter_name
+    )
+  end
+
+  nodes << AdamasV2::SyntaxNode.new(
+    wrapper_ref,
+    AdamasV2::SyntaxNodeKind::Expressions,
+    wrapper_span,
+    nil,
+    nil,
+    [callable_ref, following_node_ref]
+  )
+  root_children = [
+    AdamasV2::NodeRef.new(new_arena, root.children.first.index),
+    wrapper_ref,
+  ]
+  nodes << AdamasV2::SyntaxNode.new(
+    new_root_ref,
+    root.kind,
+    root.span,
+    root.name,
+    root.value,
+    root_children,
+    root.call_form,
+    root.name_span,
+    root.path_is_absolute,
+    root.is_struct,
+    root.is_abstract,
+    root.visibility,
+    root.end_span,
+    root.integer_literal,
+    root.block_parameters,
+    root.header_span,
+    root.multi_assignment_layout,
+    external_parameter_name: root.external_parameter_name
+  )
+  new_root_ref.index.should eq(nodes.size.to_i64 - 1)
+  AdamasV2::SyntaxTree.new(tree.revision, new_arena, new_root_ref, nodes)
 end
 
 describe "shared definition headers" do
@@ -530,7 +601,8 @@ describe "shared definition headers" do
     common_definition_header_assert_span(
       result, returned.span, source.index("return 1").not_nil!.to_i64, "return 1"
     )
-    AdamasV2.common_definition_header_first_unadmitted_for_spec(tree.revision, tree.nodes, tree.root).should be_nil
+    tree.nodes.count(&.kind.return?).should eq(1)
+    tree.root.index.should eq(tree.nodes.size.to_i64 - 1)
   end
 
   it "refuses a projected root MethodDef in scalar lowering with its source span" do
@@ -584,29 +656,12 @@ describe "shared definition headers" do
     root = tree.resolve(tree.root)
     root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
     definition = tree.nodes.find(&.kind.function_def?).not_nil!
-    return_node = tree.nodes.find(&.kind.return?).not_nil!
 
-    forged_nodes = tree.nodes
-    wrapper_ref = AdamasV2::NodeRef.new(tree.arena_id, forged_nodes.size.to_i64)
-    wrapper = AdamasV2::SyntaxNode.new(
-      wrapper_ref,
-      AdamasV2::SyntaxNodeKind::Call,
-      definition.span,
-      "forged_wrapper",
-      nil,
-      [definition.ref],
-      AdamasV2::CallForm::Implicit
-    )
-    root_children = root.children
-    definition_slot = root_children.index(definition.ref).not_nil!
-    root_children[definition_slot] = wrapper_ref
-    forged_nodes[root.ref.index.to_i32] = common_definition_header_copy_node(root, root_children)
-    forged_nodes << wrapper
-    owner_offender = AdamasV2.common_definition_header_first_unadmitted_for_spec(
-      tree.revision, forged_nodes, tree.root
-    )
-    owner_offender.should_not be_nil
-    owner_offender.not_nil!.ref.should eq(return_node.ref)
+    expect_raises(ArgumentError) do
+      common_definition_header_nest_root_callable(
+        tree, definition, "nested-root-function-owner"
+      )
+    end
 
     foreign_revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("common-definition-header-foreign-root", "mem://common-definition-header/foreign-root", "root"),
@@ -640,6 +695,27 @@ describe "shared definition headers" do
     end
   end
 
+  it "authenticates scalar root FunctionDef ownership without Return or While" do
+    source = "0\ndef scalar() : Int32\n  1\nend\n2\n"
+    result = common_definition_header_parse(source, "scalar-root-function-owner-forgery")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    definition = tree.nodes.find(&.kind.function_def?).not_nil!
+    signature = tree.resolve(definition.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    body = tree.resolve(definition.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    body.children.size.should eq(1)
+    tree.resolve(body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    error = expect_raises(ArgumentError) do
+      common_definition_header_nest_root_callable(
+        tree, definition, "nested-scalar-root-function-owner"
+      )
+    end
+    error.message.should eq("FunctionDef must be a source-authenticated root callable")
+  end
+
   it "rejects forged root MethodDef owner, revision, and end-boundary routes" do
     source = "0\ndef transfer\n  while true\n    return 1\n  end\nend\n2\n"
     result = common_definition_header_parse(source, "root-method-return-owner-forgery")
@@ -648,29 +724,12 @@ describe "shared definition headers" do
     root = tree.resolve(tree.root)
     root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
     method = tree.nodes.find(&.kind.method_def?).not_nil!
-    return_node = tree.nodes.find(&.kind.return?).not_nil!
 
-    forged_nodes = tree.nodes
-    wrapper_ref = AdamasV2::NodeRef.new(tree.arena_id, forged_nodes.size.to_i64)
-    wrapper = AdamasV2::SyntaxNode.new(
-      wrapper_ref,
-      AdamasV2::SyntaxNodeKind::Call,
-      method.span,
-      "forged_wrapper",
-      nil,
-      [method.ref],
-      AdamasV2::CallForm::Implicit
-    )
-    root_children = root.children
-    method_slot = root_children.index(method.ref).not_nil!
-    root_children[method_slot] = wrapper_ref
-    forged_nodes[root.ref.index.to_i32] = common_definition_header_copy_node(root, root_children)
-    forged_nodes << wrapper
-    owner_offender = AdamasV2.common_definition_header_first_unadmitted_for_spec(
-      tree.revision, forged_nodes, tree.root
-    )
-    owner_offender.should_not be_nil
-    owner_offender.not_nil!.ref.should eq(return_node.ref)
+    expect_raises(ArgumentError) do
+      common_definition_header_nest_root_callable(
+        tree, method, "nested-root-method-owner"
+      )
+    end
 
     foreign_revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("common-definition-header-foreign-method", "mem://common-definition-header/foreign-method", "root"),
@@ -710,7 +769,6 @@ describe "shared definition headers" do
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
     method = tree.nodes.find { |node| node.kind.method_def? && node.name == "transfer" }.not_nil!
-    return_node = tree.nodes.find(&.kind.return?).not_nil!
 
     comment_name_start = source.index("#transfer").not_nil!.to_i64 + 1
     forged_name_span = AdamasV2::SourceSpan.new(
@@ -718,16 +776,15 @@ describe "shared definition headers" do
       comment_name_start,
       comment_name_start + "transfer".bytesize.to_i64
     )
-    forged_nodes = tree.nodes
-    forged_nodes[method.ref.index.to_i32] = common_definition_header_copy_node(
-      method, name_span: forged_name_span
-    )
-
-    owner_offender = AdamasV2.common_definition_header_first_unadmitted_for_spec(
-      tree.revision, forged_nodes, tree.root
-    )
-    owner_offender.should_not be_nil
-    owner_offender.not_nil!.ref.should eq(return_node.ref)
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "root-method-name-in-comment") do |node|
+        if node.ref == method.ref
+          common_definition_header_copy_node(node, name_span: forged_name_span)
+        else
+          node
+        end
+      end
+    end
   end
 
   it "rejects a malformed formal list without publishing a partial tree" do

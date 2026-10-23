@@ -28,26 +28,23 @@ The final paired three-case separator discriminator was accepted by Pin and proj
 
 ## Common control-transfer expressions (2026-10-23; VERIFIED within bounded scope)
 
-Return, Break, and Next share expression parsing with source-role-specific
-handling for recursive ternary arms, macro/interpolation bodies, and ordinary
-enum methods. Existing source-owner checks remain authoritative. Root adversary
-review is ROBUST within these bounded parser and regression checks only.
-
-The integrated suite, including focused regressions, passed 3,620 examples
-with no failures, errors, pending examples, or timeout. The pinned 36-path
-format check passed with unchanged inputs. Supplemental31 observed 20
-`Complete`, 6 `Rejected`, and 5 `Unsupported` candidate rows against 24 Pin
-accepts and 7 Pin syntax exceptions. Fifteen completed rows included Return;
-there were no mismatches in per-row Return counts, payload classes, or exact
-spans. This does not establish Break/Next shape parity or whole-AST parity.
-
-The source capture processed 215 units (99 `Complete`, 116 `Unsupported`, 0
-`Rejected`), preserved all 98 prior `Complete` units, and advanced
-`syntax_node.cr` from `Unsupported` to `Complete` as the only status change.
-Capture status is `Stable` / closure `Rejected` / `NotReady`; it is not source
-closure. No full Crystal compatibility, semantic or native execution, source
-closure, or bootstrap claim is admitted. See the [control-expression SDD and
-receipts](docs/COMMON_CONTROL_EXPRESSION_SDD.md) and [focused regressions](spec/frontend/common_control_expression_spec.cr).
+Return, Break, and Next use shared expression parsing with source-authenticated
+spans and sibling separators. The ReturnWhile ancestry-policy rejection has
+been removed; root callable ownership remains independently authenticated, and
+the Proc-literal owner refusal remains. The bounded full suite passed 3,622
+examples with no failures/errors/pending. In a 33-row Pin comparison, candidate
+status was 24 `Complete`, 6 `Rejected`, and 3 `Unsupported` against 26 Pin
+accepts and 7 syntax exceptions; every candidate Complete was Pin-accepted.
+Pin accepted both targeted sources as Crystal `Def` declarations, including
+one same-line legacy typed-root form; the candidate retained the corresponding
+root `FunctionDef` and ordinary `MethodDef` projections. The paired probe's
+inherited `semantic_scope` label is stale; its rows measure declarations, not
+Return/Begin/Yield. These checks do not establish full Crystal compatibility,
+full AST parity, transfer legality, native execution, source closure, or
+bootstrap. See the [SDD and bounded receipts](docs/COMMON_CONTROL_EXPRESSION_SDD.md),
+[full-suite receipt](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/runs/run-20261023T223606Z-35782/receipt.json>),
+[33-row comparison](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/paired-after-gap-01/run-01/result.json>),
+and [declaration controls](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/same-line-method-compat-20261023-01/run-01/result.json>).
 
 ## Current bounded parser boundary (2026-10-22; VERIFIED within scope)
 

@@ -164,7 +164,7 @@ describe "Return with postfix If/Unless inside While" do
     newline_error.message.not_nil!.should eq("if requires a validated postfix or legacy block layout")
   end
 
-  it "rejects postfix Return borrowed from a callback owner" do
+  it "admits the Pin-accepted postfix Return in a callback under While" do
     source = <<-CRYSTAL
       class PostfixReturnCallbackProbe
         def run(index : Int32) : Tuple(Int32, Int32)?
@@ -178,8 +178,39 @@ describe "Return with postfix If/Unless inside While" do
       end
       CRYSTAL
     result = postfix_return_while_parse(source, "callback-owner")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.root.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    postfix_return_while_assert_postfix_return(result, "if")
+
+    tree = result.tree.not_nil!
+    returned = tree.nodes.find!(&.kind.return?)
+    control = tree.nodes.find! do |node|
+      node.kind.if? && node.children.includes?(returned.ref)
+    end
+    block = tree.nodes.find! do |node|
+      node.kind.block? && node.children.includes?(control.ref)
+    end
+    call_block = tree.nodes.find! do |node|
+      node.kind.call_with_block? && node.children.includes?(block.ref)
+    end
+    postfix_return_while_text(result, call_block.span).should eq("each do
+        return 7 if index > 1
+      end")
+
+    cursor = call_block
+    reached_while = false
+    tree.nodes.size.times do
+      break if cursor.ref == tree.root
+      cursor = tree.nodes.find! { |node| node.children.includes?(cursor.ref) }
+      if cursor.kind.while?
+        reached_while = true
+        postfix_return_while_text(result, cursor.span).should eq("while index > 0
+      each do
+        return 7 if index > 1
+      end
+    end")
+        break
+      end
+    end
+    reached_while.should be_true
   end
 end

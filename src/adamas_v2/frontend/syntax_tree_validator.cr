@@ -112,8 +112,6 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        @if_chain_source_index.not_nil!,
-        @prefix_loop_source_shape_validator.not_nil!,
       )
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @shape_validator = SyntaxNodeShapeValidator.new(
@@ -224,10 +222,6 @@ module AdamasV2
         @nodes,
         @if_chain_source_index.not_nil!
       ).validate_ownership!
-
-      # Return/While is a method-statement route only. Its If/elsif edges are
-      # checked here after the complete source chain has sealed its exact refs.
-      @root_callable_owner_validator.not_nil!.validate_ownership!(parent_index, if_chain_members)
 
       receiver_brace_members = ReceiverBracePostfixControlOwnerValidator.new(
         @revision,
@@ -788,6 +782,10 @@ module AdamasV2
             owner_facts[index] = visibility_owner_validator.validate!(index, member_index, parent_index)
           else
             raise ArgumentError.new("receiver-bearing MethodDef must be a direct NominalBody member")
+          end
+        elsif node.kind.function_def?
+          unless @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(index, parent_index)
+            raise ArgumentError.new("FunctionDef must be a source-authenticated root callable")
           end
         elsif node.kind.method_def?
           if receiver_free_owner_validator.valid?(index, parent_index, allow_visibility_wrapper: true)

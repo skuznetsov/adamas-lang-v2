@@ -27,7 +27,7 @@ private CASE_CONTROL_FIXTURES = [
   {id: "return-top-level", file: "return-top-level.cr", context: "top_level", bytes: 58, sha256: "aacf22a9a3d1abbc182ce801022ad967cb2b28d564ce2f4531616dc1b2f966d2", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
   {id: "return-free-function", file: "return-free-function.cr", context: "free_function", bytes: 100, sha256: "cbf61c92167c3dc545dde14fec0ea0b9492531a5cfe451705a6115dba51662a2", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
   {id: "return-callback", file: "return-callback.cr", context: "callback", bytes: 84, sha256: "d0faa0e26b9a25789ceaa22acbd6f618ad7411fbeeab249d52f94f644958384c", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
-  {id: "return-enclosing-loop", file: "return-enclosing-loop.cr", context: "enclosing_loop", bytes: 194, sha256: "cd73935b42981af7377ff9c5bd06d530e2260d38862104b6fbc895e6ea76645c", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
+  {id: "return-enclosing-loop", file: "return-enclosing-loop.cr", context: "enclosing_loop", bytes: 194, sha256: "cd73935b42981af7377ff9c5bd06d530e2260d38862104b6fbc895e6ea76645c", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
   {id: "if-method", file: "if-method.cr", context: "method", bytes: 185, sha256: "1cd79df6f34712291e73087afadea3c52d4b300c8a0ca6f1d1e36b7714c19afa", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-top-level", file: "if-top-level.cr", context: "top_level", bytes: 90, sha256: "3052a6d0c1a3d8f1b24bd915270391444c78786f228dd48e8b151c67ac838e24", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-free-function", file: "if-free-function.cr", context: "free_function", bytes: 140, sha256: "0c298ac3242030a081c5fecda1a1c42e23733fe28dfa099b70903601e2252ddd", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
@@ -330,7 +330,7 @@ private def case_control_assert_action!(source : String, revision : AdamasV2::So
   case_control_text(revision, AdamasV2::SourceSpan.new(revision, start, start + token.bytesize)).should eq(token), label
   if kind_name.in?("Break", "Next")
     case_control_assert_transfer_ancestry!(tree, action, label)
-  elsif id.in?("return-top-level", "return-callback")
+  elsif id.in?("return-top-level", "return-callback", "return-enclosing-loop")
     action.children.size.should eq(1), label
     action.span.start_byte.should eq(start), label
     case_control_text(revision, action.span).should eq("return 1"), label
@@ -339,6 +339,7 @@ private def case_control_assert_action!(source : String, revision : AdamasV2::So
     case_control_text(revision, value.span).should eq("1"), label
     value.span.validate_for!(revision)
     action.span.validate_for!(revision)
+    case_control_assert_transfer_ancestry!(tree, action, label) if id == "return-enclosing-loop"
   end
 
   if id.in?("if-callback", "unless-callback")

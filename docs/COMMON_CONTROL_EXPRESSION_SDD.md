@@ -20,50 +20,47 @@ string-interpolation bodies use local, source-authenticated body roles. Macro
 closing delimiters terminate an empty transfer payload. These rules do not
 make transfers ordinary values in value-required contexts.
 
-Existing source-owner checks remain authoritative. Root transfer syntax does
-not grant callable, loop, callback, or call-block ownership and does not imply
-native support. Ordinary enum methods use direct `EnumDef` body ownership;
-receiver-qualified root methods remain refused. `ControlFlowParser` continues
-to own While and Until. No type checking, code generation, runtime execution,
-source closure, or bootstrap behavior is included.
+Source authenticity, unique parentage, expression spans, and complete sibling
+separators remain checked by the shared tree validators. Root callable ownership
+is authenticated independently of Return/While ancestry. Removing the
+ReturnWhile ancestry policy admits the measured source-backed While/Until and
+callback forms without proving transfer legality. The separate Proc-literal
+owner refusal remains. `ControlFlowParser` owns While and Until; native transfer
+lowering, type checking, runtime execution, source closure, and bootstrap are
+outside this syntax slice.
 
 ## Verification
 
-The integrated full suite, including the focused regressions, passed 3,620
-examples with 0 failures, 0 errors, and 0 pending examples; it exited 0 without
-timeout. The [receipt](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/tools/runs/run-20261023T213340Z-51438/receipt.json>)
-(SHA-256 `fd27076cf14c4fbb81f3e5647e3f8a002a493bf9df1adca25ae7cfd31f0809bf`)
-and [suite output](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/tools/runs/run-20261023T213340Z-51438/suite.stdout.log>)
-record this run. The [independent bounded audit](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/audit-v44-final.md>)
-(SHA-256 `df044e377858dbf1798e4d0da90415943091500080186f487f1a7b132d4ded13`)
-confirmed the full input/post and Pin maps, all 36 approved overlays, and empty
-process groups/runtime cleanup.
+The bounded full suite passed 3,622 examples with 0 failures, errors, or
+pending examples on base commit `70630ceaa87eb912ada642373bc3ce801b562c4c`
+plus the eight reviewed source/spec overlays. The [receipt](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/runs/run-20261023T223606Z-35782/receipt.json>)
+(SHA-256 `7aaf6634342c5b87e6f53448442b847ffe6f0462b60705f85d24b8536d85ccf7`)
+and [suite output](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/runs/run-20261023T223606Z-35782/suite.stdout.log>)
+record the run; the selected input map was unchanged and owned runtime/process
+resources were removed.
 
-The pinned `crystal tool format --check` passed on the exact 36 owned Crystal
-paths; input hashes were unchanged. See the [format result](</opt/mldata_ssd/adamas-v2/common-control-expression-format-check-36-20261023-01/run-01/result.json>).
+The 33-row after-policy pair observed 24 candidate `Complete`, 6 `Rejected`,
+and 3 `Unsupported`, against 26 Pin accepts and 7 syntax exceptions. All
+candidate Complete rows were Pin-accepted; four previously Unsupported rows
+became Complete. The remaining Unsupported rows include the independent
+Proc-literal owner refusal. The [result](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/paired-after-gap-01/run-01/result.json>)
+records stable inputs and the 225-entry candidate source map.
 
-The bounded supplemental 31-row comparison observed 20 candidate `Complete`,
-6 `Rejected`, and 5 `Unsupported`; Pin accepted 24 and raised syntax exceptions
-for 7. All 20 candidate `Complete` rows were Pin-accepted. Fifteen completed
-rows included Return nodes; their per-row node counts, projected payload
-classes, and exact Return/payload spans had no mismatches. This does not
-establish Break/Next shape parity or whole-AST equivalence. See the
-[supplemental result](</opt/mldata_ssd/adamas-v2/common-return-context-closure-supplement-20261023-01/revision-02/run-01/result.json>).
+A separate two-case Pin check accepted both the same-line legacy typed root
+`FunctionDef` and the ordinary newline-separated `MethodDef` with a typed
+parameter and without a result restriction; the candidate produced those
+respective declaration forms. Its inherited `semantic_scope` label mentions
+Return/Begin/Yield, but the measured rows are the two declaration controls. See
+the [result](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/same-line-method-compat-20261023-01/run-01/result.json>).
 
-The bounded source capture processed 215 units: 99 `Complete`, 116
-`Unsupported`, and 0 `Rejected`. It preserved all 98 prior `Complete` units;
-`syntax_node.cr` advanced from `Unsupported` to `Complete` as the only status
-change. The capture is `Stable` / closure `Rejected` / `NotReady`, not source
-closure. Root checked the 225 live source hashes, prior units and Complete
-statuses, diagnostics, and process cleanup. See the [capture report](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/capture/capture-01/probe-report.json>)
-(SHA-256 `7849ca359a996f3dd572f1855026d35dde9fea6073f0c8cc89b393b67cfc6906`),
-[capture receipt](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/capture/capture-01/receipt.json>)
-(SHA-256 `ac916b51fd0e4fab91d70f15f47e914b843276eaa6f050430cdd349e08e0b0c3`),
-and [225-input source map](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/capture/capture-01/repository-source-map.json>)
-(SHA-256 `41ddc4ac75b34d8e5686a479fd8b79319fd0da49764c7e877d6b84fc9632342e`).
+A prior V44 parse-only CompileSession capture was Stable / NotReady across 215
+reachable units (99 `Complete`, 116 `Unsupported`, 0 `Rejected`) ([report](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/capture/capture-01/probe-report.json>)).
+The combined V45 refresh for the integrated parser remains pending; V44 does
+not measure this removal.
 
-Root adversary review is **ROBUST within these bounded parser and regression
-checks**. This does not establish full Crystal compatibility, full AST parity,
-transfer legality, native execution, source closure, or bootstrap. Refresh the
-paired observations and capture after parser, owner, fixture, or Pin changes.
-The current regression suite is [common_control_expression_spec.cr](../spec/frontend/common_control_expression_spec.cr).
+The portable rerun DoD is `python3.12 -I -B -S scripts/test.py --crystal <pinned-crystal> --temp-root <physical-SSD-temp-root>`, expected to report 3,622 examples with 0 failures, errors, or pending at the verified source state.
+Root adversary review is ROBUST within parser and source-owner tests only, not
+for the Crystal language as a whole. These finite status and declaration
+observations are not full AST parity or full Crystal compatibility. No semantic
+legality, native execution, source closure, or bootstrap claim follows. Refresh
+after parser, ownership, fixture, or Pin changes.

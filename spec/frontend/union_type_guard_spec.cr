@@ -1509,7 +1509,7 @@ describe "UnionType/GroupedType ownership guards" do
     error = expect_raises(ArgumentError) do
       union_type_guard_wrap_root(tree, AdamasV2::SyntaxNodeKind::MethodBody, [definition.ref], definition.span)
     end
-    error.message.not_nil!.should contain("recursive type constructors must occupy a type child slot")
+    error.message.not_nil!.should contain("FunctionDef must be a source-authenticated root callable")
   end
 
   it "rejects a FunctionDef under a nested Expressions owner" do

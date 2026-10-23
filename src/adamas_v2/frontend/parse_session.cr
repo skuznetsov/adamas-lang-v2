@@ -20,7 +20,6 @@ module AdamasV2
     @has_is_a_predicate : Bool
     @has_generic_application_node : Bool
     @has_proc_literal_node : Bool
-    @has_return_node : Bool
     @proc_literal_body_depth : Int32
     @loop_transfer_method_host : Bool
     @loop_transfer_direct_root : Bool
@@ -47,7 +46,6 @@ module AdamasV2
       @has_is_a_predicate = false
       @has_generic_application_node = false
       @has_proc_literal_node = false
-      @has_return_node = false
       @proc_literal_body_depth = 0
       @loop_transfer_method_host = false
       @loop_transfer_direct_root = false
@@ -313,7 +311,6 @@ module AdamasV2
       @has_generic_application_node = true if kind.generic_application?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
-      @has_return_node = true if kind.return?
       ref
     end
 
@@ -652,16 +649,6 @@ module AdamasV2
              exception_handler_owner
            ).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
-        end
-      end
-      if @has_return_node
-        if offender = ReturnWhileOwnershipValidator.new(
-             @revision,
-             nodes,
-             root,
-             IfChainSourceIndex.new(@revision)
-           ).first_unadmitted
-          unsupported(offender.span, "Return inside While requires a source-authenticated callable statement owner")
         end
       end
       if @has_generic_application_node
