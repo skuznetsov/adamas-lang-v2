@@ -37,6 +37,7 @@ module AdamasV2
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::PointerOf,
+        SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case)
     end
@@ -1052,6 +1053,7 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
+        SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication) || call_block_expression?(node)
     end
 

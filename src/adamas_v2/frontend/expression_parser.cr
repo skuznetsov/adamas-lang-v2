@@ -3,7 +3,7 @@ module AdamasV2
   # expression parser and caller-supplied statement continuations as statements.
   private class ExpressionParser
     @session : ParseSession
-    @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, NodeRef?)?
+    @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, ExpressionParseContext, NodeRef?)?
     @prefix_statement_slot : StatementSlot?
     @prefix_statement_start_byte : Int64?
     @statement_slot : StatementSlot?
@@ -39,11 +39,12 @@ module AdamasV2
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
     @proc_body_statements : StatementContinuation
+    @macro_expressions : MacroExpressionParser
 
     def initialize(
       @session : ParseSession,
       proc_body_statements : StatementContinuation? = nil,
-      @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, NodeRef?)? = nil,
+      @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, ExpressionParseContext, NodeRef?)? = nil,
     )
       @prefix_statement_slot = nil
       @prefix_statement_start_byte = nil
@@ -63,7 +64,7 @@ module AdamasV2
       @plain_assignments = PlainAssignmentParser.new(@session)
       @range_expressions = RangeExpressionParser.new(
         @session,
-        ->(value : ExpressionValue) { materialize_expression_value(value) }
+        ->(value : ExpressionValue, expression_context : ExpressionParseContext) { materialize_expression_value(value, expression_context) }
       )
       @common_transfers = CommonTransferAtomParser.new(@session)
       @pointer_of = PointerOfParser.new(@session)
@@ -92,7 +93,16 @@ module AdamasV2
         @session,
         ->(context : StatementContext, expression_context : ExpressionParseContext) { parse_atom_with_postfix(context, expression_context) },
         ->(receiver : NodeRef, context : StatementContext, expression_context : ExpressionParseContext) { parse_receiver_postfix(receiver, context, expression_context) },
-        ->(value : ExpressionValue) { materialize_expression_value(value) }
+        ->(value : ExpressionValue, expression_context : ExpressionParseContext) { materialize_expression_value(value, expression_context) }
+      )
+      @macro_expressions = MacroExpressionParser.new(
+        @session,
+        ->(context : StatementContext, expression_context : ExpressionParseContext) do
+          parse(context, expression_parse_context: expression_context)
+        end,
+        ->(context : StatementContext, slot : StatementSlot, expression_context : ExpressionParseContext) do
+          parse_macro_statement(context, slot, expression_context)
+        end
       )
     end
 
@@ -105,7 +115,7 @@ module AdamasV2
 
     def parse(
       context : StatementContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
       statement_slot : StatementSlot? = nil,
       root_local_assignment_rhs : PlainAssignmentRhs? = nil,
       instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
@@ -149,7 +159,7 @@ module AdamasV2
     private def parse_inner(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
       invocation_start_byte : Int64? = nil,
       root_local_assignment_rhs : PlainAssignmentRhs? = nil,
       instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
@@ -158,7 +168,7 @@ module AdamasV2
         @session.with_empty_typed_hash_preflight do
           value = @session.with_ternary_delimiters do
             first_endpoint = true
-            parsed = @range_expressions.parse(context) do
+            parsed = @range_expressions.parse(context, expression_parse_context) do
               if first_endpoint
                 first_endpoint = false
                 parse_or(context, expression_parse_context, not_operand_finisher)
@@ -168,7 +178,7 @@ module AdamasV2
             end
             if question = @session.current_token
               if question.kind.question?
-                condition = materialize_expression_value(parsed)
+                condition = materialize_expression_value(parsed, expression_parse_context)
                 @transfer_entry_guard.reject_direct_transfer_expression!(condition, "ternary condition")
                 parsed = ExpressionValue.node(@ternary_parser.parse_after_condition(
                   condition,
@@ -207,10 +217,10 @@ module AdamasV2
                   ->(rhs_context : StatementContext) { parse(rhs_context, expression_parse_context: expression_parse_context) }
                 ))
               else
-                value = ExpressionValue.node(materialize_expression_value(value))
+                value = ExpressionValue.node(materialize_expression_value(value, expression_parse_context))
               end
             else
-              value = ExpressionValue.node(materialize_expression_value(value))
+              value = ExpressionValue.node(materialize_expression_value(value, expression_parse_context))
             end
           end
 
@@ -243,7 +253,7 @@ module AdamasV2
             end
           end
 
-          expression = materialize_expression_value(value)
+          expression = materialize_expression_value(value, expression_parse_context)
           if operator = @op_assignments.operator_after_ignored
             left_node = @session.node_for(expression)
             if left_node.kind.call? &&
@@ -285,17 +295,24 @@ module AdamasV2
     # A leading-dot call has a distinct receiver role in a subject-bearing
     # When condition. Parse exactly its root call here; do not seed the
     # ordinary receiver-postfix loop, which would silently admit a suffix chain.
-    def parse_when_condition(context : StatementContext) : NodeRef
+    def parse_when_condition(
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : NodeRef
       if token = @session.expression_start_item(context).as?(ParseToken)
-        return parse_when_implicit_receiver_call(token, context) if token.kind.dot?
+        return parse_when_implicit_receiver_call(token, context, expression_parse_context) if token.kind.dot?
       end
-      parse(context)
+      parse(context, expression_parse_context: expression_parse_context)
     end
 
-    private def parse_when_implicit_receiver_call(dot : ParseToken, context : StatementContext) : NodeRef
+    private def parse_when_implicit_receiver_call(
+      dot : ParseToken,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
       @session.consume_item
       name = @session.current_token
-      unless name && generic_receiver_method_name?(name)
+      unless name && generic_receiver_method_name?(name, expression_parse_context.macro_names?)
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after the When receiver dot")
       end
@@ -345,10 +362,10 @@ module AdamasV2
     private def parse_ternary_arm(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
       @session.with_empty_typed_hash_preflight do
         @session.with_ternary_delimiters do
-          value = @range_expressions.parse(context) { parse_or(context, expression_parse_context) }
+          value = @range_expressions.parse(context, expression_parse_context) { parse_or(context, expression_parse_context) }
           if question = @session.current_token
             if question.kind.question?
-              condition = materialize_expression_value(value)
+              condition = materialize_expression_value(value, expression_parse_context)
               @transfer_entry_guard.reject_direct_transfer_expression!(condition, "ternary condition")
               value = ExpressionValue.node(@ternary_parser.parse_after_condition(
                 condition,
@@ -365,7 +382,7 @@ module AdamasV2
               "assignment cannot be an ungrouped ternary arm"
             )
           end
-          expression = materialize_expression_value(value)
+          expression = materialize_expression_value(value, expression_parse_context)
           reject_empty_typed_collection_operator_composition!(expression)
           expression
         end
@@ -378,12 +395,29 @@ module AdamasV2
       end
     end
 
-    def parse_proc_literal_atom(token : ParseToken, context : StatementContext) : NodeRef
-      @proc_literals.parse(token, context)
+    def parse_proc_literal_atom(
+      token : ParseToken,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : NodeRef
+      @proc_literals.parse(token, context, expression_parse_context.statement_continuation_or(@proc_body_statements))
     end
 
     def parse_admitted_super_call(token : ParseToken, context : StatementContext) : NodeRef
       parse_direct_call(token, context, ExpressionParseContext.new)
+    end
+
+    private def parse_macro_statement(
+      context : StatementContext,
+      slot : StatementSlot,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
+      parse_statement(
+        context,
+        @proc_body_statements,
+        statement_slot: slot,
+        expression_parse_context: expression_parse_context
+      )
     end
 
     def parse_statement(
@@ -397,6 +431,7 @@ module AdamasV2
       instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
       statement_slot : StatementSlot? = nil,
       call_block_body_context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
     ) : NodeRef
       class_variable_op_assignments = if allow_class_variable_op_assignments.nil?
                                         allow_specialized_assignments
@@ -409,20 +444,35 @@ module AdamasV2
           return parse_class_variable_op_assignment(target, operator, context)
         end
       end
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+      not_operand_finisher : NotOperandFinisher? = nil
       body_context = call_block_body_context || (context.method_body? ? context : nil)
+      base_expression_context = expression_parse_context || ExpressionParseContext.new
+      body_statements = base_expression_context.statement_continuation_or(statements)
       if token = expression_start
         if token.kind.bang?
-          not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block, body_context) }
+          not_operand_finisher = ->(operand : NodeRef, attachment_context : ExpressionParseContext) do
+            attach_call_block(
+              operand,
+              attachment_context.statement_continuation_or(statements),
+              allow_call_block,
+              body_context
+            )
+          end
         end
       end
       expression_parse_context = if body_context
-                                   ExpressionParseContext.new(
-                                     DoAttachmentBoundary::AttachHere,
-                                     ->(node : NodeRef) { attach_call_block(node, statements, allow_call_block, body_context) }
+                                   base_expression_context.with_call_block_attachment(
+                                     ->(node : NodeRef, attachment_context : ExpressionParseContext) do
+                                       attach_call_block(
+                                         node,
+                                         attachment_context.statement_continuation_or(statements),
+                                         allow_call_block,
+                                         body_context
+                                       )
+                                     end
                                    )
                                  else
-                                   ExpressionParseContext.new
+                                   base_expression_context
                                  end
       expression = parse(
         context,
@@ -439,7 +489,7 @@ module AdamasV2
         return expression
       end
 
-      attach_call_block(expression, statements, allow_call_block, body_context)
+      attach_call_block(expression, body_statements, allow_call_block, body_context)
     end
 
     private def root_assignment_skips_call_block?(
@@ -466,34 +516,50 @@ module AdamasV2
       statements : StatementContinuation,
       allow_call_block : Bool,
       call_block_body_context : StatementContext? = nil,
+      enclosing_expression_context : ExpressionParseContext? = nil,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
-        not_operand_finisher : Proc(NodeRef, NodeRef)? = nil
+        not_operand_finisher : NotOperandFinisher? = nil
         body_context = call_block_body_context || (context.method_body? ? context : nil)
+        base_expression_context = enclosing_expression_context || ExpressionParseContext.new
+        body_statements = base_expression_context.statement_continuation_or(statements)
         if token = @session.current_token
           if token.kind.bang?
-            not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block, body_context) }
+            not_operand_finisher = ->(operand : NodeRef, attachment_context : ExpressionParseContext) do
+              attach_call_block(
+                operand,
+                attachment_context.statement_continuation_or(statements),
+                allow_call_block,
+                body_context
+              )
+            end
           end
         end
         expression_parse_context = if body_context
-                                     ExpressionParseContext.new(
-                                       DoAttachmentBoundary::AttachHere,
-                                       ->(node : NodeRef) { attach_call_block(node, statements, allow_call_block, body_context) }
+                                     base_expression_context.with_call_block_attachment(
+                                       ->(node : NodeRef, attachment_context : ExpressionParseContext) do
+                                         attach_call_block(
+                                           node,
+                                           attachment_context.statement_continuation_or(statements),
+                                           allow_call_block,
+                                           body_context
+                                         )
+                                       end
                                      )
                                    else
-                                     ExpressionParseContext.new
+                                     base_expression_context
                                    end
         @transfer_entry_guard.reject_leading_transfer!(context, "condition")
         expression = with_brace_call_blocks_suppressed do
           parse(context, not_operand_finisher, expression_parse_context: expression_parse_context)
         end
         braced = @receiver_brace_postfix_controls.attach(expression, context, allow_call_block) do |brace_body_context|
-          with_brace_call_blocks_suppressed { parse(brace_body_context) }
+          with_brace_call_blocks_suppressed { parse(brace_body_context, expression_parse_context: expression_parse_context) }
         end
         if braced != expression
           braced
         else
-          attach_call_block(expression, statements, allow_call_block, body_context)
+          attach_call_block(expression, body_statements, allow_call_block, body_context)
         end
       end
     end
@@ -587,7 +653,7 @@ module AdamasV2
     private def parse_or(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = parse_and(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
@@ -595,9 +661,9 @@ module AdamasV2
         @session.consume_item
         skip_logical_continuation_trivia!
         ensure_logical_operand_after!(operator, context)
-        left = materialize_expression_value(expression)
+        left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
-        right = materialize_expression_value(parse_and(context, expression_parse_context))
+        right = materialize_expression_value(parse_and(context, expression_parse_context), expression_parse_context)
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
         expression = ExpressionValue.node(@session.append(
@@ -612,7 +678,7 @@ module AdamasV2
     private def parse_and(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = parse_relational(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
@@ -620,9 +686,9 @@ module AdamasV2
         @session.consume_item
         skip_logical_continuation_trivia!
         ensure_logical_operand_after!(operator, context)
-        left = materialize_expression_value(expression)
+        left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
-        right = materialize_expression_value(parse_relational(context, expression_parse_context))
+        right = materialize_expression_value(parse_relational(context, expression_parse_context), expression_parse_context)
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
         expression = ExpressionValue.node(@session.append(
@@ -665,16 +731,16 @@ module AdamasV2
     private def parse_relational(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = parse_equality(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
         @session.consume_item
-        left = materialize_expression_value(expression)
+        left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
-        right = materialize_expression_value(parse_equality(context, expression_parse_context))
+        right = materialize_expression_value(parse_equality(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
       expression
@@ -683,16 +749,16 @@ module AdamasV2
     private def parse_equality(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = parse_bitwise_and(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         @session.consume_item
-        left = materialize_expression_value(expression)
+        left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
-        right = materialize_expression_value(parse_bitwise_and(context, expression_parse_context))
+        right = materialize_expression_value(parse_bitwise_and(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
       expression
@@ -701,16 +767,16 @@ module AdamasV2
     private def parse_bitwise_and(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = parse_shift_left(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         @session.consume_item
-        left = materialize_expression_value(expression)
+        left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
-        right = materialize_expression_value(parse_shift_left(context, expression_parse_context))
+        right = materialize_expression_value(parse_shift_left(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
       expression
@@ -719,22 +785,27 @@ module AdamasV2
     private def parse_shift_left(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = @arithmetic.parse(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.shift_left?
         @session.consume_item
-        left = materialize_expression_value(expression)
+        left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
-        right = materialize_expression_value(@arithmetic.parse(context, expression_parse_context))
+        right = materialize_expression_value(@arithmetic.parse(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
       expression
     end
 
     private def parse_atom_with_postfix(context : StatementContext, expression_parse_context : ExpressionParseContext) : ExpressionValue
+      if target = @session.expression_start_token(context)
+        if expression_parse_context.macro_names? && target.kind.instance_variable? && target.value == "@type"
+          @session.unsupported(target.span, "actual @type inside a macro expression requires unrepresented macro-definition state")
+        end
+      end
       if target = pending_assignment_target(context)
         return target
       end
@@ -797,8 +868,10 @@ module AdamasV2
       end
 
       case token.kind
+      when .macro_control_open?, .macro_output_open?
+        @macro_expressions.parse(token, context, expression_parse_context)
       when .proc_arrow?
-        parse_proc_literal_atom(token, context)
+        parse_proc_literal_atom(token, context, expression_parse_context)
       when .char_literal?
         @session.consume_item
         @session.append(SyntaxNodeKind::CharLiteral, token.span, value: token.value)
@@ -809,6 +882,9 @@ module AdamasV2
         @session.consume_item
         @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
       when .instance_variable?
+        if expression_parse_context.macro_names? && token.value == "@type"
+          @session.unsupported(token.span, "actual @type inside a macro expression requires unrepresented macro-definition state")
+        end
         @session.consume_item
         @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
       when .class_variable?
@@ -875,12 +951,14 @@ module AdamasV2
                 @prefix_statement_slot = nil
                 @prefix_statement_start_byte = nil
               end
-              if expression = control_expression.call(token, context, statement_slot)
+              if expression = control_expression.call(token, context, statement_slot, expression_parse_context)
                 return expression
               end
             end
           end
-          if ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)
+          if expression_parse_context.macro_names? && token.value == "nil?"
+            parse_name_atom(token, context, expression_parse_context)
+          elsif ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)
             parse_name_atom(token, context, expression_parse_context)
           else
             @session.unsupported(token.span, "keyword expression is outside the method expression slice")
@@ -904,7 +982,7 @@ module AdamasV2
       context : StatementContext,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
-      materialize_expression_value(parse_receiver_postfix_value(ExpressionValue.node(initial), context, expression_parse_context))
+      materialize_expression_value(parse_receiver_postfix_value(ExpressionValue.node(initial), context, expression_parse_context), expression_parse_context)
     end
 
     private def parse_receiver_postfix_value(
@@ -929,7 +1007,7 @@ module AdamasV2
               end
             end
           end
-          expression_ref = materialize_expression_value(expression)
+          expression_ref = materialize_expression_value(expression, expression_parse_context)
         end
 
         reject_empty_typed_hash_postfix!(expression_ref)
@@ -957,9 +1035,11 @@ module AdamasV2
           next
         end
 
-        if predicate = @nil_predicates.parse_after(expression_ref, @session.number_literal?(expression_ref))
-          expression = ExpressionValue.node(predicate)
-          next
+        unless expression_parse_context.macro_names?
+          if predicate = @nil_predicates.parse_after(expression_ref, @session.number_literal?(expression_ref))
+            expression = ExpressionValue.node(predicate)
+            next
+          end
         end
 
         if cast = @casts.parse_after(expression_ref)
@@ -980,7 +1060,12 @@ module AdamasV2
                 @session.unsupported(opening.span, "brace CallWithBlock must follow its callee on the same line")
               end
 
-              expression = ExpressionValue.node(@brace_call_blocks.parse(expression_ref, opening, context, @proc_body_statements))
+              expression = ExpressionValue.node(@brace_call_blocks.parse(
+                expression_ref,
+                opening,
+                context,
+                expression_parse_context.statement_continuation_or(@proc_body_statements)
+              ))
               next
             end
           end
@@ -1022,7 +1107,7 @@ module AdamasV2
           ))
           next
         end
-        unless name && generic_receiver_method_name?(name)
+        unless name && generic_receiver_method_name?(name, expression_parse_context.macro_names?)
           if @session.in_receiver_shorthand_body? && name && name.value.in?("as", "is_a?", "responds_to?")
             @session.unsupported(name.span, "special receiver shorthand suffix is outside the admitted expression slice")
           end
@@ -1123,7 +1208,10 @@ module AdamasV2
         @statement_start_byte == token.span.start_byte
     end
 
-    private def materialize_expression_value(value : ExpressionValue) : NodeRef
+    private def materialize_expression_value(
+      value : ExpressionValue,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : NodeRef
       value.materialize do |target|
         case target.kind
         when .index?
@@ -1131,7 +1219,7 @@ module AdamasV2
           @index_reads.publish(access)
         when .local?
           token = target.token || raise ArgumentError.new("local expression target is missing its token")
-          parse_name(token)
+          parse_name(token, expression_parse_context)
         when .instance_variable?
           token = target.token || raise ArgumentError.new("instance-variable expression target is missing its token")
           @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
@@ -1217,9 +1305,9 @@ module AdamasV2
       end
     end
 
-    private def generic_receiver_method_name?(token : ParseToken) : Bool
+    private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
       token.kind.identifier? ||
-        (token.kind.keyword? && !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))
+        (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?")))
     end
 
     private def parse_direct_call(
@@ -1482,7 +1570,12 @@ module AdamasV2
           inner,
           context,
           ->(condition_context : StatementContext) do
-            parse_condition_with_call_block(condition_context, @proc_body_statements, false)
+            parse_condition_with_call_block(
+              condition_context,
+              expression_parse_context.statement_continuation_or(@proc_body_statements),
+              false,
+              enclosing_expression_context: expression_parse_context
+            )
           end
         )
         @session.skip_horizontal_and_comments
@@ -1511,7 +1604,14 @@ module AdamasV2
       end
     end
 
-    private def parse_name(token : ParseToken) : NodeRef
+    private def parse_name(
+      token : ParseToken,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : NodeRef
+      if expression_parse_context.macro_names?
+        return @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+      end
+
       state = @session.binding_state(token.value)
       if state.try(&.initializing?)
         @session.reject(token.span, ParseIssueCode::SelfInitialization, "#{token.value} is read before initialization")
@@ -1533,7 +1633,7 @@ module AdamasV2
         parse_command_call(token, context, expression_parse_context)
       else
         @session.consume_item
-        parse_name(token)
+        parse_name(token, expression_parse_context)
       end
     end
 

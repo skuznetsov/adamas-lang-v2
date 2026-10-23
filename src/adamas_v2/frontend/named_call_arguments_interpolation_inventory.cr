@@ -129,8 +129,10 @@ module AdamasV2
     PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
 
     @revision : SourceRevision
+    @macro_marker_source_index : MacroMarkerSourceIndex?
 
     def initialize(@revision : SourceRevision)
+      @macro_marker_source_index = nil
     end
 
     def scan_quoted(start : Int64, quote : UInt8, end_byte : Int64) : NamedCallArgumentsLiteralScanFact
@@ -377,7 +379,16 @@ module AdamasV2
             cursor += width
           end
         else
-          if byte.in?(0x20_u8, 0x09_u8, 0x0c_u8, 0x0a_u8, 0x0d_u8)
+          marker_kind = if byte.in?(0x7b_u8, 0x25_u8)
+                          macro_marker_kind_at(cursor, cursor + 2)
+                        else
+                          nil
+                        end
+          if marker_kind && marker_kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroControlClose)
+            return {cursor, ranges, false} if cursor + 2 > scope_end
+            cursor += 2
+            frame.last_can_end = !marker_kind.macro_control_open?
+          elsif byte.in?(0x20_u8, 0x09_u8, 0x0c_u8, 0x0a_u8, 0x0d_u8)
             if byte.in?(0x0a_u8, 0x0d_u8)
               if byte == 0x0d_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x0a_u8
                 return {cursor, ranges, false} if cursor + 2 > scope_end
@@ -517,7 +528,16 @@ module AdamasV2
         token_start = cursor
         text = ""
         identifier = false
-        if byte == 0x22_u8
+        marker_kind = if byte.in?(0x7b_u8, 0x25_u8)
+                        macro_marker_kind_at(cursor, cursor + 2)
+                      else
+                        nil
+                      end
+        if marker_kind && marker_kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroControlClose)
+          return {tokens, atoms, nested_ranges, false} if cursor + 2 > end_byte
+          text = String.new(bytes[cursor.to_i32...(cursor + 2).to_i32])
+          cursor += 2
+        elsif byte == 0x22_u8
           fact = scan_quoted(cursor, byte, end_byte)
           return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
@@ -584,6 +604,18 @@ module AdamasV2
         line_before = false
       end
       {tokens, atoms, nested_ranges, true}
+    end
+
+    private def macro_marker_kind_at(start_byte : Int64, end_byte : Int64) : LexTokenKind?
+      return nil unless end_byte == start_byte + 2 && end_byte <= @revision.byte_size
+      first = @revision.byte_at(start_byte)
+      second = @revision.byte_at(start_byte + 1)
+      return nil unless (first == 0x7b_u8 && second == 0x25_u8) ||
+                        (first == 0x25_u8 && second == 0x7d_u8)
+
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      kind = index.token_at(start_byte, end_byte)
+      kind if kind.try(&.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroControlClose))
     end
 
     private def keyword_token?(tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32, spelling : String) : Bool

@@ -6,14 +6,14 @@ module AdamasV2
     @session : ParseSession
     @parse_atom_with_postfix : Proc(StatementContext, ExpressionParseContext, ExpressionValue)
     @parse_receiver_postfix : Proc(NodeRef, StatementContext, ExpressionParseContext, NodeRef)
-    @materialize : Proc(ExpressionValue, NodeRef)
+    @materialize : Proc(ExpressionValue, ExpressionParseContext, NodeRef)
     @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(
       @session : ParseSession,
       @parse_atom_with_postfix : Proc(StatementContext, ExpressionParseContext, ExpressionValue),
       @parse_receiver_postfix : Proc(NodeRef, StatementContext, ExpressionParseContext, NodeRef),
-      @materialize : Proc(ExpressionValue, NodeRef),
+      @materialize : Proc(ExpressionValue, ExpressionParseContext, NodeRef),
     )
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
@@ -21,7 +21,7 @@ module AdamasV2
     def parse(
       context : StatementContext,
       expression_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       parse_sum(context, expression_context, not_operand_finisher)
     end
@@ -29,7 +29,7 @@ module AdamasV2
     private def parse_sum(
       context : StatementContext,
       expression_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       expression = parse_product(context, expression_context, not_operand_finisher)
       loop do
@@ -40,9 +40,9 @@ module AdamasV2
           @session.consume_item
           @session.skip_horizontal_and_comments
           ensure_operand_after!(operator)
-          left = @materialize.call(expression)
+          left = @materialize.call(expression, expression_context)
           @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-          right = @materialize.call(parse_product(context, expression_context))
+          right = @materialize.call(parse_product(context, expression_context), expression_context)
           left_span = @session.span_for(left)
           right_span = @session.span_for(right)
           if @session.unparenthesized_command_call?(left) && left_span.end_byte < operator.span.start_byte &&
@@ -56,7 +56,7 @@ module AdamasV2
         elsif signed_integer_token?(operator)
           sign = operator.value.byte_slice(0, 1)
           sign_span = @session.source_span(operator.span.start_byte, operator.span.start_byte + 1)
-          left = @materialize.call(expression)
+          left = @materialize.call(expression, expression_context)
           left_span = @session.span_for(left)
           if @session.unparenthesized_command_call?(left) && left_span.end_byte < operator.span.start_byte
             @session.unsupported(sign_span, "signed argument call syntax is outside the method expression slice")
@@ -67,7 +67,7 @@ module AdamasV2
           right = @session.with_scan_decision(LexScanDecision::IndexRead) do
             @parse_receiver_postfix.call(right, context, expression_context)
           end
-          right = @materialize.call(parse_product_tail(ExpressionValue.node(right), context, expression_context))
+          right = @materialize.call(parse_product_tail(ExpressionValue.node(right), context, expression_context), expression_context)
           expression = ExpressionValue.node(append_operator_call(sign, sign_span, left, right))
         else
           break
@@ -79,7 +79,7 @@ module AdamasV2
     private def parse_product(
       context : StatementContext,
       expression_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
       parse_product_tail(parse_unary_or_atom(context, expression_context, not_operand_finisher), context, expression_context)
     end
@@ -102,9 +102,9 @@ module AdamasV2
             end
           end
           ensure_operand_after!(operator)
-          left = @materialize.call(expression)
+          left = @materialize.call(expression, expression_context)
           @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-          right = @materialize.call(parse_unary_or_atom(context, expression_context))
+          right = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
           expression = ExpressionValue.node(append_operator_call(operator.value, operator.span, left, right))
           next
         end
@@ -115,9 +115,9 @@ module AdamasV2
         @session.consume_item
         @session.skip_horizontal_and_comments
         ensure_operand_after!(operator)
-        left = @materialize.call(expression)
+        left = @materialize.call(expression, expression_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-        right = @materialize.call(parse_unary_or_atom(context, expression_context))
+        right = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
         splat_call_receiver = @session.unparenthesized_command_call?(left) || @session.local_variable?(left)
@@ -133,7 +133,7 @@ module AdamasV2
     private def parse_unary_or_atom(
       context : StatementContext,
       expression_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)? = nil,
+      not_operand_finisher : NotOperandFinisher? = nil,
       finish_atom_for_not : Bool = false,
     ) : ExpressionValue
       if operator = @session.expression_start_token(context)
@@ -146,7 +146,7 @@ module AdamasV2
       end
       atom = @parse_atom_with_postfix.call(context, expression_context)
       if finish_atom_for_not && not_operand_finisher
-        ExpressionValue.node(not_operand_finisher.call(@materialize.call(atom)))
+        ExpressionValue.node(not_operand_finisher.call(@materialize.call(atom, expression_context), expression_context))
       else
         atom
       end
@@ -156,7 +156,7 @@ module AdamasV2
       operator : ParseToken,
       context : StatementContext,
       expression_context : ExpressionParseContext,
-      not_operand_finisher : Proc(NodeRef, NodeRef)?,
+      not_operand_finisher : NotOperandFinisher?,
     ) : ExpressionValue
       @session.with_nesting(operator.span, "unary not") do
         @session.consume_item
@@ -164,7 +164,7 @@ module AdamasV2
         ensure_not_operand_after!(operator, context)
         @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand_value = parse_unary_or_atom(context, expression_context, not_operand_finisher, true)
-        operand = @materialize.call(operand_value)
+        operand = @materialize.call(operand_value, expression_context)
         operand_span = @session.span_for(operand)
         ExpressionValue.node(@session.append(
           SyntaxNodeKind::Not,
@@ -209,7 +209,7 @@ module AdamasV2
         @session.skip_horizontal_and_comments
         ensure_operand_after!(operator)
         @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
-        operand = @materialize.call(parse_unary_or_atom(context, expression_context))
+        operand = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
         if @session.contains_receiver_shorthand_marker?(operand)
           @session.unsupported(operator.span, "unary operators with receiver shorthand are outside the method expression slice")
         end

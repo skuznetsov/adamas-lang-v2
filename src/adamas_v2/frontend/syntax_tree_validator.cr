@@ -111,6 +111,7 @@ module AdamasV2
         @nodes,
         call_block_source_shape_validator,
         @prefix_loop_source_shape_validator.not_nil!,
+        source_layout: @layout,
       )
       @nodes.each do |node|
         node_refs = node.children
@@ -124,6 +125,7 @@ module AdamasV2
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
       validate_method_signature_body_separators!
+      MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
 
       TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
 

@@ -1,0 +1,487 @@
+require "../spec_helper"
+
+private def macro_expression_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def macro_expression_source_only_tree(source : String, label : String) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/source-only/#{label}", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "source-only-#{label}")
+  root = AdamasV2::NodeRef.new(arena, 0_i64)
+  nop = AdamasV2::SyntaxNode.new(
+    root,
+    AdamasV2::SyntaxNodeKind::Nop,
+    AdamasV2::SourceSpan.new(revision, 0_i64, 0_i64),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, root, [nop])
+end
+
+private def macro_expression_expect_incomplete_marker_scan(source : String, label : String) : Nil
+  error = expect_raises(ArgumentError) do
+    macro_expression_source_only_tree(source, label)
+  end
+  error.message.should eq("macro ownership requires a complete scanner pass"), label
+end
+
+private def macro_expression_expect_forged_wrapper_without_openers(label : String) : Nil
+  source = " item "
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/forged/#{label}", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "forged-wrapper-#{label}")
+  child_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  root = AdamasV2::NodeRef.new(arena, 1_i64)
+  child = AdamasV2::SyntaxNode.new(
+    child_ref,
+    AdamasV2::SyntaxNodeKind.parse("Var"),
+    AdamasV2::SourceSpan.new(revision, 1_i64, 5_i64),
+    "item",
+    nil,
+    [] of AdamasV2::NodeRef,
+    nil,
+    AdamasV2::SourceSpan.new(revision, 1_i64, 5_i64)
+  )
+  wrapper = AdamasV2::SyntaxNode.new(
+    root,
+    AdamasV2::SyntaxNodeKind.parse("MacroOutputExpression"),
+    AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64),
+    nil,
+    nil,
+    [child_ref]
+  )
+  expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(revision, arena, root, [child, wrapper])
+  end
+end
+
+private def macro_expression_complete!(source : String, label : String) : AdamasV2::SyntaxTree
+  result = macro_expression_parse(source, label)
+  detail = result.issue.try { |issue| "#{issue.code}: #{issue.message} at #{issue.range.inspect}" }
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+  result.issue.should be_nil, label
+  result.tree.not_nil!
+end
+
+private def macro_expression_text(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  node.span.validate_for!(tree.revision)
+  String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+end
+
+private def macro_expression_find!(tree : AdamasV2::SyntaxTree, kind_name : String) : AdamasV2::SyntaxNode
+  matches = tree.nodes.select { |node| node.kind.to_s == kind_name }
+  matches.size.should eq(1), "expected one #{kind_name} node"
+  matches.first
+end
+
+private def macro_expression_expect_no_tree(source : String, label : String) : AdamasV2::ParseResult
+  result = macro_expression_parse(source, label)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+  result.tree.should be_nil, label
+  result.issue.should_not be_nil, label
+  result
+end
+
+private def macro_expression_expect_unsupported(source : String, label : String) : Nil
+  result = macro_expression_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
+  result.tree.should be_nil, label
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
+end
+
+private def macro_expression_copy(
+  node : AdamasV2::SyntaxNode,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
+  span : AdamasV2::SourceSpan = node.span,
+  children : Array(AdamasV2::NodeRef) = node.children,
+  name : String? = node.name,
+  value : String? = node.value,
+  call_form : AdamasV2::CallForm? = node.call_form,
+  name_span : AdamasV2::SourceSpan? = node.name_span,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    kind,
+    span,
+    name,
+    value,
+    children,
+    call_form,
+    name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span,
+    node.multi_assignment_layout
+  )
+end
+
+private def macro_expression_tree_nodes_with(
+  tree : AdamasV2::SyntaxTree,
+  replacement : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  nodes = tree.nodes
+  nodes[replacement.ref.index.to_i32] = replacement
+  nodes
+end
+
+private def macro_expression_subtree_tree(
+  tree : AdamasV2::SyntaxTree,
+  root : AdamasV2::SyntaxNode,
+  label : String,
+) : AdamasV2::SyntaxTree
+  source_nodes = tree.nodes
+  selected = [] of Int32
+  pending = [root.ref.index.to_i32]
+  until pending.empty?
+    index = pending.pop
+    next if selected.includes?(index)
+
+    selected << index
+    source_nodes[index].children.each { |child| pending << child.index.to_i32 }
+  end
+
+  ordered_indices = selected.sort
+  arena = AdamasV2::ArenaId.create(tree.revision, "macro-expression-subtree-#{label}")
+  refs = {} of Int32 => AdamasV2::NodeRef
+  ordered_indices.each_with_index do |old_index, new_index|
+    refs[old_index] = AdamasV2::NodeRef.new(arena, new_index.to_i64)
+  end
+
+  nodes = ordered_indices.map do |old_index|
+    node = source_nodes[old_index]
+    children = node.children.map { |child| refs[child.index.to_i32] }
+    AdamasV2::SyntaxNode.new(
+      refs[old_index],
+      node.kind,
+      node.span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      node.end_span,
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span,
+      node.multi_assignment_layout
+    )
+  end
+
+  AdamasV2::SyntaxTree.new(tree.revision, arena, refs[root.ref.index.to_i32], nodes)
+end
+
+private def macro_expression_reject_forged_tree(
+  tree : AdamasV2::SyntaxTree,
+  nodes : Array(AdamasV2::SyntaxNode),
+  label : String,
+) : Nil
+  error = expect_raises(ArgumentError) do
+    AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
+  end
+  error.message.should_not be_nil, label
+  error.message.not_nil!.should_not be_empty, label
+end
+
+describe "macro expression wrapper source integrity" do
+  it "publishes one source-owned child for control and output wrappers" do
+    [
+      {"control", "{% macro_name %}\n", "MacroExpression", "macro_name"},
+      {"output", "{{ macro_name }}\n", "MacroOutputExpression", "macro_name"},
+    ].each do |label, source, wrapper_kind, child_text|
+      tree = macro_expression_complete!(source, "single-#{label}")
+      wrapper = macro_expression_find!(tree, wrapper_kind)
+      wrapper.children.size.should eq(1), label
+      macro_expression_text(tree, wrapper).should eq(source.rstrip), label
+      child = tree.resolve(wrapper.children.first)
+      macro_expression_text(tree, child).should eq(child_text), label
+      child.span.start_byte.should be >= wrapper.span.start_byte, label
+      child.span.end_byte.should be <= wrapper.span.end_byte, label
+      child.kind.var?.should be_true, label
+      child.name.should eq("macro_name"), label
+    end
+  end
+
+  it "shares assignment bindings with the enclosing source sequence" do
+    [
+      {"control", "{% macro_bound = 1 %}\nmacro_bound\n", "MacroExpression"},
+      {"output", "{{ macro_bound = 1 }}\nmacro_bound\n", "MacroOutputExpression"},
+    ].each do |label, source, wrapper_kind|
+      tree = macro_expression_complete!(source, "binding-#{label}")
+      wrapper = macro_expression_find!(tree, wrapper_kind)
+      wrapper.children.size.should eq(1), label
+      assignment = tree.resolve(wrapper.children.first)
+      assignment.kind.assign?.should be_true, label
+      assignment.children.size.should eq(2), label
+      target = tree.resolve(assignment.children.first)
+      target.kind.var?.should be_true, label
+      target.name.should eq("macro_bound"), label
+      value = tree.resolve(assignment.children.last)
+      value.kind.to_s.should eq("NumberLiteral"), label
+      value.value.should eq("1"), label
+
+      following_read = tree.nodes.find do |node|
+        node.kind.var? && node.name == "macro_bound" && node.span.start_byte >= wrapper.span.end_byte
+      end.not_nil!
+      macro_expression_text(tree, following_read).should eq("macro_bound"), label
+    end
+  end
+
+  it "restores ordinary name classification after a macro wrapper" do
+    source = "{% macro_only_name %}\nmacro_only_name\n"
+    tree = macro_expression_complete!(source, "macro-name-mode-restoration")
+    wrapper = macro_expression_find!(tree, "MacroExpression")
+    macro_child = tree.resolve(wrapper.children.first)
+    macro_child.kind.var?.should be_true
+    macro_child.name.should eq("macro_only_name")
+
+    following = tree.nodes.find do |node|
+      node.kind.call? && node.name == "macro_only_name" && node.span.start_byte >= wrapper.span.end_byte
+    end.not_nil!
+    macro_expression_text(tree, following).should eq("macro_only_name")
+  end
+
+  it "keeps a control sequence inside its wrapper and preserves the following sibling" do
+    source = "{% macro_sequence = 1; macro_sequence %}\nmacro_sequence\n"
+    tree = macro_expression_complete!(source, "control-sequence-and-sibling")
+    wrapper = macro_expression_find!(tree, "MacroExpression")
+    wrapper.children.size.should eq(1)
+    sequence = tree.resolve(wrapper.children.first)
+    sequence.kind.to_s.should eq("Expressions")
+    sequence.children.size.should eq(2)
+    assignment = tree.resolve(sequence.children.first)
+    assignment.kind.assign?.should be_true
+    sequence_read = tree.resolve(sequence.children.last)
+    sequence_read.kind.var?.should be_true
+    sequence_read.name.should eq("macro_sequence")
+
+    following_read = tree.nodes.find do |node|
+      node.kind.var? && node.name == "macro_sequence" && node.span.start_byte >= wrapper.span.end_byte
+    end.not_nil!
+    macro_expression_text(tree, following_read).should eq("macro_sequence")
+    following_read.span.start_byte.should be > wrapper.span.end_byte
+  end
+
+  it "represents an empty control wrapper with one empty child" do
+    source = "{% %}\n"
+    tree = macro_expression_complete!(source, "empty-control-wrapper")
+    wrapper = macro_expression_find!(tree, "MacroExpression")
+    wrapper.children.size.should eq(1)
+    tree.resolve(wrapper.children.first).kind.to_s.should eq("Nop")
+    macro_expression_text(tree, wrapper).should eq("{% %}")
+  end
+
+  it "rejects malformed openers, mismatched closers, and missing closes without publishing a tree" do
+    [
+      {"wrong-output-close", "{{ 1 %}\n"},
+      {"wrong-control-close", "{% 1 }}\n"},
+      {"missing-output-close-before-sibling", "{{ 1 }\n2\n"},
+      {"missing-control-close-before-sibling", "{% 1 %\n2\n"},
+      {"crossed-nested-delimiters", "{{ [1, {2, 3] }}\n"},
+    ].each do |label, source|
+      result = macro_expression_expect_no_tree(source, label)
+      result.issue.not_nil!.range.validate_for!(result.revision)
+    end
+  end
+
+  it "keeps output mode to one expression and refuses nested macro wrappers" do
+    [
+      {"output-sequence", "{{ left; right }}\n"},
+      {"nested-output-in-output", "{{ {{ inner_name }} }}\n"},
+      {"nested-control-in-output", "{{ {% inner_name %} }}\n"},
+    ].each do |label, source|
+      macro_expression_expect_no_tree(source, label)
+    end
+  end
+
+  it "keeps unmodeled control forms and context-sensitive macro type queries tree-free" do
+    macro_expression_expect_unsupported("{% if ready? %}yes{% else %}no{% end %}\n", "control-flow-body")
+    macro_expression_expect_unsupported("{{ return 1 }}\n", "return-in-output")
+    macro_expression_expect_unsupported("def macro_host\n  {{ @type }}\nend\n", "method-macro-type-query")
+    macro_expression_expect_unsupported("def macro_host\n  {{ \"\#{@type}\" }}\nend\n", "interpolated-macro-type-query")
+  end
+
+  it "accepts text that merely spells the context-sensitive macro type name" do
+    source = "{{ \"@type\" }}\n"
+    tree = macro_expression_complete!(source, "macro-type-text")
+    wrapper = macro_expression_find!(tree, "MacroOutputExpression")
+    wrapper.children.size.should eq(1)
+    literal = tree.resolve(wrapper.children.first)
+    literal.kind.to_s.should eq("StringLiteral")
+    macro_expression_text(tree, literal).should eq("\"@type\"")
+  end
+
+  it "requires exact wrapper ancestry for macro-contained aggregates and scalar nodes" do
+    cases = [
+      {"tuple", "{{ {1, 2} }}", "MacroOutputExpression", "TupleLiteral"},
+      {"array", "{{ [1, 2] }}", "MacroOutputExpression", "NonemptyArrayLiteral"},
+      {"hash", "{{ {1 => 2} }}", "MacroOutputExpression", "NonemptyHashLiteral"},
+      {"output-number", "{{ 1 }}", "MacroOutputExpression", "NumberLiteral"},
+      {"output-variable", "{{ item }}", "MacroOutputExpression", "Var"},
+      {"control-number", "{% 1 %}", "MacroExpression", "NumberLiteral"},
+      {"control-variable", "{% item %}", "MacroExpression", "Var"},
+    ]
+
+    cases.each do |label, source, wrapper_kind, body_kind|
+      tree = macro_expression_complete!(source, "owned-#{label}")
+      wrapper = macro_expression_find!(tree, wrapper_kind)
+      body = tree.resolve(wrapper.children.first)
+      body.kind.to_s.should eq(body_kind), label
+      wrapper.span.start_byte.should eq(0_i64), label
+      wrapper.span.end_byte.should eq(source.bytesize.to_i64), label
+
+      expect_raises(ArgumentError) do
+        macro_expression_subtree_tree(tree, body, "wrapperless-#{label}")
+      end
+    end
+
+    empty_control = macro_expression_complete!("{% %}\n", "owned-empty-control")
+    control = macro_expression_find!(empty_control, "MacroExpression")
+    empty_body = empty_control.resolve(control.children.first)
+    empty_body.kind.nop?.should be_true
+    empty_body.span.start_byte.should eq(control.span.end_byte - 2)
+    empty_body.span.end_byte.should eq(empty_body.span.start_byte)
+    expect_raises(ArgumentError) do
+      macro_expression_subtree_tree(empty_control, empty_body, "wrapperless-empty-control")
+    end
+  end
+
+  it "keeps marker-looking text inside ordinary strings and comments outside macro ownership" do
+    source = "text = \"{{ 1 }}\"\n# {{ {1, 2} }}\nvalue = [3, 4]\n"
+    tree = macro_expression_complete!(source, "opaque-marker-text")
+    tree.nodes.any? { |node| node.kind.macro_expression? || node.kind.macro_output_expression? }.should be_false
+    tree.nodes.any? { |node| node.kind.nonempty_array_literal? }.should be_true
+  end
+
+  it "treats opener-free source as a complete empty macro inventory" do
+    interpolation_open = String.build do |builder|
+      builder << '#' << '{'
+    end
+    [
+      {"close-only", "# close markers: }} and %}\nvalue = 1\n"},
+      {"percent-q", "value = %q!" + interpolation_open + "yield}!\n"},
+      {"percent-Q", "value = %Q!plain text!\n"},
+      {"regex", "value = /plain text/\n"},
+    ].each do |label, source|
+      tree = macro_expression_source_only_tree(source, "opener-free-#{label}")
+      tree.resolve(tree.root).kind.nop?.should be_true, label
+    end
+  end
+
+  it "keeps opener-looking bytes and typed openers fail-closed after unsupported scanner context" do
+    [
+      {"opaque-percent-q", "value = %q!{{!\n"},
+      {"typed-opener-before-unsupported", "{{ item }}\nvalue = %q!plain!\n"},
+      {"typed-opener-after-unsupported", "value = %q!plain!\n{{ item }}\n"},
+    ].each do |label, source|
+      macro_expression_expect_incomplete_marker_scan(source, "fail-closed-#{label}")
+    end
+  end
+
+  it "rejects a forged macro wrapper when no opener bytes exist" do
+    macro_expression_expect_forged_wrapper_without_openers("no-opener-source")
+  end
+
+  it "rejects forged wrapper modes, child ownership, source bounds, and metadata" do
+    control_tree = macro_expression_complete!("{% item %}\n", "forged-control-donor")
+    control = macro_expression_find!(control_tree, "MacroExpression")
+    output_kind = AdamasV2::SyntaxNodeKind.parse("MacroOutputExpression")
+    wrong_mode = macro_expression_copy(control, kind: output_kind)
+    macro_expression_reject_forged_tree(
+      control_tree,
+      macro_expression_tree_nodes_with(control_tree, wrong_mode),
+      "control wrapper cannot claim output mode"
+    )
+
+    output_tree = macro_expression_complete!("{{ item }}\n", "forged-output-donor")
+    output = macro_expression_find!(output_tree, "MacroOutputExpression")
+    control_kind = AdamasV2::SyntaxNodeKind.parse("MacroExpression")
+    wrong_output_mode = macro_expression_copy(output, kind: control_kind)
+    macro_expression_reject_forged_tree(
+      output_tree,
+      macro_expression_tree_nodes_with(output_tree, wrong_output_mode),
+      "output wrapper cannot claim control mode"
+    )
+
+    body = control_tree.resolve(control.children.first)
+    body.kind.var?.should be_true
+    body.name.should eq("item")
+    macro_expression_text(control_tree, body).should eq("item")
+    counterfeit_call = macro_expression_copy(
+      body,
+      kind: AdamasV2::SyntaxNodeKind::Call,
+      call_form: AdamasV2::CallForm::Implicit,
+      name_span: body.span
+    )
+    macro_expression_reject_forged_tree(
+      control_tree,
+      macro_expression_tree_nodes_with(control_tree, counterfeit_call),
+      "macro body cannot change name classification while retaining its source"
+    )
+
+    shorter = macro_expression_copy(
+      control,
+      span: AdamasV2::SourceSpan.new(control_tree.revision, control.span.start_byte, control.span.end_byte - 1)
+    )
+    macro_expression_reject_forged_tree(
+      control_tree,
+      macro_expression_tree_nodes_with(control_tree, shorter),
+      "wrapper cannot omit its authenticated close"
+    )
+
+    metadata = macro_expression_copy(control, name: "forged-wrapper-name")
+    macro_expression_reject_forged_tree(
+      control_tree,
+      macro_expression_tree_nodes_with(control_tree, metadata),
+      "wrapper cannot carry unrelated name metadata"
+    )
+
+    sibling_tree = macro_expression_complete!("{% a %}\nb\n", "forged-child-donor")
+    sibling_wrapper = macro_expression_find!(sibling_tree, "MacroExpression")
+    sibling = sibling_tree.nodes.find do |node|
+      node.kind.call? && node.name == "b"
+    end.not_nil!
+    sibling.kind.call?.should be_true
+    sibling.name.should eq("b")
+    macro_expression_text(sibling_tree, sibling).should eq("b")
+    sibling.span.start_byte.should be > sibling_wrapper.span.end_byte
+    reparented = macro_expression_copy(sibling_wrapper, children: [sibling.ref])
+    macro_expression_reject_forged_tree(
+      sibling_tree,
+      macro_expression_tree_nodes_with(sibling_tree, reparented),
+      "wrapper cannot adopt a following sibling as its child"
+    )
+
+    swallowed_sibling = macro_expression_copy(
+      sibling_wrapper,
+      span: AdamasV2::SourceSpan.new(
+        sibling_tree.revision,
+        sibling_wrapper.span.start_byte,
+        sibling.span.end_byte
+      )
+    )
+    macro_expression_reject_forged_tree(
+      sibling_tree,
+      macro_expression_tree_nodes_with(sibling_tree, swallowed_sibling),
+      "wrapper cannot extend across a following sibling"
+    )
+  end
+end

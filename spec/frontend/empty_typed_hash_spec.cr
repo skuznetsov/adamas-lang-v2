@@ -214,12 +214,11 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "keeps inferred hashes, nonempty hashes, named tuples, macros, and splats outside the slice" do
+  it "keeps inferred hashes, nonempty hashes, named tuples, control macros, and splats outside the slice" do
     sources = {
       {"class Probe\n  def value\n    {}\n  end\nend\n", "inferred-empty"},
       {"class Probe\n  def value\n    {1 => 2} of Int32 => Int32\n  end\nend\n", "nonempty"},
       {"class Probe\n  def value\n    {answer: 1}\n  end\nend\n", "named-tuple"},
-      {"class Probe\n  def value\n    {{1}}\n  end\nend\n", "macro-expression"},
       {"class Probe\n  def value\n    {% if flag %}1{% end %}\n  end\nend\n", "macro-control"},
       {"class Probe\n  def value\n    {**items} of Int32 => String\n  end\nend\n", "hash-splat"},
     }
@@ -227,6 +226,29 @@ describe "empty explicitly typed hash atom" do
     sources.each do |source, label|
       empty_typed_hash_expect_not_complete(source, label)
     end
+  end
+
+  it "keeps an output macro distinct from an empty typed hash literal" do
+    source = "class Probe\n  def value\n    {{1}}\n  end\nend\n"
+    revision, result = empty_typed_hash_parse(source, "output-macro-expression")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+
+    tree = result.tree.not_nil!
+    macros = tree.nodes.select { |node| node.kind.to_s == "MacroOutputExpression" }
+    macros.size.should eq(1)
+    macro_node = macros.first
+    macro_node.span.start_byte.should eq(28_i64)
+    macro_node.span.end_byte.should eq(33_i64)
+    empty_typed_hash_source_text(revision, macro_node.span).should eq("{{1}}")
+    macro_node.children.size.should eq(1)
+
+    body = tree.resolve(macro_node.children.first)
+    body.kind.to_s.should eq("NumberLiteral")
+    body.span.start_byte.should eq(30_i64)
+    body.span.end_byte.should eq(31_i64)
+    empty_typed_hash_source_text(revision, body.span).should eq("1")
+    tree.nodes.count { |node| node.kind.to_s == "HashLiteral" }.should eq(0)
   end
 
   it "publishes recursive key and value type children in source order" do

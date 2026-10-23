@@ -55,6 +55,10 @@ module AdamasV2
     SymbolLiteral
     InclusiveRangeDelimiter
     ExclusiveRangeDelimiter
+    MacroControlOpen
+    MacroControlClose
+    MacroOutputOpen
+    MacroOutputClose
   end
 
   enum TriviaKind
@@ -316,6 +320,117 @@ module AdamasV2
     StringClose
   end
 
+  # Macro delimiters are part of parser-demand scanning only. The stack is
+  # persistent because scanner lookahead checkpoints may be restored and
+  # replayed under a different lexical context.
+  private enum LexMacroFrameKind
+    Control
+    Output
+  end
+
+  private enum LexMacroDelimiterKind
+    Parenthesis
+    Bracket
+    Brace
+  end
+
+  private class LexMacroDelimiterFrame
+    getter kind : LexMacroDelimiterKind
+    getter previous : LexMacroDelimiterFrame?
+
+    def initialize(@kind : LexMacroDelimiterKind, @previous : LexMacroDelimiterFrame?)
+    end
+  end
+
+  private class LexMacroFrame
+    getter kind : LexMacroFrameKind
+    getter open_byte : Int32
+    getter interpolation_host_open_byte : Int32?
+    getter delimiters : LexMacroDelimiterFrame?
+    getter previous : LexMacroFrame?
+
+    def initialize(
+      @kind : LexMacroFrameKind,
+      @open_byte : Int32,
+      @interpolation_host_open_byte : Int32?,
+      @delimiters : LexMacroDelimiterFrame?,
+      @previous : LexMacroFrame?,
+    )
+    end
+
+    def with_delimiter(kind : LexMacroDelimiterKind, opening : Bool) : self
+      updated = if opening
+                  LexMacroDelimiterFrame.new(kind, @delimiters)
+                elsif delimiter = @delimiters
+                  delimiter.kind == kind ? delimiter.previous : @delimiters
+                else
+                  nil
+                end
+      LexMacroFrame.new(@kind, @open_byte, @interpolation_host_open_byte, updated, @previous)
+    end
+
+    def same_frame?(other : LexMacroFrame) : Bool
+      return true if same?(other)
+      return false unless @kind == other.kind && @open_byte == other.open_byte &&
+                          @interpolation_host_open_byte == other.interpolation_host_open_byte
+      same_delimiters?(@delimiters, other.delimiters)
+    end
+
+    def delimiters_empty? : Bool
+      @delimiters.nil?
+    end
+
+    private def same_delimiters?(left : LexMacroDelimiterFrame?, right : LexMacroDelimiterFrame?) : Bool
+      loop do
+        return left.nil? && right.nil? if left.nil? || right.nil?
+        return true if left.not_nil!.same?(right.not_nil!)
+        return false unless left.not_nil!.kind == right.not_nil!.kind
+        left = left.not_nil!.previous
+        right = right.not_nil!.previous
+      end
+    end
+  end
+
+  private struct LexMacroFrameStack
+    @top : LexMacroFrame?
+
+    def initialize(@top : LexMacroFrame? = nil)
+    end
+
+    def top? : LexMacroFrame?
+      @top
+    end
+
+    def empty? : Bool
+      @top.nil?
+    end
+
+    def push(kind : LexMacroFrameKind, open_byte : Int32, interpolation_host_open_byte : Int32?) : self
+      LexMacroFrameStack.new(LexMacroFrame.new(kind, open_byte, interpolation_host_open_byte, nil, @top))
+    end
+
+    def pop : self
+      LexMacroFrameStack.new(@top.try(&.previous))
+    end
+
+    def with_delimiter(kind : LexMacroDelimiterKind, opening : Bool) : self
+      return LexMacroFrameStack.new(@top) unless frame = @top
+      LexMacroFrameStack.new(frame.with_delimiter(kind, opening))
+    end
+
+    def same?(other : self) : Bool
+      left = @top
+      right = other.@top
+      loop do
+        return left.nil? && right.nil? if left.nil? || right.nil?
+        return true if left.not_nil!.same?(right.not_nil!)
+        return false unless left.not_nil!.same_frame?(right.not_nil!)
+        left = left.not_nil!.previous
+        right = right.not_nil!.previous
+      end
+    end
+  end
+
   # A scan event intentionally carries no public item identity. IDs are
   # assigned only after the cursor has covered the complete source revision.
   private class LexScanCandidate
@@ -400,12 +515,22 @@ module AdamasV2
     getter status : LexStatus
     getter history : LexScanHistory?
     getter string_frames : LexStringFrameStack
+    getter macro_frames : LexMacroFrameStack
     getter revision_id : SourceRevisionId
     @terminal_string_error : Bool
 
     @owner_token : LexScanOwner
 
-    def initialize(@owner_token : LexScanOwner, @revision_id : SourceRevisionId, @position : Int32, @status : LexStatus, @history : LexScanHistory?, @string_frames : LexStringFrameStack = LexStringFrameStack.new, @terminal_string_error : Bool = false)
+    def initialize(
+      @owner_token : LexScanOwner,
+      @revision_id : SourceRevisionId,
+      @position : Int32,
+      @status : LexStatus,
+      @history : LexScanHistory?,
+      @string_frames : LexStringFrameStack = LexStringFrameStack.new,
+      @terminal_string_error : Bool = false,
+      @macro_frames : LexMacroFrameStack = LexMacroFrameStack.new,
+    )
     end
 
     def terminal_string_error? : Bool
@@ -421,11 +546,19 @@ module AdamasV2
       @owner_token.same?(other.@owner_token) && @revision_id == other.revision_id &&
         @position == other.position && @status == other.status &&
         @history == other.history && @string_frames.same?(other.string_frames) &&
+        @macro_frames.same?(other.macro_frames) &&
         @terminal_string_error == other.terminal_string_error?
     end
 
-    def advance(position : Int32, status : LexStatus, history : LexScanHistory?, string_frames : LexStringFrameStack, terminal_string_error : Bool = false) : LexScanCheckpoint
-      LexScanCheckpoint.new(@owner_token, @revision_id, position, status, history, string_frames, terminal_string_error)
+    def advance(
+      position : Int32,
+      status : LexStatus,
+      history : LexScanHistory?,
+      string_frames : LexStringFrameStack,
+      terminal_string_error : Bool = false,
+      macro_frames : LexMacroFrameStack = @macro_frames,
+    ) : LexScanCheckpoint
+      LexScanCheckpoint.new(@owner_token, @revision_id, position, status, history, string_frames, terminal_string_error, macro_frames)
     end
   end
 

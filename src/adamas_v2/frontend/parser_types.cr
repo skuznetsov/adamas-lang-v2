@@ -40,6 +40,7 @@ module AdamasV2
   private enum StatementBodyTerminator
     EndKeyword
     RightBrace
+    MacroControlClose
   end
 
   private alias StatementContinuation = Proc(StatementContext, StatementSlot, NodeRef)

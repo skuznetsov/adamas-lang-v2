@@ -9,6 +9,7 @@ module AdamasV2
     @context : LexScanContext
     @legacy_policy : LexerLegacyPolicy
     @string_frames : LexStringFrameStack
+    @macro_frames : LexMacroFrameStack
     @terminal_string_error : Bool
 
     def initialize(@revision : SourceRevision, @use : LexScanUse = LexScanUse::LegacyProjection)
@@ -21,6 +22,7 @@ module AdamasV2
       @context = LexScanContext.new(LexScanDecision::Legacy)
       @legacy_policy = LexerLegacyPolicy.new(@bytes)
       @string_frames = LexStringFrameStack.new
+      @macro_frames = LexMacroFrameStack.new
       @terminal_string_error = false
     end
 
@@ -33,11 +35,13 @@ module AdamasV2
       @emitted = nil
       @context = context
       @string_frames = checkpoint.string_frames
+      @macro_frames = checkpoint.macro_frames
       @terminal_string_error = false
       scan_next
       candidate = @emitted || raise ArgumentError.new("scan step did not emit a candidate")
       observe_emitted_code_brace(candidate)
-      LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history, @string_frames, @terminal_string_error))
+      observe_emitted_macro_delimiter(candidate)
+      LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history, @string_frames, @terminal_string_error, @macro_frames))
     end
 
     def scan_step(checkpoint : LexScanCheckpoint, decision : LexScanDecision) : LexScanStep
@@ -58,6 +62,10 @@ module AdamasV2
       end
 
       byte = @bytes[@position]
+      if scan_macro_wrapper_marker
+        return
+      end
+
       if byte == 0x7d_u8 && (frame = @string_frames.top?) && frame.mode.interpolation_code?
         transition = LexStringInterpolationKernel.observe_code_item(
           @string_frames,
@@ -221,6 +229,79 @@ module AdamasV2
         else
           scan_identifier_or_unsupported
         end
+      end
+    end
+
+    private def scan_macro_wrapper_marker : Bool
+      return false unless @use.parser_demand?
+
+      if macro_frame = @macro_frames.top?
+        if macro_close_belongs_to_current_host?(macro_frame) && macro_frame.delimiters_empty? &&
+           macro_frame.kind.control? && matches_ascii?(@position, "%}")
+          start = @position
+          @position += 2
+          @macro_frames = @macro_frames.pop
+          add_token(LexTokenKind::MacroControlClose, "%}", start, @position)
+          return true
+        elsif macro_close_belongs_to_current_host?(macro_frame) && macro_frame.delimiters_empty? &&
+              macro_frame.kind.output? && matches_ascii?(@position, "}}")
+          start = @position
+          @position += 2
+          @macro_frames = @macro_frames.pop
+          add_token(LexTokenKind::MacroOutputClose, "}}", start, @position)
+          return true
+        end
+      end
+
+      if matches_ascii?(@position, "{%")
+        start = @position
+        @position += 2
+        @macro_frames = @macro_frames.push(LexMacroFrameKind::Control, start, current_interpolation_opening_byte)
+        add_token(LexTokenKind::MacroControlOpen, "{%", start, @position)
+        true
+      elsif matches_ascii?(@position, "{{")
+        start = @position
+        @position += 2
+        @macro_frames = @macro_frames.push(LexMacroFrameKind::Output, start, current_interpolation_opening_byte)
+        add_token(LexTokenKind::MacroOutputOpen, "{{", start, @position)
+        true
+      else
+        false
+      end
+    end
+
+    private def current_interpolation_opening_byte : Int32?
+      if frame = @string_frames.top?
+        frame.opening_byte if frame.mode.interpolation_code?
+      end
+    end
+
+    private def macro_close_belongs_to_current_host?(macro_frame : LexMacroFrame) : Bool
+      if frame = @string_frames.top?
+        frame.mode.interpolation_code? && macro_frame.interpolation_host_open_byte == frame.opening_byte
+      else
+        macro_frame.interpolation_host_open_byte.nil?
+      end
+    end
+
+    private def observe_emitted_macro_delimiter(candidate : LexScanCandidate) : Nil
+      return if @macro_frames.empty?
+      token = candidate.token_kind
+      return unless token
+
+      case token
+      when .left_paren?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Parenthesis, true)
+      when .right_paren?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Parenthesis, false)
+      when .left_bracket?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Bracket, true)
+      when .right_bracket?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Bracket, false)
+      when .left_brace?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Brace, true)
+      when .right_brace?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Brace, false)
       end
     end
 

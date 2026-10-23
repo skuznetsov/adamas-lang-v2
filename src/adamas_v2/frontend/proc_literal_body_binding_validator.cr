@@ -14,6 +14,7 @@ module AdamasV2
     @method_depth : Int32
     @function_depth : Int32
     @multi_assignment_rhs_depth : Int32
+    @macro_name_mode_depth : Int32
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
@@ -39,6 +40,7 @@ module AdamasV2
       @method_depth = 0
       @function_depth = 0
       @multi_assignment_rhs_depth = 0
+      @macro_name_mode_depth = 0
       @active_method_body_brace_parameter_names = nil
     end
 
@@ -57,10 +59,16 @@ module AdamasV2
       when .function_def?
         walk_function(node)
       when .var?
-        if @multi_assignment_rhs_depth > 0
-          validate_local_read!(node, "Multi-assignment binding: ")
-        elsif projected_method_body_brace_name?(node.name)
-          validate_local_read!(node, "MethodBody brace CallWithBlock binding: ")
+        unless @macro_name_mode_depth > 0
+          if @multi_assignment_rhs_depth > 0
+            validate_local_read!(node, "Multi-assignment binding: ")
+          elsif projected_method_body_brace_name?(node.name)
+            validate_local_read!(node, "MethodBody brace CallWithBlock binding: ")
+          end
+        end
+      when .macro_expression?, .macro_output_expression?
+        with_macro_name_mode do
+          node.children.each { |child| walk_source(node_for(child)) }
         end
       when .proc_literal?
         walk_proc_literal(node)
@@ -682,6 +690,19 @@ module AdamasV2
         walk_source(value)
       ensure
         @multi_assignment_rhs_depth -= 1
+      end
+    end
+
+    # The wrapper kind is the immutable tree witness for macro-name mode.
+    # Keep this scoped to recursive binding replay; parser contexts remain
+    # immutable and do not depend on a ParseSession flag.
+    private def with_macro_name_mode(&block : -> T) : T forall T
+      previous_depth = @macro_name_mode_depth
+      @macro_name_mode_depth = previous_depth + 1
+      begin
+        yield
+      ensure
+        @macro_name_mode_depth = previous_depth
       end
     end
 

@@ -2,10 +2,46 @@ module AdamasV2
   private class SyntaxSourceLayout
     @prefix_not_source_index : PrefixNotSourceIndex?
     @range_lexical_facts : RevisionLexicalFacts?
+    @macro_marker_source_index : MacroMarkerSourceIndex?
 
     def initialize(@revision : SourceRevision)
       @prefix_not_source_index = nil
       @range_lexical_facts = nil
+      @macro_marker_source_index = nil
+    end
+
+    # The returned fact is revision-wide and scanner-authenticated. Incomplete
+    # scans authorize no marker lookup, even for an earlier valid-looking pair.
+    def valid_macro_marker_token?(start_byte : Int64, end_byte : Int64, expected_kind : LexTokenKind) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index.complete? && index.token_at(start_byte, end_byte) == expected_kind
+    end
+
+    def valid_macro_marker_pair?(
+      open_start : Int64,
+      open_end : Int64,
+      close_start : Int64,
+      close_end : Int64,
+      open_kind : LexTokenKind,
+      close_kind : LexTokenKind,
+    ) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index.matching_macro_pair?(open_start, open_end, close_start, close_end, open_kind, close_kind)
+    end
+
+    def contains_macro_marker?(start_byte : Int64, end_byte : Int64) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index.contains_marker?(start_byte, end_byte)
+    end
+
+    def macro_marker_scan_complete? : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index.complete?
+    end
+
+    def enclosing_macro_marker_interval(start_byte : Int64, end_byte : Int64) : MacroMarkerSourceInterval?
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index.enclosing_macro_interval(start_byte, end_byte)
     end
 
     # Authenticates the byte at +bang_start+ as an authored prefix token.

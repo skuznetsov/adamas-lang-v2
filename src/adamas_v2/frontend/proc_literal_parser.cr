@@ -15,18 +15,22 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
-    def parse(arrow : ParseToken, context : StatementContext) : NodeRef
+    def parse(
+      arrow : ParseToken,
+      context : StatementContext,
+      statement_continuation : StatementContinuation? = nil,
+    ) : NodeRef
       @session.reject(arrow.span, ParseIssueCode::UnexpectedToken, "expected a Proc arrow") unless arrow.kind.proc_arrow?
       if @session.in_call_block_scope?
         @session.unsupported(arrow.span, "Proc literals inside call-block bodies are outside the owner slice")
       end
       @session.consume_item
       @session.with_nesting(arrow.span, "Proc literal") do
-        parse_after_arrow(arrow)
+        parse_after_arrow(arrow, statement_continuation || @parse_statements)
       end
     end
 
-    private def parse_after_arrow(arrow : ParseToken) : NodeRef
+    private def parse_after_arrow(arrow : ParseToken, statement_continuation : StatementContinuation) : NodeRef
       arrow_ref = @session.append(SyntaxNodeKind::ProcLiteralArrow, arrow.span)
       opening = same_line_token_after!(
         arrow.span.end_byte,
@@ -48,7 +52,7 @@ module AdamasV2
       if comment = first_comment(arrow.span.end_byte, closing.span.end_byte)
         @session.unsupported(comment, "Proc parameter signatures cannot contain comments")
       end
-      body_ref = parse_braced_body(closing, parameter_names)
+      body_ref = parse_braced_body(closing, parameter_names, statement_continuation)
       body_span = @session.span_for(body_ref)
 
       children = [arrow_ref] of NodeRef
@@ -164,6 +168,7 @@ module AdamasV2
     private def parse_braced_body(
       closing_parameters : ParseToken,
       parameter_names : Array(String),
+      statement_continuation : StatementContinuation,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
         opening = same_line_token_after!(
@@ -185,7 +190,7 @@ module AdamasV2
         statements = @session.with_proc_literal_body_scope do
           @session.with_proc_literal_binding_scope(parameter_names) do
             StatementBodyParser.new(@session).parse_until_right_brace(
-              @parse_statements,
+              statement_continuation,
               "Proc literal",
               StatementContext::ProcBody,
               StatementSlot::ProcLiteralBody

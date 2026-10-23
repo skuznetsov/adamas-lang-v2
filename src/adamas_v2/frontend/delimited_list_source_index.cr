@@ -1,8 +1,8 @@
 module AdamasV2
   # Source-origin cache shared by tuple and nonempty-array validators. It scans
-  # once per revision in a private lexical superset mode and stops at opaque or
-  # crossed delimiter events. It never guesses token boundaries by scanning
-  # raw delimiters; child validators remain responsible for grammar and shape.
+  # once per revision in parser-demand mode and stops at opaque or crossed
+  # delimiter events. It never guesses token boundaries by scanning raw
+  # delimiters; child validators remain responsible for grammar and shape.
   private class DelimitedListSourceIndex
     @revision : SourceRevision
     @cursor : LexScanCursor
@@ -12,7 +12,7 @@ module AdamasV2
     @stopped : Bool
 
     def initialize(@revision : SourceRevision)
-      @cursor = LexScanCursor.new(@revision)
+      @cursor = LexScanCursor.new(@revision, LexScanUse::ParserDemand)
       @events_by_start = {} of Int64 => LexScanCandidate
       @matching_delimiters = {} of Int64 => Int64
       @delimiter_stack = [] of Tuple(Int64, LexTokenKind)
@@ -33,20 +33,12 @@ module AdamasV2
       opening_kind : LexTokenKind,
       closing_kind : LexTokenKind,
     ) : Bool
-      return false if opening_kind.left_brace? && macro_brace_position?(open_byte)
       index_through(close_byte + 1)
       opening = @events_by_start[open_byte]?
       closing = @events_by_start[close_byte]?
       !!(opening && closing && opening.event_kind.token? && closing.event_kind.token? &&
         opening.token_kind == opening_kind && closing.token_kind == closing_kind &&
         @matching_delimiters[open_byte]? == close_byte)
-    end
-
-    private def macro_brace_position?(open_byte : Int64) : Bool
-      return false if open_byte < 0 || open_byte >= @revision.byte_size
-      following_open = open_byte + 1 < @revision.byte_size && @revision.byte_at(open_byte + 1) == '{'.ord.to_u8
-      preceding_open = open_byte > 0 && @revision.byte_at(open_byte - 1) == '{'.ord.to_u8
-      following_open || preceding_open
     end
 
     def trivia_corridor?(start_byte : Int64, finish_byte : Int64) : Bool
@@ -145,13 +137,6 @@ module AdamasV2
           if token_kind = candidate.token_kind
             if token_kind.left_brace? || token_kind.left_bracket? || token_kind.left_paren?
               @delimiter_stack << {candidate.start_byte.to_i64, token_kind}
-              if token_kind.left_brace? && macro_body_opening_follows?(candidate)
-                # The scanner exposes both raw brace tokens, but Crystal owns
-                # contiguous `{{` as a macro opener. Stop before indexing its
-                # body, including tuple-shaped text inside the macro.
-                @stopped = true
-                break
-              end
             elsif token_kind.right_brace? || token_kind.right_bracket? || token_kind.right_paren?
               expected_opening = if token_kind.right_brace?
                                    LexTokenKind::LeftBrace
@@ -180,19 +165,14 @@ module AdamasV2
       end
     end
 
-    private def macro_body_opening_follows?(candidate : LexScanCandidate) : Bool
-      following = @cursor.peek(scanner_context)
-      !!(following && following.start_byte == candidate.finish_byte && following.event_kind.token? &&
-        following.token_kind.try(&.left_brace?) == true)
-    end
-
     private def scanner_context : LexScanContext
       LexScanContext.new(
         LexScanDecision::DelimitedListIndex,
         ternary_delimiters_enabled: true,
         brace_call_block_tokens_enabled: true,
         floor_division_tokens_enabled: true,
-        symbol_literals_enabled: true
+        symbol_literals_enabled: true,
+        common_brace_fat_arrow_tokens_enabled: true,
       )
     end
   end

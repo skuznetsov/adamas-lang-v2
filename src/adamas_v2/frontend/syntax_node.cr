@@ -106,6 +106,8 @@ module AdamasV2
     Until
     MultiAssign
     PointerOf
+    MacroExpression
+    MacroOutputExpression
   end
 
   enum CallForm

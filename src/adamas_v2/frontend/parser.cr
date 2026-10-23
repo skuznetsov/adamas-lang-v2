@@ -54,14 +54,14 @@ module AdamasV2
       proc_body_statements = ->(context : StatementContext, slot : StatementSlot) { parse_statement(context, slot) }
       @prefix_conditionals = PrefixConditionalParser.new(@session)
       @prefix_loops = PrefixLoopParser.new(@session)
-      scalar_control_expression = ->(token : ParseToken, context : StatementContext, slot : StatementSlot?) do
+      scalar_control_expression = ->(token : ParseToken, context : StatementContext, slot : StatementSlot?, expression_parse_context : ExpressionParseContext) do
         if token.kind.keyword? && token.value == "case"
-          parse_case_statement(token, context, @session.loop_transfer_case_expression_authorized?)
+          parse_case_statement(token, context, @session.loop_transfer_case_expression_authorized?, expression_parse_context)
         elsif token.kind.keyword? && token.value.in?("if", "unless")
-          parse_prefix_conditional_expression(token, context, slot, proc_body_statements)
+          parse_prefix_conditional_expression(token, context, slot, proc_body_statements, expression_parse_context)
         elsif token.kind.keyword? && token.value.in?("while", "until") &&
               (context.top_level? || context.function_body? || context.control_body?)
-          parse_while(token, context)
+          parse_while(token, context, expression_parse_context)
         else
           nil
         end
@@ -474,6 +474,7 @@ module AdamasV2
       statement_slot : StatementSlot? = nil,
       root_local_assignment_rhs : PlainAssignmentRhs? = nil,
       suppress_postfix_for_root_local_assignment : Bool = false,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
       # Proc bodies share ExpressionParser's source-owned atom, suffix, and
       # arithmetic rules. The Proc-body owner validator narrows the resulting
@@ -483,7 +484,8 @@ module AdamasV2
         return @expressions.parse(
           context,
           statement_slot: statement_slot,
-          root_local_assignment_rhs: root_local_assignment_rhs
+          root_local_assignment_rhs: root_local_assignment_rhs,
+          expression_parse_context: expression_parse_context
         )
       end
 
@@ -506,39 +508,66 @@ module AdamasV2
             instance_variable_assignments,
             class_variable_op_assignments,
             statement_slot,
-            root_local_assignment_rhs
+            root_local_assignment_rhs,
+            expression_parse_context
           ),
-          expression_continuation,
-          method_call_block_condition_continuation(allow_call_block),
+          expression_continuation(expression_parse_context),
+          method_call_block_condition_continuation(allow_call_block, expression_parse_context),
           suppress_postfix_for_root_local_assignment: suppress_postfix_for_root_local_assignment
         )
       end
       @expressions.parse(
         context,
         statement_slot: statement_slot,
-        root_local_assignment_rhs: root_local_assignment_rhs
+        root_local_assignment_rhs: root_local_assignment_rhs,
+        expression_parse_context: expression_parse_context
       )
     end
 
-    private def expression_continuation : ExpressionContinuation
-      ->(context : StatementContext) { @expressions.parse(context) }
-    end
-
-    private def case_subject_continuation : CaseSubjectContinuation
+    private def expression_continuation(
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : ExpressionContinuation
       ->(context : StatementContext) do
-        subject = parse_expression(
-          context,
-          false,
-          false,
-          root_local_assignment_rhs: statement_assignment_rhs(false, false),
-          suppress_postfix_for_root_local_assignment: true
-        )
-        subject
+        @expressions.parse(context, expression_parse_context: expression_parse_context)
       end
     end
 
-    private def case_condition_continuation : ExpressionContinuation
-      ->(context : StatementContext) { @expressions.parse_when_condition(context) }
+    private def case_subject_continuation(
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : CaseSubjectContinuation
+      ->(context : StatementContext) do
+        if expression_parse_context.macro_names?
+          parse_expression(
+            context,
+            false,
+            false,
+            root_local_assignment_rhs: statement_assignment_rhs(
+              false,
+              false,
+              rhs_expression: expression_continuation(expression_parse_context)
+            ),
+            suppress_postfix_for_root_local_assignment: true,
+            expression_parse_context: expression_parse_context
+          )
+        else
+          parse_expression(
+            context,
+            false,
+            false,
+            root_local_assignment_rhs: statement_assignment_rhs(false, false),
+            suppress_postfix_for_root_local_assignment: true
+          )
+        end
+      end
+    end
+
+    private def case_condition_continuation(
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : ExpressionContinuation
+      ->(context : StatementContext) do
+        condition_parse_context = expression_parse_context.without_call_block_attachment
+        @expressions.parse_when_condition(context, condition_parse_context)
+      end
     end
 
     private def method_statement_expression_continuation(
@@ -548,6 +577,7 @@ module AdamasV2
       allow_class_variable_op_assignments : Bool,
       statement_slot : StatementSlot? = nil,
       root_local_assignment_rhs : PlainAssignmentRhs? = nil,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : ExpressionContinuation
       # Nested callbacks retain the independently selected local, IVar, and
       # visibility-self ClassVariable policies.
@@ -562,7 +592,8 @@ module AdamasV2
             allow_specialized_assignments,
             allow_call_block,
             allow_instance_variable_assignments,
-            allow_class_variable_op_assignments
+            allow_class_variable_op_assignments,
+            expression_parse_context: expression_parse_context
           ).call(rhs_context)
         end
         instance_variable_assignment_rhs = statement_assignment_rhs(
@@ -581,7 +612,8 @@ module AdamasV2
           root_local_assignment_rhs: root_local_assignment_rhs,
           instance_variable_assignment_rhs: instance_variable_assignment_rhs,
           statement_slot: statement_slot,
-          call_block_body_context: call_block_statement_context(context)
+          call_block_body_context: call_block_statement_context(context),
+          expression_parse_context: expression_parse_context
         )
       end
     end
@@ -630,6 +662,7 @@ module AdamasV2
 
     private def method_call_block_condition_continuation(
       allow_call_block : Bool,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : ExpressionContinuation
       # A newly admitted condition block is an expression-only slot. Do not
       # inherit method-level specialized or visibility assignment authority.
@@ -639,36 +672,49 @@ module AdamasV2
           context,
           statements,
           allow_call_block,
-          call_block_statement_context(context)
+          call_block_statement_context(context),
+          enclosing_expression_context: expression_parse_context
         )
       end
     end
 
-    private def method_if_condition_continuation : ExpressionContinuation
+    private def method_if_condition_continuation(
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : ExpressionContinuation
       ->(context : StatementContext) do
         # A block-if assignment initializes an ordinary local binding. It
         # does not inherit statement-slot permissions or call-block parsing.
+        condition_parse_context = expression_parse_context.without_call_block_attachment
         condition = @expressions.parse(
           context,
-          root_local_assignment_rhs: statement_assignment_rhs(false, false)
+          root_local_assignment_rhs: statement_assignment_rhs(
+            false,
+            false,
+            rhs_expression: expression_continuation(condition_parse_context)
+          ),
+          expression_parse_context: condition_parse_context
         )
         reject_block_if_compound_assignment!(condition)
         condition
       end
     end
 
-    private def method_while_condition_continuation : ExpressionContinuation
+    private def method_while_condition_continuation(
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : ExpressionContinuation
       ->(context : StatementContext) do
         # Preserve the While condition's expression-only RHS grammar. In
         # particular, do not route it through Parser#parse_expression,
         # which adds statement-level postfix-control handling.
+        condition_parse_context = expression_parse_context.without_call_block_attachment
         @expressions.parse(
           context,
           root_local_assignment_rhs: statement_assignment_rhs(
             false,
             false,
-            rhs_expression: ->(rhs_context : StatementContext) { @expressions.parse(rhs_context) }
-          )
+            rhs_expression: expression_continuation(condition_parse_context)
+          ),
+          expression_parse_context: condition_parse_context
         )
       end
     end
@@ -755,13 +801,14 @@ module AdamasV2
       token : ParseToken,
       context : StatementContext,
       loop_transfers_authorized : Bool,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
       @case_parser.parse(
         token,
         context,
-        statement_continuation,
-        case_condition_continuation,
-        case_subject_continuation,
+        expression_parse_context.statement_continuation_or(statement_continuation),
+        case_condition_continuation(expression_parse_context),
+        case_subject_continuation(expression_parse_context),
         loop_transfers_authorized
       )
     end
@@ -771,19 +818,21 @@ module AdamasV2
       context : StatementContext,
       statement_slot : StatementSlot?,
       proc_body_statements : StatementContinuation,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
       body_slot = context.proc_body? ? StatementSlot::ProcLiteralBody : StatementSlot::ControlBody
-      statements = if context.proc_body?
-                     proc_body_statements
-                   elsif context.method_body?
-                     control_body_statement_continuation
-                   else
-                     statement_continuation
-                   end
+      ordinary_statements = if context.proc_body?
+                              proc_body_statements
+                            elsif context.method_body?
+                              control_body_statement_continuation
+                            else
+                              statement_continuation
+                            end
+      statements = expression_parse_context.statement_continuation_or(ordinary_statements)
       condition_expression = if context.method_body?
-                               method_if_condition_continuation
+                               method_if_condition_continuation(expression_parse_context)
                              else
-                               expression_continuation
+                               expression_continuation(expression_parse_context)
                              end
       loop_transfer_body_authorized = if context.method_body? && (slot = statement_slot)
                                         @session.loop_transfer_statement_authorized?(slot)
@@ -822,17 +871,26 @@ module AdamasV2
       body
     end
 
-    private def parse_while(open : ParseToken, context : StatementContext) : NodeRef
+    private def parse_while(
+      open : ParseToken,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : NodeRef
       body_context = context.function_body? ? StatementContext::FunctionBody : StatementContext::ControlBody
+      statements = expression_parse_context.statement_continuation_or(statement_continuation)
       @prefix_loops.parse(
         open,
         context,
         body_context,
         StatementSlot::ControlBody,
-        ->(condition_context : StatementContext) { parse_expression(condition_context) },
+        if context.method_body?
+          method_while_condition_continuation(expression_parse_context)
+        else
+          expression_continuation(expression_parse_context)
+        end,
         -> { consume_control_separators },
         ->(parse_context : StatementContext, slot : StatementSlot) do
-          parse_control_body(["end"], parse_context, statement_continuation, slot)
+          parse_control_body(["end"], parse_context, statements, slot)
         end
       )
     end

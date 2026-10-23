@@ -4,14 +4,18 @@ module AdamasV2
   # same session, delimiter state, and ordinary expression rules.
   private class RangeExpressionParser
     @session : ParseSession
-    @materialize : Proc(ExpressionValue, NodeRef)
+    @materialize : Proc(ExpressionValue, ExpressionParseContext, NodeRef)
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession, @materialize : Proc(ExpressionValue, NodeRef))
+    def initialize(@session : ParseSession, @materialize : Proc(ExpressionValue, ExpressionParseContext, NodeRef))
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
-    def parse(context : StatementContext, &parse_endpoint : -> ExpressionValue) : ExpressionValue
+    def parse(
+      context : StatementContext,
+      expression_context : ExpressionParseContext,
+      &parse_endpoint : -> ExpressionValue
+    ) : ExpressionValue
       initial_operator = range_operator?(@session.current_token)
       endpoint = if initial_operator
                    nil
@@ -21,7 +25,7 @@ module AdamasV2
       return endpoint.not_nil! unless range_operator?(@session.current_token)
 
       left = if endpoint
-               @materialize.call(endpoint.not_nil!)
+               @materialize.call(endpoint.not_nil!, expression_context)
              else
                operator = @session.current_token.not_nil!
                nop_at(operator.span.start_byte)
@@ -38,7 +42,7 @@ module AdamasV2
                   nop_at(operator.span.end_byte)
                 else
                   @transfer_entry_guard.reject_leading_transfer!(context, "range endpoint")
-                  @materialize.call(yield)
+                  @materialize.call(yield, expression_context)
                 end
 
         left_span = @session.span_for(left)

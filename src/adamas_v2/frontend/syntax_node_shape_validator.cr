@@ -15,18 +15,21 @@ module AdamasV2
     @nonempty_array_validator : NonemptyArrayLiteralValidator
     @nonempty_hash_validator : NonemptyHashLiteralValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
+    @macro_expression_source_shape_validator : MacroExpressionSourceShapeValidator
 
     def initialize(
       revision : SourceRevision,
       nodes : Array(SyntaxNode),
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
+      source_layout : SyntaxSourceLayout? = nil,
     )
-      layout = SyntaxSourceLayout.new(revision)
+      layout = source_layout || SyntaxSourceLayout.new(revision)
       source_shape_validator = call_block_source_shape_validator ||
                                CallBlockSourceShapeValidator.new(revision, layout, nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
                                             PrefixLoopSourceShapeValidator.new(revision, layout, nodes, IfChainSourceIndex.new(revision))
+      @macro_expression_source_shape_validator = MacroExpressionSourceShapeValidator.new(revision, layout, nodes)
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
@@ -103,6 +106,8 @@ module AdamasV2
         @exception_handler_validator.validate!(input)
       when SyntaxNodeKind::Yield
         @yield_validator.validate!(input)
+      when SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression
+        @macro_expression_source_shape_validator.validate!(node, input.children)
       when SyntaxNodeKind::MultiAssign
         # MultiAssign is a statement-only node. Its explicit layout, payload,
         # target/value split, and source ownership are validated by the

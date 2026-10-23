@@ -45,6 +45,23 @@ module AdamasV2
       parse_until(statements, construct, context, slot, StatementBodyTerminator::RightBrace).statements
     end
 
+    # Macro control bodies use the ordinary statement loop and separator
+    # policy, with the enclosing immutable expression context supplied to
+    # each statement callback. The callback adapts into the same shared loop
+    # used by methods, blocks, and control bodies.
+    def parse_until_macro_control_close(
+      statements : ContextualStatementContinuation,
+      construct : String,
+      context : StatementContext,
+      slot : StatementSlot,
+      expression_context : ExpressionParseContext,
+    ) : StatementSequence
+      continuation = ->(statement_context : StatementContext, statement_slot : StatementSlot) do
+        statements.call(statement_context, statement_slot, expression_context)
+      end
+      parse_until(continuation, construct, context, slot, StatementBodyTerminator::MacroControlClose)
+    end
+
     def parse_control_sequence(
       stop_words : Array(String),
       statements : StatementContinuation,
@@ -191,6 +208,8 @@ module AdamasV2
         token.kind.keyword? && token.value == "end"
       when .right_brace?
         token.kind.right_brace?
+      when .macro_control_close?
+        token.kind.macro_control_close?
       else
         false
       end

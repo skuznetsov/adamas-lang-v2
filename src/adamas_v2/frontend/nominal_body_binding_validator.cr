@@ -152,76 +152,78 @@ module AdamasV2
       end
     end
 
-    private def walk_expression(node : SyntaxNode) : Nil
+    private def walk_expression(node : SyntaxNode, macro_names : Bool = false) : Nil
       case node.kind
       when .var?
-        validate_local_read!(node)
+        validate_local_read!(node) unless macro_names
       when .call?
         case node.call_form
         when CallForm::Implicit
           validate_implicit_name!(node)
         when CallForm::NominalProperty
-          walk_property_arguments(node)
+          walk_property_arguments(node, macro_names)
         else
-          node.children.each { |child| walk_expression(node_for(child)) }
+          node.children.each { |child| walk_expression(node_for(child), macro_names) }
         end
+      when .macro_expression?, .macro_output_expression?
+        node.children.each { |child| walk_expression(node_for(child), true) }
       when .assign?
-        process_assignment(node, first_child(node))
+        process_assignment(node, first_child(node), macro_names)
       when .op_assign?
-        process_op_assignment(node)
+        process_op_assignment(node, macro_names)
       when .type_declaration?
         if node.children.size == 3
-          walk_expression(node_for(node.children[2]))
+          walk_expression(node_for(node.children[2]), macro_names)
         end
       when .method_def?, .method_body?, .parameter_default?, .typed_local_declaration?,
            .proc_literal?, .proc_literal_body?, .call_with_block?, .block?
         # These forms have distinct scope or owner authorities.
       else
-        node.children.each { |child| walk_expression(node_for(child)) }
+        node.children.each { |child| walk_expression(node_for(child), macro_names) }
       end
     end
 
-    private def walk_property_arguments(call : SyntaxNode) : Nil
+    private def walk_property_arguments(call : SyntaxNode, macro_names : Bool = false) : Nil
       call.children.each do |argument_ref|
         argument = node_for(argument_ref)
         if argument.kind.assign?
           target = first_child(argument)
           if target.kind.var?
-            process_assignment(argument, target)
+            process_assignment(argument, target, macro_names)
           end
         elsif argument.kind.type_declaration? && argument.children.size == 3
-          walk_expression(node_for(argument.children[2]))
+          walk_expression(node_for(argument.children[2]), macro_names)
         end
       end
     end
 
-    private def process_assignment(assignment : SyntaxNode, target : SyntaxNode) : Nil
+    private def process_assignment(assignment : SyntaxNode, target : SyntaxNode, macro_names : Bool = false) : Nil
       return if assignment.children.size != 2
 
       value = node_for(assignment.children[1])
       case target.kind
       when .var?
-        process_local_assignment(target, value)
+        process_local_assignment(target, value, macro_names)
       when .class_variable?, .path?
-        with_empty_bindings { walk_expression(value) }
+        with_empty_bindings { walk_expression(value, macro_names) }
       else
         # Declaration-owned targets are not local reads; the RHS still shares
         # the surrounding lexical context unless its owner clears that scope.
-        walk_expression(value)
+        walk_expression(value, macro_names)
       end
     end
 
-    private def process_op_assignment(assignment : SyntaxNode) : Nil
+    private def process_op_assignment(assignment : SyntaxNode, macro_names : Bool = false) : Nil
       return if assignment.children.size != 2
 
       target = node_for(assignment.children[0])
       value = node_for(assignment.children[1])
       validate_local_read!(target) if target.kind.var?
       # The established ClassVariable OpAssign parser keeps its own scope rule.
-      walk_expression(value)
+      walk_expression(value, macro_names)
     end
 
-    private def process_local_assignment(target : SyntaxNode, value : SyntaxNode) : Nil
+    private def process_local_assignment(target : SyntaxNode, value : SyntaxNode, macro_names : Bool = false) : Nil
       name = local_name!(target)
       previous = @bindings[name]?
       if previous == NominalBodyBindingState::Initializing
@@ -229,7 +231,7 @@ module AdamasV2
       end
 
       @bindings[name] = NominalBodyBindingState::Initializing if previous.nil?
-      walk_expression(value)
+      walk_expression(value, macro_names)
       @bindings[name] = NominalBodyBindingState::Bound
     end
 

@@ -292,6 +292,7 @@ module AdamasV2
     @keyword_spans_by_spelling : Hash(String, Array(SourceSpan))
     @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
+    @macro_marker_source_index : MacroMarkerSourceIndex?
     @keyword_inventory_complete : Bool
     @complete : Bool
 
@@ -309,6 +310,7 @@ module AdamasV2
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision)
+      @macro_marker_source_index = nil
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
       return unless @complete
@@ -473,6 +475,15 @@ module AdamasV2
           next
         end
 
+        if macro_control_marker_kind_at(cursor, scope.end_byte)
+          marker_end = cursor + 2
+          marker_text = String.new(bytes[cursor.to_i32...marker_end.to_i32])
+          @tokens << NamedCallArgumentsToken.new(marker_text, cursor, marker_end, false, line_before)
+          cursor = marker_end
+          line_before = false
+          next
+        end
+
         byte = bytes[cursor.to_i32]
         if byte.in?(0x20_u8, 0x09_u8, 0x0c_u8)
           cursor += 1
@@ -540,6 +551,19 @@ module AdamasV2
         line_before = false
       end
       cursor == scope.end_byte
+    end
+
+    private def macro_control_marker_kind_at(start_byte : Int64, scope_end_byte : Int64) : LexTokenKind?
+      end_byte = start_byte + 2
+      return nil if end_byte > scope_end_byte || end_byte > @revision.byte_size
+      first = @revision.byte_at(start_byte)
+      second = @revision.byte_at(start_byte + 1)
+      return nil unless (first == 0x7b_u8 && second == 0x25_u8) ||
+                        (first == 0x25_u8 && second == 0x7d_u8)
+
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      kind = index.token_at(start_byte, end_byte)
+      kind if kind.try(&.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroControlClose))
     end
 
     private def pair_delimiters : Nil
