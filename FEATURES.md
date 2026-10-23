@@ -259,6 +259,15 @@ The prior two-unit, one-require, one-call result remains a historical baseline
 [plan](docs/PROJECT_HIR_IMPLEMENTATION_PLAN.md),
 [evidence](.landmark/evidence/project-hir-call-binding.json)).
 
+The additive source-declaration inventory is **IMPLEMENTED; its focused
+contract is verified only within the bounded source-fact scope**. It exports
+ordered root and nominal declarations, canonical owner/receiver categories,
+visibility context, declaration-local raw syntax refs, and `Complete` or
+`Partial(UnknownSet)` coverage from an already captured HIR snapshot. The
+focused seven-example contract passed on 850 unchanged inputs ([result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/declaration-inventory-barriers-green-04/result.json>), SHA-256 `520586f2d04485a6bee01e1c44bac599c6331785f75df21386c8b4e95914f08f`; input-map SHA-256 `6c2f6088fbfd1f607a86d70767d4b8a3b49bbb6b10692bca0a4db62e3daf8e95`). The exact eight-path format check passed with all inputs unchanged ([result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/declaration-inventory-format-check-03/result.json>), SHA-256 `b18908537ce82cddc9c58c9e2f6a9c103311c65dc7d45cce5bb1de661cf5f0df`). An accidental broad invocation ran 3,567 examples with nine failures in the pending shared-header spec (`spec/frontend/common_definition_header_spec.cr`), so that is not full-suite-green evidence. This view does not resolve names or overloads,
+bind or infer generics, lower bodies, compile native code, or establish source
+closure or S1/bootstrap ([SDD](docs/SEMANTIC_SDD.md#initial-source-declaration-inventory-slice-implemented-bounded-facts-only)).
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 

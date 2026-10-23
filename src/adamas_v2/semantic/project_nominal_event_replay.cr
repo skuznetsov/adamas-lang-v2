@@ -1,10 +1,35 @@
 module AdamasV2
+  private class ProjectNominalReplaySourceDeclaration
+    getter fact : NominalCapturedSourceDeclarationFact
+    getter source_ref : ProjectNominalNodeRef
+    getter full_source_event_ordinal : Int32
+    getter project_full_source_event_ordinal : Int64
+
+    def initialize(
+      @fact : NominalCapturedSourceDeclarationFact,
+      @source_ref : ProjectNominalNodeRef,
+      @full_source_event_ordinal : Int32,
+      @project_full_source_event_ordinal : Int64,
+    )
+    end
+  end
+
+  private class ProjectNominalReplaySourceUnknown
+    getter source_ref : ProjectNominalNodeRef
+    getter reason : ProjectDeclarationUnknownReason
+
+    def initialize(@source_ref : ProjectNominalNodeRef, @reason : ProjectDeclarationUnknownReason)
+    end
+  end
+
   private class ProjectNominalReplayReady
     getter image : NominalRegistrationImage
     getter owner_by_node : Hash(NodeRef, ProjectNominalNodeRef)
     getter fact_by_node : Hash(NodeRef, NominalDeclarationFact)
     getter declaration_ordinals : Hash(NodeRef, Int64)
     getter source_event_ordinals : Hash(NodeRef, Int32)
+    getter source_declarations : Array(ProjectNominalReplaySourceDeclaration)
+    getter source_unknowns : Array(ProjectNominalReplaySourceUnknown)
 
     def initialize(
       @image : NominalRegistrationImage,
@@ -12,11 +37,15 @@ module AdamasV2
       facts : Hash(NodeRef, NominalDeclarationFact),
       ordinals : Hash(NodeRef, Int64),
       source_ordinals : Hash(NodeRef, Int32),
+      source_declarations : Array(ProjectNominalReplaySourceDeclaration),
+      source_unknowns : Array(ProjectNominalReplaySourceUnknown),
     )
       @owner_by_node = owners.dup
       @fact_by_node = facts.dup
       @declaration_ordinals = ordinals.dup
       @source_event_ordinals = source_ordinals.dup
+      @source_declarations = source_declarations.dup
+      @source_unknowns = source_unknowns.dup
     end
   end
 
@@ -82,14 +111,18 @@ module AdamasV2
       facts = {} of NodeRef => NominalDeclarationFact
       declaration_ordinals = {} of NodeRef => Int64
       source_event_ordinals = {} of NodeRef => Int32
+      source_declarations = [] of ProjectNominalReplaySourceDeclaration
+      source_unknowns = [] of ProjectNominalReplaySourceUnknown
+      source_declaration_refs = Set(NodeRef).new
       stack = [ProjectNominalReplayFrame.new(root_unit)]
       visited = Set(SourceUnitKey).new
       visited.add(root)
       project_event_ordinal = 0_i64
+      project_full_source_event_ordinal = 0_i64
 
       until stack.empty?
         frame = stack.last
-        events = frame.unit.inventory.events
+        events = frame.unit.inventory.source_events
         if frame.event_index >= events.size
           edges = input.edges_by_consumer[frame.unit.captured.key]
           return ProjectNominalReplayInvalid.new("RequireEventCountMismatch", "require events do not match validated edges") unless frame.edge_index == edges.size
@@ -99,14 +132,20 @@ module AdamasV2
 
         event = events[frame.event_index]
         frame.event_index += 1
-        return ProjectNominalReplayBudgetExceeded.new("project event budget exceeded during replay") if project_event_ordinal >= budget.max_events
-        current_ordinal = project_event_ordinal
-        project_event_ordinal += 1_i64
-
-        if fact = event.declaration
+        if unknown = event.unknown
+          unit = frame.unit
+          source_unknowns << ProjectNominalReplaySourceUnknown.new(
+            ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, unknown.node_ref),
+            unknown.reason
+          )
+        elsif fact = event.declaration
+          return ProjectNominalReplayBudgetExceeded.new("project full-source event budget exceeded during replay") if project_full_source_event_ordinal >= budget.max_nodes
+          current_full_source_ordinal = project_full_source_event_ordinal
+          project_full_source_event_ordinal += 1_i64
           unit = frame.unit
           local_ref = fact.node_ref
-          return ProjectNominalReplayInvalid.new("DuplicateDeclarationRef", "a source declaration ref occurs more than once") if facts.has_key?(local_ref)
+          return ProjectNominalReplayInvalid.new("DuplicateDeclarationRef", "a source declaration ref occurs more than once") if source_declaration_refs.includes?(local_ref)
+          source_declaration_refs.add(local_ref)
           qualified_ref = ProjectNominalNodeRef.new(
             unit.captured.key,
             unit.captured.revision,
@@ -114,14 +153,31 @@ module AdamasV2
             local_ref
           )
           owners[local_ref] = qualified_ref
-          facts[local_ref] = fact
-          declaration_ordinals[local_ref] = current_ordinal
-          source_event_ordinals[local_ref] = event.source_event_ordinal
-          registration.feed(fact, unit.captured.revision, unit.inventory.arena_id, false)
-          unless registration.diagnostics.empty?
-            return ProjectNominalReplayConflict.new(qualified_diagnostics(registration.diagnostics, owners, facts, registration))
+          source_ordinal = event.full_source_event_ordinal
+          return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "source declaration has no full-source ordinal") unless source_ordinal
+          source_declarations << ProjectNominalReplaySourceDeclaration.new(fact, qualified_ref, source_ordinal, current_full_source_ordinal)
+
+          if nominal_fact = fact.nominal_fact
+            return ProjectNominalReplayBudgetExceeded.new("project event budget exceeded during replay") if project_event_ordinal >= budget.max_events
+            current_ordinal = project_event_ordinal
+            project_event_ordinal += 1_i64
+            legacy_source_ordinal = event.legacy_source_event_ordinal
+            return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "nominal declaration has no legacy source ordinal") unless legacy_source_ordinal
+            facts[local_ref] = nominal_fact
+            declaration_ordinals[local_ref] = current_ordinal
+            source_event_ordinals[local_ref] = legacy_source_ordinal
+            registration.feed(nominal_fact, unit.captured.revision, unit.inventory.arena_id, false)
+            unless registration.diagnostics.empty?
+              return ProjectNominalReplayConflict.new(qualified_diagnostics(registration.diagnostics, owners, facts, registration))
+            end
+          elsif event.legacy_source_event_ordinal
+            return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "callable declaration unexpectedly carries a legacy ordinal")
           end
         elsif event.require_ref
+          return ProjectNominalReplayBudgetExceeded.new("project full-source event budget exceeded during replay") if project_full_source_event_ordinal >= budget.max_nodes
+          project_full_source_event_ordinal += 1_i64
+          return ProjectNominalReplayBudgetExceeded.new("project event budget exceeded during replay") if project_event_ordinal >= budget.max_events
+          project_event_ordinal += 1_i64
           edges = input.edges_by_consumer[frame.unit.captured.key]
           edge = edges[frame.edge_index]?
           return ProjectNominalReplayInvalid.new("RequireEventCountMismatch", "require event has no corresponding resolved edge") unless edge
@@ -145,7 +201,17 @@ module AdamasV2
       unless image = replay_result.image
         return ProjectNominalReplayConflict.new(qualified_diagnostics(replay_result.diagnostics, owners, facts, registration))
       end
-      ProjectNominalReplayComplete.new(ProjectNominalReplayReady.new(image, owners, facts, declaration_ordinals, source_event_ordinals))
+      ProjectNominalReplayComplete.new(
+        ProjectNominalReplayReady.new(
+          image,
+          owners,
+          facts,
+          declaration_ordinals,
+          source_event_ordinals,
+          source_declarations,
+          source_unknowns
+        )
+      )
     rescue ArgumentError | IndexError | OverflowError
       ProjectNominalReplayInvalid.new("MalformedReplay", "validated project events could not be replayed")
     end

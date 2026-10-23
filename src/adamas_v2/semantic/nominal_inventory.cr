@@ -52,6 +52,86 @@ module AdamasV2
     end
   end
 
+  private class NominalCapturedSourceDeclarationFact
+    getter node_ref : NodeRef
+    getter syntax_kind : SyntaxNodeKind
+    getter declaration_kind : ProjectDeclarationKind
+    getter callable_owner_category : ProjectDeclarationCallableOwnerCategory
+    getter receiver_category : ProjectDeclarationReceiverCategory
+    getter lexical_owner_ref : NodeRef?
+    getter span : SourceSpan
+    getter name_span : SourceSpan?
+    getter visibility : ProjectDeclarationVisibility
+    getter name_path_ref : NodeRef?
+    getter signature_ref : NodeRef?
+    getter receiver_ref : NodeRef?
+    getter generic_parameter_list_ref : NodeRef?
+    getter nominal_fact : NominalDeclarationFact?
+
+    @name : String
+
+    def initialize(
+      @node_ref : NodeRef,
+      @syntax_kind : SyntaxNodeKind,
+      @declaration_kind : ProjectDeclarationKind,
+      @callable_owner_category : ProjectDeclarationCallableOwnerCategory,
+      @receiver_category : ProjectDeclarationReceiverCategory,
+      @lexical_owner_ref : NodeRef?,
+      name : String,
+      @span : SourceSpan,
+      @name_span : SourceSpan?,
+      @visibility : ProjectDeclarationVisibility,
+      @name_path_ref : NodeRef?,
+      @signature_ref : NodeRef?,
+      @receiver_ref : NodeRef?,
+      @generic_parameter_list_ref : NodeRef?,
+      @nominal_fact : NominalDeclarationFact?,
+    )
+      @name = String.new(name.to_slice)
+    end
+
+    def name : String
+      String.new(@name.to_slice)
+    end
+  end
+
+  private class NominalCapturedSourceUnknownFact
+    getter node_ref : NodeRef
+    getter reason : ProjectDeclarationUnknownReason
+
+    def initialize(@node_ref : NodeRef, @reason : ProjectDeclarationUnknownReason)
+    end
+  end
+
+  private class NominalCapturedSourceEvent
+    getter declaration : NominalCapturedSourceDeclarationFact?
+    getter require_ref : NodeRef?
+    getter unknown : NominalCapturedSourceUnknownFact?
+    getter full_source_event_ordinal : Int32?
+    getter legacy_source_event_ordinal : Int32?
+
+    def initialize(
+      @declaration : NominalCapturedSourceDeclarationFact?,
+      @require_ref : NodeRef?,
+      @unknown : NominalCapturedSourceUnknownFact?,
+      @full_source_event_ordinal : Int32?,
+      @legacy_source_event_ordinal : Int32?,
+    )
+      payload_count = (@declaration.nil? ? 0 : 1) + (@require_ref.nil? ? 0 : 1) + (@unknown.nil? ? 0 : 1)
+      raise ArgumentError.new("captured source event must contain exactly one payload") unless payload_count == 1
+      if @unknown
+        raise ArgumentError.new("unknown source event cannot carry event ordinals") if @full_source_event_ordinal || @legacy_source_event_ordinal
+      else
+        raise ArgumentError.new("declaration or require source event must carry a full-source ordinal") unless @full_source_event_ordinal
+      end
+    end
+  end
+
+  private enum NominalSourceWalkMode
+    DeclarationScope
+    NonDeclarationScan
+  end
+
   private class NominalCapturedInventory
     getter revision : SourceRevision
     getter arena_id : ArenaId
@@ -59,6 +139,7 @@ module AdamasV2
     getter declarations : Array(NominalDeclarationFact)
     getter require_refs : Array(NodeRef)
     getter events : Array(NominalCapturedEvent)
+    getter source_events : Array(NominalCapturedSourceEvent)
     getter paths : Hash(NodeRef, NominalCapturedPath)
 
     def initialize(
@@ -68,11 +149,13 @@ module AdamasV2
       declarations : Array(NominalDeclarationFact),
       requires : Array(NodeRef),
       events : Array(NominalCapturedEvent),
+      source_events : Array(NominalCapturedSourceEvent),
       paths : Hash(NodeRef, NominalCapturedPath),
     )
       @declarations = declarations.dup
       @require_refs = requires.dup
       @events = events.dup
+      @source_events = source_events.dup
       @paths = paths.dup
     end
   end
@@ -104,8 +187,11 @@ module AdamasV2
     @declarations : Array(NominalDeclarationFact)
     @require_refs : Array(NodeRef)
     @events : Array(NominalCapturedEvent)
+    @source_events : Array(NominalCapturedSourceEvent)
+    @source_unknown_refs : Set(NodeRef)
     @next_ordinal : Int32
     @next_source_event_ordinal : Int32
+    @next_full_source_event_ordinal : Int32
     @max_nodes : Int64?
     @max_require_edges : Int64?
     @max_events : Int64?
@@ -124,8 +210,11 @@ module AdamasV2
       @declarations = [] of NominalDeclarationFact
       @require_refs = [] of NodeRef
       @events = [] of NominalCapturedEvent
+      @source_events = [] of NominalCapturedSourceEvent
+      @source_unknown_refs = Set(NodeRef).new
       @next_ordinal = 0
       @next_source_event_ordinal = 0
+      @next_full_source_event_ordinal = 0
     end
 
     def self.collect(result : ParseResult) : NominalCapturedInventory?
@@ -171,6 +260,7 @@ module AdamasV2
           @declarations,
           @require_refs,
           @events,
+          @source_events,
           @paths
         )
       )
@@ -224,34 +314,244 @@ module AdamasV2
     end
 
     private def collect_events : Nil
-      # This stack carries only admitted registration context. Unsupported
-      # subtrees remain invisible to nominal collection, as in the legacy walk.
-      stack = [{@tree.root, nil, nil}] of Tuple(NodeRef, NodeRef?, DeclarationVisibility?)
+      # The old event projection still contains only nominal declarations and
+      # requires. The additive source stream also records callable declarations
+      # and declaration-bearing Unknown barriers in this one bounded walk.
+      stack = [{@tree.root, nil, nil, NominalSourceWalkMode::DeclarationScope}] of Tuple(NodeRef, NodeRef?, DeclarationVisibility?, NominalSourceWalkMode)
+      visited = Set(NodeRef).new
       until stack.empty?
-        ref, lexical_owner, visibility = stack.pop
+        ref, lexical_owner, visibility, mode = stack.pop
+        raise ArgumentError.new("syntax tree source walk encountered a shared node reference") if visited.includes?(ref)
+        visited.add(ref)
         node = @tree.resolve(ref)
-        case node.kind
-        when .expressions?, .nominal_body?
-          push_children(stack, node.children, lexical_owner, visibility)
-        when .require?
-          ensure_capacity!(@max_require_edges, @require_refs.size.to_i64 + 1_i64)
-          ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
-          @require_refs << node.ref
-          @events << NominalCapturedEvent.new(nil, node.ref, next_source_event_ordinal)
-        when .visibility_modifier?
-          if child = node.children.first?
-            stack << {child, lexical_owner, node.visibility}
+        if mode.declaration_scope?
+          case node.kind
+          when .expressions?, .expressions_paren?, .nominal_body?, .enum_body?
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::DeclarationScope)
+          when .require?
+            append_require_event(node.ref)
+          when .visibility_modifier?
+            if child = node.children.first?
+              stack << {child, lexical_owner, node.visibility, NominalSourceWalkMode::DeclarationScope}
+            else
+              record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+            end
+          when .module_def?, .class_def?, .enum_def?
+            ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
+            fact = record_declaration(node, lexical_owner, visibility)
+            legacy_ordinal = next_source_event_ordinal
+            @events << NominalCapturedEvent.new(fact, nil, legacy_ordinal)
+            append_declaration_event(record_source_declaration(node, lexical_owner, visibility, fact), legacy_ordinal)
+            body_ref = node.children.last
+            header_refs = node.children.reject { |child_ref| child_ref == body_ref }
+            stack << {body_ref, node.ref, nil, NominalSourceWalkMode::DeclarationScope}
+            push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          when .function_def?, .method_def?
+            append_declaration_event(record_source_declaration(node, lexical_owner, visibility, nil), nil)
+            children = node.children
+            body_ref = children.reverse.find do |child_ref|
+              child_kind = @tree.resolve(child_ref).kind
+              child_kind.function_body? || child_kind.method_body?
+            end
+            if body_ref
+              header_refs = children.reject { |child_ref| child_ref == body_ref }
+              stack << {body_ref.not_nil!, lexical_owner, nil, NominalSourceWalkMode::NonDeclarationScan}
+              push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            else
+              record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+              push_children(stack, children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            end
+          when .macro_expression?, .macro_output_expression?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          when .call?, .call_with_block?, .include?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedHook)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          when .type_alias?, .assign?, .op_assign?, .multi_assign?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          else
+            # Unknown nonterminal declaration-scope wrappers may contain
+            # declarations; record one barrier before scanning children outside
+            # declaration scope. Inert leaves are fully accounted without facts.
+            record_unknown(
+              node.ref,
+              ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
+            ) unless node.children.empty?
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           end
-        when .module_def?, .class_def?, .enum_def?
-          ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
-          fact = record_declaration(node, lexical_owner, visibility)
-          @events << NominalCapturedEvent.new(fact, nil, next_source_event_ordinal)
-          body = @tree.resolve(node.children.last)
-          stack << {body.ref, node.ref, nil}
         else
-          # Keep legacy registration context narrow.
+          case node.kind
+          when .macro_expression?, .macro_output_expression?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .type_alias?, .include?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
+            reason = node.kind.include? || node.kind.require? ? ProjectDeclarationUnknownReason::UnexpandedHook : ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
+            record_unknown(node.ref, reason)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          else
+            # The non-scope scan is solely a declaration/macro barrier scan;
+            # nested executable syntax never becomes a lexical owner.
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          end
         end
       end
+
+      # A complete parser tree should be rooted, but an orphaned declaration
+      # producer is still an explicit barrier rather than an invisible fact.
+      @nodes.each do |node|
+        next if visited.includes?(node.ref)
+        next unless declaration_bearing_or_hook?(node.kind)
+        reason = node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
+        record_unknown(node.ref, reason)
+      end
+    end
+
+    private def append_require_event(ref : NodeRef) : Nil
+      ensure_capacity!(@max_require_edges, @require_refs.size.to_i64 + 1_i64)
+      ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
+      @require_refs << ref
+      legacy_ordinal = next_source_event_ordinal
+      @events << NominalCapturedEvent.new(nil, ref, legacy_ordinal)
+      append_source_event(NominalCapturedSourceEvent.new(nil, ref, nil, next_full_source_event_ordinal, legacy_ordinal))
+    end
+
+    private def append_declaration_event(fact : NominalCapturedSourceDeclarationFact, legacy_ordinal : Int32?) : Nil
+      append_source_event(
+        NominalCapturedSourceEvent.new(
+          fact,
+          nil,
+          nil,
+          next_full_source_event_ordinal,
+          legacy_ordinal
+        )
+      )
+    end
+
+    private def append_source_event(event : NominalCapturedSourceEvent) : Nil
+      node_limit = @max_nodes || @tree.node_count
+      raise NominalInventoryBudgetExceeded.new if @source_events.size.to_i64 >= node_limit
+      @source_events << event
+    end
+
+    private def record_unknown(ref : NodeRef, reason : ProjectDeclarationUnknownReason) : Nil
+      return if @source_unknown_refs.includes?(ref)
+      node_limit = @max_nodes || @tree.node_count
+      raise NominalInventoryBudgetExceeded.new if @source_events.size.to_i64 >= node_limit
+      @source_unknown_refs.add(ref)
+      unknown = NominalCapturedSourceUnknownFact.new(ref, reason)
+      @source_events << NominalCapturedSourceEvent.new(nil, nil, unknown, nil, nil)
+    end
+
+    private def declaration_bearing_or_hook?(kind : SyntaxNodeKind) : Bool
+      kind.in?(
+        SyntaxNodeKind::ModuleDef,
+        SyntaxNodeKind::ClassDef,
+        SyntaxNodeKind::EnumDef,
+        SyntaxNodeKind::FunctionDef,
+        SyntaxNodeKind::MethodDef,
+        SyntaxNodeKind::TypeAlias,
+        SyntaxNodeKind::Include,
+        SyntaxNodeKind::Require,
+        SyntaxNodeKind::MacroExpression,
+        SyntaxNodeKind::MacroOutputExpression,
+        SyntaxNodeKind::Call,
+        SyntaxNodeKind::CallWithBlock,
+        SyntaxNodeKind::If,
+        SyntaxNodeKind::Unless,
+        SyntaxNodeKind::Case,
+        SyntaxNodeKind::WhenArm,
+        SyntaxNodeKind::BeginRescue,
+        SyntaxNodeKind::BeginEnsure,
+        SyntaxNodeKind::ExceptionHandler,
+        SyntaxNodeKind::While,
+        SyntaxNodeKind::Until,
+        SyntaxNodeKind::VisibilityModifier,
+        SyntaxNodeKind::ClassVariable,
+        SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::TypeDeclaration,
+        SyntaxNodeKind::EnumMember,
+        SyntaxNodeKind::Assign,
+        SyntaxNodeKind::OpAssign,
+        SyntaxNodeKind::MultiAssign
+      )
+    end
+
+    private def record_source_declaration(
+      node : SyntaxNode,
+      lexical_owner_ref : NodeRef?,
+      visibility : DeclarationVisibility?,
+      nominal_fact : NominalDeclarationFact?,
+    ) : NominalCapturedSourceDeclarationFact
+      declaration_kind = case node.kind
+                         when .module_def? then ProjectDeclarationKind::Module
+                         when .enum_def?   then ProjectDeclarationKind::Enum
+                         when .class_def?
+                           node.is_struct ? ProjectDeclarationKind::Struct : ProjectDeclarationKind::Class
+                         when .function_def? then ProjectDeclarationKind::Function
+                         when .method_def?   then ProjectDeclarationKind::Method
+                         else                     raise ArgumentError.new("source declaration node has an unsupported kind")
+                         end
+
+      callable_owner = if node.kind.function_def? || node.kind.method_def?
+                         lexical_owner_ref ? ProjectDeclarationCallableOwnerCategory::Nominal : ProjectDeclarationCallableOwnerCategory::Root
+                       else
+                         ProjectDeclarationCallableOwnerCategory::NotCallable
+                       end
+      receiver_ref = if node.kind.method_def?
+                       node.children.find { |child_ref| @tree.resolve(child_ref).kind.method_self_receiver? }
+                     end
+      receiver_category = if node.kind.method_def? && lexical_owner_ref
+                            receiver_ref ? ProjectDeclarationReceiverCategory::ExplicitSelf : ProjectDeclarationReceiverCategory::ImplicitSelf
+                          else
+                            ProjectDeclarationReceiverCategory::None
+                          end
+      signature_ref = node.children.find do |child_ref|
+        child_kind = @tree.resolve(child_ref).kind
+        child_kind.function_signature? || child_kind.method_signature?
+      end
+      generic_parameter_list_ref = if fact = nominal_fact
+                                     fact.generic_header.try(&.source_ref)
+                                   else
+                                     node.children.find { |child_ref| @tree.resolve(child_ref).kind.type_parameter_list? }
+                                   end
+      name_path_ref = nominal_fact.try(&.name_path_ref)
+      name = if nominal_fact
+               nominal_fact.path.names.join("::")
+             else
+               node.name || raise ArgumentError.new("callable declaration is missing its name")
+             end
+      source_visibility = if visibility.nil?
+                            ProjectDeclarationVisibility::Public
+                          elsif visibility.private?
+                            ProjectDeclarationVisibility::Private
+                          else
+                            ProjectDeclarationVisibility::Protected
+                          end
+
+      NominalCapturedSourceDeclarationFact.new(
+        node.ref,
+        node.kind,
+        declaration_kind,
+        callable_owner,
+        receiver_category,
+        lexical_owner_ref,
+        name,
+        node.span,
+        node.name_span,
+        source_visibility,
+        name_path_ref,
+        signature_ref,
+        receiver_ref,
+        generic_parameter_list_ref,
+        nominal_fact
+      )
     end
 
     private def next_source_event_ordinal : Int32
@@ -260,14 +560,22 @@ module AdamasV2
       value
     end
 
+    private def next_full_source_event_ordinal : Int32
+      value = @next_full_source_event_ordinal
+      raise NominalInventoryBudgetExceeded.new if value == Int32::MAX
+      @next_full_source_event_ordinal += 1
+      value
+    end
+
     private def push_children(
-      stack : Array(Tuple(NodeRef, NodeRef?, DeclarationVisibility?)),
+      stack : Array(Tuple(NodeRef, NodeRef?, DeclarationVisibility?, NominalSourceWalkMode)),
       children : Array(NodeRef),
       lexical_owner : NodeRef?,
       visibility : DeclarationVisibility?,
+      mode : NominalSourceWalkMode,
     ) : Nil
       (children.size - 1).downto(0) do |index|
-        stack << {children[index], lexical_owner, visibility}
+        stack << {children[index], lexical_owner, visibility, mode}
       end unless children.empty?
     end
 

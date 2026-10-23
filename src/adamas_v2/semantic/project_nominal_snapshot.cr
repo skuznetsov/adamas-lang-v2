@@ -36,6 +36,9 @@ module AdamasV2
     @slot_by_declaration : Hash(ProjectNominalNodeRef, Int64)
     @paths : Hash(ProjectNominalNodeRef, ProjectNominalCapturedPath)
     @events : Array(ProjectNominalIndexEvent)
+    @source_declaration_events : Array(ProjectNominalSourceDeclarationEvent)
+    @source_declaration_unknowns : Array(ProjectNominalSourceDeclarationUnknown)
+    @source_declaration_coverage_state : ProjectDeclarationCoverageState
     @footprints : Array(ProjectNominalUncertaintyFootprint)
     @footprints_by_slot : Hash(Int64, Array(ProjectNominalUncertaintyFootprint))
 
@@ -47,6 +50,8 @@ module AdamasV2
       slot_by_declaration : Hash(ProjectNominalNodeRef, Int64),
       paths : Hash(ProjectNominalNodeRef, ProjectNominalCapturedPath),
       events : Array(ProjectNominalIndexEvent),
+      source_declaration_events : Array(ProjectNominalSourceDeclarationEvent),
+      source_declaration_unknowns : Array(ProjectNominalSourceDeclarationUnknown),
       footprints : Array(ProjectNominalUncertaintyFootprint),
       footprints_by_slot : Hash(Int64, Array(ProjectNominalUncertaintyFootprint)),
     )
@@ -56,6 +61,9 @@ module AdamasV2
       @slot_by_declaration = slot_by_declaration.dup
       @paths = paths.dup
       @events = events.dup
+      @source_declaration_events = source_declaration_events.dup
+      @source_declaration_unknowns = source_declaration_unknowns.dup
+      @source_declaration_coverage_state = @source_declaration_unknowns.empty? ? ProjectDeclarationCoverageState::Complete : ProjectDeclarationCoverageState::Partial
       @footprints = footprints.dup
       @footprints_by_slot = footprints_by_slot.transform_values(&.dup)
     end
@@ -123,6 +131,50 @@ module AdamasV2
         slot_by_declaration[owner] = slot_id
       end
 
+      source_declaration_events = replay.source_declarations.map do |source_declaration|
+        fact = source_declaration.fact
+        owner = source_declaration.source_ref
+        unit = unit_for(input, owner.unit_key)
+        lexical_owner = if local_owner_ref = fact.lexical_owner_ref
+                          replay.owner_by_node[local_owner_ref]?
+                        end
+        if fact.lexical_owner_ref && lexical_owner.nil?
+          raise ArgumentError.new("source declaration lost its lexical owner")
+        end
+        namespace_slot_id = if lexical_owner_ref = lexical_owner
+                              slot_by_declaration[lexical_owner_ref]?
+                            else
+                              NominalRegistrationReplay::ROOT_SLOT_ID
+                            end
+        raise ArgumentError.new(
+          "source declaration owner has no canonical namespace"
+        ) unless namespace_slot_id
+        namespace_ref = ProjectNominalNamespaceRef.new(identity, namespace_slot_id)
+        ProjectNominalSourceDeclarationEvent.new(
+          owner,
+          lexical_owner,
+          namespace_ref,
+          source_declaration.full_source_event_ordinal,
+          source_declaration.project_full_source_event_ordinal,
+          fact.syntax_kind,
+          fact.declaration_kind,
+          fact.callable_owner_category,
+          fact.receiver_category,
+          fact.name,
+          fact.span,
+          fact.name_span,
+          fact.visibility,
+          fact.name_path_ref.try { |ref| qualify(unit, ref) },
+          fact.signature_ref.try { |ref| qualify(unit, ref) },
+          fact.receiver_ref.try { |ref| qualify(unit, ref) },
+          fact.generic_parameter_list_ref.try { |ref| qualify(unit, ref) }
+        )
+      end
+
+      source_declaration_unknowns = replay.source_unknowns.map do |unknown|
+        ProjectNominalSourceDeclarationUnknown.new(unknown.source_ref, unknown.reason)
+      end
+
       events = replay.image.events.map do |event|
         fact = event.fact
         owner = replay.owner_by_node[fact.node_ref]?
@@ -154,7 +206,19 @@ module AdamasV2
         footprints_by_slot[slot_id] = owned_footprints
       end
 
-      new(identity, units, slots_by_id, replay.image.slot_by_key, slot_by_declaration, paths, events, footprints, footprints_by_slot)
+      new(
+        identity,
+        units,
+        slots_by_id,
+        replay.image.slot_by_key,
+        slot_by_declaration,
+        paths,
+        events,
+        source_declaration_events,
+        source_declaration_unknowns,
+        footprints,
+        footprints_by_slot
+      )
     end
 
     def root_namespace_ref : ProjectNominalNamespaceRef
@@ -163,6 +227,18 @@ module AdamasV2
 
     def events : Array(ProjectNominalIndexEvent)
       @events.dup
+    end
+
+    def source_declaration_events : Array(ProjectNominalSourceDeclarationEvent)
+      @source_declaration_events.dup
+    end
+
+    def source_declaration_unknowns : Array(ProjectNominalSourceDeclarationUnknown)
+      @source_declaration_unknowns.dup
+    end
+
+    def source_declaration_coverage_state : ProjectDeclarationCoverageState
+      @source_declaration_coverage_state
     end
 
     def event_count : Int32
