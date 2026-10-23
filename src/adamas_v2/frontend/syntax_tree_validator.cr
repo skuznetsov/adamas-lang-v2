@@ -7,11 +7,13 @@ module AdamasV2
     @shape_validator : SyntaxNodeShapeValidator?
     @if_chain_source_index : IfChainSourceIndex?
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator?
+    @root_callable_owner_validator : ReturnWhileOwnershipValidator?
 
     def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, @nodes : Array(SyntaxNode))
       @shape_validator = nil.as(SyntaxNodeShapeValidator?)
       @if_chain_source_index = nil.as(IfChainSourceIndex?)
       @prefix_loop_source_shape_validator = nil.as(PrefixLoopSourceShapeValidator?)
+      @root_callable_owner_validator = nil.as(ReturnWhileOwnershipValidator?)
       @layout = SyntaxSourceLayout.new(@revision)
     end
 
@@ -105,6 +107,13 @@ module AdamasV2
         @layout,
         @nodes,
         @if_chain_source_index.not_nil!,
+      )
+      @root_callable_owner_validator = ReturnWhileOwnershipValidator.new(
+        @revision,
+        @nodes,
+        @root,
+        @if_chain_source_index.not_nil!,
+        @prefix_loop_source_shape_validator.not_nil!,
       )
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @shape_validator = SyntaxNodeShapeValidator.new(
@@ -218,13 +227,7 @@ module AdamasV2
 
       # Return/While is a method-statement route only. Its If/elsif edges are
       # checked here after the complete source chain has sealed its exact refs.
-      ReturnWhileOwnershipValidator.new(
-        @revision,
-        @nodes,
-        @root,
-        @if_chain_source_index.not_nil!,
-        @prefix_loop_source_shape_validator.not_nil!,
-      ).validate_ownership!(parent_index, if_chain_members)
+      @root_callable_owner_validator.not_nil!.validate_ownership!(parent_index, if_chain_members)
 
       receiver_brace_members = ReceiverBracePostfixControlOwnerValidator.new(
         @revision,
@@ -489,7 +492,7 @@ module AdamasV2
           valid_method_parameter_owner?(owner_index, parent_index)
       when .instance_variable_parameter?
         (children.size == 1 || children.size == 2 && @nodes[children[1].index.to_i32].kind.parameter_default?) && slot == 0 &&
-          valid_method_parameter_owner?(owner_index, parent_index)
+          valid_instance_variable_parameter_owner?(owner_index, parent_index)
       when .function_signature?
         !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
@@ -533,12 +536,7 @@ module AdamasV2
                           function.children.first == @nodes[signature_index].ref &&
                           @nodes[function.children[1].index.to_i32].kind.function_body?
 
-      root_index = @root.index.to_i32
-      function_parent = parent_index[function_index]?
-      return false unless function_parent
-
-      function_index == root_index ||
-        (function_parent == root_index && @nodes[root_index].kind.expressions?)
+      @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(function_index, parent_index)
     end
 
     private def valid_proc_literal_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
@@ -561,6 +559,22 @@ module AdamasV2
       valid_method_signature_owner?(signature_index, parent_index)
     end
 
+    private def valid_instance_variable_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
+      signature_index = parent_index[parameter_index]?
+      return false unless signature_index && signature_index >= 0
+      signature = @nodes[signature_index]
+      return false unless signature.kind.method_signature?
+      slot = signature.children.index(@nodes[parameter_index].ref)
+      return false unless slot && slot < method_signature_parameter_limit(signature)
+      method_index = parent_index[signature_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]
+      return false unless method.kind.method_def?
+
+      ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
+        .valid?(method_index, parent_index, allow_visibility_wrapper: true)
+    end
+
     private def method_signature_parameter_limit(signature : SyntaxNode) : Int32
       last_ref = signature.children.last?
       has_result = if last_ref
@@ -581,9 +595,9 @@ module AdamasV2
       signature_slot = receiver_bearing ? 1 : 0
       return false unless method.children[signature_slot]? == @nodes[signature_index].ref
       return true if receiver_bearing # Receiver-bearing ownership was authenticated above.
-
       ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
-        .valid?(method_index, parent_index, allow_visibility_wrapper: true)
+        .valid?(method_index, parent_index, allow_visibility_wrapper: true) ||
+        @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(method_index, parent_index)
     end
 
     private def validate_type_declaration_owners!(
@@ -789,22 +803,7 @@ module AdamasV2
     end
 
     private def receiver_free_root_method_owner?(method_index : Int32, parent_index : Array(Int32)) : Bool
-      method = @nodes[method_index]?
-      return false unless method && method.kind.method_def?
-
-      member_index = method_index
-      method_parent = parent_index[method_index]?
-      return false unless method_parent
-      if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
-        wrapper = @nodes[method_parent]
-        return false unless wrapper.children.size == 1 && wrapper.children.first == method.ref
-        member_index = method_parent
-      end
-
-      root_index = @root.index.to_i32
-      return true if member_index == root_index
-
-      @nodes[root_index].kind == SyntaxNodeKind::Expressions && parent_index[member_index]? == root_index
+      @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(method_index, parent_index)
     end
 
     private def validate_receiver_nominal_body_owner!(
@@ -824,17 +823,20 @@ module AdamasV2
         raise ArgumentError.new("receiver-bearing MethodDef requires one signature and one body")
       end
       signature = @nodes[method.children[1].index.to_i32]
-      unless signature.kind.method_signature? && !signature.children.empty?
-        raise ArgumentError.new("receiver-bearing MethodDef requires a result restriction")
+      unless signature.kind.method_signature?
+        raise ArgumentError.new("receiver-bearing MethodDef requires a MethodSignature")
       end
 
-      result = @nodes[signature.children.last.index.to_i32]
-      unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
-               SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
-        raise ArgumentError.new("receiver-bearing MethodDef requires a recursive type or SelfType result")
+      parameter_limit = method_signature_parameter_limit(signature)
+      if parameter_limit < signature.children.size
+        result = @nodes[signature.children.last.index.to_i32]
+        unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
+                 SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+          raise ArgumentError.new("receiver-bearing MethodDef result must be a recursive type or SelfType")
+        end
       end
 
-      parameter_refs = signature.children[0...-1]
+      parameter_refs = signature.children[0...parameter_limit]
       parameter_refs.each do |parameter_ref|
         parameter = @nodes[parameter_ref.index.to_i32]
         unless parameter.kind.method_parameter? && parameter.children.size == 1

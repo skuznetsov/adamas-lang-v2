@@ -110,20 +110,36 @@ describe "IsA measured syntax RED draft" do
     limited.tree.should be_nil
   end
 
-  it "admits keyword method names while keeping pseudo-methods and deferred receiver shapes out" do
+  it "admits keyword names and optional-result self methods while refusing pseudo-method declarations" do
     _source, admitted = parse_is_a_red_header("def unless(value : Int32)", "measured-keyword-name")
     admitted.status.should eq(AdamasV2::ParseStatus::Complete), admitted.issue.try(&.message)
     admitted_tree = admitted.tree.not_nil!
     admitted_tree.nodes.count { |node| node.kind.method_def? && node.name == "unless" }.should eq(1)
 
-    {
-      "def is_a?(value : Int32)",
-      "def self.union(value : Int32)",
-    }.each_with_index do |header, index|
-      _source, result = parse_is_a_red_header(header, "outside-name-profile-#{index}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), header
-      result.tree.should be_nil
-    end
+    union_source, union_result = parse_is_a_red_header("def self.union(value : Int32)", "self-union-optional-result")
+    union_result.status.should eq(AdamasV2::ParseStatus::Complete), union_result.issue.try(&.message)
+    union_tree = union_result.tree.not_nil!
+    union_method = union_tree.nodes.find { |node| node.kind.method_def? && node.name == "union" }.not_nil!
+    union_method.children.size.should eq(3)
+    union_tree.resolve(union_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    union_signature = union_tree.resolve(union_method.children[1])
+    union_signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    union_signature.children.size.should eq(1)
+    union_parameter = union_tree.resolve(union_signature.children.first)
+    union_parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    union_parameter.name.should eq("value")
+    union_type = union_tree.resolve(union_parameter.children.first)
+    union_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(union_result.revision.bytes[union_type.span.start_byte.to_i...union_type.span.end_byte.to_i]).should eq("Int32")
+    union_source.byte_slice(
+      union_method.span.start_byte.to_i32,
+      (union_method.span.end_byte - union_method.span.start_byte).to_i32
+    ).should contain("def self.union(value : Int32)")
+
+    _pseudo_source, pseudo = parse_is_a_red_header("def is_a?(value : Int32)", "pseudo-method-declaration")
+    pseudo.status.should eq(AdamasV2::ParseStatus::Unsupported), pseudo.issue.try(&.message)
+    pseudo.tree.should be_nil
+    pseudo.root.should be_nil
   end
 end
 

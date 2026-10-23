@@ -296,17 +296,41 @@ describe "visibility-wrapped direct self methods" do
     end
   end
 
-  it "keeps non-self visibility receivers and receiver-free result omissions outside this slice" do
-    {
-      visibility_receiver_method_source("nonself_qualified_receiver"),
-      visibility_receiver_method_source("receiver_missing_result"),
-      visibility_receiver_method_source("top_level_visibility_receiver"),
-    }.each_with_index do |source, index|
-      result = visibility_receiver_method_parse(source, "deferred-boundary-#{index}")
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-      result.tree.should be_nil
-      result.root.should be_nil
-    end
+  it "admits a visibility-wrapped self receiver with no result restriction" do
+    source = visibility_receiver_method_source("receiver_missing_result")
+    result = visibility_receiver_method_parse(source, "receiver-optional-result")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    visibility_receiver_method_nodes(tree).size.should eq(1)
+    method = visibility_receiver_method_assert_wrapped(
+      tree,
+      source,
+      "fetch",
+      AdamasV2::DeclarationVisibility::Private,
+      AdamasV2::SyntaxNodeKind::ClassDef
+    )
+    method.name.should eq("fetch")
+    method.name_span.not_nil!.validate_for!(result.revision)
+    signature = tree.resolve(method.children[1])
+    signature.children.all? { |ref| tree.resolve(ref).kind.method_parameter? }.should be_true
+    visibility_receiver_method_text(tree, method.span).should contain("def self.fetch")
+  end
+
+  it "keeps a non-self qualified visibility receiver tree-free" do
+    source = visibility_receiver_method_source("nonself_qualified_receiver")
+    result = visibility_receiver_method_parse(source, "nonself-qualified-receiver")
+    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "keeps a top-level visibility receiver tree-free" do
+    source = visibility_receiver_method_source("top_level_visibility_receiver")
+    result = visibility_receiver_method_parse(source, "top-level-visibility-receiver")
+    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should be_nil
+    result.root.should be_nil
   end
 
   it "admits a ClassVariable compound assignment in a wrapped receiver method body" do

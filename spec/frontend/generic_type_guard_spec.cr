@@ -203,6 +203,7 @@ describe "generic type syntax guards" do
       {"instance-variable parameter through NilableType", "class Box\n  def f(@items : Array(Int32)?)\n    @items\n  end\nend\n"},
       {"visibility-wrapped method through NilableType", "class Box\n  private def f(values : Array(Int32)?)\n    values\n  end\nend\n"},
       {"direct self-method result through NilableType", "class Box\n  def self.f : Array(Int32)?\n  end\nend\n"},
+      {"function result through NilableType", "def f : Array(Int32)?\n  1\nend\n"},
     ]
     nullable_admitted_owners.each do |label, source|
       result = generic_type_guard_parse(source)
@@ -229,8 +230,32 @@ describe "generic type syntax guards" do
     generic.children.map { |ref| function_tree.resolve(ref).kind.to_s }.should eq(["Path", "Path"])
     generic_type_guard_text(function_tree, generic).should eq("Array(Int32)")
 
+    nilable_root_method_source = "def f : Array(Int32)?\n  1\nend\n"
+    nilable_root_method = generic_type_guard_parse(nilable_root_method_source)
+    nilable_root_method.status.should eq(AdamasV2::ParseStatus::Complete), nilable_root_method.issue.try(&.message)
+    nilable_root_method_tree = nilable_root_method.tree.not_nil!
+    method = nilable_root_method_tree.nodes.find do |node|
+      node.kind.method_def? && node.name == "f"
+    end.not_nil!
+    method.children.size.should eq(2)
+    signature = nilable_root_method_tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    result_type = nilable_root_method_tree.resolve(signature.children.first)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    result_type.children.size.should eq(1)
+    generic_result = nilable_root_method_tree.resolve(result_type.children.first)
+    generic_result.kind.to_s.should eq("GenericType")
+    String.new(
+      nilable_root_method.revision.bytes[generic_result.span.start_byte.to_i...generic_result.span.end_byte.to_i]
+    ).should eq("Array(Int32)")
+    String.new(
+      nilable_root_method.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]
+    ).should eq("Array(Int32)?")
+    nilable_body = nilable_root_method_tree.resolve(method.children.last)
+    nilable_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+
     denied_owners = [
-      {"function result through NilableType", "def f : Array(Int32)?\n  1\nend\n"},
       {"nilable cast target through NilableType", "class Box\n  def f(value : Int32)\n    value.as?(Array(Int32)?)\n  end\nend\n"},
     ]
     denied_owners.each do |label, source|

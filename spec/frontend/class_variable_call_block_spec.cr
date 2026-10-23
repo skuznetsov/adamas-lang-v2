@@ -326,9 +326,19 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_unsupported!(source, "nested method definition")
   end
 
-  it "keeps a nested class definition tree-free inside a call block" do
+  it "rejects a nested class definition inside a method-owned call block" do
     source = "class A\n def f\n  @@mutex.synchronize do\n   class B\n    @@counter += 1_u64\n   end\n  end\n end\nend\n"
-    class_variable_call_block_unsupported!(source, "nested class definition")
+    result = class_variable_call_block_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    result.root.should be_nil
+
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    class_start = source.index("class B").not_nil!.to_i64
+    issue.range.start_byte.should eq(class_start)
+    issue.range.end_byte.should eq(class_start + "class".bytesize)
+    class_variable_call_block_text(result.revision, issue.range).should eq("class")
   end
 
   it "refuses the end keyword as a compound-assignment call operand" do

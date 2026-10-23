@@ -447,13 +447,6 @@ describe "method-body while boundary" do
           end
         end
         CRYSTAL
-      <<-CRYSTAL,
-        def return_while_function_owner_probe
-          while true
-            return 1
-          end
-        end
-        CRYSTAL
     ]
 
     sources.each do |source|

@@ -21,7 +21,7 @@ private def nominal_constant_expected_status(row : JSON::Any) : AdamasV2::ParseS
   case name
   when "rhs_local_assignment_then_name"
     return AdamasV2::ParseStatus::Complete
-  when "rhs_local_self_read", "method_constant_rejection", "nested_constant_rhs_rejection"
+  when "rhs_local_self_read", "method_constant_rejection", "receiver_method_constant_rejection", "nested_constant_rhs_rejection"
     return AdamasV2::ParseStatus::Rejected
   when "top_level_constant_control"
     return AdamasV2::ParseStatus::Unsupported

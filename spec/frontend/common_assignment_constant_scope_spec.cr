@@ -192,7 +192,7 @@ module AdamasV2
       parser = MethodParser.new(session, ExpressionParser.new(session))
 
       failure = expect_raises(ParserAbort) do
-        parser.parse_definition(session.current_token.not_nil!, statements)
+        parser.parse_definition(session.current_token.not_nil!, statements, StatementContext::NominalBody)
       end
       failure.status.should eq(ParseStatus::Rejected)
       failure.issue.code.should eq(ParseIssueCode::ExpectedExpression)

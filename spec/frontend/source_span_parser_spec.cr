@@ -23,6 +23,36 @@ private def parse_source_span_probe(
   AdamasV2::Parser.new(revision, budget).parse
 end
 
+private def source_span_parser_assert_nominal_name_path(
+  tree : AdamasV2::SyntaxTree,
+  owner : AdamasV2::SyntaxNode,
+  expected_names : Array(String),
+) : Nil
+  owner.children.should_not be_empty
+  path = tree.resolve(owner.children.first)
+  path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  path.path_is_absolute.should be_false
+  path.children.size.should eq(expected_names.size)
+  path.span.validate_for!(tree.revision)
+
+  names = [] of String
+  path.children.each_with_index do |segment_ref, index|
+    segment = tree.resolve(segment_ref)
+    segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+    segment.name.should_not be_nil
+    name = segment.name.not_nil!
+    names << name
+    segment.span.validate_for!(tree.revision)
+    String.new(tree.revision.bytes[segment.span.start_byte.to_i...segment.span.end_byte.to_i]).should eq(
+      expected_names[index]
+    )
+  end
+  names.should eq(expected_names)
+  String.new(tree.revision.bytes[path.span.start_byte.to_i...path.span.end_byte.to_i]).should eq(
+    expected_names.join("::")
+  )
+end
+
 private def reject_forged_nilable_type(
   source : String,
   child_kind : AdamasV2::SyntaxNodeKind = AdamasV2::SyntaxNodeKind::Path,
@@ -288,17 +318,41 @@ describe "SourceSpan whole-unit syntax contract" do
     legacy_question_source.byte_slice(semicolon_start.to_i32, 1).should eq(";")
   end
 
-  it "keeps nullable signature suffix handling separate from Legacy body scanning" do
-    legacy_colon_source = "def value() : ::Root::Cell?\n  :foo\nend\n"
-    legacy_colon = parse_source_span_probe(legacy_colon_source)
-    legacy_colon.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    legacy_colon.tree.should be_nil
-    legacy_colon.root.should be_nil
-    legacy_colon_issue = legacy_colon.issue.not_nil!
-    legacy_colon_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    colon_start = legacy_colon_source.bytesize - "end\n".bytesize - ":foo\n".bytesize
-    legacy_colon_issue.range.start_byte.should eq(colon_start.to_i64)
-    legacy_colon_issue.range.end_byte.should eq(legacy_colon_source.bytesize.to_i64)
+  it "admits a nullable root result with an exact Symbol body span" do
+    source = "def value() : ::Root::Cell?\n  :foo\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    definition = tree.nodes.find { |node| node.kind.function_def? && node.name == "value" }.not_nil!
+    definition.children.size.should eq(2)
+    signature = tree.resolve(definition.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    signature.children.size.should eq(1)
+    result_type = tree.resolve(signature.children.first)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    result_type.children.size.should eq(1)
+    result_path = tree.resolve(result_type.children.first)
+    result_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(
+      result.revision.bytes[result_path.span.start_byte.to_i...result_path.span.end_byte.to_i]
+    ).should eq("::Root::Cell")
+    String.new(
+      result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]
+    ).should eq("::Root::Cell?")
+
+    body = tree.resolve(definition.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionBody)
+    body.children.size.should eq(1)
+    symbol = tree.resolve(body.children.first)
+    symbol.kind.should eq(AdamasV2::SyntaxNodeKind::SymbolLiteral)
+    symbol.children.should be_empty
+    symbol_start = source.index(":foo").not_nil!.to_i64
+    symbol.span.validate_for!(result.revision)
+    symbol.span.start_byte.should eq(symbol_start)
+    symbol.span.end_byte.should eq(symbol_start + ":foo".bytesize)
+    String.new(
+      result.revision.bytes[symbol.span.start_byte.to_i...symbol.span.end_byte.to_i]
+    ).should eq(":foo")
   end
 
   it "does not admit nullable suffixes across newline or comment-newline gaps" do
@@ -525,19 +579,85 @@ describe "SourceSpan whole-unit syntax contract" do
     String.new(result.revision.bytes[result_type.span.start_byte.to_i...result_type.span.end_byte.to_i]).should eq("Int32")
   end
 
-  it "keeps receiver and body-self forms unsupported while admitting unqualified method Self results" do
-    sources = [
-      "class Probe\n  def A.issue : Int32\n    1\n  end\nend\n",
-      "class Probe\n  def issue\n    self\n  end\nend\n",
-      "class Probe\n  private def self.issue\n    1\n  end\nend\n",
-    ]
-    sources.each do |source|
-      result = parse_source_span_probe(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-      result.root.should be_nil
-    end
+  it "keeps a non-self qualified receiver unsupported" do
+    source = "class Probe\n  def A.issue : Int32\n    1\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
 
+  it "keeps a body-self form unsupported" do
+    source = "class Probe\n  def issue\n    self\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
+  it "admits a private nominal self method without a result restriction" do
+    source = "class Probe\n  private def self.issue\n    1\n  end\nend\n"
+    result = parse_source_span_probe(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    methods = tree.nodes.select { |node| node.kind.method_def? && node.name == "issue" }
+    methods.size.should eq(1)
+    method = methods.first
+    method.children.size.should eq(3)
+    method.name_span.not_nil!.validate_for!(result.revision)
+    method.name_span.not_nil!.start_byte.should eq(source.index("issue").not_nil!.to_i64)
+    String.new(result.revision.bytes[method.name_span.not_nil!.start_byte.to_i...method.name_span.not_nil!.end_byte.to_i]).should eq("issue")
+    method_start = source.index("def self.issue").not_nil!.to_i64
+    method.span.start_byte.should eq(method_start)
+    method_text = String.new(result.revision.bytes[method.span.start_byte.to_i...method.span.end_byte.to_i])
+    method_text.should eq("def self.issue\n    1\n  end")
+
+    receiver = tree.resolve(method.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    receiver.span.validate_for!(result.revision)
+    String.new(result.revision.bytes[receiver.span.start_byte.to_i...receiver.span.end_byte.to_i]).should eq("self")
+    signature = tree.resolve(method.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.should be_empty
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    value = tree.resolve(body.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    value.span.validate_for!(result.revision)
+    value.span.start_byte.should eq(source.index("1").not_nil!.to_i64)
+    value.span.end_byte.should eq(value.span.start_byte + 1)
+    String.new(result.revision.bytes[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("1")
+
+    wrappers = tree.nodes.select do |node|
+      node.kind.visibility_modifier? && node.children == [method.ref]
+    end
+    wrappers.size.should eq(1)
+    wrapper = wrappers.first
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    wrapper.span.validate_for!(result.revision)
+    wrapper.span.start_byte.should eq(source.index("private").not_nil!.to_i64)
+    wrapper_text = String.new(result.revision.bytes[wrapper.span.start_byte.to_i...wrapper.span.end_byte.to_i])
+    wrapper_text.should start_with("private")
+
+    parents = Array(Int32).new(tree.nodes.size, -1)
+    tree.nodes.each_with_index do |parent, parent_index|
+      parent.children.each { |child| parents[child.index.to_i32] = parent_index.to_i32 }
+    end
+    wrapper_parent_index = parents[wrapper.ref.index.to_i32]
+    wrapper_parent_index.should be >= 0
+    nominal_body = tree.nodes[wrapper_parent_index]
+    nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    nominal_body.children.should contain(wrapper.ref)
+    owner_index = parents[wrapper_parent_index]
+    owner_index.should be >= 0
+    owner = tree.nodes[owner_index]
+    owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    owner.children.last.should eq(nominal_body.ref)
+  end
+
+  it "admits an unqualified method Self result" do
     self_result_source = "class Probe\n  def issue : self\n    1\n  end\nend\n"
     self_result = parse_source_span_probe(self_result_source)
     self_result.status.should eq(AdamasV2::ParseStatus::Complete), self_result.issue.try(&.message)
@@ -645,12 +765,75 @@ describe "SourceSpan whole-unit syntax contract" do
     deferred_function_root.span.end_byte.should eq(deferred_function_root.span.start_byte + "true && false".bytesize)
     String.new(deferred_function.revision.bytes[deferred_function_root.span.start_byte.to_i...deferred_function_root.span.end_byte.to_i]).should eq("true && false")
 
-    untyped_receiver = parse_source_span_probe(
-      "class Probe\n  def self.truth\n    true && false\n  end\nend\n"
+    untyped_receiver_source = "class Probe\n  def self.truth\n    true && false\n  end\nend\n"
+    untyped_receiver = parse_source_span_probe(untyped_receiver_source)
+    untyped_receiver.status.should eq(AdamasV2::ParseStatus::Complete), untyped_receiver.issue.try(&.message)
+    untyped_receiver.issue.should be_nil
+
+    untyped_receiver_tree = untyped_receiver.tree.not_nil!
+    untyped_receiver_method = untyped_receiver_tree.nodes.find do |node|
+      node.kind.method_def? && node.name == "truth"
+    end.not_nil!
+    untyped_receiver_method.children.size.should eq(3)
+    method_span = untyped_receiver_method.span
+    String.new(untyped_receiver_tree.revision.bytes[method_span.start_byte.to_i...method_span.end_byte.to_i]).should eq(
+      "def self.truth\n    true && false\n  end"
     )
-    untyped_receiver.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    untyped_receiver.tree.should be_nil
-    untyped_receiver.root.should be_nil
+    untyped_receiver_node = untyped_receiver_tree.resolve(untyped_receiver_method.children[0])
+    untyped_receiver_node.kind.method_self_receiver?.should be_true
+    untyped_receiver_text = String.new(
+      untyped_receiver_tree.revision.bytes[untyped_receiver_node.span.start_byte.to_i...untyped_receiver_node.span.end_byte.to_i]
+    )
+    untyped_receiver_text.should eq("self")
+    untyped_receiver_method.name_span.should_not be_nil
+    name_span = untyped_receiver_method.name_span.not_nil!
+    String.new(untyped_receiver_tree.revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq("truth")
+
+    untyped_receiver_signature = untyped_receiver_tree.resolve(untyped_receiver_method.children[1])
+    untyped_receiver_signature.kind.method_signature?.should be_true
+    untyped_receiver_signature.children.should be_empty
+    untyped_receiver_body = untyped_receiver_tree.resolve(untyped_receiver_method.children[2])
+    untyped_receiver_body.kind.method_body?.should be_true
+    untyped_receiver_body.children.size.should eq(1)
+    untyped_receiver_and = untyped_receiver_tree.resolve(untyped_receiver_body.children.first)
+    untyped_receiver_and.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    untyped_receiver_and.children.size.should eq(2)
+    untyped_receiver_left = untyped_receiver_tree.resolve(untyped_receiver_and.children[0])
+    untyped_receiver_left.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    untyped_receiver_left.value.should eq("true")
+    untyped_receiver_right = untyped_receiver_tree.resolve(untyped_receiver_and.children[1])
+    untyped_receiver_right.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    untyped_receiver_right.value.should eq("false")
+    expression_start = untyped_receiver_source.index("true && false").not_nil!.to_i64
+    untyped_receiver_and.span.start_byte.should eq(expression_start)
+    untyped_receiver_and.span.end_byte.should eq(expression_start + "true && false".bytesize.to_i64)
+    String.new(
+      untyped_receiver_tree.revision.bytes[
+        untyped_receiver_and.span.start_byte.to_i...untyped_receiver_and.span.end_byte.to_i,
+      ]
+    ).should eq("true && false")
+    String.new(
+      untyped_receiver_tree.revision.bytes[
+        untyped_receiver_left.span.start_byte.to_i...untyped_receiver_left.span.end_byte.to_i,
+      ]
+    ).should eq("true")
+    String.new(
+      untyped_receiver_tree.revision.bytes[
+        untyped_receiver_right.span.start_byte.to_i...untyped_receiver_right.span.end_byte.to_i,
+      ]
+    ).should eq("false")
+
+    class_owner = untyped_receiver_tree.nodes.find(&.kind.class_def?).not_nil!
+    class_owner.children.size.should eq(2)
+    source_span_parser_assert_nominal_name_path(untyped_receiver_tree, class_owner, ["Probe"])
+    class_owner.span.validate_for!(untyped_receiver.revision)
+    String.new(
+      untyped_receiver.revision.bytes[class_owner.span.start_byte.to_i...class_owner.span.end_byte.to_i]
+    ).should eq("class Probe\n  def self.truth\n    true && false\n  end\nend")
+    nominal_body = untyped_receiver_tree.resolve(class_owner.children.last)
+    nominal_body.kind.nominal_body?.should be_true
+    nominal_body.children.should eq([untyped_receiver_method.ref])
+    class_owner.children.last.should eq(nominal_body.ref)
   end
 
   it "preserves pin-valid Unicode method and typed-parameter identifiers" do

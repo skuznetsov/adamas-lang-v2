@@ -614,17 +614,72 @@ describe "parenthesized untyped method parameters" do
     trailing_value.call_form.should eq(AdamasV2::CallForm::Implicit)
   end
 
-  it "keeps Pin-valid root defaults and root self receivers outside this slice" do
-    {
-      {"root-default", "def increment(x : Int32 = 1) : Int32\n  x + 1\nend\n\nincrement\n"},
-      {"root-self", "def self.answer : Int32\n  42\nend\n\nself.answer\n"},
-    }.each do |label, source|
-      result = untyped_method_parameter_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-      result.tree.should be_nil, label
-      result.root.should be_nil, label
-    end
+  it "admits a typed root default while preserving the source-owned MethodDef shape" do
+    source = "def increment(x : Int32 = 1) : Int32\n  x + 1\nend\n\nincrement\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    untyped_method_parameter_assert_reachable(tree)
+    definition, call = untyped_method_parameter_root_pair(tree)
+    definition.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    definition.name.should eq("increment")
+    definition.children.size.should eq(2)
+    untyped_method_parameter_text(result, definition.span).should eq("def increment(x : Int32 = 1) : Int32\n  x + 1\nend")
+    signature = tree.resolve(definition.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(2)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("x")
+    parameter.children.size.should eq(2)
+    restriction = tree.resolve(parameter.children.first)
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    untyped_method_parameter_text(result, restriction.span).should eq("Int32")
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    default.children.size.should eq(1)
+    default_value = tree.resolve(default.children.first)
+    default_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    default_value.value.should eq("1")
+    untyped_method_parameter_text(result, default.span).should eq("= 1")
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    untyped_method_parameter_text(result, result_type.span).should eq("Int32")
+    body = tree.resolve(definition.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("increment")
+  end
+
+  it "admits an unparenthesized zero-parameter root definition without a result restriction" do
+    source = "def answer\n  42\nend\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "answer" }.not_nil!
+    method.children.size.should eq(2)
+    untyped_method_parameter_text(result, method.span).should eq(source.chomp)
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.should be_empty
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    value = tree.resolve(body.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("42")
+    untyped_method_parameter_text(result, value.span).should eq("42")
+  end
+
+  it "keeps root self receivers outside this slice" do
+    source = "def self.answer : Int32\n  42\nend\n\nself.answer\n"
+    result = untyped_method_parameter_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.tree.should be_nil
+    result.root.should be_nil
   end
 
   it "publishes no tree for the measured invalid root-definition boundaries" do

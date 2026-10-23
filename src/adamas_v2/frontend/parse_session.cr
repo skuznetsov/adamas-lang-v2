@@ -661,7 +661,7 @@ module AdamasV2
              root,
              IfChainSourceIndex.new(@revision)
            ).first_unadmitted
-          unsupported(offender.span, "Return inside While requires an ordinary nominal method statement owner")
+          unsupported(offender.span, "Return inside While requires a source-authenticated callable statement owner")
         end
       end
       if @has_generic_application_node

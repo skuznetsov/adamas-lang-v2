@@ -18,13 +18,22 @@ The local `.cache` symlink targets `/opt/mldata_ssd/adamas-v2/cache-20261016-8a1
 
 The bounded pinned Crystal 1.21.1 oracle profile has been recovered and verified with an immutable Crystal 1.22.0 seed, versioned LLVM 22.1.8 linkage, clean `--verify`, and unchanged lexer/parser fixtures. This closes the local oracle-toolchain drift obligation only; it does not establish any Adamas bootstrap stage or full Crystal language/stdlib compatibility. The umbrella goal remains active, and this recovery does not move the confirmed `self` result-annotation frontier. Cache-target, compiler/toolchain, or guard changes require fresh path and runtime checks.
 
+## Shared root and nominal definition headers (2026-10-23; VERIFIED within bounded scope)
+
+Root and nominal definitions use source-authenticated shared header parsing. The legacy fully typed root profile retains `FunctionDef`; other represented root forms use root-owned `MethodDef`. Visibility wrappers and owner checks preserve the root/nominal boundary, and defaults bind in source order. The bounded typed-alias contract remains receiver-free and nominal, with immutable external-label metadata, separate internal identifier/`@ivar` binding, and role-specific uniqueness. These are syntax/projection contracts only.
+
+Pair-05 compared 199 fixtures: 87 `Complete` matched Pin acceptance, 30 `Rejected` matched Pin syntax exceptions, and 82 remained `Unsupported` (52 Pin-accepted); no case raised or incorrectly completed Pin-invalid syntax. The separate typed-header probe covered 47 observation IDs over 45 source forms with no classification or contract discrepancy. Causal-12 passed 601 examples across 21 selectors; Full-05 passed 3,588 examples; Format-07 passed the exact 28-path check. The selected 851-entry gate map covers `.cr` sources/specs, the test launcher, and Pin only, not non-CR environment/schema resources. Full-05 predates the three-trailing-comma spec-only formatting edit; Causal-12 and Format-07 include it, and their map differs from Full-05 only at `source_span_parser_spec.cr`. Full-04’s one stale nested-class refusal expectation was resolved by a paired Pin/candidate observation and a spec-only diagnostic assertion correction.
+
+The final paired three-case separator discriminator was accepted by Pin and projected by the candidate as `FunctionDef` with the expected signature, formal, and declaration name `copy` in all three cases; it had no tree, issue, or contract failures. The [root comparison](</opt/mldata_ssd/adamas-v2/typed-root-separator-paired-probe-20261023-01/root-comparison.json>) records candidate result SHA-256 `e16e580b57b5dd07b2da816466cfc182dc35070ba009386eae664e32721ffabd` and Pin result SHA-256 `3143bdddd9648f6fe2b2997d2545498e901f33f7a2e9888e4a09bd8c5a327d8d`. Root adversary review is ROBUST within these measured parser and regression boundaries. These results do not establish full Crystal compatibility, full AST parity, source closure, native support, or bootstrap. Clean-commit reproduction remains pending; refreshed source capture is next. See the [current SDD, boundary, DoD, and falsifiers](docs/COMMON_DEFINITION_GRAMMAR_SDD.md).
+
 ## Current bounded parser boundary (2026-10-22; VERIFIED within scope)
 
-Common definition syntax keeps its private grammar owner and root/nominal
-adapters. Typed root definitions retain `FunctionDef`; ordinary untyped root
-definitions produce root-owned `MethodDef`. Progressive parameter binding and
-the measured contextual-name roles remain bounded; structural owners retain
-precedence. No native inventory or lowering support is added.
+The common definition header work is tracked separately in the [2026-10-23
+bounded VERIFIED landmark](#shared-root-and-nominal-definition-headers-2026-10-23-verified-within-bounded-scope).
+This 2026-10-22 base checkpoint preserves the historical typed-root
+`FunctionDef` and untyped-root `MethodDef` distinction; its old gate counts do
+not verify the current header expansion. The contextual-name and structural
+owner evidence below retains its own bounded scope.
 
 The common multi-assignment increment admits flat two-or-more local targets in
 direct file-root and MethodBody statement slots, including measured private and

@@ -162,7 +162,9 @@ module AdamasV2
             end
           elsif trailing.as?(ParseTrivia).try(&.kind.newline?)
             output = output_ref.try { |ref| @session.node_for(ref) }
-            unless output && output.kind.path?
+            unless output && output.kind.path? && gap_valid?(output_end, trailing.span.start_byte) &&
+                   trailing.span.end_byte == trailing.span.start_byte + 1 &&
+                   @session.revision.byte_at(trailing.span.start_byte) == 0x0a_u8
               @session.unsupported(trailing.span, "multiline method block Proc syntax is outside the measured header layout")
             end
           end

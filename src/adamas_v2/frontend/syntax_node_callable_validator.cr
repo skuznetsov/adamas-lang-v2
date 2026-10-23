@@ -182,10 +182,11 @@ module AdamasV2
       return false unless name_span.end_byte <= children[signature_index].span.start_byte
       if has_receiver
         receiver_signature = children[signature_index]
-        return false unless receiver_signature.span.start_byte < receiver_signature.span.end_byte
         return false unless horizontal_only?(name_span.end_byte, receiver_signature.span.start_byte)
-        if @revision.byte_at(receiver_signature.span.start_byte) == '('.ord.to_u8
-          return false if receiver_signature.children.empty?
+        if receiver_signature.span.start_byte == receiver_signature.span.end_byte
+          return false unless receiver_signature.children.empty?
+        elsif @revision.byte_at(receiver_signature.span.start_byte) == '('.ord.to_u8
+          # Empty parenthesized signatures are valid ordinary headers too.
         else
           return false unless receiver_signature.children.size == 1 &&
                               @revision.byte_at(receiver_signature.span.start_byte) == ':'.ord.to_u8

@@ -29,14 +29,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "def"
-        return @methods.parse_definition(
-          token,
-          statements,
-          allow_self_receiver: true,
-          allow_self_parameter: true,
-          allow_multiline_typed_header: true,
-          allow_direct_self_case: true
-        )
+        return @methods.parse_definition(token, statements, StatementContext::NominalBody)
       end
 
       if token.kind.underscore? && local_assignment_ahead?
@@ -70,7 +63,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")
-        return parse_visibility_modifier(token, statements, statements)
+        return parse_visibility_modifier(token, statements, statements, StatementContext::NominalBody)
       end
 
       if token.kind.instance_variable?
@@ -177,7 +170,7 @@ module AdamasV2
       keyword : ParseToken,
       statements : StatementContinuation,
       receiver_statements : StatementContinuation,
-      allow_self_receiver : Bool = true,
+      context : StatementContext,
     ) : NodeRef
       next_member = @session.peek_after_ignored(1).as?(ParseToken)
       if next_member && @constants.handles?(next_member)
@@ -201,23 +194,15 @@ module AdamasV2
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end
       receiver_header = visibility_self_receiver_header?(declaration)
-      if receiver_header && !allow_self_receiver
-        @session.unsupported(keyword.span, "visibility-wrapped self receiver methods are outside the root parser slice")
-      end
       selected_statements = receiver_header ? receiver_statements : statements
       method = if receiver_header
-                 @methods.parse_definition(
-                   declaration,
-                   selected_statements,
-                   allow_self_receiver: true,
-                   allow_multiline_typed_header: true,
-                   allow_direct_self_case: true
-                 )
+                 @methods.parse_definition(declaration, selected_statements, context, visibility_wrapped: true)
                else
                  @methods.parse_definition(
                    declaration,
                    visibility_method_body_statements(selected_statements),
-                   allow_multiline_typed_header: true
+                   context,
+                   visibility_wrapped: true
                  )
                end
       @session.append(

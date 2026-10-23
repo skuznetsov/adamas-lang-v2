@@ -60,7 +60,7 @@ module AdamasV2
         elsif token.kind.keyword? && token.value.in?("if", "unless")
           parse_prefix_conditional_expression(token, context, slot, proc_body_statements, expression_parse_context)
         elsif token.kind.keyword? && token.value.in?("while", "until") &&
-              (context.top_level? || context.function_body? || context.control_body?)
+              (context.top_level? || context.function_body? || context.method_body? || context.control_body?)
           parse_while(token, context, expression_parse_context)
         else
           nil
@@ -71,8 +71,6 @@ module AdamasV2
       @function_definition_parser = FunctionDefinitionParser.new(
         @session,
         @expressions,
-        @method_parser,
-        proc_body_statements,
         -> { parse_function_body }
       )
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
@@ -858,13 +856,13 @@ module AdamasV2
     private def parse_function_body : NodeRef?
       body_sequence = @statement_body_parser.parse_until_exception_boundary(
         statement_continuation,
-        "function",
-        StatementContext::FunctionBody,
-        StatementSlot::ControlBody
+        "definition",
+        StatementContext::MethodBody,
+        StatementSlot::DirectMethodBody
       )
       clauses = ExceptionClauseParser.new(@session)
       body = if clauses.clause_starts?(body_sequence)
-               clauses.parse_implicit(body_sequence, statement_continuation, StatementContext::FunctionBody)
+               clauses.parse_implicit(body_sequence, statement_continuation, StatementContext::MethodBody)
              else
                body_node(body_sequence.statements)
              end

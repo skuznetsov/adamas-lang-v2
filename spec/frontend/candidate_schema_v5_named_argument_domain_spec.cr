@@ -89,7 +89,232 @@ private def named_argument_domain_identity(candidate_schema_id : String? = nil) 
   )
 end
 
+private def candidate_tree_alpha_slot(
+  reference : JSON::Any,
+  arena_ref : String,
+  node_count : Int64,
+) : Int64?
+  fields = reference.as_h
+  return nil unless fields.keys.sort == %w(arena_ref slot)
+  return nil unless fields["arena_ref"].as_s == arena_ref
+
+  slot = fields["slot"].as_i64
+  return nil unless slot >= 0 && slot < node_count
+  slot
+rescue ex : KeyError | TypeCastError
+  nil
+end
+
+private def candidate_tree_alpha_ref(arena_ref : String, slot : Int64) : JSON::Any
+  JSON::Any.new({
+    "arena_ref" => JSON::Any.new(arena_ref),
+    "slot"      => JSON::Any.new(slot),
+  })
+end
+
+private def candidate_tree_alpha_normal_form(tree : JSON::Any) : JSON::Any?
+  fields = tree.as_h
+  revision_ref = fields["revision_ref"].as_s
+  arena_ref = fields["arena_ref"].as_s
+  root_ref = fields["root"]
+  nodes = fields["nodes"].as_a
+  node_count = fields["allocated_node_count"].as_i64
+  return nil unless node_count > 0 &&
+                    node_count <= CandidateSourceClosureTree::MAX_NODES.to_i64 &&
+                    nodes.size.to_i64 == node_count
+
+  nodes_by_slot = Hash(Int64, JSON::Any).new
+  nodes.each_with_index do |node, expected_slot|
+    node_fields = node.as_h
+    slot = candidate_tree_alpha_slot(node_fields["ref"], arena_ref, node_count)
+    return nil unless slot
+    return nil unless slot == expected_slot.to_i64
+    return nil if nodes_by_slot.has_key?(slot)
+    parent_slot = slot.not_nil!
+
+    node_fields["children"].as_a.each do |child_ref|
+      child_slot = candidate_tree_alpha_slot(child_ref, arena_ref, node_count)
+      return nil unless child_slot && child_slot.not_nil! < parent_slot
+    end
+    nodes_by_slot[parent_slot] = node
+  end
+
+  root_slot = candidate_tree_alpha_slot(root_ref, arena_ref, node_count)
+  return nil unless root_slot && root_slot.not_nil! == node_count - 1
+  return nil unless nodes_by_slot.has_key?(root_slot.not_nil!)
+
+  # This mirrors the serializer's unique-parent tree contract while walking
+  # from the root. The exit marker detects cycles; visited detects sharing.
+  order = [] of Int64
+  active = Hash(Int64, Bool).new
+  visited = Hash(Int64, Bool).new
+  pending = [{root_slot.not_nil!, false}] of Tuple(Int64, Bool)
+  until pending.empty?
+    slot, exiting = pending.pop
+    if exiting
+      active.delete(slot)
+      visited[slot] = true
+      next
+    end
+
+    return nil if active.has_key?(slot) || visited.has_key?(slot)
+    node = nodes_by_slot[slot]?
+    return nil unless node
+    active[slot] = true
+    order << slot
+    pending << {slot, true}
+    children = node.as_h["children"].as_a
+    children.reverse_each do |child_ref|
+      child_slot = candidate_tree_alpha_slot(child_ref, arena_ref, node_count)
+      return nil unless child_slot && nodes_by_slot.has_key?(child_slot.not_nil!)
+      pending << {child_slot.not_nil!, false}
+    end
+  end
+  return nil unless visited.size.to_i64 == node_count
+
+  canonical_slots = Hash(Int64, Int64).new
+  order.each_with_index do |slot, index|
+    canonical_slots[slot] = index.to_i64
+  end
+
+  canonical_nodes = order.map do |slot|
+    node_fields = nodes_by_slot[slot].as_h
+    normalized = Hash(String, JSON::Any).new
+    node_fields.each do |key, value|
+      case key
+      when "ref"
+        normalized[key] = candidate_tree_alpha_ref(arena_ref, canonical_slots[slot])
+      when "children"
+        children = value.as_a.map do |child_ref|
+          child_slot = candidate_tree_alpha_slot(child_ref, arena_ref, node_count).not_nil!
+          candidate_tree_alpha_ref(arena_ref, canonical_slots[child_slot])
+        end
+        normalized[key] = JSON::Any.new(children)
+      else
+        normalized[key] = value
+      end
+    end
+    JSON::Any.new(normalized)
+  end
+
+  normalized_tree = Hash(String, JSON::Any).new
+  fields.each do |key, value|
+    case key
+    when "root"
+      normalized_tree[key] = candidate_tree_alpha_ref(arena_ref, canonical_slots[root_slot.not_nil!])
+    when "nodes"
+      normalized_tree[key] = JSON::Any.new(canonical_nodes)
+    when "revision_ref"
+      normalized_tree[key] = JSON::Any.new(revision_ref)
+    else
+      normalized_tree[key] = value
+    end
+  end
+  JSON::Any.new(normalized_tree)
+rescue ex : KeyError | TypeCastError | IndexError
+  nil
+end
+
+private def candidate_tree_alpha_equivalent?(left : JSON::Any, right : JSON::Any) : Bool
+  left_normal = candidate_tree_alpha_normal_form(left)
+  right_normal = candidate_tree_alpha_normal_form(right)
+  return false unless left_normal && right_normal
+  left_normal == right_normal
+end
+
+private def candidate_tree_alpha_test_fixture(permuted : Bool = false) : JSON::Any
+  if permuted
+    JSON.parse(%({
+      "revision_ref":"r0",
+      "arena_ref":"a0",
+      "root":{"arena_ref":"a0","slot":3},
+      "allocated_node_count":4,
+      "nodes":[
+        {"ref":{"arena_ref":"a0","slot":0},"kind":"Leaf","span":{"revision_ref":"r0","start_byte":2,"end_byte":3},"name":"right","children":[]},
+        {"ref":{"arena_ref":"a0","slot":1},"kind":"Leaf","span":{"revision_ref":"r0","start_byte":0,"end_byte":1},"name":"left","children":[]},
+        {"ref":{"arena_ref":"a0","slot":2},"kind":"Group","span":{"revision_ref":"r0","start_byte":0,"end_byte":1},"name":null,"children":[{"arena_ref":"a0","slot":1}]},
+        {"ref":{"arena_ref":"a0","slot":3},"kind":"Root","span":{"revision_ref":"r0","start_byte":0,"end_byte":3},"name":null,"children":[{"arena_ref":"a0","slot":2},{"arena_ref":"a0","slot":0}]}
+      ]
+    }))
+  else
+    JSON.parse(%({
+      "revision_ref":"r0",
+      "arena_ref":"a0",
+      "root":{"arena_ref":"a0","slot":3},
+      "allocated_node_count":4,
+      "nodes":[
+        {"ref":{"arena_ref":"a0","slot":0},"kind":"Leaf","span":{"revision_ref":"r0","start_byte":0,"end_byte":1},"name":"left","children":[]},
+        {"ref":{"arena_ref":"a0","slot":1},"kind":"Leaf","span":{"revision_ref":"r0","start_byte":2,"end_byte":3},"name":"right","children":[]},
+        {"ref":{"arena_ref":"a0","slot":2},"kind":"Group","span":{"revision_ref":"r0","start_byte":0,"end_byte":1},"name":null,"children":[{"arena_ref":"a0","slot":0}]},
+        {"ref":{"arena_ref":"a0","slot":3},"kind":"Root","span":{"revision_ref":"r0","start_byte":0,"end_byte":3},"name":null,"children":[{"arena_ref":"a0","slot":2},{"arena_ref":"a0","slot":1}]}
+      ]
+    }))
+  end
+end
+
+private def candidate_tree_alpha_clone(tree : JSON::Any) : JSON::Any
+  JSON.parse(tree.to_json)
+end
+
 describe "candidate schema v4/v5 append-only producer domains" do
+  it "alpha-normalizes only validated arena slots and preserves graph payloads" do
+    original = candidate_tree_alpha_test_fixture
+    permuted = candidate_tree_alpha_test_fixture(true)
+    candidate_tree_alpha_equivalent?(original, permuted).should be_true
+
+    changed_payload = candidate_tree_alpha_clone(original)
+    changed_payload.as_h["nodes"].as_a[0].as_h["name"] = JSON::Any.new("changed")
+    candidate_tree_alpha_equivalent?(original, changed_payload).should be_false
+
+    changed_span = candidate_tree_alpha_clone(original)
+    changed_span.as_h["nodes"].as_a[0].as_h["span"].as_h["end_byte"] = JSON::Any.new(2_i64)
+    candidate_tree_alpha_equivalent?(original, changed_span).should be_false
+
+    changed_edges = candidate_tree_alpha_clone(original)
+    root_children = changed_edges.as_h["nodes"].as_a[3].as_h["children"].as_a
+    root_children.reverse!
+    candidate_tree_alpha_equivalent?(original, changed_edges).should be_false
+
+    duplicate_slot = candidate_tree_alpha_clone(original)
+    duplicate_slot.as_h["nodes"].as_a[1].as_h["ref"].as_h["slot"] = JSON::Any.new(0_i64)
+    candidate_tree_alpha_normal_form(duplicate_slot).should be_nil
+
+    nonfinal_root = candidate_tree_alpha_clone(original)
+    nonfinal_root.as_h["root"].as_h["slot"] = JSON::Any.new(2_i64)
+    candidate_tree_alpha_normal_form(nonfinal_root).should be_nil
+
+    ref_array_mismatch = candidate_tree_alpha_clone(original)
+    mismatched_nodes = ref_array_mismatch.as_h["nodes"].as_a
+    first_node = mismatched_nodes[0]
+    mismatched_nodes[0] = mismatched_nodes[1]
+    mismatched_nodes[1] = first_node
+    candidate_tree_alpha_normal_form(ref_array_mismatch).should be_nil
+
+    forward_child = candidate_tree_alpha_clone(original)
+    forward_child.as_h["nodes"].as_a[2].as_h["children"].as_a[0].as_h["slot"] = JSON::Any.new(3_i64)
+    candidate_tree_alpha_normal_form(forward_child).should be_nil
+
+    out_of_range = candidate_tree_alpha_clone(original)
+    out_of_range.as_h["root"].as_h["slot"] = JSON::Any.new(4_i64)
+    candidate_tree_alpha_normal_form(out_of_range).should be_nil
+
+    foreign_child = candidate_tree_alpha_clone(original)
+    foreign_child.as_h["nodes"].as_a[2].as_h["children"].as_a[0].as_h["arena_ref"] = JSON::Any.new("a1")
+    candidate_tree_alpha_normal_form(foreign_child).should be_nil
+
+    unreachable_node = candidate_tree_alpha_clone(original)
+    unreachable_node.as_h["nodes"].as_a[3].as_h["children"].as_a.pop
+    candidate_tree_alpha_normal_form(unreachable_node).should be_nil
+
+    cycle = candidate_tree_alpha_clone(original)
+    cycle.as_h["nodes"].as_a[2].as_h["children"].as_a[0].as_h["slot"] = JSON::Any.new(3_i64)
+    candidate_tree_alpha_normal_form(cycle).should be_nil
+
+    shared_child = candidate_tree_alpha_clone(original)
+    shared_child.as_h["nodes"].as_a[3].as_h["children"].as_a[1].as_h["slot"] = JSON::Any.new(2_i64)
+    candidate_tree_alpha_normal_form(shared_child).should be_nil
+  end
+
   it "keeps each serializer domain equal to its selected closed schema map" do
     named_argument_domain_map_kinds("tools/candidate/source_closure_candidate_schema_v4.json").should eq(
       CandidateSourceClosureTree::MemberSerializer::V4_SYNTAX_NODE_KINDS
@@ -328,7 +553,8 @@ describe "candidate schema v4/v5 append-only producer domains" do
           artifact["tree"].should eq(JSON::Any.new(nil))
         else
           projection["issue"].as_nil.should be_nil
-          artifact["tree"].should eq(accepted_trees[index_in_run])
+          # Historical AST structure, payloads, spans, and ordered edges stay exact; only allocation identities may be alpha-renamed.
+          candidate_tree_alpha_equivalent?(artifact["tree"], accepted_trees[index_in_run]).should be_true
         end
       end
     ensure

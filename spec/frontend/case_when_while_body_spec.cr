@@ -12,6 +12,33 @@ private def case_when_while_body_text(source : String, span : AdamasV2::SourceSp
   source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
 end
 
+private def case_when_while_assert_nominal_name_path(
+  tree : AdamasV2::SyntaxTree,
+  owner : AdamasV2::SyntaxNode,
+  source : String,
+  expected_names : Array(String),
+) : Nil
+  owner.children.should_not be_empty
+  path = tree.resolve(owner.children.first)
+  path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  path.path_is_absolute.should be_false
+  path.children.size.should eq(expected_names.size)
+  path.span.validate_for!(tree.revision)
+
+  names = [] of String
+  path.children.each_with_index do |segment_ref, index|
+    segment = tree.resolve(segment_ref)
+    segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+    segment.name.should_not be_nil
+    name = segment.name.not_nil!
+    names << name
+    segment.span.validate_for!(tree.revision)
+    case_when_while_body_text(source, segment.span).should eq(expected_names[index])
+  end
+  names.should eq(expected_names)
+  case_when_while_body_text(source, path.span).should eq(expected_names.join("::"))
+end
+
 private def case_when_while_body_copy_node(
   node : AdamasV2::SyntaxNode,
   children : Array(AdamasV2::NodeRef),
@@ -246,15 +273,91 @@ describe "Case in an ordinary method While body" do
     tree.resolve(children[1].children[1]).kind.case?.should be_true
   end
 
-  it "keeps Case in a receiver-qualified method without a result restriction Unsupported" do
+  it "admits a While-owned Case in a receiver-qualified method without a result restriction" do
     source = "module CaseWhileReceiverProbe\n  private class Scanner\n    private def self.scan\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end\n  end\nend\n"
     result = case_when_while_body_parse("receiver-method", source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("receiver-qualified method requires a result restriction")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    module_owner = tree.nodes.find(&.kind.module_def?).not_nil!
+    module_owner.children.size.should eq(2)
+    case_when_while_assert_nominal_name_path(tree, module_owner, source, ["CaseWhileReceiverProbe"])
+    module_body = tree.resolve(module_owner.children.last)
+    module_body.kind.nominal_body?.should be_true
+    class_wrapper = module_body.children.map { |ref| tree.resolve(ref) }.find do |node|
+      node.kind.visibility_modifier? && node.visibility == AdamasV2::DeclarationVisibility::Private &&
+        node.children.size == 1 && tree.resolve(node.children.first).kind.class_def?
+    end.not_nil!
+    class_owner = tree.resolve(class_wrapper.children.first)
+    class_wrapper.children.should eq([class_owner.ref])
+    class_owner.children.size.should eq(2)
+    case_when_while_assert_nominal_name_path(tree, class_owner, source, ["Scanner"])
+    class_body = tree.resolve(class_owner.children.last)
+    class_body.kind.nominal_body?.should be_true
+    case_when_while_body_text(source, class_wrapper.span).should eq(
+      "private class Scanner\n    private def self.scan\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end\n  end"
+    )
+
+    method_wrapper = class_body.children.map { |ref| tree.resolve(ref) }.find do |node|
+      node.kind.visibility_modifier? && node.visibility == AdamasV2::DeclarationVisibility::Private &&
+        node.children.size == 1 && tree.resolve(node.children.first).kind.method_def?
+    end.not_nil!
+    method = tree.resolve(method_wrapper.children.first)
+    method_wrapper.children.should eq([method.ref])
+    method.name.should eq("scan")
+    method.visibility.should be_nil
+    method.children.size.should eq(3)
+    method_receiver = tree.resolve(method.children[0])
+    method_receiver.kind.method_self_receiver?.should be_true
+    case_when_while_body_text(source, method_receiver.span).should eq("self")
+    signature = tree.resolve(method.children[1])
+    signature.kind.method_signature?.should be_true
+    signature.children.should be_empty
+    method_body = tree.resolve(method.children[2])
+    method_body.kind.method_body?.should be_true
+    method_body.children.size.should eq(1)
+
+    loop_node = tree.resolve(method_body.children.first)
+    loop_node.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    loop_node.children.size.should eq(2)
+    condition = tree.resolve(loop_node.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    condition.value.should eq("true")
+    case_node = tree.resolve(loop_node.children[1])
+    case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_node.children.size.should eq(2)
+    subject = tree.resolve(case_node.children[0])
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    subject.value.should eq("1")
+    when_arm = tree.resolve(case_node.children[1])
+    when_arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
+    when_arm.children.size.should eq(2)
+    when_header = tree.resolve(when_arm.children[0])
+    when_header.kind.should eq(AdamasV2::SyntaxNodeKind::WhenHeader)
+    when_header.children.size.should eq(1)
+    when_condition = tree.resolve(when_header.children.first)
+    when_condition.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    when_condition.value.should eq("1")
+    when_body = tree.resolve(when_arm.children[1])
+    when_body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody)
+    when_body.children.size.should eq(1)
+    break_node = tree.resolve(when_body.children.first)
+    break_node.kind.should eq(AdamasV2::SyntaxNodeKind::Break)
+
+    case_when_while_body_text(source, method_wrapper.span).should eq(
+      "private def self.scan\n      while true\n        case 1\n        when 1\n          break\n        end\n      end\n    end"
+    )
+    case_when_while_body_text(source, loop_node.span).should eq(
+      "while true\n        case 1\n        when 1\n          break\n        end\n      end"
+    )
+    case_when_while_body_text(source, case_node.span).should eq("case 1\n        when 1\n          break\n        end")
+    case_node.end_span.should_not be_nil
+    case_when_while_body_text(source, case_node.end_span.not_nil!).should eq("end")
+    case_when_while_body_text(source, when_arm.span).should eq("when 1\n          break")
+    case_when_while_body_text(source, when_header.span).should eq("when 1")
+    case_when_while_body_text(source, when_body.span).should eq("break")
+    case_when_while_body_text(source, break_node.span).should eq("break")
   end
 
   it "admits a callback While with structured Case and Break ownership" do

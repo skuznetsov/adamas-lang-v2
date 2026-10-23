@@ -648,12 +648,38 @@ describe "parenthesized nominal method headers" do
     )
   end
 
-  it "keeps an empty receiver parameter list without a result outside this slice" do
-    method_header_assert_unsupported("class Box\n  def self.f()\n    1\n  end\nend\n")
+  it "admits an empty receiver parameter list without a result restriction" do
+    method_header_assert_complete(
+      "class Box\n  def self.f()\n    1\n  end\nend\n",
+      "()", [] of String, [] of String, nil, true
+    )
   end
 
-  it "keeps typed receiver parameters without a result outside this slice" do
-    method_header_assert_unsupported("class Box\n  def self.f(value : Int32)\n    value\n  end\nend\n")
+  it "admits typed receiver parameters without a result restriction" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(value : Int32)\n    value\n  end\nend\n",
+      "(value : Int32)", ["value"], ["Int32"], nil, true
+    )
+  end
+
+  it "admits a receiver method with no parameter list or result restriction" do
+    source = "class Box\n  def self.f\n    1\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("f")
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.should be_empty
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body_value = tree.resolve(body.children.first)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    body_value.value.should eq("1")
+    method_header_text(result, method.span).should eq("def self.f\n    1\n  end")
   end
 
   it "keeps Self-typed receiver parameters outside this slice" do
@@ -959,14 +985,14 @@ describe "parenthesized nominal method headers" do
     error.message.not_nil!.should eq("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
   end
 
-  it "rejects a forged receiver signature without a result before checking nominal ownership" do
+  it "rejects a forged root self receiver without a direct nominal owner" do
     source = "def self.f(value : Int32)\n  value\nend"
     revision, arena, nodes, method_ref = method_header_forged_receiver_parts(source)
 
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
     end
-    error.message.not_nil!.should eq("receiver-bearing MethodDef requires a recursive type or SelfType result")
+    error.message.not_nil!.should eq("receiver-bearing MethodDef must be a direct NominalBody member")
   end
 
   it "rejects a forged defaulted receiver parameter before checking nominal ownership" do

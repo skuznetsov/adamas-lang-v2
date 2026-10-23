@@ -1,23 +1,20 @@
 module AdamasV2
-  # Adapts the shared definition header to the established typed FunctionDef
-  # contract or the ordinary untyped root MethodDef route. Header grammar and
-  # closing-end ownership are shared with MethodParser.
+  # Projects the shared def header into the legacy scalar FunctionDef profile
+  # when exact, and into a syntax-only root MethodDef for other representable
+  # ordinary signatures. Every root profile uses one MethodBody statement
+  # grammar; the wrapper is selected only by the projection.
   private class FunctionDefinitionParser
     @session : ParseSession
     @expressions : ExpressionParser
-    @methods : MethodParser
-    @method_statements : StatementContinuation
     @definitions : DefinitionGrammarParser
     @parse_body : Proc(NodeRef?)
 
     def initialize(
       @session : ParseSession,
       @expressions : ExpressionParser,
-      @methods : MethodParser,
-      @method_statements : StatementContinuation,
       @parse_body : Proc(NodeRef?),
     )
-      @definitions = DefinitionGrammarParser.new(@session)
+      @definitions = DefinitionGrammarParser.new(@session, @expressions)
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
@@ -25,12 +22,15 @@ module AdamasV2
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
       end
       @session.with_definition_scope do
-        parse_definition(open)
+        @session.with_bindings(Set(String).new) do
+          parse_definition(open)
+        end
       end
     end
 
     private def parse_definition(open : ParseToken) : NodeRef
-      prefix = @definitions.parse_prefix(open, "function name")
+      header = @definitions.parse_header(open, "function name")
+      prefix = header.prefix
       if receiver = prefix.receiver
         @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
       end
@@ -38,176 +38,166 @@ module AdamasV2
       unless ContextualNameGrammar.function_name?(name.kind, name.value)
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
-      @session.consume_item
-      @session.skip_horizontal_and_comments
-
-      opening = @definitions.consume_optional_opening_paren
-      parameter_parts = [] of DefinitionParameterParts
-      parameter_names = Set(String).new
-      closing : ParseToken? = nil
-      if opening
-        @session.with_nesting(opening.not_nil!.span, "function signature") do
-          gap = ->(_start_byte : Int64) {
-            skip_signature_trivia
-            @session.current_token
-          }
-          before_delimiter = ->(parameter : DefinitionParameterParts) {
-            skip_signature_trivia
-            if token = @session.current_token
-              @session.unsupported(token.span, "root parameter defaults are outside the parser slice") if token.kind.assign?
-              token
-            else
-              nil
-            end
-          }
-          after_parameter = ->(_parameter : DefinitionParameterParts) { nil }
-          close, parsed_parameters = @definitions.parse_parenthesized_parameters(
-            opening.not_nil!,
-            gap,
-            before_delimiter,
-            after_parameter
-          ) do
-            after_name_gap = -> { skip_signature_trivia; nil }
-            parameter_part = @definitions.parse_identifier_parameter(
-              parameter_names,
-              "duplicate function parameter name ",
-              after_name_gap,
-              external_names: Set(String).new
-            ) do |_colon|
-              skip_signature_trivia
-              @expressions.parse_type("parameter")
-            end
-            if external_name = parameter_part.external_name_token
-              @session.unsupported(external_name.span, "external parameter names are outside the root definition profile")
-            end
-            if token = parameter_part.name_token
-              if (token.value.ends_with?('?') || token.value.ends_with?('!')) &&
-                 !ContextualNameGrammar.internal_parameter_keyword?(token.kind, token.value)
-                @session.unsupported(token.span, "function parameter form is outside the parser slice")
-              end
-            end
-            parameter_part
-          end
-          closing = close
-          parameter_parts = parsed_parameters
-        end
+      if name.value.ends_with?('?') || name.value.ends_with?('!')
+        @session.unsupported(name.span, "function name form is outside the parser slice")
       end
 
-      @session.skip_horizontal_and_comments
-      result_colon = @definitions.consume_type_colon?
-      result_type : NodeRef? = nil
-      if result_colon
-        skip_signature_trivia
-        result_type = @expressions.parse_type("result")
-      end
-      @session.skip_horizontal_and_comments
-
-      typed_profile = !opening.nil? && !result_type.nil? && parameter_parts.all? { |parameter| !parameter.restriction.nil? && parameter.default_value.nil? && parameter.special_node.nil? }
-      untyped_profile = result_type.nil? && parameter_parts.all? { |parameter| parameter.untyped? && parameter.default_value.nil? && parameter.special_node.nil? }
+      typed_profile = !header.opening.nil? && !header.result_type.nil? &&
+                      header.parameters.all? do |parameter|
+                        parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
+                          parameter.default_value.nil? && parameter.special_node.nil? &&
+                          parameter.external_name_token.nil? && !parameter.instance_variable
+                      end && type_node?(header.result_type.not_nil!)
 
       if typed_profile
-        build_typed_function(open, name, opening.not_nil!, closing.not_nil!, parameter_parts, result_type.not_nil!)
-      elsif untyped_profile
-        build_untyped_root_method(open, name, opening, closing, parameter_parts)
+        build_typed_function(open, name, header)
+      elsif refusal = @definitions.method_signature_layout_refusal(header)
+        @session.unsupported(refusal[0], refusal[1])
+      elsif root_method_projection_supported?(header)
+        build_root_method(open, name, header)
       else
-        evidence = result_colon.try(&.span) || parameter_parts.find { |parameter| !parameter.untyped? }.try(&.type_colon).try(&.span) ||
-                   @session.current_item.try(&.span) || @session.eof_span
-        @session.unsupported(evidence, "definition header is outside the typed-function and ordinary untyped-method profiles")
+        evidence = header.result_colon.try(&.span) || header.parameters.find do |parameter|
+          parameter.external_name_token || parameter.special_node || parameter.instance_variable ||
+            parameter.restriction.try { |ref| @session.node_for(ref).kind.self_type? }
+        end.try(&.name_token).try(&.span) || @session.current_item.try(&.span) || @session.eof_span
+        @session.unsupported(evidence, "root definition header has no supported AST projection")
       end
     end
 
-    private def build_typed_function(
-      open : ParseToken,
-      name : ParseToken,
-      opening : ParseToken,
-      closing : ParseToken,
-      parameters : Array(DefinitionParameterParts),
-      return_type : NodeRef,
-    ) : NodeRef
-      parameter_nodes = parameters.map do |parameter|
+    private def root_method_projection_supported?(header : DefinitionHeaderParts) : Bool
+      return false if header.prefix.receiver
+      return false if header.parameters.any? do |parameter|
+                        parameter.special_node || parameter.external_name_token || parameter.instance_variable ||
+                        parameter.restriction.try { |ref| @session.node_for(ref).kind.self_type? }
+                      end
+      return false if header.result_type.try { |ref| @session.node_for(ref).kind.self_type? }
+
+      layout = SyntaxSourceLayout.new(@session.revision)
+      if !layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte) &&
+         header.parameters.any? { |parameter| parameter.has_default }
+        return false
+      end
+      true
+    end
+
+    private def build_typed_function(open : ParseToken, name : ParseToken, header : DefinitionHeaderParts) : NodeRef
+      opening = header.opening.not_nil!
+      return_type = header.result_type.not_nil!
+      parameter_nodes = header.parameters.map do |parameter|
         name_token = parameter.name_token.not_nil!
         type = parameter.restriction.not_nil!
-        parameter_span = @session.source_span(name_token.span.start_byte, @session.span_for(type).end_byte)
         @session.append(
           SyntaxNodeKind::Parameter,
-          parameter_span,
+          @session.source_span(name_token.span.start_byte, @session.span_for(type).end_byte),
           name: name_token.value,
           children: [type],
           name_span: name_token.span
         )
       end
-      signature_span = @session.source_span(opening.span.start_byte, @session.span_for(return_type).end_byte)
       signature = @session.append(
         SyntaxNodeKind::FunctionSignature,
-        signature_span,
+        @session.source_span(opening.span.start_byte, @session.span_for(return_type).end_byte),
         children: parameter_nodes + [return_type]
       )
-      parameter_names = parameters.each_with_object(Set(String).new) do |parameter, names|
-        names << parameter.name.not_nil! if parameter.name
-      end
-
-      @session.with_bindings(parameter_names) do
-        @definitions.consume_body_separator!("function", StatementContext::FunctionBody, required: false)
-        body_expression = @parse_body.call
-        ending = @definitions.consume_end!("def")
-        body_span = if body_ref = body_expression
-                      @session.span_for(body_ref)
-                    else
-                      @session.source_span(ending.span.start_byte, ending.span.start_byte)
-                    end
-        function_body = @session.append(
-          SyntaxNodeKind::FunctionBody,
-          body_span,
-          children: body_expression ? [body_expression.not_nil!] : [] of NodeRef
-        )
-        @session.append(
-          SyntaxNodeKind::FunctionDef,
-          @session.source_span(open.span.start_byte, ending.span.end_byte),
-          name: name.value,
-          children: [signature, function_body],
-          name_span: name.span
-        )
-      end
+      finish_root_callable(open, name, signature, SyntaxNodeKind::FunctionBody, function_definition: true)
     end
 
-    private def build_untyped_root_method(
-      open : ParseToken,
-      name : ParseToken,
-      opening : ParseToken?,
-      closing : ParseToken?,
-      parameters : Array(DefinitionParameterParts),
-    ) : NodeRef
-      parameter_nodes = parameters.map do |parameter|
+    private def build_root_method(open : ParseToken, name : ParseToken, header : DefinitionHeaderParts) : NodeRef
+      parameters = header.parameters.map do |parameter|
         name_token = parameter.name_token.not_nil!
+        parameter_end = if default = parameter.default_value
+                          @session.span_for(default).end_byte
+                        elsif restriction = parameter.restriction
+                          @session.span_for(restriction).end_byte
+                        else
+                          name_token.span.end_byte
+                        end
+        metadata = parameter.external_name_token.try do |external|
+          ExternalParameterNameMetadata.new(external.value, external.span)
+        end
+        children = [] of NodeRef
+        children << parameter.restriction.not_nil! if parameter.restriction
+        children << parameter.default_value.not_nil! if parameter.default_value
         @session.append(
           SyntaxNodeKind::MethodParameter,
-          name_token.span,
-          name: name_token.value,
-          name_span: name_token.span
+          @session.source_span(metadata.try(&.span.start_byte) || name_token.span.start_byte, parameter_end),
+          name: parameter.name.not_nil!,
+          children: children,
+          name_span: name_token.span,
+          external_parameter_name: metadata
         )
       end
-      signature_start = opening.try(&.span.start_byte) || name.span.end_byte
-      signature_end = closing.try(&.span.end_byte) || name.span.end_byte
-      signature = @session.append(
-        SyntaxNodeKind::MethodSignature,
-        @session.source_span(signature_start, signature_end),
-        children: parameter_nodes
-      )
-      parameter_names = parameters.each_with_object(Set(String).new) do |parameter, names|
-        names << parameter.name.not_nil! if parameter.name
-      end
-      @methods.parse_root_untyped(open, name, signature, parameter_names, @method_statements)
+      signature_children = parameters
+      signature_children << header.result_type.not_nil! if header.result_type
+      signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
+      finish_root_callable(open, name, signature, SyntaxNodeKind::MethodBody, function_definition: false)
     end
 
-    private def skip_signature_trivia : Nil
-      loop do
-        item = @session.raw_item_at(0)
-        if item.is_a?(ParseTrivia) && (item.kind.horizontal_space? || item.kind.comment? || item.kind.newline?)
-          @session.advance_raw(1)
-        else
-          break
+    private def finish_root_callable(
+      open : ParseToken,
+      name : ParseToken,
+      signature : NodeRef,
+      body_kind : SyntaxNodeKind,
+      function_definition : Bool,
+    ) : NodeRef
+      construct = function_definition ? "function" : "method"
+      @definitions.consume_body_separator!(
+        construct,
+        StatementContext::MethodBody,
+        required: !function_definition
+      )
+      @session.with_empty_typed_hash_preflight do
+        @session.with_loop_transfer_method_scope(
+          direct_root: true,
+          owner_static_candidate: false,
+          self_case_candidate: false
+        ) do
+          body_expression = @parse_body.call
+          if body_expression
+            if declaration = direct_typed_local_declaration(body_expression.not_nil!)
+              @session.unsupported(@session.span_for(declaration), "typed local declarations require a nominal MethodBody owner")
+            end
+          end
+          ending = @definitions.consume_end!("def")
+          body_span = body_expression.try { |ref| @session.span_for(ref) } || @session.source_span(ending.span.start_byte, ending.span.start_byte)
+          body = @session.append(
+            body_kind,
+            body_span,
+            children: body_expression ? [body_expression.not_nil!] : [] of NodeRef
+          )
+          if function_definition
+            @session.append(
+              SyntaxNodeKind::FunctionDef,
+              @session.source_span(open.span.start_byte, ending.span.end_byte),
+              name: name.value,
+              children: [signature, body],
+              name_span: name.span
+            )
+          else
+            @session.append(
+              SyntaxNodeKind::MethodDef,
+              @session.source_span(open.span.start_byte, ending.span.end_byte),
+              name: name.value,
+              children: [signature, body],
+              name_span: name.span,
+              end_span: ending.span
+            )
+          end
         end
       end
+    end
+
+    private def type_node?(ref : NodeRef) : Bool
+      @session.node_for(ref).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+    end
+
+    private def direct_typed_local_declaration(ref : NodeRef) : NodeRef?
+      node = @session.node_for(ref)
+      return ref if node.kind.typed_local_declaration?
+      return nil unless node.kind.expressions?
+
+      node.children.find { |child| @session.node_for(child).kind.typed_local_declaration? }
     end
   end
 end

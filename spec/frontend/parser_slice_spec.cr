@@ -494,10 +494,10 @@ describe AdamasV2::Parser do
     )
   end
 
-  it "rejects a receiver signature with no result restriction" do
+  it "requires a nominal owner for a receiver method without a result restriction" do
     reject_forged_receiver_method_signature(
       "def self.issue\nend",
-      "MethodDef requires its exact name, signature, body, and owned end"
+      "receiver-bearing MethodDef must be a direct NominalBody member"
     )
   end
 

@@ -106,11 +106,31 @@ describe "AdamasV2::FrontendSingleUnitParserPort" do
     end
   end
 
+  it "parses a recursive generic root definition through the parser port" do
+    source = "def f(values : Array(Int32 | String))\n  values\nend\n"
+    result = frontend_port_session_result(source)
+    result.sources.units.size.should eq(1)
+    captured = result.sources.units.values.first
+    parsed = result.parses[captured.key]
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed.revision.id.should eq(captured.revision.id)
+    tree = parsed.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    method.children.size.should eq(2)
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    restriction = tree.resolve(parameter.children.first)
+    restriction.kind.to_s.should eq("GenericType")
+    tree.resolve(restriction.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+  end
+
   it "preserves tree-free parser failures and never marks them ready" do
     cases = [
       {
-        "unsupported-generic-function-parameter",
-        "def f(values : Array(Int32 | String))\n  values\nend\n",
+        "unsupported-root-self-receiver",
+        "def self.answer : Int32\n  42\nend\n",
         AdamasV2::ParseStatus::Unsupported,
         AdamasV2::ParseBudget.new,
       },

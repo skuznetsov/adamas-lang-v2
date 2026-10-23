@@ -17,7 +17,7 @@ module AdamasV2
 
     def parse_statement(open : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       unless context.top_level? || context.nominal_body?
-        if context.function_body?
+        if nested_nominal_declaration_in_callable?(context)
           @session.reject(open.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
         end
         @session.unsupported(open.span, "nominal declarations inside control bodies are outside the parser slice")
@@ -33,7 +33,7 @@ module AdamasV2
         @session.unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
       end
       unless context.top_level? || context.nominal_body?
-        if context.function_body?
+        if nested_nominal_declaration_in_callable?(context)
           @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
         end
         @session.unsupported(abstract_keyword.span, "nominal declarations inside control bodies are outside the parser slice")
@@ -52,7 +52,12 @@ module AdamasV2
         unless context.nominal_body?
           @session.unsupported(keyword.span, "visible Property members are supported only in nominal bodies")
         end
-        return @members.parse_visibility_modifier(keyword, @visibility_method_statements, @visibility_receiver_method_statements)
+        return @members.parse_visibility_modifier(
+          keyword,
+          @visibility_method_statements,
+          @visibility_receiver_method_statements,
+          context
+        )
       end
 
       if declaration.kind.keyword? && declaration.value == "def"
@@ -63,7 +68,7 @@ module AdamasV2
           keyword,
           @visibility_method_statements,
           @visibility_receiver_method_statements,
-          allow_self_receiver: context.nominal_body?
+          context
         )
       end
 
@@ -74,7 +79,7 @@ module AdamasV2
           @session.unsupported(keyword.span, "visibility before abstract class requires a horizontal-only gap")
         end
         unless context.top_level? || context.nominal_body?
-          if context.function_body?
+          if nested_nominal_declaration_in_callable?(context)
             @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
           end
           @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
@@ -98,7 +103,12 @@ module AdamasV2
         unless context.nominal_body?
           @session.unsupported(keyword.span, "visible nominal constants are supported only in nominal bodies")
         end
-        return @members.parse_visibility_modifier(keyword, @visibility_method_statements, @visibility_receiver_method_statements)
+        return @members.parse_visibility_modifier(
+          keyword,
+          @visibility_method_statements,
+          @visibility_receiver_method_statements,
+          context
+        )
       end
 
       visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
@@ -109,7 +119,7 @@ module AdamasV2
         @session.unsupported(keyword.span, "visibility declaration form is outside the parser slice")
       end
       unless context.top_level? || context.nominal_body?
-        if context.function_body?
+        if nested_nominal_declaration_in_callable?(context)
           @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
         end
         @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
@@ -122,6 +132,11 @@ module AdamasV2
         children: [child],
         visibility: visibility
       )
+    end
+
+    private def nested_nominal_declaration_in_callable?(context : StatementContext) : Bool
+      context.function_body? ||
+        ((context.method_body? || context.control_body?) && @session.loop_transfer_method_host?)
     end
 
     private def skip_abstract_class_gap(abstract_keyword : ParseToken) : Nil
