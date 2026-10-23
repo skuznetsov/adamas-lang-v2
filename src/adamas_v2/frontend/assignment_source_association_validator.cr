@@ -50,18 +50,16 @@ module AdamasV2
         form = parent.call_form
         reject!("assignment cannot be a tighter operator operand") if form.try(&.operator?) == true
 
-        if receiver_call_form?(form)
-          reject!("assignment cannot be a postfix receiver without grouping") if slot == 0
-          return
-        end
-
-        if form.try(&.index_read?) == true || form.try(&.index_read_safe?) == true
-          reject!("assignment cannot be an index-read receiver without grouping") if slot == 0
-          return
-        end
-
-        if form.try(&.index_write?) == true
-          reject!("assignment cannot be an index-write receiver without grouping") if slot == 0
+        if parent.receiver_argument_child_role?(slot)
+          if slot == 0
+            if form.try(&.index_read?) == true || form.try(&.index_read_safe?) == true
+              reject!("assignment cannot be an index-read receiver without grouping")
+            elsif form.try(&.index_write?) == true
+              reject!("assignment cannot be an index-write receiver without grouping")
+            else
+              reject!("assignment cannot be a postfix receiver without grouping")
+            end
+          end
           return
         end
 
@@ -83,12 +81,6 @@ module AdamasV2
     private def assignment_form?(node : SyntaxNode) : Bool
       node.kind.assign? || node.kind.op_assign? ||
         (node.kind.call? && node.call_form.try(&.index_write?) == true)
-    end
-
-    private def receiver_call_form?(form : CallForm?) : Bool
-      form.try(&.receiver?) == true || form.try(&.receiver_parenthesized?) == true ||
-        form.try(&.receiver_parenthesized_shorthand?) == true ||
-        form.try(&.receiver_parenthesized_shorthand_with_arguments?) == true
     end
 
     private def dedicated_postfix_kind?(kind : SyntaxNodeKind) : Bool

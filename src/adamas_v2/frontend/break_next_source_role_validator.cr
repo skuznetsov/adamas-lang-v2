@@ -81,12 +81,7 @@ module AdamasV2
         return children.size == 1 && index == 0
       end
 
-      if form.index_read? || form.index_read_safe?
-        return index > 0
-      elsif form.index_write?
-        return index > 0
-      elsif form.receiver? || form.receiver_parenthesized? ||
-            form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?
+      if parent.receiver_argument_child_role?(index)
         return index > 0
       end
 
@@ -118,9 +113,7 @@ module AdamasV2
           !@layout.valid_signed_transfer_binary_call?(parent, children, @nodes)
       end
 
-      (form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand? ||
-        form.receiver_parenthesized_shorthand_with_arguments? || form.index_read? || form.index_read_safe? ||
-        form.index_write?) && index == 0
+      parent.receiver_argument_child_role?(index) && index == 0
     end
 
     private def direct_transfer?(node : SyntaxNode) : Bool

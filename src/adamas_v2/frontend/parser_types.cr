@@ -244,7 +244,8 @@ module AdamasV2
 
     # Distinguishes command-call candidates from completed calls. A childless
     # ParenthesizedDirect call is a complete expression, while only a plain
-    # implicit call or receiver call can absorb an adjacent signed/splat token.
+    # implicit call or zero-argument receiver call can absorb an adjacent
+    # signed/splat token. Receiver command calls already own their arguments.
     def unparenthesized_command_call?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]
@@ -255,6 +256,8 @@ module AdamasV2
         node.children.empty?
       when CallForm::Receiver
         node.children.size == 1
+      when CallForm::ReceiverCommandArguments
+        false
       else
         false
       end

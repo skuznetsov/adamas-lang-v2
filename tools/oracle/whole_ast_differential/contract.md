@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 340-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 366-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -56,7 +56,7 @@ grammar. In that grammar `root` is outermost only, and `when` can occur only as
 a direct ordered child of `case.whens`. The comparison retains ordered
 children and the distinctions between missing, empty, and populated arms.
 
-The current projection marker is schema v11; the normalized record schema stays
+The current projection marker is schema v12; the normalized record schema stays
 v3. The array-value extension appended 19 fixtures to the then-current
 202-fixture corpus, producing the frozen 221-row prefix. The current corpus
 appends four call-block fixtures to that prefix, producing the frozen 225-row
@@ -104,10 +104,11 @@ The `multi_assign` node preserves separate ordered targets and values. The
 current implementation accepts two or more Var or InstanceVar targets and
 either one RHS value or one RHS value per target. It preserves each target's
 distinct tag and list position; other target kinds remain outside this closed
-slice. The v11 projection and v3 record envelope are unchanged. WholeAST-331
+slice. The v11 projection and v3 record envelope were unchanged in the prior
+measured runs. WholeAST-331
 matched all three mixed-target rows and had no comparable mismatch. WholeAST-340
-adds postfix-control fixtures; eight match and the receiver-call-arguments row
-is incomparable because that projection remains unsupported.
+added postfix-control fixtures; eight matched and the receiver-call-arguments
+row was incomparable because that projection was unsupported in v11.
 Pin normalization reads
 Crystal::MultiAssign targets and values directly. Candidate normalization reads
 only the SyntaxNodeKind::MultiAssign node and its source-owned
@@ -135,11 +136,51 @@ The 331-row corpus included 37 multi-assignment fixtures, including the
 mixed-target additions. Rows 38–46 add
 postfix `if`/`unless` cases covering root and method hosts, mixed targets,
 grouped RHS, binding order, nested prefix-control bodies, and a transfer-valued
-RHS whose consumed close precedes the postfix marker. Rows 38–44 and 46 match;
-row 45 is incomparable because both probes refuse receiver-call-arguments
-projection. The complete 340-row result preserves the prior 331 result records
+RHS whose consumed close precedes the postfix marker. Rows 38–44 and 46 matched;
+row 45 was incomparable because both v11 probes refused receiver-call-arguments
+projection. The complete 340-row result preserved the prior 331 result records
 and raw Pin/candidate prefixes.
 This syntax-tree projection makes no runtime-order or semantic claim.
+
+The current v12 projection keeps the v3 record envelope and the exact first
+340 fixture rows and source bytes, then appends 24 Pin-derived receiver-command
+fixtures and two measured transfer-tail fixtures, for 366 rows total. The
+transfer-tail rows cover `receiver.foo 1 + break(2) do ... end` and
+`consume 1 + break(2) do ... end`; both Pin trees assign the `do` block to the
+outer receiver/implicit call. Their normalized results remain incomparable
+because nested binary `+` / Operator calls are outside this projection. This
+projection exclusion does not contradict the separate raw Pin and frontend
+tests for block ownership. `receiver_parenthesized` retains an
+ordered zero-or-more argument list as well as its receiver;
+`receiver_command_arguments` represents a receiver call with one or more
+command-style arguments. Both forms keep the receiver separate from ordered
+arguments and preserve a block on the call that owns it. A receiver call with
+no arguments remains the distinct `receiver` form. The Pin normalizer emits
+the new command form only when the raw selector bytes match an ordinary
+identifier token and source geometry authenticates one dot between receiver
+and selector. Crystal identifier spelling, including terminal `?` or `!`, is
+checked independently by the comparator; dotted keyword selectors remain
+eligible. Operator selectors such as `receiver.wait - 1` stay outside this
+projection. Reserved index names, named-argument calls, and other unselected
+call shapes remain outside this extension. Offline tests pin the 340-row
+prefix, all 24 receiver-command fixtures, and both transfer-tail fixtures with
+exact source bytes, hashes, statuses, and roles. The initial v12 WholeAST
+attempt exposed an operator-selector misclassification; the corrected
+normalizer and actual Unicode Pin regression were measured before the transfer-
+tail extension. WholeAST-366 is a post-run documentation update: it consumed
+the prior contract bytes (SHA-256
+`71de4026b0735ce2f65d9ef7fe383cc6f2fa02b9a17aa5398fb9a5062063e03b`), not this
+updated file. Its eight-stage result classified 366 rows as 283 match, 45
+both-refused, 36 incomparable, two unsupported gaps, and zero AST shape
+mismatches (controlled exit 1); 108 Python tests ran. All 364 earlier result
+rows were preserved and the independent comparator replay matched byte-for-byte.
+The two transfer-tail rows remain incomparable because nested binary operator
+calls are outside the v12 projection, not because of an observed block-
+ownership mismatch. The [receipt](</opt/mldata_ssd/adamas-v2/receiver-command-wholeast-366-20261023-01/whole-ast-diff-785b4mwc/receipt.json>)
+(SHA-256 `c4e1e9b880f65312233e86de5cf004745cb4f7e94a11db3854af1171951cf9fd`)
+and [root audit](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/root-final-wholeast366-audit.json>)
+(SHA-256 `d9ddd502924d30a5d0a50eeb3d09c6cd28cb5b0da3634e67485dfc8473db2596`)
+are the evidence for these results.
 
 The `array_literal` projection has exactly `tag`, ordered `elements`, and
 nullable `element_type` fields. `element_type` is either null or a simple
@@ -174,9 +215,11 @@ The 23 appended index-argument fixtures cover ordered zero-or-more positional
 arguments, nested-call comma ownership, a range as one argument, comma
 newlines and comments, trailing and doubled commas, empty brackets, grouped
 receivers and arguments, safe-index examples, and a newline-before-comma
-syntax-error control. The `memory.write(bytes[cursor,width])` fixture remains a
-coverage gap: receiver-call arguments are outside both probes' closed member
-projection, while nested comma ownership is covered by the direct-call control.
+syntax-error control. The `memory.write(bytes[cursor,width])` fixture was a coverage gap in the v11
+projection because receiver-call arguments were outside both probes' closed
+member projection. WholeAST-364 makes this historical row comparable and
+matching; it is one measured advance from incomparable to match. Nested comma
+ownership remains covered by the direct-call control.
 The v10 index-read forms remain distinct: `index_read` requires the exact `[]` name;
 `index_read_safe` requires the distinct `[]?` name. Both retain a non-null
 receiver, ordered arguments, and a null block. These two names are reserved
@@ -207,7 +250,7 @@ the 225-row Pin output prefix were preserved exactly. Receipt:
 The contract bytes used by that run had SHA-256
 `30fa1cf63ee457a35d3d0618af719c6a0c1c7f280e0db7e99289ca74166c18d8`; the
 current contract contains post-run prose updates describing the measured
-results and the observed working-tree HEAD. The current v11 probes and 27
+results and the observed working-tree HEAD. At that point, the v11 probes and 27
 multi-assignment fixtures were added after that run. A later 275-fixture
 run measured those fixtures. Six rows (28–33) were appended afterward: one
 plain outer-postfix control and five grouped-postfix composition cases. They
@@ -219,7 +262,7 @@ general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 340 fixtures have the match outcome.
+- 0: all 366 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -258,9 +301,16 @@ their integrated comparison outcomes. The CallWithBlock assertion preserves
 the complete 305-row prefix by canonical row digest and checks all 17 appended
 IDs, paths, parser-status declarations, roles, lengths, and source hashes.
 The WholeAST-331 gate preserves the 328-row prior result set and matches all
-three mixed-target rows. The current WholeAST-340 gate preserves all 331 prior
-result records and raw prefixes; eight of nine appended rows match and one is
-incomparable because receiver-call-arguments projection remains refused.
+three mixed-target rows. The WholeAST-340 v11 gate preserves all 331 prior
+result records and raw prefixes; eight of nine appended rows matched and one
+was incomparable because receiver-call-arguments projection was refused. The
+v12 receiver-command tests pin the prior 340-row prefix, all 24 receiver-
+command rows, and both transfer-tail rows. WholeAST-366 classified the integrated
+366 rows as 283 match, 45 both-refused, 36 incomparable, two unsupported gaps,
+and zero AST shape mismatches (controlled exit 1); all 364 prior result rows
+were preserved. The two appended rows remain incomparable because their nested
+binary operator calls are outside v12. This is a bounded projection result,
+not full Pin/candidate parity.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

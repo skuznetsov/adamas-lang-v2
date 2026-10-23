@@ -415,10 +415,53 @@ describe "nominal arithmetic expressions" do
     unary.tree.should be_nil
   end
 
-  it "keeps receiver signed arguments outside binary arithmetic" do
-    result = nominal_arithmetic_result("class Arithmetic\n  def value\n    obj.foo -1\n  end\nend\n")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
+  it "keeps signed receiver command arguments separate from binary arithmetic" do
+    source = "class Arithmetic\n  def value\n    obj.foo -1\n  end\nend\n"
+    result = nominal_arithmetic_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    command = nominal_arithmetic_method_expression(result)
+    command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    command.call_form.should eq(AdamasV2::CallForm::ReceiverCommandArguments)
+    command.name.should eq("foo")
+    command.children.size.should eq(2)
+    nominal_arithmetic_source_text(result, command.span).should eq("obj.foo -1")
+    nominal_arithmetic_source_text(result, command.name_span.not_nil!).should eq("foo")
+
+    receiver = tree.resolve(command.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+    receiver.name.should eq("obj")
+    receiver.children.should be_empty
+    nominal_arithmetic_source_text(result, receiver.span).should eq("obj")
+
+    argument = tree.resolve(command.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    argument.value.should eq("-1")
+    nominal_arithmetic_source_text(result, argument.span).should eq("-1")
+    has_binary_operator = tree.nodes.any? do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Operator
+    end
+    has_binary_operator.should be_false
+
+    subtraction_source = "class Arithmetic\n  def value\n    obj.foo - 1\n  end\nend\n"
+    subtraction_result = nominal_arithmetic_result(subtraction_source)
+    subtraction_result.status.should eq(AdamasV2::ParseStatus::Complete), subtraction_result.issue.try(&.message)
+    subtraction_tree = subtraction_result.tree.not_nil!
+    subtraction = nominal_arithmetic_method_expression(subtraction_result)
+    subtraction.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    subtraction.call_form.should eq(AdamasV2::CallForm::Operator)
+    subtraction.name.should eq("-")
+    nominal_arithmetic_source_text(subtraction_result, subtraction.span).should eq("obj.foo - 1")
+    nominal_arithmetic_source_text(subtraction_result, subtraction.name_span.not_nil!).should eq("-")
+    receiver_call = subtraction_tree.resolve(subtraction.children.first)
+    receiver_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    receiver_call.name.should eq("foo")
+    receiver_argument = subtraction_tree.resolve(subtraction.children.last)
+    receiver_argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    receiver_argument.value.should eq("1")
+    nominal_arithmetic_source_text(subtraction_result, receiver_argument.span).should eq("1")
   end
 
   it "keeps receiver splat arguments outside binary arithmetic" do

@@ -2122,3 +2122,142 @@ The suite must report 3,162 examples with zero failures/errors/pending; the
 WholeAST run must preserve the 202 row outcomes and report no AST mismatch.
 Both receipts must show unchanged declared inputs and completed owned-runtime
 cleanup.
+
+## Receiver command positional arguments
+
+Status: **VERIFIED within the measured parser, source-ownership, binding,
+regression, native-refusal, and selected v12 projection scope.** The source-
+extent adversary was ROBUST for two transfer-valued `do` forms: Pin assigns
+`receiver.foo 1 + break(2) do ... end` and `consume 1 + break(2) do ... end`
+to the outer receiver/implicit call, and public/integrity tests verify the
+consumed-end boundary. The WholeAST projection still leaves these rows
+incomparable because their nested binary `+` / Operator call is outside v12;
+this is a projection limit, not an observed attachment mismatch. This is not
+full Pin/candidate parity, source closure, native/HIR support, or S1/bootstrap
+evidence.
+
+The target is an unparenthesized receiver call such as
+`cv.value.wait pointerof(@mu)`. The candidate baseline is
+a62c96fd30224da93b0a4d7ad685671101652721; its parser leaves receiver command
+arguments unconsumed. Pin is Crystal 1.21.1, source revision
+73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef, compiler SHA-256
+0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8, and parser
+SHA-256 547b3bf3e290716bd69938572bf02ad1534b4e2bd28701570fd0e547f5bde0b8. Pin's
+20-case receiver-command observer produced 19 ASTs and one invalid trailing
+comma. Its [receipt](/opt/mldata_ssd/adamas-v2/receiver-command-pin-ast-20261023-01/receipt.json)
+SHA-256 is e30f586385a178372c4e8a241d07a14878c1e069244e2ec5820923d087f11cb4,
+[manifest](/opt/mldata_ssd/adamas-v2/receiver-command-pin-ast-20261023-01/manifest.json)
+SHA-256 is 9b6c0c1df36f76b5dc44a0ff51faefb2682aefb3d30dfa8747814cc41228bb0d,
+and raw observer log SHA-256 is
+363720b854a65b23cd28f3e18782583da53480538e94cb82a5281c5469a66d1c.
+The separate four-case block observer produced four ASTs; its [receipt](/opt/mldata_ssd/adamas-v2/receiver-command-pin-blocks-20261023-01/receipt.json)
+SHA-256 is b145ad330acc056149b3913e0f38c5cb7e6dfc36ced025118e191ef3b63350d1,
+[manifest](/opt/mldata_ssd/adamas-v2/receiver-command-pin-blocks-20261023-01/manifest.json)
+SHA-256 is ef8fabd514fadde721b408e13201311293e998badb311980c95a83158b7517c7,
+and raw log SHA-256 is
+51114664f8b2e8a5ff5ff69aef7a5f657c223efaace3436c7d6d047225e8a436.
+
+Measured Pin shapes: receiver child 0 precedes positional arguments; nested
+`consume wait arg` and `consume receiver.wait arg` preserve their respective
+bare/receiver call nesting. `receiver.wait -1` gives wait a signed-number
+argument, while `receiver.wait - 1` is subtraction over a zero-argument receiver
+call. Postfix if/unless keep that call in the control body. Brace/do association
+is deliberately distinct: a brace after an unparenthesized receiver command
+belongs to its final argument Call, while its direct do/end belongs to the
+receiver call; nested bare `consume receiver.wait arg` do/end assigns the do/end
+block to outer consume. Parenthesized direct receiver calls own their direct
+brace/do blocks, and nested `consume(receiver.wait(arg))` leaves either block on
+outer consume. Keep these measured owners; do not grant blanket block
+ownership.
+
+The implementation uses the source-only
+`CallForm::ReceiverCommandArguments` with children `[receiver, arg0, ...]`. Bare
+and receiver command heads share `parse_command_argument_list` and one
+source-tail check for spacing, commas, consumed expression ends, and deferred
+do ownership. Receiver member and full-span authenticity remain checked at the
+existing source-validation boundary. A pure `SyntaxNode` role helper classifies
+child 0 as receiver and later children as arguments; source-shape validation
+and semantic capability checks remain form-specific. No validator, owner fact,
+context grant, source index, or second argument grammar was added.
+
+Receiver command-head detection must not reuse the binding-sensitive bare
+`command_arguments_ahead?`: it rejects a bound name token, but a local whose
+spelling matches the receiver method does not turn receiver.wait arg into a
+local read. Parse argument identifiers through the ordinary binding path.
+Conversely, `ParserTypes#unparenthesized_command_call?` must continue to return
+false for a completed ReceiverCommandArguments call; it is not an empty head
+that can absorb another signed or splat token. Preserve existing parenthesized
+argument rules, command named-argument refusal, newline-after-comma refusal,
+and invalid missing/trailing command arguments. Keep native projection
+whole-node Unsupported.
+
+Production changes are confined to the existing parser, `SyntaxNode` roles,
+expression/source validators, and the measured Proc-body ownership route.
+Existing semantic fences remain fail-closed. The focused transfer-tail gate
+passed 23 examples; Full-03 passed 3,425 examples with zero failures, errors,
+or pending, over 829 unchanged declared inputs. Format-04 passed for the exact
+13 production/spec paths. The [transfer-tail result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/receiver-transfer-tail-green-01/result.json>)
+has SHA-256 `922d72ea02a49e7dfd90e6a5575d0cbbb21bbf51a8e7d55c279b276c885f5da3`,
+the [Full-03 result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/receiver-command-full-03/result.json>)
+has SHA-256 `dc941e923db21a4fcd18c35b07a4a71847120b6ebd544f468bf75672b5452c3f`,
+and the [Format-04 record](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/format-check-04.json>)
+has SHA-256 `81190da5dc06bd8a3234fda41ecb3ab85e5777bd9b8d9e995c95d747398f1c52`.
+
+Preliminary failures remain in the evidence lineage. Focused-01 exposed the
+missing direct-do attachment route, which was corrected before Focused-02;
+Focused-02's remaining failure was a Proc donor fixture and was corrected in
+the spec. Full-01 then exposed two obsolete refusal expectations; they were
+replaced with positive cases. These are not counted as passes or hidden by the
+final results.
+
+The refreshed parse-only source capture is Stable / closure Rejected / NotReady
+at 205 units (87 Complete / 118 Unsupported / 0 Rejected). It preserves all
+205 prior URIs and all 87 prior Complete units; all 118 diagnostics are
+retained without truncation. The [receipt](</opt/mldata_ssd/adamas-v2/receiver-command-extent-source-capture-20261023-01/capture-01/receipt.json>)
+has SHA-256 `0a05bc68a790042f8b467f23f20e20f0ad2fc8cf9ea207731ea48d5f94c9d2a6`,
+and the [report](</opt/mldata_ssd/adamas-v2/receiver-command-extent-source-capture-20261023-01/capture-01/probe-report.json>)
+has SHA-256 `3346dc24b959b0150bcbcb71577e7eb50cec177435abc4e62a663719840340ea`.
+The first pinned diagnostic is `sync/mutex.cr` line 89, byte span `[2337,2346)`,
+exactly the nine-byte token `pointerof`; the diagnostic text is “same-line
+method body syntax is outside the SourceSpan slice”. Source inspection shows
+the remaining gap is PointerOf command-argument composition: receiver-command
+lookahead excludes `Keyword`, and the shared argument grammar has no PointerOf
+atom. The generic diagnostic does not establish a general same-line method-body
+limitation. The root source-capture audit is
+[root-source-capture-audit-01](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/root-final-source-capture-audit.json>)
+(SHA-256 391be55410510eb9367c7e6f1232e4bca685fae00dbcf2a21b927bc516d01e5f).
+This capture is parse-only; it invokes neither native compilation nor the
+product compiler and establishes no runtime, source-closure, or S1/bootstrap
+capability.
+
+WholeAST-v12 completed as an eight-stage comparison of 366 rows. It returned
+controlled exit 1 with 283 match, 45 both_refused_distinctly, 36 incomparable,
+two unsupported_gap, and zero ast_shape_mismatch; 108 Python tests ran. The
+root audit preserved all 364 earlier result rows and replayed the comparator
+byte-identically. The two added transfer-tail rows remain incomparable because
+the normalized projection does not represent their nested binary `+` /
+Operator calls. Raw Pin AST plus frontend source/tree tests independently
+establish the measured outer block owner. The [receipt](</opt/mldata_ssd/adamas-v2/receiver-command-wholeast-366-20261023-01/whole-ast-diff-785b4mwc/receipt.json>)
+has SHA-256 `c4e1e9b880f65312233e86de5cf004745cb4f7e94a11db3854af1171951cf9fd`,
+and the [root audit](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/root-final-wholeast366-audit.json>)
+has SHA-256 `d9ddd502924d30a5d0a50eeb3d09c6cd28cb5b0da3634e67485dfc8473db2596`.
+It verified 217 source files and 384 tool inputs/log hashes. This classified
+result is not a full parity claim and remains separate from HIR/native support.
+
+To reproduce the focused frontend, integrity, and native-refusal gate, replace
+`NEW_UNIQUE_LABEL` with an unused SSD label. The unfiltered suite uses the same
+rule. Both commands unset SPEC_SPLIT and use the existing pinned launcher:
+
+    env -u SPEC_SPLIT /opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B /opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/run_check.py receiver-command-focused-NEW_UNIQUE_LABEL 180 spec/frontend/common_receiver_command_arguments_spec.cr spec/frontend/receiver_command_arguments_integrity_spec.cr spec/frontend/common_call_block_grammar_spec.cr spec/frontend/common_call_block_ownership_spec.cr spec/frontend/common_call_block_expression_spec.cr spec/frontend/assignment_rhs_call_block_grammar_spec.cr spec/frontend/receiver_parenthesized_call_block_spec.cr spec/frontend/proc_body_call_block_spec.cr spec/frontend/ordinary_expression_ambiguity_spec.cr spec/frontend/ordinary_expression_parity_spec.cr spec/native/receiver_command_arguments_guard_spec.cr spec/native/receiver_method_named_call_guard_spec.cr
+    env -u SPEC_SPLIT /opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B /opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/run_check.py receiver-command-full-NEW_UNIQUE_LABEL 300
+
+Keep the raw receipts and root audits. Roll back only the receiver-command
+implementation to a62c96fd30224da93b0a4d7ad685671101652721; retain the earlier
+postfix MultiAssign change.
+
+Risk: **CAUTION**. The strongest falsifier is receiver/argument loss or
+reordering, child 0 being treated as arg0, or changed signed-number or
+brace/do grouping. Reject source-span or child-role forgeries at the existing
+validation boundary, preserve the native whole-node refusal, and roll back the
+receiver-command parser/normalizer slice to the stated base if the focused,
+full, or differential gate fails.

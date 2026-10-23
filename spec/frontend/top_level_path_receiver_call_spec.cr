@@ -447,12 +447,38 @@ describe "top-level relative Path receiver calls" do
   end
 
   it "keeps still-unprojected call routes tree-free without classifying their syntax as invalid" do
-    [
-      {"absolute owner Path", "::Left.answer()\n"},
-      {"command call", "Left.answer 1\n"},
-    ].each do |label, source|
-      top_level_path_receiver_assert_tree_free(source, "unprojected-#{label}")
+    top_level_path_receiver_assert_tree_free("::Left.answer()\n", "unprojected-absolute-owner-path")
+  end
+
+  it "admits a positional argument on a top-level Path receiver call" do
+    source = "Left.answer 1\n"
+    result = top_level_path_receiver_parse(source, "top-level-path-receiver-command-argument")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.resolve(tree.root)
+    top_level_path_receiver_assert_method_call(
+      tree,
+      call,
+      AdamasV2::CallForm::ReceiverCommandArguments,
+      ["Left"],
+      expected_arguments: 1
+    )
+    top_level_path_receiver_text(tree, call.span).should eq("Left.answer 1")
+
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver.path_is_absolute.should be_false
+    receiver.children.size.should eq(1)
+    top_level_path_receiver_text(tree, receiver.span).should eq("Left")
+
+    argument = tree.resolve(call.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    argument.value.should eq("1")
+    top_level_path_receiver_text(tree, argument.span).should eq("1")
+    has_binary_operator = tree.nodes.any? do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Operator
     end
+    has_binary_operator.should be_false
   end
 
   it "admits a brace block on a top-level Path receiver call" do

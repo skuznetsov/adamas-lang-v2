@@ -384,6 +384,60 @@ def lexer_trivia_only?(text : String) : Bool
   true
 end
 
+def ordinary_receiver_method_name?(name : String) : Bool
+  characters = name.chars
+  return false if characters.empty?
+  characters.pop if characters.last == '?' || characters.last == '!'
+  return false if characters.empty?
+
+  identifier_start = ->(character : Char) {
+    character.ascii_letter? || character == '_' || character.ord > 0x9f
+  }
+  identifier_part = ->(character : Char) {
+    identifier_start.call(character) || character.ascii_number?
+  }
+
+  return false unless identifier_start.call(characters.first)
+  characters.skip(1).all? { |character| identifier_part.call(character) }
+end
+
+def receiver_method_separator_only?(text : String) : Bool
+  in_comment = false
+  saw_dot = false
+  text.each_char do |character|
+    if in_comment
+      in_comment = false if character == '\n'
+    elsif character == '#'
+      in_comment = true
+    elsif character == '.'
+      return false if saw_dot
+      saw_dot = true
+    elsif !character.ascii_whitespace?
+      return false
+    end
+  end
+  saw_dot
+end
+
+def receiver_command_arguments_source_owned?(node : Crystal::Call, receiver : Crystal::ASTNode, source : String) : Bool
+  name_bytesize = node.name.bytesize
+  return false unless node.name_size > 0 && node.name_size == node.name.size &&
+                      ordinary_receiver_method_name?(node.name)
+
+  receiver_end = source_position_for_location(source, receiver.end_location)
+  name_start = source_position_for_location(source, node.name_location)
+  return false unless receiver_end && name_start
+
+  receiver_end_offset, receiver_end_width = receiver_end.not_nil!
+  name_offset, _name_width = name_start.not_nil!
+  separator_start = receiver_end_offset + receiver_end_width
+  return false if separator_start > name_offset || name_bytesize > source.bytesize - name_offset
+  return false unless source.byte_slice(name_offset, name_bytesize) == node.name
+
+  separator = source.byte_slice(separator_start, name_offset - separator_start)
+  receiver_method_separator_only?(separator)
+end
+
 def compact_empty_index_source_owned?(node : Crystal::Call, source : String) : Bool
   return false unless node.name == "[]" && node.name_size == 0 && !node.obj.nil? && node.args.empty? &&
                       !node.args_in_brackets? && !node.has_parentheses? && node.block.nil?
@@ -443,15 +497,21 @@ def normalize_call(node : Crystal::Call, source : String) : JSON::Any
         "block"    => block_value,
       })
     end
-    unless node.args.empty?
-      raise ProjectionUnsupported.new("receiver Call arguments are outside the selected member subset")
-    end
-    form = node.has_parentheses? ? "receiver_parenthesized" : "receiver"
+    form = if node.args.empty?
+             node.has_parentheses? ? "receiver_parenthesized" : "receiver"
+           elsif node.has_parentheses?
+             "receiver_parenthesized"
+           else
+             unless receiver_command_arguments_source_owned?(node, receiver, source)
+               raise ProjectionUnsupported.new("receiver command call is not a source-authenticated ordinary selector")
+             end
+             "receiver_command_arguments"
+           end
     return jnode("call", {
       "form"     => jstr(form),
       "name"     => jstr(node.name),
       "receiver" => normalize(receiver, source),
-      "args"     => jarr([] of JSON::Any),
+      "args"     => jarr(node.args.map { |argument| normalize(argument, source) }),
       "block"    => block_value,
     })
   end

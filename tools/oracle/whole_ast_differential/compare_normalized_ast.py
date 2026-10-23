@@ -12,7 +12,7 @@ import sys
 MANIFEST_SCHEMA = "common-control-ast-diff/v2"
 RECORD_SCHEMA = "common-control-ast-record/v3"
 RESULT_SCHEMA = "common-control-ast-diff-result/v2"
-PROJECTION_SCHEMA = "common-control-ast-normalized/v11"
+PROJECTION_SCHEMA = "common-control-ast-normalized/v12"
 INDEX_CALL_NAMES = {"[]", "[]?"}
 INDEX_FORM_NAMES = {"index_read": "[]", "index_read_safe": "[]?"}
 HEX_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -243,6 +243,30 @@ def _simple_instance_variable_name(name):
     return identifier_start(identifier[0]) and all(identifier_part(character) for character in identifier[1:])
 
 
+def _ordinary_receiver_method_name(name):
+    if type(name) is not str or not name:
+        return False
+    spelling = name[:-1] if name.endswith(("?", "!")) else name
+    if not spelling:
+        return False
+
+    def identifier_start(character):
+        codepoint = ord(character)
+        return 0x41 <= codepoint <= 0x5A or 0x61 <= codepoint <= 0x7A or codepoint == 0x5F or codepoint > 0x9F
+
+    def identifier_part(character):
+        codepoint = ord(character)
+        return (
+            0x41 <= codepoint <= 0x5A
+            or 0x61 <= codepoint <= 0x7A
+            or codepoint == 0x5F
+            or 0x30 <= codepoint <= 0x39
+            or codepoint > 0x9F
+        )
+
+    return identifier_start(spelling[0]) and all(identifier_part(character) for character in spelling[1:])
+
+
 def _simple_class_variable_name(name):
     return type(name) is str and name.startswith("@@") and _simple_instance_variable_name(name[1:])
 
@@ -400,7 +424,10 @@ def validate_normalized(node, where="$", depth=0, position="value"):
     elif tag == "call":
         _exact_keys(node, {"tag", "form", "name", "receiver", "args", "block"}, where)
         form = _string(node["form"], f"{where}.form")
-        if form not in {"implicit", "implicit_arguments", "parenthesized_direct", "receiver", "receiver_parenthesized", *INDEX_FORM_NAMES}:
+        if form not in {
+            "implicit", "implicit_arguments", "parenthesized_direct", "receiver",
+            "receiver_parenthesized", "receiver_command_arguments", *INDEX_FORM_NAMES,
+        }:
             raise ContractError(f"{where}.form is outside the selected-call subset")
         name = _string(node["name"], f"{where}.name")
         args = node["args"]
@@ -421,9 +448,19 @@ def validate_normalized(node, where="$", depth=0, position="value"):
         elif form == "parenthesized_direct":
             if name in INDEX_CALL_NAMES or receiver is not None:
                 raise ContractError(f"{where} direct call must not have a receiver")
-        elif form in {"receiver", "receiver_parenthesized"}:
+        elif form == "receiver":
             if name in INDEX_CALL_NAMES or receiver is None or args:
-                raise ContractError(f"{where} member call must have a receiver and no arguments")
+                raise ContractError(f"{where} receiver call must have a receiver and no arguments")
+            validate_normalized(receiver, f"{where}.receiver", depth + 1)
+        elif form == "receiver_parenthesized":
+            if name in INDEX_CALL_NAMES or receiver is None:
+                raise ContractError(f"{where} parenthesized receiver call must have a nonreserved name and receiver")
+            validate_normalized(receiver, f"{where}.receiver", depth + 1)
+        elif form == "receiver_command_arguments":
+            if name in INDEX_CALL_NAMES or receiver is None or not args or not _ordinary_receiver_method_name(name):
+                raise ContractError(
+                    f"{where} receiver command call requires an ordinary method name, receiver, and arguments"
+                )
             validate_normalized(receiver, f"{where}.receiver", depth + 1)
         else:
             if name != INDEX_FORM_NAMES[form] or receiver is None:

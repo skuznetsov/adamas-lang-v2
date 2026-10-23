@@ -419,15 +419,33 @@ def normalize_selected_call(
       "args"     => jarr(children.map { |child| normalize(tree, child) }),
       "block"    => block_value,
     })
-  when CallForm::Receiver, CallForm::ReceiverParenthesized
-    unless !index_call_name?(name) && children.size == 1
-      raise ProjectionUnsupported.new("member Call arguments are outside the selected subset")
+  when CallForm::Receiver, CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments
+    receiver_and_arguments = node.receiver_argument_children ||
+                             raise ProjectionUnsupported.new("receiver Call has no structural receiver/argument roles")
+    receiver_ref, argument_refs = receiver_and_arguments
+    valid_arity = case form
+                  when CallForm::Receiver
+                    argument_refs.empty?
+                  when CallForm::ReceiverParenthesized
+                    true
+                  else
+                    !argument_refs.empty?
+                  end
+    unless !index_call_name?(name) && !receiver_ref.nil? && valid_arity
+      raise ProjectionUnsupported.new("receiver Call form has unsupported name, receiver, or argument arity")
     end
     jnode("call", {
-      "form"     => jstr(form == CallForm::Receiver ? "receiver" : "receiver_parenthesized"),
+      "form" => jstr(case form
+      when CallForm::Receiver
+        "receiver"
+      when CallForm::ReceiverParenthesized
+        "receiver_parenthesized"
+      else
+        "receiver_command_arguments"
+      end),
       "name"     => jstr(name),
-      "receiver" => normalize(tree, children.first),
-      "args"     => jarr([] of JSON::Any),
+      "receiver" => normalize(tree, tree.resolve(receiver_ref.not_nil!)),
+      "args"     => jarr(argument_refs.map { |ref| normalize(tree, tree.resolve(ref)) }),
       "block"    => block_value,
     })
   when CallForm::IndexRead
@@ -501,18 +519,14 @@ def normalize_call_with_block(tree : SyntaxTree, wrapper : SyntaxNode, children 
 
   form = call.call_form
   if brace_block
-    unless form.try(&.in?(CallForm::Implicit, CallForm::ParenthesizedDirect, CallForm::Receiver, CallForm::ReceiverParenthesized))
+    unless form.try(&.in?(CallForm::Implicit, CallForm::ParenthesizedDirect, CallForm::Receiver,
+             CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments))
       raise ProjectionUnsupported.new("brace block call form is outside the admitted route")
     end
-    if form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) && resolved_children(tree, call).size != 1
-      raise ProjectionUnsupported.new("receiver Call arguments are outside the selected subset")
-    end
   else
-    unless form.try(&.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect, CallForm::Receiver, CallForm::ReceiverParenthesized))
+    unless form.try(&.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect,
+             CallForm::Receiver, CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments))
       raise ProjectionUnsupported.new("do block call form is outside the admitted route")
-    end
-    if form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) && resolved_children(tree, call).size != 1
-      raise ProjectionUnsupported.new("receiver Call arguments are outside the selected subset")
     end
   end
 

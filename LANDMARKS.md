@@ -1038,3 +1038,46 @@ and [v33 source-capture report](</opt/mldata_ssd/adamas-v2/common-statement-memb
 ## Postfix If/Unless around MultiAssign (2026-10-23)
 
 **VERIFIED** within bounded parser, statement-membership, binding, regression, native-refusal, full-suite, selected normalized-AST, and v35 source-inventory scope. Focused-03 passed 89 examples; Full-01 passed 3,399 with zero failures/errors/pending; Format-08 passed eight changed Crystal paths. Pin measured 16 accepted and five refused rows. An authenticated direct If/Unless statement can own its then-branch MultiAssign; expression slots and postfix loops remain closed. WholeAST-340 had 261 matches, 44 both-refused, 33 incomparable, two known gaps, and zero comparable mismatches, preserving the 331-row result records and raw Pin/candidate prefixes. V35 preserved all 205 prior URIs and 87 Complete units (87 Complete / 118 Unsupported / 0 Rejected), with no status changes. No runtime, native-lowering, source-closure, or bootstrap claim. See [SDD](docs/COMMON_MULTI_ASSIGN_GRAMMAR_SDD.md), [focused result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/postfix-multiassign-focused-03/result.json>), [full result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/full-postfix-multiassign-01/result.json>), [WholeAST-340 receipt](</Volumes/Nata's Data/MLData/adamas-v2/postfix-multi-assignment-wholeast-340-20261023-01/whole-ast-diff-hd0siiz2/receipt.json>), and [v35 report](</opt/mldata_ssd/adamas-v2/postfix-multi-assignment-source-capture-20261023-01/capture-01/probe-report.json>). Rollback only postfix-specific changes to mixed-target parent `a4fdd3be3d431714026e86bd6efb168bb4c5b436`.
+
+## Receiver command positional arguments (2026-10-23; measured bounded slice)
+
+**VERIFIED within the measured parser, source-ownership, binding, regression,
+native-refusal, and selected v12 projection scope.** The source-only
+`ReceiverCommandArguments` form keeps child 0 as receiver and later children
+as ordered positional arguments. Pin observations cover nested bare/receiver
+calls, signed argument versus subtraction, postfix controls, and distinct
+brace/do owners. The transfer-tail adversary was ROBUST for two measured forms:
+`receiver.foo 1 + break(2) do ... end` and `consume 1 + break(2) do ... end`.
+Pin assigns each block to the outer receiver/implicit call, and public plus
+integrity tests verify the consumed-end boundary. The dedicated gate passed 23
+examples; Full-03 passed 3,425 with zero failures/errors/pending and 829
+unchanged inputs; Format-04 checked 13 paths.
+
+WholeAST-v12 classified 366 rows with controlled exit 1: 283 match, 45
+both-refused, 36 incomparable, two unsupported gaps, and zero AST mismatches.
+All 364 prior result rows were preserved. Two appended transfer-tail rows
+remain incomparable because nested binary `+` / Operator calls are outside the
+v12 projection; raw Pin AST and frontend tests independently verify their
+measured block ownership. This is not full Pin/candidate parity.
+
+The fresh parse-only capture is Stable / closure Rejected / NotReady at 205
+units (87 Complete / 118 Unsupported / 0 Rejected), preserving all 205 URIs
+and 87 prior Complete units. Its first diagnostic is `sync/mutex.cr` line 89,
+`[2337,2346)`, exactly `pointerof`; the diagnostic text says “same-line method
+body syntax is outside the SourceSpan slice”. The measured cause is still
+PointerOf command-argument composition, not a general same-line method-body
+feature. The capture did not invoke native compilation or the product
+compiler. No semantic execution, HIR/native expansion, source closure, or
+S1/bootstrap capability is claimed.
+
+Focused-01's direct-do failure, Focused-02's Proc fixture failure, Full-01's
+obsolete refusal expectations, and the two transfer-tail REDs remain recorded
+as failures; each was corrected before the passing gates. See the
+[SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#receiver-command-positional-arguments),
+[transfer-tail result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/receiver-transfer-tail-green-01/result.json>),
+[Full-03](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/receiver-command-full-03/result.json>),
+[format record](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/format-check-04.json>),
+[WholeAST-366 receipt](</opt/mldata_ssd/adamas-v2/receiver-command-wholeast-366-20261023-01/whole-ast-diff-785b4mwc/receipt.json>),
+[root WholeAST audit](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/root-final-wholeast366-audit.json>),
+[fresh capture receipt](</opt/mldata_ssd/adamas-v2/receiver-command-extent-source-capture-20261023-01/capture-01/receipt.json>),
+and [root capture audit](</opt/mldata_ssd/adamas-v2/receiver-command-root-close-20261023-01/root-final-source-capture-audit.json>).

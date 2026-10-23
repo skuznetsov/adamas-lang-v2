@@ -1,6 +1,7 @@
 """Focused stdlib checks for the runner's fail-closed result and process policy."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,8 +17,61 @@ class RunnerPolicyTests(unittest.TestCase):
     def test_frozen_corpus_count_matches_runner_preflight_gate(self):
         packet = Path(__file__).resolve().parent
         manifest = support.read_json(packet / "fixture-manifest.json")
-        self.assertEqual(support.FIXTURE_COUNT, 340)
-        self.assertEqual(len(support.validate_tool_inputs(manifest, packet)), 340)
+        self.assertEqual(support.FIXTURE_COUNT, 366)
+        self.assertEqual(len(support.validate_tool_inputs(manifest, packet)), 366)
+
+    def test_receiver_command_corpus_appends_to_frozen_340_row_prefix(self):
+        packet = Path(__file__).resolve().parent
+        manifest = support.read_json(packet / "fixture-manifest.json")
+        rows = manifest["fixtures"]
+        self.assertEqual(len(rows), 366)
+        prefix = json.dumps(rows[:340], separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(
+            hashlib.sha256(prefix).hexdigest(),
+            "03d302530b91d3f81e1cff367c6b27369cfd68b5de30b07794cb2320f9e07ef3",
+        )
+        self.assertEqual(
+            [row["id"] for row in rows[340:364]],
+            [
+                *(f"receiver-command-{index:02d}-{suffix}" for index, suffix in (
+                    (1, "root-receiver-command"),
+                    (2, "method-receiver-command"),
+                    (3, "dotted-receiver-command"),
+                    (4, "receiver-command-two-args"),
+                    (5, "nested-bare-command"),
+                    (6, "nested-receiver-command"),
+                    (7, "nested-parenthesized-receiver-control"),
+                    (8, "assignment-rhs-fresh-binding"),
+                    (9, "signed-command-argument-adjacent"),
+                    (10, "signed-command-argument-spaced"),
+                    (11, "receiver-command-postfix-if"),
+                    (12, "receiver-command-postfix-unless"),
+                    (13, "parenthesized-receiver-postfix-if-control"),
+                    (14, "parenthesized-receiver-postfix-unless-control"),
+                    (15, "receiver-no-argument-boundary"),
+                    (16, "receiver-command-missing-after-comma"),
+                    (17, "nested-receiver-command-brace-block"),
+                    (18, "nested-receiver-command-do-block"),
+                    (19, "nested-parenthesized-receiver-brace-control"),
+                    (20, "nested-parenthesized-receiver-do-control"),
+                )),
+                "receiver-command-block-01-direct-receiver-command-brace",
+                "receiver-command-block-02-direct-receiver-command-do",
+                "receiver-command-block-03-direct-receiver-parenthesized-brace",
+                "receiver-command-block-04-direct-receiver-parenthesized-do",
+            ],
+        )
+        self.assertEqual(
+            hashlib.sha256(json.dumps(rows[:364], separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+            "2416fcc8ae128c9b07ad701c49d6d9f64e5b8fffe56bf49fc9a680798507794d",
+        )
+        self.assertEqual(
+            [row["id"] for row in rows[364:]],
+            [
+                "receiver-command-transfer-01-receiver-break-do",
+                "receiver-command-transfer-02-implicit-break-do",
+            ],
+        )
 
     def result(self, outcomes):
         rows = [

@@ -523,7 +523,8 @@ module AdamasV2
       end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
       unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression) ||
-             command_call_with_arguments?(expression) || parenthesized_direct_call_without_named_arguments?(expression)
+             command_call_with_arguments?(expression) || receiver_command_call_with_arguments?(expression) ||
+             parenthesized_direct_call_without_named_arguments?(expression)
         @session.unsupported(opening.span, "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments")
       end
 
@@ -1023,6 +1024,9 @@ module AdamasV2
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")
         end
 
+        receiver_command_arguments = command_arguments_ahead?(name,
+          respect_binding: false,
+          allow_parenthesized_argument: false)
         @session.consume_item
         unless @session.floor_division_candidate_after?(name.span.end_byte)
           if opening = @session.current_token
@@ -1054,6 +1058,21 @@ module AdamasV2
         end
 
         receiver_span = @session.span_for(expression_ref)
+        if receiver_command_arguments
+          @session.skip_horizontal_and_comments
+          arguments = parse_command_argument_list(context, expression_parse_context)
+          last_argument = arguments.last || raise ArgumentError.new("receiver command parsed without an argument")
+          expression = ExpressionValue.node(@session.append(
+            SyntaxNodeKind::Call,
+            @session.source_span(receiver_span.start_byte, @session.span_for(last_argument).end_byte),
+            name: name.value,
+            children: [expression_ref] + arguments,
+            call_form: CallForm::ReceiverCommandArguments,
+            name_span: name.span
+          ))
+          next
+        end
+
         expression = ExpressionValue.node(@session.append(
           SyntaxNodeKind::Call,
           @session.source_span(receiver_span.start_byte, name.span.end_byte),
@@ -1275,6 +1294,18 @@ module AdamasV2
       call = @session.node_for(expression)
       call.kind.call? && call.call_form == CallForm::ImplicitArguments && !call.children.empty? &&
         call.children.none? { |argument| @session.node_for(argument).kind.named_argument? }
+    end
+
+    private def receiver_command_call_with_arguments?(expression : NodeRef) : Bool
+      call = @session.node_for(expression)
+      return false unless call.kind.call? && call.call_form == CallForm::ReceiverCommandArguments
+
+      roles = call.receiver_argument_children
+      return false unless roles
+
+      receiver_ref, arguments = roles
+      !receiver_ref.nil? && !arguments.empty? &&
+        arguments.none? { |argument| @session.node_for(argument).kind.named_argument? }
     end
 
     private def parse_arguments(
@@ -1629,8 +1660,12 @@ module AdamasV2
       item.is_a?(ParseToken) && item.kind.left_paren?
     end
 
-    private def command_arguments_ahead?(name : ParseToken) : Bool
-      return false if @session.binding_state(name.value).try(&.bound?)
+    private def command_arguments_ahead?(
+      name : ParseToken,
+      respect_binding : Bool = true,
+      allow_parenthesized_argument : Bool = true,
+    ) : Bool
+      return false if respect_binding && @session.binding_state(name.value).try(&.bound?)
       return false unless @session.raw_item_at(1).try(&.as?(ParseTrivia)).try(&.kind.horizontal_space?)
 
       following_item = @session.peek_after_ignored(1)
@@ -1638,6 +1673,7 @@ module AdamasV2
 
       following = following_item.as?(ParseToken)
       if following
+        return false if !allow_parenthesized_argument && following.kind.left_paren?
         following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
           LexTokenKind::IntegerLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
           LexTokenKind::LeftParen)

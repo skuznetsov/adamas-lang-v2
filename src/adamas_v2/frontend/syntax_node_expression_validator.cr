@@ -603,14 +603,17 @@ module AdamasV2
       end
       raise ArgumentError.new("Call nodes cannot carry declaration metadata") unless !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
 
-      if form.receiver? || form.receiver_parenthesized? || form.receiver_parenthesized_shorthand? ||
-         form.receiver_parenthesized_shorthand_with_arguments?
+      if form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments? ||
+         form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?
         # A missing receiver is an arity failure handled by the bounded-form
         # check below. This guard only classifies a receiver edge that exists.
-        unless children.empty?
-          receiver = children.first
-          unless SyntaxNodeExpressionValidator.receiver_expression_kind?(receiver.kind)
-            raise ArgumentError.new("Receiver call child must be an expression or authenticated receiver sentinel")
+        if receiver_arguments = node.receiver_argument_children
+          receiver_ref, _argument_refs = receiver_arguments
+          if receiver_ref
+            receiver = endpoint_node_for(receiver_ref)
+            unless receiver && SyntaxNodeExpressionValidator.receiver_expression_kind?(receiver.kind)
+              raise ArgumentError.new("Receiver call child must be an expression or authenticated receiver sentinel")
+            end
           end
         end
       end
@@ -669,6 +672,25 @@ module AdamasV2
                                                               valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                                               valid_shorthand_call_argument_prefix?(children, 1, children.size - 1) &&
                                                               valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
+      valid_receiver_command_arguments = if !operator && valid_named && form.receiver_command_arguments?
+                                           if roles = node.receiver_argument_children
+                                             receiver_ref, argument_refs = roles
+                                             receiver = receiver_ref.try { |ref| endpoint_node_for(ref) }
+                                             arguments = argument_refs.compact_map { |ref| endpoint_node_for(ref) }
+                                             role_children = receiver.try { |candidate| [candidate] + arguments }
+                                             !!(receiver && role_children &&
+                                               arguments.size == argument_refs.size && !arguments.empty? &&
+                                               node.span.start_byte == receiver.span.start_byte &&
+                                               valid_receiver_call_layout?(node, role_children, name, name_span.not_nil!) &&
+                                               @call_block_source_shape_validator.valid_receiver_command_arguments_layout?(
+                                                 node.span, receiver.span, name_span, arguments
+                                               ))
+                                           else
+                                             false
+                                           end
+                                         else
+                                           false
+                                         end
       index_read = form.index_read? || form.index_read_safe?
       safe_index_read = form.index_read_safe?
       valid_index_read = if index_read && children.size >= 1 && !operator
@@ -696,7 +718,7 @@ module AdamasV2
                           else
                             false
                           end
-      unless valid_binary || valid_shift_left || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_index_read || valid_index_write
+      unless valid_binary || valid_shift_left || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end

@@ -1,8 +1,8 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 340-fixture corpus extending the measured 322-row prefix through common call-block and multi-assignment control-body cases, including measured mixed local/instance-variable targets and postfix-control cases.",
-  "projection_schema": "common-control-ast-normalized/v11",
+  "purpose": "Frozen 366-fixture corpus extending the measured 340-row prefix with Pin-measured receiver-command calls, parenthesized/block controls, and transfer-valued do-argument tails.",
+  "projection_schema": "common-control-ast-normalized/v12",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
     "candidate_strategy": "syntax_tree_root",
@@ -3090,6 +3090,240 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-46-root-body-before-condition.cr"
+    },
+    {
+      "id": "receiver-command-01-root-receiver-command",
+      "path": "fixtures/receiver-command-01-root-receiver-command.cr",
+      "bytes": 23,
+      "sha256": "a69a309e09ea81f993464bbe7cf2dadf70de5271497e04363bb7262315dcc1bf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-01-root-receiver-command.cr"
+    },
+    {
+      "id": "receiver-command-02-method-receiver-command",
+      "path": "fixtures/receiver-command-02-method-receiver-command.cr",
+      "bytes": 39,
+      "sha256": "5a7255b304e1b05370feae1ec57da4cb5aaf2fe8a5410e136a6746f7ed4e29e8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-02-method-receiver-command.cr"
+    },
+    {
+      "id": "receiver-command-03-dotted-receiver-command",
+      "path": "fixtures/receiver-command-03-dotted-receiver-command.cr",
+      "bytes": 39,
+      "sha256": "74db925baf7cc82619e73b9fb8fbbf5aaeddc22beaaf5172fc20f8899b4d3422",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-03-dotted-receiver-command.cr"
+    },
+    {
+      "id": "receiver-command-04-receiver-command-two-args",
+      "path": "fixtures/receiver-command-04-receiver-command-two-args.cr",
+      "bytes": 44,
+      "sha256": "c98689df0960886e0178a372ae4efe5d210d119f1534e7177bf35bbb18a2a3e7",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-04-receiver-command-two-args.cr"
+    },
+    {
+      "id": "receiver-command-05-nested-bare-command",
+      "path": "fixtures/receiver-command-05-nested-bare-command.cr",
+      "bytes": 38,
+      "sha256": "ec2af58c67979b64b745e8866439e4fde5ce1291caec217a7304227030e90f55",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-05-nested-bare-command.cr"
+    },
+    {
+      "id": "receiver-command-06-nested-receiver-command",
+      "path": "fixtures/receiver-command-06-nested-receiver-command.cr",
+      "bytes": 47,
+      "sha256": "58e72db742a3ec518400ae493a75b3b8213aaaa70e509b3afb0c29e1fc53a964",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-06-nested-receiver-command.cr"
+    },
+    {
+      "id": "receiver-command-07-nested-parenthesized-receiver-control",
+      "path": "fixtures/receiver-command-07-nested-parenthesized-receiver-control.cr",
+      "bytes": 49,
+      "sha256": "62c8b7e29ecbf6d8cb0b2e160659f3f09e621df691010b35cdaee815354e5d09",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-07-nested-parenthesized-receiver-control.cr"
+    },
+    {
+      "id": "receiver-command-08-assignment-rhs-fresh-binding",
+      "path": "fixtures/receiver-command-08-assignment-rhs-fresh-binding.cr",
+      "bytes": 86,
+      "sha256": "400c23232d201ebad2d6aff6502e06c7610fdb5d82bf45b06d548cb5794f18a3",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-08-assignment-rhs-fresh-binding.cr"
+    },
+    {
+      "id": "receiver-command-09-signed-command-argument-adjacent",
+      "path": "fixtures/receiver-command-09-signed-command-argument-adjacent.cr",
+      "bytes": 33,
+      "sha256": "079c38571eaf0ad2ef10fbc44fc9ce29d318d3251a750b2632121e00b292f21a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-09-signed-command-argument-adjacent.cr"
+    },
+    {
+      "id": "receiver-command-10-signed-command-argument-spaced",
+      "path": "fixtures/receiver-command-10-signed-command-argument-spaced.cr",
+      "bytes": 34,
+      "sha256": "644ff80afab495358807bfd848d8a7fb44f19f065c902f07471b8466e69bb962",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-10-signed-command-argument-spaced.cr"
+    },
+    {
+      "id": "receiver-command-11-receiver-command-postfix-if",
+      "path": "fixtures/receiver-command-11-receiver-command-postfix-if.cr",
+      "bytes": 48,
+      "sha256": "dddabfeda392aea7748784deda5af60866aa40512163061707f45d7b2ab6771a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-11-receiver-command-postfix-if.cr"
+    },
+    {
+      "id": "receiver-command-12-receiver-command-postfix-unless",
+      "path": "fixtures/receiver-command-12-receiver-command-postfix-unless.cr",
+      "bytes": 52,
+      "sha256": "6e85f634811995eb62cbbffa2d65dd97bcdb75e6e51e4f7a7605c9a34c3cd577",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-12-receiver-command-postfix-unless.cr"
+    },
+    {
+      "id": "receiver-command-13-parenthesized-receiver-postfix-if-control",
+      "path": "fixtures/receiver-command-13-parenthesized-receiver-postfix-if-control.cr",
+      "bytes": 49,
+      "sha256": "8e3231717950d5fabad1db4dbd2d55542eb5ef4ed66559badf6254e6caadcc5b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-13-parenthesized-receiver-postfix-if-control.cr"
+    },
+    {
+      "id": "receiver-command-14-parenthesized-receiver-postfix-unless-control",
+      "path": "fixtures/receiver-command-14-parenthesized-receiver-postfix-unless-control.cr",
+      "bytes": 53,
+      "sha256": "9ada3c5f06355c7a0fff24e912d83d33e012f53e81d12db6d1d44e49467ef73a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-14-parenthesized-receiver-postfix-unless-control.cr"
+    },
+    {
+      "id": "receiver-command-15-receiver-no-argument-boundary",
+      "path": "fixtures/receiver-command-15-receiver-no-argument-boundary.cr",
+      "bytes": 30,
+      "sha256": "6194a46a21dcc47213ebfba344a100411bbaa5137743ddc6ced86e02a9e1741a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-15-receiver-no-argument-boundary.cr"
+    },
+    {
+      "id": "receiver-command-16-receiver-command-missing-after-comma",
+      "path": "fixtures/receiver-command-16-receiver-command-missing-after-comma.cr",
+      "bytes": 37,
+      "sha256": "5bcbf440226b5ac7d3c9d73742da6e49758e797be94e012526b8d7d052ffc560",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-16-receiver-command-missing-after-comma.cr"
+    },
+    {
+      "id": "receiver-command-17-nested-receiver-command-brace-block",
+      "path": "fixtures/receiver-command-17-nested-receiver-command-brace-block.cr",
+      "bytes": 63,
+      "sha256": "a33c6e2cbecbf1f1febaf1eb97fa65e913d5a1bed6b8641be4aeaada124eb623",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-17-nested-receiver-command-brace-block.cr"
+    },
+    {
+      "id": "receiver-command-18-nested-receiver-command-do-block",
+      "path": "fixtures/receiver-command-18-nested-receiver-command-do-block.cr",
+      "bytes": 72,
+      "sha256": "23e1e01e7b3ec6d71193e1c7ab7ad0150806b90f9edd79553b11889c4cb04fe5",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-18-nested-receiver-command-do-block.cr"
+    },
+    {
+      "id": "receiver-command-19-nested-parenthesized-receiver-brace-control",
+      "path": "fixtures/receiver-command-19-nested-parenthesized-receiver-brace-control.cr",
+      "bytes": 65,
+      "sha256": "79007ee0572c3bf8615dae4338f23466784234cf637bfcfe8b6c248618a9efb4",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-19-nested-parenthesized-receiver-brace-control.cr"
+    },
+    {
+      "id": "receiver-command-20-nested-parenthesized-receiver-do-control",
+      "path": "fixtures/receiver-command-20-nested-parenthesized-receiver-do-control.cr",
+      "bytes": 74,
+      "sha256": "6b43e986696e9dd681ef0b095b6b12eb0c1c2953dac2a0b4a1443fedc8df44f0",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-20-nested-parenthesized-receiver-do-control.cr"
+    },
+    {
+      "id": "receiver-command-block-01-direct-receiver-command-brace",
+      "path": "fixtures/receiver-command-block-01-direct-receiver-command-brace.cr",
+      "bytes": 55,
+      "sha256": "5d025b626eb7ab080a2c9364d429fd2ba818fb1b2c83ff2e526aa8cf1f59c312",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-block-01-direct-receiver-command-brace.cr"
+    },
+    {
+      "id": "receiver-command-block-02-direct-receiver-command-do",
+      "path": "fixtures/receiver-command-block-02-direct-receiver-command-do.cr",
+      "bytes": 64,
+      "sha256": "d1d7bf920b4531c90138c2db4d0d51bddc4e3a7b954979be1dfa1664e18b573c",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-block-02-direct-receiver-command-do.cr"
+    },
+    {
+      "id": "receiver-command-block-03-direct-receiver-parenthesized-brace",
+      "path": "fixtures/receiver-command-block-03-direct-receiver-parenthesized-brace.cr",
+      "bytes": 56,
+      "sha256": "036594065ba2a0e6d3fd10c4921a21244d610a2b2b8bca6c5d522bd89e5c354e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-block-03-direct-receiver-parenthesized-brace.cr"
+    },
+    {
+      "id": "receiver-command-block-04-direct-receiver-parenthesized-do",
+      "path": "fixtures/receiver-command-block-04-direct-receiver-parenthesized-do.cr",
+      "bytes": 65,
+      "sha256": "b10fa35042a3a04db458785d9acccdfc2cf0761d3aadb72ed4792ab2fa16c45f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-block-04-direct-receiver-parenthesized-do.cr"
+    },
+    {
+      "id": "receiver-command-transfer-01-receiver-break-do",
+      "path": "fixtures/receiver-command-transfer-01-receiver-break-do.cr",
+      "bytes": 40,
+      "sha256": "86f295057f0d84e259f9b1240fa64da1c448f76bc24026f60ff360e5a5346155",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-transfer-01-receiver-break-do.cr"
+    },
+    {
+      "id": "receiver-command-transfer-02-implicit-break-do",
+      "path": "fixtures/receiver-command-transfer-02-implicit-break-do.cr",
+      "bytes": 35,
+      "sha256": "2c4c7bed15159066418c2043757b6c5ad58ccd800617b4c9990c9225069b0a98",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/receiver-command-transfer-02-implicit-break-do.cr"
     }
   ],
   "proposed_repository_paths": [

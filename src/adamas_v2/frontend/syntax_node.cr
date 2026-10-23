@@ -121,6 +121,7 @@ module AdamasV2
     IndexWrite
     ParenthesizedDirectShorthand
     ReceiverParenthesizedShorthandWithArguments
+    ReceiverCommandArguments
   end
 
   enum DeclarationVisibility
@@ -189,6 +190,29 @@ module AdamasV2
 
     def receiver_call_block_owner? : Bool
       kind.call? && (call_form == CallForm::Receiver || call_form == CallForm::ReceiverParenthesized)
+    end
+
+    # Returns structural receiver and argument children for receiver-bearing
+    # calls. This describes child roles only; source validation and semantic
+    # capability checks remain form-specific.
+    def receiver_argument_children : Tuple(NodeRef?, Array(NodeRef))?
+      return nil unless receiver_argument_call?
+
+      {@children.first?, @children.skip(1).to_a}
+    end
+
+    # Tests whether an existing child slot has a receiver/argument role without
+    # allocating the role slices used by consumers that need the references.
+    def receiver_argument_child_role?(index : Int32) : Bool
+      index >= 0 && index < @children.size && receiver_argument_call?
+    end
+
+    private def receiver_argument_call? : Bool
+      kind.call? && call_form.try(&.in?(CallForm::Receiver,
+        CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments,
+        CallForm::ReceiverParenthesizedShorthand,
+        CallForm::ReceiverParenthesizedShorthandWithArguments, CallForm::IndexRead,
+        CallForm::IndexReadSafe, CallForm::IndexWrite)) == true
     end
   end
 end

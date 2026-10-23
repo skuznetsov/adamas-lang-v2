@@ -17,6 +17,10 @@ module AdamasV2
     end
 
     def valid_wrapper?(wrapper : SyntaxNode, call : SyntaxNode, block : SyntaxNode) : Bool
+      call_consumed_end = expression_consumed_end(call)
+      return false unless call_consumed_end && call.span.end_byte <= call_consumed_end &&
+                          call_consumed_end <= block.span.start_byte
+
       return false unless wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
                           wrapper.children[0] == call.ref && wrapper.children[1] == block.ref &&
                           wrapper.name.nil? && wrapper.value.nil? && wrapper.integer_literal.nil? &&
@@ -25,11 +29,12 @@ module AdamasV2
                           wrapper.end_span.nil? && wrapper.header_span.nil? &&
                           call.kind.call? && valid_call_form_for_block?(call, block) && valid_block?(block) &&
                           wrapper.span.start_byte == call.span.start_byte && wrapper.span.end_byte == block.span.end_byte &&
-                          call.span.end_byte <= block.span.start_byte
+                          call_consumed_end <= block.span.start_byte
 
       # Both block openers attach on the call's line in the admitted grammar.
-      # In particular, a newline cannot be borrowed as a do/end attachment gap.
-      @layout.skip_horizontal_only(call.span.end_byte, block.span.start_byte) == block.span.start_byte
+      # Transfer expressions can consume a closer omitted from their raw node span;
+      # only horizontal trivia after that authenticated cursor can attach the block.
+      @layout.skip_horizontal_only(call_consumed_end, block.span.start_byte) == block.span.start_byte
     end
 
     def valid_block?(block : SyntaxNode) : Bool
@@ -83,8 +88,28 @@ module AdamasV2
       arguments : Array(SyntaxNode),
     ) : Bool
       name = name_span
-      return false unless name && !arguments.empty? && span.start_byte == name.start_byte &&
-                          span.end_byte == arguments.last.span.end_byte &&
+      !!(name && span.start_byte == name.start_byte &&
+        valid_command_argument_tail?(span.end_byte, name.end_byte, arguments))
+    end
+
+    def valid_receiver_command_arguments_layout?(
+      span : SourceSpan,
+      receiver_span : SourceSpan,
+      name_span : SourceSpan?,
+      arguments : Array(SyntaxNode),
+    ) : Bool
+      name = name_span
+      !!(name && span.start_byte == receiver_span.start_byte &&
+        receiver_span.end_byte <= name.start_byte && name.start_byte < name.end_byte &&
+        valid_command_argument_tail?(span.end_byte, name.end_byte, arguments))
+    end
+
+    private def valid_command_argument_tail?(
+      span_end_byte : Int64,
+      head_end_byte : Int64,
+      arguments : Array(SyntaxNode),
+    ) : Bool
+      return false unless !arguments.empty? && span_end_byte == arguments.last.span.end_byte &&
                           arguments.all? do |argument|
                             argument.span.start_byte < argument.span.end_byte &&
                             !argument.kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
@@ -93,8 +118,8 @@ module AdamasV2
                           end
 
       first = arguments.first.span
-      return false unless first.start_byte > name.end_byte &&
-                          @layout.skip_horizontal_only(name.end_byte, first.start_byte) == first.start_byte
+      return false unless first.start_byte > head_end_byte &&
+                          @layout.skip_horizontal_only(head_end_byte, first.start_byte) == first.start_byte
 
       cursor = first.start_byte
       arguments.each_with_index do |argument, index|
@@ -147,6 +172,8 @@ module AdamasV2
         call.children.each_with_index.all? do |ref, index|
           valid_deferred_do_boundary?(node_for(ref), index == 0 ? deferred : false)
         end
+      when CallForm::ReceiverCommandArguments
+        call.children.all? { |ref| valid_deferred_do_boundary?(node_for(ref), deferred) }
       when CallForm::IndexRead, CallForm::IndexReadSafe
         call.children.each_with_index.all? do |ref, index|
           valid_deferred_do_boundary?(node_for(ref), index == 0 ? deferred : false)
@@ -203,12 +230,28 @@ module AdamasV2
           call.children.empty?
         when CallForm::ImplicitArguments
           valid_implicit_arguments_layout?(call.span, call.name_span, call.children.map { |ref| node_for(ref) })
+        when CallForm::ReceiverCommandArguments
+          valid_receiver_command_call_layout?(call)
         when CallForm::ParenthesizedDirect
           valid_parenthesized_direct_layout?(call)
         else
           false
         end
       end
+    end
+
+    private def valid_receiver_command_call_layout?(call : SyntaxNode) : Bool
+      roles = call.receiver_argument_children
+      return false unless roles
+      receiver_ref, argument_refs = roles
+      receiver = receiver_ref.try { |ref| node_for(ref) }
+      !!(receiver && !argument_refs.empty? &&
+        valid_receiver_command_arguments_layout?(
+          call.span,
+          receiver.span,
+          call.name_span,
+          argument_refs.map { |ref| node_for(ref) }
+        ))
     end
 
     private def valid_parenthesized_direct_layout?(call : SyntaxNode) : Bool
