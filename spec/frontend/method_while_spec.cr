@@ -380,8 +380,8 @@ describe "method-body while boundary" do
     end
   end
 
-  it "keeps excluded Return expression and owner routes tree-free" do
-    sources = [
+  it "rejects Pin-invalid Return value slots and keeps callback/proc owner routes tree-free" do
+    value_required_sources = [
       <<-CRYSTAL,
         class ReturnWhileConditionRefusalProbe
           def run : Int32
@@ -425,6 +425,18 @@ describe "method-body while boundary" do
           end
         end
         CRYSTAL
+    ]
+
+    value_required_sources.each do |source|
+      result = method_while_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    end
+
+    owner_policy_sources = [
       <<-CRYSTAL,
         class ReturnWhileCallbackRefusalProbe
           def run : Int32
@@ -449,13 +461,12 @@ describe "method-body while boundary" do
         CRYSTAL
     ]
 
-    sources.each do |source|
+    owner_policy_sources.each do |source|
       result = method_while_parse(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
       result.tree.should be_nil
       result.root.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
     end
   end
 

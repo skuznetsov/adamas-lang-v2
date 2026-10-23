@@ -251,7 +251,12 @@ module AdamasV2
           return false unless @layout.skip_complete_control_separators(start_byte, child.span.start_byte) == child.span.start_byte &&
                               has_control_separator?(start_byte, child.span.start_byte)
         end
-        previous_end = child.span.end_byte
+        consumed_end = @layout.expression_consumed_end(child) do |ref|
+          candidate = @nodes[ref.index.to_i32]?
+          candidate if candidate && candidate.ref == ref
+        end
+        return false unless consumed_end
+        previous_end = consumed_end
       end
       true
     end
@@ -262,17 +267,13 @@ module AdamasV2
                           !node.is_struct && !node.is_abstract && node.visibility.nil? &&
                           node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty? &&
                           node.children.size <= 1 && @layout.keyword_matches_at?(node.span.start_byte, "return")
-      keyword_end = node.span.start_byte + "return".bytesize.to_i64
-      return false unless node.span.end_byte >= keyword_end
-      if value_ref = node.children.first?
-        value = @nodes[value_ref.index.to_i32]?
-        return false unless value && value.span.start_byte >= keyword_end &&
-                            @layout.skip_complete_syntax_trivia(keyword_end, value.span.start_byte) == value.span.start_byte &&
-                            node.span.end_byte == value.span.end_byte
-      else
-        return false unless node.span.end_byte == keyword_end
+      children = [] of SyntaxNode
+      node.children.each do |ref|
+        child = @nodes[ref.index.to_i32]?
+        return false unless child && child.ref == ref
+        children << child
       end
-      true
+      !!@layout.transfer_consumed_end(node, children, @nodes)
     end
 
     private def valid_source_if_member?(

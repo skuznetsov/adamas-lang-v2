@@ -1,7 +1,8 @@
 module AdamasV2
-  # Proves the narrow receiver-free nominal MethodDef owner used by admitted
+  # Proves the narrow receiver-free MethodDef owner used by admitted
   # method-parameter type slots and multiline visibility-wrapped signatures.
-  # This does not grant general nominal-member ownership.
+  # A method may be a direct NominalBody member of a module/class or a direct
+  # EnumBody member of an enum; neither edge grants general nominal ownership.
   private class ReceiverFreeNominalMethodOwnerValidator
     def initialize(@nodes : Array(SyntaxNode), @layout : SyntaxSourceLayout)
     end
@@ -24,13 +25,10 @@ module AdamasV2
 
       body_index = parent_index[member_index]?
       return false unless body_index && body_index >= 0
-      body = @nodes[body_index]
-      return false unless body.kind.nominal_body?
 
       owner_index = parent_index[body_index]?
       return false unless owner_index && owner_index >= 0
-      owner = @nodes[owner_index]
-      owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) && owner.children.last? == body.ref
+      valid_body_owner_edge?(body_index, owner_index)
     end
 
     # Case and direct MethodBody brace admission need reverse coverage for a
@@ -58,10 +56,12 @@ module AdamasV2
 
       body_index = parent_index[member_index]?
       return false unless body_index && body_index >= 0
-      body = @nodes[body_index]
+      body = @nodes[body_index]?
+      return false unless body && body.kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
       owner_index = parent_index[body_index]?
       return false unless owner_index && owner_index >= 0
-      owner = @nodes[owner_index]
+      owner = @nodes[owner_index]?
+      return false unless owner && valid_body_owner_edge?(body_index, owner_index)
 
       member = @nodes[member_index]
       member_position = body.children.index(member.ref)
@@ -81,6 +81,15 @@ module AdamasV2
 
       prefix_start <= member.span.start_byte &&
         @layout.skip_complete_control_separators(prefix_start, member.span.start_byte) == member.span.start_byte
+    end
+
+    private def valid_body_owner_edge?(body_index : Int32, owner_index : Int32) : Bool
+      body = @nodes[body_index]?
+      owner = @nodes[owner_index]?
+      return false unless body && owner && owner.children.last? == body.ref
+
+      (body.kind.nominal_body? && owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef)) ||
+        (body.kind.enum_body? && owner.kind.enum_def?)
     end
 
     private def valid_visibility_wrapper?(wrapper : SyntaxNode, method : SyntaxNode) : Bool

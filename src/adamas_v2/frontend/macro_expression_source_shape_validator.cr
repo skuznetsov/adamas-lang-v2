@@ -73,7 +73,7 @@ module AdamasV2
     private def valid_body_role?(wrapper : SyntaxNode, body : SyntaxNode) : Bool
       if wrapper.kind.macro_output_expression?
         return false if body.kind.nop? || body.kind.expressions?
-        return ordinary_expression_body?(body) || body.kind.assign?
+        return ordinary_expression_body?(body) || body.kind.assign? || body.kind.control_transfer?
       end
 
       if body.kind.nop?
@@ -86,14 +86,14 @@ module AdamasV2
         return body.children.all? do |child_ref|
           child = node_for(child_ref)
           if child
-            ordinary_expression_body?(child) || child.kind.assign?
+            ordinary_expression_body?(child) || child.kind.assign? || child.kind.control_transfer?
           else
             false
           end
         end
       end
 
-      ordinary_expression_body?(body) || body.kind.assign?
+      ordinary_expression_body?(body) || body.kind.assign? || body.kind.control_transfer?
     end
 
     private def ordinary_expression_body?(node : SyntaxNode) : Bool

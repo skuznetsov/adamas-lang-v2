@@ -269,14 +269,12 @@ module AdamasV2
         )
       end
 
-      if context.method_body? && token.kind.keyword? && token.value.in?("while", "until", "return")
+      if context.method_body? && token.kind.keyword? && token.value.in?("while", "until")
         return @control_flow.parse_statement(
           token,
           context,
           slot,
-          expression_continuation,
           control_body_statement_continuation,
-          method_call_block_condition_continuation(true),
           method_if_condition_continuation,
           method_while_condition_continuation
         )

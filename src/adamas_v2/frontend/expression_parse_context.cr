@@ -20,21 +20,35 @@ module AdamasV2
     @attach_call_block : Proc(NodeRef, ExpressionParseContext, NodeRef)?
     @macro_name_mode : MacroNameMode
     @macro_statement_continuation : ContextualStatementContinuation?
+    @ternary_arm : Bool
 
     def initialize(
       @boundary : DoAttachmentBoundary = DoAttachmentBoundary::AttachHere,
       @attach_call_block : Proc(NodeRef, ExpressionParseContext, NodeRef)? = nil,
       @macro_name_mode : MacroNameMode = MacroNameMode::Ordinary,
       @macro_statement_continuation : ContextualStatementContinuation? = nil,
+      @ternary_arm : Bool = false,
     )
     end
 
     def defer_to_enclosing_call : self
-      self.class.new(DoAttachmentBoundary::DeferToEnclosingCall, @attach_call_block, @macro_name_mode, @macro_statement_continuation)
+      self.class.new(DoAttachmentBoundary::DeferToEnclosingCall, @attach_call_block, @macro_name_mode, @macro_statement_continuation, @ternary_arm)
     end
 
     def fresh_expression_boundary : self
-      self.class.new(DoAttachmentBoundary::AttachHere, @attach_call_block, @macro_name_mode, @macro_statement_continuation)
+      self.class.new(DoAttachmentBoundary::AttachHere, @attach_call_block, @macro_name_mode, @macro_statement_continuation, @ternary_arm)
+    end
+
+    # Pin suppresses keyword-as-type-declaration classification across the
+    # complete recursive parse of both ternary arms. Carry that boundary as
+    # immutable expression context so nested operators inherit it; named-call
+    # labels continue through their dedicated argument-key parser.
+    def for_ternary_arm : self
+      self.class.new(@boundary, @attach_call_block, @macro_name_mode, @macro_statement_continuation, true)
+    end
+
+    def ternary_arm? : Bool
+      @ternary_arm
     end
 
     def macro_names? : Bool
@@ -42,11 +56,11 @@ module AdamasV2
     end
 
     def for_macro_expression(statements : ContextualStatementContinuation) : self
-      self.class.new(@boundary, @attach_call_block, MacroNameMode::MacroExpression, statements)
+      self.class.new(@boundary, @attach_call_block, MacroNameMode::MacroExpression, statements, @ternary_arm)
     end
 
     def with_call_block_attachment(attachment : Proc(NodeRef, ExpressionParseContext, NodeRef)?) : self
-      self.class.new(@boundary, attachment, @macro_name_mode, @macro_statement_continuation)
+      self.class.new(@boundary, attachment, @macro_name_mode, @macro_statement_continuation, @ternary_arm)
     end
 
     # Condition parsers may inherit macro name classification and statement

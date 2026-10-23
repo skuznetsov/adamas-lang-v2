@@ -976,6 +976,8 @@ describe AdamasV2::NativeSliceCompiler do
       {"12x", 0_i64, 2_i64, 12_i32},
       {"1.12_345", 2_i64, 8_i64, 12_345_i32},
       {"return +1", 8_i64, 9_i64, 1_i32},
+      {"break +1", 7_i64, 8_i64, 1_i32},
+      {"next -1", 6_i64, 7_i64, 1_i32},
       {"if +1", 4_i64, 5_i64, 1_i32},
       {"20_000", 0_i64, 6_i64, 19_999_i32},
     }.each_with_index do |(source, start_byte, end_byte, value), index|

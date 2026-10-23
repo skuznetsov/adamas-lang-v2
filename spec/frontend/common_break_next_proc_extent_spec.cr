@@ -309,6 +309,7 @@ describe "Common Break/Next expression boundaries" do
       {"break() +1*2", "+", AdamasV2::SyntaxNodeKind::Break, true},
       {"break(1) +1", "+", AdamasV2::SyntaxNodeKind::Break, false},
       {"next() -1", "-", AdamasV2::SyntaxNodeKind::Next, false},
+      {"return+1", "+", AdamasV2::SyntaxNodeKind::Return, false},
     }.each_with_index do |(source, operator, left_kind, product_rhs), index|
       result = common_break_next_proc_extent_parse(source, "signed-transfer-#{index}")
       result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
@@ -339,5 +340,19 @@ describe "Common Break/Next expression boundaries" do
       result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
       result.tree.should be_nil
     end
+  end
+  it "rejects a Return followed by a spaced binary value operator" do
+    source = <<-CR
+      class SpacedReturnBinaryValue
+        def run
+          return(1) + 2
+        end
+      end
+    CR
+    result = common_break_next_proc_extent_parse(source, "spaced-return-binary-value")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+    result.tree.should be_nil
+    result.root.should be_nil
   end
 end

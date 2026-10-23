@@ -1021,6 +1021,8 @@ module AdamasV2
     private def keyword_token?(tokens : Array(NamedCallArgumentsToken), index : Int32, spelling : String) : Bool
       token = tokens[index]?
       return false unless token && token.identifier && token.text == spelling
+      following = tokens[index + 1]?
+      return false if following && following.text == ":" && token.end_byte == following.start_byte
       return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
       if index > 0 && tokens[index - 1].text == "def"
         def_index = index - 1

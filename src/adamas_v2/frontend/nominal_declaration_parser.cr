@@ -237,7 +237,7 @@ module AdamasV2
 
         separated = consume_declaration_separators
         declaration_ref = if declaration_kind == "enum"
-                            body, terminator = parse_enum_body(separated)
+                            body, terminator = parse_enum_body(separated, statements)
                             children << body
                             @session.append(
                               SyntaxNodeKind::EnumDef,
@@ -450,7 +450,7 @@ module AdamasV2
       end
     end
 
-    private def parse_enum_body(separated : Bool) : Tuple(NodeRef, ParseToken)
+    private def parse_enum_body(separated : Bool, statements : StatementContinuation) : Tuple(NodeRef, ParseToken)
       members = [] of NodeRef
       loop do
         item = @session.current_item
@@ -473,14 +473,24 @@ module AdamasV2
           unless separated
             @session.unsupported(token.span, "enum members require a statement separator")
           end
-          unless token.kind.constant?
+          if token.kind.keyword? && token.value == "def"
+            method = @members.parse_method_definition(token, statements)
+            method_node = @session.node_for(method)
+            if receiver_ref = method_node.children.first?
+              if @session.node_for(receiver_ref).kind.method_self_receiver?
+                @session.unsupported(@session.span_for(receiver_ref), "receiver-qualified methods are outside the enum method slice")
+              end
+            end
+            members << method
+          elsif token.kind.constant?
+            @session.consume_item
+            members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
+            next_item = @session.current_item
+            if next_item.is_a?(ParseToken) && next_item.kind.assign?
+              @session.unsupported(next_item.span, "assigned enum members are outside the parser slice")
+            end
+          else
             @session.unsupported(token.span, "enum member syntax is outside the parser slice")
-          end
-          @session.consume_item
-          members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
-          next_item = @session.current_item
-          if next_item.is_a?(ParseToken) && next_item.kind.assign?
-            @session.unsupported(next_item.span, "assigned enum members are outside the parser slice")
           end
         else
           @session.unsupported(item.span, "enum member syntax is outside the parser slice")

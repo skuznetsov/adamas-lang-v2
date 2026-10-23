@@ -418,9 +418,32 @@ describe "PointerOf as a shared expression" do
     pointer_operand_tree.resolve(pointer_operand.children.first).name.should eq("value")
   end
 
-  it "keeps Return/Yield control operands behind the current expression guard" do
+  it "admits Return as a PointerOf operand while keeping Yield guarded" do
     return_inside_source = "class PointerProbe\n  def value\n    pointerof(return value)\n  end\nend\n"
-    common_pointerof_expect_unsupported(return_inside_source, "return-inside-pointerof")
+    return_inside_tree = common_pointerof_complete(return_inside_source, "return-inside-pointerof")
+    return_pointer = common_pointerof_node(return_inside_tree)
+    return_node = common_pointerof_assert_one_operand(
+      return_inside_tree,
+      return_pointer,
+      "pointerof(return value)",
+      "return value"
+    )
+    return_node.kind.return?.should be_true
+    return_node.children.size.should eq(1)
+    return_value_call = return_inside_tree.resolve(return_node.children.first)
+    return_value_call.kind.call?.should be_true
+    return_value_call.name.should eq("value")
+    return_value_call.children.should be_empty
+
+    pointer_start = "class PointerProbe\n  def value\n    ".bytesize.to_i64
+    return_start = pointer_start + "pointerof(".bytesize.to_i64
+    call_start = return_start + "return ".bytesize.to_i64
+    return_pointer.span.start_byte.should eq(pointer_start)
+    return_pointer.span.end_byte.should eq(pointer_start + "pointerof(return value)".bytesize.to_i64)
+    return_node.span.start_byte.should eq(return_start)
+    return_node.span.end_byte.should eq(return_start + "return value".bytesize.to_i64)
+    return_value_call.span.start_byte.should eq(call_start)
+    return_value_call.span.end_byte.should eq(call_start + "value".bytesize.to_i64)
 
     yield_inside_source = "class PointerProbe\n  def value\n    pointerof(yield value)\n  end\nend\n"
     common_pointerof_expect_unsupported(yield_inside_source, "yield-inside-pointerof")

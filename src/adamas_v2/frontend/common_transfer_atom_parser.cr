@@ -1,7 +1,7 @@
 module AdamasV2
-  # Builds the source atom shared by Break and Next. The caller owns any
-  # enclosing postfix control, so this parser only consumes the keyword and
-  # its optional value.
+  # Builds the source atom shared by Return, Break, and Next. The caller owns
+  # any enclosing postfix control, so this parser only consumes the keyword
+  # and its optional value.
   private class CommonTransferAtomParser
     @session : ParseSession
 
@@ -11,10 +11,11 @@ module AdamasV2
     def parse(
       keyword : ParseToken,
       context : StatementContext,
+      stop_before_ternary_separator : Bool = false,
       &parse_payload : StatementContext -> NodeRef
     ) : NodeRef
-      unless keyword.kind.keyword? && keyword.value.in?("break", "next")
-        @session.reject(keyword.span, ParseIssueCode::UnexpectedToken, "expected Break or Next")
+      unless keyword.kind.keyword? && keyword.value.in?("return", "break", "next")
+        @session.reject(keyword.span, ParseIssueCode::UnexpectedToken, "expected Return, Break, or Next")
       end
 
       actual = @session.current_token
@@ -29,10 +30,10 @@ module AdamasV2
               else
                 has_horizontal_gap = @session.raw_item_at(0).as?(ParseTrivia).try(&.kind.horizontal_space?) == true
                 @session.skip_horizontal_and_comments
-                if has_horizontal_gap && payload_follows?(keyword)
+                if has_horizontal_gap && payload_follows?(keyword, stop_before_ternary_separator)
                   if token = @session.current_token
                     if token.kind.star?
-                      @session.unsupported(token.span, "splat Break/Next payloads are outside the current transfer syntax slice")
+                      @session.unsupported(token.span, "splat control-transfer payloads are outside the current transfer syntax slice")
                     end
                   end
                   parse_payload.call(context)
@@ -41,7 +42,11 @@ module AdamasV2
                 end
               end
 
-      kind = keyword.value == "break" ? SyntaxNodeKind::Break : SyntaxNodeKind::Next
+      kind = case keyword.value
+             when "return" then SyntaxNodeKind::Return
+             when "break"  then SyntaxNodeKind::Break
+             else               SyntaxNodeKind::Next
+             end
       finish = value ? @session.span_for(value.not_nil!).end_byte : keyword.span.end_byte
       @session.append(
         kind,
@@ -70,14 +75,14 @@ module AdamasV2
       @session.consume_item
       skip_parenthesized_layout
 
-      # The close belongs to this atom's consumed extent, not Break/Next's
+      # The close belongs to this atom's consumed extent, not the transfer's
       # Pin-compatible node span; parent expressions continue from after it.
       value = if closing = @session.current_token
                 if closing.kind.right_paren?
                   nil
                 else
                   if closing.kind.star?
-                    @session.unsupported(closing.span, "splat Break/Next payloads are outside the current transfer syntax slice")
+                    @session.unsupported(closing.span, "splat control-transfer payloads are outside the current transfer syntax slice")
                   end
                   parse_payload.call(context)
                 end
@@ -88,7 +93,7 @@ module AdamasV2
       skip_parenthesized_layout
       if separator = @session.current_token
         if separator.kind.comma?
-          @session.unsupported(separator.span, "tuple Break/Next payloads are outside the current transfer syntax slice")
+          @session.unsupported(separator.span, "tuple control-transfer payloads are outside the current transfer syntax slice")
         end
         unless separator.kind.right_paren?
           @session.reject(separator.span, ParseIssueCode::ExpectedRightParen, "expected ')' to close transfer argument")
@@ -100,15 +105,19 @@ module AdamasV2
       value
     end
 
-    private def payload_follows?(keyword : ParseToken) : Bool
+    private def payload_follows?(keyword : ParseToken, stop_before_ternary_separator : Bool) : Bool
       item = @session.current_item
       return false unless item
+      return true if item.is_a?(ParseStringOpen)
       return false if item.is_a?(ParseTrivia) && item.kind.newline?
 
       token = item.as?(ParseToken)
       return false unless token
+      return false if stop_before_ternary_separator && token.value == ":"
       return false if token.kind.in?(
                         LexTokenKind::Semicolon,
+                        LexTokenKind::MacroControlClose,
+                        LexTokenKind::MacroOutputClose,
                         LexTokenKind::RightParen,
                         LexTokenKind::RightBracket,
                         LexTokenKind::RightBrace,

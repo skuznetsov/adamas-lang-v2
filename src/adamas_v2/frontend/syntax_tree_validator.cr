@@ -874,17 +874,15 @@ module AdamasV2
       end
 
       body_index = parent_index[method_index]
-      unless body_index >= 0 && @nodes[body_index].kind.nominal_body?
+      unless body_index >= 0 && @nodes[body_index].kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
         raise ArgumentError.new("SelfType parameter MethodDef must be a direct NominalBody member")
       end
-      body = @nodes[body_index]
-      owner_index = parent_index[body_index]
-      unless owner_index >= 0
-        raise ArgumentError.new("SelfType parameter requires the final NominalBody of a ModuleDef/ClassDef owner")
-      end
-      owner = @nodes[owner_index]
-      unless owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) && owner.children.last? == body.ref
-        raise ArgumentError.new("SelfType parameter requires the final NominalBody of a ModuleDef/ClassDef owner")
+      unless ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout).valid?(
+               method_index,
+               parent_index,
+               allow_visibility_wrapper: false
+             )
+        raise ArgumentError.new("SelfType parameter requires a final receiver-free nominal method owner")
       end
     end
 

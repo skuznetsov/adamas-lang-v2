@@ -19,9 +19,7 @@ module AdamasV2
       keyword : ParseToken,
       context : StatementContext,
       slot : StatementSlot,
-      expressions : ExpressionContinuation,
       statements : StatementContinuation,
-      postfix_conditions : ExpressionContinuation,
       if_conditions : ExpressionContinuation,
       prefix_loop_conditions : ExpressionContinuation,
     ) : NodeRef
@@ -36,8 +34,6 @@ module AdamasV2
           return parse_prefix_conditional(keyword, context, slot, if_conditions, statements)
         when "while", "until"
           return parse_while(keyword, slot, prefix_loop_conditions, statements)
-        when "return"
-          return parse_return(keyword, context, expressions, postfix_conditions)
         when "elsif"
           @session.unsupported(keyword.span, "elsif is outside the SourceSpan control slice")
         end
@@ -121,38 +117,6 @@ module AdamasV2
       return false unless target_ref
       target = @session.node_for(target_ref)
       target.kind.var? && target.span.start_byte == root_token.span.start_byte
-    end
-
-    private def parse_return(
-      keyword : ParseToken,
-      context : StatementContext,
-      expressions : ExpressionContinuation,
-      postfix_conditions : ExpressionContinuation,
-    ) : NodeRef
-      @session.consume_item
-      value = if return_has_value?
-                @transfer_entry_guard.reject_leading_transfer!(context, "return payload")
-                expressions.call(context)
-              else
-                nil
-              end
-      finish = value ? @session.span_for(value.not_nil!).end_byte : keyword.span.end_byte
-      result = @session.append(
-        SyntaxNodeKind::Return,
-        @session.source_span(keyword.span.start_byte, finish),
-        children: value ? [value.not_nil!] : [] of NodeRef
-      )
-      @postfix_controls.parse(result, context, guarded_postfix_conditions(postfix_conditions))
-    end
-
-    private def return_has_value? : Bool
-      item = @session.current_item
-      return false unless item
-      return false if item.is_a?(ParseTrivia) && item.kind.newline?
-      return false if item.is_a?(ParseToken) && item.kind.semicolon?
-      return false if item.is_a?(ParseToken) && item.kind.keyword? && item.value.in?("if", "unless", "else", "elsif", "end")
-
-      true
     end
 
     private def parse_while(

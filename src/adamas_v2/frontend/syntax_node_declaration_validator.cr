@@ -76,8 +76,8 @@ module AdamasV2
           raise ArgumentError.new("NominalBody requires ordered nominal declaration children")
         end
       when .enum_body?
-        unless no_payload && no_call_metadata && children.all?(&.kind.enum_member?) && valid_body_span?(node.span, children, nil)
-          raise ArgumentError.new("EnumBody requires ordered bare enum-member children")
+        unless no_payload && no_call_metadata && valid_enum_body_members?(children) && valid_body_span?(node.span, children, nil)
+          raise ArgumentError.new("EnumBody requires ordered enum-member or receiver-free method children")
         end
       when .module_def?
         end_span = node.end_span
@@ -244,6 +244,12 @@ module AdamasV2
         end
       end
       assignment_index == assignments.size
+    end
+
+    private def valid_enum_body_members?(children : Array(SyntaxNode)) : Bool
+      children.all? do |child|
+        child.kind.enum_member? || (child.kind.method_def? && child.children.size == 2)
+      end
     end
 
     private def valid_class_child_roles?(children : Array(SyntaxNode)) : Bool

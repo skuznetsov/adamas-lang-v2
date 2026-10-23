@@ -128,19 +128,22 @@ module AdamasV2
     end
 
     def transfer_consumed_end(node : SyntaxNode, children : Array(SyntaxNode), &node_for : NodeRef -> SyntaxNode?) : Int64?
-      return nil unless node.kind.break? || node.kind.next?
+      return nil unless node.kind.control_transfer?
       return nil unless children.size <= 1
 
-      keyword = node.kind.break? ? "break" : "next"
+      keyword = node.kind.control_transfer_keyword.not_nil!
       keyword_end = node.span.start_byte + keyword.bytesize.to_i64
       return nil unless keyword_matches_at?(node.span.start_byte, keyword)
 
       adjacent_parentheses = keyword_end < @revision.byte_size && @revision.byte_at(keyword_end) == '('.ord.to_u8
       unless adjacent_parentheses
-        return node.span.end_byte if children.empty?
+        return keyword_end if children.empty? && node.span.end_byte == keyword_end
+        return nil if children.empty?
 
         child = children.first
-        return nil unless node.span.end_byte == child.span.end_byte
+        return nil unless child.span.start_byte > keyword_end && node.span.end_byte == child.span.end_byte
+        return nil unless line_terminator_free?(keyword_end, child.span.start_byte) &&
+                          skip_horizontal_only(keyword_end, child.span.start_byte) == child.span.start_byte
         child_end = expression_consumed_end(child, &node_for)
         return nil unless child_end
         return child_end > node.span.end_byte ? child_end : node.span.end_byte
@@ -165,7 +168,7 @@ module AdamasV2
     end
 
     # The parser's direct transfer payload form intentionally excludes an
-    # adjacent call-style closing parenthesis from the Break/Next node span.
+    # adjacent call-style closing parenthesis from the transfer node span.
     # Propagate that consumed extent through source-owned parent nodes whose
     # raw span ends at a child's raw span. Parents with their own delimiters
     # end beyond their final child and therefore retain their own endpoint.
@@ -177,7 +180,7 @@ module AdamasV2
     end
 
     def expression_consumed_end(node : SyntaxNode, &node_for : NodeRef -> SyntaxNode?) : Int64?
-      if node.kind.break? || node.kind.next?
+      if node.kind.control_transfer?
         children = resolved_children(node, &node_for)
         return transfer_consumed_end(node, children, &node_for)
       end
@@ -202,15 +205,15 @@ module AdamasV2
     # Pin's signed-number branch represents the leading +/- as the name span
     # of an operator Call while the following integer token becomes its
     # unsigned NumberLiteral operand. It is the sole binary form that may use
-    # a direct Break/Next as its left edge. Keep this exception source-bound
-    # and separate from ordinary operator layout validation.
+    # a direct control transfer as its left edge. Keep this exception
+    # source-bound and separate from ordinary operator layout validation.
     def valid_signed_transfer_binary_call?(node : SyntaxNode, children : Array(SyntaxNode), nodes : Array(SyntaxNode)) : Bool
       name = node.name
       return false unless node.kind.call? && children.size == 2 &&
                           node.call_form == CallForm::Operator && name && name.in?("+", "-")
 
       left, right = children
-      return false unless (left.kind.break? || left.kind.next?) && node.span.start_byte == left.span.start_byte
+      return false unless left.kind.control_transfer? && node.span.start_byte == left.span.start_byte
       name_span = node.name_span
       return false unless name_span && name_span.end_byte - name_span.start_byte == 1 &&
                           span_matches?(name_span, name)
@@ -221,10 +224,10 @@ module AdamasV2
                           skip_syntax_trivia(consumed_left_end, name_span.start_byte) == name_span.start_byte
 
       # Without adjacent call-style parentheses, the transfer parser owns a
-      # following signed literal (including `break +1`) as the transfer's
-      # payload. Only the keyword-adjacent `break+1` form may be split into an
-      # operator Call with a payload-free transfer on its left.
-      keyword = left.kind.break? ? "break" : "next"
+      # following signed literal as the transfer's payload. Only a
+      # keyword-adjacent signed literal may be split into an operator Call
+      # with a payload-free transfer on its left.
+      keyword = left.kind.control_transfer_keyword.not_nil!
       keyword_end = left.span.start_byte + keyword.bytesize.to_i64
       adjacent_parentheses = keyword_end < @revision.byte_size &&
                              @revision.byte_at(keyword_end) == '('.ord.to_u8
@@ -1123,7 +1126,12 @@ module AdamasV2
           token_start -= 1
         end
         token = String.new(@revision.bytes[token_start.to_i32...token_end.to_i32])
-        return token.in?("true", "false", "nil", "self", "end", "break", "next") if Lexer::KEYWORDS.includes?(token)
+        if token.in?("break", "next", "return")
+          # Only an adjacent sign is a binary operator after a bare transfer;
+          # a spaced sign belongs to the transfer's signed payload.
+          return token_end == sign_start
+        end
+        return token.in?("true", "false", "nil", "self", "end") if Lexer::KEYWORDS.includes?(token)
         return true
       end
 

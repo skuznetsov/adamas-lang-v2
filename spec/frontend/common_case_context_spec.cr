@@ -24,9 +24,9 @@ private CASE_CONTROL_FIXTURES = [
   {id: "00-baseline-nominal-method", file: "00-baseline-nominal-method.cr", context: "existing measured positive baseline", bytes: 103, sha256: "fee0be218bc877ff07f7c75b58901be5e7f9357715ffc30c3aeace121e7e6d6c", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "", control_token: ""},
   {id: "00-baseline-assignment-rhs", file: "00-baseline-assignment-rhs.cr", context: "existing measured positive baseline", bytes: 40, sha256: "bfee8ec656a145c967a6d619e221d0bf45b68145961fff3e453eb35639f43e64", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "", control_token: ""},
   {id: "return-method", file: "return-method.cr", context: "method", bytes: 137, sha256: "0447eac6aae23ee202fd57359b1520c8d4a5ad30761b54be96d9cea9dd65a8ca", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
-  {id: "return-top-level", file: "return-top-level.cr", context: "top_level", bytes: 58, sha256: "aacf22a9a3d1abbc182ce801022ad967cb2b28d564ce2f4531616dc1b2f966d2", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
+  {id: "return-top-level", file: "return-top-level.cr", context: "top_level", bytes: 58, sha256: "aacf22a9a3d1abbc182ce801022ad967cb2b28d564ce2f4531616dc1b2f966d2", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
   {id: "return-free-function", file: "return-free-function.cr", context: "free_function", bytes: 100, sha256: "cbf61c92167c3dc545dde14fec0ea0b9492531a5cfe451705a6115dba51662a2", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
-  {id: "return-callback", file: "return-callback.cr", context: "callback", bytes: 84, sha256: "d0faa0e26b9a25789ceaa22acbd6f618ad7411fbeeab249d52f94f644958384c", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
+  {id: "return-callback", file: "return-callback.cr", context: "callback", bytes: 84, sha256: "d0faa0e26b9a25789ceaa22acbd6f618ad7411fbeeab249d52f94f644958384c", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
   {id: "return-enclosing-loop", file: "return-enclosing-loop.cr", context: "enclosing_loop", bytes: 194, sha256: "cd73935b42981af7377ff9c5bd06d530e2260d38862104b6fbc895e6ea76645c", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
   {id: "if-method", file: "if-method.cr", context: "method", bytes: 185, sha256: "1cd79df6f34712291e73087afadea3c52d4b300c8a0ca6f1d1e36b7714c19afa", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
   {id: "if-top-level", file: "if-top-level.cr", context: "top_level", bytes: 90, sha256: "3052a6d0c1a3d8f1b24bd915270391444c78786f228dd48e8b151c67ac838e24", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "If", control_token: "if"},
@@ -319,6 +319,7 @@ private def case_control_assert_standalone_if!(source : String, revision : Adama
 end
 
 private def case_control_assert_action!(source : String, revision : AdamasV2::SourceRevision, tree : AdamasV2::SyntaxTree, row : CaseControlFixture, label : String) : Nil
+  id = row[:id]
   kind_name = row[:control_kind]
   token = row[:control_token]
   start = source.index(token).not_nil!.to_i64
@@ -329,9 +330,17 @@ private def case_control_assert_action!(source : String, revision : AdamasV2::So
   case_control_text(revision, AdamasV2::SourceSpan.new(revision, start, start + token.bytesize)).should eq(token), label
   if kind_name.in?("Break", "Next")
     case_control_assert_transfer_ancestry!(tree, action, label)
+  elsif id.in?("return-top-level", "return-callback")
+    action.children.size.should eq(1), label
+    action.span.start_byte.should eq(start), label
+    case_control_text(revision, action.span).should eq("return 1"), label
+    value = tree.resolve(action.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+    case_control_text(revision, value.span).should eq("1"), label
+    value.span.validate_for!(revision)
+    action.span.validate_for!(revision)
   end
 
-  id = row[:id]
   if id.in?("if-callback", "unless-callback")
     action_condition = tree.resolve(action.children.first)
     action_condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label

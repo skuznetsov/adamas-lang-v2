@@ -29,7 +29,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "def"
-        return @methods.parse_definition(token, statements, StatementContext::NominalBody)
+        return parse_method_definition(token, statements)
       end
 
       if token.kind.underscore? && local_assignment_ahead?
@@ -83,6 +83,10 @@ module AdamasV2
       end
 
       parse_ordinary_expression_statement(statements)
+    end
+
+    def parse_method_definition(token : ParseToken, statements : StatementContinuation) : NodeRef
+      @methods.parse_definition(token, statements, StatementContext::NominalBody)
     end
 
     private def local_assignment_ahead? : Bool

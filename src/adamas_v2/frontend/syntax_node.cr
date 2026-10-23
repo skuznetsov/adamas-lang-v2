@@ -108,6 +108,17 @@ module AdamasV2
     PointerOf
     MacroExpression
     MacroOutputExpression
+
+    def control_transfer? : Bool
+      in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
+    end
+
+    def control_transfer_keyword : String?
+      return "return" if return?
+      return "break" if break?
+      return "next" if next?
+      nil
+    end
   end
 
   enum CallForm

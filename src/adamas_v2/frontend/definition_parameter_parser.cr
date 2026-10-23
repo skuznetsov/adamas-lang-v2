@@ -373,7 +373,9 @@ module AdamasV2
 
     private def parameter_end_byte(parameter : DefinitionParameterParts) : Int64
       if parameter.default_value
-        @session.span_for(parameter.default_value.not_nil!).end_byte
+        default = @session.node_for(parameter.default_value.not_nil!)
+        layout = SyntaxSourceLayout.new(@session.revision)
+        layout.expression_consumed_end(default) { |ref| @session.node_for(ref) } || default.span.end_byte
       elsif parameter.restriction
         @session.span_for(parameter.restriction.not_nil!).end_byte
       elsif parameter.special_node

@@ -585,7 +585,7 @@ module AdamasV2
                        nil
                      end
             return {tokens, atoms, nested_ranges, false} if symbol && symbol[1].to_i64 > end_byte
-            unless symbol || tokens_can_precede_separator_colon?(tokens)
+            unless symbol || tokens_can_precede_separator_colon?(tokens, cursor)
               return {tokens, atoms, nested_ranges, false}
             end
           end
@@ -621,6 +621,8 @@ module AdamasV2
     private def keyword_token?(tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32, spelling : String) : Bool
       token = tokens[index]?
       return false unless token && token.identifier && token.text == spelling
+      following = tokens[index + 1]?
+      return false if following && following.text == ":" && token.end_byte == following.start_byte
       return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
       return false if index > 0 && tokens[index - 1].text == "def"
       return false if index > 0 && tokens[index - 1].text == ":" && tokens[index - 1].end_byte == token.start_byte
@@ -643,10 +645,16 @@ module AdamasV2
 
     private def tokens_can_precede_separator_colon?(
       tokens : Array(NamedCallArgumentsInterpolationToken),
+      colon_start_byte : Int64,
     ) : Bool
       token = tokens.last?
       return false unless token
+      # An adjacent identifier-colon pair can frame a call/hash label even
+      # when the identifier spelling is also a control keyword. This is only
+      # lexical completeness; parser and owner validation decide admission.
+      return true if token.identifier && token.end_byte == colon_start_byte
       return true if contextual_name_can_precede_separator_colon?(tokens)
+      return true if transfer_keyword_can_precede_non_symbol_colon?(tokens, colon_start_byte)
       return true if token_can_precede_separator_colon?(token)
       return false unless token.text == "?" && token.end_byte == token.start_byte + 1_i64
       return false if tokens.size < 2
@@ -655,6 +663,21 @@ module AdamasV2
       closing_bracket.text == "]" &&
         closing_bracket.end_byte == closing_bracket.start_byte + 1_i64 &&
         closing_bracket.end_byte == token.start_byte
+    end
+
+    private def transfer_keyword_can_precede_non_symbol_colon?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      colon_start_byte : Int64,
+    ) : Bool
+      transfer = tokens.last?
+      return false unless transfer && transfer.identifier && transfer.text.in?("return", "break", "next")
+      return false unless transfer.end_byte < colon_start_byte
+
+      # This scan establishes only that the lexical source is bounded. A
+      # transfer keyword can precede a separator colon after logical operators
+      # or nested ternaries too; ExpressionParser's immutable arm context owns
+      # the distinction from a keyword label or type declaration.
+      true
     end
 
     # This is lexical framing only. The parser and its owner validators still

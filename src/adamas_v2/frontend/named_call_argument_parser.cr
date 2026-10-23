@@ -104,7 +104,7 @@ module AdamasV2
 
     private def named_key_token?(token : ParseToken) : Bool
       token.kind.identifier? ||
-        (token.kind.keyword? && token.value.in?("break", "next") && @session.keyword_colon_space_follows?(token))
+        (token.kind.keyword? && token.value.in?("break", "next", "return") && @session.keyword_colon_space_follows?(token))
     end
   end
 end

@@ -423,12 +423,26 @@ describe "bare decimal integer literals" do
   it "rejects a literal span that omits a unary sign after a control keyword" do
     [
       {"return +1", "1", "1", 1_i64, 8_i64},
+      {"break +1", "1", "1", 1_i64, 7_i64},
+      {"next -1", "1", "1", 1_i64, 6_i64},
       {"if +1", "1", "1", 1_i64, 4_i64},
       {"return -20_000", "20_000", "20000", 20_000_i64, 8_i64},
     ].each do |item|
       expect_raises(ArgumentError) do
         BareDecimalLiteralSpecSupport.number_tree(item[0], item[1], item[2], item[3], item[4])
       end
+    end
+  end
+
+  it "accepts an unsigned numeric operand after an adjacent transfer operator" do
+    [
+      {"return+1", "1", "1", 1_i64, 7_i64},
+      {"break+1", "1", "1", 1_i64, 6_i64},
+      {"next-1", "1", "1", 1_i64, 5_i64},
+    ].each do |item|
+      tree = BareDecimalLiteralSpecSupport.number_tree(item[0], item[1], item[2], item[3], item[4])
+      tree.nodes.size.should eq(1)
+      tree.nodes.first.kind.number_literal?.should be_true
     end
   end
 

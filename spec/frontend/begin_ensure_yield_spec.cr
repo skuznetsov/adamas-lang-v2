@@ -250,7 +250,7 @@ private def begin_ensure_yield_rebase_call_as_parenthesized_return(
     node.kind.call? && node.children.empty? &&
       begin_ensure_yield_slice(original_source, node.span) == spelling
   end.not_nil!
-  begin_ensure_yield_slice(source, target.span).should eq("(return)")
+  begin_ensure_yield_slice(source, target.span).should eq("(xeturn)")
 
   target_index = target.ref.index.to_i32
   tree.root.index.to_i32.should be > target_index
@@ -763,7 +763,37 @@ describe "bare yield and explicit begin/ensure" do
     error.message.not_nil!.should contain("Yield source occurrence is outside the admitted syntax slice")
   end
 
-  it "rejects a deferred Return hidden behind an ExpressionsParen body root" do
+  it "preserves a grouped bare Return inside a Begin/ensure body" do
+    source = <<-CRYSTAL
+      class ParenthesizedDeferredRoot
+        def run
+          begin
+            (return)
+          ensure
+            cleanup
+          end
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "parenthesized-return-in-begin-ensure")
+    tree = result.tree.not_nil!
+    begin_node = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+    protected_body, _, protected_statements, _ =
+      begin_ensure_yield_assert_begin_ensure(source, tree, begin_node)
+    protected_statements.size.should eq(1)
+    grouped_return = protected_statements.first
+    grouped_return.kind.to_s.should eq("ExpressionsParen")
+    begin_ensure_yield_slice(source, grouped_return.span).should eq("(return)")
+    grouped_return.children.size.should eq(1)
+    return_node = tree.resolve(grouped_return.children.first)
+    return_node.kind.return?.should be_true
+    return_node.children.should be_empty
+    begin_ensure_yield_slice(source, return_node.span).should eq("return")
+    protected_body.ref.should eq(grouped_return.ref)
+  end
+
+  it "rejects a forged parenthesized Return whose span does not spell the keyword" do
     original = <<-CRYSTAL
       class ParenthesizedDeferredRoot
         def run
@@ -776,9 +806,9 @@ describe "bare yield and explicit begin/ensure" do
       end
       CRYSTAL
     tree = begin_ensure_yield_complete(original, "parenthesized-deferred-source").tree.not_nil!
-    source = begin_ensure_yield_replace_equal(original, "ordinary", "(return)")
+    source = begin_ensure_yield_replace_equal(original, "ordinary", "(xeturn)")
 
-    error = expect_raises(ArgumentError) do
+    expect_raises(ArgumentError) do
       begin_ensure_yield_rebase_call_as_parenthesized_return(
         tree,
         source,
@@ -786,7 +816,6 @@ describe "bare yield and explicit begin/ensure" do
         "ordinary"
       )
     end
-    error.message.not_nil!.should contain("parenthesized Expressions nodes require one expression child and no payload")
   end
 
   it "rejects trivia in place of each source statement boundary" do

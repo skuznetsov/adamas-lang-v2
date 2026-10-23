@@ -121,7 +121,13 @@ describe AdamasV2::Parser do
     method_source = "class InterpolationReturnOwner\n  def render() : String\n    return " + quote + "prefix " + marker + "name}" + quote + "\n  end\nend"
     method_result = interpolation_expression_result(method_source)
     method_result.status.should eq(AdamasV2::ParseStatus::Complete), method_result.issue.try(&.message)
-    method_result.tree.not_nil!.nodes.any?(&.kind.interpolated_string?).should be_true
+    method_tree = method_result.tree.not_nil!
+    method_tree.nodes.any?(&.kind.interpolated_string?).should be_true
+    method_return = method_tree.nodes.find(&.kind.return?).not_nil!
+    method_return.children.size.should eq(1)
+    method_payload = method_tree.resolve(method_return.children.first)
+    method_payload.kind.interpolated_string?.should be_true
+    method_source[method_return.span.start_byte.to_i...method_return.span.end_byte.to_i].should eq("return " + quote + "prefix " + marker + "name}" + quote)
 
     {
       {"if", "if flag\\n  1\\nelse\\n  2\\nend", AdamasV2::SyntaxNodeKind::If},
@@ -135,6 +141,31 @@ describe AdamasV2::Parser do
       group = grouped_tree.resolve(wrapper.children.first)
       group.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
       grouped_tree.resolve(group.children.first).kind.should eq(expected_kind)
+    end
+  end
+
+  it "admits all three transfer atoms as interpolation expressions" do
+    cases = [
+      {"return", "return 1", AdamasV2::SyntaxNodeKind::Return},
+      {"break", "break 1", AdamasV2::SyntaxNodeKind::Break},
+      {"next", "next 1", AdamasV2::SyntaxNodeKind::Next},
+    ]
+
+    cases.each do |label, body, expected_kind|
+      source = "class Probe\n  def run\n    \"\#{#{body}}\"\n  end\nend\n"
+      result = interpolation_expression_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+
+      tree = result.tree.not_nil!
+      wrappers = tree.nodes.select(&.kind.string_interpolation_expression?)
+      wrappers.size.should eq(1)
+      wrappers.first.children.size.should eq(1)
+      transfer = tree.resolve(wrappers.first.children.first)
+      transfer.kind.should eq(expected_kind)
+      transfer.children.size.should eq(1)
+      payload = tree.resolve(transfer.children.first)
+      payload.kind.number_literal?.should be_true
+      source[transfer.span.start_byte.to_i...transfer.span.end_byte.to_i].should eq(body)
     end
   end
 

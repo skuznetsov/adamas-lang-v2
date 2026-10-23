@@ -26,6 +26,29 @@ Pair-05 compared 199 fixtures: 87 `Complete` matched Pin acceptance, 30 `Rejecte
 
 The final paired three-case separator discriminator was accepted by Pin and projected by the candidate as `FunctionDef` with the expected signature, formal, and declaration name `copy` in all three cases; it had no tree, issue, or contract failures. The [root comparison](</opt/mldata_ssd/adamas-v2/typed-root-separator-paired-probe-20261023-01/root-comparison.json>) records candidate result SHA-256 `e16e580b57b5dd07b2da816466cfc182dc35070ba009386eae664e32721ffabd` and Pin result SHA-256 `3143bdddd9648f6fe2b2997d2545498e901f33f7a2e9888e4a09bd8c5a327d8d`. Root adversary review is ROBUST within these measured parser and regression boundaries. These results do not establish full Crystal compatibility, full AST parity, source closure, native support, or bootstrap. V42-02 captured 215 CompileSession-reachable units (97 `Complete`, 118 `Unsupported`, 0 `Rejected`), preserving all 91 prior `Complete` units and advancing six with no new `Rejected`; its 225-entry source map authenticates inputs but does not imply all 225 were captured. A clean detached checkout reproduced the 3,588-example suite at commit `04d51377750599d003519d6e3f70acd9774f1b8d`. This remains bounded parser-capture and exact-commit regression evidence: the capture is `Stable` / closure `Rejected` / `NotReady`, parse-only, with no full compatibility, source-closure, native, or bootstrap claim. See the [current SDD, boundary, DoD, evidence links, and falsifiers](docs/COMMON_DEFINITION_GRAMMAR_SDD.md), including the [V42-02 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v42-20261023-02/capture-01/probe-report.json>), [capture audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v42-20261023-02/capture-01/root-audit.json>), [clean-suite receipt](</opt/mldata_ssd/adamas-v2/common-header-clean-commit-gate-20261023-01/runs/run-20261023T190950Z-59393/receipt.json>), and [clean-suite audit](</opt/mldata_ssd/adamas-v2/common-header-clean-commit-gate-20261023-01/runs/run-20261023T190950Z-59393/root-audit.json>).
 
+## Common control-transfer expressions (2026-10-23; VERIFIED within bounded scope)
+
+Return, Break, and Next share expression parsing with source-role-specific
+handling for recursive ternary arms, macro/interpolation bodies, and ordinary
+enum methods. Existing source-owner checks remain authoritative. Root adversary
+review is ROBUST within these bounded parser and regression checks only.
+
+The integrated suite, including focused regressions, passed 3,620 examples
+with no failures, errors, pending examples, or timeout. The pinned 36-path
+format check passed with unchanged inputs. Supplemental31 observed 20
+`Complete`, 6 `Rejected`, and 5 `Unsupported` candidate rows against 24 Pin
+accepts and 7 Pin syntax exceptions. Fifteen completed rows included Return;
+there were no mismatches in per-row Return counts, payload classes, or exact
+spans. This does not establish Break/Next shape parity or whole-AST parity.
+
+The source capture processed 215 units (99 `Complete`, 116 `Unsupported`, 0
+`Rejected`), preserved all 98 prior `Complete` units, and advanced
+`syntax_node.cr` from `Unsupported` to `Complete` as the only status change.
+Capture status is `Stable` / closure `Rejected` / `NotReady`; it is not source
+closure. No full Crystal compatibility, semantic or native execution, source
+closure, or bootstrap claim is admitted. See the [control-expression SDD and
+receipts](docs/COMMON_CONTROL_EXPRESSION_SDD.md) and [focused regressions](spec/frontend/common_control_expression_spec.cr).
+
 ## Current bounded parser boundary (2026-10-22; VERIFIED within scope)
 
 The common definition header work is tracked separately in the [2026-10-23

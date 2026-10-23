@@ -289,6 +289,32 @@ describe "macro expression wrapper source integrity" do
     macro_expression_text(tree, wrapper).should eq("{% %}")
   end
 
+  it "preserves Return, Break, and Next atoms in output and control wrappers" do
+    cases = [
+      {"return-value-output", "{{ return 1 }}\n", "MacroOutputExpression", "Return", "return 1", true},
+      {"break-value-output", "{{ break 1 }}\n", "MacroOutputExpression", "Break", "break 1", true},
+      {"next-value-output", "{{ next 1 }}\n", "MacroOutputExpression", "Next", "next 1", true},
+      {"return-empty-output", "{{ return }}\n", "MacroOutputExpression", "Return", "return", false},
+      {"break-empty-output", "{{ break }}\n", "MacroOutputExpression", "Break", "break", false},
+      {"next-empty-output", "{{ next }}\n", "MacroOutputExpression", "Next", "next", false},
+      {"return-value-control", "{% return 1 %}\n", "MacroExpression", "Return", "return 1", true},
+      {"return-empty-control", "{% return %}\n", "MacroExpression", "Return", "return", false},
+    ]
+
+    cases.each do |label, source, wrapper_kind, transfer_kind, transfer_text, has_payload|
+      tree = macro_expression_complete!(source, label)
+      wrapper = macro_expression_find!(tree, wrapper_kind)
+      wrapper.children.size.should eq(1)
+      transfer = tree.resolve(wrapper.children.first)
+      transfer.kind.to_s.should eq(transfer_kind), label
+      macro_expression_text(tree, transfer).should eq(transfer_text), label
+      transfer.children.size.should eq(has_payload ? 1 : 0), label
+      if has_payload
+        tree.resolve(transfer.children.first).kind.number_literal?.should be_true
+      end
+    end
+  end
+
   it "rejects malformed openers, mismatched closers, and missing closes without publishing a tree" do
     [
       {"wrong-output-close", "{{ 1 %}\n"},
@@ -314,7 +340,6 @@ describe "macro expression wrapper source integrity" do
 
   it "keeps unmodeled control forms and context-sensitive macro type queries tree-free" do
     macro_expression_expect_unsupported("{% if ready? %}yes{% else %}no{% end %}\n", "control-flow-body")
-    macro_expression_expect_unsupported("{{ return 1 }}\n", "return-in-output")
     macro_expression_expect_unsupported("def macro_host\n  {{ @type }}\nend\n", "method-macro-type-query")
     macro_expression_expect_unsupported("def macro_host\n  {{ \"\#{@type}\" }}\nend\n", "interpolated-macro-type-query")
   end

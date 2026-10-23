@@ -360,16 +360,17 @@ module AdamasV2
     end
 
     private def parse_ternary_arm(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
+      arm_context = expression_parse_context.for_ternary_arm
       @session.with_empty_typed_hash_preflight do
         @session.with_ternary_delimiters do
-          value = @range_expressions.parse(context, expression_parse_context) { parse_or(context, expression_parse_context) }
+          value = @range_expressions.parse(context, arm_context) { parse_or(context, arm_context) }
           if question = @session.current_token
             if question.kind.question?
-              condition = materialize_expression_value(value, expression_parse_context)
+              condition = materialize_expression_value(value, arm_context)
               @transfer_entry_guard.reject_direct_transfer_expression!(condition, "ternary condition")
               value = ExpressionValue.node(@ternary_parser.parse_after_condition(
                 condition,
-                -> { parse_ternary_arm(context, expression_parse_context) },
+                -> { parse_ternary_arm(context, arm_context) },
                 reject_unspaced_symbol_fallback: true
               ))
             end
@@ -382,7 +383,7 @@ module AdamasV2
               "assignment cannot be an ungrouped ternary arm"
             )
           end
-          expression = materialize_expression_value(value, expression_parse_context)
+          expression = materialize_expression_value(value, arm_context)
           reject_empty_typed_collection_operator_composition!(expression)
           expression
         end
@@ -818,13 +819,13 @@ module AdamasV2
         parse_symbol_literal_atom || parse_atom(context, expression_parse_context)
       end
       if node = @session.node_for(expression)
-        if node.kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
+        if node.kind.control_transfer?
           if suffix = @session.current_token
             if suffix.kind.in?(LexTokenKind::Dot, LexTokenKind::LeftBracket, LexTokenKind::LeftParen)
               @session.reject(
                 node.span,
                 ParseIssueCode::UnexpectedToken,
-                "Break/Next cannot be used as a receiver"
+                "Control transfer cannot be used as a receiver"
               )
             end
           end
@@ -934,11 +935,15 @@ module AdamasV2
           @pointer_of.parse(token, context) do |operand_context|
             parse(operand_context, expression_parse_context: expression_parse_context.fresh_expression_boundary)
           end
-        when "break", "next"
-          if @session.keyword_colon_space_follows?(token)
+        when "return", "break", "next"
+          if @session.keyword_colon_space_follows?(token) && !expression_parse_context.ternary_arm?
             parse_name_atom(token, context, expression_parse_context)
           else
-            @common_transfers.parse(token, context) do |payload_context|
+            @common_transfers.parse(
+              token,
+              context,
+              stop_before_ternary_separator: expression_parse_context.ternary_arm?,
+            ) do |payload_context|
               parse_value_required(payload_context, "transfer payload", expression_parse_context.fresh_expression_boundary)
             end
           end
@@ -1468,10 +1473,9 @@ module AdamasV2
           end
           if named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
-              parse_value_required(
+              parse(
                 context,
-                "named-argument value",
-                expression_parse_context.fresh_expression_boundary
+                expression_parse_context: expression_parse_context.fresh_expression_boundary
               )
             end
           else

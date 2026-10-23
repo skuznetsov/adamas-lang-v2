@@ -219,8 +219,29 @@ describe "common call-block statement entry" do
     tree.resolve(transfer_ref).ref.should eq(transfer_ref)
   end
 
+  it "admits bare and payload Return forms in a root callback body" do
+    [
+      {"bare", "return", 0},
+      {"payload", "return 1", 1},
+    ].each do |label, body, payload_count|
+      source = "work do\n  #{body}\nend\n"
+      result = common_call_block_entry_complete!(source, "root-callback-return-#{label}")
+      tree = result.tree.not_nil!
+      wrapper = common_call_block_entry_wrapper!(tree, "work")
+      block = tree.resolve(wrapper.children.last)
+      block.children.size.should eq(1)
+      return_node = tree.resolve(block.children.first)
+      return_node.kind.should eq(AdamasV2::SyntaxNodeKind::Return)
+      return_node.children.size.should eq(payload_count)
+      if payload_count == 1
+        payload = tree.resolve(return_node.children.first)
+        payload.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        common_call_block_entry_text(result, payload.span).should eq("1")
+      end
+    end
+  end
+
   controls = [
-    {"return", "return 1", "return"},
     {"super", "super()", "super"},
     {"yield", "yield", "yield"},
   ] of Tuple(String, String, String)

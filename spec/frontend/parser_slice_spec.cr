@@ -560,7 +560,7 @@ describe AdamasV2::Parser do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, enum_ref, nodes)
     end
-    error.message.should eq("EnumBody requires ordered bare enum-member children")
+    error.message.should eq("EnumBody requires ordered enum-member or receiver-free method children")
   end
 
   it "admits typed first-order definitions and explicit direct calls" do
@@ -1744,11 +1744,23 @@ describe AdamasV2::Parser do
     parser_span_text(child.span, result.revision).should eq("1")
   end
 
+  it "parses a bare root Return without granting execution support" do
+    result = parser_slice_result("return")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    result.root.should eq(tree.root)
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Return)
+    root.children.should be_empty
+  end
+
   it "returns Unsupported with no AST for valid syntax outside the slice" do
     {
       "1.0", "1e2",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2",
-      "2 ** 3", "1 === 1", "return",
+      "2 ** 3", "1 === 1",
     }.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)

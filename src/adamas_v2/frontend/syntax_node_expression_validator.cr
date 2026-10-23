@@ -67,7 +67,7 @@ module AdamasV2
         unless children.size == 1 && operand && no_payload && no_call_metadata &&
                node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
                (SyntaxNodeExpressionValidator.ordinary_expression_kind?(operand.kind) ||
-               operand.kind.assign? || operand.kind.break? || operand.kind.next?) &&
+               operand.kind.assign? || operand.kind.control_transfer?) &&
                @layout.valid_pointer_of_layout?(node, operand.not_nil!, @nodes)
           raise ArgumentError.new("PointerOf requires one source-authenticated expression operand and no metadata")
         end
@@ -86,7 +86,7 @@ module AdamasV2
       when .expressions_paren?
         unless children.size == 1 &&
                (SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) || children.first.kind.assign? ||
-               children.first.kind.break? || children.first.kind.next?) &&
+               children.first.kind.control_transfer?) &&
                no_payload && no_call_metadata &&
                valid_parenthesized_expression_layout?(node.span, children.first)
           raise ArgumentError.new("parenthesized Expressions nodes require one expression child and no payload")
@@ -283,7 +283,7 @@ module AdamasV2
       when .string_interpolation_expression?
         expression = children.first?
         unless expression && (SyntaxNodeExpressionValidator.ordinary_expression_kind?(expression.kind) || expression.kind.assign? ||
-               expression.kind.break? || expression.kind.next?) &&
+               expression.kind.control_transfer?) &&
                @layout.valid_string_interpolation_expression_layout?(node, children, @nodes)
           raise ArgumentError.new("StringInterpolationExpression requires one common expression and exact marker ownership")
         end
@@ -323,27 +323,22 @@ module AdamasV2
                children.none?(&.kind.range_literal?) &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                (and_expression_operand?(children.first) || children.first.kind.is_a_predicate?) &&
-               (and_expression_operand?(children.last) || children.last.kind.break? || children.last.kind.next?) &&
+               and_expression_operand?(children.last) &&
                valid_logical_layout?("||", children.first, children.last)
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
         end
       when .and?
         unless children.size == 2 && no_payload && no_call_metadata &&
                (and_expression_operand?(children.first) || children.first.kind.is_a_predicate?) &&
-               (and_expression_operand?(children.last) || children.last.kind.break? || children.last.kind.next?) &&
+               and_expression_operand?(children.last) &&
                children.first.span.start_byte < children.first.span.end_byte &&
                children.last.span.start_byte < children.last.span.end_byte &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                valid_logical_layout?("&&", children.first, children.last)
           raise ArgumentError.new("And requires two nonempty expression operands in source order and an exact && operator with valid trivia")
         end
-      when .return?
-        unless (children.empty? || children.size == 1) && no_payload && no_call_metadata &&
-               @layout.span_matches_at?(node.span.start_byte, "return") && valid_return_layout?(node.span, children)
-          raise ArgumentError.new("Return requires an optional value and exact return keyword span")
-        end
-      when .break?, .next?
-        keyword = node.kind.break? ? "break" : "next"
+      when .return?, .break?, .next?
+        keyword = node.kind.control_transfer_keyword.not_nil!
         unless (children.empty? || children.size == 1) && no_payload && no_call_metadata &&
                @layout.keyword_matches_at?(node.span.start_byte, keyword) && valid_transfer_layout?(node, children, keyword)
           raise ArgumentError.new("#{keyword.capitalize} requires an optional value and exact keyword-through-value span")
@@ -565,43 +560,9 @@ module AdamasV2
       end
     end
 
-    private def valid_return_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
-      keyword_end = span.start_byte + "return".bytesize
-      if children.empty?
-        return span.end_byte == keyword_end
-      end
-
-      value = children.first.span
-      return false unless value.start_byte >= keyword_end && value.end_byte == span.end_byte
-      @layout.skip_syntax_trivia(keyword_end, value.start_byte) == value.start_byte
-    end
-
     private def valid_transfer_layout?(node : SyntaxNode, children : Array(SyntaxNode), keyword : String) : Bool
-      span = node.span
-      keyword_end = span.start_byte + keyword.bytesize.to_i64
-      adjacent_parentheses = keyword_end < @revision.byte_size && @revision.byte_at(keyword_end) == '('.ord.to_u8
-      if children.empty?
-        if adjacent_parentheses
-          consumed_end = @layout.transfer_consumed_end(node, children, @nodes)
-          return !!(consumed_end && span.end_byte == keyword_end)
-        end
-        return span.end_byte == keyword_end
-      end
-
-      value = children.first
-      return false unless value.span.start_byte > keyword_end
-
-      if adjacent_parentheses
-        return false unless @layout.skip_complete_syntax_trivia(keyword_end + 1, value.span.start_byte) == value.span.start_byte &&
-                            span.end_byte == value.span.end_byte &&
-                            @layout.transfer_consumed_end(node, children, @nodes)
-        return true
-      end
-
-      return false unless @layout.line_terminator_free?(span.start_byte, value.span.start_byte) &&
-                          span.end_byte == value.span.end_byte &&
-                          @layout.skip_horizontal_only(keyword_end, value.span.start_byte) == value.span.start_byte
-      true
+      node.kind.control_transfer_keyword == keyword &&
+        !!@layout.transfer_consumed_end(node, children, @nodes)
     end
 
     private def validate_call_shape!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
@@ -1047,11 +1008,11 @@ module AdamasV2
     end
 
     private def and_expression_operand?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
+      node.kind.control_transfer? || node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
+        SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication) || call_block_expression?(node)

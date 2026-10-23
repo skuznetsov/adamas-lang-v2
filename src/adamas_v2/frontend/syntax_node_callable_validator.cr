@@ -318,12 +318,12 @@ module AdamasV2
     end
 
     private def expression_kind?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
+      kind.control_transfer? || kind.in?(SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
         SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::If, SyntaxNodeKind::While,
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
+        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
         SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
         SyntaxNodeKind::NonemptyArrayLiteral)
     end
@@ -338,7 +338,9 @@ module AdamasV2
       end
       elements.each_with_index do |element, index|
         return nil unless method_header_gap_only?(cursor, element.span.start_byte, true)
-        cursor = element.span.end_byte
+        element_end = method_header_element_end(element)
+        return nil unless element_end
+        cursor = element_end
         if index < elements.size - 1
           comma = skip_method_header_horizontal(cursor, span.end_byte)
           return nil unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
@@ -356,6 +358,20 @@ module AdamasV2
         end
       end
       nil
+    end
+
+    # A direct transfer with an adjacent parenthesized payload owns its close
+    # delimiter even though the raw expression span ends at the payload.
+    # Advance over that authenticated extent before looking for the formal-list
+    # comma or close; otherwise `return(1)` inside a default makes its payload
+    # close look like the method's list delimiter.
+    private def method_header_element_end(element : SyntaxNode) : Int64?
+      element.children.each do |ref|
+        child = node_for(ref)
+        next unless child && child.kind.parameter_default?
+        return @layout.expression_consumed_end(child, @nodes)
+      end
+      element.span.end_byte
     end
 
     private def valid_method_parameter_name_span?(kind : SyntaxNodeKind, name : String, span : SourceSpan) : Bool
