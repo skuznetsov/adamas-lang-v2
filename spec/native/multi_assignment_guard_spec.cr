@@ -99,4 +99,21 @@ describe AdamasV2::ScalarLowerer do
       "visibility-method"
     )
   end
+
+  it "refuses mixed local and instance-variable targets in each target order without scalar IR" do
+    {
+      {"local-then-instance", "class C\n def m\n a, @b = 1, 2\n consume a\n end\nend\n"},
+      {"instance-then-local", "class C\n def m\n @a, b = 1, 2\n consume b\n end\nend\n"},
+      {"locals-around-instance", "class C\n def m\n a, @b, c = 1, 2, 3\n consume a, c\n end\nend\n"},
+    }.each do |label, source|
+      multi_assignment_guard_expect_unsupported(source, label)
+    end
+  end
+
+  it "refuses a root mixed local and instance-variable assignment before creating output" do
+    multi_assignment_guard_expect_public_compile_unsupported(
+      "a, @b = 1, 2\nconsume a\n",
+      "public-root-mixed"
+    )
+  end
 end

@@ -52,8 +52,8 @@ module AdamasV2
         SyntaxNodeExpressionValidator.ordinary_expression_kind?(value.kind) || value.kind.assign?
       end
       reject_layout!("MultiAssign RHS children must be ordinary expressions or scalar Assign nodes") unless valid_rhs
-      unless targets.all? { |target| valid_target_var?(target) }
-        reject_layout!("MultiAssign target prefix must contain plain local Var nodes")
+      unless targets.all? { |target| valid_target_leaf?(target) }
+        reject_layout!("MultiAssign target prefix must contain plain local Var or InstanceVariable nodes")
       end
 
       first_target = targets.first
@@ -80,11 +80,21 @@ module AdamasV2
 
       targets.each do |target|
         name = target.name
-        unless name && name != "_" && !name.ends_with?('?') && !name.ends_with?('!') &&
-               ContextualNameGrammar.local_binding_name?(name) &&
-               @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
-               @layout.span_matches?(target.span, name)
-          reject_source!("target Var spelling must match its complete local-name span")
+        unless name
+          reject_source!("target leaf must carry an exact source-owned name")
+        end
+
+        valid_source_name = if target.kind.var?
+                              name != "_" && !name.ends_with?('?') && !name.ends_with?('!') &&
+                                ContextualNameGrammar.local_binding_name?(name) &&
+                                @layout.valid_identifier_spelling?(name, allow_suffix: false)
+                            elsif target.kind.instance_variable?
+                              @layout.valid_instance_variable_spelling?(name)
+                            else
+                              false
+                            end
+        unless valid_source_name && @layout.span_matches?(target.span, name)
+          reject_source!("target Var or InstanceVariable spelling must match its complete source-owned name span")
         end
       end
 
@@ -121,11 +131,15 @@ module AdamasV2
       end
     end
 
-    private def valid_target_var?(node : SyntaxNode) : Bool
+    private def valid_target_leaf?(node : SyntaxNode) : Bool
       name = node.name
-      return false unless node.kind.var? && node.children.empty? && name
-      return false if name == "_" || name.ends_with?('?') || name.ends_with?('!')
-      return false unless ContextualNameGrammar.local_binding_name?(name)
+      return false unless name && node.children.empty?
+      return false unless node.kind.var? || node.kind.instance_variable?
+
+      if node.kind.var?
+        return false if name == "_" || name.ends_with?('?') || name.ends_with?('!')
+        return false unless ContextualNameGrammar.local_binding_name?(name)
+      end
 
       node.value.nil? && node.call_form.nil? &&
         node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&

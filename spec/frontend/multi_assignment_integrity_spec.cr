@@ -16,16 +16,22 @@ private def multi_assignment_integrity_clone(
   node : AdamasV2::SyntaxNode,
   children : Array(AdamasV2::NodeRef) = node.children,
   layout : AdamasV2::MultiAssignmentLayout? = node.multi_assignment_layout,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
+  span : AdamasV2::SourceSpan = node.span,
+  name : String? = node.name,
+  value : String? = node.value,
+  call_form : AdamasV2::CallForm? = node.call_form,
+  name_span : AdamasV2::SourceSpan? = node.name_span,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
     node.ref,
-    node.kind,
-    node.span,
-    node.name,
-    node.value,
+    kind,
+    span,
+    name,
+    value,
     children,
-    node.call_form,
-    node.name_span,
+    call_form,
+    name_span,
     node.path_is_absolute,
     node.is_struct,
     node.is_abstract,
@@ -149,6 +155,64 @@ private def multi_assignment_integrity_nested_forgery(
   {revision, builder.nodes_snapshot, multi_assign}
 end
 
+private def multi_assignment_integrity_mixed_target_tree(
+  source : String,
+  label : String,
+  first_kind : AdamasV2::SyntaxNodeKind,
+  first_name : String,
+  second_kind : AdamasV2::SyntaxNodeKind,
+  second_name : String,
+) : Tuple(AdamasV2::SourceRevision, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef)
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("multi-assignment-integrity", "mem://multi-assignment/integrity/#{label}", "root"),
+    source.to_slice
+  )
+  first_start = source.index(first_name).not_nil!.to_i64
+  second_start = source.index(second_name).not_nil!.to_i64
+  first_value_start = source.index("true").not_nil!.to_i64
+  second_value_start = source.index("false").not_nil!.to_i64
+  assignment_start = source.index('=').not_nil!.to_i64
+  builder = AdamasV2::SyntaxArenaBuilder.new(revision, AdamasV2::ParseBudget.new)
+  first_target = builder.append(
+    first_kind,
+    multi_assignment_integrity_span(revision, first_start, first_start + first_name.bytesize.to_i64),
+    name: first_name
+  )
+  second_target = builder.append(
+    second_kind,
+    multi_assignment_integrity_span(revision, second_start, second_start + second_name.bytesize.to_i64),
+    name: second_name
+  )
+  first_value = builder.append(
+    AdamasV2::SyntaxNodeKind::BoolLiteral,
+    multi_assignment_integrity_span(revision, first_value_start, first_value_start + "true".bytesize.to_i64),
+    value: "true"
+  )
+  second_value = builder.append(
+    AdamasV2::SyntaxNodeKind::BoolLiteral,
+    multi_assignment_integrity_span(revision, second_value_start, second_value_start + "false".bytesize.to_i64),
+    value: "false"
+  )
+  assignment = multi_assignment_integrity_span(revision, assignment_start, assignment_start + 1)
+  multi_assign = builder.append(
+    AdamasV2::SyntaxNodeKind::MultiAssign,
+    multi_assignment_integrity_span(revision, first_start, second_value_start + "false".bytesize.to_i64),
+    children: [first_target, second_target, first_value, second_value],
+    multi_assignment_layout: AdamasV2::MultiAssignmentLayout.new(2, assignment)
+  )
+  {revision, builder.nodes_snapshot, multi_assign}
+end
+
+private def multi_assignment_integrity_replace_node(
+  nodes : Array(AdamasV2::SyntaxNode),
+  original : AdamasV2::SyntaxNode,
+  replacement : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  updated = nodes.dup
+  updated[original.ref.index.to_i32] = replacement
+  updated
+end
+
 module AdamasV2
   class MultiAssignmentValidatorProbe
     def self.validate_source!(revision : SourceRevision, nodes : Array(SyntaxNode)) : Nil
@@ -188,6 +252,114 @@ module AdamasV2
 end
 
 describe "multi-assignment host integrity" do
+  it "accepts source-authentic mixed local and instance-variable target leaves in either order" do
+    cases = {
+      {"@field, local = true, false\n", AdamasV2::SyntaxNodeKind::InstanceVariable, "@field", AdamasV2::SyntaxNodeKind::Var, "local"},
+      {"local, @field = true, false\n", AdamasV2::SyntaxNodeKind::Var, "local", AdamasV2::SyntaxNodeKind::InstanceVariable, "@field"},
+    }
+
+    cases.each_with_index do |(source, first_kind, first_name, second_kind, second_name), index|
+      revision, nodes, root = multi_assignment_integrity_mixed_target_tree(
+        source,
+        "mixed-target-positive-#{index}",
+        first_kind,
+        first_name,
+        second_kind,
+        second_name
+      )
+      AdamasV2::MultiAssignmentValidatorProbe.validate_source!(revision, nodes)
+      AdamasV2::SyntaxTree.new(revision, root.owner, root, nodes)
+
+      assignment = nodes[root.index.to_i32]
+      assignment.kind.multi_assign?.should be_true
+      layout = assignment.multi_assignment_layout.not_nil!
+      layout.target_count.should eq(2)
+      assignment.children.size.should eq(4)
+      targets = assignment.children.first(2).map { |ref| nodes[ref.index.to_i32] }
+      targets.map(&.kind).should eq([first_kind, second_kind])
+      targets.map { |target| target.name.not_nil! }.should eq([first_name, second_name])
+      targets.each do |target|
+        target.children.should be_empty
+        target.value.should be_nil
+        target.name_span.should be_nil
+        target.call_form.should be_nil
+      end
+      assignment.span.start_byte.should eq(source.index(first_name).not_nil!.to_i64)
+      assignment.span.end_byte.should eq(source.index("false").not_nil!.to_i64 + "false".bytesize.to_i64)
+      layout.assignment_span.start_byte.should eq(source.index('=').not_nil!.to_i64)
+      layout.assignment_span.end_byte.should eq(layout.assignment_span.start_byte + 1)
+    end
+  end
+
+  it "rejects forged mixed-target leaf spelling, span, payload, kind, metadata, and children" do
+    source = "local, @field = true, false\n"
+    revision, nodes, root = multi_assignment_integrity_mixed_target_tree(
+      source,
+      "mixed-target-forgeries",
+      AdamasV2::SyntaxNodeKind::Var,
+      "local",
+      AdamasV2::SyntaxNodeKind::InstanceVariable,
+      "@field"
+    )
+    assignment = nodes[root.index.to_i32]
+    instance_target = nodes[assignment.children[1].index.to_i32]
+    local_target = nodes[assignment.children[0].index.to_i32]
+
+    forged_targets = {
+      multi_assignment_integrity_clone(instance_target, name: "@other"),
+      multi_assignment_integrity_clone(
+        instance_target,
+        span: multi_assignment_integrity_span(revision, instance_target.span.start_byte, instance_target.span.end_byte - 1)
+      ),
+      multi_assignment_integrity_clone(instance_target, value: "@field"),
+      multi_assignment_integrity_clone(instance_target, kind: AdamasV2::SyntaxNodeKind::Var),
+      multi_assignment_integrity_clone(instance_target, kind: AdamasV2::SyntaxNodeKind::ClassVariable),
+      multi_assignment_integrity_clone(instance_target, call_form: AdamasV2::CallForm::Receiver),
+      multi_assignment_integrity_clone(instance_target, name_span: instance_target.span),
+      multi_assignment_integrity_clone(instance_target, children: [local_target.ref]),
+      multi_assignment_integrity_clone(local_target, kind: AdamasV2::SyntaxNodeKind::InstanceVariable),
+    }
+
+    forged_targets.each_with_index do |forged_target, index|
+      target_to_replace = index == forged_targets.size - 1 ? local_target : instance_target
+      forged_nodes = multi_assignment_integrity_replace_node(nodes, target_to_replace, forged_target)
+      error = expect_raises(ArgumentError) do
+        AdamasV2::MultiAssignmentValidatorProbe.validate_source!(revision, forged_nodes)
+      end
+      (error.message.not_nil!.starts_with?("MultiAssign layout:") ||
+        error.message.not_nil!.starts_with?("multi-assignment source association:")).should be_true,
+        "forged mixed target #{index} must fail at source validation"
+    end
+  end
+
+  it "keeps CVar targets and missing target commas outside the mixed local/IVar contract" do
+    cvar_source = "@@shared, local = true, false\n"
+    cvar_revision, cvar_nodes, _ = multi_assignment_integrity_mixed_target_tree(
+      cvar_source,
+      "class-variable-target",
+      AdamasV2::SyntaxNodeKind::ClassVariable,
+      "@@shared",
+      AdamasV2::SyntaxNodeKind::Var,
+      "local"
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::MultiAssignmentValidatorProbe.validate_source!(cvar_revision, cvar_nodes)
+    end
+
+    missing_comma_source = "@field local = true, false\n"
+    missing_comma_revision, missing_comma_nodes, _ = multi_assignment_integrity_mixed_target_tree(
+      missing_comma_source,
+      "missing-target-comma",
+      AdamasV2::SyntaxNodeKind::InstanceVariable,
+      "@field",
+      AdamasV2::SyntaxNodeKind::Var,
+      "local"
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::MultiAssignmentValidatorProbe.validate_source!(missing_comma_revision, missing_comma_nodes)
+    end
+  end
+
   it "rejects a source-authentic type-name node in the RHS through public SyntaxTree.new" do
     error = expect_raises(ArgumentError) do
       multi_assignment_integrity_type_name_rhs_tree("a, b = Int32\n", "type-name-rhs-forgery")

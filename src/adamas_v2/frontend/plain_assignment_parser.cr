@@ -100,7 +100,7 @@ module AdamasV2
       bind_local!(target)
     end
 
-    def validate_local_target!(target : PlainAssignmentTarget) : Nil
+    private def validate_local_target!(target : PlainAssignmentTarget) : Nil
       token = target.token || raise ArgumentError.new("local assignment target has no source token")
       unless target.kind.local? && ContextualNameGrammar.local_assignment_target?(token.kind, token.value)
         @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "multi-assignment target is not a local name")
@@ -108,10 +108,23 @@ module AdamasV2
       validate_local_name!(token, token.span)
     end
 
-    def publish_local_target!(target : PlainAssignmentTarget) : NodeRef
-      validate_local_target!(target)
-      token = target.token || raise ArgumentError.new("local assignment target has no source token")
-      @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+    def validate_multi_assignment_target!(target : PlainAssignmentTarget) : Nil
+      case target.kind
+      when .local?
+        validate_local_target!(target)
+      when .instance_variable?
+        token = target.token || raise ArgumentError.new("instance-variable assignment target has no source token")
+        unless token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
+          @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "invalid instance-variable multi-assignment target")
+        end
+      else
+        @session.unsupported(target.span, "multi-assignment target is outside the local and instance-variable slice")
+      end
+    end
+
+    def publish_multi_assignment_target!(target : PlainAssignmentTarget) : NodeRef
+      validate_multi_assignment_target!(target)
+      publish_target(target)
     end
 
     # Compound assignment may mutate an already-bound local or one of the

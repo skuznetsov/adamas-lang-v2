@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 322-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 331-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -76,29 +76,35 @@ binding and ownership remain candidate responsibilities.
 Candidate rows that were previously unsupported or incomparable may become
 matches as projection support grows. Offline tests pin the fixture prefix and
 the exact appended fixture IDs, paths, statuses, lengths, and source hashes.
-The 305-row corpus is the frozen prefix for the current extension. The
-manifest appends 17 CallWithBlock fixtures, for 322 fixtures total, without
-changing any prefix row. Fourteen new rows are candidates for the closed
-projection; the named-argument and indexed-assignment rows are explicit
-coverage gaps. These roles describe intent, not measured outcomes. The
-existing candidate projection still has a one-argument guard for
-parenthesized-direct brace calls. Its removal is pending a parser-Complete,
-projection-incomparable discriminator with that guard still in place; this
-contract does not pre-judge that result.
+The 305-row corpus is the frozen prefix for the CallWithBlock extension. The
+manifest appends 17 CallWithBlock fixtures, producing 322 rows without
+changing any prefix row. WholeAST-322 measured 244 matches, 44 both-refused
+outcomes, 32 incomparable rows, two known Unsupported gaps, and no comparable
+mismatch; all 305 prefix outcomes and the raw Pin prefix were preserved. The
+17 added rows include three incomparable projector cases (two named-argument
+rows and one indexed write). WholeAST-331 adds three mixed-target
+multi-assignment rows: all three matched, preserving all 328 prior outcomes.
+The current 331-row result has 253 matches, 44 both-refused, 32 incomparable,
+two known Unsupported gaps, and no comparable mismatch. These are bounded
+projection results, not general parity or runtime evidence.
 
-The new multi_assign node preserves separate ordered targets and values.
-Projection accepts only two or more plain Var targets and either one RHS value
-or one RHS value per target. Pin normalization reads Crystal::MultiAssign
-targets and values directly. Candidate normalization reads only the
-SyntaxNodeKind::MultiAssign node and its source-owned target-count/operator
-layout; it does not reinterpret an ordinary Assign. The candidate validates
-the target count, exact one-byte equals-token span inside the node span, and
-one-or-matched value arity before slicing the flat children into target and
-value lists. Every target child must be a Var. The parser's authenticated tree
-and source-association checks remain responsible for source comma ownership.
-No source spans are emitted in the normalized node.
+The `multi_assign` node preserves separate ordered targets and values. The
+current implementation accepts two or more Var or InstanceVar targets and
+either one RHS value or one RHS value per target. It preserves each target's
+distinct tag and list position; other target kinds remain outside this closed
+slice. The v11 projection and v3 record envelope are unchanged. WholeAST-331
+matched all three added mixed-target rows and had no comparable mismatch.
+Pin normalization reads
+Crystal::MultiAssign targets and values directly. Candidate normalization reads
+only the SyntaxNodeKind::MultiAssign node and its source-owned
+target-count/operator layout; it does not reinterpret an ordinary Assign. The
+candidate validates the target count, exact one-byte equals-token span inside
+the node span, and one-or-matched value arity before slicing the flat children
+into target and value lists. The parser's
+authenticated tree and source-association checks remain responsible for
+source comma ownership. No source spans are emitted in the normalized node.
 
-The first 27 compound-assignment fixtures cover root assignment, direct and
+The first 27 multi-assignment fixtures cover root assignment, direct and
 private method hosts, two- and three-target forms, duplicate targets, one-RHS and matched-RHS
 forms, later reads, nested scalar RHS assignments, call argument commas,
 multiline and semicolon boundaries, and Pin syntax-error controls for
@@ -180,19 +186,18 @@ The contract bytes used by that run had SHA-256
 `30fa1cf63ee457a35d3d0618af719c6a0c1c7f280e0db7e99289ca74166c18d8`; the
 current contract contains post-run prose updates describing the measured
 results and the observed working-tree HEAD. The current v11 probes and 27
-compound-assignment fixtures were added after that run. A later 275-fixture
+multi-assignment fixtures were added after that run. A later 275-fixture
 run measured those fixtures. Six rows (28–33) were appended afterward: one
 plain outer-postfix control and five grouped-postfix composition cases. They
 were measured in the subsequent 281-row gate. These historical results
-describe only the earlier 248-row corpus; the current 24 appended Break/Next
-rows remain pending measurement.
+describe only the earlier 248-row corpus.
 The earlier v7 projection and audited 166-row report remain historical
 evidence for their then-current corpus. These scoped results do not establish
 general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 322 fixtures have the match outcome.
+- 0: all 331 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -216,7 +221,7 @@ projection shapes, and mismatch classification. It preserves the original
 122-row manifest prefix and the 149-row prefix before the common-definition
 extension, checks the exact four separator fixture hashes in the original
 prefix, authenticates all 27 prefix-loop and 17 common-definition fixture bytes and
-roles, checks all 28 appended multi-assignment fixture bytes and roles, and
+roles, checks all 37 multi-assignment fixture bytes and roles, and
 checks the array-value-era 202-row prefix and its 19 fixture bytes and roles,
 then checks the current 221-row prefix plus four call-block fixture bytes and
 roles, and the 225-row prefix plus all 23 index-argument
@@ -227,10 +232,11 @@ Offline Python tests also reject malformed array field sets, invalid element
 types, empty untyped arrays, and reordered array children.
 The 281-row fixture prefix and the 24 appended Break/Next rows have exact
 ordered-roster and source-byte assertions; fixture metadata does not establish
-their integrated comparison outcomes. The current CallWithBlock assertion
-preserves the complete 305-row prefix by canonical row digest and checks all
-17 appended IDs, paths, parser-status declarations, roles, lengths, and source
-hashes. Its comparison outcomes remain pending the post-parser gate.
+their integrated comparison outcomes. The CallWithBlock assertion preserves
+the complete 305-row prefix by canonical row digest and checks all 17 appended
+IDs, paths, parser-status declarations, roles, lengths, and source hashes.
+The current 331-row gate preserves the 328-row prior result set and matches
+all three added mixed-target rows.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

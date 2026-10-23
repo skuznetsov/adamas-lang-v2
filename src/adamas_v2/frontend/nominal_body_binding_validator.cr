@@ -71,24 +71,30 @@ module AdamasV2
         raise ArgumentError.new("root MultiAssign has an unsupported RHS count")
       end
 
-      target_names = Array(String).new(target_count) do |index|
-        local_name!(node_for(assignment.children[index]))
+      target_names = Array(String?).new(target_count) do |index|
+        multi_assignment_local_name!(node_for(assignment.children[index]))
       end
       last_name = target_names.last
       first_value = node_for(assignment.children[target_count])
-      previous = @bindings[last_name]?
-      if previous == NominalBodyBindingState::Initializing
-        raise ArgumentError.new("local #{last_name} is still initializing")
+      if last_name
+        previous = @bindings[last_name]?
+        if previous == NominalBodyBindingState::Initializing
+          raise ArgumentError.new("local #{last_name} is still initializing")
+        end
+        @bindings[last_name] = NominalBodyBindingState::Initializing if previous.nil?
       end
 
-      @bindings[last_name] = NominalBodyBindingState::Initializing if previous.nil?
-      walk_top_level(first_value)
-      @bindings[last_name] = NominalBodyBindingState::Bound
+      if last_name
+        walk_top_level(first_value)
+      else
+        with_empty_bindings { walk_top_level(first_value) }
+      end
+      @bindings[last_name] = NominalBodyBindingState::Bound if last_name
 
       (target_count + 1...assignment.children.size).each do |index|
         walk_top_level(node_for(assignment.children[index]))
       end
-      target_names[0...-1].each do |name|
+      target_names[0...-1].compact.each do |name|
         @bindings[name] = NominalBodyBindingState::Bound
       end
     end
@@ -255,6 +261,17 @@ module AdamasV2
         raise ArgumentError.new("local Var name is not source-owned")
       end
       name
+    end
+
+    private def multi_assignment_local_name!(node : SyntaxNode) : String?
+      case node.kind
+      when .var?
+        local_name!(node)
+      when .instance_variable?
+        nil
+      else
+        raise ArgumentError.new("MultiAssign target must be a local Var or InstanceVariable")
+      end
     end
 
     private def with_empty_bindings(&block : -> T) : T forall T

@@ -1011,7 +1011,7 @@ In measured receiver-free nominal methods, named or anonymous block formals may 
 
 v32 is Stable / closure Rejected / NotReady (202 units: 85 Complete, 117 Unsupported, 0 Rejected). All 85 prior Complete and the same 202-URI set were preserved; seven former LF diagnostics advanced, with no units added or removed. Other hosts and tested LF-before-close layouts remain Unsupported; no native, source-closure, or S1/bootstrap claim.
 
-## Local multi-assignment in authenticated control bodies (2026-10-23)
+## Historical local multi-assignment in authenticated control bodies (2026-10-23)
 
 **VERIFIED within bounded parser, source-authenticated membership, regression, and selected
 WholeAST scope.** Root and receiver-free method bodies admit local-only `MultiAssign`
@@ -1023,15 +1023,14 @@ preserved all 322 prior records. Source-capture v33 is Stable / closure Rejected
 readiness NotReady at 205 units (86 Complete, 119 Unsupported, 0 Rejected); it
 preserved all 85 prior Complete units and all 202 prior URIs, removed none, and
 added three Unsupported modules, while one existing validator advanced to Complete.
-The first remaining diagnostic is a mixed local/instance-variable target at
-`src/sync/mutex.cr` `[2166,2174)`. Case/rescue/Begin, CallBlock, expression slots,
-mixed targets, native behavior, and bootstrap remain outside this claim. See the
+At this checkpoint, Case/rescue/Begin, CallBlock, expression slots, mixed
+targets, native behavior, and bootstrap remained outside the claim. See the
 [SDD](docs/COMMON_STATEMENT_MEMBERSHIP_SDD.md),
 [focused result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/multi-assignment-control-body-focused-03/result.json>),
 [full result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/multi-assignment-control-body-full-01/result.json>),
 [WholeAST receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-control-body-wholeast-328/whole-ast-diff-p0c7p482/receipt.json>),
 and [v33 source-capture report](</opt/mldata_ssd/adamas-v2/common-statement-membership-source-capture-20261023-01/capture-01/probe-report.json>).
 
-Next frontier (design pending): mixed local/instance-variable targets sharing
-`PlainAssignmentTarget`, represented by `src/sync/mutex.cr` `[2166,2174)`; no
-admission claim is made. See the [SDD](docs/COMMON_STATEMENT_MEMBERSHIP_SDD.md).
+## Mixed local and instance-variable multi-assignment (2026-10-23)
+
+**VERIFIED** within bounded parser, binding/source-integrity, regression, selected WholeAST, and v34 inventory scope. WholeAST-331: 253 match, 44 both-refused, 32 incomparable, two known gaps, zero comparable mismatches; all three added rows matched. V34: 87 Complete / 118 Unsupported / 0 Rejected, preserving all 205 prior URIs and 86 prior Complete units; no units were added or removed, and `syntax_tree.cr` advanced to Complete. The capture remains NotReady, not source closure. The next mutex frontier is postfix `if` `[2189,2191)`. No runtime-order, native, or S1/bootstrap claim. See [SDD and gates](docs/COMMON_MULTI_ASSIGN_GRAMMAR_SDD.md), [WholeAST receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-mixed-target-wholeast-331-20261023-01/whole-ast-diff-s2g837r0/receipt.json>), and [v34 report](</opt/mldata_ssd/adamas-v2/mixed-multi-assignment-source-capture-20261023-01/capture-01/probe-report.json>).

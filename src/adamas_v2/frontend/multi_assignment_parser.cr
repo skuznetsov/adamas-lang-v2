@@ -1,8 +1,8 @@
 module AdamasV2
-  # Owns the measured flat local multi-assignment production. Target names
-  # remain source descriptors until every RHS has parsed, so no provisional
-  # syntax nodes enter the arena and the scalar final-target binding transition
-  # stays shared with PlainAssignmentParser.
+  # Owns the measured flat local/instance-variable multi-assignment
+  # production. Targets remain source descriptors until every RHS has parsed,
+  # so no provisional syntax nodes enter the arena and the scalar
+  # final-target binding transition stays shared with PlainAssignmentParser.
   private class MultiAssignmentParser
     @session : ParseSession
     @plain_assignments : PlainAssignmentParser
@@ -15,10 +15,7 @@ module AdamasV2
       context : StatementContext,
       &parse_rhs : StatementContext -> NodeRef
     ) : NodeRef
-      unless first_target.kind.local?
-        @session.unsupported(first_target.span, "non-local multi-assignment targets are outside the parser slice")
-      end
-      @plain_assignments.validate_local_target!(first_target)
+      @plain_assignments.validate_multi_assignment_target!(first_target)
       targets = [first_target]
       loop do
         @session.skip_horizontal_and_comments
@@ -28,19 +25,24 @@ module AdamasV2
         @session.consume_item
         skip_target_continuation_layout
         token = @session.current_token
-        if token && unsupported_nonlocal_target?(token)
-          @session.unsupported(token.span, "non-local multi-assignment targets are outside the parser slice")
+        if token && unsupported_target_continuation?(token)
+          @session.unsupported(token.span, "multi-assignment target form is outside the parser slice")
         end
-        unless token && ContextualNameGrammar.local_assignment_target?(token.kind, token.value) && !token.kind.underscore?
+        unless token && (ContextualNameGrammar.local_assignment_target?(token.kind, token.value) || token.kind.instance_variable?) &&
+               !token.kind.underscore?
           item = @session.current_item
           @session.reject(
             item ? item.span : @session.eof_span,
             ParseIssueCode::InvalidAssignmentTarget,
-            "multi-assignment requires plain local targets after ','"
+            "multi-assignment requires plain local or instance-variable targets after ','"
           )
         end
-        target = PlainAssignmentTarget.local(token.not_nil!, prefix_consumed: true)
-        @plain_assignments.validate_local_target!(target)
+        target = if token.not_nil!.kind.instance_variable?
+                   PlainAssignmentTarget.instance_variable(token.not_nil!, prefix_consumed: true)
+                 else
+                   PlainAssignmentTarget.local(token.not_nil!, prefix_consumed: true)
+                 end
+        @plain_assignments.validate_multi_assignment_target!(target)
         @session.consume_item
         targets << target
       end
@@ -49,14 +51,18 @@ module AdamasV2
         @session.reject(
           first_target.span,
           ParseIssueCode::InvalidAssignmentTarget,
-          "multi-assignment requires at least two local targets"
+          "multi-assignment requires at least two local or instance-variable targets"
         )
       end
 
       @session.skip_horizontal_and_comments
       final_target = targets.last || raise ArgumentError.new("multi-assignment target list is empty")
       parts = @plain_assignments.parse_parts(final_target, context) do |_target, _assignment, rhs_context|
-        yield rhs_context
+        if final_target.kind.instance_variable? && !@session.definition_scope?
+          @session.with_bindings(Set(String).new) { yield rhs_context }
+        else
+          yield rhs_context
+        end
       end
       values = [parts.value]
 
@@ -93,7 +99,7 @@ module AdamasV2
 
       targets[0...-1].each { |target| @plain_assignments.bind_local_target!(target) }
 
-      target_refs = targets.map { |target| @plain_assignments.publish_local_target!(target) }
+      target_refs = targets.map { |target| @plain_assignments.publish_multi_assignment_target!(target) }
       children = target_refs + values
       first_span = first_target.span
       last_value_span = @session.span_for(values.last)
@@ -114,10 +120,9 @@ module AdamasV2
       end
     end
 
-    private def unsupported_nonlocal_target?(token : ParseToken) : Bool
+    private def unsupported_target_continuation?(token : ParseToken) : Bool
       return true if token.kind.in?(
                        LexTokenKind::Underscore,
-                       LexTokenKind::InstanceVariable,
                        LexTokenKind::ClassVariable,
                        LexTokenKind::Constant,
                        LexTokenKind::DoubleColon,
@@ -126,7 +131,7 @@ module AdamasV2
                        LexTokenKind::LeftBracket,
                      )
 
-      return false unless ContextualNameGrammar.local_assignment_target?(token.kind, token.value)
+      return false unless token.kind.instance_variable? || ContextualNameGrammar.local_assignment_target?(token.kind, token.value)
       continuation = @session.peek_after_ignored(1)
       if following = continuation.as?(ParseToken)
         following.kind.in?(LexTokenKind::Dot, LexTokenKind::LeftBracket)

@@ -476,13 +476,13 @@ def validate_normalized(node, where="$", depth=0, position="value"):
         targets = node["targets"]
         values = node["values"]
         if type(targets) is not list or len(targets) < 2:
-            raise ContractError(f"{where}.targets must contain at least two plain Var targets")
+            raise ContractError(f"{where}.targets must contain at least two Var or InstanceVar targets")
         if type(values) is not list or not values or len(values) not in (1, len(targets)):
             raise ContractError(f"{where}.values must contain one or the target count")
         for index, target in enumerate(targets):
             validate_normalized(target, f"{where}.targets[{index}]", depth + 1)
-            if target["tag"] != "var":
-                raise ContractError(f"{where}.targets[{index}] must be a plain Var target")
+            if target["tag"] not in {"var", "instance_var"}:
+                raise ContractError(f"{where}.targets[{index}] must be a Var or InstanceVar target")
         for index, value in enumerate(values):
             validate_normalized(value, f"{where}.values[{index}]", depth + 1)
     elif tag == "type_path":

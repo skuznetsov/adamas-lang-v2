@@ -523,9 +523,9 @@ def normalize(node : Crystal::ASTNode, source : String) : JSON::Any
   when Crystal::MultiAssign
     targets = node.targets
     values = node.values
-    unless targets.size >= 2 && targets.all? { |target| target.is_a?(Crystal::Var) } &&
+    unless targets.size >= 2 && targets.all? { |target| target.is_a?(Crystal::Var) || target.is_a?(Crystal::InstanceVar) } &&
            (values.size == 1 || values.size == targets.size)
-      raise ProjectionUnsupported.new("MultiAssign is outside the plain-variable target and one-or-matched-value subset")
+      raise ProjectionUnsupported.new("MultiAssign is outside the Var/InstanceVar target and one-or-matched-value subset")
     end
     jnode("multi_assign", {
       "targets" => jarr(targets.map { |target| normalize(target, source) }),

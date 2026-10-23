@@ -1,7 +1,7 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 328-fixture corpus extending the measured 322-row prefix with six local-only multi-assignment control-body cases.",
+  "purpose": "Frozen 331-fixture corpus extending the measured 322-row prefix with six local-only multi-assignment control-body cases and three measured mixed local/instance-variable target cases.",
   "projection_schema": "common-control-ast-normalized/v11",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
@@ -2982,6 +2982,33 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/multi-assign-34-method-if-body-sequence-exports.cr"
+    },
+    {
+      "id": "multi-assign-35-local-then-instance-unbound-rhs",
+      "path": "fixtures/multi-assign-35-local-then-instance-unbound-rhs.cr",
+      "bytes": 62,
+      "sha256": "d48b18321bbc369ca4b7baa2f4fb84e3f1e406860470c307a63376e887b18af8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/multi_assignment_binding_spec.cr"
+    },
+    {
+      "id": "multi-assign-36-instance-then-local-unbound-rhs",
+      "path": "fixtures/multi-assign-36-instance-then-local-unbound-rhs.cr",
+      "bytes": 68,
+      "sha256": "29aba696026dd9d1d43059793bcd3e71abde9b06800e8d0e5b3a31373da0c051",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/multi_assignment_binding_spec.cr"
+    },
+    {
+      "id": "multi-assign-37-all-instance-unbound-rhs-locals",
+      "path": "fixtures/multi-assign-37-all-instance-unbound-rhs-locals.cr",
+      "bytes": 76,
+      "sha256": "32ba2b63ce889a87babf95172c3aa22dff823a78f38bdd789ba069b80eb7d518",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "spec/frontend/multi_assignment_binding_spec.cr"
     }
   ],
   "proposed_repository_paths": [

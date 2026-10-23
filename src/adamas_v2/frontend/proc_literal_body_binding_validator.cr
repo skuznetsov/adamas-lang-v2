@@ -4,14 +4,16 @@ module AdamasV2
     Bound
   end
 
-  # Replays lexical bindings in source order, authenticating Var/implicit-Call
-  # decisions inside Proc statements and bounded MethodBody brace call blocks.
+  # Replays lexical scope and source-order binding classification inside Proc
+  # statements and bounded MethodBody brace call blocks. MultiAssign RHS replay
+  # applies a strict Var/implicit-Call check without changing runtime order.
   private class ProcLiteralBodyBindingValidator
     @layout : SyntaxSourceLayout
     @bindings : Hash(String, ProcLiteralBindingState)
     @nominal_depth : Int32
     @method_depth : Int32
     @function_depth : Int32
+    @multi_assignment_rhs_depth : Int32
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
@@ -36,6 +38,7 @@ module AdamasV2
       @nominal_depth = 0
       @method_depth = 0
       @function_depth = 0
+      @multi_assignment_rhs_depth = 0
       @active_method_body_brace_parameter_names = nil
     end
 
@@ -54,13 +57,31 @@ module AdamasV2
       when .function_def?
         walk_function(node)
       when .var?
-        if projected_method_body_brace_name?(node.name)
+        if @multi_assignment_rhs_depth > 0
+          validate_local_read!(node, "Multi-assignment binding: ")
+        elsif projected_method_body_brace_name?(node.name)
           validate_local_read!(node, "MethodBody brace CallWithBlock binding: ")
         end
       when .proc_literal?
         walk_proc_literal(node)
       when .multi_assign?
         process_source_multi_assignment(node)
+      when .if?, .unless?
+        if @multi_assignment_rhs_depth > 0
+          children = node.children.map { |child| node_for(child) }
+          if SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
+            # Pin classifies these in source order: the postfix body precedes
+            # its condition for local-binding decisions. Prefix controls retain
+            # their ordinary condition-first AST order.
+            walk_source(children[1])
+            walk_source(children[0])
+            walk_source(children[2])
+          else
+            children.each { |child| walk_source(child) }
+          end
+        else
+          node.children.each { |child| walk_source(node_for(child)) }
+        end
       when .assign?
         walk_source_assignment(node)
       when .op_assign?
@@ -76,7 +97,9 @@ module AdamasV2
           walk_call_with_block(node)
         end
       when .call?
-        if node.call_form == CallForm::Implicit && projected_method_body_brace_name?(node.name)
+        if multi_assignment_rhs_local_candidate?(node)
+          validate_implicit_name!(node, "Multi-assignment binding: ")
+        elsif node.call_form == CallForm::Implicit && projected_method_body_brace_name?(node.name)
           validate_implicit_name!(node, "MethodBody brace CallWithBlock binding: ")
         else
           node.children.each { |child| walk_source(node_for(child)) }
@@ -116,24 +139,30 @@ module AdamasV2
         raise ArgumentError.new("MultiAssign has an unsupported RHS count")
       end
 
-      target_names = Array(String).new(target_count) do |index|
-        local_name!(node_for(assignment.children[index]), "Multi-assignment binding: ")
+      target_names = Array(String?).new(target_count) do |index|
+        multi_assignment_local_name!(node_for(assignment.children[index]))
       end
       last_name = target_names.last
       first_value = node_for(assignment.children[target_count])
-      previous = @bindings[last_name]?
-      if previous == ProcLiteralBindingState::Initializing
-        raise ArgumentError.new("Multi-assignment binding: local #{last_name} is still initializing")
+      if last_name
+        previous = @bindings[last_name]?
+        if previous == ProcLiteralBindingState::Initializing
+          raise ArgumentError.new("Multi-assignment binding: local #{last_name} is still initializing")
+        end
+        @bindings[last_name] = ProcLiteralBindingState::Initializing if previous.nil?
       end
 
-      @bindings[last_name] = ProcLiteralBindingState::Initializing if previous.nil?
-      walk_source(first_value)
-      @bindings[last_name] = ProcLiteralBindingState::Bound
+      if last_name.nil? && file_root_scope?
+        with_empty_bindings { walk_multi_assignment_rhs(first_value) }
+      else
+        walk_multi_assignment_rhs(first_value)
+      end
+      @bindings[last_name] = ProcLiteralBindingState::Bound if last_name
 
       (target_count + 1...assignment.children.size).each do |index|
-        walk_source(node_for(assignment.children[index]))
+        walk_multi_assignment_rhs(node_for(assignment.children[index]))
       end
-      target_names[0...-1].each do |name|
+      target_names[0...-1].compact.each do |name|
         @bindings[name] = ProcLiteralBindingState::Bound
       end
     end
@@ -141,11 +170,14 @@ module AdamasV2
     private def walk_nominal_body(body : SyntaxNode) : Nil
       return unless body.kind.nominal_body?
 
+      outer_rhs_depth = @multi_assignment_rhs_depth
+      @multi_assignment_rhs_depth = 0
       @nominal_depth += 1
       begin
         body.children.each { |child| walk_nominal_member(node_for(child)) }
       ensure
         @nominal_depth -= 1
+        @multi_assignment_rhs_depth = outer_rhs_depth
       end
     end
 
@@ -251,7 +283,9 @@ module AdamasV2
     private def walk_method(method : SyntaxNode) : Nil
       outer = @bindings
       outer_projection = @active_method_body_brace_parameter_names
+      outer_rhs_depth = @multi_assignment_rhs_depth
       @bindings = {} of String => ProcLiteralBindingState
+      @multi_assignment_rhs_depth = 0
       @active_method_body_brace_parameter_names = @method_body_brace_parameter_names[method.ref.index.to_i32]?
       @method_depth += 1
       begin
@@ -277,6 +311,7 @@ module AdamasV2
       ensure
         @method_depth -= 1
         @bindings = outer
+        @multi_assignment_rhs_depth = outer_rhs_depth
         @active_method_body_brace_parameter_names = outer_projection
       end
     end
@@ -284,7 +319,9 @@ module AdamasV2
     private def walk_function(function : SyntaxNode) : Nil
       outer = @bindings
       outer_projection = @active_method_body_brace_parameter_names
+      outer_rhs_depth = @multi_assignment_rhs_depth
       @bindings = {} of String => ProcLiteralBindingState
+      @multi_assignment_rhs_depth = 0
       @active_method_body_brace_parameter_names = nil
       @function_depth += 1
       begin
@@ -300,6 +337,7 @@ module AdamasV2
       ensure
         @function_depth -= 1
         @bindings = outer
+        @multi_assignment_rhs_depth = outer_rhs_depth
         @active_method_body_brace_parameter_names = outer_projection
       end
     end
@@ -391,8 +429,8 @@ module AdamasV2
         if block.kind.block?
           outer = @bindings
           @bindings = @bindings.dup
-          block.block_parameters.each { |parameter| @bindings[parameter.name] = ProcLiteralBindingState::Bound }
           begin
+            block.block_parameters.each { |parameter| @bindings[parameter.name] = ProcLiteralBindingState::Bound }
             block.children.each { |child| walk_source(node_for(child)) }
           ensure
             @bindings = outer
@@ -623,6 +661,37 @@ module AdamasV2
         raise ArgumentError.new("#{diagnostic_prefix}Var name is not source-owned")
       end
       name
+    end
+
+    private def multi_assignment_local_name!(node : SyntaxNode) : String?
+      case node.kind
+      when .var?
+        local_name!(node, "Multi-assignment binding: ")
+      when .instance_variable?
+        nil
+      else
+        raise ArgumentError.new("Multi-assignment binding: target must be a local Var or InstanceVariable")
+      end
+    end
+
+    private def walk_multi_assignment_rhs(value : SyntaxNode) : Nil
+      @multi_assignment_rhs_depth += 1
+      begin
+        walk_source(value)
+      ensure
+        @multi_assignment_rhs_depth -= 1
+      end
+    end
+
+    private def multi_assignment_rhs_local_candidate?(node : SyntaxNode) : Bool
+      return false unless @multi_assignment_rhs_depth > 0 && node.call_form == CallForm::Implicit && node.children.empty?
+      name = node.name
+      !!(name && name != "_" && !name.ends_with?('?') && !name.ends_with?('!') &&
+        ContextualNameGrammar.local_binding_name?(name))
+    end
+
+    private def file_root_scope? : Bool
+      @method_depth == 0 && @nominal_depth == 0 && @function_depth == 0
     end
 
     private def bind_parameter(name : String?) : Nil

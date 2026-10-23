@@ -1,10 +1,45 @@
 # Common Multi-Assignment Grammar SDD
 
-Status: VERIFIED within the measured grammar, source-integrity, native-refusal, selected-AST, and source-capture scope; broader source closure and bootstrap remain open.
+Status: **VERIFIED within bounded parser, binding/source-integrity, regression, selected normalized-AST, and source-inventory scope.** This does not establish native execution, full source closure, full Crystal compatibility, or bootstrap.
 Owner: Adamas v2 frontend grammar and source-owned syntax tree.
-Scope: parse-only flat multi-assignment to ordinary local names.
+Scope: parse-only flat multi-assignment with local and instance-variable target leaves in the already admitted statement-member routes.
 
-## Decision
+## Mixed-target contract
+
+Admit two-or-more ordered `Var` and `InstanceVariable` targets in authenticated file-root, receiver-free method, and previously admitted control-body statement slots. `StatementMembershipIndex` establishes direct statement membership; it is independent of target-kind validation and remains unchanged by this extension. The source validator authenticates each target's kind, exact spelling/span, position, flat target prefix, assignment token and value separators. The child layout, target count, and one-or-matched RHS arity are unchanged.
+
+Only local targets enter the lexical local map. A fresh final local moves to `Initializing` while the first RHS is parsed, then to `Bound` before the RHS suffix; an already-bound final local retains its state. Preceding fresh local targets remain pending until the RHS list finishes. At file root, a final IVar target parses only the first RHS in an isolated empty binding frame, then restores the outer frame before the suffix. Method bodies retain their normal binding context. An IVar target never becomes a local. Proc binding replay separately rejects forged RHS `Call`/`Var` classifications, while the source validator authenticates target spelling and layout. Postfix RHS control retains its body-before-condition lexical order. These are parser name-classification observations, not runtime assignment order or execution semantics.
+
+The bounded target set remains `Var` or `InstanceVariable`. CVar, globals, constants/paths, `self`, property/index writes, splats, destructuring, setter forms, and postfix control around the assignment remain outside this slice. Unsupported behavior is the current candidate boundary, not a claim that Pin rejects every excluded form. The source-integrity regressions reject authenticated trees that substitute a target kind, spelling, or source slot. Existing lexical-host and statement-membership checks remain active.
+
+A valid root `MultiAssign` continues to receive whole-node native `UnsupportedSyntax` without scalar IR or artifacts. The normalized projection preserves the distinct target tags and ordered target/value lists; this does not imply execution semantics. The mixed-target extension does not widen source hosts or the statement-membership index.
+
+## Verification and evidence
+
+The combined pre-change RED was 39 examples with 9 expected parser/binding/native failures and one Var-only source-guard error. The final focused gate passed 75 examples with zero failures, errors, or pending; the unfiltered suite passed 3,385 with zero failures, errors, or pending. Format-12 passed on the 12 nonfixture parser/spec Crystal paths. The full-suite result is [here](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/full-mixed-target-01/result.json>) (SHA-256 `4df7a875b69a92f7c0677968285e480366e2370b0bd63ac121f76aff2774110c`); the focused result is [here](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/mixed-target-focused-green-03/result.json>) (SHA-256 `d27273534f6ab994631703d2f393b4447eb7c2bd8f4e7be8f98bcdf28fad9f65`).
+
+WholeAST-331 reported 253 matches, 44 both-refused, 32 incomparable, two known Unsupported gaps, and zero comparable mismatches. It preserved all 328 prior fixture outcomes and the raw Pin prefix; all three added mixed-target fixtures matched. The controlled exit 1 reflects those declared nonmatch categories. All 96 offline comparator/policy self-tests passed. See the [receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-mixed-target-wholeast-331-20261023-01/whole-ast-diff-s2g837r0/receipt.json>) (SHA-256 `3892f04c167e1983ba370b814050c4fc4c199dee366f896389844f3b7fe941e5`).
+
+The v34 source capture is Stable / closure Rejected / NotReady: 205 source units (87 Complete, 118 Unsupported, 0 Rejected). It preserved all 205 prior URIs and all 86 prior Complete units; no units were added or removed, and one existing unit, `syntax_tree.cr`, advanced from Unsupported to Complete. The first current Mutex diagnostic is the postfix `if` token `[2189,2191)` in `src/sync/mutex.cr`, after the mixed-target diagnostic moved forward. This census is not source closure. The [report](</opt/mldata_ssd/adamas-v2/mixed-multi-assignment-source-capture-20261023-01/capture-01/probe-report.json>) (SHA-256 `daef454e1ad570f48021c9c8a6207c702730e7cedff32829d252b9e2541af72b`), [receipt](</opt/mldata_ssd/adamas-v2/mixed-multi-assignment-source-capture-20261023-01/capture-01/receipt.json>) (SHA-256 `f106aa054c419713bcd94889b1e4f529d0806c5ccaeee5ef58e29d85188b65ae`), and [cleanup record](</opt/mldata_ssd/adamas-v2/mixed-multi-assignment-source-capture-20261023-01/capture-01/cleanup.json>) (SHA-256 `3677e2efb3fe259d7d2c36dfb791c7c2ef9530c5a23eb490f6b0e4134f2772f6`) bind this result to the recorded 217-file `src`/`bin` map, source snapshot at HEAD `51af2165ae807463e454f208e3d2af87316a8545` on `codex/bootstrap`, and pinned Crystal 1.21.1 authority.
+
+## Replay, rollback, and decay
+
+Portable regression commands from the repository root:
+
+```sh
+python3 scripts/test.py -- spec/frontend/common_multi_assignment_spec.cr spec/frontend/multi_assignment_binding_spec.cr spec/frontend/multi_assignment_integrity_spec.cr spec/frontend/multi_assignment_control_body_integrity_spec.cr spec/frontend/statement_membership_integrity_spec.cr spec/frontend/multi_assignment_rhs_binding_integrity_spec.cr spec/native/multi_assignment_guard_spec.cr
+python3 scripts/test.py
+```
+
+For the normalized projection, run `python3 scripts/prepare_oracle.py --verify`, then follow the [WholeAST contract](../tools/oracle/whole_ast_differential/contract.md) with the same pinned Crystal authority and a fresh external-SSD temp root. Refresh the focused/full, format, WholeAST, and source-capture evidence when any covered parser, validator, binding replayer, fixture, oracle tool, source map, or compiler authority changes. Roll back the mixed-target parser/validation/binding changes to parent `51af216` if a forged target is accepted, binding classes drift, a held-out target is admitted, or native lowering produces a partial artifact.
+
+The WholeAST-331 receipt predates the current descriptive update to `contract.md`; this documentation-only edit does not change projection code, fixture bytes, or gate results.
+
+## Historical local-only baseline (verified before mixed-target work)
+
+The following sections retain the previous local-target decision and its evidence. They describe the last verified local-only slice, not verification of the current mixed-target frontier.
+
+### Previous local-only decision
 
 Admit a flat list of at least two plain local targets in a direct file-root statement or a direct MethodBody statement slot. This includes free/root and nominal methods, plus the measured private/protected method wrappers. The list must be followed by one assignment operator. Its right side contains either one expression or exactly as many top-level expressions as targets. A complete parse publishes a `MultiAssign` node; it does not imply executable scalar IR or runtime evaluation semantics.
 
@@ -12,7 +47,7 @@ Guard multi-assignment in nominal declaration bodies themselves, Proc and brace-
 
 Targets are source-authenticated ordinary local names. Preserve order and duplicate occurrences. Exclude discard names, ivars, cvars, globals, constants/paths, `self`, receiver/property/index writes, splats, nested destructuring, and setter forms. Existing single-target assignment stays on its current `Assign` route.
 
-## Node and source ownership
+### Previous node and source ownership
 
 The node carries immutable `MultiAssignmentLayout(target_count : Int32, assignment_span : SourceSpan)` metadata. Children are flat and ordered: the first `target_count` are target references, followed by one or more RHS references. Require at least two targets, and require the RHS count to be one or equal to the target count. Keep duplicate targets as separate children.
 
@@ -22,7 +57,7 @@ The node span covers the first target through the last RHS expression. The sourc
 
 Ownership validation caches full statement membership for the file-root, method-body, and nominal-body source sequences, plus owner verdicts including negative results, so multiple assignments do not rescan the same members. Preserve the reverse membership check for visibility wrappers: a private method wrapper omitted from the nominal member list must not be accepted by validating only the methods that remain listed.
 
-## Shared parser and binding seam
+### Previous shared parser and binding seam
 
 Reuse ephemeral `PlainAssignmentParts` at the shared scalar/multi dispatch seam. It carries the final pending local target, assignment token, and first RHS reference without publishing target or assignment nodes. Let the expression grammar select scalar assignment on `=` or enter the multi-assignment production when its grammar consumes a target comma. Parse each production once. Do not pre-scan source text, duplicate expression parsing, or publish provisional Call/Assign nodes that later become unreachable; the syntax arena is append-only.
 
@@ -44,13 +79,13 @@ The pinned parser observations are:
 
 These are parser AST and diagnostic observations, not evidence of runtime evaluation order. Pin's parser source and the measured two- and three-target AST rows support the final-target/prefix binding structure for this admitted grammar. Larger target lists follow the source structure but are not separately measured. Any other unmeasured binding route needs its own Pin control before admission.
 
-## Refusal boundary
+### Previous refusal boundary
 
 Unsupported targets, wrong RHS counts, bare comma lists, and unadmitted parent slots remain on an explicit parser error or unsupported route. Native scalar compilation and lowering must return `UnsupportedSyntax` for a valid root `MultiAssign`; no consumer may crash or silently lower it into scalar assignments. Preserve existing scalar `Assign` behavior.
 
 The direct-statement host fence is intentional. Proc, control-flow, and nominal declaration-body hosts remain closed unless a separate Pin discriminator and source-owner review admits them.
 
-## Adversarial checks and verification
+### Previous adversarial checks and verification
 
 The public Parser regressions check exact child grouping, target count, assignment-token span, source separators, and measured Call/Var classifications. The source-integrity suite attacks malformed metadata, operator spans, separator ownership, target/value reordering, child kinds, and unadmitted hosts. A valid parsed node reaches an explicit native `UnsupportedSyntax` guard without producing IR. A postfix-control assignment remains tree-free Unsupported; Proc, nested control, nominal declaration-body, defaults, conditions, and expression-value hosts stay closed.
 
@@ -64,7 +99,7 @@ Capture-01 is `Stable / Rejected / NotReady` across 197 source units (64 Complet
 
 See the [full-suite result](</opt/mldata_ssd/adamas-v2/multi-assignment-gates-20261022-01/full-02/result.json>), [full-suite audit](</opt/mldata_ssd/adamas-v2/multi-assignment-gates-20261022-01/full-02/root-audit.json>), [WholeAST-02 receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-gates-20261022-01/whole-ast-02/whole-ast-diff-0fpd4kv5/receipt.json>), [WholeAST-02 audit](</opt/mldata_ssd/adamas-v2/multi-assignment-gates-20261022-01/whole-ast-02/whole-ast-diff-0fpd4kv5/root-audit.json>), [Capture-01 report](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/probe-report.json>), [Capture-01 receipt](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/receipt.json>), [Capture-01 cleanup](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/cleanup.json>), and [Capture-01 audit](</opt/mldata_ssd/adamas-v2/multi-assignment-source-capture-20261022-01/capture-01/root-audit.json>).
 
-## Stop, rollback, and evidence lifetime
+### Previous stop, rollback, and evidence lifetime
 
 Stop on any unexpected Pin result, Call/Var mismatch, parser exception, source-association gap, orphaned arena node, unadmitted host acceptance, or native path other than explicit `UnsupportedSyntax`. Do not widen AST normalization to turn a mismatch into a match. Diagnose whether the mismatch belongs to dispatch, binding classification, source ownership, projection, or host admission.
 

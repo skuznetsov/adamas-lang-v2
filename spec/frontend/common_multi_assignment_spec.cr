@@ -28,6 +28,7 @@ private def common_multi_assignment_node!(
   expression : String,
   target_names : Array(String),
   value_count : Int32,
+  target_kinds : Array(AdamasV2::SyntaxNodeKind)? = nil,
 ) : AdamasV2::SyntaxNode
   tree = result.tree.not_nil!
   matches = tree.nodes.select(&.kind.multi_assign?).select do |node|
@@ -39,11 +40,26 @@ private def common_multi_assignment_node!(
   layout.target_count.should eq(target_names.size)
   multi.children.size.should eq(target_names.size + value_count)
   targets = multi.children[0...layout.target_count].map { |ref| tree.resolve(ref) }
-  targets.each { |target| target.kind.should eq(AdamasV2::SyntaxNodeKind::Var) }
+  expected_kinds = target_kinds || Array.new(target_names.size, AdamasV2::SyntaxNodeKind::Var)
+  targets.map(&.kind).should eq(expected_kinds)
   targets.map(&.name).should eq(target_names)
   common_multi_assignment_text(result, layout.assignment_span).should eq("=")
   common_multi_assignment_text(result, multi.span).should eq(expression)
   multi
+end
+
+private def common_multi_assignment_self_initialization!(source : String, label : String) : AdamasV2::ParseResult
+  result = common_multi_assignment_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{label}: #{result.issue.try(&.message)}"
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
+  rhs_start = source.index("= b, b").not_nil! + 2
+  issue.range.validate_for!(result.revision)
+  issue.range.start_byte.should eq(rhs_start.to_i64)
+  issue.range.end_byte.should eq((rhs_start + 1).to_i64)
+  result.root.should be_nil
+  result.tree.should be_nil
+  result
 end
 
 private def common_multi_assignment_unsupported!(source : String, label : String) : AdamasV2::ParseResult
@@ -137,6 +153,40 @@ describe "common multi-assignment grammar" do
     multi.children.size.should eq(4)
   end
 
+  it "admits instance-variable targets in leading, trailing, and all-instance-variable positions" do
+    cases = {
+      {
+        "trailing-instance-variable",
+        "class Probe\n  def run\n    a, @b = a, a\n  end\nend\n",
+        "a, @b = a, a",
+        ["a", "@b"],
+        [AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::InstanceVariable],
+      },
+      {
+        "leading-instance-variable",
+        "class Probe\n  def run\n    @a, b = a, b\n  end\nend\n",
+        "@a, b = a, b",
+        ["@a", "b"],
+        [AdamasV2::SyntaxNodeKind::InstanceVariable, AdamasV2::SyntaxNodeKind::Var],
+      },
+      {
+        "all-instance-variable-targets",
+        "class Probe\n  def run\n    @a, @b = a, b\n  end\nend\n",
+        "@a, @b = a, b",
+        ["@a", "@b"],
+        [AdamasV2::SyntaxNodeKind::InstanceVariable, AdamasV2::SyntaxNodeKind::InstanceVariable],
+      },
+    }
+    cases.each do |label, source, expression, names, kinds|
+      result = common_multi_assignment_complete!(source, label)
+      multi = common_multi_assignment_node!(result, expression, names, 2, kinds)
+      layout = multi.multi_assignment_layout.not_nil!
+      layout.target_count.should eq(2)
+      common_multi_assignment_text(result, multi.span).should eq(expression)
+      common_multi_assignment_text(result, layout.assignment_span).should eq("=")
+    end
+  end
+
   it "admits direct free, private, and nominal method-body statements" do
     source = <<-CRYSTAL
       def free_method
@@ -191,17 +241,23 @@ describe "common multi-assignment grammar" do
 
   it "reports valid but unadmitted target productions as Unsupported" do
     sources = {
-      "leading-instance-variable"  => "def f\n  @value, local = 1, 2\nend\n",
-      "trailing-instance-variable" => "def f\n  local, @value = 1, 2\nend\n",
-      "receiver-property"          => "def f(object)\n  local, object.value = 1, 2\nend\n",
-      "indexed-target"             => "def f(items)\n  local, items[0] = 1, 2\nend\n",
-      "contextual-indexed-target"  => "def f\n  local, for[0] = 1, 2\nend\n",
-      "discard-target"             => "def f\n  _, local = 1, 2\nend\n",
-      "splat-target"               => "def f\n  local, *rest = 1, 2\nend\n",
+      "class-variable"            => "def f\n  @@value, local = 1, 2\nend\n",
+      "receiver-property"         => "def f(object)\n  local, object.value = 1, 2\nend\n",
+      "indexed-target"            => "def f(items)\n  local, items[0] = 1, 2\nend\n",
+      "ivar-receiver-property"    => "def f\n  local, @object.value = 1, 2\nend\n",
+      "ivar-receiver-index"       => "def f\n  local, @items[0] = 1, 2\nend\n",
+      "contextual-indexed-target" => "def f\n  local, for[0] = 1, 2\nend\n",
+      "discard-target"            => "def f\n  _, local = 1, 2\nend\n",
+      "splat-target"              => "def f\n  local, *rest = 1, 2\nend\n",
     }
     sources.each do |label, source|
       common_multi_assignment_unsupported!(source, "excluded-#{label}")
     end
+  end
+
+  it "reports Pin self-initialization for a final local preceded by an IVar target" do
+    source = "class Probe\n  def run\n    @a, b = b, b\n  end\nend\n"
+    common_multi_assignment_self_initialization!(source, "ivar-prefix-final-local-self-initialization")
   end
 
   it "rejects surplus RHS values as a measured arity mismatch" do

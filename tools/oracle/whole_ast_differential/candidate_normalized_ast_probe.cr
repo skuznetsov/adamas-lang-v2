@@ -662,8 +662,10 @@ def normalize(tree : SyntaxTree, node : SyntaxNode) : JSON::Any
     end
     targets = children[0...target_count]
     values = children[target_count..]
-    unless targets.size == target_count && targets.all? { |target| target.kind == SyntaxNodeKind::Var }
-      raise ProjectionUnsupported.new("MultiAssign is outside the plain Var target subset")
+    unless targets.size == target_count && targets.all? do |target|
+             target.kind == SyntaxNodeKind::Var || target.kind == SyntaxNodeKind::InstanceVariable
+           end
+      raise ProjectionUnsupported.new("MultiAssign is outside the Var/InstanceVariable target subset")
     end
     jnode("multi_assign", {
       "targets" => jarr(targets.map { |target| normalize(tree, target) }),
