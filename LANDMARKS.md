@@ -1004,3 +1004,11 @@ exit 1 / status different. Recursive do-boundary validation cost remains
 unmeasured.
 
 See [SDD](docs/COMMON_CALL_BLOCK_EXPRESSION_SDD.md), [full result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/full-root-02/stdout.log>), [WholeAST-322 receipt](</opt/mldata_ssd/adamas-v2/common-call-block-oracle-gates-20261023-01/whole-ast-322-01/whole-ast-diff-2srsqphc/receipt.json>), [WholeAST audit](</opt/mldata_ssd/adamas-v2/common-call-block-oracle-gates-20261023-01/whole-ast-322-01/root-audit-322.json>), [v31 report](</opt/mldata_ssd/adamas-v2/common-call-block-source-capture-20261023-01/capture-01/probe-report.json>), and [v31 audit](</opt/mldata_ssd/adamas-v2/common-call-block-source-capture-20261023-01/root-audit-v31.json>).
+
+## Method-block Proc output delimiter LF (2026-10-23; bounded syntax verified)
+
+In measured receiver-free nominal methods, named or anonymous block formals may put LF after a completed Path-only Proc output and before `)`; formal, Proc, and Path spans stop at Path. Focused 7, Format-03, and full 3,337/0/0/0 passed.
+
+v32 is Stable / closure Rejected / NotReady (202 units: 85 Complete, 117 Unsupported, 0 Rejected). All 85 prior Complete and the same 202-URI set were preserved; seven former LF diagnostics advanced, with no units added or removed. Other hosts and tested LF-before-close layouts remain Unsupported; no native, source-closure, or S1/bootstrap claim.
+
+Next frontier (design pending): mixed local/instance-variable multi-assignment in authenticated `ControlBody`. See the [SDD](docs/METHOD_BLOCK_PROC_DELIMITER_SDD.md), [postpatch audit](</opt/mldata_ssd/adamas-v2/method-block-proc-header-newline-20261023-01/postpatch-02/root-audit.json>), and [v32 audit](</opt/mldata_ssd/adamas-v2/method-block-proc-source-capture-20261023-01/root-audit-v32.json>).

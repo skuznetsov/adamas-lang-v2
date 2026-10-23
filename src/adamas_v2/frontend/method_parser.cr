@@ -292,7 +292,7 @@ module AdamasV2
             @session.unsupported(token.span, "receiver-qualified methods do not admit typed block parameters") if receiver_parameters
             @session.unsupported(token.span, "typed block parameters after a keyword-only separator are outside the measured slice") if has_keyword_separator
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if has_block_parameter
-            formal, block_name = MethodBlockParameterParser.new(@session).parse!(token)
+            formal, block_name, restriction = MethodBlockParameterParser.new(@session).parse!(token)
             parameters << formal
             if block_name && names.includes?(block_name)
               @session.reject(@session.span_for(formal), ParseIssueCode::UnexpectedToken, "duplicate method parameter #{block_name}")
@@ -303,7 +303,7 @@ module AdamasV2
             if following = @session.current_token
               @session.unsupported(following.span, "method block parameter defaults are outside the measured slice") if following.kind.assign?
             end
-            DefinitionParameterParts.new(name: block_name, special_node: formal, final_parameter: true)
+            DefinitionParameterParts.new(name: block_name, restriction: restriction, special_node: formal, final_parameter: true)
           elsif token.kind.star?
             @session.unsupported(token.span, "receiver-qualified methods do not admit a keyword-only separator") if receiver_parameters
             @session.unsupported(token.span, "keyword-only separator requires typed parameters") if has_untyped_parameter

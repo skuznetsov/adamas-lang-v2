@@ -9,7 +9,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
-    def parse!(ampersand : ParseToken) : Tuple(NodeRef, String?)
+    def parse!(ampersand : ParseToken) : Tuple(NodeRef, String?, NodeRef)
       unless ampersand.kind.bitwise_and?
         @session.reject(ampersand.span, ParseIssueCode::UnexpectedToken, "expected '&' before a method block parameter")
       end
@@ -161,7 +161,10 @@ module AdamasV2
               @session.unsupported(trailing_token.span, "composed method block Proc output types are outside the measured Path-only slice")
             end
           elsif trailing.as?(ParseTrivia).try(&.kind.newline?)
-            @session.unsupported(trailing.span, "multiline method block Proc syntax is outside the measured header layout")
+            output = output_ref.try { |ref| @session.node_for(ref) }
+            unless output && output.kind.path?
+              @session.unsupported(trailing.span, "multiline method block Proc syntax is outside the measured header layout")
+            end
           end
         end
       end
@@ -190,7 +193,7 @@ module AdamasV2
         name_span: name.try(&.span),
         header_span: ampersand.span
       )
-      {formal, name.try(&.value)}
+      {formal, name.try(&.value), proc_type}
     end
 
     private def parse_relative_path!(description : String) : NodeRef
