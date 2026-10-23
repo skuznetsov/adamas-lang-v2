@@ -138,15 +138,29 @@ describe "local compound assignment syntax" do
     local_op_assignment_text(tree, operator_span).should eq("+=")
   end
 
-  it "rejects an empty RHS and leaves unconfirmed operators unsupported" do
+  it "rejects an empty RHS and represents an admitted division assignment" do
     empty = local_op_assignment_result("counter = 1; counter +=")
     empty.status.should eq(AdamasV2::ParseStatus::Rejected)
     empty.tree.should be_nil
     empty.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
 
-    deferred = local_op_assignment_result("counter = 1; counter /= 2")
-    deferred.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    deferred.tree.should be_nil
+    division = local_op_assignment_result("counter = 1; counter /= 2")
+    division.status.should eq(AdamasV2::ParseStatus::Complete), division.issue.try(&.message)
+    tree = division.tree.not_nil!
+    write = tree.nodes.find(&.kind.op_assign?).not_nil!
+    write.name.should eq("/")
+    write.children.size.should eq(2)
+    target = tree.resolve(write.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("counter")
+    value = tree.resolve(write.children.last)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("2")
+    operator_span = write.name_span.not_nil!
+    operator_start = "counter = 1; counter /= 2".index("/=").not_nil!.to_i64
+    operator_span.start_byte.should eq(operator_start)
+    operator_span.end_byte.should eq(operator_start + 2_i64)
+    local_op_assignment_text(tree, operator_span).should eq("/=")
   end
 
   it "preserves ordinary nominal class-variable refusals for typed empty collections" do

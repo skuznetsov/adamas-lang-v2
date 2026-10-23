@@ -171,19 +171,12 @@ module AdamasV2
       !@revision.byte_at(operator_start + 2).in?(0x2f_u8, 0x3d_u8)
     end
 
-    def nominal_constant_compound_assignment_ahead?(after_byte : Int64) : ParseUnsupported?
-      item = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
-      return nil unless item
+    def nominal_constant_compound_assignment_ahead?(after_byte : Int64) : ParseToken?
+      token = @cursor.peek_after_ignored(0).as?(ParseToken)
+      return nil unless token && token.kind.compound_assignment?
+      return nil unless SyntaxSourceLayout.new(@revision).skip_horizontal_only(after_byte, token.span.start_byte) == token.span.start_byte
 
-      operator_start = item.span.start_byte
-      return nil unless SyntaxSourceLayout.new(@revision).skip_horizontal_only(after_byte, operator_start) == operator_start
-      return nil if operator_start + 1 >= @revision.byte_size
-
-      first = @revision.byte_at(operator_start)
-      second = @revision.byte_at(operator_start + 1)
-      return nil unless first.in?(0x2b_u8, 0x2d_u8, 0x2a_u8) && second == 0x3d_u8
-
-      item
+      token
     end
 
     def skip_horizontal_and_comments : Nil

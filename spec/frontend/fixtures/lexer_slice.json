@@ -3375,15 +3375,15 @@
     {
       "name": "longest_slash_assignment_guard",
       "source": "/=",
-      "status": "UnsupportedContext",
+      "status": "Complete",
       "eof": [
         2,
         2
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Context",
+          "kind": "token",
+          "token": "CompoundAssign",
           "text": "/=",
           "range": [
             0,

@@ -38,12 +38,7 @@ module AdamasV2
     end
 
     def operator_name(token : ParseToken) : String?
-      case token.kind
-      when .plus_assign?  then "+"
-      when .minus_assign? then "-"
-      when .star_assign?  then "*"
-      else                     nil
-      end
+      CompoundAssignmentGrammar.operator_stem(token.kind, token.value)
     end
 
     def parse(

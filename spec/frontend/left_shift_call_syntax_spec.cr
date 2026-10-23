@@ -122,9 +122,20 @@ describe "bounded binary left-shift syntax" do
     left_shift_child(result, shift, 1).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
   end
 
-  it "keeps compound, reverse, repeated, heredoc, and incomplete forms outside this slice" do
+  it "admits compound left shift and keeps unrelated or incomplete forms outside this slice" do
+    compound = left_shift_parse("left <<= right")
+    compound.status.should eq(AdamasV2::ParseStatus::Complete), compound.issue.try(&.message)
+    compound_tree = compound.tree.not_nil!
+    compound_write = compound_tree.nodes.find(&.kind.op_assign?).not_nil!
+    compound_write.name.should eq("<<")
+    compound_write.children.size.should eq(2)
+    compound_target = compound_tree.resolve(compound_write.children.first)
+    compound_target.name.should eq("left")
+    compound_operator = compound_write.name_span.not_nil!
+    compound_operator.start_byte.should eq(String.new(compound.revision.bytes).index("<<=").not_nil!.to_i64)
+    compound_operator.end_byte.should eq(compound_operator.start_byte + 3_i64)
+
     [
-      "left <<= right",
       "left >> right",
       "left <<< right",
       "left <<-TAG",

@@ -241,15 +241,17 @@ describe "SourceSpan lexer boundaries" do
     end
   end
 
-  it "keeps slash assignment context-sensitive and lossless" do
+  it "tokenizes slash assignment losslessly while preserving exact operator coverage" do
     source = "local /= 2"
     revision, lexed = source_span_lex(source)
 
-    lexed.status.should eq(AdamasV2::LexStatus::UnsupportedContext)
-    tail = lexed.items.last.as(AdamasV2::LexUnsupported)
-    tail.span.start_byte.should eq(6_i64)
-    tail.raw_bytes(revision).should eq("/= 2".to_slice)
-    lexed.items.select(AdamasV2::LexToken).map(&.value).should eq(["local"])
+    lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = lexed.items.select(AdamasV2::LexToken)
+    tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq([
+      {"Identifier", "local", 0_i64, 5_i64},
+      {"CompoundAssign", "/=", 6_i64, 8_i64},
+      {"IntegerLiteral", "2", 9_i64, 10_i64},
+    ])
     lexed.raw_ledger.last.end_byte.should eq(revision.byte_size)
     lexed.reconstruct(revision).should eq(source.to_slice)
   end
@@ -276,7 +278,13 @@ describe "SourceSpan lexer boundaries" do
 
     assignment_source = "true &&= false"
     assignment_revision, assignment_lexed = source_span_lex(assignment_source)
-    assignment_lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
+    assignment_lexed.status.should eq(AdamasV2::LexStatus::Complete)
+    assignment_tokens = assignment_lexed.items.select(AdamasV2::LexToken)
+    assignment_tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq([
+      {"Keyword", "true", 0_i64, 4_i64},
+      {"CompoundAssign", "&&=", 5_i64, 8_i64},
+      {"Keyword", "false", 9_i64, 14_i64},
+    ])
     assignment_lexed.reconstruct(assignment_revision).should eq(assignment_source.to_slice)
     assignment_lexed.raw_ledger.last.end_byte.should eq(assignment_revision.byte_size)
 

@@ -747,10 +747,24 @@ describe "SourceSpan whole-unit syntax contract" do
       result.root.should be_nil
     end
 
-    and_assignment = parse_source_span_probe("class Probe\n  def truth\n    @@flag &&= false\n  end\nend\n")
-    and_assignment.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    and_assignment.tree.should be_nil
-    and_assignment.root.should be_nil
+    and_assignment_source = "class Probe\n  def truth\n    @@flag &&= false\n  end\nend\n"
+    and_assignment = parse_source_span_probe(and_assignment_source)
+    and_assignment.status.should eq(AdamasV2::ParseStatus::Complete), and_assignment.issue.try(&.message)
+    and_assignment.issue.should be_nil
+    and_assignment_tree = and_assignment.tree.not_nil!
+    and_assignment_write = and_assignment_tree.nodes.find(&.kind.op_assign?).not_nil!
+    and_assignment_write.name.should eq("&&")
+    and_assignment_write.children.size.should eq(2)
+    and_assignment_target = and_assignment_tree.resolve(and_assignment_write.children.first)
+    and_assignment_target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    and_assignment_target.name.should eq("@@flag")
+    and_assignment_value = and_assignment_tree.resolve(and_assignment_write.children.last)
+    and_assignment_value.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    and_assignment_value.value.should eq("false")
+    operator_start = and_assignment_source.index("&&=").not_nil!.to_i64
+    operator_span = and_assignment_write.name_span.not_nil!
+    operator_span.start_byte.should eq(operator_start)
+    operator_span.end_byte.should eq(operator_start + 3_i64)
 
     function_scalar_control = parse_source_span_probe("def truth() : Bool\n  true\nend\n")
     function_scalar_control.status.should eq(AdamasV2::ParseStatus::Complete)

@@ -59,6 +59,63 @@ module AdamasV2
     MacroControlClose
     MacroOutputOpen
     MacroOutputClose
+    # Keep this new variant last so the existing token ordinals remain stable.
+    CompoundAssign
+
+    def compound_assignment? : Bool
+      self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)
+    end
+  end
+
+  # One source of truth for Crystal's compound-assignment spellings. The first
+  # three keep their established token kinds; the remaining spellings use the
+  # generic CompoundAssign kind while retaining their full source spelling.
+  private module CompoundAssignmentGrammar
+    SPELLINGS = [
+      "//=", "**=", "<<=", ">>=", "||=", "&&=", "&+=", "&-=", "&*=",
+      "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=",
+    ]
+
+    def self.spelling_at(bytes : Bytes, position : Int32) : String?
+      SPELLINGS.each do |spelling|
+        return spelling if matches_at?(bytes, position, spelling)
+      end
+      nil
+    end
+
+    def self.token_kind(spelling : String) : LexTokenKind
+      case spelling
+      when "+=" then LexTokenKind::PlusAssign
+      when "-=" then LexTokenKind::MinusAssign
+      when "*=" then LexTokenKind::StarAssign
+      else           LexTokenKind::CompoundAssign
+      end
+    end
+
+    def self.operator_stem(kind : LexTokenKind, spelling : String) : String?
+      return nil unless SPELLINGS.includes?(spelling) && kind.compound_assignment?
+      return nil unless token_kind(spelling) == kind
+
+      spelling.byte_slice(0, spelling.bytesize - 1)
+    end
+
+    def self.valid_stem?(stem : String) : Bool
+      SPELLINGS.any? do |spelling|
+        spelling.byte_slice(0, spelling.bytesize - 1) == stem
+      end
+    end
+
+    private def self.matches_at?(bytes : Bytes, position : Int32, spelling : String) : Bool
+      return false if position < 0 || position + spelling.bytesize > bytes.size
+
+      spelling_bytes = spelling.to_slice
+      index = 0
+      while index < spelling_bytes.size
+        return false unless bytes[position + index] == spelling_bytes[index]
+        index += 1
+      end
+      true
+    end
   end
 
   enum TriviaKind

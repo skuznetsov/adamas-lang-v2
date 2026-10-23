@@ -739,13 +739,29 @@ describe AdamasV2::ScalarLowerer do
     end
   end
 
-  it "refuses /= at the public parser boundary without a syntax tree" do
+  it "admits /= in the syntax tree and refuses it in the scalar lowering" do
     source = "counter = 1\ncounter /= 2\n"
-    revision = local_op_native_revision(source, "division-assignment-parser-refusal")
+    revision = local_op_native_revision(source, "division-assignment-scalar-refusal")
     parsed = AdamasV2::Parser.new(revision).parse
-    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    parsed.tree.should be_nil
-    parsed.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    syntax_tree = parsed.tree.not_nil!
+    assignment = syntax_tree.nodes.find(&.kind.op_assign?).not_nil!
+    assignment.name.should eq("/")
+    operator_span = assignment.name_span.not_nil!
+    operator_start = source.index("/=").not_nil!.to_i64
+    operator_span.start_byte.should eq(operator_start)
+    operator_span.end_byte.should eq(operator_start + 2_i64)
+
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower(syntax_tree)
+    lowered.success?.should be_false
+    lowered.tree.should be_nil
+    diagnostic = lowered.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("compound operator is outside the scalar slice")
+    refused_span = diagnostic.range.as(AdamasV2::SourceSpan)
+    refused_span.validate_for!(revision)
+    refused_span.start_byte.should eq(assignment.span.start_byte)
+    refused_span.end_byte.should eq(assignment.span.end_byte)
   end
 
   it "evaluates a side-effecting nested OpAssign RHS once in both modes" do

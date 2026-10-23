@@ -40,10 +40,6 @@ module AdamasV2
         missing_method_type_path_context?(cursor, history)
     end
 
-    def compound_assignment_at?(position : Int32, history : LexScanHistory?) : Bool
-      matches_ascii?(position, "+=") || matches_ascii?(position, "-=") || matches_ascii?(position, "*=")
-    end
-
     private def previous_token(start : LexScanHistory?) : LexScanHistory?
       node = start
       while current = node

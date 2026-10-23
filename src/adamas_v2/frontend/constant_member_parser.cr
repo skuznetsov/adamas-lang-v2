@@ -92,7 +92,7 @@ module AdamasV2
 
         if compound_assignment = @session.nominal_constant_compound_assignment_ahead?(target_span.end_byte)
           @session.reject(
-            @session.source_span(compound_assignment.span.start_byte, compound_assignment.span.start_byte + 2),
+            compound_assignment.span,
             ParseIssueCode::InvalidAssignmentTarget,
             "nominal constant assignment requires '='"
           )

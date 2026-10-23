@@ -962,6 +962,20 @@ The next local Unsupported diagnostic is `lex_string_interpolation_frame.cr`
 `[9257,9261)`, a pointer rather than an established cause. This is not source
 closure, native execution, or S1/bootstrap evidence.
 
+## Common compound-assignment grammar update (2026-10-23)
+
+The shared token production now covers the measured 17 compound-assignment
+spellings while retaining existing target, binding, and source-owner checks.
+The pinned full suite passed 3,648 examples with zero failures/errors/pending.
+The 35-row comparison had 29 Complete rows matching bounded OpAssign shape,
+4 Rejected rows, and 2 Unsupported property-call targets. The 7-row slash
+comparison had 2 Complete local `/=` rows, 1 Rejected command-call spelling,
+and 4 tree-free Unsupported regex-prefix rows accepted by Pin. These results
+are parser/refusal evidence only; the latest source census predates this
+expansion, and no nonlocal execution or bootstrap claim follows.
+
+Evidence: [current SDD](docs/COMMON_OP_ASSIGNMENT_GRAMMAR_SDD.md#current-17-operator-verification-2026-10-23), [full-suite receipt](</opt/mldata_ssd/adamas-v2/common-op-assignment-stale-expectations-repair-20261023-01/gate-02/tools/runs/run-20261023T233000Z-36996/receipt.json>), [35-row result](</opt/mldata_ssd/adamas-v2/common-op-assignment-regex-discriminators-20261023-01/pair-35-followup-02/run-02/result.json>), [7-row result](</opt/mldata_ssd/adamas-v2/common-op-assignment-regex-discriminators-20261023-01/regex-seven-followup-02/run-02/result.json>), and [tested-source manifest](</opt/mldata_ssd/adamas-v2/common-op-assignment-regex-discriminators-20261023-01/final-docs-draft-01/final-tested-manifest.json>).
+
 ## Common Break/Next grammar (2026-10-22; bounded syntax verified)
 
 **VERIFIED within bounded syntax, source-role, regression, format, and selected

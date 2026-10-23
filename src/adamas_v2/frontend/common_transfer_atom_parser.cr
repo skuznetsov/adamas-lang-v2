@@ -114,6 +114,7 @@ module AdamasV2
       token = item.as?(ParseToken)
       return false unless token
       return false if stop_before_ternary_separator && token.value == ":"
+      return false if token.kind.compound_assignment?
       return false if token.kind.in?(
                         LexTokenKind::Semicolon,
                         LexTokenKind::MacroControlClose,
@@ -125,9 +126,6 @@ module AdamasV2
                         LexTokenKind::FatArrow,
                         LexTokenKind::Plus,
                         LexTokenKind::Minus,
-                        LexTokenKind::PlusAssign,
-                        LexTokenKind::MinusAssign,
-                        LexTokenKind::StarAssign,
                         LexTokenKind::Dot,
                         LexTokenKind::InclusiveRangeDelimiter,
                         LexTokenKind::ExclusiveRangeDelimiter,

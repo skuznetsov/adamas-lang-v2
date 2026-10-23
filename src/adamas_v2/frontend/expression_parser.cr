@@ -984,6 +984,12 @@ module AdamasV2
         @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "assignment operator requires an eligible target")
       when .plus_assign?, .minus_assign?, .star_assign?
         @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator requires an eligible target")
+      when .compound_assignment?
+        if token.value == "/="
+          @session.unsupported(token.span, "slash-equals at expression start is outside the parser slice")
+        else
+          @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator requires an eligible target")
+        end
       else
         @session.unsupported(token.span, "method expression token is outside the SourceSpan slice")
       end

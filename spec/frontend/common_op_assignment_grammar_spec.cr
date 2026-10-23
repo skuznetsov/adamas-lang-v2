@@ -50,8 +50,12 @@ private def common_op_assignment_assert_shape(
   common_op_assignment_text(result, write.span).should eq(expression)
   write.span.start_byte.should eq(target.span.start_byte)
   write.span.end_byte.should eq(value.span.end_byte)
-  write.name.should eq(operator[0].to_s)
-  operator_start = result.revision.bytes.index(operator[0].ord.to_u8, target.span.end_byte.to_i).not_nil!.to_i64
+  write.name.should eq(operator.byte_slice(0, operator.bytesize - 1))
+  operator_start = target.span.end_byte
+  while operator_start < result.revision.byte_size &&
+        result.revision.byte_at(operator_start).in?(0x20_u8, 0x09_u8)
+    operator_start += 1
+  end
   operator_span = write.name_span.not_nil!
   operator_span.validate_for!(result.revision)
   operator_span.start_byte.should eq(operator_start)
@@ -83,7 +87,59 @@ private def common_op_assignment_refused(
   span.end_byte.should eq(start_byte + marker.bytesize.to_i64), "#{label}: diagnostic ends at the wrong byte"
 end
 
+private def common_op_assignment_regex_unsupported(source : String, label : String) : Nil
+  result = common_op_assignment_parse(source, "regex-prefix-#{label}")
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
+  result.tree.should be_nil, "#{label}: unsupported source published a tree"
+  result.root.should be_nil, "#{label}: unsupported source published a root"
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), "#{label}: #{issue.message}"
+  span = issue.range.as(AdamasV2::SourceSpan)
+  span.validate_for!(result.revision)
+  slash_start = source.index("/=").not_nil!.to_i64
+  span.start_byte.should eq(slash_start), "#{label}: diagnostic does not begin at the regex prefix"
+  (span.end_byte > span.start_byte).should be_true, "#{label}: empty diagnostic span"
+  (span.end_byte <= result.revision.byte_size).should be_true, "#{label}: diagnostic exceeds this revision"
+end
+
 describe "common compound assignment grammar" do
+  it "keeps a root regex prefix tree-free and unsupported" do
+    common_op_assignment_regex_unsupported("/=abc/\n", "root")
+  end
+
+  it "keeps an assignment-RHS regex prefix tree-free and unsupported" do
+    common_op_assignment_regex_unsupported("pattern = /=abc/\n", "assignment-rhs")
+  end
+
+  it "keeps a parenthesized call-argument regex prefix tree-free and unsupported" do
+    common_op_assignment_regex_unsupported("consume(/=abc/)\n", "call-argument")
+  end
+
+  it "keeps a comma-delimited call-argument regex prefix tree-free and unsupported" do
+    common_op_assignment_regex_unsupported("consume(1, /=abc/, 3)\n", "call-argument-after-comma")
+  end
+
+  it "keeps a grouped regex prefix tree-free and unsupported" do
+    common_op_assignment_regex_unsupported("(/=abc/)\n", "grouped")
+  end
+
+  it "does not mistake completed literal atoms or command names for regex-prefix positions" do
+    {
+      {"true /= 1", "true-slash-target"},
+      {"false /= 1", "false-slash-target"},
+      {"nil /= 1", "nil-slash-target"},
+      {"consume /=abc/", "command-call-ambiguity"},
+    }.each do |source, label|
+      common_op_assignment_refused(
+        source,
+        label,
+        "/=",
+        AdamasV2::ParseStatus::Rejected,
+        AdamasV2::ParseIssueCode::InvalidAssignmentTarget
+      )
+    end
+  end
+
   it "charges recursive compound RHS parsing to the nesting budget" do
     budget = AdamasV2::ParseBudget.new(max_nesting: 1)
     nested = common_op_assignment_parse(
@@ -101,10 +157,15 @@ describe "common compound assignment grammar" do
     single.tree.should_not be_nil
   end
 
-  it "publishes each measured operator once for a previously bound local" do
-    { {"+=", "+"}, {"-=", "-"}, {"*=", "*"} }.each do |spelling, stem|
+  it "publishes each pinned assignment operator once for a previously bound local" do
+    {
+      {"+=", "+"}, {"-=", "-"}, {"*=", "*"}, {"/=", "/"}, {"%=", "%"},
+      {"|=", "|"}, {"&=", "&"}, {"^=", "^"}, {"**=", "**"}, {"<<=", "<<"},
+      {">>=", ">>"}, {"||=", "||"}, {"&&=", "&&"}, {"//=", "//"},
+      {"&+=", "&+"}, {"&-=", "&-"}, {"&*=", "&*"},
+    }.each_with_index do |(spelling, stem), index|
       source = "counter = 0\ncounter #{spelling} 1\n"
-      result = common_op_assignment_parse(source, "local-#{stem}")
+      result = common_op_assignment_parse(source, "local-operator-#{index}")
       write = common_op_assignment_assert_shape(
         result,
         "counter #{spelling} 1",
@@ -117,6 +178,113 @@ describe "common compound assignment grammar" do
       write.name.should eq(stem)
       result.tree.not_nil!.nodes.count(&.kind.op_assign?).should eq(1)
     end
+  end
+
+  it "does not fold an operator and a separated equals sign into compound assignment" do
+    {
+      {"floor-division", "counter = 0\ncounter // = 1"},
+      {"slash", "counter = 0\ncounter / = 1"},
+      {"power", "counter = 0\ncounter ** = 1"},
+      {"star", "counter = 0\ncounter * = 1"},
+      {"shift-left", "counter = 0\ncounter << = 1"},
+      {"shift-right", "counter = 0\ncounter >> = 1"},
+      {"logical-or", "counter = false\ncounter || = true"},
+      {"logical-and", "counter = false\ncounter && = true"},
+      {"checked-add-adjacent", "counter = 0\ncounter &+ = 1"},
+      {"checked-subtract-adjacent", "counter = 0\ncounter &- = 1"},
+      {"checked-multiply-adjacent", "counter = 0\ncounter &* = 1"},
+      {"checked-add-separated", "counter = 0\ncounter & + = 1"},
+      {"checked-subtract-separated", "counter = 0\ncounter & - = 1"},
+      {"checked-multiply-separated", "counter = 0\ncounter & * = 1"},
+    }.each do |label, source|
+      result = common_op_assignment_parse(source, "separated-operator-equals-#{label}")
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+    end
+  end
+
+  it "supports logical compound assignment on local, ivar, cvar, and index targets" do
+    source = <<-CRYSTAL
+      class CommonLogicalAssignmentTargets
+        @@enabled = false
+        @@enabled ||= true
+
+        def update(items : Array(Bool), index : Int32) : Bool
+          @enabled ||= true
+          items[index] &&= @enabled
+          ready = false
+          ready ||= items[index]
+          ready &&= @enabled
+          ready
+        end
+      end
+      CRYSTAL
+    result = common_op_assignment_parse(source, "logical-targets")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    writes = tree.nodes.select(&.kind.op_assign?)
+    writes.map { |node| node.name.not_nil! }.should eq(["||", "||", "&&", "||", "&&"])
+    writes.each do |node|
+      span = node.name_span.not_nil!
+      (span.end_byte - span.start_byte).should eq(node.name.not_nil!.bytesize.to_i64 + 1)
+    end
+  end
+
+  it "preserves right association and horizontal-only target spacing for logical operators" do
+    source = "left = false; right = true; left  ||= right &&= false"
+    result = common_op_assignment_parse(source, "logical-right-association")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    outer = common_op_assignment_node!(result, "left  ||= right &&= false")
+    outer.name.should eq("||")
+    rhs = result.tree.not_nil!.resolve(outer.children.last)
+    rhs.kind.should eq(AdamasV2::SyntaxNodeKind::OpAssign)
+    rhs.name.should eq("&&")
+
+    newline = "ready = false\nready\n ||= true"
+    common_op_assignment_refused(
+      newline,
+      "logical-target-newline",
+      "||=",
+      AdamasV2::ParseStatus::Rejected,
+      AdamasV2::ParseIssueCode::InvalidAssignmentTarget
+    )
+  end
+
+  it "keeps logical compound assignments on property and invalid targets outside the admitted lvalue set" do
+    property_source = <<-CRYSTAL
+      class CommonLogicalPropertyTarget
+        def update(record) : Bool
+          record.enabled ||= true
+        end
+      end
+      CRYSTAL
+    common_op_assignment_refused(property_source, "logical-property-target", "||=", AdamasV2::ParseStatus::Unsupported)
+
+    {"1 ||= true", "false &&= true"}.each_with_index do |source, index|
+      common_op_assignment_refused(
+        source,
+        "logical-invalid-target-#{index}",
+        index == 0 ? "||=" : "&&=",
+        AdamasV2::ParseStatus::Rejected,
+        AdamasV2::ParseIssueCode::InvalidAssignmentTarget
+      )
+    end
+  end
+
+  it "rejects nominal constant compound targets over the entire operator token" do
+    source = "Widget ||= 1"
+    result = common_op_assignment_parse(source, "nominal-constant-logical-compound")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    span = issue.range.as(AdamasV2::SourceSpan)
+    span.validate_for!(result.revision)
+    start_byte = source.index("||=").not_nil!.to_i64
+    span.start_byte.should eq(start_byte)
+    span.end_byte.should eq(start_byte + 3)
   end
 
   it "preserves IVar and CVar targets in their measured method and nominal owners" do
@@ -535,7 +703,7 @@ describe "common compound assignment grammar" do
     end
   end
 
-  it "classifies a fixed compound token without an eligible preceding target" do
+  it "classifies targetless compound tokens without treating slash-prefix ambiguity as a target" do
     [
       {"+= 1", "targetless-plus", "+="},
       {"-= 1", "targetless-minus", "-="},
@@ -552,16 +720,35 @@ describe "common compound assignment grammar" do
         AdamasV2::ParseIssueCode::InvalidAssignmentTarget
       )
     end
-  end
 
-  it "keeps deferred logical compound operators and compound method names outside this slice" do
-    {"items[index] ||= rhs()", "items[index] &&= rhs()"}.each do |source|
-      result = common_op_assignment_parse(source, "deferred-#{source}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.tree.should be_nil
-      result.root.should be_nil
+    {
+      {"%= 1", "targetless-percent", "%="},
+      {"|= 1", "targetless-pipe", "|="}, {"&= 1", "targetless-and", "&="},
+      {"^= 1", "targetless-xor", "^="}, {"**= 1", "targetless-power", "**="},
+      {"<<= 1", "targetless-shift-left", "<<="}, {">>= 1", "targetless-shift-right", ">>="},
+      {"||= 1", "targetless-logical-or", "||="}, {"&&= 1", "targetless-logical-and", "&&="},
+      {"//= 1", "targetless-floor-division", "//="}, {"&+= 1", "targetless-wrapping-plus", "&+="},
+      {"&-= 1", "targetless-wrapping-minus", "&-="}, {"&*= 1", "targetless-wrapping-times", "&*="},
+    }.each do |source, label, marker|
+      common_op_assignment_refused(
+        source,
+        label,
+        marker,
+        AdamasV2::ParseStatus::Rejected,
+        AdamasV2::ParseIssueCode::InvalidAssignmentTarget
+      )
     end
 
+    common_op_assignment_refused(
+      "/= 1",
+      "targetless-slash-prefix",
+      "/=",
+      AdamasV2::ParseStatus::Unsupported,
+      AdamasV2::ParseIssueCode::UnsupportedSyntax
+    )
+  end
+
+  it "keeps compound method names outside this slice" do
     {
       {"def +=(other)\n  other\nend", "+=", "root-plus"},
       {"def -=(other)\n  other\nend", "-=", "root-minus"},
@@ -569,6 +756,8 @@ describe "common compound assignment grammar" do
       {"def self.+=(other)\n  other\nend", "+=", "self-plus"},
       {"def self.-=(other)\n  other\nend", "-=", "self-minus"},
       {"def self.*=(other)\n  other\nend", "*=", "self-star"},
+      {"def //=(other)\n  other\nend", "//=", "root-floor-division"},
+      {"def self.||=(other)\n  other\nend", "||=", "self-logical-or"},
     }.each do |source, marker, label|
       common_op_assignment_refused(
         source,

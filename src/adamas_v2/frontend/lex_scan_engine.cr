@@ -125,7 +125,11 @@ module AdamasV2
           @position += 1
         end
       when 0x2f_u8
-        if @context.floor_division_tokens_enabled? && floor_division_token_ahead?
+        if spelling = CompoundAssignmentGrammar.spelling_at(@bytes, @position)
+          kind = CompoundAssignmentGrammar.token_kind(spelling)
+          add_token(kind, spelling, @position, @position + spelling.bytesize)
+          @position += spelling.bytesize
+        elsif @context.floor_division_tokens_enabled? && floor_division_token_ahead?
           add_token(LexTokenKind::FloorDivision, "//", @position, @position + 2)
           @position += 2
         else
@@ -200,7 +204,7 @@ module AdamasV2
         end
       when 0x3d_u8, 0x2a_u8, 0x3c_u8, 0x3e_u8, 0x21_u8
         scan_operator_run
-      when 0x26_u8, 0x7c_u8
+      when 0x25_u8, 0x26_u8, 0x5e_u8, 0x7c_u8
         scan_operator_run
       when 0x28_u8
         add_token(LexTokenKind::LeftParen, "(", @position, @position + 1)
@@ -740,14 +744,8 @@ module AdamasV2
         return
       end
 
-      if @legacy_policy.compound_assignment_at?(start, @history)
-        spelling, kind = if matches_ascii?(start, "+=")
-                           {"+=", LexTokenKind::PlusAssign}
-                         elsif matches_ascii?(start, "-=")
-                           {"-=", LexTokenKind::MinusAssign}
-                         else
-                           {"*=", LexTokenKind::StarAssign}
-                         end
+      if spelling = CompoundAssignmentGrammar.spelling_at(@bytes, start)
+        kind = CompoundAssignmentGrammar.token_kind(spelling)
         @position += spelling.bytesize
         add_token(kind, spelling, start, @position)
         return
@@ -797,15 +795,13 @@ module AdamasV2
 
     private def unsupported_operator_at?(position : Int32) : Bool
       matches_ascii?(position, "===") || matches_ascii?(position, "!==") ||
-        matches_ascii?(position, "<=>") || matches_ascii?(position, "<<=") ||
+        matches_ascii?(position, "<=>") ||
         matches_ascii?(position, "<<<") || matches_ascii?(position, "<<-") ||
         matches_ascii?(position, ">>") || matches_ascii?(position, "=>") ||
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
-        matches_ascii?(position, "+=") || matches_ascii?(position, "-=") ||
-        matches_ascii?(position, "*=") || matches_ascii?(position, "**") ||
+        matches_ascii?(position, "**") ||
         matches_ascii?(position, "++") || matches_ascii?(position, "--") ||
-        matches_ascii?(position, "&&=") || matches_ascii?(position, "||=") ||
-        matches_ascii?(position, "|||") || matches_ascii?(position, "&=")
+        matches_ascii?(position, "|||")
     end
 
     private def scan_integer_or_unsupported(signed : Bool = false) : Nil

@@ -241,7 +241,7 @@ module AdamasV2
         target = children.first?
         value = children.last?
         valid_target = target && valid_compound_assignment_target?(target)
-        valid_shape = children.size == 2 && operator && operator.in?("+", "-", "*") && operator_span &&
+        valid_shape = children.size == 2 && operator && CompoundAssignmentGrammar.valid_stem?(operator) && operator_span &&
                       node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
                       !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                       valid_target && value && !value.kind.nop? && value.span.start_byte < value.span.end_byte &&
