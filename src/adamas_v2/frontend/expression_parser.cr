@@ -19,6 +19,8 @@ module AdamasV2
     @index_writes : IndexWriteParser
     @plain_assignments : PlainAssignmentParser
     @range_expressions : RangeExpressionParser
+    @common_transfers : CommonTransferAtomParser
+    @transfer_entry_guard : CommonTransferEntryGuard
     @empty_typed_hashes : EmptyTypedHashParser
     @brace_literals : BraceLiteralParser
     @empty_typed_arrays : EmptyTypedArrayParser
@@ -60,6 +62,8 @@ module AdamasV2
         @session,
         ->(value : ExpressionValue) { materialize_expression_value(value) }
       )
+      @common_transfers = CommonTransferAtomParser.new(@session)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
       @empty_typed_hashes = EmptyTypedHashParser.new(@session, @types)
       parse_expression = ->(body_context : StatementContext) { parse(body_context) }
       @brace_literals = BraceLiteralParser.new(@session, parse_expression)
@@ -142,7 +146,7 @@ module AdamasV2
         @session.with_empty_typed_hash_preflight do
           value = @session.with_ternary_delimiters do
             first_endpoint = true
-            parsed = @range_expressions.parse do
+            parsed = @range_expressions.parse(context) do
               if first_endpoint
                 first_endpoint = false
                 parse_or(context, not_operand_finisher)
@@ -153,6 +157,7 @@ module AdamasV2
             if question = @session.current_token
               if question.kind.question?
                 condition = materialize_expression_value(parsed)
+                @transfer_entry_guard.reject_direct_transfer_expression!(condition, "ternary condition")
                 parsed = ExpressionValue.node(@ternary_parser.parse_after_condition(
                   condition,
                   -> { parse_ternary_arm(context) },
@@ -180,7 +185,7 @@ module AdamasV2
               elsif multi_assignment_start?(target, assignment)
                 multi_assignments = MultiAssignmentParser.new(@session, @plain_assignments)
                 value = ExpressionValue.node(multi_assignments.parse(target, context) do |rhs_context|
-                  parse(rhs_context)
+                  parse_value_required(rhs_context, "assignment RHS")
                 end)
               elsif operator = @op_assignments.operator_after_ignored
                 value = ExpressionValue.node(@op_assignments.parse(
@@ -328,10 +333,11 @@ module AdamasV2
     private def parse_ternary_arm(context : StatementContext) : NodeRef
       @session.with_empty_typed_hash_preflight do
         @session.with_ternary_delimiters do
-          value = @range_expressions.parse { parse_or(context) }
+          value = @range_expressions.parse(context) { parse_or(context) }
           if question = @session.current_token
             if question.kind.question?
               condition = materialize_expression_value(value)
+              @transfer_entry_guard.reject_direct_transfer_expression!(condition, "ternary condition")
               value = ExpressionValue.node(@ternary_parser.parse_after_condition(
                 condition,
                 -> { parse_ternary_arm(context) },
@@ -448,6 +454,7 @@ module AdamasV2
             not_operand_finisher = ->(operand : NodeRef) { attach_call_block(operand, statements, allow_call_block, body_context) }
           end
         end
+        @transfer_entry_guard.reject_leading_transfer!(context, "condition")
         expression = with_brace_call_blocks_suppressed do
           parse(context, not_operand_finisher)
         end
@@ -460,6 +467,11 @@ module AdamasV2
           attach_call_block(expression, statements, allow_call_block, body_context)
         end
       end
+    end
+
+    private def parse_value_required(context : StatementContext, role : String) : NodeRef
+      @transfer_entry_guard.reject_leading_transfer!(context, role)
+      parse(context)
     end
 
     private def attach_call_block(
@@ -545,6 +557,7 @@ module AdamasV2
         skip_logical_continuation_trivia!
         ensure_logical_operand_after!(operator, context)
         left = materialize_expression_value(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
         right = materialize_expression_value(parse_and(context))
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
@@ -568,6 +581,7 @@ module AdamasV2
         skip_logical_continuation_trivia!
         ensure_logical_operand_after!(operator, context)
         left = materialize_expression_value(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
         right = materialize_expression_value(parse_relational(context))
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
@@ -617,6 +631,7 @@ module AdamasV2
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
         @session.consume_item
         left = materialize_expression_value(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
         right = materialize_expression_value(parse_equality(context))
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
@@ -633,6 +648,7 @@ module AdamasV2
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         @session.consume_item
         left = materialize_expression_value(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
         right = materialize_expression_value(parse_bitwise_and(context))
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
@@ -649,6 +665,7 @@ module AdamasV2
         break unless operator.kind.bitwise_and?
         @session.consume_item
         left = materialize_expression_value(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
         right = materialize_expression_value(parse_shift_left(context))
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
@@ -665,6 +682,7 @@ module AdamasV2
         break unless operator.kind.shift_left?
         @session.consume_item
         left = materialize_expression_value(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
         right = materialize_expression_value(@arithmetic.parse(context))
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
@@ -679,6 +697,19 @@ module AdamasV2
 
       expression = @session.with_scan_decision(LexScanDecision::EmptyTypedHash) do
         parse_symbol_literal_atom || parse_atom(context)
+      end
+      if node = @session.node_for(expression)
+        if node.kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
+          if suffix = @session.current_token
+            if suffix.kind.in?(LexTokenKind::Dot, LexTokenKind::LeftBracket, LexTokenKind::LeftParen)
+              @session.reject(
+                node.span,
+                ParseIssueCode::UnexpectedToken,
+                "Break/Next cannot be used as a receiver"
+              )
+            end
+          end
+        end
       end
       value = ExpressionValue.node(expression)
       @session.with_scan_decision(LexScanDecision::IndexRead) do
@@ -771,6 +802,14 @@ module AdamasV2
         when "nil"
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)
+        when "break", "next"
+          if @session.keyword_colon_space_follows?(token)
+            parse_name_atom(token, context)
+          else
+            @common_transfers.parse(token, context) do |payload_context|
+              parse_value_required(payload_context, "transfer payload")
+            end
+          end
         else
           if token.value.in?("if", "unless", "while", "until", "case")
             if control_expression = @scalar_control_expression
@@ -841,7 +880,7 @@ module AdamasV2
           end
         end
         access = @index_accesses.parse_after(expression_ref, true) do
-          parse(context)
+          parse_value_required(context, "index argument")
         end
         if access
           unless @session.floor_division_candidate_after?(access.span.end_byte)
@@ -1138,7 +1177,7 @@ module AdamasV2
           @session.unsupported(@session.current_token.not_nil!.span, "named arguments are outside the command-call slice")
         end
 
-        arguments << parse(context)
+        arguments << parse_value_required(context, "command-call argument")
         @session.skip_horizontal_and_comments
         delimiter = @session.current_token
         break unless delimiter && delimiter.kind.comma?
@@ -1220,13 +1259,13 @@ module AdamasV2
           end
           if named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
-              parse(context)
+              parse_value_required(context, "named-argument value")
             end
           else
             if named_argument_parser.saw_named_arguments?
               @session.unsupported(token.span, "positional argument cannot follow a named call argument")
             end
-            positional_argument = parse(context)
+            positional_argument = parse_value_required(context, "call argument")
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
           end
@@ -1235,7 +1274,7 @@ module AdamasV2
             if named_argument_parser.saw_named_arguments?
               @session.unsupported(item.span, "positional argument cannot follow a named call argument")
             end
-            positional_argument = parse(context)
+            positional_argument = parse_value_required(context, "call argument")
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
           else

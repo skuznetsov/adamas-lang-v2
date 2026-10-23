@@ -54,7 +54,8 @@ module AdamasV2
     nodes : Array(SyntaxNode),
     parents : Array(Int32),
   ) : Nil
-    CaseWhenOwnershipValidator.new(revision).validate_ownership!(nodes, parents)
+    layout = SyntaxSourceLayout.new(revision)
+    CaseWhenOwnershipValidator.new(revision, layout, nodes).validate_ownership!(nodes, parents)
   end
 end
 

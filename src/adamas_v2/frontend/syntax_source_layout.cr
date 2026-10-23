@@ -79,6 +79,187 @@ module AdamasV2
       cursor
     end
 
+    # A direct transfer atom may consume an adjacent parenthesized payload
+    # while keeping its SyntaxNode span on the historical keyword/value
+    # boundary. Recover that consumed delimiter only from the exact token and
+    # child geometry; callers can then authenticate the following separator
+    # without treating arbitrary closing parentheses as trivia.
+    def transfer_consumed_end(node : SyntaxNode, children : Array(SyntaxNode), nodes : Array(SyntaxNode)) : Int64?
+      transfer_consumed_end(node, children) do |ref|
+        candidate = nodes[ref.index.to_i32]?
+        candidate if candidate && candidate.ref == ref
+      end
+    end
+
+    def transfer_consumed_end(node : SyntaxNode, children : Array(SyntaxNode), &node_for : NodeRef -> SyntaxNode?) : Int64?
+      return nil unless node.kind.break? || node.kind.next?
+      return nil unless children.size <= 1
+
+      keyword = node.kind.break? ? "break" : "next"
+      keyword_end = node.span.start_byte + keyword.bytesize.to_i64
+      return nil unless keyword_matches_at?(node.span.start_byte, keyword)
+
+      adjacent_parentheses = keyword_end < @revision.byte_size && @revision.byte_at(keyword_end) == '('.ord.to_u8
+      unless adjacent_parentheses
+        return node.span.end_byte if children.empty?
+
+        child = children.first
+        return nil unless node.span.end_byte == child.span.end_byte
+        child_end = expression_consumed_end(child, &node_for)
+        return nil unless child_end
+        return child_end > node.span.end_byte ? child_end : node.span.end_byte
+      end
+
+      expected_end = if child = children.first?
+                       return nil unless child.span.start_byte > keyword_end &&
+                                         node.span.end_byte == child.span.end_byte &&
+                                         skip_complete_syntax_trivia(keyword_end + 1, child.span.start_byte) == child.span.start_byte
+                       child_end = expression_consumed_end(child, &node_for)
+                       return nil unless child_end
+                       child_end
+                     else
+                       return nil unless node.span.end_byte == keyword_end
+                       keyword_end + 1
+                     end
+
+      close = skip_complete_syntax_trivia(expected_end, @revision.byte_size)
+      return nil unless close && close >= expected_end && close < @revision.byte_size &&
+                        @revision.byte_at(close) == ')'.ord.to_u8
+      close + 1
+    end
+
+    # The parser's direct transfer payload form intentionally excludes an
+    # adjacent call-style closing parenthesis from the Break/Next node span.
+    # Propagate that consumed extent through source-owned parent nodes whose
+    # raw span ends at a child's raw span. Parents with their own delimiters
+    # end beyond their final child and therefore retain their own endpoint.
+    def expression_consumed_end(node : SyntaxNode, nodes : Array(SyntaxNode)) : Int64?
+      expression_consumed_end(node) do |ref|
+        candidate = nodes[ref.index.to_i32]?
+        candidate if candidate && candidate.ref == ref
+      end
+    end
+
+    def expression_consumed_end(node : SyntaxNode, &node_for : NodeRef -> SyntaxNode?) : Int64?
+      if node.kind.break? || node.kind.next?
+        children = resolved_children(node, &node_for)
+        return transfer_consumed_end(node, children, &node_for)
+      end
+
+      consumed_end = node.span.end_byte
+      tail_child_seen = false
+      node.children.each do |child_ref|
+        child = node_for.call(child_ref)
+        return nil unless child && child.ref == child_ref
+        next if child.kind.nop? && child.span.start_byte == child.span.end_byte
+        next unless child.span.end_byte == node.span.end_byte
+        return nil if tail_child_seen
+
+        tail_child_seen = true
+        child_end = expression_consumed_end(child, &node_for)
+        return nil unless child_end
+        consumed_end = child_end if child_end > consumed_end
+      end
+      consumed_end
+    end
+
+    # Pin's signed-number branch represents the leading +/- as the name span
+    # of an operator Call while the following integer token becomes its
+    # unsigned NumberLiteral operand. It is the sole binary form that may use
+    # a direct Break/Next as its left edge. Keep this exception source-bound
+    # and separate from ordinary operator layout validation.
+    def valid_signed_transfer_binary_call?(node : SyntaxNode, children : Array(SyntaxNode), nodes : Array(SyntaxNode)) : Bool
+      name = node.name
+      return false unless node.kind.call? && children.size == 2 &&
+                          node.call_form == CallForm::Operator && name && name.in?("+", "-")
+
+      left, right = children
+      return false unless (left.kind.break? || left.kind.next?) && node.span.start_byte == left.span.start_byte
+      name_span = node.name_span
+      return false unless name_span && name_span.end_byte - name_span.start_byte == 1 &&
+                          span_matches?(name_span, name)
+
+      consumed_left_end = expression_consumed_end(left, nodes)
+      return false unless consumed_left_end && consumed_left_end <= name_span.start_byte &&
+                          line_terminator_free?(consumed_left_end, name_span.start_byte) &&
+                          skip_syntax_trivia(consumed_left_end, name_span.start_byte) == name_span.start_byte
+
+      # Without adjacent call-style parentheses, the transfer parser owns a
+      # following signed literal (including `break +1`) as the transfer's
+      # payload. Only the keyword-adjacent `break+1` form may be split into an
+      # operator Call with a payload-free transfer on its left.
+      keyword = left.kind.break? ? "break" : "next"
+      keyword_end = left.span.start_byte + keyword.bytesize.to_i64
+      adjacent_parentheses = keyword_end < @revision.byte_size &&
+                             @revision.byte_at(keyword_end) == '('.ord.to_u8
+      return false unless adjacent_parentheses ||
+                          (left.children.empty? && consumed_left_end == keyword_end && name_span.start_byte == keyword_end)
+
+      numeric_head = signed_transfer_numeric_head(right, nodes)
+      return false unless numeric_head
+      payload = numeric_head.integer_literal
+      return false unless payload
+
+      return false unless numeric_head.span.start_byte == name_span.end_byte &&
+                          span_matches_at?(numeric_head.span.start_byte, payload.raw_spelling)
+      lexical_facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      sign_token = lexical_facts.code_token_at(name_span.start_byte, name_span.end_byte)
+      numeric_token = lexical_facts.code_token_at(numeric_head.span.start_byte, numeric_head.span.end_byte)
+      return false unless sign_token && sign_token.text == name &&
+                          numeric_token && numeric_token.text == "<literal>"
+
+      right_end = expression_consumed_end(right, nodes)
+      !!right_end && node.span.end_byte == right.span.end_byte
+    end
+
+    private def resolved_children(node : SyntaxNode, &node_for : NodeRef -> SyntaxNode?) : Array(SyntaxNode)
+      children = [] of SyntaxNode
+      node.children.each do |ref|
+        child = node_for.call(ref)
+        return [] of SyntaxNode unless child && child.ref == ref
+        children << child
+      end
+      children
+    end
+
+    private def signed_transfer_numeric_head(node : SyntaxNode, nodes : Array(SyntaxNode)) : SyntaxNode?
+      return node if node.kind.number_literal?
+      return nil unless signed_transfer_numeric_carrier?(node)
+
+      first_ref = node.children.first?
+      return nil unless first_ref
+      first = nodes[first_ref.index.to_i32]?
+      return nil unless first && first.ref == first_ref && node.span.start_byte == first.span.start_byte
+      numeric_head = signed_transfer_numeric_head(first, nodes)
+      numeric_head if numeric_head && numeric_head.span.start_byte == first.span.start_byte
+    end
+
+    private def signed_transfer_numeric_carrier?(node : SyntaxNode) : Bool
+      if node.kind.call?
+        form = node.call_form
+        return false unless form
+
+        if form.operator?
+          return node.name.in?("*", "//") && node.children.size == 2
+        end
+
+        return node.children.size == 1 if form.receiver?
+        return node.children.size >= 1 if form.receiver_parenthesized?
+        return node.children.size >= 1 if form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?
+        return node.children.size >= 1 if form.index_read? || form.index_read_safe?
+        return false
+      end
+
+      case node.kind
+      when .nil_predicate?, .read_instance_var?
+        node.children.size == 1
+      when .cast?, .nilable_cast?
+        node.children.size == 2
+      else
+        false
+      end
+    end
+
     def valid_horizontal_operator_gap?(left_end : Int64, right_start : Int64, operator : Char) : Bool
       return false if left_end < 0 || left_end >= right_start || right_start > @revision.byte_size
       cursor = skip_horizontal_only(left_end, right_start)
@@ -231,10 +412,11 @@ module AdamasV2
 
     def valid_index_read_layout?(
       receiver_span : SourceSpan,
-      argument_spans : Array(SourceSpan),
+      argument_nodes : Array(SyntaxNode),
       name_span : SourceSpan?,
       node_span : SourceSpan,
       safe : Bool,
+      nodes : Array(SyntaxNode),
     ) : Bool
       return false unless name_span
 
@@ -251,12 +433,23 @@ module AdamasV2
                           @revision.byte_at(closing) == ']'.ord.to_u8
 
       cursor = name_span.end_byte + 1
-      if argument_spans.empty?
+      argument_ends = [] of Int64
+      argument_nodes.each_with_index do |argument, index|
+        argument_ref = argument.ref
+        resolved = nodes[argument_ref.index.to_i32]?
+        return false unless resolved && resolved.ref == argument_ref && resolved.span == argument.span
+        argument_span = argument.span
+        argument_end = expression_consumed_end(argument, nodes)
+        return false unless argument_end && argument_span.end_byte <= argument_end && argument_end <= closing
+        argument_ends << argument_end
+      end
+      if argument_nodes.empty?
         # Fused `[]?` is a distinct operator token, not empty `[]` plus `?`.
         return false if safe && cursor == closing
         return false unless skip_complete_syntax_trivia(cursor, closing) == closing
       else
-        argument_spans.each_with_index do |argument_span, index|
+        argument_nodes.each_with_index do |argument, index|
+          argument_span = argument.span
           argument_span.validate_for!(@revision)
           return false unless argument_span.start_byte < argument_span.end_byte &&
                               argument_span.start_byte >= cursor &&
@@ -270,7 +463,7 @@ module AdamasV2
                                 @revision.byte_at(comma_start) == ','.ord.to_u8 &&
                                 skip_complete_syntax_trivia(comma_start + 1, argument_span.start_byte) == argument_span.start_byte
           end
-          cursor = argument_span.end_byte
+          cursor = argument_ends[index]
         end
 
         trailing_marker = skip_horizontal_only(cursor, closing)
@@ -296,7 +489,13 @@ module AdamasV2
     # The range node owns two parse_or endpoint slots and one contiguous
     # delimiter token. Pin admits horizontal whitespace around that token;
     # comments and line separators terminate the endpoint expression instead.
-    def valid_range_literal_layout?(node : SyntaxNode, lower : SyntaxNode, upper : SyntaxNode, operator : String) : Bool
+    def valid_range_literal_layout?(
+      node : SyntaxNode,
+      lower : SyntaxNode,
+      upper : SyntaxNode,
+      operator : String,
+      nodes : Array(SyntaxNode)? = nil,
+    ) : Bool
       return false unless operator.in?("..", "...")
 
       lower_missing = lower.kind.nop?
@@ -306,12 +505,21 @@ module AdamasV2
 
       expected_kind = operator == ".." ? LexTokenKind::InclusiveRangeDelimiter : LexTokenKind::ExclusiveRangeDelimiter
 
+      lower_end = if lower_missing
+                    lower.span.end_byte
+                  elsif source_nodes = nodes
+                    expression_consumed_end(lower, source_nodes)
+                  else
+                    lower.span.end_byte
+                  end
+      return false unless lower_end
+
       operator_start = if lower_missing
                          lower.span.start_byte
                        elsif upper_missing
                          upper.span.start_byte - operator.bytesize.to_i64
                        else
-                         skip_horizontal_only(lower.span.end_byte, upper.span.start_byte)
+                         skip_horizontal_only(lower_end, upper.span.start_byte)
                        end
       return false unless operator_start && operator_start >= 0
       operator_start_value = operator_start.not_nil!
@@ -320,7 +528,7 @@ module AdamasV2
       lower_gap_valid = if lower_missing
                           lower.span.start_byte == operator_start_value && lower.span.end_byte == operator_start_value
                         else
-                          skip_horizontal_only(lower.span.end_byte, operator_start_value) == operator_start_value
+                          skip_horizontal_only(lower_end, operator_start_value) == operator_start_value
                         end
       upper_gap_valid = if upper_missing
                           upper.span.start_byte == operator_end && upper.span.end_byte == operator_end
@@ -341,6 +549,8 @@ module AdamasV2
       name_span : SourceSpan?,
       node_span : SourceSpan,
       value_span : SourceSpan,
+      index_node : SyntaxNode? = nil,
+      nodes : Array(SyntaxNode)? = nil,
     ) : Bool
       return false unless name_span
 
@@ -353,7 +563,15 @@ module AdamasV2
                           value_span.start_byte < value_span.end_byte &&
                           node_span.end_byte == value_span.end_byte
 
-      close = skip_complete_syntax_trivia(index_span.end_byte, node_span.end_byte)
+      index_end = if source_index = index_node
+                    source_nodes = nodes
+                    return false unless source_nodes
+                    expression_consumed_end(source_index, source_nodes)
+                  else
+                    index_span.end_byte
+                  end
+      return false unless index_end && index_end >= index_span.end_byte
+      close = skip_complete_syntax_trivia(index_end, node_span.end_byte)
       return false unless close && close < node_span.end_byte && @revision.byte_at(close) == ']'.ord.to_u8
 
       equals = skip_horizontal_only(close + 1, node_span.end_byte)
@@ -362,7 +580,7 @@ module AdamasV2
 
       index_span.start_byte > name_span.start_byte &&
         skip_complete_syntax_trivia(name_span.end_byte + 1, index_span.start_byte) == index_span.start_byte &&
-        skip_complete_syntax_trivia(index_span.end_byte, close) == close &&
+        skip_complete_syntax_trivia(index_end, close) == close &&
         skip_horizontal_only(close + 1, equals) == equals &&
         skip_horizontal_only(equals + 1, value_span.start_byte) == value_span.start_byte
     end
@@ -600,7 +818,7 @@ module AdamasV2
         if after == 0x2e_u8
           return false unless finish + 1 < @revision.byte_size
           following = @revision.byte_at(finish + 1)
-          return false unless following == 0x2e_u8 || identifier_start_at?(finish + 1)
+          return false unless following == 0x2e_u8 || identifier_start_at?(finish + 1) || instance_variable_start_at?(finish + 1)
         end
       end
 
@@ -693,20 +911,22 @@ module AdamasV2
       has_expression && cursor == close_quote
     end
 
-    def valid_string_interpolation_expression_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+    def valid_string_interpolation_expression_layout?(node : SyntaxNode, children : Array(SyntaxNode), nodes : Array(SyntaxNode)) : Bool
       opening = node.header_span
       closing = node.end_span
+      expression_end = children.first?.try { |child| expression_consumed_end(child, nodes) }
       return false unless children.size == 1 && opening && closing &&
+                          expression_end &&
                           node.name.nil? && node.value.nil? && node.integer_literal.nil? &&
                           node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute &&
                           !node.is_struct && !node.is_abstract && node.visibility.nil? &&
                           node.span.start_byte == opening.start_byte && node.span.end_byte == closing.end_byte &&
                           opening.start_byte < opening.end_byte && opening.end_byte <= children.first.span.start_byte &&
                           children.first.span.start_byte < children.first.span.end_byte &&
-                          children.first.span.end_byte <= closing.start_byte && closing.start_byte < closing.end_byte &&
+                          expression_end <= closing.start_byte && closing.start_byte < closing.end_byte &&
                           span_matches?(opening, "#" + "{") && span_matches?(closing, "}") &&
                           skip_complete_syntax_trivia(opening.end_byte, children.first.span.start_byte) == children.first.span.start_byte &&
-                          skip_complete_syntax_trivia(children.first.span.end_byte, closing.start_byte) == closing.start_byte
+                          skip_complete_syntax_trivia(expression_end, closing.start_byte) == closing.start_byte
 
       true
     end
@@ -823,6 +1043,14 @@ module AdamasV2
       (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) || codepoint == 0x5f || codepoint > 0x9f
     end
 
+    private def instance_variable_start_at?(offset : Int64) : Bool
+      return false if offset < 0 || offset + 1 >= @revision.byte_size
+      return false unless @revision.byte_at(offset) == 0x40_u8
+      return false if @revision.byte_at(offset + 1).in?(0x40_u8, 0x5f_u8)
+
+      identifier_start_at?(offset + 1)
+    end
+
     private def expression_ending_before_sign?(sign_start : Int64) : Bool
       cursor = sign_start - 1
       while cursor >= 0 && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
@@ -838,7 +1066,7 @@ module AdamasV2
           token_start -= 1
         end
         token = String.new(@revision.bytes[token_start.to_i32...token_end.to_i32])
-        return token.in?("true", "false", "nil", "self", "end") if Lexer::KEYWORDS.includes?(token)
+        return token.in?("true", "false", "nil", "self", "end", "break", "next") if Lexer::KEYWORDS.includes?(token)
         return true
       end
 

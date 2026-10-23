@@ -4,8 +4,10 @@ module AdamasV2
   private class NonemptyArrayLiteralParser
     @session : ParseSession
     @parse_expression : Proc(StatementContext, NodeRef)
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(opening : ParseToken, context : StatementContext) : NodeRef
@@ -84,6 +86,7 @@ module AdamasV2
           @session.unsupported(token.span, "array splat elements are outside the nonempty array slice")
         end
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "array element")
       @parse_expression.call(context)
     end
 

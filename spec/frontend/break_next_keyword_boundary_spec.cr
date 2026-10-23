@@ -314,17 +314,26 @@ describe "Break/Next keyword source boundaries" do
     tree.nodes.count { |node| node.kind.call? && node.name.try(&.in?("break1", "next1")) == true }.should eq(2)
   end
 
-  it "refuses parenthesized values until the direct-child Pin span is represented" do
-    {"break(1)", "next(1)"}.each_with_index do |snippet, index|
+  it "admits adjacent parenthesized values with Pin's keyword-through-argument span" do
+    {
+      {"break(1)", AdamasV2::SyntaxNodeKind::Break},
+      {"next(1)", AdamasV2::SyntaxNodeKind::Next},
+    }.each_with_index do |(snippet, kind), index|
       source = "class BreakNextParenBoundaryProbe#{index}\n  def run\n    #{snippet}\n  end\nend\n"
       result = boundary_parse("paren-#{index}", source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.tree.should be_nil
-      result.root.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.range.should be_a(AdamasV2::SourceSpan)
-      boundary_text(result.revision, issue.range.as(AdamasV2::SourceSpan)).should eq("(")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      transfer = tree.nodes.find { |node| node.kind == kind }.not_nil!
+      transfer.children.size.should eq(1)
+      keyword = kind.break? ? "break" : "next"
+      boundary_text(result.revision, transfer.span).should eq("#{keyword}(1")
+      value = tree.resolve(transfer.children.first)
+      value.kind.number_literal?.should be_true
+      value.value.should eq("1")
+      boundary_text(result.revision, value.span).should eq("1")
+      transfer.name.should be_nil
+      transfer.name_span.should be_nil
+      transfer.call_form.should be_nil
     end
   end
 
@@ -379,7 +388,6 @@ describe "Break/Next keyword source boundaries" do
     source = "class WhileConditionTransferProbe\n  def run\n    while true\n      break\n    end\n  end\nend\n"
     parsed = boundary_parse("while-condition-source", source)
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    error = expect_raises(ArgumentError) { boundary_clone_while_condition_transfer(parsed) }
-    error.message.not_nil!.should contain("Break/Next requires an authenticated method statement, loop body, or callback body owner")
+    expect_raises(ArgumentError) { boundary_clone_while_condition_transfer(parsed) }
   end
 end

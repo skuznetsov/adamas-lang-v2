@@ -6,10 +6,12 @@ module AdamasV2
     @parse_expression : Proc(StatementContext, NodeRef)
     @tuples : TupleLiteralParser
     @hashes : NonemptyHashLiteralParser
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
       @tuples = TupleLiteralParser.new(@session, @parse_expression)
       @hashes = NonemptyHashLiteralParser.new(@session, @parse_expression)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(opening : ParseToken, context : StatementContext) : NodeRef
@@ -26,6 +28,7 @@ module AdamasV2
           @session.with_nesting(opening.span, "brace literal") do
             @session.consume_item
             skip_newlines!
+            @session.skip_horizontal_and_comments
             first = parse_element(context)
             dispatch_after_first(opening, first, context)
           end
@@ -33,7 +36,11 @@ module AdamasV2
       end
     end
 
-    private def dispatch_after_first(opening : ParseToken, first : NodeRef, context : StatementContext) : NodeRef
+    private def dispatch_after_first(
+      opening : ParseToken,
+      first : NodeRef,
+      context : StatementContext,
+    ) : NodeRef
       item = @session.current_item
       if trivia = item.as?(ParseTrivia)
         if trivia.kind.newline?
@@ -71,6 +78,7 @@ module AdamasV2
           @session.unsupported(token.span, "brace-literal splats are outside this slice")
         end
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "brace element")
       @parse_expression.call(context)
     end
 

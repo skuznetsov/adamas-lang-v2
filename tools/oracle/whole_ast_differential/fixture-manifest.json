@@ -1,7 +1,7 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 281-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, 19 array-value composition controls, 4 call-block entry compositions, 23 ordered index-argument controls, 30 compound-assignment controls, and 3 grouped-postfix composition controls",
+  "purpose": "Frozen 305-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, 19 array-value composition controls, 4 call-block entry compositions, 23 ordered index-argument controls, 30 compound-assignment controls, 24 Break/Next transfer fixtures",
   "projection_schema": "common-control-ast-normalized/v11",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
@@ -2559,6 +2559,222 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/op-assignment-33-grouped-postfix-case-subject.cr"
+    },
+    {
+      "id": "break-next-01-root-empty-break",
+      "path": "fixtures/break-next-01-root-empty-break.cr",
+      "bytes": 5,
+      "sha256": "14ebe56a5008e7c251101e9e1fdbe281ab0a82bd6fa00a5cef746b9ee0dd31d1",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-01-root-empty-break.cr"
+    },
+    {
+      "id": "break-next-02-root-empty-next",
+      "path": "fixtures/break-next-02-root-empty-next.cr",
+      "bytes": 4,
+      "sha256": "c6c1c9a9c8543f1e4cd980064cf1625eeb61a90703b2464fff039f21682508b3",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-02-root-empty-next.cr"
+    },
+    {
+      "id": "break-next-03-root-break-value",
+      "path": "fixtures/break-next-03-root-break-value.cr",
+      "bytes": 7,
+      "sha256": "70fc548b75532d8a579a89069dbd5d43e67355aeb6ff3fb5816ef04cf02fa40b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-03-root-break-value.cr"
+    },
+    {
+      "id": "break-next-04-root-next-value",
+      "path": "fixtures/break-next-04-root-next-value.cr",
+      "bytes": 6,
+      "sha256": "0519231f2c069d185fd4396dca9d06429b88b108df7490efdcc41520da617c19",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-04-root-next-value.cr"
+    },
+    {
+      "id": "break-next-05-method-postfix-break-if",
+      "path": "fixtures/break-next-05-method-postfix-break-if.cr",
+      "bytes": 29,
+      "sha256": "d3a48108e81686f1c3198a065fd3e7f2ce38f64fe3aba56ef55d7da4bc34321e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-05-method-postfix-break-if.cr"
+    },
+    {
+      "id": "break-next-06-method-postfix-next-unless",
+      "path": "fixtures/break-next-06-method-postfix-next-unless.cr",
+      "bytes": 32,
+      "sha256": "10e594e221066db7e2ca8ea63bb077a01b6a4d0ba200774ec74138f113b2fdcf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-06-method-postfix-next-unless.cr"
+    },
+    {
+      "id": "break-next-07-root-grouped-break-payload",
+      "path": "fixtures/break-next-07-root-grouped-break-payload.cr",
+      "bytes": 19,
+      "sha256": "863070943d4003b68efe669c3e492fe4e2ff489199556f95abb5b6ce5647247e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-07-root-grouped-break-payload.cr"
+    },
+    {
+      "id": "break-next-08-method-interpolation-break",
+      "path": "fixtures/break-next-08-method-interpolation-break.cr",
+      "bytes": 22,
+      "sha256": "7684f2bc5f839056de9b98a5086dfee1a32981b276b4dd4c2221cc99c3be8735",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-08-method-interpolation-break.cr"
+    },
+    {
+      "id": "break-next-09-root-interpolation-next",
+      "path": "fixtures/break-next-09-root-interpolation-next.cr",
+      "bytes": 9,
+      "sha256": "1b08fc7aa138e4b07d1009e625b782c61c86ef39296c9d1af0eb567b8acc6b8b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-09-root-interpolation-next.cr"
+    },
+    {
+      "id": "break-next-10-root-arithmetic-break-operand",
+      "path": "fixtures/break-next-10-root-arithmetic-break-operand.cr",
+      "bytes": 11,
+      "sha256": "6c4a5fd9eee1ec536442cbb6fa341699e52254ebb091dbfe61d12b545cd48b72",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-10-root-arithmetic-break-operand.cr"
+    },
+    {
+      "id": "break-next-11-call-argument-break-refusal",
+      "path": "fixtures/break-next-11-call-argument-break-refusal.cr",
+      "bytes": 16,
+      "sha256": "cf7c9b58eb9d74a905e7edbfb138827efceba5ca3d72d6a08c18ab4aabc77751",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-11-call-argument-break-refusal.cr"
+    },
+    {
+      "id": "break-next-12-assignment-next-refusal",
+      "path": "fixtures/break-next-12-assignment-next-refusal.cr",
+      "bytes": 15,
+      "sha256": "f9c276961cfeaad74c882ec94b65bbf192975bfa93b0ec0e8853dcd2100cc47f",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-12-assignment-next-refusal.cr"
+    },
+    {
+      "id": "break-next-13-grouped-empty-break",
+      "path": "fixtures/break-next-13-grouped-empty-break.cr",
+      "bytes": 7,
+      "sha256": "c40f0d3a8a70aa5d56f8465c7207eaf0fa660e11cb4f289a28f0de70f6c3a50d",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-13-grouped-empty-break.cr"
+    },
+    {
+      "id": "break-next-14-break-parenthesized-call",
+      "path": "fixtures/break-next-14-break-parenthesized-call.cr",
+      "bytes": 8,
+      "sha256": "a22d6189c1a382c09d2deab03f1e95c6c8a2d0c9489bbe47bd567ecf76262853",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-14-break-parenthesized-call.cr"
+    },
+    {
+      "id": "break-next-15-break-spaced-group",
+      "path": "fixtures/break-next-15-break-spaced-group.cr",
+      "bytes": 9,
+      "sha256": "a9d4fe04e587618bf186f3b86c8e4f6929f4b7bf314847b69606dfe3bf0a9fdf",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-15-break-spaced-group.cr"
+    },
+    {
+      "id": "break-next-16-hash-value-break",
+      "path": "fixtures/break-next-16-hash-value-break.cr",
+      "bytes": 18,
+      "sha256": "62ea96eb2f0c40773819ae1dc7ffd1f78a922fb2b9efeb45bde1240b7daf4d28",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-16-hash-value-break.cr"
+    },
+    {
+      "id": "break-next-17-index-break-refusal",
+      "path": "fixtures/break-next-17-index-break-refusal.cr",
+      "bytes": 14,
+      "sha256": "485fb818a66ca2e7dbb7deb8b356184998e8a51250c1f4126128a9716477dea2",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-17-index-break-refusal.cr"
+    },
+    {
+      "id": "break-next-18-array-break-refusal",
+      "path": "fixtures/break-next-18-array-break-refusal.cr",
+      "bytes": 9,
+      "sha256": "6e409386ebdd97409a849d6c961efe06eb71b117fb0cef6457d2d6f8fca7cbdc",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-18-array-break-refusal.cr"
+    },
+    {
+      "id": "break-next-19-hash-key-break-refusal",
+      "path": "fixtures/break-next-19-hash-key-break-refusal.cr",
+      "bytes": 14,
+      "sha256": "edf2123cbfe9718fe6042b181df03122fbe5105dc11495b4492b09bbdf32eea9",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-19-hash-key-break-refusal.cr"
+    },
+    {
+      "id": "break-next-20-break-if-next-refusal",
+      "path": "fixtures/break-next-20-break-if-next-refusal.cr",
+      "bytes": 13,
+      "sha256": "bbaf07774441c99b767c0e37774a32cf70ed900c0fe94b972ac69c50d49e5a80",
+      "expected_pin_parser_status": "syntax_error",
+      "comparison_role": "common_control",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-20-break-if-next-refusal.cr"
+    },
+    {
+      "id": "break-next-21-arithmetic-postfix-if-association",
+      "path": "fixtures/break-next-21-arithmetic-postfix-if-association.cr",
+      "bytes": 21,
+      "sha256": "c4e8b92db715e5fbac01c213ec89957e2e0a0a1cea535bc0c8644422b76119d6",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-21-arithmetic-postfix-if-association.cr"
+    },
+    {
+      "id": "break-next-22-break-arithmetic-postfix-if-association",
+      "path": "fixtures/break-next-22-break-arithmetic-postfix-if-association.cr",
+      "bytes": 21,
+      "sha256": "b322f674cad240fd009db2823f077a92e91a61be562cbf26c591bf963a784e21",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-22-break-arithmetic-postfix-if-association.cr"
+    },
+    {
+      "id": "break-next-23-grouped-call-argument-break",
+      "path": "fixtures/break-next-23-grouped-call-argument-break.cr",
+      "bytes": 16,
+      "sha256": "f87f10285969919e473e755504a0bbf930229d3f43685c4f371271687ecdb20e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-23-grouped-call-argument-break.cr"
+    },
+    {
+      "id": "break-next-24-grouped-assignment-next",
+      "path": "fixtures/break-next-24-grouped-assignment-next.cr",
+      "bytes": 15,
+      "sha256": "7081b5a71f6235ace3e40567b03082d2628e8ab935e39c74fd2d87856dabfb08",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-24-grouped-assignment-next.cr"
     }
   ],
   "proposed_repository_paths": [

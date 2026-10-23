@@ -13,10 +13,10 @@ private IF_CONDITION_TAIL_METHODS = [
   {"07-proposed-method-leading-if-plus.cr", "if", "if flag"},
   {"08-proposed-method-leading-unless-plus.cr", "unless", "unless flag"},
 ]
-private IF_CONDITION_TAIL_TRANSFER_REFUSALS = [
-  {"09-proposed-transfer-in-assignment-rhs.cr", "break", "Break/Next is outside an admitted method body or callback body"},
-  {"10-proposed-transfer-in-call-argument.cr", "next", "Break/Next is outside an admitted method body or callback body"},
-  {"11-proposed-transfer-in-if-condition.cr", "break", "Break/Next is outside an admitted method statement or callback body"},
+private IF_CONDITION_TAIL_TRANSFER_FIXTURES = [
+  {"09-proposed-transfer-in-assignment-rhs.cr", "break", "429c1fba1f27859a09ca4d58c0bd7373b5d095171b5052589cf74e2eff3d46fb"},
+  {"10-proposed-transfer-in-call-argument.cr", "next", "dd891fbb5d49559a44b2885c4784d7f5b71c73e4e8b7eb92edede32fdd0ac703"},
+  {"11-proposed-transfer-in-if-condition.cr", "break", "d3e91000d5c4d0480320066724e73b93d74825ad62165a5cf8e8149b490c3e7d"},
 ]
 
 private def if_condition_tail_parse(source : String, label : String) : {AdamasV2::SourceRevision, AdamasV2::ParseResult}
@@ -83,26 +83,6 @@ private def if_condition_tail_assert_assign(
   value = tree.resolve(node.children[1])
   if_condition_tail_text(revision, value.span).should eq(expected_value_source), label
   value
-end
-
-private def if_condition_tail_assert_transfer_refusal(
-  source : String,
-  label : String,
-  transfer : String,
-  expected_message : String,
-) : Nil
-  _revision, result = if_condition_tail_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-  result.tree.should be_nil
-  result.root.should be_nil
-  issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-  issue.message.should eq(expected_message), label
-  expected_start = source.index(transfer).not_nil!.to_i64
-  range = issue.range.as(AdamasV2::SourceSpan)
-  range.start_byte.should eq(expected_start)
-  range.end_byte.should eq(expected_start + transfer.bytesize)
-  if_condition_tail_text(result.revision, range).should eq(transfer)
 end
 
 describe "common If/Unless assignment conditions and expression tails" do
@@ -211,10 +191,76 @@ describe "common If/Unless assignment conditions and expression tails" do
     tree.resolve(body.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Next)
   end
 
-  IF_CONDITION_TAIL_TRANSFER_REFUSALS.each do |filename, transfer, expected_message|
-    it "keeps loop-transfer authority out of nested expression position: #{filename}" do
+  IF_CONDITION_TAIL_TRANSFER_FIXTURES.each do |filename, transfer, expected_sha|
+    it "admits Pin-measured nested If transfer syntax with exact parent slots: #{filename}" do
       source = File.read(File.join(IF_CONDITION_TAIL_FIXTURE_ROOT, filename))
-      if_condition_tail_assert_transfer_refusal(source, filename, transfer, expected_message)
+      Digest::SHA256.hexdigest(source).should eq(expected_sha), filename
+      revision, result = if_condition_tail_parse(source, filename)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      result.root.should eq(tree.root)
+
+      kind = transfer == "break" ? AdamasV2::SyntaxNodeKind::Break : AdamasV2::SyntaxNodeKind::Next
+      transfer_node = tree.nodes.find { |node| node.kind == kind }.not_nil!
+      transfer_node.children.should be_empty
+      expected_start = source.index(transfer).not_nil!.to_i64
+      transfer_node.span.start_byte.should eq(expected_start), filename
+      transfer_node.span.end_byte.should eq(expected_start + transfer.bytesize), filename
+      if_condition_tail_text(revision, transfer_node.span).should eq(transfer), filename
+      tree.resolve(transfer_node.ref).ref.should eq(transfer_node.ref), filename
+
+      control = if_condition_tail_control(tree, revision, "if", "if flag")
+      if_condition_tail_assert_control_end(revision, control, filename)
+      tree.resolve(control.ref).ref.should eq(control.ref), filename
+      condition = tree.resolve(control.children[0])
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var), filename
+      condition.name.should eq("flag"), filename
+      if_condition_tail_text(revision, condition.span).should eq("flag"), filename
+      branch_transfer = tree.resolve(control.children[1])
+      branch_transfer.ref.should eq(transfer_node.ref), filename
+      else_value = tree.resolve(control.children[2])
+      expected_else = filename == "11-proposed-transfer-in-if-condition.cr" ? "true" : "0"
+      if_condition_tail_text(revision, else_value.span).should eq(expected_else), filename
+
+      case filename
+      when "09-proposed-transfer-in-assignment-rhs.cr"
+        assignment = tree.nodes.find do |node|
+          node.kind.assign? && node.children.size == 2 && node.children.last == control.ref
+        end.not_nil!
+        target = tree.resolve(assignment.children.first)
+        target.kind.should eq(AdamasV2::SyntaxNodeKind::Var), filename
+        target.name.should eq("value"), filename
+        if_condition_tail_text(revision, target.span).should eq("value"), filename
+        if_condition_tail_text(revision, assignment.span).should eq("value = #{if_condition_tail_text(revision, control.span)}"), filename
+        assignment.span.end_byte.should eq(control.span.end_byte), filename
+        tree.resolve(assignment.ref).ref.should eq(assignment.ref), filename
+        while_node = tree.nodes.find do |node|
+          node.kind.while? && tree.resolve(node.children.last).children.first == assignment.ref
+        end.not_nil!
+        while_body = tree.resolve(while_node.children.last)
+        while_body.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions), filename
+        while_body.children.first.should eq(assignment.ref), filename
+        tree.resolve(while_body.children.first).ref.should eq(assignment.ref), filename
+      when "10-proposed-transfer-in-call-argument.cr"
+        call = tree.nodes.find do |node|
+          node.kind.call? && node.name == "consume" && node.children == [control.ref]
+        end.not_nil!
+        call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect), filename
+        if_condition_tail_text(revision, call.name_span.not_nil!).should eq("consume"), filename
+        if_condition_tail_text(revision, call.span).should eq("consume(#{if_condition_tail_text(revision, control.span)})"), filename
+        while_node = tree.nodes.find { |node| node.kind.while? && node.children.last == call.ref }.not_nil!
+        tree.resolve(while_node.children.last).ref.should eq(call.ref), filename
+      when "11-proposed-transfer-in-if-condition.cr"
+        while_node = tree.nodes.find { |node| node.kind.while? && node.children.first == control.ref }.not_nil!
+        while_node.children.size.should eq(2), filename
+        tree.resolve(while_node.children.first).ref.should eq(control.ref), filename
+        while_body = tree.resolve(while_node.children.last)
+        while_body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), filename
+        if_condition_tail_text(revision, while_body.span).should eq("0"), filename
+      else
+        raise "unknown Pin-measured transfer fixture #{filename}"
+      end
     end
   end
 end

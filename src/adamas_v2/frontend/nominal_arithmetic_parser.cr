@@ -7,6 +7,7 @@ module AdamasV2
     @parse_atom_with_postfix : Proc(StatementContext, ExpressionValue)
     @parse_receiver_postfix : Proc(NodeRef, StatementContext, NodeRef)
     @materialize : Proc(ExpressionValue, NodeRef)
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(
       @session : ParseSession,
@@ -14,6 +15,7 @@ module AdamasV2
       @parse_receiver_postfix : Proc(NodeRef, StatementContext, NodeRef),
       @materialize : Proc(ExpressionValue, NodeRef),
     )
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(
@@ -37,6 +39,7 @@ module AdamasV2
           @session.skip_horizontal_and_comments
           ensure_operand_after!(operator)
           left = @materialize.call(expression)
+          @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
           right = @materialize.call(parse_product(context))
           left_span = @session.span_for(left)
           right_span = @session.span_for(right)
@@ -45,6 +48,9 @@ module AdamasV2
             @session.unsupported(operator.span, "signed argument call syntax is outside the method expression slice")
           end
           expression = ExpressionValue.node(append_operator_call(operator.value, operator.span, left, right))
+          # A lexed signed integer follows Pin's distinct signed-number branch;
+          # unlike explicit `+`/`-` operators, that branch does not check a
+          # direct Break/Next left operand. TokenCursor already stops at newline.
         elsif signed_integer_token?(operator)
           sign = operator.value.byte_slice(0, 1)
           sign_span = @session.source_span(operator.span.start_byte, operator.span.start_byte + 1)
@@ -94,6 +100,7 @@ module AdamasV2
           end
           ensure_operand_after!(operator)
           left = @materialize.call(expression)
+          @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
           right = @materialize.call(parse_unary_or_atom(context))
           expression = ExpressionValue.node(append_operator_call(operator.value, operator.span, left, right))
           next
@@ -106,6 +113,7 @@ module AdamasV2
         @session.skip_horizontal_and_comments
         ensure_operand_after!(operator)
         left = @materialize.call(expression)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         right = @materialize.call(parse_unary_or_atom(context))
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
@@ -149,6 +157,7 @@ module AdamasV2
         @session.consume_item
         skip_not_operand_gap
         ensure_not_operand_after!(operator, context)
+        @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand_value = parse_unary_or_atom(context, not_operand_finisher, true)
         operand = @materialize.call(operand_value)
         operand_span = @session.span_for(operand)
@@ -194,6 +203,7 @@ module AdamasV2
         @session.consume_item
         @session.skip_horizontal_and_comments
         ensure_operand_after!(operator)
+        @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand = @materialize.call(parse_unary_or_atom(context))
         if @session.contains_receiver_shorthand_marker?(operand)
           @session.unsupported(operator.span, "unary operators with receiver shorthand are outside the method expression slice")

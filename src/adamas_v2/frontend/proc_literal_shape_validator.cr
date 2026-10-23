@@ -3,8 +3,9 @@ module AdamasV2
   # revision. Tree ownership and expression owner routes remain separate.
   private class ProcLiteralShapeValidator
     @layout : SyntaxSourceLayout
+    @nodes : Array(SyntaxNode)
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
       @layout = SyntaxSourceLayout.new(@revision)
     end
 
@@ -117,7 +118,11 @@ module AdamasV2
       children.each_with_index do |child, index|
         return false unless child.span.start_byte >= cursor && child.span.end_byte < body.span.end_byte
         return false unless valid_body_gap?(cursor, child.span.start_byte, index > 0)
-        cursor = child.span.end_byte
+        # Adjacent Break/Next call-style payloads own their closing `)` in
+        # the cursor but intentionally omit it from the transfer node span.
+        consumed_end = @layout.expression_consumed_end(child, @nodes)
+        return false unless consumed_end && consumed_end >= child.span.end_byte && consumed_end < body.span.end_byte
+        cursor = consumed_end
       end
       valid_body_gap?(cursor, body.span.end_byte - 1, false)
     end

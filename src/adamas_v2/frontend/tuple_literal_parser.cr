@@ -5,8 +5,10 @@ module AdamasV2
   private class TupleLiteralParser
     @session : ParseSession
     @parse_expression : Proc(StatementContext, NodeRef)
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse_after_first(opening : ParseToken, first : NodeRef, context : StatementContext) : NodeRef
@@ -69,6 +71,7 @@ module AdamasV2
           @session.unsupported(token.span, "tuple splat elements are outside this slice")
         end
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "tuple element")
       @parse_expression.call(context)
     end
 

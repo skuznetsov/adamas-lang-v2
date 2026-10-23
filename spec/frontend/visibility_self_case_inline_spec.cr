@@ -7,9 +7,10 @@ module AdamasV2
     revision : SourceRevision,
     node : SyntaxNode,
     children : Array(SyntaxNode),
+    nodes : Array(SyntaxNode),
   ) : Nil
     input = SyntaxNodeShapeInput.new(revision, node, children, [] of SyntaxNode)
-    CaseWhenOwnershipValidator.new(revision).validate_shape!(input)
+    CaseWhenOwnershipValidator.new(revision, SyntaxSourceLayout.new(revision), nodes).validate_shape!(input)
   end
 end
 
@@ -532,8 +533,9 @@ describe "visibility-wrapped self Case with inline arm statements" do
       17_i64,
       [first_when_statement.ref, second_when_statement.ref]
     )
+    when_nodes = [condition, header, first_when_statement, second_when_statement, forged_when_body]
     AdamasV2.validate_case_arm_shape_for_spec!(
-      when_revision, forged_when_body, [first_when_statement, second_when_statement]
+      when_revision, forged_when_body, [first_when_statement, second_when_statement], when_nodes
     )
     forged_when_arm = visibility_self_case_forged_node(
       when_revision,
@@ -545,7 +547,9 @@ describe "visibility-wrapped self Case with inline arm statements" do
       [header.ref, forged_when_body.ref]
     )
     when_error = expect_raises(ArgumentError) do
-      AdamasV2.validate_case_arm_shape_for_spec!(when_revision, forged_when_arm, [header, forged_when_body])
+      AdamasV2.validate_case_arm_shape_for_spec!(
+        when_revision, forged_when_arm, [header, forged_when_body], when_nodes + [forged_when_arm]
+      )
     end
     when_error.message.should eq("WhenArm requires one source-owned WhenHeader and following WhenBody")
 
@@ -577,7 +581,8 @@ describe "visibility-wrapped self Case with inline arm statements" do
     )
     else_error = expect_raises(ArgumentError) do
       AdamasV2.validate_case_arm_shape_for_spec!(
-        else_revision, forged_else_arm, [first_else_statement, second_else_statement]
+        else_revision, forged_else_arm, [first_else_statement, second_else_statement],
+        [first_else_statement, second_else_statement, forged_else_arm]
       )
     end
     else_error.message.should eq("ElseArm requires its exact else token and nonempty direct statements")

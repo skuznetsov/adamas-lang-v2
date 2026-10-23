@@ -156,12 +156,12 @@ describe "Return with postfix If/Unless inside While" do
     comment_error = expect_raises(ArgumentError) do
       postfix_return_while_rebase(result, "comment-mask", "if index", "if#index")
     end
-    comment_error.message.not_nil!.should eq("Return inside While requires a sealed ordinary method-statement owner")
+    comment_error.message.not_nil!.should eq("if requires a validated postfix or legacy block layout")
 
     newline_error = expect_raises(ArgumentError) do
       postfix_return_while_rebase(result, "newline-separator", "return 7 if index", "return 7\nif index")
     end
-    newline_error.message.not_nil!.should eq("While nodes require an authenticated source frame, ordered condition/body children, and matching end")
+    newline_error.message.not_nil!.should eq("if requires a validated postfix or legacy block layout")
   end
 
   it "rejects postfix Return borrowed from a callback owner" do

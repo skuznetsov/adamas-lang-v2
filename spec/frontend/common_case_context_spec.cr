@@ -19,7 +19,8 @@ private alias CaseControlFixture = NamedTuple(
 private CASE_CONTROL_PACKET_ROOT  = File.join(__DIR__, "fixtures", "common_case", "control")
 private CASE_COMPOSITION_ROOT     = File.join(__DIR__, "fixtures", "common_case", "composition")
 private CASE_PRIMARY_FIXTURE_ROOT = File.join(__DIR__, "fixtures", "common_case", "primary")
-private CASE_CONTROL_FIXTURES     = [
+# Break/Next rows below check syntax publication only, not runtime destinations.
+private CASE_CONTROL_FIXTURES = [
   {id: "00-baseline-nominal-method", file: "00-baseline-nominal-method.cr", context: "existing measured positive baseline", bytes: 103, sha256: "fee0be218bc877ff07f7c75b58901be5e7f9357715ffc30c3aeace121e7e6d6c", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "", control_token: ""},
   {id: "00-baseline-assignment-rhs", file: "00-baseline-assignment-rhs.cr", context: "existing measured positive baseline", bytes: 40, sha256: "bfee8ec656a145c967a6d619e221d0bf45b68145961fff3e453eb35639f43e64", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "", control_token: ""},
   {id: "return-method", file: "return-method.cr", context: "method", bytes: 137, sha256: "0447eac6aae23ee202fd57359b1520c8d4a5ad30761b54be96d9cea9dd65a8ca", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Return", control_token: "return"},
@@ -38,14 +39,14 @@ private CASE_CONTROL_FIXTURES     = [
   {id: "unless-callback", file: "unless-callback.cr", context: "callback", bytes: 128, sha256: "7c68afcacca32953539aa63db1c993146754e5954457bf077f24c52104c9ee06", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "unless-enclosing-loop", file: "unless-enclosing-loop.cr", context: "enclosing_loop", bytes: 254, sha256: "37f8c844bcae2f67e46c00e9b4130e20ffdf7b9fcebfad16dd8455bccea6b67e", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Unless", control_token: "unless"},
   {id: "break-method", file: "break-method.cr", context: "method", bytes: 134, sha256: "e2daa6c8263a216927320c18620cf7e9c51be0aca0234357b7ca9692c1fd72bb", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
-  {id: "break-top-level", file: "break-top-level.cr", context: "top_level", bytes: 55, sha256: "8577a327e408f60917a8407cbb88370108b0b54d3b7191d0bd6354ecce33a712", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
-  {id: "break-free-function", file: "break-free-function.cr", context: "free_function", bytes: 97, sha256: "cdfa251ca925e3890934e662e7a180a1445e8e245b04d9bfa9ea5c827876b500", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
-  {id: "break-callback", file: "break-callback.cr", context: "callback", bytes: 81, sha256: "9c3c1c1e7314ccbd11a374928d2a3fa68ae4629abc700c300641f92333e53224", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
+  {id: "break-top-level", file: "break-top-level.cr", context: "top_level", bytes: 55, sha256: "8577a327e408f60917a8407cbb88370108b0b54d3b7191d0bd6354ecce33a712", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
+  {id: "break-free-function", file: "break-free-function.cr", context: "free_function", bytes: 97, sha256: "cdfa251ca925e3890934e662e7a180a1445e8e245b04d9bfa9ea5c827876b500", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
+  {id: "break-callback", file: "break-callback.cr", context: "callback", bytes: 81, sha256: "9c3c1c1e7314ccbd11a374928d2a3fa68ae4629abc700c300641f92333e53224", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
   {id: "break-enclosing-loop", file: "break-enclosing-loop.cr", context: "enclosing_loop", bytes: 191, sha256: "f4c5c31f5f9f000e7fd0044f44cc6561665221eeab70d7faa4045a33464abb79", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Break", control_token: "break"},
   {id: "next-method", file: "next-method.cr", context: "method", bytes: 133, sha256: "d7698fe4dc5272349975bef7e2097e50c1291758718d6ed32773e579b879773c", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
-  {id: "next-top-level", file: "next-top-level.cr", context: "top_level", bytes: 54, sha256: "62e9b3d00efe01a3bcc0bf3d7c0c4c93dc3df2d4c3e5d870bc581debeb208432", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
-  {id: "next-free-function", file: "next-free-function.cr", context: "free_function", bytes: 96, sha256: "02a7b711e968908615e3c7bb7cd9c93dad6353f3943abe6bf306fe0aff9219a9", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
-  {id: "next-callback", file: "next-callback.cr", context: "callback", bytes: 80, sha256: "51da2bf54f7ebd8c5a531c62b6ef3ad7affe57c2379f148be9748d56e94738d0", candidate_expectation: "Unsupported", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
+  {id: "next-top-level", file: "next-top-level.cr", context: "top_level", bytes: 54, sha256: "62e9b3d00efe01a3bcc0bf3d7c0c4c93dc3df2d4c3e5d870bc581debeb208432", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
+  {id: "next-free-function", file: "next-free-function.cr", context: "free_function", bytes: 96, sha256: "02a7b711e968908615e3c7bb7cd9c93dad6353f3943abe6bf306fe0aff9219a9", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
+  {id: "next-callback", file: "next-callback.cr", context: "callback", bytes: 80, sha256: "51da2bf54f7ebd8c5a531c62b6ef3ad7affe57c2379f148be9748d56e94738d0", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
   {id: "next-enclosing-loop", file: "next-enclosing-loop.cr", context: "enclosing_loop", bytes: 190, sha256: "248c633994f16eb14b10ed098a168293473874925bcfed9d5b0f04eaa4b2f31b", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "Next", control_token: "next"},
   {id: "semicolon-before-case", file: "semicolon-before-case.cr", context: "method-control", bytes: 119, sha256: "72a9db8c39e3264a633cc6fef455483965c6d23158582af1377c43634c1e9ac7", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "", control_token: ""},
   {id: "semicolon-after-case", file: "semicolon-after-case.cr", context: "method-control", bytes: 129, sha256: "b448b0c1f134102927559e24db3c8bbee7e907b6404a32e456144cdd8fa21a43", candidate_expectation: "Complete", expected_case_nodes: 1, control_kind: "", control_token: ""},
@@ -95,6 +96,24 @@ end
 
 private def case_control_parent(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : AdamasV2::SyntaxNode?
   tree.nodes.find { |candidate| candidate.children.includes?(node.ref) }
+end
+
+private def case_control_assert_transfer_ancestry!(tree : AdamasV2::SyntaxTree, transfer : AdamasV2::SyntaxNode, label : String) : Nil
+  current = transfer
+  body = nil.as(AdamasV2::SyntaxNode?)
+  while parent = case_control_parent(tree, current)
+    if parent.kind == AdamasV2::SyntaxNodeKind::WhenBody
+      body = parent
+      break
+    end
+    current = parent
+  end
+
+  arm = case_control_parent(tree, body.not_nil!).not_nil!
+  arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm), label
+  case_node = case_control_parent(tree, arm).not_nil!
+  case_node.kind.should eq(AdamasV2::SyntaxNodeKind::Case), label
+  case_node.children.should contain(arm.ref), label
 end
 
 private def case_control_order!(nodes : Array(AdamasV2::SyntaxNode), label : String) : Nil
@@ -308,6 +327,9 @@ private def case_control_assert_action!(source : String, revision : AdamasV2::So
   end
   action = action.not_nil!
   case_control_text(revision, AdamasV2::SourceSpan.new(revision, start, start + token.bytesize)).should eq(token), label
+  if kind_name.in?("Break", "Next")
+    case_control_assert_transfer_ancestry!(tree, action, label)
+  end
 
   id = row[:id]
   if id.in?("if-callback", "unless-callback")
@@ -363,7 +385,7 @@ describe "Case control boundary under common Case grammar" do
         result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), issue
         result.tree.should be_nil
         result.root.should be_nil
-        if row[:context] == "callback" && row[:control_kind].in?("Return", "Break", "Next")
+        if row[:context] == "callback" && row[:control_kind] == "Return"
           token = row[:control_token]
           start = source.index(token).not_nil!.to_i64
           case_control_assert_host_refusal!(

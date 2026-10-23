@@ -26,7 +26,12 @@ end
 module AdamasV2
   # Test-only local source/shape precondition for nodes synthesized by the
   # adversary. SyntaxTree's own per-node validator remains the authority.
-  def self.assignment_adversary_local_shape_passes?(revision : SourceRevision, node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+  def self.assignment_adversary_local_shape_passes?(
+    revision : SourceRevision,
+    node : SyntaxNode,
+    children : Array(SyntaxNode),
+    nodes : Array(SyntaxNode),
+  ) : Bool
     layout = SyntaxSourceLayout.new(revision)
     case node.kind
     when .call?
@@ -34,7 +39,15 @@ module AdamasV2
         return false unless children.size == 3 && node.name == "[]=" && node.value.nil? &&
                             node.integer_literal.nil? && node.span.start_byte == children[0].span.start_byte &&
                             node.span.end_byte == children[2].span.end_byte
-        layout.valid_index_write_layout?(children[0].span, children[1].span, node.name_span, node.span, children[2].span)
+        layout.valid_index_write_layout?(
+          children[0].span,
+          children[1].span,
+          node.name_span,
+          node.span,
+          children[2].span,
+          children[1],
+          nodes,
+        )
       else
         return false unless children.size == 2 && node.name == "+" && node.call_form == CallForm::Operator &&
                             node.value.nil? && node.integer_literal.nil? &&
@@ -298,7 +311,7 @@ private class AssignmentAssociationTreeForgery
     @generated_refs.each do |ref|
       node = node_for_new_ref(ref)
       children = node.children.map { |child| node_for_new_ref(child) }
-      unless AdamasV2.assignment_adversary_local_shape_passes?(@revision, node, children)
+      unless AdamasV2.assignment_adversary_local_shape_passes?(@revision, node, children, @nodes)
         raise "forged node failed its local source shape/layout precondition"
       end
     end
@@ -467,14 +480,15 @@ module AdamasV2
     revision : SourceRevision,
     node : SyntaxNode,
     children : Array(SyntaxNode),
+    nodes : Array(SyntaxNode),
   ) : Bool
     if node.kind.assign? || node.kind.op_assign?
-      return assignment_adversary_local_shape_passes?(revision, node, children)
+      return assignment_adversary_local_shape_passes?(revision, node, children, nodes)
     end
     return false unless node.kind.call?
 
     if node.call_form == CallForm::IndexWrite
-      return assignment_adversary_local_shape_passes?(revision, node, children)
+      return assignment_adversary_local_shape_passes?(revision, node, children, nodes)
     end
 
     layout = SyntaxSourceLayout.new(revision)
@@ -488,7 +502,7 @@ module AdamasV2
       node.span.start_byte == receiver.span.start_byte && node.span.end_byte > last_argument_end &&
         node.span.end_byte <= revision.byte_size && revision.byte_at(node.span.end_byte - 1) == ']'.ord.to_u8 &&
         name_span.start_byte == receiver.span.end_byte &&
-        layout.valid_index_read_layout?(receiver.span, arguments.map(&.span), name_span, node.span, false)
+        layout.valid_index_read_layout?(receiver.span, arguments, name_span, node.span, false, nodes)
     elsif node.call_form.try(&.receiver?) == true
       return false unless children.size == 1 && node.name == "size" && node.name_span && node.value.nil? &&
                           node.integer_literal.nil?
@@ -660,7 +674,7 @@ private class AssignmentPostfixTreeForgery
     @generated_refs.each do |ref|
       node = node_for_new_ref(ref)
       children = node.children.map { |child| node_for_new_ref(child) }
-      unless AdamasV2.assignment_postfix_adversary_local_shape_passes?(@revision, node, children)
+      unless AdamasV2.assignment_postfix_adversary_local_shape_passes?(@revision, node, children, @nodes)
         raise "forged postfix node failed its local source shape/layout precondition"
       end
     end
@@ -909,11 +923,11 @@ private class DedicatedPostfixAssociationTreeForgery
       node = node_for_new_ref(ref)
       children = node.children.map { |child| node_for_new_ref(child) }
       if node.kind.assign?
-        unless AdamasV2.assignment_adversary_local_shape_passes?(@revision, node, children)
+        unless AdamasV2.assignment_adversary_local_shape_passes?(@revision, node, children, @nodes)
           raise "forged assignment failed its local source shape/layout precondition"
         end
       elsif node.kind.call? && node.call_form == AdamasV2::CallForm::IndexWrite
-        unless AdamasV2.assignment_postfix_adversary_local_shape_passes?(@revision, node, children)
+        unless AdamasV2.assignment_postfix_adversary_local_shape_passes?(@revision, node, children, @nodes)
           raise "forged IndexWrite failed its local source shape/layout precondition"
         end
       else

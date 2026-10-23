@@ -20,6 +20,28 @@ private def common_case_nodes(tree : AdamasV2::SyntaxTree) : Array(AdamasV2::Syn
   tree.nodes.select(&.kind.case?).sort_by(&.span.start_byte)
 end
 
+private def common_case_assert_transfer_ancestry!(
+  tree : AdamasV2::SyntaxTree,
+  case_node : AdamasV2::SyntaxNode,
+  transfer : AdamasV2::SyntaxNode,
+  label : String,
+) : Nil
+  current = transfer
+  body = nil.as(AdamasV2::SyntaxNode?)
+  while parent = common_case_parent(tree, current)
+    if parent.kind == AdamasV2::SyntaxNodeKind::WhenBody
+      body = parent
+      break
+    end
+    current = parent
+  end
+
+  body = body.not_nil!
+  arm = common_case_parent(tree, body).not_nil!
+  arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm), label
+  common_case_parent(tree, arm).not_nil!.ref.should eq(case_node.ref), label
+end
+
 private def common_case_assert_shape!(revision : AdamasV2::SourceRevision, tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : Nil
   node.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
   ending = node.end_span.not_nil!
@@ -241,17 +263,29 @@ describe "Case grammar boundaries" do
     subject.name.should eq("value")
   end
 
-  it "keeps Case-arm Break and Next outside loop-transfer authority tree-free" do
+  it "publishes Case-arm Break and Next as syntax without deciding their destinations" do
     sources = [
-      {"top-level break", "case 1\nwhen 1\n  break\nelse\n  0\nend\n"},
-      {"top-level next", "case 1\nwhen 1\n  next\nelse\n  0\nend\n"},
-      {"free-function break", "def visit(value : Int32) : Int32\n  case value\n  when 1\n    break\n  else\n    0\n  end\nend\n"},
-      {"free-function next", "def visit(value : Int32) : Int32\n  case value\n  when 1\n    next\n  else\n    0\n  end\nend\n"},
+      {"top-level break", "break", "case 1\nwhen 1\n  break\nelse\n  0\nend\n"},
+      {"top-level next", "next", "case 1\nwhen 1\n  next\nelse\n  0\nend\n"},
+      {"free-function break", "break", "def visit(value : Int32) : Int32\n  case value\n  when 1\n    break\n  else\n    0\n  end\nend\n"},
+      {"free-function next", "next", "def visit(value : Int32) : Int32\n  case value\n  when 1\n    next\n  else\n    0\n  end\nend\n"},
     ]
 
-    sources.each do |label, source|
-      _, result = common_case_parse(source, "unowned-transfer-#{label}")
-      common_case_assert_unsupported!(result, label)
+    sources.each do |label, token, source|
+      revision, result = common_case_parse(source, "syntax-transfer-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      case_nodes = common_case_nodes(tree)
+      case_nodes.size.should eq(1), label
+      case_node = case_nodes.first
+      common_case_assert_shape!(revision, tree, case_node)
+      start = source.index(token).not_nil!.to_i64
+      transfer = tree.nodes.find do |node|
+        (token == "break" ? node.kind.break? : node.kind.next?) && node.span.start_byte == start
+      end.not_nil!
+      common_case_text(revision, transfer.span).should eq(token), label
+      common_case_assert_transfer_ancestry!(tree, case_node, transfer, label)
     end
   end
 

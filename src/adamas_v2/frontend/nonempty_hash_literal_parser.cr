@@ -4,8 +4,10 @@ module AdamasV2
   private class NonemptyHashLiteralParser
     @session : ParseSession
     @parse_expression : Proc(StatementContext, NodeRef)
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse_after_first(opening : ParseToken, first_key : NodeRef, context : StatementContext) : NodeRef
@@ -84,6 +86,7 @@ module AdamasV2
           @session.unsupported(token.span, "hash splat pairs are outside this slice")
         end
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "hash key")
       @parse_expression.call(context)
     end
 

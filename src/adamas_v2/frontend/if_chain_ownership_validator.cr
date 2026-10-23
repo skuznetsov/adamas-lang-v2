@@ -92,6 +92,8 @@ module AdamasV2
       condition = children[0]
       then_body = children[1]
       else_body = children[2]
+      condition_end = expression_consumed_end(condition)
+      then_body_end = expression_consumed_end(then_body)
       branch_marker = if member.outgoing?
                         member.outgoing_marker_start_byte
                       elsif member.explicit_else?
@@ -101,9 +103,9 @@ module AdamasV2
                       end
       marker_start = branch_marker || raise ArgumentError.new("If chain member has no source branch boundary")
 
-      unless condition.span.end_byte <= then_body.span.start_byte &&
-             @layout.skip_complete_control_separators(condition.span.end_byte, then_body.span.start_byte) == then_body.span.start_byte &&
-             has_actual_control_separator?(condition.span.end_byte, then_body.span.start_byte)
+      unless condition_end && condition.span.end_byte <= condition_end && condition_end <= then_body.span.start_byte &&
+             @layout.skip_complete_control_separators(condition_end, then_body.span.start_byte) == then_body.span.start_byte &&
+             has_actual_control_separator?(condition_end, then_body.span.start_byte)
         raise ArgumentError.new("If chain condition requires a source-owned separator before its body")
       end
 
@@ -114,9 +116,9 @@ module AdamasV2
         # The condition-to-marker gap is the required separator. The
         # zero-width Nop touches the marker and owns no second gap.
       else
-        unless then_body.span.end_byte <= marker_start &&
-               @layout.skip_complete_control_separators(then_body.span.end_byte, marker_start) == marker_start &&
-               has_actual_control_separator?(then_body.span.end_byte, marker_start)
+        unless then_body_end && then_body.span.end_byte <= then_body_end && then_body_end <= marker_start &&
+               @layout.skip_complete_control_separators(then_body_end, marker_start) == marker_start &&
+               has_actual_control_separator?(then_body_end, marker_start)
           raise ArgumentError.new("If chain body requires a source-owned separator before its marker")
         end
       end
@@ -133,8 +135,9 @@ module AdamasV2
         return
       end
 
-      unless else_body.span.end_byte <= control.end_start_byte &&
-             @layout.skip_complete_control_separators(else_body.span.end_byte, control.end_start_byte) == control.end_start_byte
+      else_body_end = expression_consumed_end(else_body)
+      unless else_body_end && else_body.span.end_byte <= else_body_end && else_body_end <= control.end_start_byte &&
+             @layout.skip_complete_control_separators(else_body_end, control.end_start_byte) == control.end_start_byte
         raise ArgumentError.new("If chain terminal body must end before its source-authenticated end")
       end
 
@@ -155,7 +158,7 @@ module AdamasV2
           end
         else
           unless else_body.span.start_byte < else_body.span.end_byte &&
-                 has_actual_control_separator?(else_body.span.end_byte, control.end_start_byte)
+                 has_actual_control_separator?(else_body_end, control.end_start_byte)
             raise ArgumentError.new("If chain else body requires a nonempty source-authenticated body and separator")
           end
         end
@@ -169,7 +172,7 @@ module AdamasV2
           # Empty terminal body has already required a separator from its
           # condition and is anchored directly at the matching end.
         else
-          unless has_actual_control_separator?(then_body.span.end_byte, control.end_start_byte)
+          unless then_body_end && has_actual_control_separator?(then_body_end, control.end_start_byte)
             raise ArgumentError.new("If chain body requires a source-owned separator before end")
           end
         end
@@ -228,6 +231,12 @@ module AdamasV2
       return false unless span
 
       span.start_byte == start_byte && span.end_byte == end_byte
+    end
+
+    private def expression_consumed_end(node : SyntaxNode) : Int64?
+      consumed_end = @layout.expression_consumed_end(node, @nodes)
+      return nil unless consumed_end && node.span.end_byte <= consumed_end && consumed_end <= @revision.byte_size
+      consumed_end
     end
 
     private def has_actual_control_separator?(start_byte : Int64, end_byte : Int64) : Bool

@@ -429,15 +429,11 @@ module AdamasV2
 
     private def scan_instance_variable : Nil
       start = @position
-      if start + 1 >= @bytes.size || @bytes[start + 1] == 0x40_u8
+      unless instance_variable_start_at?(start)
         scan_unsupported(LexUnsupportedKind::Syntax)
         return
       end
       codepoint, width = codepoint_at(start + 1)
-      unless identifier_start?(codepoint) && codepoint != 0x5f
-        scan_unsupported(LexUnsupportedKind::Syntax)
-        return
-      end
       @position += 1 + width
       while @position < @bytes.size
         current, current_width = codepoint_at(@position)
@@ -956,7 +952,9 @@ module AdamasV2
         # A dot followed by an identifier starts a member suffix, not a
         # decimal fraction. Fractions, trailing dots, and range-like dots
         # remain opaque to this scanner.
-        return !identifier_start_after_dot?(position)
+        return false if identifier_start_after_dot?(position)
+        return false if instance_variable_start_at?(position + 1)
+        return true
       end
       return true if byte.in?(0x3f_u8, 0x5f_u8)
       return true if byte == 0x21_u8 && !(position + 1 < @bytes.size && @bytes[position + 1] == 0x3d_u8)
@@ -969,6 +967,15 @@ module AdamasV2
     private def identifier_start_after_dot?(position : Int32) : Bool
       next_position = position + 1
       next_position < @bytes.size && identifier_start?(codepoint_at(next_position)[0])
+    end
+
+    private def instance_variable_start_at?(position : Int32) : Bool
+      return false if position < 0 || position + 1 >= @bytes.size
+      return false unless @bytes[position] == 0x40_u8
+      return false if @bytes[position + 1] == 0x40_u8
+
+      codepoint = codepoint_at(position + 1)[0]
+      identifier_start?(codepoint) && codepoint != 0x5f
     end
 
     private def decimal_digit?(codepoint : Int32) : Bool

@@ -5,10 +5,12 @@ module AdamasV2
     @session : ParseSession
     @expressions : ExpressionParser
     @layout : SyntaxSourceLayout
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
       @layout = SyntaxSourceLayout.new(@session.revision)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def handles?(token : ParseToken) : Bool
@@ -39,6 +41,7 @@ module AdamasV2
           if rhs_token.kind.double_colon?
             @expressions.parse_path("nominal constant value")
           else
+            @transfer_entry_guard.reject_leading_transfer!(StatementContext::NominalBody, "nominal constant initializer")
             @expressions.parse(StatementContext::NominalBody)
           end
         end

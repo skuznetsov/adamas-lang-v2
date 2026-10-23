@@ -453,9 +453,11 @@ module AdamasV2
         return body.children.empty? && body.span.start_byte == next_start && body.span.end_byte == next_start &&
           has_required_separator?(preceding_end, next_start)
       end
-      return false unless body.span.start_byte < body.span.end_byte &&
+      body_consumed_end = @layout.expression_consumed_end(body, @nodes)
+      return false unless body.span.start_byte < body.span.end_byte && body_consumed_end &&
+                          body.span.end_byte <= body_consumed_end && body_consumed_end <= next_start &&
                           has_required_separator?(preceding_end, body.span.start_byte) &&
-                          has_required_separator?(body.span.end_byte, next_start)
+                          has_required_separator?(body_consumed_end, next_start)
 
       true
     end

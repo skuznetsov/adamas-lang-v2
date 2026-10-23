@@ -478,6 +478,12 @@ module AdamasV2
             return false
           end
           node.children.each { |child| pending << child }
+        when .break?, .next?
+          # Common Break/Next atoms are valid Proc-body expressions. Their
+          # source shape is checked per node, and operand-slot restrictions
+          # are enforced by the source-role validator.
+          return false if node.children.size > 1
+          node.children.each { |child| pending << child }
         when .call_with_block?
           return false unless admitted_brace_call_block?(node)
           call = resolve_ref(node.children[0])

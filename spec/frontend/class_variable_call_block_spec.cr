@@ -707,7 +707,7 @@ describe "class-variable compound assignment in receiver-call blocks" do
     result.root.should be_nil
   end
 
-  it "keeps the full operator-assignment source tree-free at its first unadmitted transfer" do
+  it "keeps the full operator-assignment source tree-free at its first unadmitted generic application" do
     source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
     source_bytes = File.read(source_path).to_slice.dup
     source_bytes.size.should eq(9300)
@@ -729,10 +729,10 @@ describe "class-variable compound assignment in receiver-call blocks" do
     result.root.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.range.start_byte.should eq(641_i64)
-    issue.range.end_byte.should eq(645_i64)
-    class_variable_call_block_text(revision, issue.range).should eq("next")
-    issue.message.should eq("Break/Next is outside an admitted method body or callback body")
+    issue.range.start_byte.should eq(1237_i64)
+    issue.range.end_byte.should eq(1249_i64)
+    class_variable_call_block_text(revision, issue.range).should eq("Array(Int32)")
+    issue.message.should eq("GenericApplication Assign edge must be a measured local or instance-variable initializer RHS")
   end
 
   it "admits the source-authenticated receiver-free loop method after the earlier transfer guard" do

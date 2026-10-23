@@ -2,7 +2,12 @@ module AdamasV2
   # Rechecks nonempty-array child order and separators against scanner events
   # from the exact source revision used by the syntax tree.
   private class NonemptyArrayLiteralValidator
-    def initialize(@revision : SourceRevision, @source_index : DelimitedListSourceIndex)
+    def initialize(
+      @revision : SourceRevision,
+      @source_index : DelimitedListSourceIndex,
+      @layout : SyntaxSourceLayout,
+      @nodes : Array(SyntaxNode),
+    )
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
@@ -20,11 +25,12 @@ module AdamasV2
       previous_end = node.span.start_byte
       children.each do |child|
         child.span.validate_for!(@revision)
-        unless child.span.start_byte >= previous_end && child.span.start_byte < child.span.end_byte &&
-               child.span.end_byte < node.span.end_byte
+        consumed_end = expression_consumed_end(child)
+        unless consumed_end && child.span.start_byte >= previous_end && child.span.start_byte < child.span.end_byte &&
+               child.span.end_byte < node.span.end_byte && consumed_end <= node.span.end_byte - 1
           raise ArgumentError.new("NonemptyArrayLiteral children must be nonempty, source ordered, and contained by its brackets")
         end
-        previous_end = child.span.end_byte
+        previous_end = consumed_end
       end
 
       first = children.first
@@ -34,7 +40,8 @@ module AdamasV2
       valid_brackets = valid_span && @source_index.valid_bracket_pair?(node.span.start_byte, closing_start)
       valid_leading_gap = valid_brackets && @source_index.trivia_corridor?(node.span.start_byte + 1, first.span.start_byte)
       valid_child_gaps = valid_leading_gap && valid_child_gaps?(children)
-      valid_trailing_gap = valid_child_gaps && valid_trailing_gap?(last.span.end_byte, closing_start)
+      last_end = expression_consumed_end(last)
+      valid_trailing_gap = valid_child_gaps && last_end && valid_trailing_gap?(last_end, closing_start)
       unless valid_trailing_gap
         raise ArgumentError.new("NonemptyArrayLiteral requires source-owned brackets and exact comma/trivia gaps")
       end
@@ -66,8 +73,15 @@ module AdamasV2
       return true if children.size == 1
 
       children.each_cons(2).all? do |pair|
-        @source_index.comma_gap?(pair[0].span.end_byte, pair[1].span.start_byte, trailing: false)
+        consumed_end = expression_consumed_end(pair[0])
+        consumed_end && @source_index.comma_gap?(consumed_end, pair[1].span.start_byte, trailing: false)
       end
+    end
+
+    private def expression_consumed_end(node : SyntaxNode) : Int64?
+      consumed_end = @layout.expression_consumed_end(node, @nodes)
+      return nil unless consumed_end && node.span.end_byte <= consumed_end && consumed_end <= @revision.byte_size
+      consumed_end
     end
 
     private def valid_trailing_gap?(start_byte : Int64, finish_byte : Int64) : Bool

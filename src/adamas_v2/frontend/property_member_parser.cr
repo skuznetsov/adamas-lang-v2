@@ -4,9 +4,11 @@ module AdamasV2
   private class PropertyMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def handles?(token : ParseToken) : Bool
@@ -144,6 +146,7 @@ module AdamasV2
           @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
         end
 
+        @transfer_entry_guard.reject_leading_transfer!(StatementContext::NominalBody, "Property initializer")
         @expressions.parse(StatementContext::NominalBody)
       end
     end

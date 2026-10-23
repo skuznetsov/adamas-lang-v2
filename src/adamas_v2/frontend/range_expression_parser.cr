@@ -5,11 +5,13 @@ module AdamasV2
   private class RangeExpressionParser
     @session : ParseSession
     @materialize : Proc(ExpressionValue, NodeRef)
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @materialize : Proc(ExpressionValue, NodeRef))
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
-    def parse(&parse_endpoint : -> ExpressionValue) : ExpressionValue
+    def parse(context : StatementContext, &parse_endpoint : -> ExpressionValue) : ExpressionValue
       initial_operator = range_operator?(@session.current_token)
       endpoint = if initial_operator
                    nil
@@ -30,10 +32,12 @@ module AdamasV2
         break unless range_operator?(operator)
         operator = operator.not_nil!
         @session.consume_item
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "range receiver")
 
         right = if endpoint_terminator?(@session.current_item)
                   nop_at(operator.span.end_byte)
                 else
+                  @transfer_entry_guard.reject_leading_transfer!(context, "range endpoint")
                   @materialize.call(yield)
                 end
 

@@ -4,9 +4,11 @@ module AdamasV2
   # helper cannot manufacture statement-slot or nested-expression grants.
   private class TypedLocalDeclarationParser
     @layout : SyntaxSourceLayout
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
       @layout = SyntaxSourceLayout.new(@session.revision)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(target : ParseToken, context : StatementContext, &parse_expression : StatementContext -> NodeRef) : NodeRef
@@ -51,6 +53,7 @@ module AdamasV2
         item = @session.expression_start_item(context).as(ParseTrivia)
         @session.unsupported(item.span, "typed local initializer must remain on one source line")
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "typed local initializer")
       initializer = yield context
       initializer_span = @session.span_for(initializer)
       declaration_span = @session.source_span(target.span.start_byte, initializer_span.end_byte)

@@ -1,6 +1,10 @@
 module AdamasV2
   private class SyntaxNodeCallableValidator
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      @nodes : Array(SyntaxNode),
+    )
     end
 
     def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
@@ -183,9 +187,29 @@ module AdamasV2
       return false unless signature.start_byte >= name_span.end_byte && signature.end_byte <= body.span.start_byte
       return false unless @layout.skip_control_separators(signature.end_byte, body.span.start_byte) == body.span.start_byte
 
-      body_end = body.children.empty? ? body.span.end_byte : body.span.end_byte
+      body_end = method_body_consumed_end(body)
+      return false unless body_end
       return false unless body_end <= end_span.start_byte
       @layout.skip_control_separators(body_end, end_span.start_byte) == end_span.start_byte
+    end
+
+    private def method_body_consumed_end(body : SyntaxNode) : Int64?
+      return body.span.end_byte if body.children.empty?
+      return nil unless body.children.size == 1
+
+      expression = node_for(body.children.first)
+      return nil unless expression && expression.span.start_byte == body.span.start_byte &&
+                        expression.span.end_byte == body.span.end_byte
+      consumed_end = @layout.expression_consumed_end(expression, @nodes)
+      return nil unless consumed_end && expression.span.end_byte <= consumed_end && consumed_end <= @revision.byte_size
+      consumed_end
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode?
+      index = ref.index.to_i32
+      return nil if index < 0 || index >= @nodes.size
+      node = @nodes[index]?
+      node if node && node.ref == ref
     end
 
     private def valid_method_signature_layout?(

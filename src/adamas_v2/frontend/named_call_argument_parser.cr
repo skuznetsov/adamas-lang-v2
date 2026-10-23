@@ -25,7 +25,7 @@ module AdamasV2
 
     def named_argument_ahead? : Bool
       key = @session.current_token
-      return false unless key && key.kind.identifier?
+      return false unless key && named_key_token?(key)
 
       # Crystal recognizes a named key only when its colon starts immediately
       # after the identifier. Select TypeColon later, after this source check.
@@ -40,9 +40,9 @@ module AdamasV2
 
     def parse(&parse_value : -> NodeRef) : NodeRef
       key = @session.current_token
-      unless key && key.kind.identifier? && named_argument_ahead?
+      unless key && named_key_token?(key) && named_argument_ahead?
         item = @session.current_item
-        @session.unsupported(item ? item.span : @session.eof_span, "expected an identifier-key named argument")
+        @session.unsupported(item ? item.span : @session.eof_span, "expected a named argument key")
       end
       if @names.includes?(key.value)
         @session.unsupported(key.span, "duplicate named call argument '#{key.value}'")
@@ -50,7 +50,7 @@ module AdamasV2
 
       @session.with_scan_decision(LexScanDecision::TypeColon) do
         rescanned_key = @session.current_token
-        unless rescanned_key && rescanned_key.kind.identifier? && rescanned_key.span.start_byte == key.span.start_byte &&
+        unless rescanned_key && named_key_token?(rescanned_key) && rescanned_key.span.start_byte == key.span.start_byte &&
                rescanned_key.span.end_byte == key.span.end_byte && rescanned_key.value == key.value
           @session.unsupported(key.span, "named argument key changed while selecting its colon")
         end
@@ -100,6 +100,11 @@ module AdamasV2
         @session.consume_item
       end
       @session.skip_horizontal_and_comments
+    end
+
+    private def named_key_token?(token : ParseToken) : Bool
+      token.kind.identifier? ||
+        (token.kind.keyword? && token.value.in?("break", "next") && @session.keyword_colon_space_follows?(token))
     end
   end
 end

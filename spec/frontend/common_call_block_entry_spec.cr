@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "digest/sha256"
 
 private def common_call_block_entry_parse(source : String, label : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -180,11 +181,48 @@ describe "common call-block statement entry" do
     tree.resolve(method_block.children.first).name.should eq("value")
   end
 
+  it "admits a root callback Next with exact CallWithBlock, Block, and transfer edges" do
+    source = "work do\n  next\nend\n"
+    Digest::SHA256.hexdigest(source).should eq("3adbc9b07c91fceb4a381f91ad658ba56bc5e7b73db6abe740ea66a44a464203")
+    result = common_call_block_entry_complete!(source, "root-callback-next-pin-measured")
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(result.root.not_nil!)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    wrapper.ref.should eq(tree.root), "root resolves immutably"
+    wrapper.children.size.should eq(2)
+
+    call_ref, block_ref = wrapper.children
+    call = tree.resolve(call_ref)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("work")
+    call.children.should be_empty
+    common_call_block_entry_text(result, call.span).should eq("work")
+
+    block = tree.resolve(block_ref)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    common_call_block_entry_text(result, block.span).should eq("do\n  next\nend")
+
+    transfer_ref = block.children.first
+    transfer = tree.resolve(transfer_ref)
+    transfer.kind.should eq(AdamasV2::SyntaxNodeKind::Next)
+    transfer.children.should be_empty
+    transfer.ref.should eq(tree.resolve(transfer_ref).ref)
+    transfer_start = source.index("next").not_nil!.to_i64
+    transfer.span.start_byte.should eq(transfer_start)
+    transfer.span.end_byte.should eq(transfer_start + "next".bytesize)
+    common_call_block_entry_text(result, transfer.span).should eq("next")
+
+    common_call_block_entry_text(result, wrapper.span).should eq(source.rstrip)
+    tree.resolve(call_ref).ref.should eq(call_ref)
+    tree.resolve(block_ref).ref.should eq(block_ref)
+    tree.resolve(transfer_ref).ref.should eq(transfer_ref)
+  end
+
   controls = [
     {"return", "return 1", "return"},
     {"super", "super()", "super"},
     {"yield", "yield", "yield"},
-    {"next", "next", "next"},
   ] of Tuple(String, String, String)
 
   controls.each do |label, body, diagnostic_text|

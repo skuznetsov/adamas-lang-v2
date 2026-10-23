@@ -30,7 +30,7 @@ module AdamasV2
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
-      @proc_literal_validator = ProcLiteralShapeValidator.new(revision)
+      @proc_literal_validator = ProcLiteralShapeValidator.new(revision, nodes)
       @symbol_literal_validator = SymbolLiteralShapeValidator.new(revision)
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
       @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(revision)
@@ -39,14 +39,14 @@ module AdamasV2
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
-      @ternary_validator = TernaryShapeValidator.new(revision, layout)
-      @case_validator = CaseWhenOwnershipValidator.new(revision)
+      @ternary_validator = TernaryShapeValidator.new(revision, layout, nodes)
+      @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
       @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout, typed_literal_source_index)
       delimited_list_source_index = DelimitedListSourceIndex.new(revision)
-      @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index)
-      @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index)
-      @nonempty_hash_validator = NonemptyHashLiteralValidator.new(revision, delimited_list_source_index)
+      @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
+      @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
+      @nonempty_hash_validator = NonemptyHashLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @expression_validator = SyntaxNodeExpressionValidator.new(
         revision,
         layout,
@@ -55,7 +55,7 @@ module AdamasV2
         @prefix_loop_source_shape_validator
       )
       @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
-      @callable_validator = SyntaxNodeCallableValidator.new(revision, layout)
+      @callable_validator = SyntaxNodeCallableValidator.new(revision, layout, nodes)
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil

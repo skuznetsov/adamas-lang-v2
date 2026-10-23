@@ -43,23 +43,26 @@ module AdamasV2
       return false unless node.children.size == 2 && plain_loop_node?(node)
       condition = node_for(node.children[0])
       body = node_for(node.children[1])
-      return false unless condition && body && condition.ref != body.ref &&
+      condition_consumed_end = condition.try { |candidate| @layout.expression_consumed_end(candidate, @nodes) }
+      body_consumed_end = body.try { |candidate| @layout.expression_consumed_end(candidate, @nodes) }
+      return false unless condition && body && condition_consumed_end && body_consumed_end && condition.ref != body.ref &&
+                          condition.span.end_byte <= condition_consumed_end && condition_consumed_end <= body.span.start_byte &&
                           condition.span.start_byte >= fact.keyword_end_byte &&
                           condition.span.start_byte < condition.span.end_byte &&
                           condition.span.end_byte <= body.span.start_byte &&
                           body.span.start_byte >= fact.keyword_end_byte &&
-                          body.span.end_byte <= fact.end_start_byte &&
-                          condition.span.start_byte >= scope_start && body.span.end_byte <= scope_end &&
+                          body_consumed_end <= fact.end_start_byte &&
+                          condition.span.start_byte >= scope_start && body_consumed_end <= scope_end &&
                           @layout.skip_complete_syntax_trivia(fact.keyword_end_byte, condition.span.start_byte) == condition.span.start_byte
 
       if body.kind.nop?
         return empty_body_at_end?(body, fact.end_start_byte) &&
-          @layout.complete_statement_separator_gap?(condition.span.end_byte, fact.end_start_byte)
+          @layout.complete_statement_separator_gap?(condition_consumed_end, fact.end_start_byte)
       end
 
       body.span.start_byte < body.span.end_byte &&
-        @layout.complete_statement_separator_gap?(condition.span.end_byte, body.span.start_byte) &&
-        @layout.complete_statement_separator_gap?(body.span.end_byte, fact.end_start_byte)
+        @layout.complete_statement_separator_gap?(condition_consumed_end, body.span.start_byte) &&
+        @layout.complete_statement_separator_gap?(body_consumed_end, fact.end_start_byte)
     end
 
     private def plain_loop_node?(node : SyntaxNode) : Bool

@@ -12,6 +12,14 @@ private def direct_self_while_transfer_text(result : AdamasV2::ParseResult, span
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def direct_self_while_transfer_descendant?(tree : AdamasV2::SyntaxTree, ancestor : AdamasV2::SyntaxNode, target : AdamasV2::SyntaxNode) : Bool
+  return true if ancestor.ref == target.ref
+
+  ancestor.children.any? do |child|
+    direct_self_while_transfer_descendant?(tree, tree.resolve(child), target)
+  end
+end
+
 private def direct_self_while_transfer_rebase(
   result : AdamasV2::ParseResult,
   label : String,
@@ -60,11 +68,20 @@ private def direct_self_while_transfer_rebase(
   arena.finish(refs[tree.root.index.to_i])
 end
 
-private def direct_self_while_transfer_assert_rejected(source : String, label : String) : Nil
+private def direct_self_while_transfer_assert_rejected_at(
+  source : String,
+  label : String,
+  marker : String,
+) : Nil
   result = direct_self_while_transfer_parse(source, label)
-  result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
   result.tree.should be_nil
   result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.range.should be_a(AdamasV2::SourceSpan)
+  span = issue.range.as(AdamasV2::SourceSpan)
+  span.validate_for!(result.revision)
+  direct_self_while_transfer_text(result, span).should eq(marker)
 end
 
 private def direct_self_while_simple_branch_fixture(branch : String, label : String) : AdamasV2::ParseResult
@@ -184,7 +201,7 @@ describe "direct-self nominal While Break and Next" do
     tree.nodes.count(&.kind.unless?).should eq(1)
   end
 
-  it "keeps direct-self transfers outside the While body owner route" do
+  it "admits direct-self Break outside While and rejects transfer values in expression-only slots" do
     outside_while = <<-CRYSTAL
       module LoopTransferOutsideWhileProbe
         def self.walk(index : Int32) : Tuple(Int32, Int32)?
@@ -192,7 +209,12 @@ describe "direct-self nominal While Break and Next" do
         end
       end
       CRYSTAL
-    direct_self_while_transfer_assert_rejected(outside_while, "outside-while")
+    outside_result = direct_self_while_transfer_parse(outside_while, "outside-while")
+    outside_result.status.should eq(AdamasV2::ParseStatus::Complete), outside_result.issue.try(&.message)
+    outside_tree = outside_result.tree.not_nil!
+    outside_break = outside_tree.nodes.find(&.kind.break?).not_nil!
+    outside_break.children.should be_empty
+    direct_self_while_transfer_text(outside_result, outside_break.span).should eq("break")
 
     while_condition = <<-CRYSTAL
       module LoopTransferConditionProbe
@@ -203,7 +225,7 @@ describe "direct-self nominal While Break and Next" do
         end
       end
       CRYSTAL
-    direct_self_while_transfer_assert_rejected(while_condition, "while-condition")
+    direct_self_while_transfer_assert_rejected_at(while_condition, "while-condition", "break")
 
     assignment_rhs = <<-CRYSTAL
       module LoopTransferAssignmentProbe
@@ -216,7 +238,7 @@ describe "direct-self nominal While Break and Next" do
         end
       end
       CRYSTAL
-    direct_self_while_transfer_assert_rejected(assignment_rhs, "assignment-rhs")
+    direct_self_while_transfer_assert_rejected_at(assignment_rhs, "assignment-rhs", "break")
   end
 
   it "authenticates direct-self method and While source separators and the matching end" do
@@ -445,7 +467,7 @@ describe "direct-self nominal While Break and Next" do
     end
   end
 
-  it "admits callback While transfers while retaining outer-control and Proc refusals" do
+  it "composes transfers under existing control hosts and keeps the Proc host limit" do
     outer_if = "module LoopTransferOuterIfProbe\n" +
                "  def self.walk(index : Int32) : Tuple(Int32, Int32)?\n" +
                "    if index > 0\n" +
@@ -487,12 +509,36 @@ describe "direct-self nominal While Break and Next" do
                  "end\n"
 
     {
-      {"outer-if", outer_if},
-      {"case", case_owner},
-      {"proc", proc_owner},
-    }.each do |label, source|
-      direct_self_while_transfer_assert_rejected(source, "wrong-owner-#{label}")
+      {"outer-if", outer_if, AdamasV2::SyntaxNodeKind::If, "if index > 0"},
+      {"case", case_owner, AdamasV2::SyntaxNodeKind::Case, "case index"},
+    }.each do |label, source, host_kind, host_source|
+      result = direct_self_while_transfer_parse(source, "enclosing-host-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      host = tree.nodes.find { |node| node.kind == host_kind }.not_nil!
+      loop_node = tree.nodes.find(&.kind.while?).not_nil!
+      transfer = tree.nodes.find(&.kind.break?).not_nil!
+      direct_self_while_transfer_text(result, host.span).should contain(host_source)
+      direct_self_while_transfer_text(result, loop_node.span).should contain("while true")
+      direct_self_while_transfer_text(result, transfer.span).should eq("break")
+      direct_self_while_transfer_descendant?(tree, host, loop_node).should be_true
+      direct_self_while_transfer_descendant?(tree, loop_node, transfer).should be_true
+      (loop_node.span.start_byte >= host.span.start_byte).should be_true
+      (loop_node.span.end_byte <= host.span.end_byte).should be_true
+      (transfer.span.start_byte >= loop_node.span.start_byte).should be_true
+      (transfer.span.end_byte <= loop_node.span.end_byte).should be_true
     end
+
+    proc_result = direct_self_while_transfer_parse(proc_owner, "enclosing-host-proc")
+    proc_result.status.should eq(AdamasV2::ParseStatus::Unsupported), proc_result.issue.try(&.message)
+    proc_result.tree.should be_nil
+    proc_result.root.should be_nil
+    proc_issue = proc_result.issue.not_nil!
+    proc_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    proc_issue.message.should eq("function-pointer Proc syntax is outside the Proc-literal slice")
+    proc_issue.range.should be_a(AdamasV2::SourceSpan)
+    direct_self_while_transfer_text(proc_result, proc_issue.range.as(AdamasV2::SourceSpan)).should eq("{")
 
     callback_result = direct_self_while_transfer_parse(callback_owner, "callback-while-transfer")
     callback_result.status.should eq(AdamasV2::ParseStatus::Complete), callback_result.issue.try(&.message)

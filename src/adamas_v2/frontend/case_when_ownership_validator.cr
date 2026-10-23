@@ -1,8 +1,11 @@
 module AdamasV2
   # Owns local Case/When source-shape and structural ownership laws.
   private class CaseWhenOwnershipValidator
-    def initialize(@revision : SourceRevision)
-      @layout = SyntaxSourceLayout.new(@revision)
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      @nodes : Array(SyntaxNode),
+    )
     end
 
     def validate_shape!(input : SyntaxNodeShapeInput) : Nil
@@ -111,19 +114,22 @@ module AdamasV2
         raise ArgumentError.new("Case requires one or more ordered WhenArm children and an optional final ElseArm")
       end
 
-      prior_end = children.first.span.end_byte
+      prior_end = expression_consumed_end(children.first)
+      raise ArgumentError.new("Case subject has no authenticated consumed extent") unless prior_end
       arms.each do |arm|
         unless arm.span.start_byte > prior_end && gap_has_line_break?(prior_end, arm.span.start_byte)
           raise ArgumentError.new("Case subject and arms require source-owned line separators")
         end
-        prior_end = arm.span.end_byte
+        prior_end = when_arm_consumed_end(arm)
+        raise ArgumentError.new("WhenArm has no authenticated consumed extent") unless prior_end
       end
       if optional_else
         else_arm = children.last
         unless else_arm.span.start_byte > prior_end && gap_has_line_break?(prior_end, else_arm.span.start_byte)
           raise ArgumentError.new("Case ElseArm must follow its WhenArm children on a new line")
         end
-        prior_end = else_arm.span.end_byte
+        prior_end = statement_container_consumed_end(else_arm)
+        raise ArgumentError.new("ElseArm has no authenticated consumed extent") unless prior_end
       end
       unless prior_end < ending.start_byte && gap_has_line_break?(prior_end, ending.start_byte)
         raise ArgumentError.new("Case requires a line separator before its closing end")
@@ -131,17 +137,17 @@ module AdamasV2
     end
 
     private def validate_when_arm!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      header_end = children[0]?.try(&.span.end_byte)
+      header_end = children[0]?.try { |header| when_header_consumed_end(header) }
       body_start = children[1]?.try(&.span.start_byte)
       inline_then = if header_end && body_start
                       inline_then_gap?(header_end, body_start)
                     else
                       false
                     end
-      unless plain_wrapper?(node) && children.size == 2 && children[0].kind.when_header? &&
+      unless header_end && plain_wrapper?(node) && children.size == 2 && children[0].kind.when_header? &&
              children[1].kind.when_body? && node.span.start_byte == children[0].span.start_byte &&
              node.span.end_byte == children[1].span.end_byte &&
-             (gap_has_line_break?(children[0].span.end_byte, children[1].span.start_byte) ||
+             (gap_has_line_break?(header_end, children[1].span.start_byte) ||
              (inline_then && children[1].children.size == 1))
         raise ArgumentError.new("WhenArm requires one source-owned WhenHeader and following WhenBody")
       end
@@ -163,7 +169,8 @@ module AdamasV2
         next if index == children.size - 1
 
         next_condition = children[index + 1]
-        comma = @layout.skip_horizontal_only(condition.span.end_byte, next_condition.span.start_byte)
+        condition_end = expression_consumed_end(condition)
+        comma = condition_end.try { |finish| @layout.skip_horizontal_only(finish, next_condition.span.start_byte) }
         unless comma && comma < next_condition.span.start_byte && @revision.byte_at(comma) == ','.ord.to_u8 &&
                @layout.skip_complete_syntax_trivia(comma + 1, next_condition.span.start_byte) == next_condition.span.start_byte
           raise ArgumentError.new("WhenHeader conditions must be separated by source-owned commas")
@@ -211,10 +218,58 @@ module AdamasV2
         next if index == children.size - 1
 
         following = children[index + 1]
-        unless gap_has_line_break?(child.span.end_byte, following.span.start_byte)
+        child_end = expression_consumed_end(child)
+        unless child_end && child.span.end_byte <= child_end && child_end <= following.span.start_byte &&
+               gap_has_line_break?(child_end, following.span.start_byte)
           raise ArgumentError.new("#{label} statements require source-owned line separators")
         end
       end
+    end
+
+    private def when_header_consumed_end(header : SyntaxNode) : Int64?
+      return nil unless header.kind.when_header?
+      last_condition_ref = header.children.last?
+      return header.span.end_byte unless last_condition_ref
+      last_condition = node_for(last_condition_ref)
+      return nil unless last_condition && last_condition.span.end_byte == header.span.end_byte
+      expression_consumed_end(last_condition)
+    end
+
+    private def when_arm_consumed_end(arm : SyntaxNode) : Int64?
+      return nil unless arm.kind.when_arm? && arm.children.size == 2
+      body = node_for(arm.children[1])
+      return nil unless body && body.kind.when_body? && body.span.end_byte == arm.span.end_byte
+      statement_container_consumed_end(body)
+    end
+
+    private def statement_container_consumed_end(container : SyntaxNode) : Int64?
+      return nil if container.children.empty?
+      first = node_for(container.children.first)
+      last = node_for(container.children.last)
+      return nil unless first && last && last.span.end_byte == container.span.end_byte
+      if container.kind.when_body?
+        return nil unless first.span.start_byte == container.span.start_byte
+      elsif container.kind.else_arm?
+        keyword = container.name_span
+        return nil unless keyword && keyword.start_byte == container.span.start_byte &&
+                          keyword.end_byte <= first.span.start_byte
+      else
+        return nil
+      end
+      expression_consumed_end(last)
+    end
+
+    private def expression_consumed_end(node : SyntaxNode) : Int64?
+      consumed_end = @layout.expression_consumed_end(node, @nodes)
+      return nil unless consumed_end && node.span.end_byte <= consumed_end && consumed_end <= @revision.byte_size
+      consumed_end
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode?
+      index = ref.index.to_i32
+      return nil if index < 0 || index >= @nodes.size
+      node = @nodes[index]?
+      node if node && node.ref == ref
     end
 
     private def parent_node(index : Int32, nodes : Array(SyntaxNode), parent_index : Array(Int32)) : SyntaxNode?

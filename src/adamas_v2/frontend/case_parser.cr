@@ -3,8 +3,10 @@ module AdamasV2
   # the existing expression/assignment routes and a Case-arm continuation.
   private class CaseParser
     @session : ParseSession
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(
@@ -19,6 +21,7 @@ module AdamasV2
         @session.consume_item
         @session.skip_horizontal_and_comments
         reject_subjectless_case!(context)
+        @transfer_entry_guard.reject_leading_transfer!(context, "case subject")
         subject = subject_parser.call(context)
         if @session.empty_typed_hash_case_subject?(subject)
           @session.unsupported(@session.span_for(subject), "empty typed hashes are outside Case subject slots")
@@ -140,6 +143,7 @@ module AdamasV2
           end
         end
 
+        @transfer_entry_guard.reject_leading_transfer!(context, "when condition")
         condition = expressions.call(context)
         conditions << condition
         @session.skip_horizontal_and_comments

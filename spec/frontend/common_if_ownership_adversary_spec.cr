@@ -210,8 +210,9 @@ private def common_if_adversary_layout_controls(
   {postfix, block}
 end
 
-# These are candidate policy controls only. Their Pin syntax behavior is unmeasured;
-# no case below is described as Pin syntax-invalid or semantically invalid.
+# Pin 1.21.1 Parser.parse attempt 11 confirms the assignment-RHS If forms below.
+# Direct Break/Next conditions remain tree-free refusals in this parser slice;
+# these assertions make no lowering, destination, or runtime claim.
 private IF_ADVERSARY_TRANSFER_POLICY_SOURCES = {
   "condition-break" => <<-CRYSTAL,
     class IfAdversaryConditionBreak
@@ -436,7 +437,7 @@ describe "common If/Unless adversarial ownership and geometry" do
     outcome.should eq("accepted by SyntaxTree seal")
   end
 
-  it "rejects a source-authentic If carrying real loop transfers when its block end_span is nil" do
+  it "preserves source-authenticated If body transfers when the redundant block end_span is nil" do
     parsed = common_if_adversary_parse(common_if_adversary_positive_transfer_source, "legacy-transfer-nil-end-observation")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!
@@ -444,12 +445,61 @@ describe "common If/Unless adversarial ownership and geometry" do
     while_node.children.size.should eq(2)
     control = tree.resolve(while_node.children[1])
     control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
-    control.children[1].should eq(tree.nodes.find(&.kind.break?).not_nil!.ref)
-    control.children[2].should eq(tree.nodes.find(&.kind.next?).not_nil!.ref)
-    common_if_adversary_rebase_tree(tree, "legacy-transfer-nil-end-authentic-control")
+    control.children.size.should eq(3)
+    common_if_adversary_text(parsed.revision, tree.resolve(control.children[0]).span).should eq("ready")
+    break_node = tree.resolve(control.children[1])
+    next_node = tree.resolve(control.children[2])
+    break_node.kind.should eq(AdamasV2::SyntaxNodeKind::Break)
+    next_node.kind.should eq(AdamasV2::SyntaxNodeKind::Next)
+    common_if_adversary_text(parsed.revision, break_node.span).should eq("break")
+    common_if_adversary_text(parsed.revision, next_node.span).should eq("next")
+    (break_node.span.end_byte - break_node.span.start_byte).should eq("break".bytesize.to_i64)
+    (next_node.span.end_byte - next_node.span.start_byte).should eq("next".bytesize.to_i64)
 
-    outcome = common_if_adversary_nil_end_outcome(tree, "legacy-transfer-nil-end-observation", control)
-    outcome.should eq("rejected at first tree guard: Break/Next requires an authenticated method statement, loop body, or callback body owner")
+    authentic_end = control.end_span.not_nil!
+    common_if_adversary_text(parsed.revision, authentic_end).should eq("end")
+    authentic_end.start_byte.should eq(control.span.end_byte - "end".bytesize.to_i64)
+    authentic_end.end_byte.should eq(control.span.end_byte)
+    control_text = common_if_adversary_text(parsed.revision, control.span)
+    control_text.should eq("if ready\n        break\n      else\n        next\n      end")
+    else_start = control.span.start_byte + control_text.index("else").not_nil!.to_i64
+    else_span = AdamasV2::SourceSpan.new(parsed.revision, else_start, else_start + "else".bytesize.to_i64)
+    common_if_adversary_text(parsed.revision, else_span).should eq("else")
+    break_node.span.end_byte.should be <= else_span.start_byte
+    else_span.end_byte.should be <= next_node.span.start_byte
+
+    ends = Hash(Int32, AdamasV2::SourceSpan?).new
+    ends[control.ref.index.to_i32] = nil
+    rebased = common_if_adversary_rebase_tree(
+      tree,
+      "legacy-transfer-nil-end-authentic-control",
+      end_span_overrides: ends
+    )
+    rebased_while = rebased.nodes.find { |node| node.kind.while? }.not_nil!
+    rebased_while.children.size.should eq(2)
+    common_if_adversary_text(rebased.revision, rebased.resolve(rebased_while.children[0]).span).should eq("ready")
+    rebased_if = rebased.resolve(rebased_while.children[1])
+    rebased_if.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    rebased_if.end_span.should be_nil
+    rebased_if.span.start_byte.should eq(control.span.start_byte)
+    rebased_if.span.end_byte.should eq(control.span.end_byte)
+    common_if_adversary_text(rebased.revision, rebased_if.span).should eq(control_text)
+    rebased_end = AdamasV2::SourceSpan.new(
+      rebased.revision,
+      rebased_if.span.end_byte - "end".bytesize.to_i64,
+      rebased_if.span.end_byte
+    )
+    common_if_adversary_text(rebased.revision, rebased_end).should eq("end")
+
+    common_if_adversary_text(rebased.revision, rebased.resolve(rebased_if.children[0]).span).should eq("ready")
+    rebased_break = rebased.resolve(rebased_if.children[1])
+    rebased_next = rebased.resolve(rebased_if.children[2])
+    rebased_break.kind.should eq(AdamasV2::SyntaxNodeKind::Break)
+    rebased_next.kind.should eq(AdamasV2::SyntaxNodeKind::Next)
+    common_if_adversary_text(rebased.revision, rebased_break.span).should eq("break")
+    common_if_adversary_text(rebased.revision, rebased_next.span).should eq("next")
+    rebased.resolve(rebased_if.children[1]).ref.should eq(rebased_break.ref)
+    rebased.resolve(rebased_if.children[2]).ref.should eq(rebased_next.ref)
   end
 
   it "admits source-owned Unless in the ordinary direct method-call argument slot" do
@@ -481,8 +531,9 @@ describe "common If/Unless adversarial ownership and geometry" do
     common_if_adversary_text(parsed.revision, tree.resolve(unless_node.children[2]).span).should eq("2")
   end
 
-  IF_ADVERSARY_TRANSFER_POLICY_SOURCES.each do |label, source|
-    it "keeps candidate policy control #{label} tree-free under an enclosing nominal While" do
+  {"condition-break", "condition-next"}.each do |label|
+    it "keeps direct #{label} tree-free under an enclosing nominal While" do
+      source = IF_ADVERSARY_TRANSFER_POLICY_SOURCES[label]
       parsed = common_if_adversary_parse(source, "transfer-policy-#{label}")
       parsed.status.should_not eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
       parsed.issue.should_not be_nil
@@ -491,7 +542,80 @@ describe "common If/Unless adversarial ownership and geometry" do
     end
   end
 
-  it "admits Break and Next only on the exact If body edges under While child 1" do
+  {
+    {"assignment-rhs-break", AdamasV2::SyntaxNodeKind::Break, "break"},
+    {"assignment-rhs-next", AdamasV2::SyntaxNodeKind::Next, "next"},
+  }.each do |label, transfer_kind, keyword|
+    it "preserves the Pin-parsed assignment-RHS If shape for #{keyword}" do
+      source = IF_ADVERSARY_TRANSFER_POLICY_SOURCES[label]
+      parsed = common_if_adversary_parse(source, "transfer-policy-#{label}")
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      parsed.issue.should be_nil
+      tree = parsed.tree.not_nil!
+      tree.resolve(tree.root).ref.should eq(tree.root)
+
+      expected_if = "if ready\n        #{keyword}\n      else\n        1\n      end"
+      while_node = tree.nodes.find(&.kind.while?).not_nil!
+      while_node.children.size.should eq(2)
+      condition = tree.resolve(while_node.children[0])
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      condition.name.should eq("ready")
+      while_node.end_span.should be_nil
+      while_text = common_if_adversary_text(parsed.revision, while_node.span)
+      expected_while = "while ready\n      result = #{expected_if}\n    end"
+      while_text.should eq(expected_while)
+      while_end_start = while_node.span.end_byte - "end".bytesize.to_i64
+      while_end = AdamasV2::SourceSpan.new(parsed.revision, while_end_start, while_node.span.end_byte)
+      common_if_adversary_text(parsed.revision, while_end).should eq("end")
+      while_node.span.end_byte.should eq(while_end.end_byte)
+      assignment = tree.resolve(while_node.children[1])
+      tree.resolve(while_node.children[1]).ref.should eq(assignment.ref)
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      assignment.children.size.should eq(2)
+      target = tree.resolve(assignment.children[0])
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("result")
+
+      conditional = tree.resolve(assignment.children[1])
+      conditional.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+      conditional.children.size.should eq(3)
+      conditional_condition = tree.resolve(conditional.children[0])
+      conditional_condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      conditional_condition.name.should eq("ready")
+      transfer = tree.resolve(conditional.children[1])
+      transfer.kind.should eq(transfer_kind)
+      common_if_adversary_text(parsed.revision, transfer.span).should eq(keyword)
+      (transfer.span.end_byte - transfer.span.start_byte).should eq(keyword.bytesize.to_i64)
+      alternative = tree.resolve(conditional.children[2])
+      alternative.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      common_if_adversary_text(parsed.revision, alternative.span).should eq("1")
+
+      common_if_adversary_text(parsed.revision, conditional.span).should eq(expected_if)
+      assignment_text = common_if_adversary_text(parsed.revision, assignment.span)
+      assignment_text.should eq("result = #{expected_if}")
+      assignment.span.end_byte.should eq(conditional.span.end_byte)
+      assignment.span.end_byte.should be < while_end.start_byte
+      tree.resolve(assignment.children[1]).ref.should eq(conditional.ref)
+      tree.resolve(conditional.children[1]).ref.should eq(transfer.ref)
+      ending = conditional.end_span.not_nil!
+      common_if_adversary_text(parsed.revision, ending).should eq("end")
+      ending.end_byte.should eq(conditional.span.end_byte)
+
+      rebased = common_if_adversary_rebase_tree(tree, "assignment-rhs-#{label}")
+      rebased_while = rebased.nodes.find(&.kind.while?).not_nil!
+      rebased_assignment = rebased.resolve(rebased_while.children[1])
+      rebased_assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+      rebased_if = rebased.resolve(rebased_assignment.children[1])
+      rebased_if.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+      rebased_transfer = rebased.resolve(rebased_if.children[1])
+      rebased_transfer.kind.should eq(transfer_kind)
+      rebased.resolve(rebased_assignment.children[1]).ref.should eq(rebased_if.ref)
+      rebased.resolve(rebased_if.children[1]).ref.should eq(rebased_transfer.ref)
+      common_if_adversary_text(rebased.revision, rebased_if.span).should eq(expected_if)
+    end
+  end
+
+  it "admits Break and Next on these exact If body edges under While child 1" do
     parsed = common_if_adversary_parse(common_if_adversary_positive_transfer_source, "positive-transfer-slots")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!

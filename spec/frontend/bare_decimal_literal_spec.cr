@@ -183,6 +183,71 @@ describe "bare decimal integer literals" do
     tokens.first.span.end_byte.should eq(5_i64)
   end
 
+  it "keeps a valid instance-variable member suffix outside a bare integer token" do
+    ["2.@value", "2.to_s.@value"].each do |source|
+      result = BareDecimalLiteralSpecSupport.parse(source)
+
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      read = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::ReadInstanceVar }.not_nil!
+      read.name.should eq("@value")
+      read.span.end_byte.should eq(source.bytesize.to_i64)
+      receiver = tree.resolve(read.children.first)
+      if source == "2.@value"
+        receiver.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        receiver.span.start_byte.should eq(0_i64)
+        receiver.span.end_byte.should eq(1_i64)
+      else
+        receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        receiver.name.should eq("to_s")
+      end
+    end
+  end
+
+  it "authenticates the numeric boundary against the current instance-variable start rule" do
+    [
+      {"2.@value", true},
+      {"2.@Upper", true},
+      {"2.@_value", false},
+      {"2.@", false},
+      {"2.@1", false},
+      {"2.@@value", false},
+    ].each do |item|
+      source = item[0]
+      expected = item[1]
+      if expected
+        tree = BareDecimalLiteralSpecSupport.number_tree(source, "2", "2", 2_i64)
+        tree.nodes.first.value.should eq("2")
+      else
+        expect_raises(ArgumentError, "NumberLiteral nodes require one typed source-matching integer payload and no children/name") do
+          BareDecimalLiteralSpecSupport.number_tree(source, "2", "2", 2_i64)
+        end
+      end
+    end
+  end
+
+  it "keeps malformed numeric instance-variable suffixes opaque" do
+    ["2.@", "2.@1", "2.@@value"].each do |source|
+      result = BareDecimalLiteralSpecSupport.parse(source)
+
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.range.start_byte.should eq(0_i64)
+      issue.range.end_byte.should eq(source.bytesize.to_i64)
+    end
+  end
+
+  it "preserves current unsupported member spellings without treating them as malformed source" do
+    ["2.@_value", "2.@Upper"].each do |source|
+      result = BareDecimalLiteralSpecSupport.parse(source)
+
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+    end
+  end
+
   it "authenticates integer endpoints while admitting common range parsing" do
     source = "1..2"
     parser_result = BareDecimalLiteralSpecSupport.parse(source)

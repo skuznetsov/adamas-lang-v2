@@ -19,7 +19,6 @@ module AdamasV2
     @has_is_a_predicate : Bool
     @has_generic_application_node : Bool
     @has_proc_literal_node : Bool
-    @has_loop_transfer_node : Bool
     @has_return_node : Bool
     @proc_literal_body_depth : Int32
     @loop_transfer_method_host : Bool
@@ -46,7 +45,6 @@ module AdamasV2
       @has_is_a_predicate = false
       @has_generic_application_node = false
       @has_proc_literal_node = false
-      @has_loop_transfer_node = false
       @has_return_node = false
       @proc_literal_body_depth = 0
       @loop_transfer_method_host = false
@@ -312,7 +310,6 @@ module AdamasV2
       @has_generic_application_node = true if kind.generic_application?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
-      @has_loop_transfer_node = true if kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next)
       @has_return_node = true if kind.return?
       ref
     end
@@ -510,10 +507,8 @@ module AdamasV2
       @loop_transfer_method_host && (@loop_transfer_direct_root || @loop_transfer_body_depth > 0 || @loop_transfer_callback_depth > 0)
     end
 
-    # Expression-position Case has no statement slot to carry loop-transfer
-    # authority. Seed its arm parser from the active method/body facts; the
-    # immutable LoopTransferOwnershipValidator still authenticates the exact
-    # published Case ancestry before a tree can escape.
+    # Expression-position Case has no statement slot to carry the active
+    # method/body facts needed to parse its arms.
     def loop_transfer_case_expression_authorized? : Bool
       loop_transfer_body_authorized? || (@loop_transfer_method_host && @loop_transfer_self_case_candidate)
     end
@@ -608,11 +603,6 @@ module AdamasV2
              exception_handler_owner
            ).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
-        end
-      end
-      if @has_loop_transfer_node
-        if offender = LoopTransferOwnershipValidator.new(@revision, nodes_snapshot, root).first_unadmitted
-          unsupported(offender.span, "Break/Next is outside an admitted method body or callback body")
         end
       end
       if @has_return_node

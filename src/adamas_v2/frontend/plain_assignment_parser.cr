@@ -20,10 +20,12 @@ module AdamasV2
     @session : ParseSession
     @index_writes : IndexWriteParser
     @index_reads : IndexReadParser
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession)
       @index_writes = IndexWriteParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(
@@ -67,6 +69,7 @@ module AdamasV2
       unless @session.raw_item_at(0)
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "assignment RHS")
 
       value = @session.with_nesting(assignment.span, "assignment RHS") do
         yield target, assignment, context

@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 281-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 305-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -76,6 +76,11 @@ binding and ownership remain candidate responsibilities.
 Candidate rows that were previously unsupported or incomparable may become
 matches as projection support grows. Offline tests pin the fixture prefix and
 the exact appended fixture IDs, paths, statuses, lengths, and source hashes.
+The current manifest appends 24 Break/Next fixtures to the measured 281-row
+corpus, for 305 fixtures total. The original 281 rows and their outcomes remain
+the historical prefix; the appended rows' parser statuses and comparison
+outcomes are pending measurement. Their comparison roles describe intent, not
+results.
 
 The new multi_assign node preserves separate ordered targets and values.
 Projection accepts only two or more plain Var targets and either one RHS value
@@ -96,9 +101,9 @@ multiline and semicolon boundaries, and Pin syntax-error controls for
 RHS-before-binding and surplus values. Their Pin statuses are descriptive
 fixture metadata; comparison outcomes are computed from the saved whole-root
 records. Rows 28–33 were appended after the 275-fixture run: one plain
-outer-postfix control and five grouped-postfix composition cases. These remain
-unmeasured pending the final 281-row gate. The raw Pin evidence and independent
-graph audit are retained under
+outer-postfix control and five grouped-postfix composition cases. Their
+outcomes were measured in the subsequent 281-row gate. The raw Pin evidence and
+independent graph audit are retained under
 /opt/mldata_ssd/adamas-v2/multi-target-assignment-raw-retention-20261022-01/free-def-host-release-20261022-01/pin-run-root/whole-ast-diff-qai9dzik
 (root-audit SHA-256
 b83aa446e633ce1f6d070135802e19ad01b849d4fc736c1b06fbab39caf4fe8d).
@@ -171,15 +176,16 @@ results and the observed working-tree HEAD. The current v11 probes and 27
 compound-assignment fixtures were added after that run. A later 275-fixture
 run measured those fixtures. Six rows (28–33) were appended afterward: one
 plain outer-postfix control and five grouped-postfix composition cases. They
-remain unmeasured pending the final 281-row gate. These historical results
-describe only the earlier 248-row corpus.
+were measured in the subsequent 281-row gate. These historical results
+describe only the earlier 248-row corpus; the current 24 appended Break/Next
+rows remain pending measurement.
 The earlier v7 projection and audited 166-row report remain historical
 evidence for their then-current corpus. These scoped results do not establish
 general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 281 fixtures have the match outcome.
+- 0: all 305 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -212,6 +218,9 @@ zero-to-many index arguments, distinct safe/ordinary forms, reserved names,
 receiver and block requirements, nested commas, and scalar-write exclusion.
 Offline Python tests also reject malformed array field sets, invalid element
 types, empty untyped arrays, and reordered array children.
+The 281-row fixture prefix and the 24 appended Break/Next rows have exact
+ordered-roster and source-byte assertions; fixture metadata does not establish
+their integrated comparison outcomes.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

@@ -394,7 +394,7 @@ describe "assignment RHS If ownership" do
       error = expect_raises(ArgumentError) do
         assignment_rhs_if_owner_forged_postfix_tree(source, label)
       end
-      error.message.should eq("named-call source index is incomplete")
+      error.message.should eq("if requires a validated postfix or legacy block layout")
     end
   end
 end

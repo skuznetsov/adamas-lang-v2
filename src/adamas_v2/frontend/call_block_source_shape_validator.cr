@@ -53,9 +53,14 @@ module AdamasV2
       ending = block.end_span
       return false unless ending && (brace ? code_token_matches?(ending, "}") : code_token_matches?(ending, "end"))
       opening_end = block.span.start_byte + (brace ? 1 : 2)
+      children_fit = block.children.all? do |ref|
+        child = node_for(ref)
+        consumed_end = expression_consumed_end(child)
+        consumed_end && child.span.end_byte <= consumed_end && consumed_end <= ending.start_byte
+      end
       return false unless code_token_matches?(block.span.start_byte, opening_end, brace ? "{" : "do") &&
                           block.span.end_byte == ending.end_byte && ending.start_byte >= opening_end &&
-                          block.children.all? { |ref| node_for(ref).span.end_byte <= ending.start_byte } &&
+                          children_fit &&
                           block_parameter_validator.valid_for?(block.span, block.block_parameters, block.header_span)
 
       body_start = block.header_span.try(&.end_byte) || opening_end
@@ -92,7 +97,9 @@ module AdamasV2
       cursor = first.start_byte
       arguments.each_with_index do |argument, index|
         return false unless argument.span.start_byte >= cursor
-        cursor = argument.span.end_byte
+        consumed_end = expression_consumed_end(argument)
+        return false unless consumed_end && consumed_end >= argument.span.end_byte
+        cursor = consumed_end
         next if index == arguments.size - 1
 
         next_argument = arguments[index + 1].span
@@ -192,7 +199,9 @@ module AdamasV2
         next_cursor = @layout.skip_complete_syntax_trivia(cursor, argument.span.start_byte)
         return false unless next_cursor == argument.span.start_byte &&
                             argument.span.start_byte < argument.span.end_byte && argument.span.end_byte <= close_byte
-        cursor = argument.span.end_byte
+        consumed_end = expression_consumed_end(argument)
+        return false unless consumed_end && consumed_end >= argument.span.end_byte && consumed_end <= close_byte
+        cursor = consumed_end
         next if index == arguments.size - 1
 
         comma = @layout.skip_horizontal_only(cursor, close_byte)
@@ -214,17 +223,24 @@ module AdamasV2
       return false if body_start > body_end
       cursor = body_start
       children.each_with_index do |child, index|
-        return false unless child.span.start_byte >= cursor && child.span.start_byte < child.span.end_byte &&
-                            child.span.end_byte <= body_end
+        consumed_end = expression_consumed_end(child)
+        return false unless consumed_end && child.span.start_byte >= cursor && child.span.start_byte < child.span.end_byte &&
+                            child.span.end_byte <= consumed_end && consumed_end <= body_end
         gap_matches = if index == 0
                         @layout.skip_complete_control_separators(cursor, child.span.start_byte) == child.span.start_byte
                       else
                         @layout.complete_statement_separator_gap?(cursor, child.span.start_byte)
                       end
         return false unless gap_matches
-        cursor = child.span.end_byte
+        cursor = consumed_end
       end
       @layout.skip_complete_control_separators(cursor, body_end) == body_end
+    end
+
+    private def expression_consumed_end(node : SyntaxNode) : Int64?
+      consumed_end = @layout.expression_consumed_end(node, @nodes)
+      return nil unless consumed_end && node.span.end_byte <= consumed_end && consumed_end <= @revision.byte_size
+      consumed_end
     end
 
     private def no_named_arguments?(call : SyntaxNode) : Bool

@@ -2,7 +2,12 @@ module AdamasV2
   # Rechecks nonempty-hash child order, pair markers, and separators against
   # scanner events from the exact source revision used by the syntax tree.
   private class NonemptyHashLiteralValidator
-    def initialize(@revision : SourceRevision, @source_index : DelimitedListSourceIndex)
+    def initialize(
+      @revision : SourceRevision,
+      @source_index : DelimitedListSourceIndex,
+      @layout : SyntaxSourceLayout,
+      @nodes : Array(SyntaxNode),
+    )
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
@@ -17,7 +22,8 @@ module AdamasV2
              children.size == refs.size &&
              children.each_with_index.all? { |child, index|
                child.ref.owner == node.ref.owner && child.ref == refs[index] &&
-               SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind)
+               (SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind) ||
+               (index.odd? && (child.kind.break? || child.kind.next?)))
              }
         raise ArgumentError.new("NonemptyHashLiteral requires ordered key/value expression pairs and no metadata")
       end
@@ -48,8 +54,12 @@ module AdamasV2
       pair_count.times do |pair_index|
         key = children[pair_index * 2]
         value = children[pair_index * 2 + 1]
+        key_end = @layout.expression_consumed_end(key, @nodes)
+        raise ArgumentError.new("NonemptyHashLiteral key has no authenticated consumed extent") unless key_end
+        value_end = @layout.expression_consumed_end(value, @nodes)
+        raise ArgumentError.new("NonemptyHashLiteral value has no authenticated consumed extent") unless value_end
         unless @source_index.fat_arrow_gap?(
-                 key.span.end_byte,
+                 key_end,
                  value.span.start_byte,
                  allow_newline_before_arrow: pair_index > 0,
                )
@@ -59,13 +69,14 @@ module AdamasV2
         next if pair_index + 1 == pair_count
 
         next_key = children[(pair_index + 1) * 2]
-        unless @source_index.comma_gap?(value.span.end_byte, next_key.span.start_byte, trailing: false)
+        unless @source_index.comma_gap?(value_end, next_key.span.start_byte, trailing: false)
           raise ArgumentError.new("NonemptyHashLiteral requires one source-owned comma between each pair")
         end
       end
 
       last_value = children.last
-      unless @source_index.comma_gap?(last_value.span.end_byte, closing_start, trailing: true)
+      last_value_end = @layout.expression_consumed_end(last_value, @nodes)
+      unless last_value_end && @source_index.comma_gap?(last_value_end, closing_start, trailing: true)
         raise ArgumentError.new("NonemptyHashLiteral requires only source-owned trailing trivia and an optional comma")
       end
     end

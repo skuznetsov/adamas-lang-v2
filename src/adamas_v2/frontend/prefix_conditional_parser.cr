@@ -14,8 +14,10 @@ module AdamasV2
     end
 
     @session : ParseSession
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def parse(
@@ -40,6 +42,7 @@ module AdamasV2
         current_keyword = keyword
 
         loop do
+          @transfer_entry_guard.reject_leading_transfer!(context, "condition")
           condition = condition_expression.call(context)
           unless consume_separators.call
             item = @session.current_item

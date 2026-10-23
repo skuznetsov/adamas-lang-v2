@@ -924,3 +924,58 @@ rewrite the failed capture. See the [grammar contract](docs/COMMON_OP_ASSIGNMENT
 The next local Unsupported diagnostic is `lex_string_interpolation_frame.cr`
 `[9257,9261)`, a pointer rather than an established cause. This is not source
 closure, native execution, or S1/bootstrap evidence.
+
+## Common Break/Next grammar (2026-10-22; bounded syntax verified)
+
+**VERIFIED within bounded syntax, source-role, regression, format, and selected
+AST-projection scope.** Format62 passed; Focus49 passed 635 examples and Full4
+passed 3,308 examples, each with zero failures, errors, or pending. The shared transfer
+atom composes in expression grammar; entry guards and immutable source-role
+checks enforce measured no-control boundaries. Physical consumed extents
+remain separate from raw AST spans. The finish-time loop-destination gate is
+removed, and IndexRead lookup follows the actual argument NodeRef. Signed
+number/carrier policy follows measured Pin09/10 source shapes; Pin11 confirms
+six nested If/root-do Next trees. Candidate spans remain source-bounded despite
+Pin's `break() +1` location extending past source. Numeric `.@value` scanner
+admission and AST-boundary correction are implemented. Pin-admitted `.@_value`,
+`.@Upper`, and direct `2.nil?` remain candidate Unsupported. Native handling
+remains whole-node typed Unsupported with no partial artifact.
+
+WholeAST305 compared 305 rows: 230 match, 44 both-refused, 29 incomparable,
+and 2 known Unsupported outcomes, with zero comparable mismatches. The raw Pin
+input was byte-identical; the 24 added rows were 14 match, 6 both-refused, and
+4 incomparable. The comparator honestly retains exit 1 / status different;
+this is not whole-corpus AST parity. Its receipt is
+[WholeAST305](</Volumes/Nata's Data/MLData/adamas-v2/common-break-next-entry-20261022-01/whole-ast-305-prepared-temp/whole-ast-diff-x3_bgefo/receipt.json>)
+(SHA-256 `aed8a836844c74216319acd1270f9669c0c01d2c21ea7c69775b464481c58337`);
+90 Python checks passed. The root-audited v30 capture is Stable / Rejected /
+NotReady across 213 live `.cr` sources in `src`/`bin` (tools separately
+frozen). Its 200 unique
+parse-start rows are 72 Complete / 128 Unsupported / 0 Rejected; all 69 prior
+Complete units remain Complete, and `local_require_discovery.cr` advanced from
+Unsupported to Complete. Two deleted helpers and three new modules account
+for the roster change. This is not source closure. See the [v30 report](</opt/mldata_ssd/adamas-v2/common-break-next-source-capture-20261022-01/capture-01/probe-report.json>)
+(SHA-256 `e3fb21181d0d7a25cc0b42fc114a55e0d5f0a3f37aa3130a7bac400579075dfa`)
+and [receipt](</opt/mldata_ssd/adamas-v2/common-break-next-source-capture-20261022-01/capture-01/receipt.json>)
+(SHA-256 `4ae8cceb655a4a0f066386dbc2795bfc4eb9c7dcf57fa6975e2fe8dd4d3b10dd`).
+
+The earlier REDs exposed missing entry/source-role guards and an IndexRead
+argument-NodeRef defect. A first full attempt stopped before examples on stale
+CaseWhenOwnershipValidator spec constructor calls; later adversary checks
+replaced obsolete loop-destination expectations and corrected a test that
+assumed While had `end_span` (the source-authenticated While shape stores the
+ending token in its source index and leaves that metadata nil). These failures
+are retained as lineage, not current status. Common CallWithBlock
+ordinary-expression child slots are a candidate next frontier because that
+diagnostic family led v30's first issues (13 rows). The diagnostics alone do
+not establish the intended grammar; fresh pinned-Crystal confirmation is
+pending. See the [current SDD](docs/COMMON_BREAK_NEXT_GRAMMAR_SDD.md),
+[Focus49](</Volumes/Nata's Data/MLData/adamas-v2/common-break-next-entry-20261022-01/runs/20261023T015516Z-2b16d975/result.json>)
+(SHA-256 `f843cefe517d13bf99b56d6a086ed84e29c91b991f0607881dabfa171db524f1`),
+[Format62](</opt/mldata_ssd/adamas-v2/common-break-next-entry-20261022-01/sequence-runs/format62-focused49-20261023T015515Z-37156f56/format-result.json>)
+(SHA-256 `7ac021c10568e9b2c9cfcdc3e6d581295401c744bce6ee0890fdf1ceacb16ec4`),
+and [Full4](</Volumes/Nata's Data/MLData/adamas-v2/common-break-next-entry-20261022-01/runs/20261023T015733Z-248b2636/result.json>)
+(SHA-256 `6c6ede0ebe3b26da9283e039d3d3e1c87bf39937d6d1dafc68de9b8763c2e266`).
+This establishes no runtime behavior, transfer destination legality, full
+Crystal compatibility, source closure, or bootstrap. Refresh after relevant
+parser, validator, spec, fixture, oracle, or Pin changes.

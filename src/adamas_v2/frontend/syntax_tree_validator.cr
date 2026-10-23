@@ -204,13 +204,8 @@ module AdamasV2
         parent_index,
         authenticated_common_call_block_routes
       )
-      CaseWhenOwnershipValidator.new(@revision).validate_ownership!(@nodes, parent_index)
-      LoopTransferOwnershipValidator.new(
-        @revision,
-        @nodes,
-        @root,
-        @prefix_loop_source_shape_validator.not_nil!,
-      ).validate_ownership!(parent_index)
+      CaseWhenOwnershipValidator.new(@revision, @layout, @nodes).validate_ownership!(@nodes, parent_index)
+      BreakNextSourceRoleValidator.new(@revision, @nodes, @layout).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       AssignmentSourceAssociationValidator.new(@nodes, parent_index).validate!

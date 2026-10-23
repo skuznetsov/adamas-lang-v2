@@ -5,8 +5,10 @@ module AdamasV2
   private class OpAssignmentParser
     @session : ParseSession
     @plain_assignments : PlainAssignmentParser
+    @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession, @plain_assignments : PlainAssignmentParser)
+      @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
     def operator_after_ignored(offset : Int32 = 0) : ParseToken?
@@ -77,6 +79,7 @@ module AdamasV2
       unless @session.raw_item_at(0)
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
       end
+      @transfer_entry_guard.reject_leading_transfer!(context, "compound assignment RHS")
 
       value = @session.with_nesting(operator.span, "compound assignment RHS") do
         rhs_parser.call(context)
