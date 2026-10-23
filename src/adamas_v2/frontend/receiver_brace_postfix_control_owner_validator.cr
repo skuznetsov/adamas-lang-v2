@@ -17,7 +17,6 @@ module AdamasV2
     @if_chain_members : Set(NodeRef)
     @layout : SyntaxSourceLayout
     @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?)
-    @proc_body_brace_call_block_routes : Array(Bool)
     @body_validator : ReceiverBracePostfixControlBodyValidator
     @postfix_controls_by_condition : Hash(Tuple(Int64, Int64, String), Array(SyntaxNode))
 
@@ -29,7 +28,6 @@ module AdamasV2
       @if_chain_index : IfChainSourceIndex,
       @if_chain_members : Set(NodeRef),
       @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
-      @proc_body_brace_call_block_routes : Array(Bool),
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     )
       @layout = SyntaxSourceLayout.new(@revision)
@@ -58,25 +56,7 @@ module AdamasV2
         sealed << block.ref
       end
 
-      @nodes.each do |node|
-        next unless node.kind.call_with_block? && node.children.size == 2
-        block = @nodes[node.children.last.index.to_i32]?
-        next unless block && brace_block?(block)
-        next unless call = node.children.first?
-        call_node = @nodes[call.index.to_i32]?
-        next unless call_node && call_node.call_form == CallForm::Receiver
-        next if sealed.includes?(node.ref) || proc_body_brace_call_block_route?(node.ref)
-
-        raise ArgumentError.new(SHAPE_MESSAGE)
-      end
-
       sealed
-    end
-
-    private def proc_body_brace_call_block_route?(ref : NodeRef) : Bool
-      index = ref.index
-      index >= 0 && index < @proc_body_brace_call_block_routes.size &&
-        @proc_body_brace_call_block_routes[index.to_i32]
     end
 
     private def postfix_controls_for(fact : ReceiverBracePostfixControlSourceFact) : Array(SyntaxNode)

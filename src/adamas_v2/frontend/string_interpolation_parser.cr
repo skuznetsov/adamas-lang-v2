@@ -4,12 +4,12 @@ module AdamasV2
   # decoding; this parser owns the one-expression rule and lossless pieces.
   private class StringInterpolationParser
     @session : ParseSession
-    @parse_expression : Proc(StatementContext, NodeRef)
+    @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef)
 
-    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef))
     end
 
-    def parse(context : StatementContext) : NodeRef
+    def parse(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
       opening = @session.current_item.as?(ParseStringOpen)
       unless opening
         item = @session.current_item
@@ -57,7 +57,7 @@ module AdamasV2
             @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an expression inside string interpolation")
           end
 
-          expression = @parse_expression.call(context)
+          expression = @parse_expression.call(context, expression_parse_context.fresh_expression_boundary)
           skip_interpolation_newlines
           closing = @session.current_item.as?(ParseInterpolationClose)
           unless closing

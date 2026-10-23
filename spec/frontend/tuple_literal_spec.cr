@@ -333,12 +333,28 @@ describe "ordinary tuple literal syntax" do
     )
   end
 
-  it "refuses attached call blocks as tuple elements without a partial tree" do
+  it "admits an attached call block as a tuple element" do
     source = "class Probe\n  def value\n    {consume { 11 }, 2}\n  end\nend\n"
-    _revision, result = tuple_literal_parse(source, "tuple-call-block-element")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
+    revision, result = tuple_literal_parse(source, "tuple-call-block-element")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    tuple = tree.nodes.find(&.kind.tuple_literal?).not_nil!
+    tuple.children.size.should eq(2)
+    first = tree.resolve(tuple.children[0])
+    first.kind.call_with_block?.should be_true
+    first.children.size.should eq(2)
+    call = tree.resolve(first.children[0])
+    call.kind.call?.should be_true
+    call.name.should eq("consume")
+    block = tree.resolve(first.children[1])
+    block.kind.block?.should be_true
+    block.children.size.should eq(1)
+    block_value = tree.resolve(block.children[0])
+    block_value.kind.number_literal?.should be_true
+    tuple_literal_text(revision, block_value).should eq("11")
+    second = tree.resolve(tuple.children[1])
+    second.kind.number_literal?.should be_true
+    tuple_literal_text(revision, second).should eq("2")
   end
 
   it "preserves existing expression prefixes before a tuple" do

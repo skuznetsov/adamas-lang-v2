@@ -450,10 +450,35 @@ describe "top-level relative Path receiver calls" do
     [
       {"absolute owner Path", "::Left.answer()\n"},
       {"command call", "Left.answer 1\n"},
-      {"ordinary block", "Left.answer { 1 }\n"},
     ].each do |label, source|
       top_level_path_receiver_assert_tree_free(source, "unprojected-#{label}")
     end
+  end
+
+  it "admits a brace block on a top-level Path receiver call" do
+    source = "Left.answer { 1 }\n"
+    result = top_level_path_receiver_parse(source, "top-level-path-receiver-brace-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(tree.root)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("answer")
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.children.size.should eq(1)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    tree.resolve(receiver.children.first).name.should eq("Left")
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.children.size.should eq(1)
+    value = tree.resolve(block.children.first)
+    value.kind.number_literal?.should be_true
+    top_level_path_receiver_text(tree, value.span).should eq("1")
+    top_level_path_receiver_text(tree, call.span).should eq("Left.answer")
+    top_level_path_receiver_text(tree, wrapper.span).should eq("Left.answer { 1 }")
   end
 
   it "attaches a do block to a top-level relative Path receiver call" do

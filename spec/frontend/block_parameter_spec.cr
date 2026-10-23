@@ -208,9 +208,28 @@ describe "call-attached do-block parameters" do
     tree.nodes.count(&.kind.call_with_block?).should eq(1)
   end
 
-  it "keeps compound condition attachment outside the slot and binds a top-level call block" do
+  it "binds a call block in a compound condition and at the top level" do
     compound = "class RootGuard\n def run\n  false if true && @values.all? do |value|\n   value\n  end\n end\nend\n"
-    block_parameter_unsupported!(compound, "compound-condition-block")
+    compound_tree = block_parameter_complete!(compound, "compound-condition-block")
+    conditional = compound_tree.nodes.find(&.kind.if?).not_nil!
+    condition = compound_tree.resolve(conditional.children.first)
+    condition.kind.and?.should be_true
+    condition.children.size.should eq(2)
+    compound_tree.resolve(condition.children.first).kind.bool_literal?.should be_true
+    wrapper = compound_tree.resolve(condition.children.last)
+    wrapper.kind.call_with_block?.should be_true
+    wrapper.children.size.should eq(2)
+    call = compound_tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("all?")
+    block = compound_tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["value"])
+    block.children.size.should eq(1)
+    value = compound_tree.resolve(block.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("value")
+    String.new(compound_tree.revision.bytes[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("value")
 
     top_level = "@values.each do |value|\n value\nend\n"
     tree = block_parameter_complete!(top_level, "top-level-call-block")

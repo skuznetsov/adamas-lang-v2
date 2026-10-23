@@ -316,55 +316,150 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     end
   end
 
-  it "keeps grouped and nested-argument wrappers outside the admitted do-body route" do
-    nested_sources = {
+  it "admits grouped RHS, nested arguments, and prefix conditions as common expressions" do
+    wrapper_source = "current_marker(\"}\") { |token| token.kind.right_brace? }"
+    cases = {
+      {"grouped-rhs", "closing = (#{wrapper_source})", :grouped},
+      {"rhs-call-argument", "closing = consume(#{wrapper_source})", :argument},
       {
-        "grouped-rhs",
-        "closing = (current_marker(\"}\") { |token| token.kind.right_brace? })",
-        "current_marker(\"}\") { |token| token.kind.right_brace? }",
-      },
-      {
-        "rhs-call-argument",
-        "closing = consume(current_marker(\"}\") { |token| token.kind.right_brace? })",
-        "current_marker(\"}\") { |token| token.kind.right_brace? }",
+        "prefix-condition",
+        "if #{wrapper_source}\n  closing = fallback()\nend",
+        :condition,
       },
     }
-    nested_sources.each do |label, statement, wrapper_source|
+
+    cases.each do |label, statement, role|
       source = call_block_body_brace_probe(statement)
-      result = call_block_body_brace_refusal(source, label)
-      span = result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
-      span.validate_for!(result.revision)
-      wrapper_start = source.index(wrapper_source).not_nil!.to_i64
-      span.start_byte.should eq(wrapper_start)
-      call_block_body_brace_text(result.revision, span).should eq(wrapper_source)
+      result = call_block_body_brace_parse(source, label)
+      detail = result.issue.try { |issue| "#{issue.message} at #{issue.range.start_byte}..#{issue.range.end_byte}" }
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      wrapper = tree.nodes.find do |node|
+        node.kind.call_with_block? && call_block_body_brace_text(result.revision, node.span) == wrapper_source
+      end.not_nil!
+      wrapper.children.size.should eq(2)
+      call = tree.resolve(wrapper.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.name.should eq("current_marker")
+      call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      call.children.size.should eq(1)
+      call_block_body_brace_text(result.revision, call.span).should eq("current_marker(\"}\")")
+      block = tree.resolve(wrapper.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      call_block_body_brace_text(result.revision, block.span).should eq(
+        "{ |token| token.kind.right_brace? }"
+      )
+      block.block_parameters.map(&.name).should eq(["token"])
+      call_block_body_brace_text(result.revision, block.header_span.not_nil!).should eq("|token|")
+      call_block_body_brace_text(result.revision, block.end_span.not_nil!).should eq("}")
+      block.children.size.should eq(1)
+      body = tree.resolve(block.children.first)
+      body.kind.call?.should be_true
+      body.name.should eq("right_brace?")
+      call_block_body_brace_text(result.revision, body.span).should eq("token.kind.right_brace?")
+
+      case role
+      when :grouped
+        assignment = tree.nodes.find(&.kind.assign?).not_nil!
+        grouped = tree.resolve(assignment.children.last)
+        grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+        grouped.children.should eq([wrapper.ref])
+        call_block_body_brace_text(result.revision, grouped.span).should eq("(#{wrapper_source})")
+      when :argument
+        consume = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+        consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+        consume.children.should eq([wrapper.ref])
+        call_block_body_brace_text(result.revision, consume.span).should eq("consume(#{wrapper_source})")
+      when :condition
+        conditional = tree.nodes.find(&.kind.if?).not_nil!
+        conditional.children.size.should eq(3)
+        tree.resolve(conditional.children.first).ref.should eq(wrapper.ref)
+        expected_statement = "if #{wrapper_source}\n        closing = fallback()\n      end"
+        call_block_body_brace_text(result.revision, conditional.span).should eq(expected_statement)
+      end
     end
 
-    condition_source = call_block_body_brace_probe(
-      "if current_marker(\"}\") { |token| token.kind.right_brace? }\n  closing = fallback()\nend"
-    )
-    wrapper_source = "current_marker(\"}\") { |token| token.kind.right_brace? }"
-    call_block_body_brace_refusal(condition_source, "condition", wrapper_source)
-
     default_source = "class BraceCallBlockProbe\n  def run(value = current_marker(\"}\") { |token| token.kind.right_brace? })\n    value\n  end\nend\n"
-    default_result = call_block_body_brace_refusal(default_source, "method-default")
-    default_span = default_result.issue.not_nil!.range.as(AdamasV2::SourceSpan)
-    default_span.validate_for!(default_result.revision)
-    default_wrapper_start = default_source.index(wrapper_source).not_nil!.to_i64
-    default_span.start_byte.should eq(default_wrapper_start)
-    default_span.end_byte.should eq(default_wrapper_start + wrapper_source.bytesize)
-    call_block_body_brace_text(default_result.revision, default_span).should eq(wrapper_source)
+    default_result = call_block_body_brace_parse(default_source, "method-default")
+    default_result.status.should eq(AdamasV2::ParseStatus::Complete), default_result.issue.try(&.message)
+    default_result.issue.should be_nil
+    default_tree = default_result.tree.not_nil!
+    method = default_tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    method.children.size.should eq(2)
+    signature = default_tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    parameter = default_tree.nodes.find do |node|
+      node.kind.method_parameter? && node.name == "value"
+    end.not_nil!
+    signature.children.should contain(parameter.ref)
+    parameter.children.size.should eq(1)
+    default_value = default_tree.resolve(parameter.children.first)
+    default_value.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    default_value.children.size.should eq(1)
+    default_wrapper = default_tree.resolve(default_value.children.first)
+    default_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call_block_body_brace_text(default_result.revision, default_wrapper.span).should eq(wrapper_source)
+    default_start = default_source.index(wrapper_source).not_nil!.to_i64
+    default_source.bytesize.should eq(121)
+    default_start.should eq(44)
+    default_wrapper.span.start_byte.should eq(default_start)
+    default_wrapper.span.end_byte.should eq(default_start + wrapper_source.bytesize)
+    default_wrapper.span.end_byte.should eq(99)
+    default_value.span.start_byte.should eq(default_source.index("= #{wrapper_source}").not_nil!.to_i64)
+    default_value.span.end_byte.should eq(default_wrapper.span.end_byte)
+    call_block_body_brace_text(default_result.revision, default_value.span).should eq("= #{wrapper_source}")
+    default_call = default_tree.resolve(default_wrapper.children.first)
+    default_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    default_call.name.should eq("current_marker")
+    call_block_body_brace_text(default_result.revision, default_call.span).should eq("current_marker(\"}\")")
+    default_block = default_tree.resolve(default_wrapper.children.last)
+    default_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    default_block.span.start_byte.should eq(64)
+    default_block.span.end_byte.should eq(99)
+    call_block_body_brace_text(default_result.revision, default_block.span).should eq(
+      "{ |token| token.kind.right_brace? }"
+    )
+    default_header = default_block.header_span.not_nil!
+    default_header.start_byte.should eq(default_source.index("|token|").not_nil!.to_i64)
+    call_block_body_brace_text(default_result.revision, default_header).should eq("|token|")
+    default_end = default_block.end_span.not_nil!
+    default_end.start_byte.should eq(default_source.rindex("}").not_nil!.to_i64)
+    call_block_body_brace_text(default_result.revision, default_end).should eq("}")
   end
 
-  it "rejects zero-argument and two-argument calls at the brace owner" do
+  it "attaches brace blocks to zero-argument and ordered two-argument calls" do
     {
-      {"zero-call-arguments", "current_marker() { |token| predicate() }"},
-      {"two-call-arguments", "current_marker(\"}\", \"]\") { |token| predicate() }"},
-    }.each do |label, expression|
+      {"zero-call-arguments", "current_marker() { |token| predicate() }", [] of String},
+      {"two-call-arguments", "current_marker(\"}\", \"]\") { |token| predicate() }", ["\"}\"", "\"]\""]},
+    }.each do |label, expression, expected_arguments|
       source = call_block_body_brace_probe("closing = #{expression}")
-      brace = source.index("{").not_nil!.to_i64
-      result = call_block_body_brace_refusal(source, label, "{")
-      result.issue.not_nil!.range.start_byte.should eq(brace)
-      result.issue.not_nil!.range.end_byte.should eq(brace + 1)
+      result = call_block_body_brace_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      wrapper = tree.nodes.find do |node|
+        node.kind.call_with_block? && call_block_body_brace_text(result.revision, node.span).starts_with?("current_marker(")
+      end.not_nil!
+      wrapper.children.size.should eq(2)
+      call = tree.resolve(wrapper.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      call.name.should eq("current_marker")
+      call.children.size.should eq(expected_arguments.size)
+      call.children.each_with_index do |argument_ref, index|
+        call_block_body_brace_text(result.revision, tree.resolve(argument_ref).span).should eq(expected_arguments[index])
+      end
+      block = tree.resolve(wrapper.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      block.block_parameters.map(&.name).should eq(["token"])
+      call_block_body_brace_text(result.revision, block.header_span.not_nil!).should eq("|token|")
+      call_block_body_brace_text(result.revision, block.end_span.not_nil!).should eq("}")
+      block.children.size.should eq(1)
+      body = tree.resolve(block.children.first)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      body.name.should eq("predicate")
+      call_block_body_brace_text(result.revision, body.span).should eq("predicate()")
     end
   end
 
@@ -407,31 +502,75 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     end
   end
 
-  it "keeps body shapes outside the one-call ParenthesizedDirect route tree-free" do
+  it "publishes generic block bodies and retains malformed-close refusals" do
     {
       {
         "variable-body",
         "current_marker(nil) { |token| token }",
-        "current_marker(nil) { |token| token }",
-        "CallWithBlock is outside an admitted expression body",
+        :variable,
       },
       {
         "literal-body",
         "current_marker(nil) { |token| 1 }",
-        "current_marker(nil) { |token| 1 }",
-        "CallWithBlock is outside an admitted expression body",
+        :literal,
       },
-      {"empty-body", "current_marker(nil) { |token| }", "current_marker(nil) { |token| }", nil},
-      {"nested-brace-body", "current_marker(nil) { |token| nested(nil) { |inner| predicate() } }", nil, nil},
-      {"multiple-body-statements", "current_marker(nil) { |token| predicate(); other() }", nil, nil},
-      {"wrong-close", "current_marker(nil) { |token| predicate() ]", nil, nil},
-      {"extra-close", "current_marker(nil) { |token| predicate() }}", nil, nil},
-    }.each do |label, expression, expected_source, expected_message|
+      {"empty-body", "current_marker(nil) { |token| }", :empty},
+      {"nested-brace-body", "current_marker(nil) { |token| nested(nil) { |inner| predicate() } }", :nested},
+      {"multiple-body-statements", "current_marker(nil) { |token| predicate(); other() }", :multiple},
+    }.each do |label, expression, shape|
       source = call_block_body_brace_probe("closing = #{expression}")
-      result = call_block_body_brace_refusal(source, label, expected_source)
-      if expected_message
-        result.issue.not_nil!.message.should eq(expected_message)
+      result = call_block_body_brace_parse(source, label)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      wrapper = tree.nodes.find do |node|
+        node.kind.call_with_block? && call_block_body_brace_text(result.revision, node.span).starts_with?("current_marker(nil)")
+      end.not_nil!
+      call = tree.resolve(wrapper.children.first)
+      call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      call.name.should eq("current_marker")
+      call.children.size.should eq(1)
+      call_block_body_brace_text(result.revision, tree.resolve(call.children.first).span).should eq("nil")
+      block = tree.resolve(wrapper.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      call_block_body_brace_text(result.revision, wrapper.span).should eq(expression)
+      call_block_body_brace_text(result.revision, block.end_span.not_nil!).should eq("}")
+      case shape
+      when :variable
+        block.children.size.should eq(1)
+        body = tree.resolve(block.children.first)
+        body.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        body.name.should eq("token")
+      when :literal
+        block.children.size.should eq(1)
+        body = tree.resolve(block.children.first)
+        body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        body.value.should eq("1")
+      when :empty
+        block.children.should be_empty
+      when :nested
+        block.children.size.should eq(1)
+        nested = tree.resolve(block.children.first)
+        nested.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+        nested_call = tree.resolve(nested.children.first)
+        nested_call.name.should eq("nested")
+        nested_call.children.size.should eq(1)
+        tree.resolve(nested.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      when :multiple
+        block.children.size.should eq(2)
+        body_calls = block.children.map { |ref| tree.resolve(ref) }
+        body_calls.map(&.name).should eq(["predicate", "other"])
+        body_calls.each { |body| body.kind.should eq(AdamasV2::SyntaxNodeKind::Call) }
       end
+    end
+
+    {
+      {"wrong-close", "current_marker(nil) { |token| predicate() ]"},
+      {"extra-close", "current_marker(nil) { |token| predicate() }}"},
+    }.each do |label, expression|
+      result = call_block_body_brace_refusal(call_block_body_brace_probe("closing = #{expression}"), label)
+      result.tree.should be_nil
+      result.root.should be_nil
     end
   end
 
@@ -518,43 +657,106 @@ describe "ParenthesizedDirect brace blocks in direct CallBlockBody assignments" 
     call_block_body_brace_text(result.revision, outer_block.end_span.not_nil!).should eq("end")
   end
 
-  it "rejects a source-authentic brace call block under a nested argument owner" do
+  it "authenticates a source-authentic brace call block under a nested argument owner" do
     source = "class BraceCallBlockProbe\ndef run()\nreceiver.work() do\n  consume(mark(nil) { |token| predicate() })\nend\nend\nend\n"
-    error = expect_raises(ArgumentError) do
-      forged_brace_call_block_tree(source, false)
-    end
-    error.message.should eq("CallWithBlock is outside an admitted expression body")
+    tree = forged_brace_call_block_tree(source, false)
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    nominal = tree.resolve(root.children.last)
+    nominal.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    method = tree.resolve(nominal.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    outer = tree.resolve(method_body.children.first)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    outer_block = tree.resolve(outer.children.last)
+    consume = tree.resolve(outer_block.children.first)
+    consume.name.should eq("consume")
+    consume.children.size.should eq(1)
+    inner = tree.resolve(consume.children.first)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call_block_body_brace_text(tree.revision, inner.span).should eq("mark(nil) { |token| predicate() }")
+    tree.resolve(inner.children.first).children.size.should eq(1)
+    tree.resolve(inner.children.last).block_parameters.map(&.name).should eq(["token"])
   end
 
-  it "rejects a source-authentic Assign nested under consume instead of directly under the Block" do
+  it "authenticates a source-authentic assignment argument under consume" do
     source = "class BraceCallBlockProbe\ndef run()\nreceiver.work() do\n  consume(closing = mark(nil) { |token| predicate() })\nend\nend\nend\n"
-    error = expect_raises(ArgumentError) do
-      forged_brace_call_block_tree(source, true)
-    end
-    error.message.should eq("CallWithBlock is outside an admitted expression body")
+    tree = forged_brace_call_block_tree(source, true)
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    outer = tree.resolve(body.children.first)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    consume = tree.resolve(tree.resolve(outer.children.last).children.first)
+    consume.name.should eq("consume")
+    assignment = tree.resolve(consume.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.children.size.should eq(2)
+    inner = tree.resolve(assignment.children.last)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call_block_body_brace_text(tree.revision, inner.span).should eq("mark(nil) { |token| predicate() }")
+    tree.resolve(assignment.children.first).name.should eq("closing")
   end
 
-  it "rejects a source-authentic top-level forged owner without a MethodBody ancestor" do
+  it "authenticates a source-authentic root call-block without a MethodBody ancestor" do
     source = "receiver.work() do\n  closing = mark(nil) { |token| predicate() }\nend\n"
-    error = expect_raises(ArgumentError) do
-      forged_brace_call_block_tree(source, false, method_owner: false, direct_assignment: true)
-    end
-    error.message.should eq("CallWithBlock is outside an admitted expression body")
+    tree = forged_brace_call_block_tree(source, false, method_owner: false, direct_assignment: true)
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(root.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("work")
+    call_block_body_brace_text(tree.revision, call.span).should eq("receiver.work()")
+    block = tree.resolve(root.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    inner = tree.resolve(assignment.children.last)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call_block_body_brace_text(tree.revision, inner.span).should eq("mark(nil) { |token| predicate() }")
   end
 
-  it "rejects a source-authentic direct assignment under an ownerless root MethodDef" do
+  it "authenticates a source-authentic call-block under a root MethodDef" do
     source = "def run()\nreceiver.work() do\n  closing = mark(nil) { |token| predicate() }\nend\nend\n"
-    error = expect_raises(ArgumentError) do
-      forged_brace_call_block_tree(source, false, direct_assignment: true, nominal_owner: false)
-    end
-    error.message.should eq("CallWithBlock is outside an admitted expression body")
+    tree = forged_brace_call_block_tree(source, false, direct_assignment: true, nominal_owner: false)
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    root.name.should eq("run")
+    body = tree.resolve(root.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    outer = tree.resolve(body.children.first)
+    outer.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    block = tree.resolve(outer.children.last)
+    block.children.size.should eq(1)
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    tree.resolve(assignment.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
   end
 
-  it "keeps the public top-level receiver do form outside the brace corridor" do
+  it "parses a root receiver do call with its own Block child" do
     source = "receiver.work() do\n  closing = mark(nil) { |token| predicate() }\nend\n"
     result = call_block_body_brace_parse(source, "top-level-no-method-body")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.issue.should_not be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call = tree.resolve(root.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("work")
+    call.children.size.should eq(1)
+    call_block_body_brace_text(result.revision, call.span).should eq("receiver.work()")
+    block = tree.resolve(root.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    inner = tree.resolve(assignment.children.last)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    call_block_body_brace_text(result.revision, root.span).should eq(source.rstrip)
   end
 end

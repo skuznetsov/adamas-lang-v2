@@ -3,14 +3,18 @@ module AdamasV2
   # existing expression parser. Typed empty arrays keep their separate parser.
   private class NonemptyArrayLiteralParser
     @session : ParseSession
-    @parse_expression : Proc(StatementContext, NodeRef)
+    @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef)
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef))
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
-    def parse(opening : ParseToken, context : StatementContext) : NodeRef
+    def parse(
+      opening : ParseToken,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
       unless opening.kind.left_bracket?
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '[' before array literal")
       end
@@ -27,7 +31,7 @@ module AdamasV2
             end
 
             children = [] of NodeRef
-            children << parse_element(context)
+            children << parse_element(context, expression_parse_context)
 
             loop do
               item = @session.current_item
@@ -73,21 +77,21 @@ module AdamasV2
               if next_token && next_token.kind.star?
                 @session.unsupported(next_token.span, "array splat elements are outside the nonempty array slice")
               end
-              children << parse_element(context)
+              children << parse_element(context, expression_parse_context)
             end
           end
         end
       end
     end
 
-    private def parse_element(context : StatementContext) : NodeRef
+    private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
       if token = @session.current_token
         if token.kind.star?
           @session.unsupported(token.span, "array splat elements are outside the nonempty array slice")
         end
       end
       @transfer_entry_guard.reject_leading_transfer!(context, "array element")
-      @parse_expression.call(context)
+      @parse_expression.call(context, expression_parse_context)
     end
 
     private def skip_newlines! : Nil

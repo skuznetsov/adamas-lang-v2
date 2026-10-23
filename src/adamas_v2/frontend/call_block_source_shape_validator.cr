@@ -87,7 +87,9 @@ module AdamasV2
                           span.end_byte == arguments.last.span.end_byte &&
                           arguments.all? do |argument|
                             argument.span.start_byte < argument.span.end_byte &&
-                            implicit_argument_shape_admitted?(argument)
+                            !argument.kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
+                              SyntaxNodeKind::Block) &&
+                            valid_deferred_do_boundary?(argument, true)
                           end
 
       first = arguments.first.span
@@ -112,18 +114,51 @@ module AdamasV2
       true
     end
 
-    private def implicit_argument_shape_admitted?(argument : SyntaxNode) : Bool
-      return false if argument.kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
-                        SyntaxNodeKind::Block)
-      return true unless argument.kind.call_with_block?
+    private def valid_deferred_do_boundary?(node : SyntaxNode, deferred : Bool) : Bool
+      if node.kind.call_with_block?
+        return false unless node.children.size == 2
+        call = node_for(node.children[0])
+        block = node_for(node.children[1])
+        return false if deferred && do_end_block?(block)
+        return valid_deferred_do_boundary?(call, deferred) && valid_deferred_do_boundary?(block, false)
+      end
 
-      # A brace block can bind to an explicitly nested argument expression.
-      # A direct do/end wrapper here would steal the command's outer block:
-      # `execute left, right do ... end` belongs to `execute`, while a grouped
-      # expression remains an explicit child boundary and is left untouched.
-      return false unless argument.children.size == 2
-      nested_block = node_for(argument.children[1])
-      brace_block?(nested_block)
+      if node.kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::InterpolatedString,
+           SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::NamedArgument, SyntaxNodeKind::Block)
+        return node.children.all? { |ref| valid_deferred_do_boundary?(node_for(ref), false) }
+      end
+
+      if node.kind.call?
+        return valid_call_do_boundary?(node, deferred)
+      end
+
+      node.children.all? { |ref| valid_deferred_do_boundary?(node_for(ref), deferred) }
+    end
+
+    private def valid_call_do_boundary?(call : SyntaxNode, deferred : Bool) : Bool
+      form = call.call_form
+      return false unless form
+
+      case form
+      when CallForm::ParenthesizedDirect, CallForm::ParenthesizedDirectShorthand
+        call.children.all? { |ref| valid_deferred_do_boundary?(node_for(ref), false) }
+      when CallForm::ReceiverParenthesized, CallForm::ReceiverParenthesizedShorthand,
+           CallForm::ReceiverParenthesizedShorthandWithArguments
+        call.children.each_with_index.all? do |ref, index|
+          valid_deferred_do_boundary?(node_for(ref), index == 0 ? deferred : false)
+        end
+      when CallForm::IndexRead, CallForm::IndexReadSafe
+        call.children.each_with_index.all? do |ref, index|
+          valid_deferred_do_boundary?(node_for(ref), index == 0 ? deferred : false)
+        end
+      when CallForm::IndexWrite
+        call.children.each_with_index.all? do |ref, index|
+          boundary = index == 1 ? false : deferred
+          valid_deferred_do_boundary?(node_for(ref), boundary)
+        end
+      else
+        call.children.all? { |ref| valid_deferred_do_boundary?(node_for(ref), deferred) }
+      end
     end
 
     def source_code_token_matches?(start_byte : Int64, end_byte : Int64, expected : String) : Bool
@@ -153,7 +188,8 @@ module AdamasV2
         when CallForm::Implicit
           call.children.empty?
         when CallForm::ParenthesizedDirect
-          call.children.size == 1 && no_named_arguments?(call)
+          no_named_arguments?(call) &&
+            call.children.none? { |ref| node_for(ref).kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) }
         else
           false
         end
@@ -187,8 +223,8 @@ module AdamasV2
       close_byte = call.span.end_byte - 1
       return false unless source_code_token_matches?(close_byte, call.span.end_byte, ")")
 
-      opening = @layout.skip_syntax_trivia(name_span.end_byte, close_byte)
-      return false unless opening && source_code_token_matches?(opening, opening + 1, "(")
+      opening = name_span.end_byte
+      return false unless source_code_token_matches?(opening, opening + 1, "(")
 
       cursor = opening + 1
       if arguments.empty?

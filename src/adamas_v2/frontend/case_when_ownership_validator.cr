@@ -30,8 +30,6 @@ module AdamasV2
     def validate_ownership!(nodes : Array(SyntaxNode), parent_index : Array(Int32)) : Nil
       nodes.each_with_index do |node, index|
         case node.kind
-        when .case?
-          validate_case_subject_call_blocks!(node, nodes)
         when .when_arm?
           parent = parent_node(index, nodes, parent_index)
           unless parent && parent.kind.case? && parent.children[1..].any? { |child| child == node.ref }
@@ -296,18 +294,6 @@ module AdamasV2
       SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) ||
         kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::Unless, SyntaxNodeKind::Return,
           SyntaxNodeKind::Break, SyntaxNodeKind::Next)
-    end
-
-    private def validate_case_subject_call_blocks!(node : SyntaxNode, nodes : Array(SyntaxNode)) : Nil
-      subject = node.children.first?
-      raise ArgumentError.new("Case requires a subject") unless subject
-
-      pending = [subject]
-      while ref = pending.pop?
-        child = nodes[ref.index.to_i32]
-        raise ArgumentError.new("Case subject cannot contain a CallWithBlock") if child.kind.call_with_block?
-        child.children.each { |nested| pending << nested }
-      end
     end
 
     private def gap_has_line_break?(start : Int64, finish : Int64) : Bool

@@ -531,18 +531,7 @@ module AdamasV2
           root_local_assignment_rhs: statement_assignment_rhs(false, false),
           suppress_postfix_for_root_local_assignment: true
         )
-        reject_case_subject_call_with_block!(subject)
         subject
-      end
-    end
-
-    private def reject_case_subject_call_with_block!(subject : NodeRef) : Nil
-      node = @session.node_for(subject)
-      if node.kind.call_with_block?
-        @session.unsupported(node.span, "Case subject cannot contain a CallWithBlock")
-      end
-      node.children.each do |child|
-        reject_case_subject_call_with_block!(child)
       end
     end
 

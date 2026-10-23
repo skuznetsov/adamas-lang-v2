@@ -965,11 +965,10 @@ CaseWhenOwnershipValidator spec constructor calls; later adversary checks
 replaced obsolete loop-destination expectations and corrected a test that
 assumed While had `end_span` (the source-authenticated While shape stores the
 ending token in its source index and leaves that metadata nil). These failures
-are retained as lineage, not current status. Common CallWithBlock
-ordinary-expression child slots are a candidate next frontier because that
-diagnostic family led v30's first issues (13 rows). The diagnostics alone do
-not establish the intended grammar; fresh pinned-Crystal confirmation is
-pending. See the [current SDD](docs/COMMON_BREAK_NEXT_GRAMMAR_SDD.md),
+are retained as lineage, not current status. Common CallWithBlock expression
+syntax was measured in a separate subsequent slice; see its SDD and evidence
+section below. That result does not alter this historical Break/Next snapshot.
+See the [current SDD](docs/COMMON_BREAK_NEXT_GRAMMAR_SDD.md),
 [Focus49](</Volumes/Nata's Data/MLData/adamas-v2/common-break-next-entry-20261022-01/runs/20261023T015516Z-2b16d975/result.json>)
 (SHA-256 `f843cefe517d13bf99b56d6a086ed84e29c91b991f0607881dabfa171db524f1`),
 [Format62](</opt/mldata_ssd/adamas-v2/common-break-next-entry-20261022-01/sequence-runs/format62-focused49-20261023T015515Z-37156f56/format-result.json>)
@@ -979,3 +978,29 @@ and [Full4](</Volumes/Nata's Data/MLData/adamas-v2/common-break-next-entry-20261
 This establishes no runtime behavior, transfer destination legality, full
 Crystal compatibility, source closure, or bootstrap. Refresh after relevant
 parser, validator, spec, fixture, oracle, or Pin changes.
+
+## Common CallWithBlock expression syntax (2026-10-23; bounded syntax verified)
+
+**VERIFIED within bounded parser, source-integrity, regression, format,
+diagnostic-capture, and selected normalized-AST scope.** Measured public forms
+include boolean-RHS and command-`do` attachment, grouping, nested bodies, Case
+subjects, block-wrapped index receivers, collection values, interpolation, and
+the typed method-default shape. Specialized postfix/control routes remain
+guard-only where the public parser reports typed `Unsupported`, even when Pin
+parses the form and an authentic synthetic tree passes immutable validation.
+
+The full suite passed 3,330 examples with no failures, errors, or pending;
+Format-31 checked 31 paths. WholeAST-322 recorded 244 matches, 44 both-refused,
+32 incomparable, two known-Unsupported gaps, and zero comparable mismatches;
+all 305 prior outcomes and the raw Pin prefix were preserved, with 92 checks
+passing. The 17 added rows include three incomparable projector cases (two
+named-argument cases and one indexed write). The v31 diagnostic capture is
+Stable / closure Rejected / NotReady at
+202 units (85 Complete / 117 Unsupported / 0 Rejected); all 72 prior Complete
+units were preserved, 13 prior Unsupported units advanced, none were removed,
+and two additions remain Unsupported. This is not source closure, native
+execution, or S1/bootstrap evidence. The WholeAST controlled result retains
+exit 1 / status different. Recursive do-boundary validation cost remains
+unmeasured.
+
+See [SDD](docs/COMMON_CALL_BLOCK_EXPRESSION_SDD.md), [full result](</opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/full-root-02/stdout.log>), [WholeAST-322 receipt](</opt/mldata_ssd/adamas-v2/common-call-block-oracle-gates-20261023-01/whole-ast-322-01/whole-ast-diff-2srsqphc/receipt.json>), [WholeAST audit](</opt/mldata_ssd/adamas-v2/common-call-block-oracle-gates-20261023-01/whole-ast-322-01/root-audit-322.json>), [v31 report](</opt/mldata_ssd/adamas-v2/common-call-block-source-capture-20261023-01/capture-01/probe-report.json>), and [v31 audit](</opt/mldata_ssd/adamas-v2/common-call-block-source-capture-20261023-01/root-audit-v31.json>).

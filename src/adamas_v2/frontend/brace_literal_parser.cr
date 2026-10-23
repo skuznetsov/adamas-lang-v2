@@ -3,18 +3,22 @@ module AdamasV2
   # The first parsed expression and the next real token determine the grammar.
   private class BraceLiteralParser
     @session : ParseSession
-    @parse_expression : Proc(StatementContext, NodeRef)
+    @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef)
     @tuples : TupleLiteralParser
     @hashes : NonemptyHashLiteralParser
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef))
       @tuples = TupleLiteralParser.new(@session, @parse_expression)
       @hashes = NonemptyHashLiteralParser.new(@session, @parse_expression)
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
-    def parse(opening : ParseToken, context : StatementContext) : NodeRef
+    def parse(
+      opening : ParseToken,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
       unless opening.kind.left_brace?
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '{' before brace literal")
       end
@@ -29,8 +33,8 @@ module AdamasV2
             @session.consume_item
             skip_newlines!
             @session.skip_horizontal_and_comments
-            first = parse_element(context)
-            dispatch_after_first(opening, first, context)
+            first = parse_element(context, expression_parse_context)
+            dispatch_after_first(opening, first, context, expression_parse_context)
           end
         end
       end
@@ -40,11 +44,12 @@ module AdamasV2
       opening : ParseToken,
       first : NodeRef,
       context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
     ) : NodeRef
       item = @session.current_item
       if trivia = item.as?(ParseTrivia)
         if trivia.kind.newline?
-          return @tuples.parse_after_first(opening, first, context)
+          return @tuples.parse_after_first(opening, first, context, expression_parse_context)
         end
       end
 
@@ -60,16 +65,16 @@ module AdamasV2
       end
 
       if token.kind.fat_arrow?
-        return @hashes.parse_after_first(opening, first, context)
+        return @hashes.parse_after_first(opening, first, context, expression_parse_context)
       end
       if token.kind.colon?
         @session.unsupported(token.span, "named tuples are outside the ordinary brace-literal slice")
       end
 
-      @tuples.parse_after_first(opening, first, context)
+      @tuples.parse_after_first(opening, first, context, expression_parse_context)
     end
 
-    private def parse_element(context : StatementContext) : NodeRef
+    private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
       if token = @session.current_token
         if token.kind.right_brace?
           @session.unsupported(token.span, "empty ordinary braces are outside the nonempty brace-literal slice")
@@ -79,7 +84,7 @@ module AdamasV2
         end
       end
       @transfer_entry_guard.reject_leading_transfer!(context, "brace element")
-      @parse_expression.call(context)
+      @parse_expression.call(context, expression_parse_context)
     end
 
     private def skip_newlines! : Nil

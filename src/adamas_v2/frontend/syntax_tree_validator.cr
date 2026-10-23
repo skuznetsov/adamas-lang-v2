@@ -233,7 +233,6 @@ module AdamasV2
         @if_chain_source_index.not_nil!,
         if_chain_members,
         visibility_receiver_method_owner_facts,
-        authenticated_brace_call_block_routes,
         @prefix_loop_source_shape_validator.not_nil!,
       ).validate_ownership!(parent_index)
 

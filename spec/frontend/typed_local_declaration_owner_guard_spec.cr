@@ -235,7 +235,7 @@ describe "typed local owner and type escapes" do
     end
   end
 
-  it "keeps the CallBlockBody assignment brace grant out of typed initializers" do
+  it "admits call blocks as ordinary typed-local initializer values" do
     brace_rhs = "current_marker(\"}\") { |token| token.kind.right_brace? }"
     assignment_source = "class Probe\n  def run\n    @receiver.work() do\n      closing = #{brace_rhs}\n    end\n  end\nend\n"
     assignment = typed_local_guard_result(assignment_source, "brace-grant-assignment-control")
@@ -247,15 +247,25 @@ describe "typed local owner and type escapes" do
 
     typed_source = "class Probe\n  def run\n    closing : Bool = #{brace_rhs}\n  end\nend\n"
     typed = typed_local_guard_result(typed_source, "brace-grant-typed-initializer")
-    typed.status.should eq(AdamasV2::ParseStatus::Unsupported), typed.issue.try(&.message)
-    typed.tree.should be_nil
-    issue = typed.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    wrapper_span = issue.range.as(AdamasV2::SourceSpan)
-    wrapper_start = typed_source.index(brace_rhs).not_nil!.to_i64
-    wrapper_span.start_byte.should eq(wrapper_start)
-    wrapper_span.end_byte.should eq(wrapper_start + brace_rhs.bytesize)
-    String.new(typed.revision.bytes[wrapper_span.start_byte.to_i...wrapper_span.end_byte.to_i]).should eq(brace_rhs)
+    typed.status.should eq(AdamasV2::ParseStatus::Complete), typed.issue.try(&.message)
+    typed_tree = typed.tree.not_nil!
+    declaration = typed_tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    declaration.children.size.should eq(3)
+    target = typed_tree.resolve(declaration.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("closing")
+    type = typed_tree.resolve(declaration.children[1])
+    type.kind.path?.should be_true
+    value = typed_tree.resolve(declaration.children[2])
+    value.kind.call_with_block?.should be_true
+    value.children.size.should eq(2)
+    call = typed_tree.resolve(value.children[0])
+    call.kind.call?.should be_true
+    call.name.should eq("current_marker")
+    block = typed_tree.resolve(value.children[1])
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["token"])
+    String.new(typed.revision.bytes[declaration.span.start_byte.to_i...declaration.span.end_byte.to_i]).should contain("closing : Bool = #{brace_rhs}")
   end
 
   it "preserves fresh-binding and self-initialization behavior" do

@@ -172,7 +172,7 @@ describe "postfix receiver brace conditions" do
     end
   end
 
-  it "keeps the old ParenthesizedDirect assignment-brace Call-only body rule" do
+  it "admits a brace CallWithBlock on an assignment inside an ordinary do body" do
     source = <<-CRYSTAL
       class ReceiverBraceAssignmentCrossLane
         def check(items : String)
@@ -183,10 +183,57 @@ describe "postfix receiver brace conditions" do
       end
       CRYSTAL
     result = receiver_brace_postfix_parse(source, "assignment-and-cross-lane")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.root.should be_nil
-    result.issue.not_nil!.message.should eq("CallWithBlock is outside an admitted expression body")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "check" }.not_nil!
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_body.children.size.should eq(1)
+
+    each_wrapper = tree.resolve(method_body.children.first)
+    each_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    each_wrapper.children.size.should eq(2)
+    each_call = tree.resolve(each_wrapper.children.first)
+    each_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    each_call.name.should eq("each")
+    each_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    each_block = tree.resolve(each_wrapper.children.last)
+    each_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    each_block.block_parameters.map(&.name).should eq(["item"])
+    each_block.children.size.should eq(1)
+
+    assignment = tree.resolve(each_block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("assigned")
+
+    predicate_wrapper = tree.resolve(assignment.children.last)
+    predicate_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    predicate_wrapper.children.size.should eq(2)
+    predicate = tree.resolve(predicate_wrapper.children.first)
+    predicate.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    predicate.name.should eq("predicate")
+    predicate.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    predicate.children.size.should eq(1)
+    argument = tree.resolve(predicate.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument.name.should eq("item")
+
+    predicate_block = tree.resolve(predicate_wrapper.children.last)
+    predicate_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    predicate_block.block_parameters.map(&.name).should eq(["token"])
+    predicate_block.children.size.should eq(1)
+    conjunction = tree.resolve(predicate_block.children.first)
+    conjunction.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    conjunction.children.size.should eq(2)
+    comparisons = conjunction.children.map { |ref| tree.resolve(ref) }
+    comparisons.map(&.name).should eq([">=", "<="])
+    receiver_brace_postfix_text(result.revision, conjunction.span).should eq("token >= 0x30_u8 && token <= 0x39_u8")
+    comparisons.map { |comparison| receiver_brace_postfix_text(result.revision, comparison.span) }
+      .should eq(["token >= 0x30_u8", "token <= 0x39_u8"])
+    receiver_brace_postfix_text(result.revision, predicate_wrapper.span).should eq("predicate(item) { |token| token >= 0x30_u8 && token <= 0x39_u8 }")
   end
 
   it "rejects empty, multiline, and nested callback bodies before publishing a tree" do

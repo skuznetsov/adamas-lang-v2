@@ -4,14 +4,19 @@ module AdamasV2
   # brace dispatcher.
   private class TupleLiteralParser
     @session : ParseSession
-    @parse_expression : Proc(StatementContext, NodeRef)
+    @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef)
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, NodeRef))
+    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef))
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
-    def parse_after_first(opening : ParseToken, first : NodeRef, context : StatementContext) : NodeRef
+    def parse_after_first(
+      opening : ParseToken,
+      first : NodeRef,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
       children = [first]
 
       loop do
@@ -61,18 +66,18 @@ module AdamasV2
         if next_token && next_token.kind.star?
           @session.unsupported(next_token.span, "tuple splat elements are outside this slice")
         end
-        children << parse_element(context)
+        children << parse_element(context, expression_parse_context)
       end
     end
 
-    private def parse_element(context : StatementContext) : NodeRef
+    private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
       if token = @session.current_token
         if token.kind.star?
           @session.unsupported(token.span, "tuple splat elements are outside this slice")
         end
       end
       @transfer_entry_guard.reject_leading_transfer!(context, "tuple element")
-      @parse_expression.call(context)
+      @parse_expression.call(context, expression_parse_context)
     end
 
     private def skip_newlines! : Nil

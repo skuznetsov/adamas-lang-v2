@@ -322,7 +322,7 @@ describe "brace postfix expression ownership" do
     rebased.resolve(rebased_call_block.children.last).kind.block?.should be_true
   end
 
-  it "does not let an Or-owned brace seal authorize a same-kind do/end source tree" do
+  it "rebinds an Or-owned call block to an equivalent do/end source tree" do
     source = <<-CRYSTAL
       class DoEndForgery
         def value(input : Bool) : Bool
@@ -339,9 +339,30 @@ describe "brace postfix expression ownership" do
     forged_source.bytesize.should eq(source.bytesize)
     forged_source.should contain("input.try do|item| item end||false")
 
-    expect_raises(ArgumentError) do
-      brace_postfix_rebind_tree(tree, forged_source, "do-end-rebind", old_close_end, 2_i64)
-    end
+    rebased = brace_postfix_rebind_tree(tree, forged_source, "do-end-rebind", old_close_end, 2_i64)
+    rebased.revision.bytes.should eq(forged_source.to_slice)
+    rebound_or = rebased.nodes.find do |node|
+      node.kind.or? && brace_postfix_text(rebased.revision, node.span) == "input.try do|item| item end||false"
+    end.not_nil!
+    rebound_or.children.size.should eq(2)
+    rebound_call_block = rebased.resolve(rebound_or.children.first)
+    rebound_call_block.kind.call_with_block?.should be_true
+    rebound_call_block.children.size.should eq(2)
+    rebound_call = rebased.resolve(rebound_call_block.children.first)
+    rebound_call.kind.call?.should be_true
+    rebound_call.name.should eq("try")
+    rebound_block = rebased.resolve(rebound_call_block.children.last)
+    rebound_block.kind.block?.should be_true
+    rebound_block.block_parameters.map(&.name).should eq(["item"])
+    rebound_block.children.size.should eq(1)
+    rebound_value = rebased.resolve(rebound_block.children.first)
+    rebound_value.kind.var?.should be_true
+    rebound_value.name.should eq("item")
+    brace_postfix_text(rebased.revision, rebound_block.end_span.not_nil!).should eq("end")
+    end_start = forged_source.index("end||false").not_nil!.to_i64
+    rebound_block.end_span.not_nil!.start_byte.should eq(end_start)
+    rebound_block.end_span.not_nil!.end_byte.should eq(end_start + 3)
+    rebased.resolve(rebound_or.children.last).kind.bool_literal?.should be_true
   end
 
   it "rejects a missing brace source and a CallWithBlock clipped before its closing brace" do

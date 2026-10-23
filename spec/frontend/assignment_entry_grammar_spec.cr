@@ -177,13 +177,17 @@ describe "scalar assignment entry preservation" do
         end
       end
       CRYSTAL
-    assignment_entry_unsupported!(
-      nested_local_source,
-      "nested-local-method-block",
-      "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments",
-      nested_local_source.index("do |item|").not_nil!.to_i64,
-      "do"
-    )
+    nested_local = assignment_entry_complete!(nested_local_source, "nested-local-method-block")
+    nested_local_tree = nested_local.tree.not_nil!
+    nested_outer = assignment_entry_assignment!(nested_local, "outer")
+    nested_outer.children.size.should eq(2)
+    nested_inner = nested_local_tree.resolve(nested_outer.children.last)
+    nested_inner.kind.assign?.should be_true
+    nested_local_tree.resolve(nested_inner.children.first).name.should eq("inner")
+    nested_value = nested_local_tree.resolve(nested_inner.children.last)
+    nested_value.kind.call_with_block?.should be_true
+    assignment_entry_text(nested_local, nested_outer.span).should start_with("outer = inner = items.each do |item|")
+    assignment_entry_text(nested_local, nested_outer.span).should end_with("end")
 
     nested_ivar_source = <<-CRYSTAL
       class AssignmentEntryNestedIvar
@@ -213,13 +217,17 @@ describe "scalar assignment entry preservation" do
         end
       end
       CRYSTAL
-    assignment_entry_unsupported!(
-      nested_local_ivar_source,
-      "nested-local-under-ivar-block",
-      "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments",
-      nested_local_ivar_source.index("do |item|").not_nil!.to_i64,
-      "do"
-    )
+    nested_local_ivar = assignment_entry_complete!(nested_local_ivar_source, "nested-local-under-ivar-block")
+    nested_local_ivar_tree = nested_local_ivar.tree.not_nil!
+    ivar_outer = assignment_entry_assignment!(nested_local_ivar, "@outer")
+    ivar_outer.children.size.should eq(2)
+    nested_local_ivar_tree.resolve(ivar_outer.children.first).kind.instance_variable?.should be_true
+    local_inner = nested_local_ivar_tree.resolve(ivar_outer.children.last)
+    local_inner.kind.assign?.should be_true
+    nested_local_ivar_tree.resolve(local_inner.children.first).name.should eq("inner")
+    nested_local_ivar_tree.resolve(local_inner.children.last).kind.call_with_block?.should be_true
+    assignment_entry_text(nested_local_ivar, ivar_outer.span).should start_with("@outer = inner = items.each do |item|")
+    assignment_entry_text(nested_local_ivar, ivar_outer.span).should end_with("end")
   end
 
   it "keeps Begin/rescue assignment limited to the measured direct hosts" do

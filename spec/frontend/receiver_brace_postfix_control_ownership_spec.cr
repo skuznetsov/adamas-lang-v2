@@ -508,15 +508,26 @@ private def receiver_brace_owner_mutant(tree : AdamasV2::SyntaxTree, mutation : 
 end
 
 describe "postfix receiver brace control ownership" do
-  it "does not exempt a ParenthesizedDirect brace from its existing assignment owner" do
+  it "admits a source-authentic ParenthesizedDirect brace in a postfix condition" do
     source = "fallback() if predicate(nil) { |token| body() }"
     builder = ForgedParenthesizedPostfixBraceTree.new(source)
 
-    error = expect_raises(ArgumentError) do
-      builder.tree_with_parenthesized_postfix_condition
-    end
+    synthetic = builder.tree_with_parenthesized_postfix_condition
+    synthetic_if = synthetic.resolve(synthetic.root)
+    synthetic_if.kind.if?.should be_true
+    synthetic_condition = synthetic.resolve(synthetic_if.children.first)
+    synthetic_condition.kind.call_with_block?.should be_true
+    synthetic_call = synthetic.resolve(synthetic_condition.children.first)
+    synthetic_call.kind.call?.should be_true
+    synthetic_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    synthetic_block = synthetic.resolve(synthetic_condition.children.last)
+    synthetic_block.kind.block?.should be_true
 
-    error.message.should eq("CallWithBlock is outside an admitted expression body")
+    parsed = receiver_brace_ownership_parse(source, "parenthesized-postfix-source")
+    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
+    parsed.tree.should be_nil
+    parsed.root.should be_nil
+    parsed.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
   end
 
   it "rejects detached but locally authentic controls after source and shape validation" do

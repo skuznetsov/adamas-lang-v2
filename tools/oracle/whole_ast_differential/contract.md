@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 305-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 322-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -76,11 +76,15 @@ binding and ownership remain candidate responsibilities.
 Candidate rows that were previously unsupported or incomparable may become
 matches as projection support grows. Offline tests pin the fixture prefix and
 the exact appended fixture IDs, paths, statuses, lengths, and source hashes.
-The current manifest appends 24 Break/Next fixtures to the measured 281-row
-corpus, for 305 fixtures total. The original 281 rows and their outcomes remain
-the historical prefix; the appended rows' parser statuses and comparison
-outcomes are pending measurement. Their comparison roles describe intent, not
-results.
+The 305-row corpus is the frozen prefix for the current extension. The
+manifest appends 17 CallWithBlock fixtures, for 322 fixtures total, without
+changing any prefix row. Fourteen new rows are candidates for the closed
+projection; the named-argument and indexed-assignment rows are explicit
+coverage gaps. These roles describe intent, not measured outcomes. The
+existing candidate projection still has a one-argument guard for
+parenthesized-direct brace calls. Its removal is pending a parser-Complete,
+projection-incomparable discriminator with that guard still in place; this
+contract does not pre-judge that result.
 
 The new multi_assign node preserves separate ordered targets and values.
 Projection accepts only two or more plain Var targets and either one RHS value
@@ -129,11 +133,14 @@ gap. Bare empty arrays and a direct postfix-size form are parser-error controls;
 nonempty typed arrays remain a candidate parser-coverage gap. These records do
 not imply support for those excluded forms.
 
-The four appended call-block fixtures cover a root `if` body, an assigned
-`each` call, and direct-parenthesized calls with zero or one positional
-argument followed by `do`. The candidate preserves the `parenthesized_direct`
-call form, ordered arguments, and block payload; it does not erase the call
-form while admitting the do-block route.
+The earlier four call-block fixtures in the 225-row prefix cover a root `if`
+body, an assigned `each` call, and direct-parenthesized calls followed by
+`do`. The current 17-row extension covers root, condition, boolean, and case
+composition with brace and do blocks; command calls; nested blocks; and the
+zero- and two-positional-argument direct-brace cases. Ordered arguments and
+the `parenthesized_direct` form must remain distinguishable. The two named
+argument rows and indexed-assignment row remain coverage gaps; no named
+argument or index-write projection is added here.
 
 The 23 appended index-argument fixtures cover ordered zero-or-more positional
 arguments, nested-call comma ownership, a range as one argument, comma
@@ -185,7 +192,7 @@ general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 305 fixtures have the match outcome.
+- 0: all 322 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -211,8 +218,8 @@ extension, checks the exact four separator fixture hashes in the original
 prefix, authenticates all 27 prefix-loop and 17 common-definition fixture bytes and
 roles, checks all 28 appended multi-assignment fixture bytes and roles, and
 checks the array-value-era 202-row prefix and its 19 fixture bytes and roles,
-then checks the current 221-row prefix plus all four appended call-block
-fixture bytes and roles, and the 225-row prefix plus all 23 index-argument
+then checks the current 221-row prefix plus four call-block fixture bytes and
+roles, and the 225-row prefix plus all 23 index-argument
 fixture bytes, roles, statuses, and hashes. Comparator tests cover ordered
 zero-to-many index arguments, distinct safe/ordinary forms, reserved names,
 receiver and block requirements, nested commas, and scalar-write exclusion.
@@ -220,7 +227,10 @@ Offline Python tests also reject malformed array field sets, invalid element
 types, empty untyped arrays, and reordered array children.
 The 281-row fixture prefix and the 24 appended Break/Next rows have exact
 ordered-roster and source-byte assertions; fixture metadata does not establish
-their integrated comparison outcomes.
+their integrated comparison outcomes. The current CallWithBlock assertion
+preserves the complete 305-row prefix by canonical row digest and checks all
+17 appended IDs, paths, parser-status declarations, roles, lengths, and source
+hashes. Its comparison outcomes remain pending the post-parser gate.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

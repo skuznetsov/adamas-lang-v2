@@ -384,10 +384,26 @@ describe "method statement Break and Next syntax" do
       end
       CRYSTAL
     argument_result = break_next_parse(callback_argument, "callback-call-argument")
-    argument_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    argument_result.tree.should be_nil
-    argument_result.root.should be_nil
-    argument_result.issue.not_nil!.message.should contain("call argument form is outside the SourceSpan slice")
+    argument_result.status.should eq(AdamasV2::ParseStatus::Complete), argument_result.issue.try(&.message)
+    argument_tree = argument_result.tree.not_nil!
+    consume = argument_tree.nodes.find do |node|
+      node.kind.call? && node.name == "consume"
+    end.not_nil!
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    consume.children.size.should eq(1)
+    tap = argument_tree.resolve(consume.children.first)
+    tap.kind.call_with_block?.should be_true
+    tap.children.size.should eq(2)
+    tap_call = argument_tree.resolve(tap.children.first)
+    tap_call.kind.call?.should be_true
+    tap_call.name.should eq("tap")
+    tap_block = argument_tree.resolve(tap.children.last)
+    tap_block.kind.block?.should be_true
+    tap_block.children.size.should eq(1)
+    transfer = argument_tree.resolve(tap_block.children.first)
+    transfer.kind.next?.should be_true
+    transfer.children.should be_empty
+    break_next_text(argument_result, transfer.span).should eq("next")
 
     callback_assignment_lhs = <<-CRYSTAL
       class BreakNextCallbackAssignmentLhsProbe
@@ -399,7 +415,15 @@ describe "method statement Break and Next syntax" do
         end
       end
       CRYSTAL
-    break_next_assert_unsupported(callback_assignment_lhs, "=", "callback-assignment-lhs")
+    callback_assignment_result = break_next_parse(callback_assignment_lhs, "callback-assignment-lhs")
+    callback_assignment_result.status.should eq(AdamasV2::ParseStatus::Rejected), callback_assignment_result.issue.try(&.message)
+    callback_assignment_result.tree.should be_nil
+    callback_assignment_result.root.should be_nil
+    callback_assignment_issue = callback_assignment_result.issue.not_nil!
+    callback_assignment_issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    callback_assignment_span = callback_assignment_issue.range.as(AdamasV2::SourceSpan)
+    callback_assignment_span.validate_for!(callback_assignment_result.revision)
+    break_next_text(callback_assignment_result, callback_assignment_span).should eq("=")
   end
 
   it "admits root transfers without claiming destination resolution and preserves Return in While" do

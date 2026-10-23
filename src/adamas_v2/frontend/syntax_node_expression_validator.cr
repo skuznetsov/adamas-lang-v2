@@ -311,7 +311,6 @@ module AdamasV2
       when .or?
         unless children.size == 2 && no_payload && no_call_metadata &&
                children.none?(&.kind.range_literal?) &&
-               children.none? { |child| child.kind.call_with_block? && !brace_call_block_expression?(child) } &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                (and_expression_operand?(children.first) || children.first.kind.is_a_predicate?) &&
                (and_expression_operand?(children.last) || children.last.kind.break? || children.last.kind.next?) &&
@@ -636,11 +635,14 @@ module AdamasV2
                     end
       valid_implicit = !operator && valid_named && form.implicit? && children.empty? &&
                        node.span.start_byte == name_span.not_nil!.start_byte && node.span.end_byte == name_span.not_nil!.end_byte
-      valid_direct = !operator && valid_named && form.parenthesized_direct? && valid_direct_call_span?(node.span, name_span.not_nil!, children)
+      valid_direct = !operator && valid_named && form.parenthesized_direct? &&
+                     valid_direct_call_span?(node.span, name_span.not_nil!, children,
+                       require_adjacent_opening: name != "super")
       valid_direct_shorthand = !operator && valid_named && form.parenthesized_direct_shorthand? &&
                                children.any? && children.last.kind.shorthand_block? &&
                                valid_shorthand_call_argument_prefix?(children, 0, children.size - 1) &&
-                               valid_direct_call_span?(node.span, name_span.not_nil!, children, allow_trailing_comma: false)
+                               valid_direct_call_span?(node.span, name_span.not_nil!, children,
+                                 allow_trailing_comma: false, require_adjacent_opening: true)
       valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && !children.empty? &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
                                  @call_block_source_shape_validator.valid_implicit_arguments_layout?(
@@ -896,25 +898,31 @@ module AdamasV2
       name_span : SourceSpan,
       children : Array(SyntaxNode),
       allow_trailing_comma : Bool = true,
+      require_adjacent_opening : Bool = false,
     ) : Bool
       return false unless span.start_byte == name_span.start_byte && name_span.end_byte <= span.end_byte - 2
       return false unless @revision.byte_at(span.end_byte - 1) == ')'.ord.to_u8
 
-      cursor = name_span.end_byte
-      opening = nil.as(Int64?)
-      while cursor < span.end_byte - 1
-        next_nontrivia = @layout.skip_syntax_trivia(cursor, span.end_byte - 1)
-        return false unless next_nontrivia
-        cursor = next_nontrivia
-        if cursor < span.end_byte - 1 && @revision.byte_at(cursor) == '('.ord.to_u8
-          opening = cursor
-          break
-        else
-          return false
-        end
-      end
-      open_byte = opening
-      return false unless open_byte
+      opening = if require_adjacent_opening
+                  name_span.end_byte
+                else
+                  cursor = name_span.end_byte
+                  found = nil.as(Int64?)
+                  while cursor < span.end_byte - 1
+                    next_nontrivia = @layout.skip_syntax_trivia(cursor, span.end_byte - 1)
+                    return false unless next_nontrivia
+                    cursor = next_nontrivia
+                    if cursor < span.end_byte - 1 && @revision.byte_at(cursor) == '('.ord.to_u8
+                      found = cursor
+                      break
+                    else
+                      return false
+                    end
+                  end
+                  found
+                end
+      return false unless opening && opening < span.end_byte - 1 && @revision.byte_at(opening) == '('.ord.to_u8
+      open_byte = opening.not_nil!
       close_byte = span.end_byte - 1
       cursor = open_byte + 1
       if children.empty?
@@ -1013,7 +1021,7 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
-        SyntaxNodeKind::GenericApplication) || brace_call_block_expression?(node)
+        SyntaxNodeKind::GenericApplication) || call_block_expression?(node)
     end
 
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool
@@ -1042,14 +1050,18 @@ module AdamasV2
       and_expression_operand?(node) || node.kind.in?(SyntaxNodeKind::HashLiteral, SyntaxNodeKind::RangeLiteral)
     end
 
-    # Only brace CallWithBlock is an ordinary postfix expression operand here.
-    # The owner validator later authenticates its full source and parent route;
-    # do/end blocks stay on their existing statement-owner path.
-    private def brace_call_block_expression?(node : SyntaxNode) : Bool
+    # Source-authenticated CallWithBlock is an ordinary expression operand.
+    # The owner validator separately derives any narrower method/proc
+    # projection masks without restricting common syntax ancestry.
+    private def call_block_expression?(node : SyntaxNode) : Bool
       return false unless node.kind.call_with_block? && node.children.size == 2
+      call = endpoint_node_for(node.children.first)
       block = endpoint_node_for(node.children.last)
-      return false unless block && block.kind.block? && block.span.start_byte < @revision.byte_size
-      @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8
+      if call && block
+        @call_block_source_shape_validator.valid_wrapper?(node, call, block)
+      else
+        false
+      end
     end
   end
 end

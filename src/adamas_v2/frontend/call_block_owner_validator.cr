@@ -89,12 +89,13 @@ module AdamasV2
           return wrapper
         end
 
+        # Common syntax admission follows the authenticated wrapper geometry,
+        # not the nearest method/proc owner. The masks below are narrower
+        # projections consumed by binding and specialized postfix validators.
+        common_routes[index] = true
+
         is_brace = @source_shape_validator.brace_block?(block)
         unless is_brace
-          # Source validation already authenticates the complete do/end owner
-          # pair and its supported call form. Preserve the established common
-          # do/end route independently of brace expression-body ownership.
-          common_routes[index] = true
           next
         end
 
@@ -103,37 +104,28 @@ module AdamasV2
         end
 
         if is_brace && call.call_form == CallForm::ParenthesizedDirect
-          unless valid_parenthesized_direct_owner?(index.to_i32, wrapper, parents, slots)
-            clear_validated_routes
-            return wrapper
-          end
           # This is the preserved direct callback-assignment lane. It is
-          # source-authenticated, but it is not a MethodBody brace-binding
-          # projection or a general expression route.
-          common_routes[index] = true
-          brace_routes[index] = true
+          # source-authenticated, but it is not a general binding projection.
+          # Keep its historical capability route only at that exact owner.
+          if valid_parenthesized_direct_owner?(index.to_i32, wrapper, parents, slots)
+            brace_routes[index] = true
+          end
           next
         end
 
         route = expression_body_owner(index.to_i32, parents, slots, route_states, route_targets)
-        unless route
-          clear_validated_routes
-          return wrapper
-        end
+        next unless route
 
-        common_routes[index] = true
-        brace_routes[index] = is_brace
-        if route[0] && is_brace
+        if route[0]
+          brace_routes[index] = true
           method_index = route[1]
           method_routes[index] = true
           names = parameter_names[method_index]? || Set(String).new
           block.block_parameters.each { |parameter| names << parameter.name }
           parameter_names[method_index] = names
-        elsif !route[0]
-          unless !is_brace || call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true
-            clear_validated_routes
-            return wrapper
-          end
+        elsif call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true
+          # Proc-body receiver calls retain the measured binding projection.
+          brace_routes[index] = true
         end
       end
 

@@ -1,7 +1,7 @@
 {
   "schema": "common-control-ast-diff/v2",
   "status": "FROZEN_FIXTURE_CORPUS",
-  "purpose": "Frozen 305-fixture corpus: 174 audited prior inputs, 28 multi-assignment fixtures, 19 array-value composition controls, 4 call-block entry compositions, 23 ordered index-argument controls, 30 compound-assignment controls, 24 Break/Next transfer fixtures",
+  "purpose": "Frozen 322-fixture corpus extending the measured 305-row prefix with 17 common CallWithBlock expression controls.",
   "projection_schema": "common-control-ast-normalized/v11",
   "comparison_root": {
     "pin_strategy": "parser_return_value",
@@ -2775,6 +2775,159 @@
       "expected_pin_parser_status": "ast",
       "comparison_role": "admitted_match_candidate",
       "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/break-next-24-grouped-assignment-next.cr"
+    },
+    {
+      "id": "call-block-01-root-receiver-do",
+      "path": "fixtures/call-block-01-root-receiver-do.cr",
+      "bytes": 33,
+      "sha256": "479368cb5f4e359ea105d6391692406b4830264f8cf867fe045cb56c0f9482ab",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-01-root-receiver-do.cr"
+    },
+    {
+      "id": "call-block-02-root-receiver-brace",
+      "path": "fixtures/call-block-02-root-receiver-brace.cr",
+      "bytes": 28,
+      "sha256": "fabf404f1cb209323fbcbf092737722743de924e71897a5f11214ac067810467",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-02-root-receiver-brace.cr"
+    },
+    {
+      "id": "call-block-03-boolean-receiver-do",
+      "path": "fixtures/call-block-03-boolean-receiver-do.cr",
+      "bytes": 41,
+      "sha256": "5d83ce41adaad13428976ee8ba7c10599a106cbb0c766a22a8a8bc9d4bbed246",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-03-boolean-receiver-do.cr"
+    },
+    {
+      "id": "call-block-04-boolean-receiver-brace",
+      "path": "fixtures/call-block-04-boolean-receiver-brace.cr",
+      "bytes": 36,
+      "sha256": "55b870bfbb5109a0b6e3c6f1d2d20f1dcee4d83d2d213d93cee3c3516077d078",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-04-boolean-receiver-brace.cr"
+    },
+    {
+      "id": "call-block-05-command-boolean-do",
+      "path": "fixtures/call-block-05-command-boolean-do.cr",
+      "bytes": 49,
+      "sha256": "7837e549b0703ec87ee1b38e9641cbfa34339ceddcd11f09e8a11b64f3f37a8f",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-05-command-boolean-do.cr"
+    },
+    {
+      "id": "call-block-06-command-boolean-brace",
+      "path": "fixtures/call-block-06-command-boolean-brace.cr",
+      "bytes": 44,
+      "sha256": "801f0d61d39fb967dcb7bf8c5fe50448f3c4ebe86e9b0fe7815f78d5da11dd0e",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-06-command-boolean-brace.cr"
+    },
+    {
+      "id": "call-block-07-named-argument-brace-value",
+      "path": "fixtures/call-block-07-named-argument-brace-value.cr",
+      "bytes": 44,
+      "sha256": "205842be016ac994697111b483dba961079ab779cd004bc4909ff649754b9080",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-07-named-argument-brace-value.cr"
+    },
+    {
+      "id": "call-block-08-if-condition-brace",
+      "path": "fixtures/call-block-08-if-condition-brace.cr",
+      "bytes": 55,
+      "sha256": "51ca475b76096a0abac5a2360abd959c35328c4f893b2f0954f1713962f78ceb",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-08-if-condition-brace.cr"
+    },
+    {
+      "id": "call-block-09-parenthesized-boolean-do-argument",
+      "path": "fixtures/call-block-09-parenthesized-boolean-do-argument.cr",
+      "bytes": 50,
+      "sha256": "28c216117a001d68bd7d922eaf23fc88e120661ac9e95b751a447ea831ceaffc",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-09-parenthesized-boolean-do-argument.cr"
+    },
+    {
+      "id": "call-block-10-parenthesized-call-do-argument",
+      "path": "fixtures/call-block-10-parenthesized-call-do-argument.cr",
+      "bytes": 41,
+      "sha256": "20c2fb9edb81ef9207508cc62dbefbb5c2209d22fb84d4c925d4a36e307e43d8",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-10-parenthesized-call-do-argument.cr"
+    },
+    {
+      "id": "call-block-11-named-argument-do-value",
+      "path": "fixtures/call-block-11-named-argument-do-value.cr",
+      "bytes": 48,
+      "sha256": "e764ad2388971eaa8e1c6582d4c605e01d2f7cb172b30324c6f8d9b3a72f8564",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-11-named-argument-do-value.cr"
+    },
+    {
+      "id": "call-block-12-command-two-arguments-do",
+      "path": "fixtures/call-block-12-command-two-arguments-do.cr",
+      "bytes": 40,
+      "sha256": "cab4c043b232f7fc380652609eacbf1cd1b2fea7b9d50d9bd27754b1f6a12f7a",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-12-command-two-arguments-do.cr"
+    },
+    {
+      "id": "call-block-13-case-subject-brace-call",
+      "path": "fixtures/call-block-13-case-subject-brace-call.cr",
+      "bytes": 60,
+      "sha256": "4daf53fd8ddcce3046553a51b4158e2e96f74b8353d0c9e0b699ae74fd4c228b",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-13-case-subject-brace-call.cr"
+    },
+    {
+      "id": "call-block-14-empty-parenthesized-brace-call",
+      "path": "fixtures/call-block-14-empty-parenthesized-brace-call.cr",
+      "bytes": 16,
+      "sha256": "cae0c3d1796b770f4022aedb3ab140666736b1884cd1fdbada4f299f25cf5852",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-14-empty-parenthesized-brace-call.cr"
+    },
+    {
+      "id": "call-block-15-two-argument-parenthesized-brace-call",
+      "path": "fixtures/call-block-15-two-argument-parenthesized-brace-call.cr",
+      "bytes": 20,
+      "sha256": "ff2ff26cbea13ce4378d692a44edd763652ab230c1d7b2416bcb4299274c0007",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-15-two-argument-parenthesized-brace-call.cr"
+    },
+    {
+      "id": "call-block-16-indexed-assignment-after-brace-call",
+      "path": "fixtures/call-block-16-indexed-assignment-after-brace-call.cr",
+      "bytes": 34,
+      "sha256": "2818ab3cef168663cfcf9dfc02fd3b88dc77b92aa9c27b550d76997abf506374",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "coverage_gap",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-16-indexed-assignment-after-brace-call.cr"
+    },
+    {
+      "id": "call-block-17-nested-do-blocks-in-parenthesized-call",
+      "path": "fixtures/call-block-17-nested-do-blocks-in-parenthesized-call.cr",
+      "bytes": 60,
+      "sha256": "ef27581afdb2d64b12b91da2238a00ea4e8262c54ed91098e7144f1cf0de5654",
+      "expected_pin_parser_status": "ast",
+      "comparison_role": "admitted_match_candidate",
+      "source_repo_path": "tools/oracle/whole_ast_differential/fixtures/call-block-17-nested-do-blocks-in-parenthesized-call.cr"
     }
   ],
   "proposed_repository_paths": [

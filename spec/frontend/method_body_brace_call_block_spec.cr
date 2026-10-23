@@ -510,7 +510,7 @@ describe "receiver brace call blocks in direct method bodies" do
     tree.resolve(body.children.first).name.should eq("x")
   end
 
-  it "keeps brace blocks in prefix control conditions outside the method-body grant" do
+  it "admits a brace call block in a prefix control condition" do
     source = <<-CRYSTAL
       class MethodBodyBraceCallProbe
         def conditional(receiver : Receiver) : Int32
@@ -523,7 +523,35 @@ describe "receiver brace call blocks in direct method bodies" do
       end
       CRYSTAL
 
-    method_body_brace_call_block_refusal(source, "prefix-condition")
+    result = method_body_brace_call_block_parse(source, "prefix-condition")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    conditional = tree.nodes.find(&.kind.if?).not_nil!
+    conditional.children.size.should eq(3)
+    wrapper = tree.resolve(conditional.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    method_body_brace_call_block_text(result.revision, wrapper.span).should eq(
+      "receiver.ready? { |item| item.ready? }"
+    )
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    call.name.should eq("ready?")
+    call.children.size.should eq(1)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("receiver")
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["item"])
+    method_body_brace_call_block_text(result.revision, block.header_span.not_nil!).should eq("|item|")
+    method_body_brace_call_block_text(result.revision, block.end_span.not_nil!).should eq("}")
+    block.children.size.should eq(1)
+    body_call = tree.resolve(block.children.first)
+    body_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body_call.name.should eq("ready?")
+    method_body_brace_call_block_text(result.revision, body_call.span).should eq("item.ready?")
   end
 
   it "preserves the separate postfix receiver-brace condition route" do
