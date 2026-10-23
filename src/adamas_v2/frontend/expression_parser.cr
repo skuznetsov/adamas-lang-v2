@@ -621,6 +621,10 @@ module AdamasV2
       @types.parse(description)
     end
 
+    def parse_path_or_generic_target(description : String) : NodeRef
+      @types.parse_path_or_generic_target(description)
+    end
+
     # Property arguments use the same parse-time local binding classification
     # as ordinary bare names without widening expression-call dispatch.
     def parse_nominal_property_name(token : ParseToken) : NodeRef

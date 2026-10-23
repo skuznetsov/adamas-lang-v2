@@ -346,7 +346,13 @@ describe "direct nominal Include fail-closed guards" do
       {"visibility-wrapper", "class Cell\n  private include Lockable\nend\n"},
       {"extend", "class Cell\n  extend Lockable\nend\n"},
       {"self-target", "class Cell\n  include self\nend\n"},
-      {"generic-target", "class Cell\n  include Lockable(Int32)\nend\n"},
+      # These roots remain outside the measured direct Path/GenericType slice.
+      # Pin's union form is an operator Call, and its empty generic is accepted;
+      # neither is asserted here as a Pin syntax rejection.
+      {"union-root", "class Cell\n  include Enumerable | Readable\nend\n"},
+      {"nullable-root", "class Cell\n  include Enumerable(T)?\nend\n"},
+      {"grouped-root", "class Cell\n  include (Enumerable(T))\nend\n"},
+      {"empty-generic", "class Cell\n  include Enumerable()\nend\n"},
       {"multiple-targets", "class Cell\n  include Lockable, Readable\nend\n"},
       {"missing-target", "class Cell\n  include\nend\n"},
       {"missing-member-separator", "class Cell include Lockable end\n"},

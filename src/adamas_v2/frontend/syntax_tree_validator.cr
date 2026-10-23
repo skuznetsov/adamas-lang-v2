@@ -499,6 +499,8 @@ module AdamasV2
         children.size == 3 && slot == 1
       when .type_alias?
         children.size == 2 && slot == 1
+      when .include?
+        children.size == 1 && slot == 0
       when .array_literal?
         children.size == 1 && slot == 0
       when .hash_literal?

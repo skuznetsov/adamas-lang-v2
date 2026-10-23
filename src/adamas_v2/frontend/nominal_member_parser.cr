@@ -304,13 +304,7 @@ module AdamasV2
     private def parse_include(keyword : ParseToken) : NodeRef
       @session.consume_item
       @session.skip_horizontal_space
-      item = @session.current_item
-      target_token = item.as?(ParseToken)
-      unless target_token && (target_token.kind.constant? || target_token.kind.double_colon?)
-        @session.unsupported(item ? item.span : @session.eof_span, "include requires one direct constant Path target")
-      end
-
-      target = @expressions.parse_path("include target")
+      target = @expressions.parse_path_or_generic_target("include target")
       target_node = @session.node_for(target)
       @session.append(
         SyntaxNodeKind::Include,

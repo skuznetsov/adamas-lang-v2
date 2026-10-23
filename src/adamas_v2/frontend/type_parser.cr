@@ -26,6 +26,26 @@ module AdamasV2
       end
     end
 
+    # Include accepts one Path or adjacent generic application as its root
+    # target. Keep this narrower than annotation parsing: no grouped,
+    # nullable, or union root can enter through this shared atom production.
+    def parse_path_or_generic_target(description : String) : NodeRef
+      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+        item = @session.current_item
+        token = item.as?(ParseToken)
+        unless token && (token.kind.constant? || token.kind.double_colon?)
+          @session.unsupported(item ? item.span : @session.eof_span,
+            "#{description} must begin with a constant path")
+        end
+
+        target = parse_atom(description)
+        unless @session.node_for(target).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType)
+          @session.unsupported(@session.span_for(target), "#{description} must be a Path or GenericType")
+        end
+        target
+      end
+    end
+
     # Value expressions retain a distinct root kind while sharing recursive
     # type-argument syntax.
     def parse_value_application(base : NodeRef) : NodeRef

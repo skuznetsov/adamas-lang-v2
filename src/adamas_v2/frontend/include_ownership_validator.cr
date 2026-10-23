@@ -2,7 +2,7 @@ require "set"
 
 module AdamasV2
   # Authenticates Include as one direct nominal member with a source-owned
-  # keyword, Path target, and complete declaration owner corridor.
+  # keyword, Path/GenericType target, and complete declaration owner corridor.
   private class IncludeOwnershipValidator
     @layout : SyntaxSourceLayout
     @include_keyword_ranges : Set(Tuple(Int64, Int64))?
@@ -39,7 +39,8 @@ module AdamasV2
                           include_node.visibility.nil? && include_node.end_span.nil?
 
       target = @nodes[include_node.children.first.index.to_i32]?
-      return false unless target && target.kind.path? && include_node.span.end_byte == target.span.end_byte
+      return false unless target && target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType) &&
+                          include_node.span.end_byte == target.span.end_byte
       keyword_end = include_node.span.start_byte + "include".bytesize
       return false unless include_node.span.start_byte <= target.span.start_byte &&
                           include_keyword_ranges.includes?({include_node.span.start_byte, keyword_end}) &&
