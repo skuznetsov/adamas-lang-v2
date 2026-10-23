@@ -101,8 +101,8 @@ module AdamasV2
           end
           current_index = owner_index
         when .assign?
-          unless slot == 1 && valid_assignment_rhs_root?(owner, current)
-            return "GenericApplication Assign edge must be a measured local or instance-variable initializer RHS"
+          unless valid_assignment_rhs_edge?(owner, current, slot)
+            return "GenericApplication Assign edge must be the exact RHS child of a local or instance-variable assignment"
           end
           current_index = owner_index
         when .expressions?
@@ -204,7 +204,7 @@ module AdamasV2
         when .exception_handler?, .rescue_arm?, .exception_else_arm?, .exception_ensure_arm?
           return @exception_handler_owner.try(&.proc_body_expression_edge?(owner_index, slot)) == true
         when .assign?
-          return slot == 1 && valid_assignment_rhs_root?(owner, current)
+          return slot == 1 && valid_call_block_assignment_rhs_root?(owner, current)
         when .block?
           outer_call_block_index = parent_index[owner_index]?
           return false unless outer_call_block_index && outer_call_block_index >= 0
@@ -222,7 +222,15 @@ module AdamasV2
       end
     end
 
-    private def valid_assignment_rhs_root?(assignment : SyntaxNode, rhs : SyntaxNode) : Bool
+    private def valid_assignment_rhs_edge?(assignment : SyntaxNode, rhs : SyntaxNode, slot : Int32) : Bool
+      return false unless slot == 1 && assignment.children.size == 2 && assignment.children[1]? == rhs.ref
+      target = @nodes[assignment.children.first.index.to_i32]
+      target.kind.var? || target.kind.instance_variable?
+    end
+
+    # Keep this separate from ordinary assignment ownership; it retains the
+    # existing CallWithBlock body policy.
+    private def valid_call_block_assignment_rhs_root?(assignment : SyntaxNode, rhs : SyntaxNode) : Bool
       return false unless assignment.children.size == 2 && assignment.children.last == rhs.ref
       target = @nodes[assignment.children.first.index.to_i32]
       return false unless target.kind.var? || target.kind.instance_variable?

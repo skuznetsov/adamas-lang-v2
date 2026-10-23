@@ -707,7 +707,7 @@ describe "class-variable compound assignment in receiver-call blocks" do
     result.root.should be_nil
   end
 
-  it "keeps the full operator-assignment source tree-free at its first unadmitted generic application" do
+  it "admits the full operator-assignment source with its exact local generic initializer shape" do
     source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
     source_bytes = File.read(source_path).to_slice.dup
     source_bytes.size.should eq(9300)
@@ -724,15 +724,43 @@ describe "class-variable compound assignment in receiver-call blocks" do
     )
     result = AdamasV2::Parser.new(revision).parse
 
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 &&
+        tree.resolve(node.children.first).name == "parent_index"
+    end.not_nil!
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("parent_index")
+
+    rhs = tree.resolve(assignment.children.last)
+    rhs.kind.call?.should be_true
+    rhs.name.should eq("new")
+    rhs.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    rhs.children.size.should eq(3)
+    class_variable_call_block_text(revision, rhs.span).should eq("Array(Int32).new(nodes.size, -1)")
+
+    receiver = tree.resolve(rhs.children.first)
+    receiver.kind.generic_application?.should be_true
+    receiver.span.start_byte.should eq(1237_i64)
+    receiver.span.end_byte.should eq(1249_i64)
+    class_variable_call_block_text(revision, receiver.span).should eq("Array(Int32)")
+  end
+
+  it "rejects a class-variable generic initializer at the exact assignment edge" do
+    source = "class Owner\n  def run\n    @@items = Array(Int32).new(0)\n  end\nend\n"
+    result = class_variable_call_block_parse(source)
+
     result.status.should eq(AdamasV2::ParseStatus::Unsupported)
     result.tree.should be_nil
     result.root.should be_nil
     issue = result.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.range.start_byte.should eq(1237_i64)
-    issue.range.end_byte.should eq(1249_i64)
-    class_variable_call_block_text(revision, issue.range).should eq("Array(Int32)")
-    issue.message.should eq("GenericApplication Assign edge must be a measured local or instance-variable initializer RHS")
+    issue.range.start_byte.should eq(36_i64)
+    issue.range.end_byte.should eq(48_i64)
+    class_variable_call_block_text(result.revision, issue.range).should eq("Array(Int32)")
+    issue.message.should eq("GenericApplication Assign edge must be the exact RHS child of a local or instance-variable assignment")
   end
 
   it "admits the source-authenticated receiver-free loop method after the earlier transfer guard" do

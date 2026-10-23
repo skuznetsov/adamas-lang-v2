@@ -20,28 +20,54 @@ reinterpret arbitrary parenthesized calls.
 ## Authenticated owners
 
 The parser publishes a `GenericApplication` only when its complete tree has an
-authenticated route to a source-owned nominal `MethodBody`. Admitted routes
-are:
+authenticated owner route. In the direct method-body route, `MethodBody` is a
+single-child statement owner and must be the final child of a `MethodDef`. This
+is the current node-and-edge check; it does not establish source closure or
+admit other declaration forms by inference. Proc-literal and exception-handler
+contexts are checked by their dedicated owner validators.
+
+The ordinary initializer rule is an exact assignment edge: `GenericApplication`
+must reach slot 1 of a two-child `Assign`, and child 0 must be a `Var` or
+`InstanceVar`. The application reaches that assignment only through
+individually authenticated expression edges. This rule does not impose a
+constructor-callee or RHS-kind/arity allowlist.
+
+The earlier GREEN-01 focused gate passed 16 examples, 0
+failures/errors/pending. Its historical report is
+`/opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/generic-initializer-role-green-01/result.json`
+(SHA-256 `0a48f654b9ca00435dcc479f8e8258deaa44e8e376b02938801d4b6e374f3ddc`).
+The pre-change RED gate is recorded at
+`/opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/generic-initializer-role-red-01/result.json`
+(SHA-256 `918db5fb97a7116acadae992c25a88800126f25088d3b4dcec877f5732f2d1d5`):
+16 examples, 3 failures in the two argument-taking initializer cases and the
+forged assignment-edge case, and 13 passes. These are historical records; the
+current focused, format, and implemented-suite evidence appears below.
+
+Other admitted routes are:
 
 - a direct method-body statement, including the body’s `Expressions` statement
-  slots;
+  slots, with `MethodBody` as the final child of `MethodDef`;
+- a direct statement slot in `ProcLiteralBody`, where that body is the final
+  child of `ProcLiteral`;
+- proc-owned exception-handler expression edges certified by the exception
+  handler owner validator;
 - a measured ordinary call receiver or positional argument, including a
   receiver postfix chain; an index-read receiver is syntax-admitted but its
   selected full-AST projection remains pending;
 - the value child of `NilPredicate` and expressions in a method-owned block;
-- an exact local-variable or instance-variable `Assign` RHS when the RHS is
-  the application itself, a one-receiver ordinary call whose receiver is the
-  application, or a `CallWithBlock` whose receiver call has that direct
-  application receiver. For the last form, block-body applications remain
-  admitted only under that same generic receiver.
+- the exact local-variable or instance-variable `Assign` RHS described above;
+- the existing `CallWithBlock` receiver and block-body routes, which retain
+  their separate direct-generic-receiver policy. That restriction is a
+  deferred policy boundary, not a structural requirement of ordinary
+  assignment ownership.
 
-These are owner edges, not a type-checking rule. An assignment target must be
-the measured local or instance-variable shape, and assignment ancestry must
-reach the method body. A `GenericApplication` in a method result annotation
-or another type/declaration/default slot is rejected. So are applications at
-top level or under return, arithmetic, tuple, and other unlisted owners. The
-parser returns tree-free `Unsupported` for unadmitted expression owners; the
-published-tree validator independently rejects forged owner/slot trees.
+These are owner edges, not a type-checking rule. Assignment ancestry must
+continue through authenticated expression edges to an admitted source owner.
+A `GenericApplication` in a method result annotation or another
+type/declaration/default slot is rejected. So are applications at top level or
+under return, arithmetic, tuple, and other unlisted owners. The parser returns
+tree-free `Unsupported` for unadmitted expression owners; the published-tree
+validator independently rejects forged owner/slot trees.
 
 ## Explicit exclusions
 
@@ -50,6 +76,10 @@ outer nilable application suffixes, named arguments, and whitespace between
 the base and `(`. It also excludes generic applications as superclass,
 declaration, alias, cast, or other type roots. These exclusions preserve the
 measured positional expression grammar and existing annotation owners.
+
+The Pin-status and projection statements in this subsection are historical
+records tied to their named source snapshots and artifacts; they do not verify
+the current initializer refactor.
 
 Pin 1.21.1 status/AST captures contain additional positive contexts, including
 global paths, outer nilability, empty/numeric arguments, and parameter-bearing
@@ -61,6 +91,10 @@ metadata and index-read selector composition remain pending projection
 boundaries. Runtime parser support is not evidence of that equality.
 
 ## Evidence and falsifiers
+
+The statements in this section are historical records scoped to their named
+source snapshots and reports; they were not rerun against the initializer
+refactor described above.
 
 The bounded Pin matrix reports `Complete` for qualified bases, nested and
 nilable type arguments, ordinary call arguments, generic receiver calls,
@@ -168,3 +202,34 @@ with JSON sidecar SHA-256
 `3e4254857f00f0c738788e713891453f83b721e45f65ad91ace29c35bf075929`. The
 comparison is tied to its named source snapshot; later source changes require
 a fresh census.
+
+## Current initializer-edge validation (2026-10-23)
+
+The ordinary initializer route authenticates the exact RHS edge of a
+two-child `Assign` with a `Var` or `InstanceVar` target; it adds no
+constructor-shape allowlist. `CallWithBlock` retains its separate deferred
+direct-generic-receiver policy. The generic `@@items` control remains
+tree-free `Unsupported`.
+
+| Gate | Result | Receipt |
+| --- | --- | --- |
+| Focused parser/owner | 116 examples; 0 failures/errors/pending | `generic-initializer-role-green-02/result.json`, SHA-256 `f789ddcc419b66e04fff9d4a75a95a976e331de7aa9f02b56be99d11f494cc0c` |
+| Crystal format check | Three exact `.cr` paths; passed | `generic-initializer-format-check-02/result.json`, SHA-256 `c37dfa49aae7d6d23b7150484583dca53da0211c1f5df3a78115cbda9eb604ff` |
+| Implemented selector suite | 3,549 examples; 0 failures/errors/pending across 310 selectors | `generic-initializer-role-full-implemented-02/result.json`, SHA-256 `b9d2d897768f528b9c56be79188fd2fa023ef599eb538862fb18aab6b90d4866` |
+
+The suite excludes exactly the intentionally unimplemented RED specs
+`spec/semantic/project_declaration_inventory_spec.cr` and
+`spec/frontend/common_definition_header_spec.cr`; it is not an unfiltered
+suite result. The sorted selector roster is
+`generic-initializer-role-full-implemented-02.selectors.txt` (SHA-256
+`f8d947657a6900b5e121afb735fe71244842475db4080421ef5ff58115c8802b`). The
+receipts are under
+`/opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/`; they bind
+Crystal 1.21.1, Pin binary SHA-256
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`, and
+unchanged inputs. The full receipt records child process group 27715 absent
+and owned scratch removed. Changes to bound source/input bytes, Pin, runner, or
+selector roster decay this evidence and require a fresh run. This establishes
+bounded parser-tree/owner behavior only, not current Pin projection parity,
+generic semantics, native support, source closure, full Crystal compatibility,
+or bootstrap.
