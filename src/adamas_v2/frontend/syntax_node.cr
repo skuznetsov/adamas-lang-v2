@@ -132,6 +132,23 @@ module AdamasV2
     Protected
   end
 
+  # Source-owned spelling for an explicit external method-parameter name.
+  # The SyntaxNode's `name` and `name_span` continue to identify the internal
+  # binding; this metadata records only the separate external label token.
+  class ExternalParameterNameMetadata
+    getter span : SourceSpan
+
+    @name : String
+
+    def initialize(name : String, @span : SourceSpan)
+      @name = String.new(name.to_slice)
+    end
+
+    def name : String
+      String.new(@name.to_slice)
+    end
+  end
+
   # Immutable syntax payload. The tree validates the owner and all child slots
   # before exposing a node through resolve.
   class SyntaxNode
@@ -150,6 +167,7 @@ module AdamasV2
     getter integer_literal : IntegerLiteralPayload?
     getter header_span : SourceSpan?
     getter multi_assignment_layout : MultiAssignmentLayout?
+    getter external_parameter_name : ExternalParameterNameMetadata?
 
     @children : Array(NodeRef)
     @block_parameters : Array(BlockParameterMetadata)
@@ -172,6 +190,7 @@ module AdamasV2
       block_parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
       @header_span : SourceSpan? = nil,
       @multi_assignment_layout : MultiAssignmentLayout? = nil,
+      @external_parameter_name : ExternalParameterNameMetadata? = nil,
     )
       @children = children.dup
       @block_parameters = block_parameters.map do |parameter|

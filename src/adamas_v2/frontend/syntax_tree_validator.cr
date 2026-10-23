@@ -29,6 +29,7 @@ module AdamasV2
         node.end_span.try(&.validate_for!(@revision))
         node.header_span.try(&.validate_for!(@revision))
         node.multi_assignment_layout.try(&.assignment_span.validate_for!(@revision))
+        node.external_parameter_name.try(&.span.validate_for!(@revision))
         node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
         if !node.kind.block? && !node.block_parameters.empty?
@@ -711,6 +712,22 @@ module AdamasV2
       visibility_owner_validator = VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout)
       receiver_free_owner_validator = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
       @nodes.each_with_index do |node, index|
+        if node.external_parameter_name
+          signature_index = parent_index[index]
+          signature = signature_index >= 0 ? @nodes[signature_index] : nil
+          method_index = signature_index >= 0 ? parent_index[signature_index] : -1
+          method = method_index >= 0 ? @nodes[method_index] : nil
+          valid_owner = if signature && method && signature.kind.method_signature? && method.kind.method_def?
+                          method.children.first? == signature.ref &&
+                            receiver_free_owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) &&
+                            receiver_free_owner_validator.valid_source_prefix?(method_index, parent_index, allow_visibility_wrapper: true)
+                        else
+                          false
+                        end
+          unless valid_owner
+            raise ArgumentError.new("external method parameter names require a receiver-free nominal MethodDef owner")
+          end
+        end
         if node.kind.method_self_receiver?
           method_index = parent_index[index]
           unless method_index >= 0 && @nodes[method_index].kind.method_def? &&

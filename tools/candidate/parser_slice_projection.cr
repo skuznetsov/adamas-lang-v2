@@ -496,6 +496,7 @@ private def emit_node(
         json.array do
           signature_children[0...parameter_count].each do |parameter_ref|
             parameter = tree.resolve(parameter_ref)
+            raise "candidate MethodDef external parameter names are outside this adapter" if parameter.external_parameter_name
             if parameter.kind.instance_variable_parameter?
               unless parameter.children.size.in?(1..2) &&
                      !tree.resolve(parameter.children.first).kind.parameter_default?

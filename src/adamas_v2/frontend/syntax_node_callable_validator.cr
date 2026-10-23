@@ -68,6 +68,7 @@ module AdamasV2
       when .method_parameter?, .instance_variable_parameter?
         name = node.name
         name_span = node.name_span
+        external_name = node.external_parameter_name
         first = children.first?
         restriction = first unless first.try(&.kind.parameter_default?)
         default = children.find { |child| child.kind.parameter_default? }
@@ -99,8 +100,16 @@ module AdamasV2
                         else
                           name_span.try(&.end_byte)
                         end
+        parameter_start = external_name.try(&.span.start_byte) || name_span.try(&.start_byte)
+        external_name_is_valid = if metadata = external_name
+                                   metadata.span.validate_for!(@revision)
+                                   valid_external_parameter_metadata?(node, name, name_span, restriction, metadata)
+                                 else
+                                   true
+                                 end
         source_gap_is_valid = if name_span && restriction
                                 valid_method_parameter_colon_gap?(name_span, restriction.span) &&
+                                  (!external_name || valid_external_parameter_colon_prefix?(name_span, restriction.span)) &&
                                   (!default || valid_parameter_default_gap?(restriction.span, default.span))
                               elsif name_span && default && node.kind.method_parameter?
                                 valid_parameter_default_gap?(name_span, default.span)
@@ -112,9 +121,9 @@ module AdamasV2
         unless valid_children && valid_restriction &&
                node.value.nil? && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-               name && @layout.valid_identifier_spelling?(name) && name_span &&
+               name && @layout.valid_identifier_spelling?(name) && name_span && external_name_is_valid &&
                valid_method_parameter_name_span?(node.kind, name, name_span) &&
-               node.span.start_byte == name_span.start_byte && parameter_end == node.span.end_byte && source_gap_is_valid &&
+               parameter_start == node.span.start_byte && parameter_end == node.span.end_byte && source_gap_is_valid &&
                (!restriction.nil? || !default.nil? || node.span.end_byte == name_span.end_byte)
           raise ArgumentError.new("method parameters require an exact name, restriction, optional source-owned default, and source layout")
         end
@@ -227,6 +236,16 @@ module AdamasV2
       parameters = elements.select(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
       return false unless parameter_facts.size == parameters.size &&
                           parameter_facts.map(&.node.ref) == parameters.map(&.ref)
+      internal_names = parameters.map { |parameter| parameter.name.not_nil! }
+      external_names = parameters.map do |parameter|
+        parameter.external_parameter_name.try(&.name) || parameter.name.not_nil!
+      end
+      return false unless internal_names.uniq.size == internal_names.size &&
+                          external_names.uniq.size == external_names.size &&
+                          parameters.all? do |parameter|
+                            metadata = parameter.external_parameter_name
+                            metadata.nil? || metadata.name != parameter.name
+                          end
       if block_parameter = block_parameters.first?
         block_name = block_parameter.name
         if block_name
@@ -346,11 +365,38 @@ module AdamasV2
       end
     end
 
+    private def valid_external_parameter_metadata?(
+      node : SyntaxNode,
+      name : String?,
+      name_span : SourceSpan?,
+      restriction : SyntaxNode?,
+      metadata : ExternalParameterNameMetadata,
+    ) : Bool
+      return false unless name && name_span && restriction &&
+                          node.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
+
+      external_name = metadata.name
+      internal_name = name.not_nil!
+      internal_span = name_span.not_nil!
+      @layout.valid_identifier_spelling?(external_name, false) &&
+        !Lexer::KEYWORDS.includes?(external_name) && external_name != internal_name &&
+        @layout.span_matches?(metadata.span, external_name) &&
+        metadata.span.end_byte < internal_span.start_byte &&
+        horizontal_only?(metadata.span.end_byte, internal_span.start_byte)
+    end
+
     private def valid_method_parameter_colon_gap?(name_span : SourceSpan, type_span : SourceSpan) : Bool
       colon = skip_method_header_space_and_comments(name_span.end_byte, type_span.start_byte)
       return false unless colon && colon < type_span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
 
       method_header_gap_only?(colon + 1, type_span.start_byte, true)
+    end
+
+    private def valid_external_parameter_colon_prefix?(name_span : SourceSpan, type_span : SourceSpan) : Bool
+      colon = skip_method_header_horizontal(name_span.end_byte, type_span.start_byte)
+      return false unless colon && colon > name_span.end_byte && colon < type_span.start_byte
+
+      @revision.byte_at(colon) == ':'.ord.to_u8
     end
 
     private def skip_method_header_horizontal(start_byte : Int64, end_byte : Int64) : Int64?

@@ -63,6 +63,10 @@ module AdamasV2
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
       node = input.node
+      if node.external_parameter_name &&
+         !node.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
+        raise ArgumentError.new("external parameter-name metadata is only valid on method parameter nodes")
+      end
       if !node.kind.in?(SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::ClassVariable) && node.integer_literal
         raise ArgumentError.new("only NumberLiteral nodes may carry integer spelling metadata")
       end

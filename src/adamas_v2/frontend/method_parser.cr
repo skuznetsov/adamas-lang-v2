@@ -241,6 +241,7 @@ module AdamasV2
         has_keyword_separator = false
         has_block_parameter = false
         positional_default_seen = false
+        external_names = Set(String).new
 
         gap = ->(start_byte : Int64) {
           skip_admitted_header_gap!(start_byte, "multiline method signatures are outside the SourceSpan slice", allow_multiline_typed_header)
@@ -337,7 +338,8 @@ module AdamasV2
                          names,
                          "duplicate method parameter ",
                          after_name_gap,
-                         instance_variable: true
+                         instance_variable: true,
+                         external_names: external_names
                        ) do |colon|
                          parse_method_parameter_type(colon, allow_multiline_typed_header, allow_self_parameter, true)
                        end
@@ -345,13 +347,29 @@ module AdamasV2
                        @definitions.parse_identifier_parameter(
                          names,
                          "duplicate method parameter ",
-                         after_name_gap
+                         after_name_gap,
+                         external_names: external_names
                        ) do |colon|
                          parse_method_parameter_type(colon, allow_multiline_typed_header, allow_self_parameter, false)
                        end
                      end
 
+            token = parsed.name_token.not_nil!
+            parameter_name = parsed.name.not_nil!
+            if external_name = parsed.external_name_token
+              @session.unsupported(external_name.span, "receiver-qualified methods do not admit external parameter names") if receiver_parameters
+            end
             restriction = parsed.restriction
+            is_instance_variable = parsed.instance_variable
+            has_instance_variable_parameter ||= is_instance_variable
+            if external_name = parsed.external_name_token
+              if restriction.nil?
+                @session.unsupported(external_name.span, "untyped external method parameter names are outside the SourceSpan slice")
+              end
+            end
+            if is_instance_variable && restriction && @session.node_for(restriction.not_nil!).kind.self_type?
+              @session.unsupported(@session.span_for(restriction.not_nil!), "Self is not admitted for an instance-variable method parameter")
+            end
             if restriction.nil?
               @session.unsupported(token.span, "keyword-only method parameters require a type restriction") if has_keyword_separator
               @session.unsupported(token.span, "receiver-qualified methods require typed parameters") if receiver_parameters
@@ -411,12 +429,23 @@ module AdamasV2
                             else
                               token.span.end_byte
                             end
-            parameter_span = @session.source_span(token.span.start_byte, parameter_end)
+            external_metadata = parsed.external_name_token.try do |external_token|
+              ExternalParameterNameMetadata.new(external_token.value, external_token.span)
+            end
+            parameter_start = external_metadata.try(&.span.start_byte) || token.span.start_byte
+            parameter_span = @session.source_span(parameter_start, parameter_end)
             kind = is_instance_variable ? SyntaxNodeKind::InstanceVariableParameter : SyntaxNodeKind::MethodParameter
             parameter_children = [] of NodeRef
             parameter_children << restriction.not_nil! if restriction
             parameter_children << default_ref.not_nil! if default_ref
-            parameter_ref = @session.append(kind, parameter_span, name: parameter_name, children: parameter_children, name_span: token.span)
+            parameter_ref = @session.append(
+              kind,
+              parameter_span,
+              name: parameter_name,
+              children: parameter_children,
+              name_span: token.span,
+              external_parameter_name: external_metadata
+            )
             parameters << parameter_ref
             DefinitionParameterParts.new(
               name_token: token,

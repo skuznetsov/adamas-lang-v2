@@ -14,6 +14,7 @@ module AdamasV2
   private struct DefinitionParameterParts
     getter name_token : ParseToken?
     getter name : String?
+    getter external_name_token : ParseToken?
     getter restriction : NodeRef?
     getter type_colon : ParseToken?
     getter default_value : NodeRef?
@@ -27,6 +28,7 @@ module AdamasV2
     def initialize(
       @name_token : ParseToken? = nil,
       @name : String? = nil,
+      @external_name_token : ParseToken? = nil,
       @restriction : NodeRef? = nil,
       @type_colon : ParseToken? = nil,
       @default_value : NodeRef? = nil,
@@ -113,6 +115,7 @@ module AdamasV2
       names : Set(String),
       duplicate_message_prefix : String,
       after_name_gap : Proc(Nil),
+      external_names : Set(String)? = nil,
       &parse_type : ParseToken -> NodeRef
     ) : DefinitionParameterParts
       token = @session.current_token
@@ -123,8 +126,39 @@ module AdamasV2
       unless ContextualNameGrammar.parameter_name?(token.kind, token.value)
         @session.unsupported(token.span, "definition parameter form is outside the identifier production")
       end
-      parse_named_parameter(token, token.value, names, duplicate_message_prefix, after_name_gap) do |colon|
-        yield colon
+      following = @session.peek_after_ignored(1).as?(ParseToken)
+      if token.kind.identifier? && following && parameter_token?(following) &&
+         horizontal_gap?(token.span.end_byte, following.span.start_byte)
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        internal = @session.current_token
+        unless internal && internal.same_occurrence?(following)
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "external parameter name requires one internal parameter name")
+        end
+        internal_name = internal.kind.instance_variable? ? internal.value.byte_slice(1, internal.value.bytesize - 1) : internal.value
+        parse_named_parameter(
+          internal,
+          internal_name,
+          names,
+          duplicate_message_prefix,
+          after_name_gap,
+          instance_variable: internal.kind.instance_variable?,
+          external_name_token: token,
+          external_names: external_names
+        ) do |colon|
+          yield colon
+        end
+      else
+        parse_named_parameter(
+          token,
+          token.value,
+          names,
+          duplicate_message_prefix,
+          after_name_gap,
+          external_names: external_names
+        ) do |colon|
+          yield colon
+        end
       end
     end
 
@@ -138,16 +172,33 @@ module AdamasV2
       duplicate_message_prefix : String,
       after_name_gap : Proc(Nil),
       instance_variable : Bool = false,
+      external_name_token : ParseToken? = nil,
+      external_names : Set(String)? = nil,
       &parse_type : ParseToken -> NodeRef
     ) : DefinitionParameterParts
       register_parameter_name!(token, name, names, duplicate_message_prefix)
+      external_name = external_name_token.try(&.value) || name
+      if external_name_token && external_name == name
+        @session.reject(external_name_token.span, ParseIssueCode::UnexpectedToken, "external and internal parameter names must differ")
+      end
+      if external_names
+        effective_token = external_name_token || token
+        register_parameter_name!(effective_token, external_name, external_names.not_nil!, "duplicate external method parameter name ")
+      end
       @session.consume_item
       after_name_gap.call
       colon = consume_type_colon?
+      if external_name_token && colon && !horizontal_gap?(token.span.end_byte, colon.span.start_byte)
+        @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "typed external parameters require space before the type colon")
+      end
       restriction = colon.try { |item| yield item }
+      if external_name_token && (following = @session.current_token) && parameter_token?(following)
+        @session.reject(following.span, ParseIssueCode::UnexpectedToken, "external parameter name must be followed by its type, default, or delimiter")
+      end
       DefinitionParameterParts.new(
         name_token: token,
         name: name,
+        external_name_token: external_name_token,
         restriction: restriction,
         type_colon: colon,
         instance_variable: instance_variable
@@ -159,6 +210,20 @@ module AdamasV2
         @session.reject(token.span, ParseIssueCode::UnexpectedToken, "#{duplicate_message_prefix}#{name}")
       end
       names << name
+    end
+
+    private def parameter_token?(token : ParseToken) : Bool
+      token.kind.instance_variable? || ContextualNameGrammar.parameter_name?(token.kind, token.value)
+    end
+
+    private def horizontal_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte >= end_byte || end_byte > @session.revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        return false unless @session.revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
     end
 
     def parse_parenthesized_parameters(

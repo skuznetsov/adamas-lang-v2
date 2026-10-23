@@ -71,10 +71,14 @@ module AdamasV2
             parameter_part = @definitions.parse_identifier_parameter(
               parameter_names,
               "duplicate function parameter name ",
-              after_name_gap
+              after_name_gap,
+              external_names: Set(String).new
             ) do |_colon|
               skip_signature_trivia
               @expressions.parse_type("parameter")
+            end
+            if external_name = parameter_part.external_name_token
+              @session.unsupported(external_name.span, "external parameter names are outside the root definition profile")
             end
             if token = parameter_part.name_token
               if (token.value.ends_with?('?') || token.value.ends_with?('!')) &&
