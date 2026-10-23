@@ -71,6 +71,59 @@ ensure
   FileUtils.rm_rf(parent.not_nil!) if parent_owned
 end
 
+private def multi_assignment_guard_expect_postfix_wrapper_refused(source : String, label : String) : Nil
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("multi-assignment-native-postfix", "mem://multi-assignment/native/postfix/#{label}", "root"),
+    source.to_slice
+  )
+  parsed = AdamasV2::Parser.new(revision).parse
+  detail = parsed.issue.try { |issue| "#{issue.code}: #{issue.message}" }
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+  tree = parsed.tree.not_nil!
+  wrappers = tree.nodes.select do |node|
+    node.kind.in?(AdamasV2::SyntaxNodeKind::If, AdamasV2::SyntaxNodeKind::Unless) && node.children.size == 3 &&
+      tree.resolve(node.children[1]).kind.multi_assign?
+  end
+  wrappers.size.should eq(1)
+  wrapper = wrappers.first
+
+  lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [wrapper.ref], wrapper.span)
+  lowered.success?.should be_false
+  lowered.tree.should be_nil
+  lowering_diagnostic = lowered.diagnostic.not_nil!
+  lowering_diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  lowering_diagnostic.message.should eq("syntax node is outside the scalar slice")
+  lowering_range = lowering_diagnostic.range.as(AdamasV2::SourceSpan)
+  lowering_range.validate_for!(revision)
+  lowering_range.start_byte.should be >= wrapper.span.start_byte
+  lowering_range.end_byte.should be <= wrapper.span.end_byte
+
+  parent = File.join(ENV.fetch("TMPDIR", "/private/tmp"), "adamas-multi-assignment-postfix-#{Process.pid}-#{label}")
+  parent_owned = false
+  Dir.mkdir(parent, 0o700)
+  parent_owned = true
+  output = File.join(parent, "output")
+  File.exists?(output).should be_false
+  File.symlink?(output).should be_false
+  result = AdamasV2::NativeSliceCompiler.new(MULTI_ASSIGNMENT_NATIVE_MANIFEST).compile(
+    revision,
+    output,
+    MULTI_ASSIGNMENT_NATIVE_TARGET,
+    "debug",
+    true
+  )
+  result.success?.should be_false
+  result.executable_path.should be_nil
+  diagnostic = result.diagnostic.not_nil!
+  diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  diagnostic.message.should eq("syntax node is outside the scalar slice")
+  File.exists?(output).should be_false
+  File.symlink?(output).should be_false
+  Dir.glob(File.join(parent, ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
+ensure
+  FileUtils.rm_rf(parent.not_nil!) if parent_owned
+end
+
 describe AdamasV2::ScalarLowerer do
   it "refuses a syntax-complete root multi-assignment without producing scalar IR" do
     multi_assignment_guard_expect_unsupported(
@@ -114,6 +167,13 @@ describe AdamasV2::ScalarLowerer do
     multi_assignment_guard_expect_public_compile_unsupported(
       "a, @b = 1, 2\nconsume a\n",
       "public-root-mixed"
+    )
+  end
+
+  it "refuses the complete postfix wrapper before scalar IR or native artifacts are produced" do
+    multi_assignment_guard_expect_postfix_wrapper_refused(
+      "left, right = 1, 2 if true\n",
+      "postfix-if"
     )
   end
 end

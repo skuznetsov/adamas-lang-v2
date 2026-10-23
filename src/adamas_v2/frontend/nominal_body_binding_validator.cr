@@ -43,6 +43,17 @@ module AdamasV2
       when .op_assign?
         target = first_child(node)
         walk_top_level(node_for(node.children.last)) if node.children.size == 2 && target.kind.var?
+      when .if?, .unless?
+        children = node.children.map { |child| node_for(child) }
+        if SyntaxNodeExpressionValidator.postfix_control_node?(node, children) && children[1].kind.multi_assign?
+          # Postfix source order is body then condition. This matters when the
+          # MultiAssign establishes locals read by the trailing condition.
+          walk_top_level(node_for(node.children[1]))
+          walk_top_level(node_for(node.children[0]))
+          walk_top_level(node_for(node.children[2]))
+        else
+          node.children.each { |child| walk_top_level(node_for(child)) }
+        end
       when .method_def?, .method_body?, .parameter_default?, .proc_literal?, .proc_literal_body?, .block?
         # Root-local declarations and callback scopes do not export bindings.
       when .type_declaration?

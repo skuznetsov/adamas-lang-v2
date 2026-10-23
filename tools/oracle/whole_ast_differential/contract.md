@@ -1,7 +1,7 @@
 # Whole-root normalized-AST differential
 
 This tool rebuilds two small probes from the current repository source, parses
-the same frozen 331-fixture corpus with pinned Crystal and Adamas v2, then
+the same frozen 340-fixture corpus with pinned Crystal and Adamas v2, then
 compares the actual whole parse roots through a deliberately closed normalized
 subset. It is a syntax-tree differential, not a semantic or runtime test.
 
@@ -82,18 +82,32 @@ changing any prefix row. WholeAST-322 measured 244 matches, 44 both-refused
 outcomes, 32 incomparable rows, two known Unsupported gaps, and no comparable
 mismatch; all 305 prefix outcomes and the raw Pin prefix were preserved. The
 17 added rows include three incomparable projector cases (two named-argument
-rows and one indexed write). WholeAST-331 adds three mixed-target
+rows and one indexed write). WholeAST-331 added three mixed-target
 multi-assignment rows: all three matched, preserving all 328 prior outcomes.
-The current 331-row result has 253 matches, 44 both-refused, 32 incomparable,
-two known Unsupported gaps, and no comparable mismatch. These are bounded
-projection results, not general parity or runtime evidence.
+That 331-row result had 253 matches, 44 both-refused, 32 incomparable, two
+known Unsupported gaps, and no comparable mismatch. WholeAST-340 appends nine
+postfix-control rows and preserves all 331 baseline result records and raw
+Pin/candidate prefixes. It has 261 matches, 44 both-refused, 33 incomparable,
+two known Unsupported gaps, and no comparable mismatch. Rows 38–44 and 46
+matched; row 45 parsed on both sides but is incomparable because receiver-call-
+arguments projection is refused by both probes. The 97 offline Python
+self-tests passed. These are bounded projection results, not general parity or
+runtime evidence. See the
+[WholeAST-340 receipt](</Volumes/Nata's Data/MLData/adamas-v2/postfix-multi-assignment-wholeast-340-20261023-01/whole-ast-diff-hd0siiz2/receipt.json>)
+(SHA-256 `1947350b98a2df3a2b10164a7ef1586f16e9fa41e7647ca263d37cc9a20add67`).
+The receipt's stable input map covered 217 `src`/`bin` files and 358 tool
+inputs before this descriptive contract update. After capture, only this
+contract's documentation hash changed; projection code, fixture bytes, and
+measured outcomes did not change.
 
 The `multi_assign` node preserves separate ordered targets and values. The
 current implementation accepts two or more Var or InstanceVar targets and
 either one RHS value or one RHS value per target. It preserves each target's
 distinct tag and list position; other target kinds remain outside this closed
 slice. The v11 projection and v3 record envelope are unchanged. WholeAST-331
-matched all three added mixed-target rows and had no comparable mismatch.
+matched all three mixed-target rows and had no comparable mismatch. WholeAST-340
+adds postfix-control fixtures; eight match and the receiver-call-arguments row
+is incomparable because that projection remains unsupported.
 Pin normalization reads
 Crystal::MultiAssign targets and values directly. Candidate normalization reads
 only the SyntaxNodeKind::MultiAssign node and its source-owned
@@ -117,6 +131,14 @@ independent graph audit are retained under
 /opt/mldata_ssd/adamas-v2/multi-target-assignment-raw-retention-20261022-01/free-def-host-release-20261022-01/pin-run-root/whole-ast-diff-qai9dzik
 (root-audit SHA-256
 b83aa446e633ce1f6d070135802e19ad01b849d4fc736c1b06fbab39caf4fe8d).
+The 331-row corpus included 37 multi-assignment fixtures, including the
+mixed-target additions. Rows 38–46 add
+postfix `if`/`unless` cases covering root and method hosts, mixed targets,
+grouped RHS, binding order, nested prefix-control bodies, and a transfer-valued
+RHS whose consumed close precedes the postfix marker. Rows 38–44 and 46 match;
+row 45 is incomparable because both probes refuse receiver-call-arguments
+projection. The complete 340-row result preserves the prior 331 result records
+and raw Pin/candidate prefixes.
 This syntax-tree projection makes no runtime-order or semantic claim.
 
 The `array_literal` projection has exactly `tag`, ordered `elements`, and
@@ -197,7 +219,7 @@ general Crystal grammar equivalence or runtime semantics.
 
 Exit codes:
 
-- 0: all 331 fixtures have the match outcome.
+- 0: all 340 fixtures have the match outcome.
 - 1: records are valid, but at least one fixture differs, is unsupported, is
   rejected, or is incomparable.
 - 2: input, record, tool, process, cleanup, or integrity failure.
@@ -221,7 +243,7 @@ projection shapes, and mismatch classification. It preserves the original
 122-row manifest prefix and the 149-row prefix before the common-definition
 extension, checks the exact four separator fixture hashes in the original
 prefix, authenticates all 27 prefix-loop and 17 common-definition fixture bytes and
-roles, checks all 37 multi-assignment fixture bytes and roles, and
+roles, checks all 46 multi-assignment fixture bytes and roles, and
 checks the array-value-era 202-row prefix and its 19 fixture bytes and roles,
 then checks the current 221-row prefix plus four call-block fixture bytes and
 roles, and the 225-row prefix plus all 23 index-argument
@@ -235,8 +257,10 @@ ordered-roster and source-byte assertions; fixture metadata does not establish
 their integrated comparison outcomes. The CallWithBlock assertion preserves
 the complete 305-row prefix by canonical row digest and checks all 17 appended
 IDs, paths, parser-status declarations, roles, lengths, and source hashes.
-The current 331-row gate preserves the 328-row prior result set and matches
-all three added mixed-target rows.
+The WholeAST-331 gate preserves the 328-row prior result set and matches all
+three mixed-target rows. The current WholeAST-340 gate preserves all 331 prior
+result records and raw prefixes; eight of nine appended rows match and one is
+incomparable because receiver-call-arguments projection remains refused.
 `test_runner_policy.py` checks exit-code consistency, fixture order, the
 allowlisted child environment, and persistence of failed-stage evidence. Both
 test files use the Python standard library only.

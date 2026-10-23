@@ -67,9 +67,11 @@ module AdamasV2
       when .multi_assign?
         process_source_multi_assignment(node)
       when .if?, .unless?
-        if @multi_assignment_rhs_depth > 0
-          children = node.children.map { |child| node_for(child) }
-          if SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
+        children = node.children.map { |child| node_for(child) }
+        postfix = SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
+        postfix_multi_assignment = postfix && children[1].kind.multi_assign?
+        if postfix_multi_assignment || @multi_assignment_rhs_depth > 0
+          if postfix
             # Pin classifies these in source order: the postfix body precedes
             # its condition for local-binding decisions. Prefix controls retain
             # their ordinary condition-first AST order.

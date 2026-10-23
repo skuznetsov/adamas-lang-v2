@@ -70,6 +70,7 @@ module AdamasV2
       return if @visited_expression_nodes.includes?(node.ref)
 
       @visited_expression_nodes << node.ref
+      admit_postfix_multi_assignment_body(node) if @members.includes?(node.ref)
       if node.kind.if?
         # SyntaxTreeValidator has already authenticated prefix-If end and
         # branch geometry before constructing this index. The chain index
@@ -109,6 +110,24 @@ module AdamasV2
       end
 
       node.children.each_with_index { |_child, index| discover_child(node, index) }
+    end
+
+    private def admit_postfix_multi_assignment_body(node : SyntaxNode) : Nil
+      return unless node.kind.if? || node.kind.unless?
+      return unless node.end_span.nil? && node.children.size == 3
+
+      children = [] of SyntaxNode
+      node.children.each do |ref|
+        child = resolve(ref)
+        return unless child
+        children << child
+      end
+      return unless SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
+
+      body = children[1]
+      return unless body.kind.multi_assign? && @parent_index[body.ref.index.to_i32]? == node.ref.index.to_i32
+
+      @members << body.ref
     end
 
     private def admit_body(owner : SyntaxNode, body_ref : NodeRef) : Nil

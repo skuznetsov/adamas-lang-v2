@@ -222,16 +222,34 @@ describe "common multi-assignment grammar" do
     values.map(&.value).should eq(["1", "2"])
   end
 
-  it "refuses postfix controls on a multi-assignment before building a wrapped tree" do
-    sources = {
-      "root-two-values"  => "first, second = 1, 2 if true\n",
-      "root-one-value"   => "first, second = 1 if true\n",
-      "method-if"        => "def f\n  first, second = 1, 2 if true\nend\n",
-      "method-unless"    => "def f\n  first, second = pair(3, 4) unless false\nend\n",
-      "method-one-value" => "def f\n  first, second = 5 if true\nend\n",
+  it "admits postfix controls on root and method multi-assignment statements" do
+    cases = {
+      {"root-two-values", "first, second = 1, 2 if true\n", "first, second = 1, 2", "first, second = 1, 2 if true", 2, AdamasV2::SyntaxNodeKind::If, "true"},
+      {"root-one-value", "first, second = 1 if true\n", "first, second = 1", "first, second = 1 if true", 1, AdamasV2::SyntaxNodeKind::If, "true"},
+      {"method-if", "def f\n  first, second = 1, 2 if true\nend\n", "first, second = 1, 2", "first, second = 1, 2 if true", 2, AdamasV2::SyntaxNodeKind::If, "true"},
+      {"method-unless", "def f\n  first, second = pair(3, 4) unless false\nend\n", "first, second = pair(3, 4)", "first, second = pair(3, 4) unless false", 1, AdamasV2::SyntaxNodeKind::Unless, "false"},
+      {"method-one-value", "def f\n  first, second = 5 if true\nend\n", "first, second = 5", "first, second = 5 if true", 1, AdamasV2::SyntaxNodeKind::If, "true"},
     }
-    sources.each do |label, source|
-      common_multi_assignment_unsupported!(source, "postfix-#{label}")
+    cases.each do |label, source, assignment_source, wrapper_source, value_count, wrapper_kind, condition_source|
+      result = common_multi_assignment_complete!(source, "postfix-#{label}")
+      tree = result.tree.not_nil!
+      assignment = common_multi_assignment_node!(result, assignment_source, ["first", "second"], value_count)
+      layout = assignment.multi_assignment_layout.not_nil!
+      layout.target_count.should eq(2)
+      assignment.children.size.should eq(2 + value_count)
+
+      wrappers = tree.nodes.select do |node|
+        node.kind == wrapper_kind && node.children.size == 3 &&
+          tree.resolve(node.children[1]).ref == assignment.ref
+      end
+      wrappers.size.should eq(1)
+      wrapper = wrappers.first
+      common_multi_assignment_text(result, wrapper.span).should eq(wrapper_source)
+      wrapper.span.start_byte.should eq(assignment.span.start_byte)
+      condition = tree.resolve(wrapper.children[0])
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+      condition.value.should eq(condition_source)
+      tree.resolve(wrapper.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
     end
   end
 
