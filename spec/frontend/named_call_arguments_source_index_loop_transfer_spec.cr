@@ -98,7 +98,7 @@ module AdamasV2
       index.occurrences.map(&.name).should eq(["inside_if", "inside_unless", "after"])
     end
 
-    it "treats self as an expression-ending source token without admitting it to Adamas values" do
+    it "keeps self as the source-authenticated payload of a postfix Return" do
       parser_source = "class NamedCallLoopTransferSelfValueRefusal\n  def run(ready)\n    return self if ready\n  end\nend\n"
       revision = SourceRevision.capture(
         SourceUnitKey.new("named-call-loop-transfer-spec", "mem://named-call-loop-transfer/self-parser-refusal", "root"),
@@ -106,8 +106,15 @@ module AdamasV2
       )
       result = Parser.new(revision).parse
 
-      result.status.should eq(ParseStatus::Unsupported), result.issue.try(&.message)
-      result.tree.should be_nil
+      result.status.should eq(ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      return_node = tree.nodes.find(&.kind.return?).not_nil!
+      return_node.children.size.should eq(1)
+      self_value = tree.resolve(return_node.children.first)
+      self_value.kind.should eq(SyntaxNodeKind::Var)
+      self_value.name.should eq("self")
+      self_value.span.validate_for!(revision)
+      String.new(revision.bytes[self_value.span.start_byte.to_i...self_value.span.end_byte.to_i]).should eq("self")
 
       source = "def run\n  self if ready\n  self unless ready\nend\n"
       revision = SourceRevision.capture(

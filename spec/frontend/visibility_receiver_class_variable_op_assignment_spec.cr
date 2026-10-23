@@ -318,12 +318,50 @@ describe "visibility-wrapped self ClassVariable OpAssign slice" do
     visibility_receiver_classvar_source_text(tree, outer_wrapper.span).should eq("@@outer.synchronize do\n      @@inner.synchronize do\n        @count = 1\n      end\n    end")
   end
 
-  it "keeps receiver-free visibility, body-self, argument, control, postfix, and nested RHS writes tree-free" do
+  it "admits ordinary body self in a private receiver-free method" do
+    source = "class Probe\n  private def issue : Int32\n    self\n  end\nend\n"
+    result = visibility_receiver_classvar_parse(source, "ordinary-private-body-self")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "issue" }.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    self_value = tree.resolve(body.children.first)
+    self_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    self_value.name.should eq("self")
+    visibility_receiver_classvar_source_text(tree, self_value.span).should eq("self")
+  end
+
+  it "keeps a class method receiver separate from body self" do
+    source = "class Probe\n  private def self.issue : Probe\n    self\n  end\nend\n"
+    result = visibility_receiver_classvar_parse(source, "private-class-method-body-self")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    visibility_receiver_classvar_assert_wrapped_owner!(
+      tree,
+      "issue",
+      AdamasV2::DeclarationVisibility::Private,
+      AdamasV2::SyntaxNodeKind::ClassDef
+    )
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "issue" }.not_nil!
+    receiver = tree.resolve(method.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    visibility_receiver_classvar_source_text(tree, receiver.span).should eq("self")
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    self_value = tree.resolve(body.children.first)
+    self_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    self_value.name.should eq("self")
+    visibility_receiver_classvar_source_text(tree, self_value.span).should eq("self")
+  end
+
+  it "keeps receiver-free visibility, argument, control, postfix, and nested RHS writes tree-free" do
     negatives = {
       {"ordinary-private-direct", "class Box\n  private def bump : UInt64\n    @@counter += 1_u64\n  end\nend\n"},
       {"ordinary-private-block", "class Box\n  private def bump : UInt64\n    @@mutex.synchronize do\n      @@counter += 1_u64\n    end\n  end\nend\n"},
-      {"ordinary-private-body-self", "class Probe\n  private def issue : Int32\n    self\n  end\nend\n"},
-      {"wrapped-receiver-body-self", "class Probe\n  private def self.issue : Probe\n    self\n  end\nend\n"},
       {"wrapped-write-in-argument", "class Box\n  private def self.bump : UInt64\n    consume(@@counter += 1_u64)\n  end\nend\n"},
       {"wrapped-write-in-control-body", "class Box\n  private def self.bump : UInt64\n    if true\n      @@counter += 1_u64\n    end\n  end\nend\n"},
       {"wrapped-call-block-in-control-body", "class Box\n  private def self.bump : UInt64\n    if true\n      @@mutex.synchronize do\n        @@counter += 1_u64\n      end\n    end\n  end\nend\n"},

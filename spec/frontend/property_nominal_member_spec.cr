@@ -208,6 +208,8 @@ private def property_nominal_assert_ordinary_call(row : JSON::Any, tree : Adamas
                     "ParenthesizedDirect"
                   when "missing_property_argument"
                     "Implicit"
+                  when "receiver_property_call"
+                    "ReceiverCommandArguments"
                   else
                     "ImplicitArguments"
                   end

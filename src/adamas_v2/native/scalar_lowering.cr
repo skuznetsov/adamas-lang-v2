@@ -193,6 +193,9 @@ module AdamasV2
         append(ScalarNodeKind::Bool, syntax_node.span, nil, nil, nil, [] of NodeRef, bool_value)
       when .var?
         name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "variable node has no name", syntax_node.span)
+        if name == "self"
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "self receiver values are outside native scalar lowering", syntax_node.span)
+        end
         slot = @local_slots[name]?
         unless slot
           fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "parser published an unbound variable as a local", syntax_node.span)

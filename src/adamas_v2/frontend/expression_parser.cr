@@ -928,6 +928,9 @@ module AdamasV2
         when "true", "false"
           @session.consume_item
           @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
+        when "self"
+          @session.consume_item
+          @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
         when "nil"
           @session.consume_item
           @session.append(SyntaxNodeKind::NilLiteral, token.span)

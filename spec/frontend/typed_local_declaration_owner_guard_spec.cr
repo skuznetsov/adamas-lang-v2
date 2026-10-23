@@ -224,7 +224,6 @@ describe "typed local owner and type escapes" do
 
     [
       {"class Probe\n  def run\n    receiver.call do\n      value : Int32 = 1\n    end\n  end\nend\n", "call-block"},
-      {"class Probe\n  def run\n    value : Self = self\n  end\nend\n", "self"},
       {"class Probe\n  def run\n    @value : Int32 = 1\n  end\nend\n", "ivar-target"},
       {"class Probe\n  def run\n    value : Int32\n  end\nend\n", "missing-initializer"},
       {"class Probe\n  def run\n    value : Int32 =\n      1\n  end\nend\n", "multiline-initializer"},
@@ -233,6 +232,25 @@ describe "typed local owner and type escapes" do
     ].each do |source, key|
       expect_typed_local_denied(source, key)
     end
+  end
+
+  it "admits ordinary self as a typed-local initializer value" do
+    source = "class Probe\n  def run\n    value : Self = self\n  end\nend\n"
+    result = typed_local_guard_result(source, "self-value-initializer")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    declaration = tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    declaration.children.size.should eq(3)
+    target = tree.resolve(declaration.children[0])
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("value")
+    type = tree.resolve(declaration.children[1])
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(tree.revision.bytes[type.span.start_byte.to_i...type.span.end_byte.to_i]).should eq("Self")
+    initializer = tree.resolve(declaration.children[2])
+    initializer.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    initializer.name.should eq("self")
+    String.new(tree.revision.bytes[initializer.span.start_byte.to_i...initializer.span.end_byte.to_i]).should eq("self")
   end
 
   it "admits call blocks as ordinary typed-local initializer values" do

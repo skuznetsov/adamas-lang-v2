@@ -46,6 +46,12 @@ bootstrap. See the [SDD and bounded receipts](docs/COMMON_CONTROL_EXPRESSION_SDD
 [33-row comparison](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/paired-after-gap-01/run-01/result.json>),
 and [declaration controls](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/same-line-method-compat-20261023-01/run-01/result.json>).
 
+## Ordinary `self` expression value (2026-10-23; VERIFIED within bounded scope)
+
+Ordinary expression `self` is a source-authenticated `Var("self")`; method-header `MethodSelfReceiver` and type-context `SelfType` retain their separate roles. The 15-row Pin comparison, six-row shape comparison, and two-row receiver control establish only the measured parser and source-span boundaries. Scalar lowering refuses this Var with `UnsupportedSyntax` before local lookup, and the native regression checks for no executable or staging output. Pin-positive `self : Int32 = 1` and Proc-body `self` remain candidate `Unsupported`; `value : Self = self` is a different, Pin-accepted form.
+
+Focused-149 and full-3,632 passed on detached base `70630ceaa87eb912ada642373bc3ce801b562c4c` plus 11 overlays; commit `6f1a9dc` (ReturnWhile ownership changes) was not included. See the [compositional SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#ordinary-self-as-an-expression-value), [15-row result](</opt/mldata_ssd/adamas-v2/self-value-atom-20261023-01/run-02/result.json>), [six-row result](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/revision-02/run-02/result.json>), [receiver control](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/revision-04/run-02/result.json>), and [full-suite receipt](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/proposal-01/gate/tools/runs/run-20261023T225640Z-24483/receipt.json>). Refresh on parser/lowerer/spec/fixture or Pin changes. This does not add name or type resolution, native execution, full Crystal compatibility, source closure, or bootstrap.
+
 ## Current bounded parser boundary (2026-10-22; VERIFIED within scope)
 
 The common definition header work is tracked separately in the [2026-10-23

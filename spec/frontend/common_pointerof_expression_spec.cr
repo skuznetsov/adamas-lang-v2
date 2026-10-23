@@ -458,10 +458,43 @@ describe "PointerOf as a shared expression" do
     common_pointerof_expect_unsupported(yield_payload_source, "pointerof-in-yield-payload")
   end
 
-  it "rejects immediate self and leaves grouped self at its independent unsupported boundary" do
+  it "rejects immediate self and accepts grouped self values" do
     common_pointerof_expect_rejected("pointerof(self)\n", "immediate-self")
-    common_pointerof_expect_unsupported("pointerof((self))\n", "grouped-self")
-    common_pointerof_expect_unsupported("(self)\n", "standalone-self-control")
+
+    pointer_source = "pointerof((self))\n"
+    pointer_tree = common_pointerof_complete(pointer_source, "grouped-self-pointer-operand")
+    pointer = common_pointerof_node(pointer_tree)
+    group = common_pointerof_assert_one_operand(
+      pointer_tree,
+      pointer,
+      "pointerof((self))",
+      "(self)"
+    )
+    # Pin represents this grouping as Expressions; the candidate keeps its
+    # existing ExpressionsParen node. The assertion is about the source-owned
+    # Var(self) under that group, not full-tree wire equality.
+    group.kind.to_s.should eq("ExpressionsParen")
+    group.children.size.should eq(1)
+    pointer_self = pointer_tree.resolve(group.children.first)
+    pointer_self.kind.var?.should be_true
+    pointer_self.name.should eq("self")
+    common_pointerof_text(pointer_tree, pointer_self).should eq("self")
+    pointer_self.span.start_byte.should eq("pointerof((".bytesize.to_i64)
+    pointer_self.span.end_byte.should eq("pointerof((self".bytesize.to_i64)
+
+    standalone_source = "(self)\n"
+    standalone_tree = common_pointerof_complete(standalone_source, "grouped-self-value")
+    standalone_group = standalone_tree.nodes.find { |node| node.kind.to_s == "ExpressionsParen" }.not_nil!
+    common_pointerof_text(standalone_tree, standalone_group).should eq("(self)")
+    standalone_group.span.start_byte.should eq(0_i64)
+    standalone_group.span.end_byte.should eq("(self)".bytesize.to_i64)
+    standalone_group.children.size.should eq(1)
+    standalone_self = standalone_tree.resolve(standalone_group.children.first)
+    standalone_self.kind.var?.should be_true
+    standalone_self.name.should eq("self")
+    common_pointerof_text(standalone_tree, standalone_self).should eq("self")
+    standalone_self.span.start_byte.should eq(1_i64)
+    standalone_self.span.end_byte.should eq(5_i64)
   end
 
   it "rejects missing parentheses, missing close, extra operands and a newline before the opener" do

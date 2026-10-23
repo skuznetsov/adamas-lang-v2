@@ -1534,9 +1534,9 @@
       "pin_status": "Accepted",
       "pin_root_kind": "ClassDef",
       "pin_node_count": 7,
-      "candidate_status": "Unsupported",
-      "candidate_tree_present": false,
-      "classification": "valid-out-of-slice",
+      "candidate_status": "Complete",
+      "candidate_tree_present": true,
+      "classification": "ordinary-call-preservation",
       "pin_property_calls": [
         {
           "span": [

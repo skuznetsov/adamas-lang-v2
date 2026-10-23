@@ -2261,3 +2261,66 @@ brace/do grouping. Reject source-span or child-role forgeries at the existing
 validation boundary, preserve the native whole-node refusal, and roll back the
 receiver-command parser/normalizer slice to the stated base if the focused,
 full, or differential gate fails.
+
+## Ordinary `self` as an expression value
+
+**Status: VERIFIED within the measured parser, source-authentication,
+fail-closed native-refusal, and regression scope.** In expression position,
+the keyword `self` is represented by the existing `SyntaxNodeKind::Var` with
+name `"self"` and a byte span covering exactly that token. This remains
+distinct from `MethodSelfReceiver` in a method header and `SelfType` in type
+syntax; no syntax-node kind, wire format, or schema was added.
+
+The 15-row Crystal 1.21.1 comparison observed 10 candidate `Complete`, 2
+`Rejected`, and 3 `Unsupported` results against 12 Pin accepts and 3 Pin syntax
+exceptions, with no probe or contract errors. The tree-free assignment-target,
+formal-target, and immediate `pointerof(self)` boundaries remain guarded;
+grouped `pointerof((self))` is accepted. The six-row shape comparison and the
+two-row explicit-receiver control were Pin-accepted and candidate-Complete.
+They check source spans, value position, and the distinction between a
+`MethodSelfReceiver` header and a `Var("self")` method body; they do not claim
+whole-tree identity. A separate `value : Self = self` fixture is accepted by
+both parsers. By contrast, Pin accepts `self : Int32 = 1` and a Proc literal
+containing `self`, while this parser still returns `Unsupported` for those
+two forms. The former is a remaining grammar gap, not invalid Crystal syntax;
+Proc admission remains outside this slice.
+
+The scalar lowerer returns `UnsupportedSyntax` for `Var("self")` before
+local-slot lookup. A native regression checks that the compiler emits no
+executable or staging output for this root expression. This does not add self
+binding, name resolution, type inference, object layout, method dispatch, or
+native execution.
+
+Focused verification passed 149 examples; the unfiltered suite passed 3,632
+examples with zero failures, errors, or pending examples. Those gates ran on
+detached base `70630ceaa87eb912ada642373bc3ce801b562c4c` plus 11 explicitly
+bound overlays. Commit `6f1a9dc` (ReturnWhile ownership changes) was not included in that tested state, so
+this is not a combined-current-HEAD suite result. The exact [focused
+receipt](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/proposal-01/gate/tools/runs/run-20261023T225612Z-23218/receipt.json>)
+has SHA-256 `680004a28e81930ffb1f261e4840209a9c80e1344b3ce74b0fe293c957063e54`;
+the [full-suite
+receipt](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/proposal-01/gate/tools/runs/run-20261023T225640Z-24483/receipt.json>)
+has SHA-256 `59786a245f6b7b65efe422efdfe4cab225ca91ae7a94b8611c5e48a46018e505`.
+
+The measured [15-row
+comparison](</opt/mldata_ssd/adamas-v2/self-value-atom-20261023-01/run-02/result.json>)
+is SHA-256 `309365c88af78360a44b9d8754b6c0f4ca98834459c43b0be9a2f190cd47bb85`;
+the [six-row shape
+comparison](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/revision-02/run-02/result.json>)
+is `b8fdf8c1b021fc73bb38c7e47eca8d0bcda410edc2a8b9f7cb050f73e348de5e`;
+the [two-row receiver
+control](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/revision-04/run-02/result.json>)
+is `6f0ab7182cb6d0b8faaf5310d53eb092c1c7c284412073f28055daacedb3a870`.
+
+For a fresh repository run, use the pinned Crystal and a physically resolved,
+owned SSD temp directory:
+
+```sh
+python3.12 -I -B -S scripts/test.py --crystal PINNED_CRYSTAL --temp-root PHYSICAL_OWNED_SSD_TEMP
+```
+
+Require zero failures, errors, and pending examples. Refresh the Pin comparison
+and focused/full gates when the expression parser, scalar lowerer, affected
+specs, pinned compiler, or fixture bytes change. The passing overlay-state
+suite does not establish full Crystal compatibility, source closure, native
+support, or S0–S3 bootstrap.

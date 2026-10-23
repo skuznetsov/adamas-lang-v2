@@ -587,12 +587,21 @@ describe "SourceSpan whole-unit syntax contract" do
     result.root.should be_nil
   end
 
-  it "keeps a body-self form unsupported" do
-    source = "class Probe\n  def issue\n    self\n  end\nend\n"
-    result = parse_source_span_probe(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
+  it "admits ordinary body self as a Var distinct from SelfType" do
+    [
+      "class Probe\n  def issue\n    self\n  end\nend\n",
+      "class A\n  def value\n    self\n  end\nend\n",
+    ].each do |source|
+      result = parse_source_span_probe(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      self_values = tree.nodes.select { |node| node.kind.var? && node.name == "self" }
+      self_values.size.should eq(1)
+      self_value = self_values.first
+      self_value.span.validate_for!(result.revision)
+      String.new(result.revision.bytes[self_value.span.start_byte.to_i...self_value.span.end_byte.to_i]).should eq("self")
+      tree.nodes.count(&.kind.self_type?).should eq(0)
+    end
   end
 
   it "admits a private nominal self method without a result restriction" do
@@ -1000,7 +1009,6 @@ describe "SourceSpan whole-unit syntax contract" do
       "class A\n  def value(@other : self)\n    @other\n  end\nend\n",
       "class A\n  private def value(other : self)\n    other\n  end\nend\n",
       "def value(other : self)\n  other\nend\n",
-      "class A\n  def value\n    self\n  end\nend\n",
     ]
     unsupported_sources.each do |source|
       result = parse_source_span_probe(source)
