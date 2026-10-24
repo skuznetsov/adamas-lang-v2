@@ -59,8 +59,9 @@ module AdamasV2
     MacroControlClose
     MacroOutputOpen
     MacroOutputClose
-    # Keep this new variant last so the existing token ordinals remain stable.
+    # Keep new variants appended so the existing token ordinals remain stable.
     CompoundAssign
+    Tilde
 
     def compound_assignment? : Bool
       self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)

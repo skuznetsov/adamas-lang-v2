@@ -2430,3 +2430,29 @@ reported separately from parsing gains; all other prior Complete units and
 source order must survive. No semantic type resolution or narrowing, native
 IsA execution, full Crystal compatibility, source closure, or S1/S2/S3 bootstrap
 is established by these parser gates.
+
+## Common unary tilde (2026-10-24; bounded syntax verified)
+
+**VERIFIED** within the measured parser/source-shape, focused guard, formatter,
+integrated-suite, and input-preservation scope. The shared expression parser
+admits recursive prefix complement (`~1`, `~~1`, `~value`) with unary
+precedence above multiplication/addition and the measured `RMASK = ~(RLOCK -
+1_u32)` shape. Horizontal, LF, CRLF, and comment/newline trivia after `~` are
+covered. The prefix operator form is a one-child `Call`. In `RMASK = ~(RLOCK -
+1_u32)`, the `Assign` RHS is a unary `Call` over `ExpressionsParen`
+containing binary subtraction, with the `UInt32` literal suffix retained.
+
+Receiver method spelling `left.~` and numeric receiver `1.~` use the existing
+source-authenticated receiver-call grammar, including parenthesized positional
+and named arguments. Command-form named receiver arguments remain Unsupported
+in the same way as ordinary receiver calls. Binary `~` remains closed;
+`=~`/`!~` stay opaque, source-forged named/binary Calls are refused, and
+transfer operands remain outside this slice. Existing unary `+`/`-` behavior
+is unchanged. Native lowering for complement is not implemented; the native
+slice refuses `~1` without producing an artifact.
+
+The pinned focused parser/native guard passed 15 examples; formatting checked
+the exact nine Crystal paths recorded in the full receipt; the integrated full
+gate passed 3,888 examples with zero failures, errors, or pending on 2,607
+unchanged inputs. This selected AST-shape coverage is not whole-source AST
+parity. See the [focused output](</opt/mldata_ssd/adamas-v2/unary-tilde-v53-private-trial-20261024-01/workspace/focus-tilde-receiver-05/stdout.log>), [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `e916b2f1b085827bf6a4b03bbe2375a6b0aa4e253b02553c1b70de7cf2b3d8dd`), [root audit](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/root-post-execution-audit.json>) (SHA-256 `97bcf0f9719c42b89e5ac901d0dcf4e44ade4ac88bce31c6aaf13a56d4f27a35`), and [effective input manifest](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/effective-input-manifest.json>) (SHA-256 `d0d13fa81db307da79c96e48940fa109b0276db07aef15ff11eb21fc1f5ac8cf`). The bounded V53 parser-capture observation is recorded in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24); it does not establish full Crystal compatibility, source closure, or an Adamas compiler stage. Refresh after relevant parser, lexer, validator, test, pinned-tool, or input-map changes.

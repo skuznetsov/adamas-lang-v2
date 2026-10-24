@@ -140,7 +140,7 @@ module AdamasV2
         if operator.kind.bang?
           return parse_not(operator, context, expression_context, not_operand_finisher)
         end
-        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
+        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::Tilde)
           return parse_unary(operator, context, expression_context)
         end
       end
@@ -203,10 +203,29 @@ module AdamasV2
       end
     end
 
+    private def skip_unary_operand_gap(operator : ParseToken) : Nil
+      unless operator.kind == LexTokenKind::Tilde
+        @session.skip_horizontal_and_comments
+        return
+      end
+
+      loop do
+        item = @session.current_item
+        break unless item
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?
+            @session.consume_item
+            next
+          end
+        end
+        break
+      end
+    end
+
     private def parse_unary(operator : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) : ExpressionValue
       @session.with_nesting(operator.span, "unary") do
         @session.consume_item
-        @session.skip_horizontal_and_comments
+        skip_unary_operand_gap(operator)
         ensure_operand_after!(operator)
         @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)

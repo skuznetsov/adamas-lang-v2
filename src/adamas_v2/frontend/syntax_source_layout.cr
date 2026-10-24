@@ -920,7 +920,8 @@ module AdamasV2
         if after == 0x2e_u8
           return false unless finish + 1 < @revision.byte_size
           following = @revision.byte_at(finish + 1)
-          return false unless following == 0x2e_u8 || identifier_start_at?(finish + 1) || instance_variable_start_at?(finish + 1)
+          return false unless following == 0x2e_u8 || following == 0x7e_u8 ||
+                              identifier_start_at?(finish + 1) || instance_variable_start_at?(finish + 1)
         end
       end
 

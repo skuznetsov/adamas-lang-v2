@@ -1356,3 +1356,19 @@ This is parser/source-ownership evidence only; it establishes no type resolution
 The expression parser resumes its shared postfix pass after a completed `do ... end` attachment, allowing measured suffixes and alternating suffix/block chains. The existing attachment parser continues to authenticate the block and its source spans. The repeat loop uses the committed cursor position for progress; a lookahead-producing `current_item` check had caused the first full attempt to regress floor-division parsing.
 
 The filtered full-03 gate passed 3,788 examples with zero failures, errors, or pending on 2,598 unchanged inputs based on `24ae3c6` plus four reviewed postfix overlays. Format-03 passed for all three checked files, with hashes unchanged. Full-02's sole failure was a test assertion against `NumberLiteral.name`; the corrected regression checks node kind and `value`. See the [SDD](docs/COMMON_CALL_BLOCK_GRAMMAR_SDD.md#postfix-continuation-after-completed-doend-blocks), [full receipt](</opt/mldata_ssd/adamas-v2/common-block-postfix-cursor-progress-final-validation-20261024-02/runs/full-03/receipt.json>), and [format receipt](</opt/mldata_ssd/adamas-v2/common-block-postfix-cursor-progress-final-validation-20261024-02/format-03/receipt.json>). This is bounded parser evidence, not general Crystal, runtime, native, source-closure, or bootstrap evidence. Refresh after relevant parser, cursor, attachment-validator, spec, or pinned-oracle changes.
+
+## Common unary tilde syntax (2026-10-24; bounded parser)
+
+**VERIFIED** within the measured parser/source-shape, native-refusal, format,
+full-suite, and input-preservation scope. Prefix `~` composes as a recursive
+one-child operator Call; receiver `.~` uses existing source-authenticated call
+forms. `=~`/`!~`, binary `~`, forged Calls, transfer operands, and native
+complement lowering remain closed. The focused 15-example gate and exact
+nine-path format check passed; the full gate passed 3,888 examples with zero
+failures/errors/pending on 2,607 unchanged inputs. This is selected AST-shape
+evidence, not whole-source AST parity, source closure, or bootstrap evidence.
+See the [SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#common-unary-tilde-2026-10-24-bounded-syntax-verified),
+[full receipt](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/runs/full-01/receipt.json>),
+[root audit](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/root-post-execution-audit.json>),
+[manifest](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/effective-input-manifest.json>),
+and [V53 parser-capture boundary](docs/BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24).

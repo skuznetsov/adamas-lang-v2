@@ -652,9 +652,10 @@ module AdamasV2
         end
       end
 
-      operator = name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=", "<<")
-      unary = name.in?("+", "-") && children.size == 1
-      valid_binary = operator && name != "<<" && children.size == 2 && form.operator? &&
+      binary_operator = name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=", "<<")
+      operator = binary_operator || name == "~"
+      unary = name.in?("+", "-", "~") && children.size == 1
+      valid_binary = binary_operator && name != "<<" && children.size == 2 && form.operator? &&
                      (valid_operator_span?(name, name_span, children.first, children.last) &&
                       node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                       valid_binary_call_layout?(name, children.first, children.last) ||
@@ -688,25 +689,25 @@ module AdamasV2
       valid_nominal_property = !operator && name == "property" && valid_named && form.nominal_property? &&
                                node.span.start_byte == name_span.not_nil!.start_byte &&
                                valid_nominal_property_layout?(node.span, name_span.not_nil!, children)
-      valid_receiver = !operator && valid_named && form.receiver? && children.size == 1 &&
+      valid_receiver = (!operator || name == "~") && valid_named && form.receiver? && children.size == 1 &&
                        node.span.start_byte == children.first.span.start_byte && node.span.end_byte == name_span.not_nil!.end_byte &&
                        valid_receiver_call_layout?(node, children, name, name_span.not_nil!)
-      valid_receiver_parenthesized = !operator && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
+      valid_receiver_parenthesized = (!operator || name == "~") && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
                                      node.span.start_byte == children.first.span.start_byte &&
                                      valid_receiver_call_layout?(node, children, name, name_span.not_nil!) &&
                                      valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
-      valid_receiver_parenthesized_shorthand = !operator && valid_named && form.receiver_parenthesized_shorthand? &&
+      valid_receiver_parenthesized_shorthand = (!operator || name == "~") && valid_named && form.receiver_parenthesized_shorthand? &&
                                                children.size == 2 && children.last.kind.shorthand_block? &&
                                                node.span.start_byte == children.first.span.start_byte &&
                                                valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                                valid_direct_call_tail?(node.span, name_span.not_nil!, [children.last], allow_trailing_comma: false)
-      valid_receiver_parenthesized_shorthand_with_arguments = !operator && valid_named && form.receiver_parenthesized_shorthand_with_arguments? &&
+      valid_receiver_parenthesized_shorthand_with_arguments = (!operator || name == "~") && valid_named && form.receiver_parenthesized_shorthand_with_arguments? &&
                                                               children.size >= 3 && children.last.kind.shorthand_block? &&
                                                               node.span.start_byte == children.first.span.start_byte &&
                                                               valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                                               valid_shorthand_call_argument_prefix?(children, 1, children.size - 1) &&
                                                               valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
-      valid_receiver_command_arguments = if !operator && valid_named && form.receiver_command_arguments?
+      valid_receiver_command_arguments = if (!operator || name == "~") && valid_named && form.receiver_command_arguments?
                                            if roles = node.receiver_argument_children
                                              receiver_ref, argument_refs = roles
                                              receiver = receiver_ref.try { |ref| endpoint_node_for(ref) }

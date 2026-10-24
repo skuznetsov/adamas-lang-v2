@@ -923,12 +923,16 @@ module AdamasV2
 
     private def call_name_token?(index : Int32) : Bool
       token = @tokens[index]
-      return false unless token.identifier
+      return false unless token.identifier || token.text == "~"
       # `::` is a constant/path separator, not an implicit-call boundary.
       # In particular, do not manufacture a direct `run(...)` call from the
       # suffix of `receiver::run(...)` in this source-only index.
       return false if index > 0 && @tokens[index - 1].text == "::"
+      # Tilde is a receiver method spelling as well as a prefix operator.
+      # Its source-index exception is receiver-only; other operator tokens
+      # remain outside named-call ownership.
       return true if index > 0 && @tokens[index - 1].text.in?(".", "&.")
+      return false unless token.identifier
       return true if ContextualNameGrammar.ordinary_local_keyword?(LexTokenKind::Keyword, token.text)
       !CONTROL_WORDS.includes?(token.text)
     end

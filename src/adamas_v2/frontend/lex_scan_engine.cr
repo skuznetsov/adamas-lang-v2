@@ -206,7 +206,7 @@ module AdamasV2
         end
       when 0x3d_u8, 0x2a_u8, 0x3c_u8, 0x3e_u8, 0x21_u8
         scan_operator_run
-      when 0x25_u8, 0x26_u8, 0x5e_u8, 0x7c_u8
+      when 0x25_u8, 0x26_u8, 0x5e_u8, 0x7c_u8, 0x7e_u8
         scan_operator_run
       when 0x28_u8
         add_token(LexTokenKind::LeftParen, "(", @position, @position + 1)
@@ -915,6 +915,7 @@ module AdamasV2
                          when 0x2a_u8 then {"*", LexTokenKind::Star}
                          when 0x26_u8 then {"&", LexTokenKind::BitwiseAnd}
                          when 0x3c_u8 then {"<", LexTokenKind::Less}
+                         when 0x7e_u8 then {"~", LexTokenKind::Tilde}
                          when 0x3e_u8 then {">", LexTokenKind::Greater}
                          else
                            scan_unsupported(LexUnsupportedKind::Syntax)
@@ -1159,10 +1160,11 @@ module AdamasV2
         # remain opaque to this scanner and are handled by the existing
         # unsupported-syntax boundary.
         return false if matches_ascii?(position, "..")
-        # A dot followed by an identifier starts a member suffix, not a
-        # decimal fraction. Fractions, trailing dots, and range-like dots
-        # remain opaque to this scanner.
+        # A dot followed by an identifier, tilde method name, or instance
+        # variable starts a member suffix, not a decimal fraction. Fractions,
+        # trailing dots, and range-like dots remain opaque to this scanner.
         return false if identifier_start_after_dot?(position)
+        return false if position + 1 < @bytes.size && @bytes[position + 1] == 0x7e_u8
         return false if instance_variable_start_at?(position + 1)
         return true
       end

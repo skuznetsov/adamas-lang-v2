@@ -15,43 +15,32 @@ At source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`, the S0-built product 
 
 ### Current parser capture, 2026-10-24
 
-V50 below remains the accepted preservation baseline. Later V51 (`494cb19`) and V52 (`0ae0a16`) captures are RED against it: both report 231 units, 140 Complete / 91 Unsupported / 0 Rejected, but the changed whole `yield_statement_parser.cr` regresses from Complete. V52 preserves all V51 Complete units and reaches the second IsA predicate at `[4674,4706)` inside `private def command_argument_after?`; passing the first predicate did not close the file. The [V52 identity audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/root-v52-identity-audit.json>) authenticates that failed observation. A fresh comparison must preserve V50 and V51 Complete units; a reviewed obsolete Unsupported unit may retire only through an explicit path/source/require-change guard. Deleting that unit is not a parsing gain. Closure and all bootstrap stages remain open.
+V53 is the current bounded parser observation at source revision
+`621627adc8df1b85c91d50e29d4c3289998c2fff`: 230 units, 143 `Complete`, 87
+`Unsupported`, and zero `Rejected`; capture is `Stable`, closure is `Rejected`,
+and readiness is `NotReady`. It preserves all 132 V50 `Complete` units and all
+140 V51 `Complete` units. The sole retired prior URI is the separately
+authenticated historical `Unsupported` unit
+`is_a_predicate_ownership_validator.cr`; one new source unit,
+`argument_value_root_index.cr`, is observed. The first remaining diagnostic is
+in `sync/mu.cr` at byte 1168. This V53 capture predates the unary-tilde
+patch, so byte 1168 is a historical observation at revision
+`621627adc8df1b85c91d50e29d4c3289998c2fff`, not a refreshed current diagnostic.
+This is source observation, not closure or bootstrap readiness.
 
-V50 is bound to committed source `0bfd00780e4db1a54ae332b4b21533e26ada3192`,
-a filtered 2,599-file snapshot, a separate 241-entry `src/bin` input map, and
-the pinned Crystal 1.21.1 compiler. The bounded CompileSession capture contains
-230 units: 132 `Complete`, 98 `Unsupported`, and zero parse-status `Rejected`.
-The units comprise 223 repository sources and seven pinned sources; this is a
-reachable mixed-source sample, not a measure of Crystal grammar coverage.
-Capture is `Stable`, closure remains `Rejected`, and readiness is `NotReady`.
-Neither ProductCompiler nor native compilation was invoked. No `S1` exists.
+V50 remains the accepted prior-status anchor (230 units: 132 `Complete`, 98
+`Unsupported`, zero `Rejected`). V51 and V52 are preserved RED history: both
+reported 231 units and 140/91/0, but lost a prior V50 `Complete` in the changed
+`yield_statement_parser.cr`; V52 advanced past the first IsA diagnostic and
+still failed V50 preservation. See the [V50 receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/receipt.json>), [report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/probe-report.json>), and [root audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/root-post-execution-audit.json>); [V51 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v51-20261024-01/capture-01/probe-report.json>) and [receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v51-20261024-01/capture-01/receipt.json>); [V52 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/capture-01/probe-report.json>), [receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/capture-01/receipt.json>), and [identity audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/root-v52-identity-audit.json>).
 
-All 223 V49 units survive. The independent comparison found 127
-`Complete -> Complete`, 94 `Unsupported -> Unsupported`, and two
-`Unsupported -> Complete` transitions, both on unchanged repository source.
-Seven units were newly discovered: three Complete local units, three
-Unsupported local units, and one Unsupported pinned unit. No prior Complete
-unit regressed or disappeared. The earlier V49 preservation failure against
-V48 remains historical evidence: `begin_rescue_ownership_validator.cr` is
-Complete again; `is_a_predicate_validator.cr` remains Unsupported.
-
-The executed command was pinned Python `-I -B -S` against
-[`run_external_parameter_source_capture_v50_enabled.py`](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/run_external_parameter_source_capture_v50_enabled.py>).
-The five child stages returned zero with no timeout or log truncation. Root
-independently checked the actual source/log hashes, all prior-unit transitions
-and diagnostic-array deltas, unchanged input/tool identities, absent owned
-process groups, and removal of runtime caches with zero remaining `.bc/.o`.
-The [receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/receipt.json>)
-has SHA-256 `cef84ff555a02210389d3e320d48c6c20f0febe203648f716a95d6a9e4c864da`;
-the [report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/probe-report.json>)
-has SHA-256 `b659f0eccb407c6ed04c2f45110dce03913c453b5bbc78acb3dfc02d3ae22815`;
-the [root audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/root-post-execution-audit.json>)
-has SHA-256 `a5d66b4850ef7bbfa10d2e0e411b6617bacccfcf84fd1de7e4ae57cd307de96d`.
-The verdict is ROBUST only within capture and baseline-preservation scope.
-Refresh after source, parser, resolver/profile, budget, or tool changes using
-a newly bound packet. Removing a prior path or losing any prior Complete
-status must fail preservation, including when its source changed. General
-semantics, runtime closure, and all Adamas-produced stages remain open.
+The original V53 capture wrapper returned 1 because its final cleanup guard
+hardcodes `capture-01` while this run used `capture-02`; its five capture stages
+exited naturally and root recomputed the preservation guards. Keep that wrapper
+result unchanged. A separate root-executed cleanup recovery removed the owned
+runtime, confirmed all five stage groups absent, and rehashed 28 retained files.
+The parser observation and cleanup recovery are documented separately in the
+[V53 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/probe-report.json>) (SHA-256 `9a8183102847ac726c702a4b37b6992a01b61d44268dbe73b49afb080701ad46`), [original receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/receipt.json>) (SHA-256 `b40f0297f6b69dca4b1a5d5b85b7c067724e1ec689770be914bed94c43e9aa80`), [root parser audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/root-capture02-parser-audit.json>) (SHA-256 `e63d07c599f8f8e342c3bfc46268ec7cf3bc8e378cabc7df06ffae70d118ae26`), and [root cleanup audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/v53-cleanup-recovery/root-post-cleanup-audit.json>) (SHA-256 `1a3fde1462421ad68ea9ff2920a3863f37d2a7691c19f7be48b9f7ffa21ec141`). Neither observation nor recovery establishes source closure, native compilation, or `S1`/`S2`/`S3`.
 
 ## Stage vocabulary and invariant inputs
 
