@@ -325,6 +325,35 @@ describe "ProjectDeclarationInventory source facts" do
     end
   end
 
+  it "keeps a direct nominal-body instance-variable assignment behind an Unknown barrier" do
+    workspace = ProjectDeclarationInventorySpecWorkspace.new
+    begin
+      workspace.write("root.cr", "class Counter\n  @value = 1\nend\n")
+      parsed = project_declaration_inventory_capture(workspace)
+      snapshot = project_declaration_inventory_snapshot(parsed)
+      inventory = project_declaration_inventory_for(snapshot)
+      tree = snapshot.tree_for(parsed.sources.root)
+      assignment = tree.nodes.find(&.kind.assign?).not_nil!
+
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      unknowns = inventory.unknowns
+      assignment_unknowns = unknowns.select { |unknown| unknown.node.source_ref.node_ref == assignment.ref }
+      assignment_unknowns.size.should eq(1)
+      unknown = assignment_unknowns.first
+      unknown.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+      unknown.node.source_ref.unit_key.should eq(parsed.sources.root)
+      unknown.node.source_ref.source_revision.id.should eq(parsed.sources.units[parsed.sources.root].revision.id)
+      unknowns.each do |item|
+        item.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+      end
+      inventory.events.size.should eq(1)
+      inventory.events.first.syntax_kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+      inventory.call_sites.should be_empty
+    ensure
+      workspace.remove
+    end
+  end
+
   it "keeps unresolved declaration-scope wrappers Partial while ignoring executable method calls" do
     workspace = ProjectDeclarationInventorySpecWorkspace.new
     begin

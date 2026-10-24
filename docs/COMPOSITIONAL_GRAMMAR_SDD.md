@@ -1602,10 +1602,13 @@ bytes inside string text and an unclosed interpolation cannot supply the
 literal's source evidence. Recursive generic types, a trailing comma, and
 multiline element lists are covered. Splat elements, missing/doubled
 separators, missing close/type, and direct postfix continuation remain
-refused. The measured nominal-body refusals are an untyped Property
-initializer (`property values = [1, 2] of Int32`), a class-variable
-initializer (`@@values = ...`), and a standalone class-body instance-variable
-assignment (`@values = ...`). The explicit typed Property form
+refused. The measured nominal-body refusals are typed-array RHS expressions in an
+untyped Property initializer (`property values = [1, 2] of Int32`), a
+class-variable initializer (`@@values = ...`), and a direct class-body
+instance-variable assignment (`@values = ...`). A separate shared-assignment
+slice admits direct `@ivar = expression` only when its RHS passes the existing
+nominal expression policy; typed `ArrayLiteral` remains outside that policy.
+The explicit typed Property form
 `property values : Array(Int32) = [1, 2] of Int32` is admitted: pinned
 Crystal's AST and this parser both represent it as a Property `TypeDeclaration`
 whose value is an `ArrayLiteral` with ordered elements followed by the `Int32`
@@ -2625,3 +2628,108 @@ progress. Refresh the focused checks when either expression category, literal
 validator, source layout, or ownership guard changes.
 
 The five-spec focus passed 49 examples; pinned Crystal formatting passed on the six changed Crystal paths; and the frozen full validation at `7f3fa68c1d0ca78c9a785d063eaec205e976f5d9+delimited-expression-grammar-overlay-01` returned 0 with 3,923 examples, zero failures/errors/pending, across 2,612 effective inputs. All input hashes matched before and after (both maps SHA-256 `eebbd20fe2c620b75693d6f1bbf4e816f0d7dc771b4bffb3e5073f8046d1c725`). The [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/delimited-expression-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `d70e1de414de6d743b5c5629356c3533ee053f4757f4440760fc513dbc108b41`) and [root audit](</Volumes/Nata's Data/MLData/adamas-v2/delimited-expression-full-validation-20261024-01/root-post-execution-audit.json>) (SHA-256 `a3cb00d55994456ff0ce13e343707824586781ce277069eb556dcfcd18fb7b00`) bind the gate. Full-suite stderr records an `ld64.lld` warning for the missing pinned Crystal `lib/crystal` search path; the suite still returned 0. This result adds no Pin-wide AST parity, native execution, source-closure, or S0–S3/bootstrap evidence.
+
+
+## Direct nominal-body instance-variable assignment syntax
+
+Status: **VERIFIED on this private candidate within parser, source-shape,
+inventory-barrier, focused, formatting, and full-suite scope.** This slice admits direct
+nominal-body `@ivar = expression` syntax through the shared plain-assignment
+production. It does not add a scanner or a specialized initializer grammar.
+
+### Problem and source anchor
+
+In `NominalMemberParser.parse_statement`, a leading instance-variable token
+previously always entered `parse_instance_variable_declaration`, which
+requires a colon. `ExpressionParser.parse_plain_assignment` already maps an
+authenticated instance-variable token to
+`PlainAssignmentTarget.instance_variable`; the missing admission was nominal
+member dispatch plus the nominal-body shape allowance. The generic Assign
+validator, assignment source association, revision-bound child spans, and
+ordered `NominalBodyAssignmentFact` remain the authority for target/operator/
+value geometry.
+
+The Pin 1.21.1 controls recorded in
+`/opt/mldata_ssd/adamas-v2/class-body-ivar-gap-research-20261024-01/pin-controls/`
+separate direct class-body assignment syntax from typed declarations,
+constructor assignments, and initializer `@arg` shorthand. Those controls do
+not establish Adamas type inference or runtime initialization.
+
+### Admitted and rejected surface
+
+Admit a direct `NominalBody` member with an instance-variable target, the
+ordinary `=` token, and an RHS parsed by the shared plain-assignment path.
+Preserve source revision, target/operator/value spans, member order, and the
+existing assignment source-shape checks. Parse the RHS under the existing
+nominal-body expression limits.
+
+Keep the existing `@ivar : Type` declaration path unchanged. Typed defaults
+(`@ivar : Type = expression`), `@ivar += expression`, multi-assignment,
+equality, and malformed target/layout forms remain outside this slice. A
+missing RHS for `@ivar =` currently remains tree-free `Unsupported` under
+the shared parser; it is not guaranteed to be `Rejected`. This existing
+diagnostic-classification gap is preserved, and this feature does not change
+that parser behavior. Constructor-body assignments and
+`def initialize(@ivar : Type = value)` remain method-owned forms.
+`Property` initializer rules remain Var-targeted.
+
+### Guard-only semantic boundary
+
+A parser `Complete` result for a direct instance-variable Assign does not mean
+the default has a type, is executed, or is lowered.
+`ProjectDeclarationInventory` continues to emit
+`UnsupportedDeclarationSyntax` with coverage `Unknown` for the exact direct
+Assign and does not synthesize an initializer, declaration, or callable fact.
+Child-level Unknowns emitted by the existing walker remain allowed.
+
+### Verification and rollback
+
+The filtered private candidate's earlier focus-03 ran the pinned Crystal 1.21.1
+launcher on
+`spec/frontend/nominal_instance_variable_assignment_spec.cr`,
+`spec/frontend/nominal_declarations_spec.cr`, and
+`spec/semantic/project_declaration_inventory_spec.cr`: 57 examples,
+0 failures, 0 errors, 0 pending, natural exit 0. Its pre-run input map is
+[`source-map-before.json`](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-first-slice-20261024-01/focus-03/source-map-before.json>)
+(SHA-256 `93a97364a9972bf3b2db431f03fd29a0f9c0f714e63ca8dc9534b1703a45e31b`);
+the launch receipt is
+[`receipt.json`](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-first-slice-20261024-01/focus-03/receipt.json>)
+(SHA-256 `61c74a2971bf44584cbddeb97157696687e92acb2800f79a8878d3c17df06ead`).
+The first unfiltered full-suite-01 run returned 1 after 4,010 examples because
+the method-IVar status spec had a stale expected-case list for the newly
+admitted direct nominal-body assignment. Preserve that red result as history;
+it is not a parser failure. The correction added only this direct case to the
+spec's Complete expectation and asserts that its exact Assign is a direct
+NominalBody child. The fixture is unchanged.
+
+Correction-focus-01 ran the three specs above plus
+`spec/frontend/method_ivar_assignment_spec.cr`: 88 examples, 0 failures,
+0 errors, 0 pending, natural exit 0. The pinned formatter checked all six
+owned Crystal paths and exited 0. Full-suite-02 then passed 4,010 examples,
+0 failures, 0 errors, 0 pending, natural exit 0 in 276.065 seconds. Its frozen
+2,678-file safe input map was unchanged before and after (SHA-256
+`8536e15ceb98a9ca2595670b22f4caf134847fe7be4e7cb92723948174e71f25`). The
+final documentation edits postdate this run; the six tested Crystal paths are
+byte-identical to the full-suite input map.
+
+The focus and format runs used Crystal SHA-256
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8` and
+the full run used the same pinned executable and SSD-owned scratch. Evidence:
+[full-suite-01 red receipt](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-01/full-suite-receipt.json>)
+(SHA-256 `aa3b3cc3a32dda73bc65b4461276f037dd6e45b2b71c2a2e3d5acc38992b4ebc`),
+[correction focus receipt](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/correction-focus-01/focus-receipt.json>)
+(SHA-256 `8b04a3572c5701c26cb9dd4f74b8145b3def36dbd42c6f90f130de554c289785`),
+[format receipt](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/correction-focus-01/format-receipt.json>)
+(SHA-256 `a491561eccbe8da7266a5653f881a55fcab13137d3def36e207805d33eaed331`),
+[full-suite-02 receipt](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-02/full-suite-receipt.json>)
+(SHA-256 `60b5709cc7014a131e33b6fd192b41a54b622d92f616890707eb60130dec7ee8`),
+[full-suite-02 stdout](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-02/full-suite.stdout.bin>),
+[stderr](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-02/full-suite.stderr.bin>), and
+[stable input map](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-02/source-map-before-full.json>).
+
+No source-capture, semantic-default, native execution, or bootstrap claim
+follows. Rollback removes this dispatch and shape admission together
+with the directly scoped regressions and ledger entry, while preserving the
+inventory Unknown guard. Evidence decays if nominal dispatch, shared assignment
+parsing, source-shape validation, inventory handling, pinned Crystal, or the
+tested source inputs change.

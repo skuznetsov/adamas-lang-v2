@@ -1176,14 +1176,28 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "rejects InstanceVariable Assign targets in a nominal body" do
+  it "admits only source-shaped InstanceVariable Assign members in a nominal body" do
+    source = "@value = 1"
+    tree = forged_assignment_tree(source, AdamasV2::SyntaxNodeKind::InstanceVariable, "@value", AdamasV2::SyntaxNodeKind::NominalBody)
+    body = tree.resolve(tree.root)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    body.children.size.should eq(1)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@value")
+    nominal_source_text(target.span, tree.revision).should eq("@value")
+
     {
-      {"@value = 1", AdamasV2::SyntaxNodeKind::InstanceVariable, "@value"},
-    }.each do |source, target_kind, target_name|
-      error = expect_raises(ArgumentError) do
-        forged_assignment_tree(source, target_kind, target_name, AdamasV2::SyntaxNodeKind::NominalBody)
+      {"@value = 1", "@other"},
+      {"@value == 1", "@value"},
+      {"@value 1", "@value"},
+      {"@value = 1\n", "@value"},
+    }.each do |forged_source, forged_target_name|
+      expect_raises(ArgumentError) do
+        forged_assignment_tree(forged_source, AdamasV2::SyntaxNodeKind::InstanceVariable, forged_target_name, AdamasV2::SyntaxNodeKind::NominalBody)
       end
-      error.message.should eq("NominalBody requires ordered nominal declaration children")
     end
   end
 

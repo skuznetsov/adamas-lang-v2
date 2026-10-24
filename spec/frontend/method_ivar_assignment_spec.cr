@@ -23,6 +23,7 @@ private def method_ivar_expected_status(name : String) : AdamasV2::ParseStatus
        "public_method_local_assignment_preservation",
        "public_receiver_call_do_block_assignment",
        "receiver_qualified_method_assignment",
+       "direct_nominal_member_assignment",
        "compound_instance_variable_assignment",
        "top_level_assignment",
        "top_level_function_assignment",
@@ -164,6 +165,13 @@ describe "method-body instance-variable assignment" do
         tree = result.tree.not_nil!
         assignment = method_ivar_assert_assignment_source!(result, "@value", "@value = 1", "1")
         tree.root.should eq(assignment.ref)
+      when "direct_nominal_member_assignment"
+        tree = result.tree.not_nil!
+        assignment = method_ivar_assert_assignment_source!(result, "@value", "@value = 1", "1")
+        nominal_body = tree.nodes.find do |node|
+          node.kind == AdamasV2::SyntaxNodeKind::NominalBody
+        end.not_nil!
+        nominal_body.children.should eq([assignment.ref])
       when "compound_instance_variable_assignment"
         # This frozen corpus role records the pre-widening policy.
         tree = result.tree.not_nil!

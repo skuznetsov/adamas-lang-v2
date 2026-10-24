@@ -222,7 +222,7 @@ module AdamasV2
           fact = assignments[assignment_index]?
           return false unless fact && fact.member.ref == child.ref && fact.target
           valid_target = if child.kind.assign?
-                           fact.target.not_nil!.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Path)
+                           fact.target.not_nil!.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::Path)
                          else
                            fact.target.not_nil!.kind.class_variable?
                          end

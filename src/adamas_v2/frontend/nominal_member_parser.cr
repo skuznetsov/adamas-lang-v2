@@ -36,7 +36,7 @@ module AdamasV2
         return parse_method_definition(token, statements)
       end
 
-      if token.kind.underscore? && local_assignment_ahead?
+      if token.kind.underscore? && plain_assignment_ahead?
         @session.unsupported(token.span, "underscore assignment is outside the ordinary local-statement slice")
       end
       if token.kind.underscore?
@@ -48,8 +48,8 @@ module AdamasV2
         @session.unsupported(token.span, "local OpAssign is outside the ordinary local-statement slice")
       end
 
-      if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) && local_assignment_ahead?
-        return parse_local_assignment(token)
+      if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) && plain_assignment_ahead?
+        return parse_nominal_plain_assignment(token)
       end
 
       if token.kind.identifier? && token.value.in?("property", "getter")
@@ -71,6 +71,7 @@ module AdamasV2
       end
 
       if token.kind.instance_variable?
+        return parse_nominal_plain_assignment(token) if plain_assignment_ahead?
         return parse_instance_variable_declaration(token)
       end
 
@@ -102,7 +103,7 @@ module AdamasV2
       @methods.parse_abstract_definition(abstract_keyword, token, context, visibility_wrapped)
     end
 
-    private def local_assignment_ahead? : Bool
+    private def plain_assignment_ahead? : Bool
       following = @session.peek_after_ignored(1).as?(ParseToken)
       following.try(&.kind.assign?) == true
     end
@@ -117,7 +118,7 @@ module AdamasV2
       following.try(&.kind.left_paren?) == true
     end
 
-    private def parse_local_assignment(target : ParseToken) : NodeRef
+    private def parse_nominal_plain_assignment(target : ParseToken) : NodeRef
       @expressions.parse_plain_assignment(target, StatementContext::NominalBody) do |_assignment_target, _assignment, rhs_context|
         value = @expressions.parse(rhs_context)
         ensure_admitted_nominal_expression!(value, allow_root_path_receiver_call: true)
