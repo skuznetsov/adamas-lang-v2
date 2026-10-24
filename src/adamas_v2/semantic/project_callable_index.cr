@@ -188,7 +188,7 @@ module AdamasV2
       when CallForm::ParenthesizedDirect
         lookup_root_function_for_batch(site, name.not_nil!, argument_types)
       when CallForm::ReceiverParenthesized
-        lookup_root_method_for_batch(site, call_node.not_nil!, name.not_nil!, argument_types)
+        lookup_lexical_method_for_batch(site, call_node.not_nil!, name.not_nil!, argument_types)
       else
         unknown(ProjectCallableUnknownReason::UnsupportedCallShape)
       end
@@ -318,11 +318,10 @@ module AdamasV2
       return false unless site.enclosing_callable_category.nominal?
       return false unless owner.source_ref.unit_key == site.call.source_ref.unit_key
       owner_slot = @sources.nominal_index.slot_for_declaration(owner.source_ref)
-      return false unless owner_slot && owner_slot.not_nil!.kind.class? && owner_slot.not_nil!.parent_slot_id == 0_i64 &&
-                          !owner_slot.not_nil!.is_abstract && owner_slot.not_nil!.generic_header.nil? &&
+      return false unless owner_slot && graph_class_slot?(owner_slot.not_nil!) &&
                           owner_slot.not_nil!.namespace_ref.id == site.lexical_owner_namespace.id
-      return false if OwnerContextProfile.collides_with_root?(owner_slot.not_nil!.name)
-      return false unless direct_root_class_contributions?(owner_slot.not_nil!)
+      return false if owner_slot.not_nil!.parent_slot_id == 0_i64 && OwnerContextProfile.collides_with_root?(owner_slot.not_nil!.name)
+      return false unless graph_class_contributions?(owner_slot.not_nil!)
 
       callable = site.enclosing_callable
       return false unless callable
@@ -343,7 +342,7 @@ module AdamasV2
       false
     end
 
-    private def lookup_root_method_for_batch(
+    private def lookup_lexical_method_for_batch(
       site : ProjectDeclarationCallSite,
       call_node : SyntaxNode,
       name : String,
@@ -354,14 +353,14 @@ module AdamasV2
       tree = @sources.tree_for(site.call.source_ref.unit_key)
       receiver = child_handle(site.call, tree, receiver_ref.not_nil!)
       return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless receiver
-      owner_slot = resolve_direct_root_owner(receiver.not_nil!)
+      owner_slot = resolve_graph_class_owner(receiver.not_nil!, site.lexical_owner_namespace)
       return unknown(ProjectCallableUnknownReason::UnsupportedOwnerProfile) unless owner_slot
 
       named_methods = @methods_by_name[name]?
       return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) unless named_methods
       owner_methods = named_methods.not_nil!.select do |event|
         namespace = @sources.nominal_index.slot_for_namespace(event.lexical_owner_namespace)
-        namespace && namespace.not_nil!.id == owner_slot.not_nil!.namespace_ref.id
+        namespace && namespace.not_nil!.id == owner_slot.not_nil!.id
       end
       return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) if owner_methods.empty?
 
@@ -427,6 +426,115 @@ module AdamasV2
       slot
     end
 
+    private def resolve_graph_class_owner(
+      receiver : ProjectHirNodeHandle,
+      lexical_namespace : ProjectNominalNamespaceRef,
+    ) : ProjectNominalSlotView?
+      receiver_node = resolve(receiver)
+      return nil unless receiver_node && receiver_node.not_nil!.kind.path?
+      path_result = @sources.nominal_index.query_lexical_nominal_path(
+        receiver.source_ref,
+        lexical_namespace
+      )
+      return nil unless path_result.is_a?(ProjectNominalPathFound)
+      slot = path_result.as(ProjectNominalPathFound).slot
+      return nil unless graph_class_slot?(slot) && graph_class_contributions?(slot)
+      slot
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def graph_class_slot?(slot : ProjectNominalSlotView) : Bool
+      return false unless slot.kind.class? && !slot.is_abstract && slot.generic_header.nil?
+      parent = @sources.nominal_index.parent_slot(slot)
+      return false unless parent
+      current = parent.not_nil!
+      loop do
+        return true if current.kind.root?
+        return false unless current.kind.module? && current.generic_header.nil? && graph_module_contributions?(current)
+        next_parent = @sources.nominal_index.parent_slot(current)
+        return false unless next_parent
+        current = next_parent.not_nil!
+      end
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def graph_class_contributions?(slot : ProjectNominalSlotView) : Bool
+      contributions = slot.contributions
+      return false if contributions.empty?
+      parent = @sources.nominal_index.parent_slot(slot)
+      return false unless parent
+      contributions.all? do |contribution|
+        event = @events_by_source_ref[contribution.declaration_ref]?
+        next false unless event
+        source_event = event.not_nil!
+        next false unless source_event.declaration_kind.class? && source_event.syntax_kind.class_def?
+        next false unless source_event.name == slot.name && source_event.visibility.public?
+        next false unless source_event.generic_parameter_list.nil?
+        next false unless source_event.lexical_owner_namespace.id == parent.not_nil!.id
+        next false unless @sources.nominal_index.slot_for_declaration(contribution.declaration_ref).try(&.id) == slot.id
+        name_path = source_event.name_path
+        next false unless name_path && name_path.not_nil!.source_ref == contribution.name_path_ref && simple_relative_nominal_header?(name_path.not_nil!)
+        declaration = resolve(source_event.declaration)
+        next false unless declaration && declaration.not_nil!.kind.class_def? && !declaration.not_nil!.is_struct && !declaration.not_nil!.is_abstract
+        children = declaration.not_nil!.children
+        next false unless children.size == 2 && children.first == contribution.name_path_ref.node_ref
+        tree = @sources.tree_for(contribution.declaration_ref.unit_key)
+        body = tree.resolve(children.last)
+        next false unless body.kind.nominal_body?
+        path_result = @sources.nominal_index.query_lexical_nominal_path(
+          name_path.not_nil!.source_ref,
+          source_event.lexical_owner_namespace
+        )
+        path_result.is_a?(ProjectNominalPathFound) && path_result.as(ProjectNominalPathFound).slot.id == slot.id
+      end
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def graph_module_contributions?(slot : ProjectNominalSlotView) : Bool
+      contributions = slot.contributions
+      return false if contributions.empty?
+      parent = @sources.nominal_index.parent_slot(slot)
+      return false unless parent
+      contributions.all? do |contribution|
+        event = @events_by_source_ref[contribution.declaration_ref]?
+        next false unless event
+        source_event = event.not_nil!
+        next false unless source_event.declaration_kind.module? && source_event.syntax_kind.module_def?
+        next false unless source_event.name == slot.name && source_event.visibility.public?
+        next false unless source_event.generic_parameter_list.nil?
+        next false unless source_event.lexical_owner_namespace.id == parent.not_nil!.id
+        next false unless @sources.nominal_index.slot_for_declaration(contribution.declaration_ref).try(&.id) == slot.id
+        name_path = source_event.name_path
+        next false unless name_path && name_path.not_nil!.source_ref == contribution.name_path_ref && simple_relative_nominal_header?(name_path.not_nil!)
+        declaration = resolve(source_event.declaration)
+        next false unless declaration && declaration.not_nil!.kind.module_def?
+        children = declaration.not_nil!.children
+        next false unless children.size == 2 && children.first == contribution.name_path_ref.node_ref
+        tree = @sources.tree_for(contribution.declaration_ref.unit_key)
+        next false unless tree.resolve(children.last).kind.nominal_body?
+        path_result = @sources.nominal_index.query_lexical_nominal_path(
+          name_path.not_nil!.source_ref,
+          source_event.lexical_owner_namespace
+        )
+        path_result.is_a?(ProjectNominalPathFound) && path_result.as(ProjectNominalPathFound).slot.id == slot.id
+      end
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def simple_relative_nominal_header?(handle : ProjectHirNodeHandle) : Bool
+      node = resolve(handle)
+      return false unless node && node.not_nil!.kind.path? && !node.not_nil!.path_is_absolute
+      return false unless node.not_nil!.children.size == 1
+      segment = @sources.tree_for(handle.source_ref.unit_key).resolve(node.not_nil!.children.first)
+      segment.kind.path_segment? && segment.name != nil && !segment.name.not_nil!.empty?
+    rescue ArgumentError | IndexError
+      false
+    end
+
     private def direct_root_class_contributions?(slot : ProjectNominalSlotView) : Bool
       contributions = slot.contributions
       return false if contributions.empty?
@@ -480,7 +588,8 @@ module AdamasV2
       return false unless owner_event.declaration.source_ref == owner_handle.not_nil!.source_ref
       return false unless owner_event.declaration_kind.class? && owner_event.syntax_kind.class_def?
       return false unless owner_event.name == owner_slot.name && owner_event.visibility.public?
-      return false unless owner_event.lexical_owner.nil? && owner_event.generic_parameter_list.nil?
+      return false unless owner_event.generic_parameter_list.nil?
+      return false unless graph_class_contributions?(owner_slot)
       return false unless @sources.nominal_index.slot_for_declaration(owner_event.source_ref).try(&.id) == owner_slot.id
       return false unless owner_slot.contributions.any? { |contribution| contribution.declaration_ref == owner_event.source_ref }
       return false unless event.receiver && event.receiver.not_nil!.source_ref.node_ref == method_node.not_nil!.children.first

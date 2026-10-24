@@ -40,6 +40,26 @@ module AdamasV2
       end
     end
 
+    def query_lexical(
+      qualified_ref : ProjectNominalNodeRef,
+      lexical_namespace_ref : ProjectNominalNamespaceRef,
+    ) : ProjectNominalPathResult
+      owner = owner_for(qualified_ref)
+      return invalid(ProjectNominalPathErrorCode::ForeignNodeReference, "node reference is not owned by this project snapshot") unless owner
+      path = @paths[qualified_ref]?
+      return invalid(ProjectNominalPathErrorCode::NotPath, "node reference does not identify a captured nominal path") unless path
+
+      unless lexical_namespace_ref.owned_by?(@identity)
+        return invalid(ProjectNominalPathErrorCode::ForeignNamespace, "namespace handle belongs to another project snapshot")
+      end
+      unless @slots_by_id.has_key?(lexical_namespace_ref.id)
+        return invalid(ProjectNominalPathErrorCode::InvalidNamespace, "namespace handle does not identify a project slot")
+      end
+
+      return nominal_path(path, root_namespace_ref) if path.absolute
+      lexical_nominal_path(path, lexical_namespace_ref)
+    end
+
     private def owner_for(ref : ProjectNominalNodeRef) : ProjectNominalUnitOwner?
       # Check the concrete revision before any hash lookup: SourceRevision is a
       # field inside this public value and may otherwise override identity.
@@ -86,6 +106,75 @@ module AdamasV2
       end
 
       ProjectNominalPathAbsentWithinCapturedProjectInventory.new(absent_namespace, names, @identity)
+    end
+
+    private def lexical_nominal_path(
+      path : ProjectNominalCapturedPath,
+      lexical_namespace_ref : ProjectNominalNamespaceRef,
+    ) : ProjectNominalPathResult
+      names = path.names
+      return invalid(ProjectNominalPathErrorCode::NotPath, "captured path has no name segments") if names.empty?
+
+      first_name = names.first
+      search_slot_id = lexical_namespace_ref.id
+      prefix_slot_id = nil.as(Int64?)
+      loop do
+        affecting = @footprints.select(&.could_affect?(search_slot_id, first_name))
+        unless affecting.empty?
+          return ProjectNominalPathUnknown.new(
+            @identity,
+            affecting.map(&.reason),
+            affecting.compact_map(&.source_ref)
+          )
+        end
+
+        if found_slot_id = @slot_by_key[NominalSlotKey.new(search_slot_id, first_name)]?
+          prefix_slot_id = found_slot_id
+          break
+        end
+
+        search_slot = @slots_by_id[search_slot_id]?
+        return invalid(ProjectNominalPathErrorCode::InvalidNamespace, "namespace ancestry does not identify a project slot") unless search_slot
+        parent_slot_id = search_slot.not_nil!.parent_slot_id
+        unless parent_slot_id
+          return ProjectNominalPathAbsentWithinCapturedProjectInventory.new(
+            lexical_namespace_ref,
+            names,
+            @identity
+          )
+        end
+        search_slot_id = parent_slot_id.not_nil!
+      end
+
+      current_id = prefix_slot_id.not_nil!
+      return ProjectNominalPathFound.new(@slots_by_id[current_id], @identity) if names.size == 1
+
+      names.each_with_index do |name, index|
+        next if index == 0
+
+        affecting = @footprints.select(&.could_affect?(current_id, name))
+        unless affecting.empty?
+          return ProjectNominalPathUnknown.new(
+            @identity,
+            affecting.map(&.reason),
+            affecting.compact_map(&.source_ref)
+          )
+        end
+
+        slot_id = @slot_by_key[NominalSlotKey.new(current_id, name)]?
+        unless slot_id
+          bound_namespace = @slots_by_id[current_id]?.try(&.namespace_ref)
+          return invalid(ProjectNominalPathErrorCode::InvalidNamespace, "bound prefix does not identify a project slot") unless bound_namespace
+          return ProjectNominalPathAbsentWithinCapturedProjectInventory.new(
+            bound_namespace.not_nil!,
+            names,
+            @identity
+          )
+        end
+        current_id = slot_id.not_nil!
+      end
+
+      ProjectNominalPathFound.new(@slots_by_id[current_id], @identity)
     end
 
     private def type_context_unknown(
@@ -137,6 +226,24 @@ module AdamasV2
         @footprints,
         @footprints_by_slot
       ).query(qualified_ref, project_namespace, mode)
+    end
+
+    # Relative names search from the supplied lexical namespace through its
+    # canonical parent slots. Absolute names remain rooted at the project root.
+    # Once a relative first segment binds, remaining segments stay below it.
+    def query_lexical_nominal_path(
+      qualified_ref : ProjectNominalNodeRef,
+      lexical_namespace : ProjectNominalNamespaceRef,
+    ) : ProjectNominalPathResult
+      ProjectNominalQuery.new(
+        @identity,
+        @units,
+        @slots_by_id,
+        @slot_by_key,
+        @paths,
+        @footprints,
+        @footprints_by_slot
+      ).query_lexical(qualified_ref, lexical_namespace)
     end
   end
 end

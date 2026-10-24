@@ -14,7 +14,11 @@ private class ProjectCallGraphWorkspace
   @owned : Bool
   @identity : File::Info?
 
-  def initialize(@root_source : String, @helper_source : String)
+  def initialize(
+    @root_source : String,
+    @helper_source : String,
+    extra_sources : Hash(String, String) = {} of String => String,
+  )
     @root = ""
     @owned = false
     @identity = nil
@@ -36,6 +40,11 @@ private class ProjectCallGraphWorkspace
       FileUtils.mkdir_p(File.join(@root, "lib"), 0o700)
       File.write(File.join(@root, "main.cr"), @root_source)
       File.write(File.join(@root, "lib/calls.cr"), @helper_source)
+      extra_sources.each do |relative, source|
+        path = File.join(@root, relative)
+        FileUtils.mkdir_p(File.dirname(path), 0o700)
+        File.write(path, source)
+      end
     rescue error : Exception
       remove
       raise error
@@ -73,9 +82,9 @@ private def project_call_graph_parse(workspace : ProjectCallGraphWorkspace) : Ad
     resolution_root_id: "project-call-graph-root"
   )
   session_budget = AdamasV2::CompileSessionBudget.new(
-    max_units: 2,
-    max_require_edges: 1,
-    max_dependency_depth: 1,
+    max_units: 5,
+    max_require_edges: 4,
+    max_dependency_depth: 4,
     max_file_bytes: 16_384_i64,
     max_aggregate_bytes: 65_536_i64,
     parse_budget: AdamasV2::ParseBudget.new
@@ -93,11 +102,11 @@ end
 
 private def project_call_graph_index_budget : AdamasV2::ProjectNominalIndexBudget
   AdamasV2::ProjectNominalIndexBudget.new(
-    max_units: 2,
+    max_units: 5,
     max_nodes: 20_000_i64,
-    max_require_edges: 1_i64,
+    max_require_edges: 4_i64,
     max_events: 20_000_i64,
-    max_unit_depth: 1,
+    max_unit_depth: 4,
     max_ast_depth: 256,
     max_total_source_bytes: 65_536_i64
   )
@@ -124,8 +133,9 @@ private def project_call_graph_refuse(
   root_source : String,
   helper_source : String,
   expected_code : AdamasV2::NativeDiagnosticCode,
+  extra_sources : Hash(String, String) = {} of String => String,
 ) : Nil
-  workspace = ProjectCallGraphWorkspace.new(root_source, helper_source)
+  workspace = ProjectCallGraphWorkspace.new(root_source, helper_source, extra_sources)
   output = workspace.absolute("native-output")
   begin
     result = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
@@ -136,8 +146,38 @@ private def project_call_graph_refuse(
       true
     )
     result.success?.should be_false
-    result.diagnostic.not_nil!.code.should eq(expected_code)
+    result.diagnostic.not_nil!.code.should eq(expected_code), result.diagnostic.not_nil!.message
     project_call_graph_no_artifacts(workspace, output)
+  ensure
+    workspace.remove
+  end
+end
+
+private def project_call_graph_exec(
+  root_source : String,
+  helper_source : String,
+  expected_stdout : String,
+  extra_sources : Hash(String, String) = {} of String => String,
+) : Nil
+  workspace = ProjectCallGraphWorkspace.new(root_source, helper_source, extra_sources)
+  output = workspace.absolute("native-output")
+  begin
+    result = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
+      project_call_graph_parse(workspace),
+      output,
+      PROJECT_CALL_GRAPH_TARGET,
+      "debug",
+      true
+    )
+    unless result.success?
+      project_call_graph_no_artifacts(workspace, output)
+    end
+    result.success?.should be_true, result.diagnostic.try(&.message)
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    Process.run(result.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+    stdout.to_s.should eq(expected_stdout)
+    stderr.to_s.should eq("")
   ensure
     workspace.remove
   end
@@ -238,6 +278,207 @@ describe "common project call graph" do
     ensure
       workspace.remove
     end
+  end
+
+  it "keeps same-basename classes in distinct module slots" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        DemoA::Counter.step(41) * 1000 + DemoB::Counter.step(41)
+        ROOT
+      <<-HELPER,
+        module DemoA
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+
+        module DemoB
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 2
+            end
+          end
+        end
+        HELPER
+      "VALUE 42043\n"
+    )
+  end
+
+  it "resolves a reopened namespaced class across required source units" do
+    extra_source = <<-MORE
+      module AdamasV2
+        module Demo
+          class Counter
+            def self.plus_two(value : ::Int32) : ::Int32
+              value + 2
+            end
+          end
+        end
+      end
+      MORE
+    extra_sources = {"lib/more.cr" => extra_source}
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        AdamasV2::Demo::Counter.step(41) + AdamasV2::Demo::Counter.plus_two(40)
+        ROOT
+      <<-HELPER,
+        require "./more"
+        module AdamasV2
+          module Demo
+            class Counter
+              def self.step(value : ::Int32) : ::Int32
+                value + 1
+              end
+            end
+          end
+        end
+        HELPER
+      "VALUE 84\n",
+      extra_sources
+    )
+  end
+
+  it "resolves a relative sibling static call from a nested lexical owner" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        Demo::Probe.run(41)
+        ROOT
+      <<-HELPER,
+        module Demo
+          class Helper
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+
+          class Probe
+            def self.run(value : ::Int32) : ::Int32
+              Helper.step(value) + 1
+            end
+          end
+        end
+        HELPER
+      "VALUE 43\n"
+    )
+  end
+
+  it "refuses a nearer class missing the called method instead of falling back outward" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        Outer::Inner::Probe.run(1)
+        ROOT
+      <<-HELPER,
+        module Outer
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 100
+            end
+          end
+
+          module Inner
+            class Counter
+              def self.other(value : ::Int32) : ::Int32
+                value
+              end
+            end
+
+            class Probe
+              def self.run(value : ::Int32) : ::Int32
+                Counter.step(value)
+              end
+            end
+          end
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall
+    )
+  end
+
+  it "refuses executable module-body statements before compiling nested class methods" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        Demo::Counter.step(41)
+        ROOT
+      <<-HELPER,
+        module Demo
+          trigger(1)
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+
+        def trigger(value : ::Int32) : ::Int32
+          value
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+  end
+
+  it "refuses static methods under a generic module namespace" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        Box::Counter.step(41)
+        ROOT
+      <<-HELPER,
+        module Box(T)
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+  end
+
+  it "refuses qualified module declaration headers in the lexical graph profile" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        Demo::Inner::Counter.step(41)
+        ROOT
+      <<-HELPER,
+        module Demo::Inner
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+  end
+
+  it "refuses absolute module declaration headers in the lexical graph profile" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        Demo::Counter.step(41)
+        ROOT
+      <<-HELPER,
+        module ::Demo
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
   end
 
   it "rejects a lowered function or method body whose result disagrees with its declaration" do

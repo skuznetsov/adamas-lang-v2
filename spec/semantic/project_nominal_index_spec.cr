@@ -1476,6 +1476,15 @@ describe "ProjectNominalIndexSnapshot qualified query boundaries" do
         AdamasV2::ProjectNominalPathErrorCode::ForeignNamespace
       )
 
+      lexical_foreign_namespace = left_snapshot.query_lexical_nominal_path(
+        left_ref,
+        right_snapshot.root_namespace_ref
+      )
+      lexical_foreign_namespace.should be_a(AdamasV2::ProjectNominalPathInvalidReference)
+      lexical_foreign_namespace.as(AdamasV2::ProjectNominalPathInvalidReference).code.should eq(
+        AdamasV2::ProjectNominalPathErrorCode::ForeignNamespace
+      )
+
       declaration_ref = project_nominal_ref(left_unit, left_tree, left_decl[:declaration_ref])
       left_snapshot.slot_for_declaration(left_ref).should be_nil
       declaration_as_path = left_snapshot.query_nominal_path(
@@ -1487,6 +1496,189 @@ describe "ProjectNominalIndexSnapshot qualified query boundaries" do
       declaration_as_path.as(AdamasV2::ProjectNominalPathInvalidReference).code.should eq(
         AdamasV2::ProjectNominalPathErrorCode::NotPath
       )
+    ensure
+      left.remove
+      right.remove
+    end
+  end
+end
+
+describe "ProjectNominalIndexSnapshot lexical nominal query" do
+  it "searches outward only until the first prefix binds, then keeps the tail in that slot" do
+    workspace = ProjectNominalSpecWorkspace.new
+    begin
+      workspace.write(
+        "root.cr",
+        "module Outer\n" \
+        "  class Counter\n    module Missing\n    end\n  end\n" \
+        "  module Inner\n" \
+        "    class Counter\n    end\n" \
+        "    class Probe\n      def self.read; Counter::Missing; end\n    end\n" \
+        "  end\n" \
+        "  module Clear\n" \
+        "    class Probe\n      def self.read; Counter::Missing; end\n    end\n" \
+        "  end\n" \
+        "end\n"
+      )
+      parsed = project_nominal_session(workspace)
+      snapshot = project_nominal_index(parsed)
+      unit = project_nominal_unit(parsed, workspace.absolute("root.cr"))
+      tree = parsed.parses[unit.key].tree.not_nil!
+
+      path = tree.nodes.find do |node|
+        next false unless node.kind.path? && node.children.size == 2
+        node.children.map { |ref| tree.resolve(ref).name.not_nil! } == ["Counter", "Missing"]
+      end.not_nil!
+      path_ref = project_nominal_ref(unit, tree, path.ref)
+
+      probes = project_nominal_declarations(
+        tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        ["Probe"]
+      )
+      probes.size.should eq(2)
+      inner_probe = snapshot.slot_for_declaration(
+        project_nominal_ref(unit, tree, probes.first[:declaration_ref])
+      ).not_nil!
+      clear_probe = snapshot.slot_for_declaration(
+        project_nominal_ref(unit, tree, probes.last[:declaration_ref])
+      ).not_nil!
+
+      exact = snapshot.query_nominal_path(
+        path_ref,
+        inner_probe.namespace_ref,
+        AdamasV2::ProjectNominalLookupMode::NominalPath
+      )
+      exact.should be_a(AdamasV2::ProjectNominalPathAbsentWithinCapturedProjectInventory)
+
+      shadowed_tail = snapshot.query_lexical_nominal_path(path_ref, inner_probe.namespace_ref)
+      shadowed_tail.should be_a(AdamasV2::ProjectNominalPathAbsentWithinCapturedProjectInventory)
+
+      inherited_prefix = snapshot.query_lexical_nominal_path(path_ref, clear_probe.namespace_ref)
+      inherited_prefix.should be_a(AdamasV2::ProjectNominalPathFound)
+      inherited_prefix.as(AdamasV2::ProjectNominalPathFound).slot.name.should eq("Missing")
+
+      inner_counters = project_nominal_declarations(
+        tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        ["Counter"]
+      )
+      inner_counters.size.should eq(2)
+      counter_slots = inner_counters.map do |declaration|
+        snapshot.slot_for_declaration(
+          project_nominal_ref(unit, tree, declaration[:declaration_ref])
+        ).not_nil!
+      end
+      counter_slots.map(&.id).uniq.size.should eq(2)
+      counter_slots.map(&.parent_slot_id).uniq.size.should eq(2)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "stops at uncertainty in the nearest prefix instead of falling back outward" do
+    workspace = ProjectNominalSpecWorkspace.new
+    begin
+      workspace.write(
+        "root.cr",
+        "module Outer\n" \
+        "  class Counter\n    module Missing\n    end\n  end\n" \
+        "  module Inner\n  end\n" \
+        "end\n" \
+        "require \"./uncertain\"\n" \
+        "module Outer\n" \
+        "  module Inner\n" \
+        "    class Probe\n      def self.read; Counter::Missing; end\n    end\n" \
+        "  end\n" \
+        "end\n"
+      )
+      workspace.write(
+        "uncertain.cr",
+        "module Outer\n" \
+        "  module Inner\n" \
+        "    module Counter::Ghost\n    end\n" \
+        "  end\n" \
+        "end\n"
+      )
+
+      parsed = project_nominal_session(workspace)
+      snapshot = project_nominal_index(parsed)
+      unit = project_nominal_unit(parsed, workspace.absolute("root.cr"))
+      tree = parsed.parses[unit.key].tree.not_nil!
+      path = tree.nodes.find do |node|
+        next false unless node.kind.path? && node.children.size == 2
+        node.children.map { |ref| tree.resolve(ref).name.not_nil! } == ["Counter", "Missing"]
+      end.not_nil!
+      probe = project_nominal_declarations(
+        tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        ["Probe"]
+      ).first
+      probe_slot = snapshot.slot_for_declaration(
+        project_nominal_ref(unit, tree, probe[:declaration_ref])
+      ).not_nil!
+
+      result = snapshot.query_lexical_nominal_path(
+        project_nominal_ref(unit, tree, path.ref),
+        probe_slot.namespace_ref
+      )
+      result.should be_a(AdamasV2::ProjectNominalPathUnknown)
+      result.as(AdamasV2::ProjectNominalPathUnknown).reasons.should contain(
+        AdamasV2::NominalUnknownReason::PrefixMayResolveOutsideCapturedUnit
+      )
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "accepts parent ancestry only from the exact snapshot-issued slot view" do
+    left = ProjectNominalSpecWorkspace.new
+    right = ProjectNominalSpecWorkspace.new
+    begin
+      left.write("root.cr", "module Parent\n  class Child\n  end\nend\n")
+      right.write("root.cr", "class Foreign\nend\n")
+
+      left_parsed = project_nominal_session(left)
+      right_parsed = project_nominal_session(right)
+      left_snapshot = project_nominal_index(left_parsed)
+      right_snapshot = project_nominal_index(right_parsed)
+
+      left_unit = project_nominal_unit(left_parsed, left.absolute("root.cr"))
+      left_tree = left_parsed.parses[left_unit.key].tree.not_nil!
+      child_declaration = project_nominal_declarations(
+        left_tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        ["Child"]
+      ).first
+      child = left_snapshot.slot_for_declaration(
+        project_nominal_ref(left_unit, left_tree, child_declaration[:declaration_ref])
+      ).not_nil!
+      parent = left_snapshot.parent_slot(child).not_nil!
+      parent.name.should eq("Parent")
+
+      forged = AdamasV2::ProjectNominalSlotView.new(
+        child.id,
+        nil,
+        child.name,
+        child.kind,
+        child.is_abstract,
+        child.generic_header,
+        child.contributions,
+        child.namespace_ref
+      )
+      left_snapshot.parent_slot(forged).should be_nil
+
+      right_unit = project_nominal_unit(right_parsed, right.absolute("root.cr"))
+      right_tree = right_parsed.parses[right_unit.key].tree.not_nil!
+      foreign_declaration = project_nominal_declarations(
+        right_tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        ["Foreign"]
+      ).first
+      foreign_slot = right_snapshot.slot_for_declaration(
+        project_nominal_ref(right_unit, right_tree, foreign_declaration[:declaration_ref])
+      ).not_nil!
+      left_snapshot.parent_slot(foreign_slot).should be_nil
     ensure
       left.remove
       right.remove

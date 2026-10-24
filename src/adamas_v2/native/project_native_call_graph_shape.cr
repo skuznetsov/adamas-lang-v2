@@ -17,7 +17,9 @@ module AdamasV2
     getter body_ref : NodeRef
     getter kind : ProjectNativeCallGraphCallableKind
     getter name : String
-    getter owner_name : String?
+    getter owner_path_names : Array(String)
+    getter owner_definition_ref : NodeRef?
+    getter owner_header_supported : Bool
     getter parameter_refs : Array(NodeRef)
     getter result_ref : NodeRef
 
@@ -28,12 +30,14 @@ module AdamasV2
       @body_ref : NodeRef,
       @kind : ProjectNativeCallGraphCallableKind,
       name : String,
-      owner_name : String?,
+      owner_path_names : Array(String),
+      @owner_definition_ref : NodeRef?,
       parameter_refs : Array(NodeRef),
       @result_ref : NodeRef,
+      @owner_header_supported : Bool = true,
     )
       @name = String.new(name.to_slice)
-      @owner_name = owner_name.try { |value| String.new(value.to_slice) }
+      @owner_path_names = owner_path_names.map { |value| String.new(value.to_slice) }
       @parameter_refs = parameter_refs.dup
     end
 
@@ -53,25 +57,22 @@ module AdamasV2
 
     def self.build(origins : ProjectSourceOrigins, budget : ScalarCompileBudget) : ProjectNativeCallGraphShapeProbe
       shapes = [] of ProjectNativeCallGraphSourceShape
-      parents_by_unit = {} of SourceUnitKey => Hash(NodeRef, NodeRef)
 
       origins.origins.each do |origin|
         tree = origin.tree
-        parents = {} of NodeRef => NodeRef
-        tree.nodes.each do |node|
-          node.children.each { |child| parents[child] = node.ref }
-        end
         root_span = tree.resolve(tree.root).span
         budget.consume!(root_span, tree.node_count.to_i32) if tree.node_count > 0
-        parents_by_unit[origin.unit_key] = parents
-        top_refs(origin).each do |ref|
+        declaration_refs(origin).each do |ref|
           node = tree.resolve(ref)
-          if node.kind.function_def?
+          case node.kind
+          when .function_def?
             if shape = function_shape(origin, node)
               shapes << shape
             end
-          elsif node.kind.class_def?
-            shape_methods(origin, node, parents, shapes)
+          when .class_def?
+            shape_methods(origin, node, [] of String, true, shapes)
+          when .module_def?
+            collect_module_children(origin, node, [] of String, true, shapes)
           end
         end
       end
@@ -80,7 +81,7 @@ module AdamasV2
     end
 
     def selected_for_root?(root : ProjectSourceOrigin) : Bool
-      root_refs(root).any? do |ref|
+      root_runtime_refs(root).any? do |ref|
         subtree_calls(root.tree, ref).any? do |call|
           next false unless direct_or_receiver_call?(call)
           next false unless name = call.name
@@ -88,14 +89,14 @@ module AdamasV2
           case call.call_form
           when CallForm::ParenthesizedDirect
             @shapes.any? do |shape|
-              shape.kind.function? && shape.name == name && explicit_int32_result?(shape)
+              shape.kind.function? && shape.owner_path_names.empty? && shape.name == name && explicit_int32_result?(shape)
             end
           when CallForm::ReceiverParenthesized
             receiver = call.children.first?.try { |child| root.tree.resolve(child) }
-            owner_name = receiver.try { |node| simple_path_name(root.tree, node) }
-            next false unless owner_name
+            receiver_names = receiver.try { |node| path_names(root.tree, node) }
+            next false unless receiver_names
             @shapes.any? do |shape|
-              shape.kind.method? && shape.name == name && shape.owner_name == owner_name && explicit_int32_result?(shape)
+              shape.kind.method? && shape.name == name && shape.owner_path_names == receiver_names && explicit_int32_result?(shape)
             end
           else
             false
@@ -104,18 +105,57 @@ module AdamasV2
       end
     end
 
+    def first_unsupported_declaration_body_span(origins : ProjectSourceOrigins) : SourceSpan?
+      origins.origins.each do |origin|
+        root_declarations(origin).each do |ref|
+          if span = unsupported_declaration_body_span(origin, origin.tree.resolve(ref))
+            return span
+          end
+        end
+      end
+      nil
+    end
+
     def shape_for(origin : ProjectSourceOrigin, definition_ref : NodeRef) : ProjectNativeCallGraphSourceShape?
       @shapes.find { |shape| shape.origin.same?(origin) && shape.definition_ref == definition_ref }
     end
 
-    def family_count(shape : ProjectNativeCallGraphSourceShape) : Int32
+    def first_unsupported_owner_header : ProjectNativeCallGraphSourceShape?
+      @shapes.find { |shape| !shape.owner_header_supported }
+    end
+
+    # Method-family identity is the exact canonical owner slot from the one
+    # retained semantic snapshot, never its terminal class name or a transport
+    # symbol. Source shape path names only identify candidates before capture.
+    def family_count(shape : ProjectNativeCallGraphSourceShape, bridge : ProjectHirNativeSourceBridge) : Int32
+      if shape.kind.function?
+        return @shapes.count do |candidate|
+          candidate.kind.function? && candidate.name == shape.name && candidate.owner_path_names.empty?
+        end
+      end
+
+      owner_slot_id = canonical_owner_slot_id(shape, bridge)
+      return 0 unless owner_slot_id
       @shapes.count do |candidate|
-        candidate.kind == shape.kind && candidate.name == shape.name && candidate.owner_name == shape.owner_name
+        next false unless candidate.kind.method? && candidate.name == shape.name
+        canonical_owner_slot_id(candidate, bridge) == owner_slot_id
       end
     end
 
     def shapes : Array(ProjectNativeCallGraphSourceShape)
       @shapes.dup
+    end
+
+    private def canonical_owner_slot_id(
+      shape : ProjectNativeCallGraphSourceShape,
+      bridge : ProjectHirNativeSourceBridge,
+    ) : Int64?
+      owner_ref = shape.owner_definition_ref
+      return nil unless owner_ref
+      owner_handle = bridge.to_hir(shape.origin.ref(owner_ref.not_nil!))
+      bridge.hir_snapshot.nominal_index.slot_for_declaration(owner_handle.source_ref).try(&.id)
+    rescue ArgumentError | IndexError
+      nil
     end
 
     private def self.function_shape(
@@ -130,7 +170,6 @@ module AdamasV2
       return nil unless signature.kind.function_signature? && body.kind.function_body?
       signature_children = signature.children
       return nil if signature_children.empty?
-      result_ref = signature_children.last
       ProjectNativeCallGraphSourceShape.new(
         origin,
         definition.ref,
@@ -138,10 +177,37 @@ module AdamasV2
         body.ref,
         ProjectNativeCallGraphCallableKind::Function,
         definition.name.not_nil!,
+        [] of String,
         nil,
         signature_children[0...-1],
-        result_ref,
+        signature_children.last,
       )
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def self.collect_module_children(
+      origin : ProjectSourceOrigin,
+      module_node : SyntaxNode,
+      parent_path : Array(String),
+      parent_header_supported : Bool,
+      shapes : Array(ProjectNativeCallGraphSourceShape),
+    ) : Nil
+      tree = origin.tree
+      module_path = nested_nominal_path(tree, module_node, parent_path)
+      return unless module_path
+      header_supported = parent_header_supported && simple_relative_header?(tree, module_node) && !generic_nominal_header?(tree, module_node)
+      body = module_node.children.last?.try { |ref| tree.resolve(ref) }
+      return unless body && body.kind.nominal_body?
+      body.not_nil!.children.each do |member_ref|
+        member = tree.resolve(member_ref)
+        case member.kind
+        when .module_def?
+          collect_module_children(origin, member, module_path.not_nil!, header_supported, shapes)
+        when .class_def?
+          shape_methods(origin, member, module_path.not_nil!, header_supported, shapes)
+        end
+      end
     rescue ArgumentError | IndexError
       nil
     end
@@ -149,23 +215,23 @@ module AdamasV2
     private def self.shape_methods(
       origin : ProjectSourceOrigin,
       class_node : SyntaxNode,
-      parents : Hash(NodeRef, NodeRef),
+      namespace_path : Array(String),
+      namespace_header_supported : Bool,
       shapes : Array(ProjectNativeCallGraphSourceShape),
     ) : Nil
       return if class_node.is_abstract || class_node.is_struct || class_node.children.any? do |child|
                   origin.tree.resolve(child).kind.type_parameter_list?
                 end
       tree = origin.tree
+      class_path = nested_nominal_path(tree, class_node, namespace_path)
+      return unless class_path
       body_ref = class_node.children.find { |child| tree.resolve(child).kind.nominal_body? }
       return unless body_ref
-      owner_name = class_name(tree, class_node)
-      return unless owner_name
       nominal_body = tree.resolve(body_ref.not_nil!)
       nominal_body.children.each do |method_ref|
         method = tree.resolve(method_ref)
         next unless method.kind.method_def? && method.visibility.nil? && !method.is_abstract && !method.path_is_absolute
         next unless method.children.first?.try { |ref| tree.resolve(ref).kind.method_self_receiver? } == true
-        next unless parents[method.ref]? == nominal_body.ref
         method_children = method.children
         next if method_children.size < 3
         signature = tree.resolve(method_children[-2])
@@ -182,11 +248,71 @@ module AdamasV2
           body.ref,
           ProjectNativeCallGraphCallableKind::Method,
           method_name.not_nil!,
-          owner_name,
+          class_path.not_nil!,
+          class_node.ref,
           signature_children[0...-1],
           signature_children.last,
+          namespace_header_supported && simple_relative_header?(tree, class_node),
         )
       end
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def self.nested_nominal_path(tree : SyntaxTree, node : SyntaxNode, parent_path : Array(String)) : Array(String)?
+      path_ref = node.children.first?
+      return nil unless path_ref
+      path = tree.resolve(path_ref.not_nil!)
+      names = path_segments(tree, path)
+      return nil unless names
+      if path.path_is_absolute
+        names
+      else
+        parent_path + names.not_nil!
+      end
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def self.simple_relative_header?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      path_ref = node.children.first?
+      return false unless path_ref
+      path = tree.resolve(path_ref.not_nil!)
+      path.kind.path? && !path.path_is_absolute && path.children.size == 1 &&
+        tree.resolve(path.children.first).kind.path_segment?
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def self.generic_nominal_header?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      node.children.any? { |child| tree.resolve(child).kind.type_parameter_list? }
+    rescue ArgumentError | IndexError
+      true
+    end
+
+    private def self.declaration_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
+      root = origin.tree.resolve(origin.tree.root)
+      refs = if root.kind.nop?
+               [] of NodeRef
+             elsif root.kind.expressions?
+               root.children
+             else
+               [root.ref]
+             end
+      refs.select do |ref|
+        node = origin.tree.resolve(ref)
+        node.kind.function_def? || node.kind.class_def? || node.kind.module_def?
+      end
+    end
+
+    private def self.path_segments(tree : SyntaxTree, node : SyntaxNode) : Array(String)?
+      return nil unless node.kind.path? && !node.children.empty?
+      names = node.children.map do |ref|
+        segment = tree.resolve(ref)
+        return nil unless segment.kind.path_segment? && segment.name && !segment.name.not_nil!.empty?
+        String.new(segment.name.not_nil!.to_slice)
+      end
+      names
     rescue ArgumentError | IndexError
       nil
     end
@@ -200,25 +326,21 @@ module AdamasV2
       false
     end
 
-    private def root_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
+    private def root_declarations(origin : ProjectSourceOrigin) : Array(NodeRef)
+      top_refs(origin).select do |ref|
+        node = origin.tree.resolve(ref)
+        node.kind.function_def? || node.kind.class_def? || node.kind.module_def?
+      end
+    end
+
+    private def root_runtime_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
       top_refs(origin).reject do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.class_def? || node.kind.require?
+        node.kind.function_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
       end
     end
 
     private def top_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
-      root = origin.tree.resolve(origin.tree.root)
-      if root.kind.nop?
-        [] of NodeRef
-      elsif root.kind.expressions?
-        root.children
-      else
-        [root.ref]
-      end
-    end
-
-    private def self.top_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
       root = origin.tree.resolve(origin.tree.root)
       if root.kind.nop?
         [] of NodeRef
@@ -235,7 +357,7 @@ module AdamasV2
       until pending.empty?
         node = tree.resolve(pending.pop)
         calls << node if node.kind.call?
-        next if node.kind.function_def? || node.kind.class_def? || node.kind.method_def?
+        next if node.kind.function_def? || node.kind.class_def? || node.kind.module_def? || node.kind.method_def?
         pending.concat(node.children)
       end
       calls
@@ -247,21 +369,46 @@ module AdamasV2
       form.try(&.parenthesized_direct?) == true || form.try(&.receiver_parenthesized?) == true
     end
 
-    private def simple_path_name(tree : SyntaxTree, node : SyntaxNode) : String?
-      return nil unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
-      segment = tree.resolve(node.children.first)
-      segment.name if segment.kind.path_segment?
+    private def path_names(tree : SyntaxTree, node : SyntaxNode) : Array(String)?
+      return nil unless node.kind.path? && !node.children.empty?
+      names = node.children.map do |ref|
+        segment = tree.resolve(ref)
+        return nil unless segment.kind.path_segment? && segment.name && !segment.name.not_nil!.empty?
+        String.new(segment.name.not_nil!.to_slice)
+      end
+      names
     rescue ArgumentError | IndexError
       nil
     end
 
-    private def self.class_name(tree : SyntaxTree, node : SyntaxNode) : String?
-      path = node.children.first?.try { |ref| tree.resolve(ref) }
-      return nil unless path && path.kind.path? && !path.path_is_absolute && path.children.size == 1
-      segment = tree.resolve(path.children.first)
-      segment.name if segment.kind.path_segment?
-    rescue ArgumentError | IndexError
+    private def unsupported_declaration_body_span(
+      origin : ProjectSourceOrigin,
+      declaration : SyntaxNode,
+    ) : SourceSpan?
+      return nil unless declaration.kind.module_def? || declaration.kind.class_def?
+      tree = origin.tree
+      body_ref = declaration.children.last?
+      return declaration.span unless body_ref
+      body = tree.resolve(body_ref.not_nil!)
+      return declaration.span unless body.kind.nominal_body?
+
+      body.children.each do |member_ref|
+        member = tree.resolve(member_ref)
+        supported = if declaration.kind.module_def?
+                      member.kind.module_def? || member.kind.class_def?
+                    else
+                      member.kind.method_def?
+                    end
+        return member.span unless supported
+        if member.kind.module_def? || member.kind.class_def?
+          if span = unsupported_declaration_body_span(origin, member)
+            return span
+          end
+        end
+      end
       nil
+    rescue ArgumentError | IndexError
+      declaration.span
     end
   end
 end

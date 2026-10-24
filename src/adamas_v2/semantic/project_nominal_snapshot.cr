@@ -323,6 +323,16 @@ module AdamasV2
       @slots_by_id[ref.id]?
     end
 
+    # Returns the exact canonical parent of a slot from this snapshot. The
+    # supplied slot must itself be an unmodified view issued by this snapshot.
+    def parent_slot(slot : ProjectNominalSlotView) : ProjectNominalSlotView?
+      return nil unless slot.class == ProjectNominalSlotView
+      canonical = slot_for_namespace(slot.namespace_ref)
+      return nil unless canonical.try(&.same?(slot))
+      parent_id = canonical.not_nil!.parent_slot_id
+      parent_id.try { |id| @slots_by_id[id]? }
+    end
+
     def root_namespace?(ref : ProjectNominalNamespaceRef) : Bool
       ref.owned_by?(@identity) && ref.id == NominalRegistrationReplay::ROOT_SLOT_ID
     end

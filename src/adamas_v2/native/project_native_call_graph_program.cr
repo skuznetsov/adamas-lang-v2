@@ -182,7 +182,7 @@ module AdamasV2
         raise ArgumentError.new("graph entry origin is not in the sealed source closure") unless origins.owns?(entry.origin)
         parent_index = parent_indexes[entry.origin.unit_key]?
         raise ArgumentError.new("graph entry source origin is outside the exact parent-index closure") unless parent_index
-        ProjectNativeCallGraphSourceValidator.validate_entry_shape!(entry, definition.node, body.node, parent_index.not_nil!)
+        ProjectNativeCallGraphSourceValidator.validate_entry_shape!(bridge, entry, definition.node, body.node, parent_index.not_nil!)
 
         native_declaration = bridge.to_native(entry.declaration)
         key = {native_declaration.unit_key, native_declaration.node_ref.index}

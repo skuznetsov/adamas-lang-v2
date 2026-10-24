@@ -315,6 +315,7 @@ describe "ProjectCallableIndex exact typed selection" do
     generic_workspace = ProjectCallableIndexSpecWorkspace.new
     shadow_workspace = ProjectCallableIndexSpecWorkspace.new
     unqualified_workspace = ProjectCallableIndexSpecWorkspace.new
+    qualified_header_workspace = ProjectCallableIndexSpecWorkspace.new
     begin
       generic_workspace.write("root.cr", <<-CR)
         class Ops(T)
@@ -342,6 +343,19 @@ describe "ProjectCallableIndex exact typed selection" do
         end
         Ops.pick(41)
         CR
+      qualified_header_workspace.write("root.cr", <<-CR)
+        module Demo
+        end
+        class Demo::Ops
+          def self.pick(value : ::Int32) : ::Int32
+            value
+          end
+        end
+        def caller(value : ::Int32) : ::Int32
+          Demo::Ops.pick(value)
+        end
+        caller(41)
+        CR
 
       {
         {generic_workspace, AdamasV2::ProjectCallableUnknownReason::UnsupportedOwnerProfile},
@@ -356,10 +370,28 @@ describe "ProjectCallableIndex exact typed selection" do
         result.should be_a(AdamasV2::ProjectCallableLookupUnknown)
         result.as(AdamasV2::ProjectCallableLookupUnknown).reason.should eq(expected_reason)
       end
+
+      parsed = project_callable_capture(qualified_header_workspace)
+      project_callable_assert_ready(parsed)
+      snapshot = project_callable_snapshot(parsed)
+      index = AdamasV2::ProjectCallableIndex.from_snapshot(snapshot)
+      site = index.inventory.call_sites.find do |candidate|
+        candidate.name == "pick"
+      end.not_nil!
+      site.scope.should eq(AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan)
+      result = AdamasV2::ProjectCallableBatchSession.new(index).select(
+        site,
+        [AdamasV2::ProjectCallableScalarType::Int32]
+      )
+      result.should be_a(AdamasV2::ProjectCallableLookupUnknown)
+      result.as(AdamasV2::ProjectCallableLookupUnknown).reason.should eq(
+        AdamasV2::ProjectCallableUnknownReason::UnsupportedOwnerProfile
+      )
     ensure
       generic_workspace.remove
       shadow_workspace.remove
       unqualified_workspace.remove
+      qualified_header_workspace.remove
     end
   end
 

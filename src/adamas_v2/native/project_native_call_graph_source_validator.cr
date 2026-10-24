@@ -25,6 +25,7 @@ module AdamasV2
     end
 
     def self.validate_entry_shape!(
+      bridge : ProjectHirNativeSourceBridge,
       entry : ProjectNativeCallGraphCallable,
       definition : SyntaxNode,
       body : SyntaxNode,
@@ -75,7 +76,7 @@ module AdamasV2
         unless int32_type_syntax?(tree, result) && entry.result_type.int32?
           raise ArgumentError.new("graph MethodDef result must declare explicit ::Int32")
         end
-        validate_direct_class_self_method!(entry.origin, definition, parents)
+        validate_direct_class_self_method!(bridge, entry.origin, definition, parents)
       end
     end
 
@@ -104,12 +105,29 @@ module AdamasV2
         owner = method_owner_node(entry.origin, definition, parents)
         receiver_ref = call.children.first? || raise ArgumentError.new("method call has no exact receiver child")
         receiver = caller_origin.tree.resolve(receiver_ref)
-        segment_name = path_segment_name(caller_origin.tree, receiver)
-        raise ArgumentError.new("method call receiver differs from the exact selected class owner") unless segment_name == class_owner_name(entry.origin.tree, owner)
+        raise ArgumentError.new("method call receiver is not an exact captured Path") unless receiver.kind.path?
+        nominal = bridge.hir_snapshot.nominal_index
+        owner_handle = bridge.to_hir(entry.origin.ref(owner.ref))
+        target_slot = nominal.slot_for_declaration(owner_handle.source_ref) || raise ArgumentError.new("method owner is absent from the exact nominal snapshot")
+        call_handle = bridge.to_hir(caller_origin.ref(call.ref))
+        call_sites = nominal.source_call_sites.select { |site| site.call_ref == call_handle.source_ref }
+        raise ArgumentError.new("method call has no unique exact source-site fact") unless call_sites.size == 1
+        site = call_sites.first
+        caller_parents = parent_indexes[caller_origin.unit_key]? || raise ArgumentError.new("method call source has no parent index")
+        direct_main_call = bridge.source_origins.root_origin.same?(caller_origin) &&
+                           direct_root_statement?(caller_origin.tree, call.ref, caller_parents)
+        admitted_scope = site.scope.non_declaration_scan? || (site.scope.declaration_scope? && direct_main_call)
+        unless site.invocation_kind.call? && admitted_scope && site.call_form.try(&.receiver_parenthesized?)
+          raise ArgumentError.new("method call source-site fact has a different call lane (#{site.invocation_kind}, #{site.scope}, #{site.call_form}; direct_main=#{direct_main_call})")
+        end
+        receiver_handle = bridge.to_hir(caller_origin.ref(receiver_ref))
+        resolved = nominal.query_lexical_nominal_path(receiver_handle.source_ref, site.lexical_owner_namespace_ref)
+        raise ArgumentError.new("method call receiver does not resolve to the exact selected owner slot") unless resolved.is_a?(ProjectNominalPathFound) && resolved.as(ProjectNominalPathFound).slot.id == target_slot.id
       end
     end
 
     private def self.validate_direct_class_self_method!(
+      bridge : ProjectHirNativeSourceBridge,
       origin : ProjectSourceOrigin,
       definition : SyntaxNode,
       parents : Hash(NodeRef, NodeRef),
@@ -124,7 +142,9 @@ module AdamasV2
       raise ArgumentError.new("generic graph method owners are outside this profile") if owner.children.any? do |child|
                                                                                            tree.resolve(child).kind.type_parameter_list?
                                                                                          end
-      raise ArgumentError.new("graph method owner must be a direct top-level class") unless direct_root_statement?(tree, owner.ref, parents)
+      owner_handle = bridge.to_hir(origin.ref(owner.ref))
+      slot = bridge.hir_snapshot.nominal_index.slot_for_declaration(owner_handle.source_ref) || raise ArgumentError.new("graph method owner is absent from the exact nominal snapshot")
+      validate_graph_class_slot!(bridge, slot)
     end
 
     private def self.method_owner_node(
@@ -142,17 +162,76 @@ module AdamasV2
       owner
     end
 
-    private def self.class_owner_name(tree : SyntaxTree, owner : SyntaxNode) : String
-      path_ref = owner.children.first? || raise ArgumentError.new("class owner has no declaration Path")
-      path = tree.resolve(path_ref)
-      path_segment_name(tree, path)
+    private def self.validate_graph_class_slot!(
+      bridge : ProjectHirNativeSourceBridge,
+      slot : ProjectNominalSlotView,
+    ) : Nil
+      nominal = bridge.hir_snapshot.nominal_index
+      raise ArgumentError.new("graph method owner slot must be a concrete nongeneric class") unless slot.kind.class? && !slot.is_abstract && slot.generic_header.nil?
+      parent = nominal.parent_slot(slot) || raise ArgumentError.new("graph method owner has no canonical parent slot")
+      current = parent
+      until current.kind.root?
+        raise ArgumentError.new("graph method owner path must contain only ordinary modules") unless current.kind.module?
+        validate_graph_module_slot!(bridge, current)
+        current = nominal.parent_slot(current) || raise ArgumentError.new("graph method owner has a broken canonical parent chain")
+      end
+
+      contributions = slot.contributions
+      raise ArgumentError.new("graph method owner has no exact source contribution") if contributions.empty?
+      contributions.each do |contribution|
+        origin = bridge.source_origins.origin_for(contribution.declaration_ref.unit_key) || raise ArgumentError.new("graph method owner contribution is outside the source closure")
+        declaration_ref = contribution.declaration_ref
+        unless declaration_ref.source_revision.same?(origin.revision) && declaration_ref.arena_id.same?(origin.tree.arena_id)
+          raise ArgumentError.new("graph method owner contribution belongs to another source snapshot")
+        end
+        declaration = origin.tree.resolve(declaration_ref.node_ref)
+        event = nominal.source_declaration_events.find { |candidate| candidate.source_ref == contribution.declaration_ref }
+        raise ArgumentError.new("graph method owner contribution has no exact declaration fact") unless event
+        source_event = event.not_nil!
+        raise ArgumentError.new("graph method owner contributions must be public class declarations") unless declaration.kind.class_def? && !declaration.is_struct && !declaration.is_abstract && source_event.declaration_kind.class? && source_event.syntax_kind.class_def? && source_event.visibility.public?
+        raise ArgumentError.new("generic graph method owner contributions are outside the profile") if source_event.generic_parameter_list_ref
+        raise ArgumentError.new("graph class contribution does not belong to its exact parent namespace") unless source_event.lexical_owner_namespace_ref.id == parent.id
+        raise ArgumentError.new("graph class contribution maps to another canonical slot") unless nominal.slot_for_declaration(contribution.declaration_ref).try(&.id) == slot.id
+        name_path = source_event.name_path_ref || raise ArgumentError.new("graph class contribution has no exact name path")
+        raise ArgumentError.new("graph class contribution path differs from the registered slot contribution") unless name_path == contribution.name_path_ref
+        path = origin.tree.resolve(name_path.node_ref)
+        raise ArgumentError.new("graph class contribution must use a simple relative declaration header") unless path.kind.path? && !path.path_is_absolute && path.children.size == 1
+        resolved = nominal.query_lexical_nominal_path(name_path, source_event.lexical_owner_namespace_ref)
+        raise ArgumentError.new("graph class contribution path does not resolve to its exact slot") unless resolved.is_a?(ProjectNominalPathFound) && resolved.as(ProjectNominalPathFound).slot.id == slot.id
+        children = declaration.children
+        raise ArgumentError.new("graph class contribution has an unsupported source shape") unless children.size == 2 && children.first == name_path.node_ref
+        raise ArgumentError.new("graph class contribution has a non-nominal body") unless origin.tree.resolve(children.last).kind.nominal_body?
+      end
     end
 
-    private def self.path_segment_name(tree : SyntaxTree, node : SyntaxNode) : String
-      raise ArgumentError.new("method receiver must be one direct class Path") unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
-      segment = tree.resolve(node.children.first)
-      raise ArgumentError.new("method receiver Path has an invalid segment") unless segment.kind.path_segment?
-      segment.name || raise ArgumentError.new("method receiver Path has no class name")
+    private def self.validate_graph_module_slot!(
+      bridge : ProjectHirNativeSourceBridge,
+      slot : ProjectNominalSlotView,
+    ) : Nil
+      nominal = bridge.hir_snapshot.nominal_index
+      raise ArgumentError.new("graph namespace ancestry must be an ordinary nongeneric module") unless slot.kind.module? && slot.generic_header.nil?
+      parent = nominal.parent_slot(slot) || raise ArgumentError.new("graph module has no canonical parent slot")
+      slot.contributions.each do |contribution|
+        origin = bridge.source_origins.origin_for(contribution.declaration_ref.unit_key) || raise ArgumentError.new("graph module contribution is outside the source closure")
+        declaration_ref = contribution.declaration_ref
+        unless declaration_ref.source_revision.same?(origin.revision) && declaration_ref.arena_id.same?(origin.tree.arena_id)
+          raise ArgumentError.new("graph module contribution belongs to another source snapshot")
+        end
+        declaration = origin.tree.resolve(declaration_ref.node_ref)
+        event = nominal.source_declaration_events.find { |candidate| candidate.source_ref == declaration_ref }
+        raise ArgumentError.new("graph module contribution has no exact declaration fact") unless event
+        source_event = event.not_nil!
+        raise ArgumentError.new("graph module contributions must be public module declarations") unless declaration.kind.module_def? && source_event.declaration_kind.module? && source_event.syntax_kind.module_def? && source_event.visibility.public?
+        raise ArgumentError.new("graph generic modules are outside the profile") if source_event.generic_parameter_list_ref
+        raise ArgumentError.new("graph module contribution does not belong to its exact parent namespace") unless source_event.lexical_owner_namespace_ref.id == parent.id
+        raise ArgumentError.new("graph module contribution maps to another canonical slot") unless nominal.slot_for_declaration(declaration_ref).try(&.id) == slot.id
+        name_path = source_event.name_path_ref || raise ArgumentError.new("graph module contribution has no exact name path")
+        raise ArgumentError.new("graph module contribution path differs from the registered slot contribution") unless name_path == contribution.name_path_ref
+        path = origin.tree.resolve(name_path.node_ref)
+        raise ArgumentError.new("graph module contribution must use a simple relative declaration header") unless path.kind.path? && !path.path_is_absolute && path.children.size == 1
+        resolved = nominal.query_lexical_nominal_path(name_path, source_event.lexical_owner_namespace_ref)
+        raise ArgumentError.new("graph module contribution path does not resolve to its exact slot") unless resolved.is_a?(ProjectNominalPathFound) && resolved.as(ProjectNominalPathFound).slot.id == slot.id
+      end
     end
 
     private def self.direct_root_statement?(tree : SyntaxTree, ref : NodeRef, parents : Hash(NodeRef, NodeRef)) : Bool

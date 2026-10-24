@@ -103,6 +103,13 @@ module AdamasV2
     ) : ProjectNativeCallGraphBuildResult
       profile = ProjectNativeCallGraphShapeProbe.build(origins, compile_budget)
       return ProjectNativeCallGraphNotSelected.new unless profile.selected_for_root?(origins.root_origin)
+      if unsupported_header = profile.first_unsupported_owner_header
+        return ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "selected graph requires simple relative module/class declaration headers",
+          unsupported_header.origin.tree.resolve(unsupported_header.definition_ref).span,
+        ))
+      end
 
       case captured = ProjectHirNativeSourceBridge.capture(origins, source_budget)
       when ProjectHirRejected
@@ -129,6 +136,13 @@ module AdamasV2
 
     private def lower : ProjectNativeCallGraphBuildResult
       main_origin = @origins.root_origin
+      if unsupported_span = @profile.first_unsupported_declaration_body_span(@origins)
+        return refused(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "selected graph refuses executable or unsupported module/class body statements",
+          unsupported_span,
+        )
+      end
       root_refs = expression_roots(main_origin)
       resolver = source_resolver(main_origin)
       root_span = sequence_span(main_origin, root_refs)
@@ -215,7 +229,10 @@ module AdamasV2
       native = @bridge.to_native(found.declaration)
       origin = @origins.origin_for(native.unit_key) || abort!(NativeDiagnosticCode::InvalidScalarTree, "selected graph declaration is outside the sealed source closure", site.call_span)
       shape = @profile.shape_for(origin, native.node_ref) || abort!(NativeDiagnosticCode::UnsupportedSyntax, "selected graph target is outside the direct callable profile", site.call_span)
-      if @profile.family_count(shape) != 1
+      unless shape.owner_header_supported
+        abort!(NativeDiagnosticCode::UnsupportedSyntax, "selected graph requires simple relative module/class declaration headers", site.call_span)
+      end
+      if @profile.family_count(shape, @bridge) != 1
         abort!(NativeDiagnosticCode::InvalidType, "ambiguous graph callable declaration family", site.call_span)
       end
 
@@ -338,7 +355,7 @@ module AdamasV2
              end
       refs.reject do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.class_def? || node.kind.require?
+        node.kind.function_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
       end
     end
 
