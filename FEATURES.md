@@ -306,6 +306,8 @@ The additive `ProjectCallableBatchSession` selects exact typed declarations for 
 
 ## Executable native subset
 
+Target-bound instance layout queries validate the manifest's macOS/AArch64 profile against pinned Clang and LLVM TargetData, then report header/field size, alignment, and offsets for ordered `Int32`/`Bool` carriers. The Pin 1.21.1 focused gate passed 12 examples and the full gate passed 3,935 with zero failures/errors/pending. Native object execution remains in progress. See [the target/layout SDD](docs/NATIVE_TARGET_LAYOUT_SDD.md).
+
 The native backend executes a bounded scalar program on the manifested
 `aarch64-apple-darwin25.6.0` toolchain profile (macOS 26, SDK 26.5). Its
 function ABI is private to that target; this is not a stable or public C ABI

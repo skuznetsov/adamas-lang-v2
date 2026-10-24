@@ -5,6 +5,11 @@
     "sha256": "d281592abd3e7f88874602cff71cbdbd8bb1c93046584aab6e9a7f881911bd97"
   },
   "target": "aarch64-apple-darwin25.6.0",
+  "native_target_layout": {
+    "schema": 1,
+    "normalized_llvm_triple": "arm64-apple-macosx26.0.0",
+    "llvm_data_layout": "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+  },
   "minimum_macos_version": "26.0",
   "link_arguments": [
     "-target",
