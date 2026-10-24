@@ -149,6 +149,7 @@ module AdamasV2
   private enum NominalSourceWalkMode
     DeclarationScope
     NonDeclarationScan
+    CallableBodyScan
   end
 
   private class NominalCapturedInventory
@@ -381,7 +382,7 @@ module AdamasV2
             end
             if body_ref
               header_refs = children.reject { |child_ref| child_ref == body_ref }
-              stack << {body_ref.not_nil!, lexical_owner, nil, NominalSourceWalkMode::NonDeclarationScan, node.ref}
+              stack << {body_ref.not_nil!, lexical_owner, nil, NominalSourceWalkMode::CallableBodyScan, node.ref}
               push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, node.ref)
             else
               record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
@@ -424,7 +425,14 @@ module AdamasV2
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
-          when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
+          when .if?
+            if mode.callable_body_scan? && ordinary_callable_if?(node)
+              push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::CallableBodyScan, enclosing_callable)
+            else
+              record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
+              push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+            end
+          when .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .type_alias?, .include?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
@@ -436,14 +444,18 @@ module AdamasV2
               append_call_site_event(node, node, nil, ProjectDeclarationCallSiteInvocationKind::Call,
                 lexical_owner, enclosing_callable, mode)
             end
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+            child_mode = mode.callable_body_scan? ? NominalSourceWalkMode::CallableBodyScan : NominalSourceWalkMode::NonDeclarationScan
+            push_children(stack, node.children, lexical_owner, visibility, child_mode, enclosing_callable)
           when .call_with_block?
             append_call_with_block_site(node, lexical_owner, enclosing_callable, mode)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           else
             # The non-scope scan is solely a declaration/macro barrier scan;
-            # nested executable syntax never becomes a lexical owner.
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+            # nested executable syntax never becomes a lexical owner. A selected
+            # callable body keeps its narrow mode through ordinary expressions
+            # so a plain If can be classified without rescanning descendants.
+            child_mode = mode.callable_body_scan? ? NominalSourceWalkMode::CallableBodyScan : NominalSourceWalkMode::NonDeclarationScan
+            push_children(stack, node.children, lexical_owner, visibility, child_mode, enclosing_callable)
           end
         end
       end
@@ -456,6 +468,12 @@ module AdamasV2
         reason = node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
         record_unknown(node.ref, reason, nil)
       end
+    end
+
+    private def ordinary_callable_if?(node : SyntaxNode) : Bool
+      node.children.size == 3 &&
+        !@tree.if_chain_member?(node.ref) &&
+        !@tree.receiver_brace_postfix_control_member?(node.ref)
     end
 
     private def append_call_with_block_site(

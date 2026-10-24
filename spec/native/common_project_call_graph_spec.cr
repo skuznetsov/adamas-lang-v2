@@ -1044,3 +1044,116 @@ describe "shared inferred-result semantic bridge probe" do
     end
   end
 end
+
+describe "conditional callable-body graph controls" do
+  it "executes a require-backed selected callable with condition and both If arms" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        choose(41) * 100 + choose(0)
+        ROOT
+      <<-HELPER,
+        def positive(value : ::Int32) : ::Bool
+          value > 0
+        end
+
+        def increment(value : ::Int32) : ::Int32
+          value + 1
+        end
+
+        def choose(value : ::Int32) : ::Int32
+          if positive(value)
+            increment(value)
+          else
+            value
+          end
+        end
+        HELPER
+      "VALUE 4200\n"
+    )
+  end
+
+  it "executes primitive-only nested If expressions through both runtime branches" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        adjust(41) * 100 + adjust(0)
+        ROOT
+      <<-HELPER,
+        def adjust(value : ::Int32) : ::Int32
+          if value > 0
+            if value > 10
+              value + 2
+            else
+              value + 1
+            end
+          else
+            value
+          end
+        end
+        HELPER
+      "VALUE 4300\n"
+    )
+  end
+
+  it "rejects an unresolved call in an untaken selected If arm" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        choose(41)
+        ROOT
+      <<-HELPER,
+        def choose(value : ::Int32) : ::Int32
+          if value > 0
+            value
+          else
+            missing_from_untaken_arm(value)
+          end
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall
+    )
+  end
+
+  it "rejects an invalid expression in an untaken selected If arm" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        choose(41)
+        ROOT
+      <<-HELPER,
+        def choose(value : ::Int32) : ::Int32
+          if value > 0
+            value
+          else
+            value + true
+          end
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::InvalidType
+    )
+  end
+
+  it "does not demand an unresolved call from an unused callable If body" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        stable(42)
+        ROOT
+      <<-HELPER,
+        def stable(value : ::Int32) : ::Int32
+          value
+        end
+
+        def unused(value : ::Int32) : ::Int32
+          if value > 0
+            missing_from_unused(value)
+          else
+            value
+          end
+        end
+        HELPER
+      "VALUE 42\n"
+    )
+  end
+end

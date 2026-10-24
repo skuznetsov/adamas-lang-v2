@@ -393,7 +393,44 @@ describe "ProjectDeclarationInventory source facts" do
     end
   end
 
-  it "marks an unexpanded macro subtree Partial even when its source parse is Complete" do
+  it "keeps ordinary If call sites in the exact callable-body nondeclaration lane" do
+    workspace = ProjectDeclarationInventorySpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        def ready(value : Int32) : Bool
+          value > 0
+        end
+        def choose(value : Int32) : Int32
+          if ready(value)
+            use_true(value)
+          else
+            use_false(value)
+          end
+        end
+        CR
+      parsed = project_declaration_inventory_capture(workspace)
+      snapshot = project_declaration_inventory_snapshot(parsed)
+      inventory = project_declaration_inventory_for(snapshot)
+
+      choose = inventory.events.find { |event| event.name == "choose" }.not_nil!
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Complete)
+      inventory.unknowns.should be_empty
+      calls = inventory.call_sites
+      calls.map { |site| site.name.not_nil! }.sort.should eq([">", "ready", "use_false", "use_true"])
+      ready = inventory.events.find { |event| event.name == "ready" }.not_nil!
+      calls.each do |site|
+        site.scope.should eq(AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan)
+        expected_owner = site.name == ">" ? ready : choose
+        site.enclosing_callable.not_nil!.source_ref.should eq(expected_owner.source_ref)
+      end
+      calls.map(&.source_capture_event_ordinal).uniq.size.should eq(calls.size)
+      calls.each { |site| snapshot.resolve(site.call).kind.should eq(AdamasV2::SyntaxNodeKind::Call) }
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "keeps an unexpanded macro Partial inside an ordinary callable-body If" do
     workspace = ProjectDeclarationInventorySpecWorkspace.new
     begin
       workspace.write("root.cr", "def macro_owner\n  if true\n    {% generated %}\n  end\nend\n")
@@ -414,11 +451,58 @@ describe "ProjectDeclarationInventory source facts" do
       unknowns.count do |unknown|
         unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::ConditionalDeclarationScope &&
           unknown.node.source_ref.node_ref == conditional_node.ref
-      end.should eq(1)
+      end.should eq(0)
       unknowns.map { |unknown| unknown.node.source_ref }.uniq.size.should eq(unknowns.size)
 
       unknowns.clear
       inventory.unknowns.size.should_not eq(0)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "keeps root If guarded while callable-body If remains source-bound" do
+    workspace = ProjectDeclarationInventorySpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        if true
+          root_branch_call
+        end
+
+        def owner
+          if true
+            body_branch_call
+          end
+        end
+        CR
+      parsed = project_declaration_inventory_capture(workspace)
+      snapshot = project_declaration_inventory_snapshot(parsed)
+      inventory = project_declaration_inventory_for(snapshot)
+      tree = snapshot.tree_for(parsed.sources.root)
+      root_if = tree.nodes.find do |node|
+        node.kind.if? && node.span.start_byte == 0
+      end.not_nil!
+      body_if = tree.nodes.find do |node|
+        node.kind.if? && node.span.start_byte > root_if.span.start_byte
+      end.not_nil!
+
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      unknowns = inventory.unknowns
+      unknowns.any? do |unknown|
+        unknown.node.source_ref.node_ref == root_if.ref &&
+          unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::ConditionalDeclarationScope
+      end.should be_true
+      unknowns.any? do |unknown|
+        unknown.node.source_ref.node_ref == body_if.ref &&
+          unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::ConditionalDeclarationScope
+      end.should be_false
+      calls = inventory.call_sites
+      calls.map { |site| site.name.not_nil! }.sort.should eq(["body_branch_call", "root_branch_call"])
+      root_call = calls.find { |site| site.name == "root_branch_call" }.not_nil!
+      body_call = calls.find { |site| site.name == "body_branch_call" }.not_nil!
+      root_call.enclosing_callable.should be_nil
+      owner = inventory.events.find { |event| event.name == "owner" }.not_nil!
+      body_call.enclosing_callable.not_nil!.source_ref.should eq(owner.source_ref)
     ensure
       workspace.remove
     end
