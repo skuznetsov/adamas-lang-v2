@@ -21,18 +21,39 @@ module AdamasV2
     getter inventory : ProjectDeclarationInventory
 
     @methods_by_name : Hash(String, Array(ProjectDeclarationEvent))
+    @events_by_name : Hash(String, Array(ProjectDeclarationEvent))
+    @events_by_source_ref : Hash(ProjectNominalNodeRef, ProjectDeclarationEvent)
+    @call_sites_by_invocation_ref : Hash(ProjectNominalNodeRef, Array(ProjectDeclarationCallSite))
 
     private def initialize(@sources : ProjectHirSourceSnapshot, @inventory : ProjectDeclarationInventory)
       raise ArgumentError.new("callable index requires an exact successful HIR snapshot") unless @sources.class == ProjectHirSourceSnapshot
       raise ArgumentError.new("callable index requires the source snapshot's declaration inventory") unless @inventory.class == ProjectDeclarationInventory
       @methods_by_name = {} of String => Array(ProjectDeclarationEvent)
+      @events_by_name = {} of String => Array(ProjectDeclarationEvent)
+      @events_by_source_ref = {} of ProjectNominalNodeRef => ProjectDeclarationEvent
+      @call_sites_by_invocation_ref = {} of ProjectNominalNodeRef => Array(ProjectDeclarationCallSite)
       @inventory.events.each do |event|
-        next unless event.declaration_kind.method?
         name = event.name
-        if events = @methods_by_name[name]?
-          events << event
+        if named_events = @events_by_name[name]?
+          named_events << event
         else
-          @methods_by_name[name] = [event]
+          @events_by_name[name] = [event]
+        end
+        @events_by_source_ref[event.source_ref] = event
+        if event.declaration_kind.method?
+          if methods = @methods_by_name[name]?
+            methods << event
+          else
+            @methods_by_name[name] = [event]
+          end
+        end
+      end
+      @inventory.call_sites.each do |site|
+        ref = site.invocation.source_ref
+        if sites = @call_sites_by_invocation_ref[ref]?
+          sites << site
+        else
+          @call_sites_by_invocation_ref[ref] = [site]
         end
       end
     end
@@ -40,6 +61,14 @@ module AdamasV2
     def self.from_snapshot(sources : ProjectHirSourceSnapshot) : ProjectCallableIndex
       raise ArgumentError.new("callable index requires an exact successful HIR snapshot") unless sources.class == ProjectHirSourceSnapshot
       new(sources, ProjectDeclarationInventory.from_snapshot(sources))
+    end
+
+    # Confirms that a site is the exact object issued by this inventory. The
+    # source-ref bucket avoids scanning the full captured project on each call.
+    def owns_call_site?(site : ProjectDeclarationCallSite) : Bool
+      return false unless site.class == ProjectDeclarationCallSite
+      candidates = @call_sites_by_invocation_ref[site.invocation.source_ref]?
+      candidates.try(&.any? { |candidate| candidate.same?(site) }) || false
     end
 
     # `argument_types` are demand inputs supplied by the caller. This first
@@ -118,6 +147,31 @@ module AdamasV2
       unknown(ProjectCallableUnknownReason::UnsupportedCallShape)
     end
 
+    # Batch callers authenticate the exact inventory-issued site separately,
+    # then use this declaration-only query without the legacy single-hook
+    # barrier restriction. The batch session reconciles all barriers together.
+    def lookup_for_batch(site : ProjectDeclarationCallSite, argument_types : Array(ProjectCallableScalarType)) : ProjectCallableLookupResult
+      return ProjectCallableLookupInvalidReference.new(ProjectCallableInvalidReferenceReason::ForeignOrStaleCallHandle) unless issued_call_site?(site)
+      call_node = resolve(site.call)
+      return ProjectCallableLookupInvalidReference.new(ProjectCallableInvalidReferenceReason::ForeignOrStaleCallHandle) unless call_node
+      return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless valid_batch_call_site?(site, call_node.not_nil!)
+      return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless argument_types.size == batch_argument_count(site, call_node.not_nil!)
+
+      name = site.name
+      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) unless name && !name.not_nil!.empty?
+
+      case site.call_form
+      when CallForm::ParenthesizedDirect
+        lookup_root_function_for_batch(site, name.not_nil!, argument_types)
+      when CallForm::ReceiverParenthesized
+        lookup_root_method_for_batch(site, call_node.not_nil!, name.not_nil!, argument_types)
+      else
+        unknown(ProjectCallableUnknownReason::UnsupportedCallShape)
+      end
+    rescue ArgumentError | IndexError
+      unknown(ProjectCallableUnknownReason::UnsupportedCallShape)
+    end
+
     private def authenticated_target_barrier(call : ProjectHirNodeHandle) : ProjectDeclarationUnknown | ProjectCallableLookupUnknown
       unknowns = @inventory.unknowns
       target = unknowns.find { |entry| entry.node.source_ref == call.source_ref }
@@ -141,6 +195,193 @@ module AdamasV2
       end
     rescue ArgumentError | IndexError
       false
+    end
+
+    private def valid_batch_call_site?(site : ProjectDeclarationCallSite, call_node : SyntaxNode) : Bool
+      return false unless site.invocation_kind.call? && site.block.nil?
+      return false unless call_node.kind.call? && call_node.call_form == site.call_form
+      return false unless call_node.name == site.name && call_node.name && !call_node.name.not_nil!.empty?
+      return false unless site.call_form.try(&.parenthesized_direct?) || site.call_form.try(&.receiver_parenthesized?)
+
+      children = call_node.children
+      facts = site.call_children
+      return false unless children.size == facts.size
+      tree = @sources.tree_for(site.call.source_ref.unit_key)
+      return false unless children.each_with_index.all? do |child_ref, index|
+                            fact = facts[index]
+                            fact.source_ref.unit_key == site.call.source_ref.unit_key &&
+                            fact.source_ref.source_revision.id == site.call.source_ref.source_revision.id &&
+                            fact.source_ref.arena_id == tree.arena_id &&
+                            fact.source_ref.node_ref == child_ref &&
+                            resolve(fact) != nil
+                          end
+
+      argument_facts = if site.call_form.try(&.parenthesized_direct?)
+                         facts
+                       else
+                         facts.skip(1)
+                       end
+      argument_facts.all? do |fact|
+        argument = resolve(fact)
+        argument && !argument.not_nil!.kind.named_argument?
+      end
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def issued_call_site?(site : ProjectDeclarationCallSite) : Bool
+      owns_call_site?(site)
+    end
+
+    private def batch_argument_count(site : ProjectDeclarationCallSite, call_node : SyntaxNode) : Int32
+      if site.call_form.try(&.parenthesized_direct?)
+        call_node.children.size
+      elsif site.call_form.try(&.receiver_parenthesized?)
+        call_node.children.size - 1
+      else
+        -1
+      end
+    end
+
+    private def lookup_root_function_for_batch(
+      site : ProjectDeclarationCallSite,
+      name : String,
+      argument_types : Array(ProjectCallableScalarType),
+    ) : ProjectCallableLookupResult
+      root_namespace = @sources.nominal_index.root_namespace_ref
+      return unknown(ProjectCallableUnknownReason::UnsupportedOwnerProfile) unless root_function_call_context?(site, name)
+
+      named_events = @events_by_name[name]?
+      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) unless named_events
+      root_named_events = named_events.not_nil!.select do |event|
+        event.lexical_owner.nil? && event.lexical_owner_namespace.id == root_namespace.id
+      end
+      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) if root_named_events.empty?
+
+      candidates = [] of ProjectCallableCandidate
+      root_named_events.each do |event|
+        return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.declaration_kind.function? &&
+                                                                                  event.syntax_kind.function_def? && event.callable_owner_category.root? && event.lexical_owner.nil? &&
+                                                                                  event.lexical_owner_namespace.id == root_namespace.id && event.visibility.public? &&
+                                                                                  event.generic_parameter_list.nil?
+        candidate = candidate_for_function(event)
+        return unknown(ProjectCallableUnknownReason::UnsupportedTypeIdentity) unless candidate
+        candidates << candidate.not_nil!
+      end
+
+      resolve_candidate_set(root_namespace, name, candidates, argument_types)
+    end
+
+    # The selected declaration remains a root FunctionDef. A call made from a
+    # certified direct-root self method is admitted only when that lexical owner
+    # has no same-name method that could win before a root function.
+    private def root_function_call_context?(site : ProjectDeclarationCallSite, name : String) : Bool
+      root_namespace = @sources.nominal_index.root_namespace_ref
+      unless owner = site.lexical_owner
+        return false unless site.lexical_owner_namespace.id == root_namespace.id
+        if callable = site.enclosing_callable
+          return false unless site.enclosing_callable_category.root?
+          event = @events_by_source_ref[callable.source_ref]?
+          return false unless event && event.not_nil!.declaration_kind.function? &&
+                              event.not_nil!.syntax_kind.function_def? && event.not_nil!.callable_owner_category.root? &&
+                              event.not_nil!.lexical_owner.nil? && event.not_nil!.lexical_owner_namespace.id == root_namespace.id
+        else
+          return false unless site.enclosing_callable_category.not_callable?
+        end
+        return true
+      end
+
+      return false unless site.enclosing_callable_category.nominal?
+      return false unless owner.source_ref.unit_key == site.call.source_ref.unit_key
+      owner_slot = @sources.nominal_index.slot_for_declaration(owner.source_ref)
+      return false unless owner_slot && owner_slot.not_nil!.kind.class? && owner_slot.not_nil!.parent_slot_id == 0_i64 &&
+                          !owner_slot.not_nil!.is_abstract && owner_slot.not_nil!.generic_header.nil? &&
+                          owner_slot.not_nil!.namespace_ref.id == site.lexical_owner_namespace.id
+      return false if OwnerContextProfile.collides_with_root?(owner_slot.not_nil!.name)
+      return false unless direct_root_class_contributions?(owner_slot.not_nil!)
+
+      callable = site.enclosing_callable
+      return false unless callable
+      event = @events_by_source_ref[callable.not_nil!.source_ref]?
+      return false unless event && event.not_nil!.callable_owner_category.nominal? &&
+                          event.not_nil!.declaration_kind.method? && event.not_nil!.syntax_kind.method_def? &&
+                          event.not_nil!.receiver_category.explicit_self? && event.not_nil!.visibility.public? &&
+                          event.not_nil!.generic_parameter_list.nil? && event.not_nil!.lexical_owner.try(&.source_ref) == owner.source_ref &&
+                          event.not_nil!.callable_owner_category == site.enclosing_callable_category &&
+                          direct_method_member?(event.not_nil!, owner_slot.not_nil!)
+
+      named_methods = @methods_by_name[name]?
+      return false if named_methods.try(&.any? do |candidate|
+                        @sources.nominal_index.slot_for_namespace(candidate.lexical_owner_namespace).try(&.id) == owner_slot.not_nil!.id
+                      end) == true
+      true
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def lookup_root_method_for_batch(
+      site : ProjectDeclarationCallSite,
+      call_node : SyntaxNode,
+      name : String,
+      argument_types : Array(ProjectCallableScalarType),
+    ) : ProjectCallableLookupResult
+      receiver_ref = call_node.children.first?
+      return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless receiver_ref
+      tree = @sources.tree_for(site.call.source_ref.unit_key)
+      receiver = child_handle(site.call, tree, receiver_ref.not_nil!)
+      return unknown(ProjectCallableUnknownReason::UnsupportedCallShape) unless receiver
+      owner_slot = resolve_direct_root_owner(receiver.not_nil!)
+      return unknown(ProjectCallableUnknownReason::UnsupportedOwnerProfile) unless owner_slot
+
+      named_methods = @methods_by_name[name]?
+      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) unless named_methods
+      owner_methods = named_methods.not_nil!.select do |event|
+        namespace = @sources.nominal_index.slot_for_namespace(event.lexical_owner_namespace)
+        namespace && namespace.not_nil!.id == owner_slot.not_nil!.namespace_ref.id
+      end
+      return unknown(ProjectCallableUnknownReason::MissingMethodNameWitness) if owner_methods.empty?
+
+      explicit_self = owner_methods.select do |event|
+        event.callable_owner_category.nominal? && event.receiver_category.explicit_self?
+      end
+      return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) if explicit_self.empty? || explicit_self.size != owner_methods.size
+
+      candidates = [] of ProjectCallableCandidate
+      explicit_self.each do |event|
+        return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.visibility.public? &&
+                                                                                  event.generic_parameter_list.nil? && direct_method_member?(event, owner_slot.not_nil!)
+        candidate = candidate_for(event)
+        return unknown(ProjectCallableUnknownReason::UnsupportedTypeIdentity) unless candidate
+        candidates << candidate.not_nil!
+      end
+
+      resolve_candidate_set(owner_slot.not_nil!.namespace_ref, name, candidates, argument_types)
+    end
+
+    private def resolve_candidate_set(
+      owner_namespace : ProjectNominalNamespaceRef,
+      name : String,
+      candidates : Array(ProjectCallableCandidate),
+      argument_types : Array(ProjectCallableScalarType),
+    ) : ProjectCallableLookupResult
+      matching = candidates.select { |candidate| candidate.argument_types == argument_types }
+      return ProjectCallableLookupAbsent.new(owner_namespace, name, candidates.size) if matching.empty?
+
+      winner = matching.first.not_nil!
+      matching.each do |candidate|
+        if candidate.event.project_source_capture_event_ordinal > winner.event.project_source_capture_event_ordinal
+          winner = candidate
+        end
+      end
+      ProjectCallableLookupFound.new(
+        winner.event.declaration,
+        winner.event.signature.not_nil!,
+        owner_namespace,
+        argument_types,
+        winner.result_type,
+        winner.event.source_capture_event_ordinal,
+        winner.event.project_source_capture_event_ordinal
+      )
     end
 
     private def resolve_direct_root_owner(receiver : ProjectHirNodeHandle) : ProjectNominalSlotView?
@@ -167,7 +408,7 @@ module AdamasV2
       return false if contributions.empty?
       root_namespace = @sources.nominal_index.root_namespace_ref
       contributions.all? do |contribution|
-        event = @inventory.events.find { |candidate| candidate.source_ref == contribution.declaration_ref }
+        event = @events_by_source_ref[contribution.declaration_ref]?
         next false unless event
         next false unless event.not_nil!.declaration_kind.class? && event.not_nil!.syntax_kind.class_def?
         next false unless event.not_nil!.name == slot.name && event.not_nil!.visibility.public?
@@ -209,7 +450,7 @@ module AdamasV2
       return false unless body.kind.nominal_body?
       return false unless body.children.includes?(event.declaration.source_ref.node_ref)
 
-      owner_event = @inventory.events.find { |candidate| candidate.source_ref == owner_handle.not_nil!.source_ref }
+      owner_event = @events_by_source_ref[owner_handle.not_nil!.source_ref]?
       return false unless owner_event
       owner_event = owner_event.not_nil!
       return false unless owner_event.declaration.source_ref == owner_handle.not_nil!.source_ref
@@ -266,6 +507,47 @@ module AdamasV2
       ProjectCallableCandidate.new(event, parameter_types, result_type.not_nil!)
     end
 
+    private def candidate_for_function(event : ProjectDeclarationEvent) : ProjectCallableCandidate?
+      definition = resolve(event.declaration)
+      signature_handle = event.signature
+      return nil unless definition && signature_handle
+      signature = resolve(signature_handle.not_nil!)
+      return nil unless signature
+      return nil unless definition.not_nil!.kind.function_def? && definition.not_nil!.children.size == 2
+      definition_children = definition.not_nil!.children
+      tree = @sources.tree_for(event.declaration.source_ref.unit_key)
+      body = tree.resolve(definition_children.last)
+      return nil unless body.kind.function_body? && signature.not_nil!.kind.function_signature?
+      return nil unless signature_handle.not_nil!.source_ref.node_ref == definition_children.first
+
+      signature_children = signature.not_nil!.children
+      return nil if signature_children.empty?
+      result_ref = signature_children.pop
+      result_handle = child_handle(signature_handle.not_nil!, tree, result_ref)
+      return nil unless result_handle
+      result_type = scalar_type_for_absolute_path(result_handle.not_nil!)
+      return nil unless result_type
+
+      parameter_types = [] of ProjectCallableScalarType
+      signature_children.each do |parameter_ref|
+        parameter_handle = child_handle(signature_handle.not_nil!, tree, parameter_ref)
+        return nil unless parameter_handle
+        parameter = resolve(parameter_handle.not_nil!)
+        return nil unless parameter && parameter.not_nil!.kind.parameter?
+        return nil unless parameter.not_nil!.name && !parameter.not_nil!.name.not_nil!.empty?
+        return nil unless parameter.not_nil!.external_parameter_name.nil?
+        type_refs = parameter.not_nil!.children
+        return nil unless type_refs.size == 1
+        type_handle = child_handle(parameter_handle.not_nil!, tree, type_refs.first)
+        return nil unless type_handle
+        parameter_type = scalar_type_for_absolute_path(type_handle.not_nil!)
+        return nil unless parameter_type
+        parameter_types << parameter_type.not_nil!
+      end
+
+      ProjectCallableCandidate.new(event, parameter_types, result_type.not_nil!)
+    end
+
     private def scalar_type_for_absolute_path(handle : ProjectHirNodeHandle) : ProjectCallableScalarType?
       name = simple_path_name(handle, absolute: true)
       return nil unless name
@@ -275,9 +557,9 @@ module AdamasV2
       root_namespace = @sources.nominal_index.root_namespace_ref
       # The native profile supplies a bounded builtin registration only after
       # the captured project proves that no root declaration shadows it.
-      return nil if @inventory.events.any? do |event|
-                      event.name == name && event.lexical_owner_namespace.id == root_namespace.id
-                    end
+      return nil if @events_by_name[name]?.try(&.any? do |event|
+                      event.lexical_owner_namespace.id == root_namespace.id
+                    end) == true
       path_result = @sources.nominal_index.query_nominal_path(
         handle.source_ref,
         root_namespace,

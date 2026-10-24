@@ -396,6 +396,121 @@ describe "ProjectCallableIndex exact typed selection" do
     end
   end
 
+  it "selects root functions from a direct nominal method body by exact call-site ownership" do
+    workspace = ProjectCallableIndexSpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        def increment(value : ::Int32) : ::Int32
+          value + 1
+        end
+        class Inner
+          def self.run(value : ::Int32) : ::Int32
+            increment(increment(value))
+          end
+        end
+        increment(41)
+        Inner.run(41)
+        CR
+
+      parsed = project_callable_capture(workspace)
+      project_callable_assert_ready(parsed)
+      snapshot = project_callable_snapshot(parsed)
+      index = AdamasV2::ProjectCallableIndex.from_snapshot(snapshot)
+      session = AdamasV2::ProjectCallableBatchSession.new(index)
+      sites = index.inventory.call_sites
+
+      increment_event = index.inventory.events.find { |event| event.name == "increment" }.not_nil!
+      increment_event.syntax_kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+      inner_event = index.inventory.events.find do |event|
+        event.name == "Inner" && event.declaration_kind.class?
+      end.not_nil!
+      run_event = index.inventory.events.find do |event|
+        event.name == "run" && event.declaration_kind.method?
+      end.not_nil!
+
+      method_calls = sites.select do |site|
+        site.name == "increment" && site.scope == AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan
+      end
+      method_calls.size.should eq(2)
+      method_calls.each do |site|
+        site.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+        site.lexical_owner.not_nil!.source_ref.should eq(inner_event.declaration.source_ref)
+        site.enclosing_callable.not_nil!.source_ref.should eq(run_event.declaration.source_ref)
+        site.enclosing_callable_category.should eq(AdamasV2::ProjectDeclarationCallableOwnerCategory::Nominal)
+        selected = session.select(site, [AdamasV2::ProjectCallableScalarType::Int32])
+        selected.should be_a(AdamasV2::ProjectCallableLookupFound)
+        selected.as(AdamasV2::ProjectCallableLookupFound).declaration.source_ref.should eq(
+          increment_event.declaration.source_ref
+        )
+        selection = session.selection_for(site).not_nil!
+        selection.call_site.same?(site).should be_true
+        selection.result.should be_a(AdamasV2::ProjectCallableLookupFound)
+      end
+
+      declaration_calls = sites.select(&.scope.declaration_scope?)
+      declaration_calls.size.should eq(2)
+      declaration_calls.each do |site|
+        site.lexical_owner.should be_nil
+        site.enclosing_callable.should be_nil
+        site.enclosing_callable_category.should eq(AdamasV2::ProjectDeclarationCallableOwnerCategory::NotCallable)
+        site.lexical_owner_namespace.id.should eq(snapshot.nominal_index.root_namespace_ref.id)
+        argument_types = [AdamasV2::ProjectCallableScalarType::Int32]
+        selected = session.select(site, argument_types)
+        selected.should be_a(AdamasV2::ProjectCallableLookupFound)
+        argument_types.clear
+        session.selection_for(site).not_nil!.argument_types.should eq(
+          [AdamasV2::ProjectCallableScalarType::Int32]
+        )
+      end
+
+      reconciliation = session.finish
+      reconciliation.should be_a(AdamasV2::ProjectCallableBatchReconciled)
+      reconciliation.as(AdamasV2::ProjectCallableBatchReconciled).raw_coverage_state.should eq(
+        AdamasV2::ProjectDeclarationCoverageState::Partial
+      )
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "does not select a root function through a same-name direct owner method" do
+    workspace = ProjectCallableIndexSpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        def pick(value : ::Int32) : ::Int32
+          value
+        end
+        class Inner
+          def self.pick(value : ::Int32) : ::Int32
+            value
+          end
+          def self.run(value : ::Int32) : ::Int32
+            pick(value)
+          end
+        end
+        Inner.run(41)
+        CR
+      parsed = project_callable_capture(workspace)
+      project_callable_assert_ready(parsed)
+      snapshot = project_callable_snapshot(parsed)
+      index = AdamasV2::ProjectCallableIndex.from_snapshot(snapshot)
+      site = index.inventory.call_sites.find do |candidate|
+        candidate.name == "pick" && candidate.scope == AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan
+      end.not_nil!
+
+      result = AdamasV2::ProjectCallableBatchSession.new(index).select(
+        site,
+        [AdamasV2::ProjectCallableScalarType::Int32]
+      )
+      result.should be_a(AdamasV2::ProjectCallableLookupUnknown)
+      result.as(AdamasV2::ProjectCallableLookupUnknown).reason.should eq(
+        AdamasV2::ProjectCallableUnknownReason::UnsupportedOwnerProfile
+      )
+    ensure
+      workspace.remove
+    end
+  end
+
   it "keeps an unrelated hook after the target call as an independent barrier" do
     workspace = ProjectCallableIndexSpecWorkspace.new
     begin
