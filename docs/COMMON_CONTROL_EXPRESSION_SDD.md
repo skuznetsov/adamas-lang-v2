@@ -83,7 +83,30 @@ The source-map SHA-256 is
 The capture is parse-only and does not establish full Crystal compatibility,
 semantic legality, native execution, source closure, or bootstrap.
 
-The portable rerun DoD is `python3.12 -I -B -S scripts/test.py --crystal <pinned-crystal> --temp-root <physical-SSD-temp-root>`, expected to report 3,622 examples with 0 failures, errors, or pending at the verified source state.
+V46, captured at source commit `fd10d6a184273325ad503b9ca743e2516fb2f954`,
+remains Stable / closure Rejected / NotReady. It covers 218 CompileSession URI
+units (119 `Complete`, 99 `Unsupported`, 0 parse-status `Rejected`), retaining
+all 215 V45 URIs and all 111 V45 `Complete` units. Six prior `Unsupported`
+units advanced to `Complete`; three URI units were added, with no regressions.
+The additions are `frontend/base_aware_integer_literal.cr` (`Complete`),
+`semantic/project_callable_index.cr` (`Unsupported`), and
+`semantic/project_callable_index_types.cr` (`Complete`). The separate 228-entry
+source map authenticates `src/bin` inputs; it is not the CompileSession capture
+denominator. Root audit was ROBUST within parse-only capture and preservation
+scope. See the [V46 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v46-20261023-01/capture-01/probe-report.json>)
+(SHA-256 `bf65c936c39112cadc14e8c7fce230ec8b93945b2fa87c32b6ec3d30ef41a48d`),
+[receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v46-20261023-01/capture-01/receipt.json>)
+(SHA-256 `14ebcff6650813297903c02d370bec57003dfef9aeeffe7d27040ee278d6b457`),
+[cleanup record](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v46-20261023-01/capture-01/cleanup.json>)
+(SHA-256 `05cf3f014ff84542929fe1f6acab1bd930cf772f7a0e69b42202cb219c62575b`),
+[root audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v46-20261023-01/capture-01/root-audit.json>)
+(SHA-256 `7e30cb082fc299cadb845c9f8d9f58f9e452d74d03d43ec3ebadabbb86eca6c5`),
+and 228-entry source map (SHA-256
+`eaaa204f3b10171d6dc0f74ba791743b8188697d8498bdea90462fbb3504aea1`).
+This does not establish whole-program source closure, full AST parity, native
+execution, or bootstrap.
+
+The historical control-transfer slice rerun DoD is `python3.12 -I -B -S scripts/test.py --crystal <pinned-crystal> --temp-root <physical-SSD-temp-root>`, expected to report 3,622 examples with 0 failures, errors, or pending at the verified source state.
 Root adversary review is ROBUST within parser and source-owner tests only, not
 for the Crystal language as a whole. These finite status and declaration
 observations are not full AST parity or full Crystal compatibility. No semantic
