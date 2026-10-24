@@ -76,6 +76,13 @@ module AdamasV2
       demand(@cursor.current_item)
     end
 
+    # Observe committed source progress without demanding a scanner lookahead.
+    # In particular, a provisional `//` suffix must remain available to the
+    # expression tier that decides whether it is floor division.
+    def committed_cursor_position : Int32
+      @cursor.committed_checkpoint.position
+    end
+
     def current_token : ParseToken?
       current_item.as?(ParseToken)
     end

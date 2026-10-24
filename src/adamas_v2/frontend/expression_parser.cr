@@ -834,11 +834,23 @@ module AdamasV2
         end
       end
       value = ExpressionValue.node(expression)
-      value = @session.with_scan_decision(LexScanDecision::IndexRead) do
-        parse_receiver_postfix_value(value, context, expression_parse_context)
-      end
-      if expression = value.node_ref
-        value = ExpressionValue.node(expression_parse_context.attach_call_block(expression))
+      loop do
+        value = @session.with_scan_decision(LexScanDecision::IndexRead) do
+          parse_receiver_postfix_value(value, context, expression_parse_context)
+        end
+        expression = value.node_ref
+        break unless expression
+        cursor_before_attachment = @session.committed_cursor_position
+        attached = expression_parse_context.attach_call_block(expression)
+        break if attached == expression
+
+        value = ExpressionValue.node(attached)
+        cursor_after_attachment = @session.committed_cursor_position
+        # The shared attachment parser publishes only complete source-owned
+        # do/end blocks. Resume postfix parsing only when that attachment also
+        # consumed source, so a malformed or non-progressing adapter cannot
+        # create a loop.
+        break unless cursor_after_attachment > cursor_before_attachment
       end
       value
     end
