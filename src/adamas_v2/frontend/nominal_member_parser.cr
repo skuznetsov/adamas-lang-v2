@@ -93,6 +93,15 @@ module AdamasV2
       @methods.parse_definition(token, statements, StatementContext::NominalBody)
     end
 
+    def parse_abstract_method_definition(
+      abstract_keyword : ParseToken,
+      token : ParseToken,
+      context : StatementContext,
+      visibility_wrapped : Bool = false,
+    ) : NodeRef
+      @methods.parse_abstract_definition(abstract_keyword, token, context, visibility_wrapped)
+    end
+
     private def local_assignment_ahead? : Bool
       following = @session.peek_after_ignored(1).as?(ParseToken)
       following.try(&.kind.assign?) == true

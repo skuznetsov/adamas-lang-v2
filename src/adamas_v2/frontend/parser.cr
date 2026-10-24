@@ -267,7 +267,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "abstract"
-        return @nominal_parser.parse_abstract_class(token, context, statement_continuation)
+        return @nominal_parser.parse_abstract_declaration(token, context, statement_continuation)
       end
 
       if token.kind.keyword? && token.value.in?("private", "protected")

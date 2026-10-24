@@ -124,7 +124,7 @@ module AdamasV2
         @expression_validator.validate!(input, facts)
       when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::EnumMember, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include
         @declaration_validator.validate!(input, facts)
-      when SyntaxNodeKind::FunctionDef, SyntaxNodeKind::FunctionSignature, SyntaxNodeKind::Parameter, SyntaxNodeKind::FunctionBody, SyntaxNodeKind::MethodDef, SyntaxNodeKind::MethodSignature, SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodBody, SyntaxNodeKind::MethodSelfReceiver, SyntaxNodeKind::SelfType, SyntaxNodeKind::ParameterDefault
+      when SyntaxNodeKind::FunctionDef, SyntaxNodeKind::FunctionSignature, SyntaxNodeKind::Parameter, SyntaxNodeKind::FunctionBody, SyntaxNodeKind::MethodDef, SyntaxNodeKind::AbstractMethodDef, SyntaxNodeKind::MethodSignature, SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter, SyntaxNodeKind::MethodBody, SyntaxNodeKind::MethodSelfReceiver, SyntaxNodeKind::SelfType, SyntaxNodeKind::ParameterDefault
         @callable_validator.validate!(input, facts)
       else
         raise ArgumentError.new("unknown syntax node kind")

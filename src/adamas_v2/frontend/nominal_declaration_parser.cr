@@ -32,20 +32,24 @@ module AdamasV2
       @members.parse_type_alias(keyword)
     end
 
-    def parse_abstract_class(abstract_keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
+    def parse_abstract_declaration(abstract_keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       @session.consume_item
       skip_abstract_class_gap(abstract_keyword)
       declaration = @session.current_token
-      unless declaration && declaration.kind.keyword? && declaration.value == "class"
+      unless declaration && declaration.kind.keyword? && declaration.value.in?("class", "def")
         @session.unsupported(abstract_keyword.span, "abstract declaration form is outside the parser slice")
       end
       unless context.top_level? || context.nominal_body?
-        if nested_nominal_declaration_in_callable?(context)
+        if declaration.value == "class" && nested_nominal_declaration_in_callable?(context)
           @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
         end
-        @session.unsupported(abstract_keyword.span, "nominal declarations inside control bodies are outside the parser slice")
+        @session.unsupported(abstract_keyword.span, "abstract declarations inside control bodies are outside the parser slice")
       end
-      parse_nominal_declaration(declaration, abstract_keyword, statements)
+      if declaration.value == "class"
+        parse_nominal_declaration(declaration, abstract_keyword, statements)
+      else
+        @members.parse_abstract_method_definition(abstract_keyword, declaration, context)
+      end
     end
 
     def parse_visibility_modifier(keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
@@ -91,11 +95,11 @@ module AdamasV2
         )
       end
 
-      if declaration.kind.keyword? && declaration.value == "abstract" && abstract_class_follows?(declaration)
+      if declaration.kind.keyword? && declaration.value == "abstract" && abstract_declaration_follows?(declaration)
         visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
         layout = SyntaxSourceLayout.new(@session.revision)
         unless layout.skip_horizontal_only(keyword.span.end_byte, declaration.span.start_byte) == declaration.span.start_byte
-          @session.unsupported(keyword.span, "visibility before abstract class requires a horizontal-only gap")
+          @session.unsupported(keyword.span, "visibility before abstract declaration requires a horizontal-only gap")
         end
         unless context.top_level? || context.nominal_body?
           if nested_nominal_declaration_in_callable?(context)
@@ -106,9 +110,9 @@ module AdamasV2
         @session.consume_item
         current = @session.current_token
         unless current && current.same_occurrence?(declaration)
-          @session.unsupported(keyword.span, "visibility abstract-class prefix is outside the parser slice")
+          @session.unsupported(keyword.span, "visibility abstract prefix is outside the parser slice")
         end
-        child = parse_abstract_class(current, context, statements)
+        child = parse_abstract_declaration(current, context, statements)
         child_span = @session.span_for(child)
         return @session.append(
           SyntaxNodeKind::VisibilityModifier,
@@ -179,7 +183,7 @@ module AdamasV2
       end
     end
 
-    private def abstract_class_follows?(abstract_keyword : ParseToken) : Bool
+    private def abstract_declaration_follows?(abstract_keyword : ParseToken) : Bool
       layout = SyntaxSourceLayout.new(@session.revision)
       class_start = layout.skip_complete_syntax_trivia(abstract_keyword.span.end_byte, @session.revision.byte_size)
       return false unless class_start
@@ -190,7 +194,7 @@ module AdamasV2
         if item.span.start_byte == class_start
           token = item.as?(ParseToken)
           if token
-            return token.kind.keyword? && token.value == "class"
+            return token.kind.keyword? && token.value.in?("class", "def")
           end
           return false
         end
@@ -456,7 +460,7 @@ module AdamasV2
           if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
             declarations << parse_nominal_declaration(token, nil, statements)
           elsif token.kind.keyword? && token.value == "abstract"
-            declarations << parse_abstract_class(token, StatementContext::NominalBody, statements)
+            declarations << parse_abstract_declaration(token, StatementContext::NominalBody, statements)
           elsif token.kind.keyword? && token.value.in?("private", "protected")
             declarations << parse_visibility_modifier(token, StatementContext::NominalBody, statements)
           else

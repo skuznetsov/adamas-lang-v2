@@ -1,6 +1,6 @@
 module AdamasV2
-  # Projects the complete neutral definition header into a nominal MethodDef,
-  # then parses the body under the existing nominal statement owner.
+  # Projects the shared method header into either a concrete MethodDef with a
+  # body or a bodyless AbstractMethodDef header.
   private class MethodParser
     @session : ParseSession
     @expressions : ExpressionParser
@@ -23,12 +23,64 @@ module AdamasV2
       end
     end
 
+    def parse_abstract_definition(
+      abstract_keyword : ParseToken,
+      keyword : ParseToken,
+      context : StatementContext,
+      visibility_wrapped : Bool = false,
+    ) : NodeRef
+      @session.with_definition_scope do
+        @session.with_bindings(Set(String).new) do
+          _header, name, receiver_ref, signature = project_header(
+            keyword,
+            context,
+            visibility_wrapped,
+            allow_abstract_receiver: true
+          )
+          signature_node = @session.node_for(signature)
+          children = [] of NodeRef
+          children << receiver_ref.not_nil! if receiver_ref
+          children << signature
+          @session.append(
+            SyntaxNodeKind::AbstractMethodDef,
+            @session.source_span(abstract_keyword.span.start_byte, signature_node.span.end_byte),
+            name: name.value,
+            children: children,
+            name_span: name.span,
+            is_abstract: true
+          )
+        end
+      end
+    end
+
     private def parse_definition_in_scope(
       keyword : ParseToken,
       statements : StatementContinuation,
       context : StatementContext,
       visibility_wrapped : Bool,
     ) : NodeRef
+      _header, name, receiver_ref, signature = project_header(keyword, context, visibility_wrapped)
+      @session.with_empty_typed_hash_preflight do
+        @definitions.consume_body_separator!("method", StatementContext::MethodBody)
+        self_case_candidate = if receiver_ref
+                                signature_node = @session.node_for(signature)
+                                DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) do |ref|
+                                  @session.node_for(ref)
+                                end
+                              else
+                                false
+                              end
+        statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
+        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, self_case_candidate, context)
+      end
+    end
+
+    private def project_header(
+      keyword : ParseToken,
+      context : StatementContext,
+      visibility_wrapped : Bool,
+      allow_abstract_receiver : Bool = false,
+    ) : Tuple(DefinitionHeaderParts, ParseToken, NodeRef?, NodeRef)
       header = @definitions.parse_header(keyword, "method name")
       prefix = header.prefix
       name = prefix.name
@@ -39,7 +91,7 @@ module AdamasV2
         @session.unsupported(name.span, "method name form is outside the SourceSpan slice")
       end
 
-      if prefix.receiver && context.top_level?
+      if prefix.receiver && context.top_level? && !allow_abstract_receiver
         @session.unsupported(prefix.receiver.not_nil!.span, "root receiver-qualified definitions are outside the parser slice")
       end
       refuse_unprojectable_header_parts!(header, context, visibility_wrapped)
@@ -71,20 +123,7 @@ module AdamasV2
       signature_children = parameter_nodes
       signature_children << result_type.not_nil! if result_type
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
-
-      @session.with_empty_typed_hash_preflight do
-        @definitions.consume_body_separator!("method", StatementContext::MethodBody)
-        self_case_candidate = if receiver_ref
-                                signature_node = @session.node_for(signature)
-                                DirectSelfNominalMethodSignaturePolicy.valid_for_case?(signature_node) do |ref|
-                                  @session.node_for(ref)
-                                end
-                              else
-                                false
-                              end
-        statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
-        parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, self_case_candidate, context)
-      end
+      {header, name, receiver_ref, signature}
     end
 
     # The shared header grammar accepts owner-neutral facts. Apply projection

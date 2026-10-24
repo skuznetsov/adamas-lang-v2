@@ -61,6 +61,19 @@ module AdamasV2
                valid_method_definition_layout?(node, children, name_span, end_span, has_receiver)
           raise ArgumentError.new("MethodDef requires its exact name, signature, body, and owned end")
         end
+      when .abstract_method_def?
+        name = node.name
+        name_span = node.name_span
+        has_receiver = children.first?.try(&.kind.method_self_receiver?) || false
+        signature_index = has_receiver ? 1 : 0
+        unless children.size == signature_index + 1 && node.value.nil? && node.call_form.nil? &&
+               !node.path_is_absolute && !node.is_struct && node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+               name && valid_method_definition_name?(name) && name_span && @layout.span_matches?(name_span, name) &&
+               children[signature_index].kind.method_signature? &&
+               node.value.nil? && node.integer_literal.nil? &&
+               valid_abstract_method_definition_layout?(node, children, name_span, signature_index, has_receiver)
+          raise ArgumentError.new("AbstractMethodDef requires its exact bodyless abstract header and shared MethodSignature")
+        end
       when .method_signature?
         unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children, input.method_parameters)
           raise ArgumentError.new("MethodSignature requires source-ordered parameters and an optional result type")
@@ -147,6 +160,37 @@ module AdamasV2
 
     private def valid_method_definition_name?(name : String) : Bool
       name.in?("==", "!=", "<", "<=", ">", ">=") || @layout.valid_identifier_spelling?(name)
+    end
+
+    private def valid_abstract_method_definition_layout?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      name_span : SourceSpan,
+      signature_index : Int32,
+      has_receiver : Bool,
+    ) : Bool
+      signature = children[signature_index]
+      header_end = node.span.end_byte
+      return false unless @layout.keyword_matches_at?(node.span.start_byte, "abstract") &&
+                          node.span.start_byte <= header_end && signature.span.end_byte == header_end &&
+                          node.span.start_byte < name_span.start_byte && name_span.end_byte <= signature.span.start_byte
+
+      def_start = @layout.skip_complete_syntax_trivia(node.span.start_byte + "abstract".bytesize, header_end)
+      return false unless def_start && @layout.keyword_matches_at?(def_start, "def")
+      def_end = def_start + "def".bytesize
+
+      if has_receiver
+        receiver = children.first
+        return false unless @layout.span_matches?(receiver.span, "self") &&
+                            @layout.skip_complete_syntax_trivia(def_end, receiver.span.start_byte) == receiver.span.start_byte
+        dot = @layout.skip_syntax_trivia(receiver.span.end_byte, name_span.start_byte)
+        return false unless dot && dot < name_span.start_byte && @revision.byte_at(dot) == '.'.ord.to_u8 &&
+                            @layout.skip_syntax_trivia(dot + 1, name_span.start_byte) == name_span.start_byte
+      else
+        return false unless @layout.skip_complete_syntax_trivia(def_end, name_span.start_byte) == name_span.start_byte
+      end
+
+      @layout.skip_complete_syntax_trivia(name_span.end_byte, signature.span.start_byte) == signature.span.start_byte
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool

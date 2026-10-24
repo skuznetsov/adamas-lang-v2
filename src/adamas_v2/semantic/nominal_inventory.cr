@@ -373,6 +373,11 @@ module AdamasV2
             header_refs = node.children.reject { |child_ref| child_ref == body_ref }
             stack << {body_ref, node.ref, nil, NominalSourceWalkMode::DeclarationScope, nil}
             push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+          when .abstract_method_def?
+            # Abstract headers share syntax with methods but are not callable
+            # declarations and have no body demand to publish.
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .function_def?, .method_def?
             append_declaration_event(record_source_declaration(node, lexical_owner, visibility, nil), nil)
             children = node.children
@@ -435,7 +440,7 @@ module AdamasV2
           when .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
-          when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .type_alias?, .include?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
+          when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .abstract_method_def?, .type_alias?, .include?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
             reason = node.kind.include? || node.kind.require? ? ProjectDeclarationUnknownReason::UnexpandedHook : ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
             record_unknown(node.ref, reason, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
@@ -626,6 +631,7 @@ module AdamasV2
         SyntaxNodeKind::EnumDef,
         SyntaxNodeKind::FunctionDef,
         SyntaxNodeKind::MethodDef,
+        SyntaxNodeKind::AbstractMethodDef,
         SyntaxNodeKind::TypeAlias,
         SyntaxNodeKind::Include,
         SyntaxNodeKind::Require,
@@ -696,6 +702,7 @@ module AdamasV2
         SyntaxNodeKind::TypeDeclaration,
         SyntaxNodeKind::TypedLocalDeclaration,
         SyntaxNodeKind::MethodDef,
+        SyntaxNodeKind::AbstractMethodDef,
         SyntaxNodeKind::MethodSignature,
         SyntaxNodeKind::MethodParameter,
         SyntaxNodeKind::InstanceVariableParameter,

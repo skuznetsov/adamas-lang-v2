@@ -562,6 +562,9 @@ module AdamasV2
       method_index = parent_index[signature_index]?
       return false unless method_index && method_index >= 0
       method = @nodes[method_index]
+      if method.kind.abstract_method_def?
+        return valid_abstract_method_owner?(method_index, parent_index, require_nominal: true)
+      end
       return false unless method.kind.method_def?
 
       ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
@@ -583,6 +586,12 @@ module AdamasV2
       method_index = parent_index[signature_index]?
       return false unless method_index && method_index >= 0
       method = @nodes[method_index]
+      if method.kind.abstract_method_def?
+        receiver_bearing = receiver_bearing_method?(method)
+        signature_slot = receiver_bearing ? 1 : 0
+        return false unless method.children[signature_slot]? == @nodes[signature_index].ref
+        return valid_abstract_method_owner?(method_index, parent_index)
+      end
       return false unless method.kind.method_def?
       receiver_bearing = receiver_bearing_method?(method)
       signature_slot = receiver_bearing ? 1 : 0
@@ -591,6 +600,67 @@ module AdamasV2
       ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
         .valid?(method_index, parent_index, allow_visibility_wrapper: true) ||
         @root_callable_owner_validator.not_nil!.valid_root_callable_owner?(method_index, parent_index)
+    end
+
+    # Abstract methods share MethodSignature and receiver source grammar with
+    # concrete methods, but deliberately have no body or callable owner. This
+    # predicate authenticates only their direct declaration placement.
+    private def valid_abstract_method_owner?(
+      method_index : Int32,
+      parent_index : Array(Int32),
+      require_nominal : Bool = false,
+    ) : Bool
+      method = @nodes[method_index]?
+      return false unless method && method.kind.abstract_method_def? && method.is_abstract && method.end_span.nil?
+
+      member_index = method_index
+      method_parent = parent_index[method_index]?
+      return false unless method_parent
+      if method_parent >= 0 && @nodes[method_parent].kind.visibility_modifier?
+        wrapper = @nodes[method_parent]
+        visibility = wrapper.visibility
+        return false unless wrapper.children.size == 1 && wrapper.children.first == method.ref &&
+                            wrapper.span.end_byte == method.span.end_byte && visibility &&
+                            (visibility.private? || visibility.protected?)
+        keyword = visibility.private? ? "private" : "protected"
+        keyword_end = wrapper.span.start_byte + keyword.bytesize
+        return false unless @layout.keyword_matches_at?(wrapper.span.start_byte, keyword) &&
+                            @layout.skip_horizontal_only(keyword_end, method.span.start_byte) == method.span.start_byte
+        member_index = method_parent
+      end
+
+      return false if require_nominal && member_index == method_index && method_parent < 0
+      return true if !require_nominal && member_index == @root.index.to_i32
+
+      member_parent = parent_index[member_index]?
+      return false unless member_parent
+      if !require_nominal && member_parent == @root.index.to_i32 && @nodes[member_parent].kind.expressions?
+        return true
+      end
+
+      return false if member_parent < 0
+      body = @nodes[member_parent]?
+      return false unless body && body.kind.nominal_body?
+      owner_index = parent_index[member_parent]?
+      return false unless owner_index && owner_index >= 0
+      owner = @nodes[owner_index]?
+      return false unless owner && owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
+                          owner.children.last? == body.ref
+
+      member = @nodes[member_index]
+      member_position = body.children.index(member.ref)
+      return false unless member_position
+      prefix_start = if member_position > 0
+                       previous_ref = body.children[member_position - 1]
+                       @nodes[previous_ref.index.to_i32].span.end_byte
+                     else
+                       header_ref = owner.children[0...-1].last?
+                       return false unless header_ref
+                       @nodes[header_ref.index.to_i32].span.end_byte
+                     end
+      @layout.skip_complete_control_separators(prefix_start, member.span.start_byte) == member.span.start_byte
+    rescue ArgumentError
+      false
     end
 
     private def validate_type_declaration_owners!(
@@ -731,6 +801,9 @@ module AdamasV2
                             method.children.first? == signature.ref &&
                               receiver_free_owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) &&
                               receiver_free_owner_validator.valid_source_prefix?(method_index, parent_index, allow_visibility_wrapper: true)
+                          elsif signature && method && signature.kind.method_signature? && method.kind.abstract_method_def?
+                            method.children.first? == signature.ref &&
+                              valid_abstract_method_owner?(method_index, parent_index, require_nominal: true)
                           else
                             false
                           end
@@ -741,8 +814,11 @@ module AdamasV2
         end
         if node.kind.method_self_receiver?
           method_index = parent_index[index]
-          unless method_index >= 0 && @nodes[method_index].kind.method_def? &&
-                 @nodes[method_index].children.first? == node.ref
+          abstract_owner = method_index >= 0 && @nodes[method_index].kind.abstract_method_def? &&
+                           @nodes[method_index].children.first? == node.ref &&
+                           valid_abstract_method_owner?(method_index, parent_index)
+          unless abstract_owner || (method_index >= 0 && @nodes[method_index].kind.method_def? &&
+                 @nodes[method_index].children.first? == node.ref)
             raise ArgumentError.new("MethodSelfReceiver must be the first child of its MethodDef")
           end
         elsif node.kind.self_type?
@@ -758,10 +834,19 @@ module AdamasV2
             end
             method_index = parent_index[signature_index]
             receiver_ref = method_index >= 0 ? @nodes[method_index].children.first? : nil
-            unless method_index >= 0 && @nodes[method_index].kind.method_def?
+            abstract_owner = method_index >= 0 && @nodes[method_index].kind.abstract_method_def? &&
+                             valid_abstract_method_owner?(method_index, parent_index, require_nominal: true)
+            unless abstract_owner || (method_index >= 0 && @nodes[method_index].kind.method_def?)
               raise ArgumentError.new("SelfType result requires a nominal MethodDef owner")
             end
             method = @nodes[method_index]
+            if abstract_owner
+              signature_slot = receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver? ? 1 : 0
+              unless method.children[signature_slot]? == @nodes[signature_index].ref
+                raise ArgumentError.new("SelfType result requires its exact AbstractMethodDef signature owner")
+              end
+              next
+            end
             if receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver?
               unless method.children[1]? == @nodes[signature_index].ref
                 raise ArgumentError.new("SelfType result requires a receiver-bearing MethodDef signature owner")
@@ -797,6 +882,10 @@ module AdamasV2
             end
           elsif !receiver_free_root_method_owner?(index, parent_index)
             raise ArgumentError.new("receiver-free MethodDef must be a root definition or a nominal body member")
+          end
+        elsif node.kind.abstract_method_def?
+          unless valid_abstract_method_owner?(index, parent_index)
+            raise ArgumentError.new("AbstractMethodDef must be a source-authenticated root or nominal declaration")
           end
         end
       end
@@ -867,6 +956,13 @@ module AdamasV2
         raise ArgumentError.new("SelfType parameter requires a receiver-free MethodDef owner")
       end
       method = @nodes[method_index]
+      if method.kind.abstract_method_def?
+        unless method.children.size == 1 && method.children.first == @nodes[signature_index].ref &&
+               valid_abstract_method_owner?(method_index, parent_index, require_nominal: true)
+          raise ArgumentError.new("SelfType parameter requires a receiver-free nominal AbstractMethodDef owner")
+        end
+        return
+      end
       body_ref = method.children.last?
       unless method.kind.method_def? && method.children.size == 2 &&
              method.children.first == @nodes[signature_index].ref && body_ref &&

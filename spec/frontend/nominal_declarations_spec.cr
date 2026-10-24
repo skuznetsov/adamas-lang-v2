@@ -1413,11 +1413,57 @@ describe AdamasV2::Parser do
     wrapped_tree.resolve(inner.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
   end
 
-  it "keeps Pin-valid but unadmitted abstract visibility declarations tree-free" do
+  it "projects protected abstract method visibility onto the exact source owner" do
+    root_source = "protected abstract def value : Int32"
+    root_result = nominal_parser_result(root_source)
+    root_result.status.should eq(AdamasV2::ParseStatus::Complete), root_result.issue.try(&.message)
+    root_result.issue.should be_nil
+
+    root_tree = root_result.tree.not_nil!
+    root = root_tree.resolve(root_tree.root)
+    root.kind.visibility_modifier?.should be_true
+    root.ref.should eq(root_tree.root)
+    root_wrapper = root
+    root_wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
+    nominal_source_text(root_wrapper.span, root_result.revision).should eq(root_source)
+
+    root_method = root_tree.resolve(root_wrapper.children.first)
+    root_method.kind.should eq(AdamasV2::SyntaxNodeKind::AbstractMethodDef)
+    root_method.name.should eq("value")
+    root_method.is_abstract.should be_true
+    root_method.end_span.should be_nil
+    nominal_source_text(root_method.span, root_result.revision).should eq("abstract def value : Int32")
+
+    nested_source = "abstract class Base\n  protected abstract def value : Int32\nend\n"
+    nested_result = nominal_parser_result(nested_source)
+    nested_result.status.should eq(AdamasV2::ParseStatus::Complete), nested_result.issue.try(&.message)
+    nested_result.issue.should be_nil
+
+    nested_tree = nested_result.tree.not_nil!
+    nested_root = nested_tree.resolve(nested_tree.root)
+    nested_root.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    nested_root.ref.should eq(nested_tree.root)
+    nested_root.is_abstract.should be_true
+    nominal_body = nested_tree.resolve(nested_root.children.last)
+    nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    nominal_body.children.size.should eq(1)
+    nested_wrapper = nested_tree.resolve(nominal_body.children.first)
+    nested_wrapper.kind.visibility_modifier?.should be_true
+    nested_wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
+    nominal_source_text(nested_wrapper.span, nested_result.revision).should eq("protected abstract def value : Int32")
+
+    nested_method = nested_tree.resolve(nested_wrapper.children.first)
+    nested_method.kind.should eq(AdamasV2::SyntaxNodeKind::AbstractMethodDef)
+    nested_method.name.should eq("value")
+    nested_method.is_abstract.should be_true
+    nested_method.end_span.should be_nil
+    nominal_source_text(nested_method.span, nested_result.revision).should eq("abstract def value : Int32")
+  end
+
+  it "keeps abstract visibility on structs unsupported and tree-free" do
     unsupported_ranges = [
       {"private abstract struct Record\nend", 0_i64, 7_i64},
       {"protected abstract struct Record\nend", 0_i64, 9_i64},
-      {"protected abstract def value : Int32", 0_i64, 9_i64},
     ]
     unsupported_ranges.each do |source, start_byte, end_byte|
       expect_nominal_failure(source, AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax, start_byte, end_byte)

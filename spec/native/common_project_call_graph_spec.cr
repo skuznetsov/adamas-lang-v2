@@ -696,6 +696,49 @@ describe "common project call graph" do
     )
   end
 
+  it "refuses root abstract declarations after complete parsing without publishing an artifact" do
+    workspace = ProjectCallGraphWorkspace.new("abstract def pending : Nil\n1\n", "")
+    begin
+      parsed = project_call_graph_parse(workspace)
+      parsed.sources.units.size.should eq(1)
+      root_parse = parsed.parses[parsed.sources.root]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+      root_parse.tree.not_nil!.nodes.count(&.kind.abstract_method_def?).should eq(1)
+      project_call_graph_refuse_parsed(
+        workspace,
+        parsed,
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+      )
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses a require-backed nominal abstract declaration after both units parse completely" do
+    workspace = ProjectCallGraphWorkspace.new(
+      "require \"./lib/calls\"\n1\n",
+      "abstract class Base\n  abstract def pending(value : ::Int32) : Nil\nend\n"
+    )
+    begin
+      parsed = project_call_graph_parse(workspace)
+      parsed.sources.units.size.should eq(2)
+      root_key = parsed.sources.root
+      helper_key = parsed.sources.units.keys.find { |key| key != root_key }.not_nil!
+      root_parse = parsed.parses[root_key]
+      helper_parse = parsed.parses[helper_key]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+      helper_parse.status.should eq(AdamasV2::ParseStatus::Complete), helper_parse.issue.try(&.message)
+      helper_parse.tree.not_nil!.nodes.count(&.kind.abstract_method_def?).should eq(1)
+      project_call_graph_refuse_parsed(
+        workspace,
+        parsed,
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+      )
+    ensure
+      workspace.remove
+    end
+  end
+
   it "refuses root Yield after confirming the root unit parsed completely" do
     workspace = ProjectCallGraphWorkspace.new("yield\n", "")
     begin

@@ -20,6 +20,18 @@ The shared grammar does not transfer nominal capabilities to root definitions. V
 
 ## Projection and refusal boundary
 
+### Bodyless abstract method declarations
+
+**VERIFIED within bounded parser, source-tree ownership, semantic-refusal, regression, and format scope.** `AbstractMethodDef` is an appended syntax kind. Root and direct nominal headers reuse `DefinitionGrammarParser` and `MethodSignature`; the exact children are `[MethodSignature]` or `[MethodSelfReceiver, MethodSignature]`, with `is_abstract == true`, no `MethodBody`, and no `end_span`. The measured profile includes authored `private`/`protected` wrappers and the optional `self.` receiver. The concrete `MethodDef` path retains its prior body-separator and body behavior. Pin confirms syntax acceptance for the measured forms; this does not establish abstract-class legality.
+
+Tree validation checks kind/flag agreement, exact header and span ownership, the bodyless shape, and direct root or nominal placement. Adjacent abstract headers followed by a concrete method keep independent spans; a mismatched kind/flag, body child, or borrowed enclosing end span is rejected. Semantic inventory treats an abstract header as an unsupported declaration barrier, never as a callable. Selected native root and require-backed nominal compilation refuse before artifact or staging publication. V4/V5 wire schemas were not changed, and unknown-kind compatibility is not claimed.
+
+The focused gate passed 90 examples with 0 failures, errors, or pending across `spec/frontend/nominal_declarations_spec.cr`, `spec/frontend/abstract_method_declaration_spec.cr`, and `spec/native/common_project_call_graph_spec.cr`. The [focused receipt](</opt/mldata_ssd/adamas-v2/abstract-definition-header-621-rebase-20261024-01/focus-visibility-repair-05/focus-logs/receipt.json>) has SHA-256 `bae45895bd736b17abe3e55f13700a985237a13bada1650b75ac72dadfdf5a09`.
+
+The first integrated `full-01` on the pre-repair candidate recorded 3,898 examples and one failure: `nominal_declarations_spec.cr` still expected `protected abstract def value : Int32` to be tree-free. Pin accepted that root form syntactically, so the stale refusal was replaced with source-exact root and nested-owner projection checks. Retain this as historical failure evidence in the [receipt](</opt/mldata_ssd/adamas-v2/abstract-method-header-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `6461526d5c879e3826c1f4a74eefd232704761083533432431d729025f5d80b2`).
+
+The integrated gate then passed 3,909 examples with 0 failures, errors, or pending on base `158e6fcb6482459cc495b5c9e433954ddc04b1a3` plus `abstract-method-header-overlay-01`; the 2,610-input manifest was unchanged, and the exact 13-file Crystal format check passed. The [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/abstract-method-header-post-bitwise-full-validation-20261024-02/runs/full-01/receipt.json>) has SHA-256 `ea2bfe28e441c6742b6f11e60a98a7418b9e3d1ba51f1f22bf955fc23094fa31`; the [root audit](</Volumes/Nata's Data/MLData/adamas-v2/abstract-method-header-post-bitwise-full-validation-20261024-02/root-post-execution-audit.json>) has SHA-256 `16365a08bf6375007cf2d3f201c6a98a0f1985f70540ff2acffcbddbea0f6f4d` and verdict ROBUST within the measured scope. Refresh after parser, validator, nominal inventory, specs, frozen inputs, or pinned-oracle changes. No interface conformance, semantic type checking, invocation, native execution, complete source closure, or bootstrap capability is established.
+
 | Source form | Projection | Boundary |
 | --- | --- | --- |
 | Legacy fully typed top-level definition | Existing `FunctionDef` | Preserve exact child order and free-function inventory membership |
