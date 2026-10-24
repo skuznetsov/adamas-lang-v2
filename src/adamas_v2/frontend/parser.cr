@@ -280,6 +280,10 @@ module AdamasV2
         )
       end
 
+      if token.kind.keyword? && token.value == "alias"
+        return @nominal_parser.parse_type_alias(token, context)
+      end
+
       if token.kind.keyword? && token.value == "def"
         return @function_definition_parser.parse(token, context)
       end

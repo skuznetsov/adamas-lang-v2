@@ -108,8 +108,8 @@ module AdamasV2
           validate_constant_visibility_shape!(node, children.first, visibility, no_payload)
         else
           unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && children.size == 1 &&
-                 (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::MethodDef) ||
-                 property_visibility_call?(children.first)) &&
+                 (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
+                   SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeAlias) || property_visibility_call?(children.first)) &&
                  node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
                  visibility_keyword_matches?(node, children.first, visibility) &&
                  valid_visibility_child_gap?(node, children.first, visibility)

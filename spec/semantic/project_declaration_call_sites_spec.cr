@@ -114,6 +114,7 @@ describe "ProjectDeclarationCallSite source facts" do
     workspace = ProjectDeclarationCallSitesSpecWorkspace.new
     begin
       workspace.write("root.cr", <<-CR)
+        alias RootSemanticAlias = Int32
         Ops.before(1)
         require "./child"
         Ops.after(3)
@@ -162,9 +163,10 @@ describe "ProjectDeclarationCallSite source facts" do
       unsupported_unknowns = inventory.unknowns.select do |unknown|
         unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
       end
-      unsupported_unknowns.size.should eq(1)
-      snapshot.resolve(unsupported_unknowns.first.node).kind.type_declaration?.should be_true
-      inventory.unknowns.size.should eq(declaration_sites.size + 1)
+      unsupported_unknowns.size.should eq(2)
+      unsupported_kinds = unsupported_unknowns.map { |unknown| snapshot.resolve(unknown.node).kind.to_s }.sort
+      unsupported_kinds.should eq(["TypeAlias", "TypeDeclaration"])
+      inventory.unknowns.size.should eq(declaration_sites.size + 2)
       declaration_sites.each do |site|
         site.hook_barrier.should_not be_nil
         site.hook_barrier.not_nil!.source_ref.should eq(site.invocation.source_ref)
@@ -183,9 +185,11 @@ describe "ProjectDeclarationCallSite source facts" do
       after.source_ref.unit_key.should eq(root_key)
       before.project_source_capture_event_ordinal.should be < child.project_source_capture_event_ordinal
       child.project_source_capture_event_ordinal.should be < after.project_source_capture_event_ordinal
-      before.source_capture_event_ordinal.should eq(0)
+      # The newly admitted root TypeAlias is retained as an Unknown capture
+      # event before this call, without changing the legacy nominal event set.
+      before.source_capture_event_ordinal.should eq(1)
       child.source_capture_event_ordinal.should eq(0)
-      after.source_capture_event_ordinal.should eq(2)
+      after.source_capture_event_ordinal.should eq(3)
 
       wrapper_sites = sites.select(&.invocation_kind.call_with_block?)
       wrapper_sites.map { |site| site.name.not_nil! }.should eq(["configure", "perform"])

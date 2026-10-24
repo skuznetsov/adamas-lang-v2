@@ -4,12 +4,14 @@ module AdamasV2
   private class NominalMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @type_aliases : TypeAliasParser
     @methods : MethodParser
     @properties : PropertyMemberParser
     @constants : ConstantMemberParser
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
+      @type_aliases = TypeAliasParser.new(@session, @expressions)
       @methods = MethodParser.new(@session, @expressions)
       @properties = PropertyMemberParser.new(@session, proc_body_statements)
       @constants = ConstantMemberParser.new(@session, proc_body_statements)
@@ -21,7 +23,7 @@ module AdamasV2
       owner_kind : NominalBodyOwnerKind,
     ) : NodeRef
       if token.kind.keyword? && token.value == "alias"
-        return parse_type_alias(token, owner_kind)
+        return parse_type_alias(token)
       end
 
       if token.kind.keyword? && token.value == "include"
@@ -185,6 +187,18 @@ module AdamasV2
       @session.consume_item
       @session.skip_horizontal_and_comments
       declaration = @session.current_token
+      if declaration && declaration.kind.keyword? && declaration.value == "alias"
+        unless context.top_level? || context.nominal_body?
+          @session.unsupported(keyword.span, "visible type aliases are supported only at the root or in nominal bodies")
+        end
+        alias_node = parse_type_alias(declaration)
+        return @session.append(
+          SyntaxNodeKind::VisibilityModifier,
+          @session.source_span(keyword.span.start_byte, @session.span_for(alias_node).end_byte),
+          children: [alias_node],
+          visibility: visibility
+        )
+      end
       if declaration && @properties.handles?(declaration)
         property = @properties.parse(declaration)
         return @session.append(
@@ -259,35 +273,8 @@ module AdamasV2
       end
     end
 
-    private def parse_type_alias(keyword : ParseToken, owner_kind : NominalBodyOwnerKind) : NodeRef
-      unless owner_kind.module?
-        @session.unsupported(keyword.span, "type aliases are supported only as direct ModuleDef members")
-      end
-
-      @session.consume_item
-      @session.skip_horizontal_space
-      name = @expressions.parse_path("type alias name")
-      name_node = @session.node_for(name)
-      unless !name_node.path_is_absolute && name_node.children.size == 1
-        @session.unsupported(name_node.span, "type-alias names must be one unqualified Path segment")
-      end
-
-      @session.skip_horizontal_space
-      equals = @session.current_token
-      unless equals && equals.kind.assign?
-        item = @session.current_item
-        @session.unsupported(item ? item.span : @session.eof_span, "type alias requires an exact equals sign")
-      end
-      @session.consume_item
-      @session.skip_horizontal_space
-      value = @expressions.parse_type("module type-alias RHS")
-      value_node = @session.node_for(value)
-
-      @session.append(
-        SyntaxNodeKind::TypeAlias,
-        @session.source_span(keyword.span.start_byte, value_node.span.end_byte),
-        children: [name, value]
-      )
+    def parse_type_alias(keyword : ParseToken) : NodeRef
+      @type_aliases.parse(keyword)
     end
 
     private def parse_include(keyword : ParseToken) : NodeRef

@@ -1,8 +1,9 @@
 module AdamasV2
-  # Every TypeAlias is rechecked against its complete-tree owner while its
-  # source layout remains local to the declaration node.
+  # Rechecks that each alias occupies a source-authenticated root declaration
+  # or direct module/class member slot. Visibility changes the member wrapper,
+  # not the TypeAlias declaration's own grammar or semantic identity.
   private class TypeAliasOwnershipValidator
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
+    def initialize(@revision : SourceRevision, @root : NodeRef, @nodes : Array(SyntaxNode))
       @layout = SyntaxSourceLayout.new(@revision)
     end
 
@@ -17,20 +18,94 @@ module AdamasV2
         node.span.validate_for!(@revision)
         validate_type_alias_shape!(node)
 
-        body_index = parent_index[index]?
-        unless body_index && body_index >= 0
-          raise ArgumentError.new("TypeAlias must be a direct ModuleDef NominalBody member")
+        parent = parent_node(index, parent_index)
+        if parent && parent.kind.visibility_modifier?
+          validate_visibility_alias!(parent, node)
+          wrapper_index = parent.ref.index.to_i32
+          validate_declaration_slot!(parent, wrapper_index, parent_index)
+        else
+          validate_declaration_slot!(node, index, parent_index)
         end
-        body = @nodes[body_index]?
-        unless body && body.kind.nominal_body? && body.children.includes?(node.ref)
-          raise ArgumentError.new("TypeAlias must be a direct NominalBody member")
-        end
+      end
+    end
 
-        owner_index = parent_index[body_index]?
-        owner = owner_index && owner_index >= 0 ? @nodes[owner_index]? : nil
-        unless owner && owner.kind.module_def? && owner.children.last? == body.ref
-          raise ArgumentError.new("TypeAlias requires the final NominalBody of a direct ModuleDef owner")
+    private def validate_declaration_slot!(declaration : SyntaxNode, index : Int32, parent_index : Array(Int32)) : Nil
+      if declaration.ref == @root
+        unless parent_index[index]? == -1
+          raise ArgumentError.new("root TypeAlias must not have a parent")
         end
+        return
+      end
+
+      parent = parent_node(index, parent_index)
+      if parent && parent.ref == @root && parent.kind.expressions? &&
+         parent_index[parent.ref.index.to_i32]? == -1 && parent.children.includes?(declaration.ref)
+        return
+      end
+
+      unless parent && parent.kind.nominal_body? && parent.children.includes?(declaration.ref)
+        raise ArgumentError.new("TypeAlias must be a direct root or NominalBody declaration")
+      end
+
+      body_index = parent.ref.index.to_i32
+      owner_index = parent_index[body_index]?
+      owner = owner_index && owner_index >= 0 ? @nodes[owner_index]? : nil
+      unless owner && owner.children.last? == parent.ref && source_authenticated_nominal_owner?(owner, parent)
+        raise ArgumentError.new("TypeAlias requires a source-authenticated final NominalBody of a ModuleDef or ClassDef")
+      end
+    end
+
+    private def source_authenticated_nominal_owner?(owner : SyntaxNode, body : SyntaxNode) : Bool
+      ending = owner.end_span
+      return false unless ending && owner.span.start_byte < body.span.start_byte &&
+                          body.span.end_byte <= ending.start_byte && owner.span.end_byte == ending.end_byte
+
+      prefix_matches = if owner.kind.module_def?
+                         !owner.is_struct && !owner.is_abstract &&
+                           @layout.keyword_matches_at?(owner.span.start_byte, "module")
+                       elsif owner.kind.class_def?
+                         if owner.is_struct
+                           !owner.is_abstract && @layout.keyword_matches_at?(owner.span.start_byte, "struct")
+                         elsif owner.is_abstract
+                           source_authenticated_abstract_class_prefix?(owner, ending.start_byte)
+                         else
+                           @layout.keyword_matches_at?(owner.span.start_byte, "class")
+                         end
+                       else
+                         false
+                       end
+      prefix_matches && @layout.keyword_matches_at?(ending.start_byte, "end")
+    end
+
+    private def source_authenticated_abstract_class_prefix?(owner : SyntaxNode, declaration_end : Int64) : Bool
+      return false unless @layout.keyword_matches_at?(owner.span.start_byte, "abstract")
+      if class_start = @layout.skip_complete_syntax_trivia(
+           owner.span.start_byte + "abstract".bytesize.to_i64,
+           declaration_end
+         )
+        class_start < declaration_end && @layout.keyword_matches_at?(class_start, "class")
+      else
+        false
+      end
+    end
+
+    private def validate_visibility_alias!(wrapper : SyntaxNode, alias_node : SyntaxNode) : Nil
+      visibility = wrapper.visibility
+      keyword = if visibility.try(&.private?) == true
+                  "private"
+                elsif visibility.try(&.protected?) == true
+                  "protected"
+                else
+                  ""
+                end
+      unless !keyword.empty? && wrapper.children == [alias_node.ref] && wrapper.name.nil? && wrapper.value.nil? &&
+             wrapper.call_form.nil? && wrapper.name_span.nil? && !wrapper.path_is_absolute && !wrapper.is_struct &&
+             !wrapper.is_abstract && wrapper.end_span.nil? && wrapper.header_span.nil? &&
+             wrapper.span.start_byte < alias_node.span.start_byte && wrapper.span.end_byte == alias_node.span.end_byte &&
+             @layout.keyword_matches_at?(wrapper.span.start_byte, keyword) &&
+             @layout.skip_complete_syntax_trivia(wrapper.span.start_byte + keyword.bytesize.to_i64,
+               alias_node.span.start_byte) == alias_node.span.start_byte
+        raise ArgumentError.new("TypeAlias visibility wrapper must own one source-matching private/protected alias")
       end
     end
 
@@ -44,6 +119,12 @@ module AdamasV2
              @layout.valid_type_alias_layout?(node, children)
         raise ArgumentError.new("TypeAlias source roles must be [one unqualified Path, recursive type]")
       end
+    end
+
+    private def parent_node(index : Int32, parent_index : Array(Int32)) : SyntaxNode?
+      parent = parent_index[index]?
+      return nil unless parent && parent >= 0
+      @nodes[parent]?
     end
 
     private def valid_name_path?(node : SyntaxNode) : Bool

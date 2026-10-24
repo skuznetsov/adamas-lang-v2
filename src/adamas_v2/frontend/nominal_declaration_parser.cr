@@ -25,6 +25,13 @@ module AdamasV2
       parse_nominal_declaration(open, nil, statements)
     end
 
+    def parse_type_alias(keyword : ParseToken, context : StatementContext) : NodeRef
+      unless context.top_level?
+        @session.unsupported(keyword.span, "root type aliases are supported only as direct source declarations")
+      end
+      @members.parse_type_alias(keyword)
+    end
+
     def parse_abstract_class(abstract_keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       @session.consume_item
       skip_abstract_class_gap(abstract_keyword)
@@ -46,6 +53,18 @@ module AdamasV2
       unless declaration
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a declaration after visibility modifier")
+      end
+
+      if declaration.kind.keyword? && declaration.value == "alias"
+        unless context.top_level? || context.nominal_body?
+          @session.unsupported(keyword.span, "visible type aliases are supported only at the root or in nominal bodies")
+        end
+        return @members.parse_visibility_modifier(
+          keyword,
+          @visibility_method_statements,
+          @visibility_receiver_method_statements,
+          context
+        )
       end
 
       if declaration.kind.identifier? && declaration.value == "property"

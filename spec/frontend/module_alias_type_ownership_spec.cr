@@ -5,10 +5,11 @@ module AdamasV2
   # tests to submit the actual revision, nodes, and parent index.
   def self.module_alias_type_ownership_validate_for_spec!(
     revision : SourceRevision,
+    root : NodeRef,
     nodes : Array(SyntaxNode),
     parent_index : Array(Int32),
   ) : Nil
-    TypeAliasOwnershipValidator.new(revision, nodes).validate_ownership!(parent_index)
+    TypeAliasOwnershipValidator.new(revision, root, nodes).validate_ownership!(parent_index)
   end
 end
 
@@ -25,6 +26,7 @@ private def module_alias_owner_clone(
   kind : AdamasV2::SyntaxNodeKind = node.kind,
   children : Array(AdamasV2::NodeRef) = node.children,
   is_struct : Bool = node.is_struct,
+  is_abstract : Bool = node.is_abstract,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
     node.ref,
@@ -37,7 +39,7 @@ private def module_alias_owner_clone(
     node.name_span,
     node.path_is_absolute,
     is_struct,
-    node.is_abstract,
+    is_abstract,
     node.visibility,
     node.end_span,
     node.integer_literal,
@@ -56,9 +58,13 @@ private def module_alias_owner_parent_index(nodes : Array(AdamasV2::SyntaxNode))
   parent_index
 end
 
-private def module_alias_owner_validator_accepts?(revision : AdamasV2::SourceRevision, nodes : Array(AdamasV2::SyntaxNode)) : Bool
+private def module_alias_owner_validator_accepts?(
+  revision : AdamasV2::SourceRevision,
+  root : AdamasV2::NodeRef,
+  nodes : Array(AdamasV2::SyntaxNode),
+) : Bool
   AdamasV2.module_alias_type_ownership_validate_for_spec!(
-    revision, nodes, module_alias_owner_parent_index(nodes)
+    revision, root, nodes, module_alias_owner_parent_index(nodes)
   )
   true
 rescue ArgumentError
@@ -154,6 +160,22 @@ private def module_alias_owner_expect_denied(source : String, key : String) : Ni
 end
 
 describe "ModuleDef TypeAlias ownership" do
+  it "validates root and visibility slots independently from nominal body members" do
+    {
+      {"root", "alias Local = Target\n"},
+      {"root_private", "private alias Local = Target\n"},
+      {"root_expressions", "alias First = A\nalias Local = Target\n"},
+      {"module_private", "module AliasOwner\n  private alias Local = Target\nend\n"},
+      {"class", "class AliasOwner\n  alias Local = Target\nend\n"},
+      {"struct_protected", "struct AliasOwner\n  protected alias Local = Target\nend\n"},
+    }.each do |key, source|
+      result = module_alias_owner_result(source, "owner_slot_#{key}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, tree.nodes).should be_true, key
+    end
+  end
+
   it "keeps source-authenticated Path and flat-union donors under their direct ModuleDef owner" do
     {
       {"Path", "module AliasOwner\n  alias Local = LocalRequireTarget\nend\n"},
@@ -174,7 +196,30 @@ describe "ModuleDef TypeAlias ownership" do
     end
   end
 
-  it "rejects a forged ClassDef or Struct owner for both Path and union aliases" do
+  it "authenticates abstract ClassDef aliases against both source-prefix words" do
+    {
+      {"abstract_class", "abstract class AliasOwner\n  alias Local = Target\nend\n", true},
+      {"plain_class", "class AliasOwner\n  alias Local = Target\nend\n", false},
+    }.each do |key, source, is_abstract|
+      parsed = module_alias_owner_result(source, "abstract_owner_#{key}")
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      owner = tree.nodes.find(&.kind.class_def?).not_nil!
+      owner.is_abstract.should eq(is_abstract), key
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, tree.nodes).should be_true, key
+
+      forged_nodes = tree.nodes.map do |node|
+        if node.ref == owner.ref
+          module_alias_owner_clone(node, is_abstract: !is_abstract)
+        else
+          node
+        end
+      end
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, forged_nodes).should be_false, key
+    end
+  end
+
+  it "accepts source-matching direct ClassDef and Struct owners for both Path and union aliases" do
     {
       {"Path", "module AliasOwner\n  alias Local = LocalRequireTarget\nend\n"},
       {"UnionType", "module AliasOwner\n  alias Local = LocalRequireTarget | LocalRequirePathFailure\nend\n"},
@@ -184,22 +229,20 @@ describe "ModuleDef TypeAlias ownership" do
       tree = parsed.tree.not_nil!
       tree.nodes.any? { |node| node.kind.to_s == "TypeAlias" && tree.resolve(node.children.last).kind.to_s == row[0] }.should be_true
 
-      expect_raises(ArgumentError) do
-        module_alias_owner_retype_tree(
-          tree,
-          AdamasV2::SyntaxNodeKind::ClassDef,
-          is_struct: false,
-          source_prefix: "class "
-        )
-      end
-      expect_raises(ArgumentError) do
-        module_alias_owner_retype_tree(
-          tree,
-          AdamasV2::SyntaxNodeKind::ClassDef,
-          is_struct: true,
-          source_prefix: "struct"
-        )
-      end
+      class_tree = module_alias_owner_retype_tree(
+        tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        is_struct: false,
+        source_prefix: "class "
+      )
+      module_alias_owner_validator_accepts?(class_tree.revision, class_tree.root, class_tree.nodes).should be_true
+      struct_tree = module_alias_owner_retype_tree(
+        tree,
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        is_struct: true,
+        source_prefix: "struct"
+      )
+      module_alias_owner_validator_accepts?(struct_tree.revision, struct_tree.root, struct_tree.nodes).should be_true
     end
   end
 
@@ -239,10 +282,9 @@ describe "ModuleDef TypeAlias ownership" do
       parsed = module_alias_owner_result(row[1], "direct_owner_validator_#{row[0]}_#{index}")
       parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
       tree = parsed.tree.not_nil!
-      module_alias_owner_validator_accepts?(tree.revision, tree.nodes).should be_true
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, tree.nodes).should be_true
 
       forbidden_owner_kinds = [
-        AdamasV2::SyntaxNodeKind::ClassDef,
         AdamasV2::SyntaxNodeKind::EnumDef,
         AdamasV2::SyntaxNodeKind::MethodDef,
         AdamasV2::SyntaxNodeKind::If,
@@ -251,7 +293,7 @@ describe "ModuleDef TypeAlias ownership" do
       forbidden_owner_kinds.each_with_index do |kind, owner_index|
         owner = tree.nodes.find(&.kind.module_def?).not_nil!
         nodes = tree.nodes.map { |node| node.ref == owner.ref ? module_alias_owner_clone(node, kind: kind) : node }
-        module_alias_owner_validator_accepts?(tree.revision, nodes).should be_false,
+        module_alias_owner_validator_accepts?(tree.revision, tree.root, nodes).should be_false,
           "TypeAlias with #{row[0]} RHS was accepted beneath #{kind} (case #{owner_index})"
       end
 
@@ -259,23 +301,23 @@ describe "ModuleDef TypeAlias ownership" do
       struct_nodes = tree.nodes.map do |node|
         node.ref == module_owner.ref ? module_alias_owner_clone(node, kind: AdamasV2::SyntaxNodeKind::ClassDef, is_struct: true) : node
       end
-      module_alias_owner_validator_accepts?(tree.revision, struct_nodes).should be_false,
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, struct_nodes).should be_false,
         "TypeAlias with #{row[0]} RHS was accepted beneath a Struct"
 
-      module_alias_owner_validator_accepts?(tree.revision, module_alias_owner_visibility_transplant(tree)).should be_false,
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, module_alias_owner_visibility_transplant(tree)).should be_false,
         "TypeAlias with #{row[0]} RHS was accepted as a visibility-wrapped member"
 
       body = tree.nodes.find(&.kind.nominal_body?).not_nil!
       nodes = tree.nodes.map do |node|
         node.ref == body.ref ? module_alias_owner_clone(node, kind: AdamasV2::SyntaxNodeKind::EnumBody) : node
       end
-      module_alias_owner_validator_accepts?(tree.revision, nodes).should be_false,
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, nodes).should be_false,
         "TypeAlias with #{row[0]} RHS was accepted in EnumBody"
 
       nodes = tree.nodes.map do |node|
         node.ref == body.ref ? module_alias_owner_clone(node, children: [] of AdamasV2::NodeRef) : node
       end
-      module_alias_owner_validator_accepts?(tree.revision, nodes).should be_false,
+      module_alias_owner_validator_accepts?(tree.revision, tree.root, nodes).should be_false,
         "unparented TypeAlias with #{row[0]} RHS was accepted without a direct body slot"
     end
   end
@@ -307,15 +349,11 @@ describe "ModuleDef TypeAlias ownership" do
     end.should eq([{"Path", "Int32"}, {"Path", "String"}])
   end
 
-  it "keeps parser-level aliases denied in all non-Module owner corridors" do
+  it "keeps parser aliases tree-free outside the measured root and nominal owners" do
     {
-      {"class", "class AliasOwner\n  alias Local = Path\nend\n"},
-      {"struct", "struct AliasOwner\n  alias Local = Path\nend\n"},
-      {"top_level", "alias Local = Path\n"},
       {"enum", "enum AliasOwner : UInt8\n  alias Local = Path\nend\n"},
       {"method", "module AliasOwner\n  def run\n    alias Local = Path\n  end\nend\n"},
       {"control", "module AliasOwner\n  if true\n    alias Local = Path\n  end\nend\n"},
-      {"visibility", "module AliasOwner\n  private alias Local = Path\nend\n"},
     }.each_with_index do |row, index|
       module_alias_owner_expect_denied(row[1], "parser_owner_denial_#{row[0]}_#{index}")
     end

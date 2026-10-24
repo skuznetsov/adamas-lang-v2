@@ -247,15 +247,107 @@ describe "direct ModuleDef type-alias syntax" do
     qualified_segments[2].span.end_byte.should eq(qualified_start + 20)
   end
 
-  it "does not admit aliases outside a direct ModuleDef member slot" do
+  it "authenticates aliases under abstract ClassDef owners from the full source prefix" do
+    {
+      {"abstract_direct", "abstract class AliasOwner\n  alias Local = Path\nend\n", false},
+      {"abstract_private", "abstract class AliasOwner\n  private alias Local = Path\nend\n", true},
+    }.each do |key, source, visible|
+      result = module_alias_syntax_result(source, key)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      owner = tree.resolve(tree.root)
+      owner.kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef), key
+      owner.is_abstract.should be_true, key
+      body = tree.resolve(owner.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody), key
+      declaration = tree.resolve(body.children.first)
+      if visible
+        declaration.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier), key
+        declaration.visibility.should eq(AdamasV2::DeclarationVisibility::Private), key
+        declaration = tree.resolve(declaration.children.first)
+      end
+      declaration.kind.to_s.should eq("TypeAlias"), key
+      module_alias_syntax_assert_span(tree, source, owner, source.lines.first + "\n  alias Local = Path\nend", key) unless visible
+    end
+  end
+
+  it "admits one shared alias declaration under root, module, class, and struct owners" do
     cases = [
-      {"class", "class AliasOwner\n  alias Local = %RHS%\nend\n"},
-      {"struct", "struct AliasOwner\n  alias Local = %RHS%\nend\n"},
-      {"top_level", "alias Local = %RHS%\n"},
+      {"root", "alias RootType = RootTarget\n", false},
+      {"root_private", "private alias RootType = RootTarget\n", true},
+      {"module", "module AliasOwner\n  alias Local = Path\nend\n", false},
+      {"module_protected", "module AliasOwner\n  protected alias Local = Path\nend\n", true},
+      {"class", "class AliasOwner\n  alias Local = Path\nend\n", false},
+      {"class_private", "class AliasOwner\n  private alias Local = Path\nend\n", true},
+      {"struct", "struct AliasOwner\n  alias Local = Path\nend\n", false},
+      {"struct_protected", "struct AliasOwner\n  protected alias Local = Path\nend\n", true},
+    ]
+
+    cases.each do |key, source, wrapped|
+      result = module_alias_syntax_result(source, "shared_owner_#{key}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+      declaration = tree.nodes.find { |node| node.kind.to_s == "TypeAlias" }.not_nil!
+      declaration.children.size.should eq(2), key
+      module_alias_syntax_assert_path(tree, source, declaration.children.first, key.starts_with?("root") ? "RootType" : "Local", key)
+      module_alias_syntax_assert_span(tree, source, declaration, key.starts_with?("root") ? "alias RootType = RootTarget" : "alias Local = Path", key)
+      rhs = tree.resolve(declaration.children.last)
+      rhs.kind.should eq(AdamasV2::SyntaxNodeKind::Path), key
+
+      member = if wrapped
+                 wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+                 wrapper.children.should eq([declaration.ref]), key
+                 wrapper.span.end_byte.should eq(declaration.span.end_byte), key
+                 module_alias_syntax_assert_span(
+                   tree,
+                   source,
+                   wrapper,
+                   "#{key.includes?("protected") ? "protected" : "private"} #{String.new(source.to_slice[declaration.span.start_byte.to_i...declaration.span.end_byte.to_i])}",
+                   key
+                 )
+                 wrapper
+               else
+                 declaration
+               end
+
+      if key.starts_with?("root")
+        tree.root.should eq(member.ref), key
+      else
+        owner = tree.resolve(tree.root)
+        expected_owner = key.starts_with?("module") ? AdamasV2::SyntaxNodeKind::ModuleDef : AdamasV2::SyntaxNodeKind::ClassDef
+        owner.kind.should eq(expected_owner), key
+        owner.is_struct.should eq(key.starts_with?("struct")), key
+        body = tree.resolve(owner.children.last)
+        body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody), key
+        body.children.should eq([member.ref]), key
+      end
+    end
+  end
+
+  it "authenticates aliases as direct children of the root Expressions list" do
+    source = "alias First = A\nalias Second = B\n"
+    result = module_alias_syntax_result(source, "root_expressions_aliases")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    root = tree.resolve(tree.root)
+    root.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    aliases = root.children.map { |ref| tree.resolve(ref) }
+    aliases.map(&.kind).should eq([AdamasV2::SyntaxNodeKind::TypeAlias, AdamasV2::SyntaxNodeKind::TypeAlias])
+    aliases.map { |node| tree.resolve(node.children.first).children.map { |ref| tree.resolve(ref).name.not_nil! }.first }
+      .should eq(["First", "Second"])
+    module_alias_syntax_assert_span(tree, source, aliases[0], "alias First = A", "first_root_alias")
+    module_alias_syntax_assert_span(tree, source, aliases[1], "alias Second = B", "second_root_alias")
+  end
+
+  it "does not admit aliases outside measured root and nominal declaration slots" do
+    cases = [
       {"enum", "enum AliasOwner : UInt8\n  alias Local = %RHS%\nend\n"},
+      {"enum_private", "enum AliasOwner : UInt8\n  private alias Local = %RHS%\nend\n"},
+      {"enum_private", "enum AliasOwner : UInt8\n  private alias Local = %RHS%\nend\n"},
       {"method", "module AliasOwner\n  def run\n    alias Local = %RHS%\n  end\nend\n"},
       {"control", "module AliasOwner\n  if true\n    alias Local = %RHS%\n  end\nend\n"},
-      {"visibility", "module AliasOwner\n  private alias Local = %RHS%\nend\n"},
     ]
     rhs_forms = [{"path", "Path"}, {"flat_union", "Path | String"}]
 

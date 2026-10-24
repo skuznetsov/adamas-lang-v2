@@ -135,7 +135,7 @@ module AdamasV2
       validate_method_signature_body_separators!
       MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
 
-      TypeAliasOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
+      TypeAliasOwnershipValidator.new(@revision, @root, @nodes).validate_ownership!(parent_index)
 
       named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, @nodes)
       nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index)
