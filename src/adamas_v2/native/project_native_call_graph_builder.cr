@@ -34,33 +34,14 @@ module AdamasV2
     end
   end
 
-  private class ProjectNativeCallGraphQueuedCallable
-    getter shape : ProjectNativeCallGraphSourceShape
-    getter reference : FunctionRef | NominalStaticMethodRef
-    getter declaration : ProjectHirNodeHandle
-    getter body : ProjectHirNodeHandle
-    getter parameters : Array(ScalarParameter)
-    getter parameter_types : Array(ScalarValueType)
-    getter result_type : ScalarValueType
-
-    def initialize(
-      @shape : ProjectNativeCallGraphSourceShape,
-      @reference : FunctionRef | NominalStaticMethodRef,
-      @declaration : ProjectHirNodeHandle,
-      @body : ProjectHirNodeHandle,
-      parameters : Array(ScalarParameter),
-      parameter_types : Array(ScalarValueType),
-      @result_type : ScalarValueType,
-    )
-      @parameters = parameters.dup
-      @parameter_types = parameter_types.dup
-    end
-  end
+  alias ProjectNativeCallGraphDemandKey = Tuple(SourceUnitKey, NodeRef, Array(ScalarValueType))
 
   # Selects only a source-shaped graph profile before lowering. Once selected,
   # every lowering, selection, reconciliation, and publication failure is
   # terminal; there is deliberately no legacy retry in this builder.
   class ProjectNativeCallGraphBuilder
+    MAX_ACTIVE_DEMANDS = 64
+
     @origins : ProjectSourceOrigins
     @bridge : ProjectHirNativeSourceBridge
     @index : ProjectCallableIndex
@@ -69,8 +50,8 @@ module AdamasV2
     @budget : ScalarCompileBudget
     @function_owner : FunctionProgramOwner
     @method_owner : NominalStaticMethodTableOwner
-    @queued_by_source : Hash(Tuple(SourceUnitKey, NodeRef), ProjectNativeCallGraphQueuedCallable)
-    @pending : Array(ProjectNativeCallGraphQueuedCallable)
+    @callables_by_demand : Hash(ProjectNativeCallGraphDemandKey, ProjectNativeCallGraphCallable)
+    @active_demands : Set(ProjectNativeCallGraphDemandKey)
     @entries : Array(ProjectNativeCallGraphCallable)
     @next_function_slot : Int64
     @next_method_slot : Int64
@@ -85,8 +66,8 @@ module AdamasV2
     )
       @function_owner = FunctionProgramOwner.issue
       @method_owner = NominalStaticMethodTableOwner.issue
-      @queued_by_source = {} of Tuple(SourceUnitKey, NodeRef) => ProjectNativeCallGraphQueuedCallable
-      @pending = [] of ProjectNativeCallGraphQueuedCallable
+      @callables_by_demand = {} of ProjectNativeCallGraphDemandKey => ProjectNativeCallGraphCallable
+      @active_demands = Set(ProjectNativeCallGraphDemandKey).new
       @entries = [] of ProjectNativeCallGraphCallable
       @next_function_slot = 0_i64
       @next_method_slot = 0_i64
@@ -164,17 +145,10 @@ module AdamasV2
         return refused(NativeDiagnosticCode::InvalidType, "selected graph main expression must produce Int32", root_span)
       end
 
-      cursor = 0
-      while cursor < @pending.size
-        queued = @pending[cursor]
-        cursor += 1
-        lower_callable!(queued)
-      end
-
       case reconciliation = @session.finish
       when ProjectCallableBatchReconciled
         # Reconciliation certifies only raw declaration-hook coverage. The
-        # worklist above separately checks every emitted body and call edge.
+        # demand traversal above separately checks every emitted body and call edge.
         reconciliation.raw_coverage_state
       when ProjectCallableBatchBlocked
         return refused(
@@ -215,8 +189,8 @@ module AdamasV2
     end
 
     private def source_resolver(origin : ProjectSourceOrigin) : ProjectNativeCallGraphSourceResolver
-      registration = ->(found : ProjectCallableLookupFound, site : ProjectDeclarationCallSite) do
-        register_target(found, site)
+      registration = ->(found : ProjectCallableLookupFound, site : ProjectDeclarationCallSite, argument_types : Array(ScalarValueType)) do
+        register_target(found, site, argument_types)
       end
       ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration)
     end
@@ -224,7 +198,8 @@ module AdamasV2
     private def register_target(
       found : ProjectCallableLookupFound,
       site : ProjectDeclarationCallSite,
-    ) : ScalarCallTarget
+      actual_types : Array(ScalarValueType),
+    ) : ScalarSourceCallResolution
       @budget.consume!(site.call_span)
       native = @bridge.to_native(found.declaration)
       origin = @origins.origin_for(native.unit_key) || abort!(NativeDiagnosticCode::InvalidScalarTree, "selected graph declaration is outside the sealed source closure", site.call_span)
@@ -236,12 +211,25 @@ module AdamasV2
         abort!(NativeDiagnosticCode::InvalidType, "ambiguous graph callable declaration family", site.call_span)
       end
 
-      key = shape.key
-      if queued = @queued_by_source[key]?
-        return ScalarCallTarget.new(queued.reference)
+      parameters, parameter_types, declared_result_type = checked_signature(shape, found, site)
+      unless actual_types == parameter_types
+        abort!(NativeDiagnosticCode::InvalidType, "checked actual types differ from graph callable formals", site.call_span)
+      end
+      key = {shape.origin.unit_key, shape.definition_ref, parameter_types.dup}
+      if callable = @callables_by_demand[key]?
+        return source_resolution(callable)
+      end
+      if @active_demands.includes?(key)
+        abort!(NativeDiagnosticCode::InvalidScalarTree, "graph recursive callable cycle is outside the initial profile", site.call_span)
+      end
+      if @active_demands.size >= MAX_ACTIVE_DEMANDS
+        abort!(
+          NativeDiagnosticCode::BudgetExceeded,
+          "graph callable elaboration depth exceeds #{MAX_ACTIVE_DEMANDS} active bodies",
+          site.call_span,
+        )
       end
 
-      parameters, parameter_types, result_type = checked_signature(shape, found, site)
       reference = case shape.kind
                   when ProjectNativeCallGraphCallableKind::Function
                     slot = @next_function_slot
@@ -256,31 +244,48 @@ module AdamasV2
                   end
       declaration = found.declaration
       body = @bridge.to_hir(origin.ref(shape.body_ref))
-      entry = ProjectNativeCallGraphQueuedCallable.new(
-        shape,
-        reference,
-        declaration,
-        body,
-        parameters,
-        parameter_types,
-        result_type,
-      )
       @budget.consume!(site.call_span, 2)
-      @queued_by_source[key] = entry
-      @pending << entry
-      ScalarCallTarget.new(reference)
+      @active_demands << key
+      begin
+        entry = lower_callable!(
+          shape,
+          reference,
+          declaration,
+          body,
+          parameters,
+          parameter_types,
+          declared_result_type,
+        )
+        @callables_by_demand[key] = entry
+        @entries << entry
+        source_resolution(entry)
+      ensure
+        @active_demands.delete(key)
+      end
     end
 
     private def checked_signature(
       shape : ProjectNativeCallGraphSourceShape,
       found : ProjectCallableLookupFound,
       site : ProjectDeclarationCallSite,
-    ) : Tuple(Array(ScalarParameter), Array(ScalarValueType), ScalarValueType)
+    ) : Tuple(Array(ScalarParameter), Array(ScalarValueType), ScalarValueType?)
       tree = shape.origin.tree
       signature = tree.resolve(shape.signature_ref)
-      declared_result = tree.resolve(shape.result_ref)
-      unless explicit_int32?(tree, declared_result) && found.result_type.int32?
-        abort!(NativeDiagnosticCode::InvalidType, "graph callable result must be explicit ::Int32", site.call_span)
+      declared_result_type = shape.result_ref.try do |result_ref|
+        result_node = tree.resolve(result_ref)
+        type = if explicit_int32?(tree, result_node)
+                 ScalarValueType::Int32
+               elsif explicit_bool?(tree, result_node)
+                 ScalarValueType::Bool
+               else
+                 abort!(NativeDiagnosticCode::InvalidType, "graph callable result annotation must be explicit ::Int32 or ::Bool", site.call_span)
+               end
+        semantic_type = found.result_type.try { |value| scalar_type(value, site.call_span) }
+        abort!(NativeDiagnosticCode::InvalidType, "semantic and source graph result annotations differ", site.call_span) unless semantic_type == type
+        type
+      end
+      if shape.result_ref.nil? && found.result_type
+        abort!(NativeDiagnosticCode::InvalidType, "semantic result annotation is absent from the exact source declaration", site.call_span)
       end
       unless shape.parameter_refs.size == found.argument_types.size && found.argument_types.all?(&.int32?)
         abort!(NativeDiagnosticCode::InvalidType, "graph callable formals must be ordinary explicit ::Int32", site.call_span)
@@ -290,7 +295,7 @@ module AdamasV2
       scalar_types = [] of ScalarValueType
       shape.parameter_refs.each_with_index do |parameter_ref, index|
         parameter = tree.resolve(parameter_ref)
-        is_method = shape.kind.method?
+        is_method = shape.kind.method? || shape.root_method
         valid_parameter_kind = is_method ? parameter.kind.method_parameter? : parameter.kind.parameter?
         unless valid_parameter_kind && parameter.children.size == 1 && explicit_int32?(tree, tree.resolve(parameter.children.first))
           abort!(NativeDiagnosticCode::InvalidType, "graph callable formals must be ordinary explicit ::Int32", parameter.span)
@@ -304,13 +309,20 @@ module AdamasV2
         scalar_types << ScalarValueType::Int32
         abort!(NativeDiagnosticCode::InvalidType, "semantic and source graph formal types differ", site.call_span) unless found.argument_types[index].int32?
       end
-      {parameters, scalar_types, ScalarValueType::Int32}
+      {parameters, scalar_types, declared_result_type}
     rescue ArgumentError | IndexError
       abort!(NativeDiagnosticCode::InvalidScalarTree, "graph callable signature is not owned by its exact source origin", site.call_span)
     end
 
-    private def lower_callable!(queued : ProjectNativeCallGraphQueuedCallable) : Nil
-      shape = queued.shape
+    private def lower_callable!(
+      shape : ProjectNativeCallGraphSourceShape,
+      reference : FunctionRef | NominalStaticMethodRef,
+      declaration : ProjectHirNodeHandle,
+      body_handle : ProjectHirNodeHandle,
+      parameters : Array(ScalarParameter),
+      parameter_types : Array(ScalarValueType),
+      declared_result_type : ScalarValueType?,
+    ) : ProjectNativeCallGraphCallable
       origin = shape.origin
       body_node = origin.tree.resolve(shape.body_ref)
       roots = body_expression_roots(origin, body_node)
@@ -319,7 +331,7 @@ module AdamasV2
         origin.tree,
         roots,
         sequence_span(origin, roots, body_node.span),
-        queued.parameters,
+        parameters,
         budget: @budget,
         source_call_resolver: resolver,
       )
@@ -328,19 +340,31 @@ module AdamasV2
         diagnostic = lowered.diagnostic || NativeDiagnostic.new(NativeDiagnosticCode::InvalidScalarTree, "graph callable body lowering returned no scalar tree", body_node.span)
         raise ScalarCallResolutionError.new(diagnostic)
       end
-      unless body.not_nil!.result_type == queued.result_type
-        abort!(NativeDiagnosticCode::InvalidType, "graph callable body result differs from its declared ::Int32 result", body_node.span)
+      actual_result_type = body.not_nil!.result_type
+      unless actual_result_type.int32? || actual_result_type.bool?
+        abort!(NativeDiagnosticCode::InvalidType, "graph callable body must infer Int32 or Bool", body_node.span)
+      end
+      if declared_result_type && declared_result_type.not_nil! != actual_result_type
+        abort!(NativeDiagnosticCode::InvalidType, "graph callable body result differs from its explicit result annotation", body_node.span)
       end
       @budget.consume!(body_node.span)
-      @entries << ProjectNativeCallGraphCallable.issue(
-        queued.reference,
-        queued.declaration,
+      ProjectNativeCallGraphCallable.issue(
+        reference,
+        declaration,
         origin,
-        queued.declaration,
-        queued.body,
+        declaration,
+        body_handle,
         body.not_nil!,
-        queued.parameter_types,
-        queued.result_type,
+        parameter_types,
+        actual_result_type,
+      )
+    end
+
+    private def source_resolution(entry : ProjectNativeCallGraphCallable) : ScalarSourceCallResolution
+      ScalarSourceCallResolution.new(
+        ScalarCallTarget.new(entry.reference),
+        entry.parameter_types,
+        entry.result_type,
       )
     end
 
@@ -355,7 +379,7 @@ module AdamasV2
              end
       refs.reject do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
+        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
       end
     end
 
@@ -379,6 +403,23 @@ module AdamasV2
       node.kind.path? && node.path_is_absolute && node.children.size == 1 &&
         tree.resolve(node.children.first).kind.path_segment? &&
         tree.resolve(node.children.first).name == "Int32"
+    end
+
+    private def explicit_bool?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      node.kind.path? && node.path_is_absolute && node.children.size == 1 &&
+        tree.resolve(node.children.first).kind.path_segment? &&
+        tree.resolve(node.children.first).name == "Bool"
+    end
+
+    private def scalar_type(type : ProjectCallableScalarType, span : SourceSpan) : ScalarValueType
+      case type
+      when ProjectCallableScalarType::Int32
+        ScalarValueType::Int32
+      when ProjectCallableScalarType::Bool
+        ScalarValueType::Bool
+      else
+        abort!(NativeDiagnosticCode::InvalidType, "graph callable has an unsupported declared result type", span)
+      end
     end
 
     private def abort!(code : NativeDiagnosticCode, message : String, span : SourceSpan?) : NoReturn

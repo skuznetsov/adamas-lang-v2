@@ -2,12 +2,15 @@ require "set"
 
 module AdamasV2
   class ScalarCompileBudget
-    MAX_ITEMS = 100_000
+    MAX_ITEMS              = 100_000
+    MAX_ACTIVE_LOWER_NODES =     512
 
     @used : Int32
+    @active_lower_nodes : Int32
 
     def initialize
       @used = 0
+      @active_lower_nodes = 0
     end
 
     def consume!(span : SourceSpan, count : Int32 = 1) : Nil
@@ -20,13 +23,33 @@ module AdamasV2
     def used : Int32
       @used
     end
+
+    # Bound the combined recursive descent through source expressions and
+    # callable demands. Graph-demanded lowerers share this budget, so nested
+    # bodies consume the same active-depth allowance.
+    def enter_lower_node!(span : SourceSpan) : Nil
+      if @active_lower_nodes >= MAX_ACTIVE_LOWER_NODES
+        raise ScalarBudgetExceeded.new(span, "active scalar lower-node depth exceeds #{MAX_ACTIVE_LOWER_NODES}")
+      end
+
+      @active_lower_nodes += 1
+    end
+
+    def leave_lower_node! : Nil
+      raise ArgumentError.new("active scalar lower-node count underflow") unless @active_lower_nodes > 0
+
+      @active_lower_nodes -= 1
+    end
   end
 
   class ScalarBudgetExceeded < Exception
     getter range : SourceSpan
 
-    def initialize(@range : SourceSpan)
-      super("aggregate scalar function compilation budget exceeded")
+    def initialize(
+      @range : SourceSpan,
+      message : String = "aggregate scalar function compilation budget exceeded",
+    )
+      super(message)
     end
   end
 

@@ -21,7 +21,8 @@ module AdamasV2
     getter owner_definition_ref : NodeRef?
     getter owner_header_supported : Bool
     getter parameter_refs : Array(NodeRef)
-    getter result_ref : NodeRef
+    getter result_ref : NodeRef?
+    getter root_method : Bool
 
     def initialize(
       @origin : ProjectSourceOrigin,
@@ -33,8 +34,9 @@ module AdamasV2
       owner_path_names : Array(String),
       @owner_definition_ref : NodeRef?,
       parameter_refs : Array(NodeRef),
-      @result_ref : NodeRef,
+      @result_ref : NodeRef?,
       @owner_header_supported : Bool = true,
+      @root_method : Bool = false,
     )
       @name = String.new(name.to_slice)
       @owner_path_names = owner_path_names.map { |value| String.new(value.to_slice) }
@@ -46,9 +48,9 @@ module AdamasV2
     end
   end
 
-  # A syntax-only profile witness. It selects graph mode from an explicit
-  # absolute ::Int32 result declaration reached syntactically from main; it
-  # does not inspect or predict body validity.
+  # A syntax-only profile witness. It selects graph mode from a reachable
+  # callable with explicit ::Int32 formals and an optional supported result
+  # annotation; actual results are established only by checked body lowering.
   class ProjectNativeCallGraphShapeProbe
     @shapes : Array(ProjectNativeCallGraphSourceShape)
 
@@ -67,6 +69,10 @@ module AdamasV2
           case node.kind
           when .function_def?
             if shape = function_shape(origin, node)
+              shapes << shape
+            end
+          when .method_def?
+            if shape = root_method_shape(origin, node)
               shapes << shape
             end
           when .class_def?
@@ -89,14 +95,14 @@ module AdamasV2
           case call.call_form
           when CallForm::ParenthesizedDirect
             @shapes.any? do |shape|
-              shape.kind.function? && shape.owner_path_names.empty? && shape.name == name && explicit_int32_result?(shape)
+              shape.kind.function? && shape.owner_path_names.empty? && shape.name == name && typed_graph_signature?(shape)
             end
           when CallForm::ReceiverParenthesized
             receiver = call.children.first?.try { |child| root.tree.resolve(child) }
             receiver_names = receiver.try { |node| path_names(root.tree, node) }
             next false unless receiver_names
             @shapes.any? do |shape|
-              shape.kind.method? && shape.name == name && shape.owner_path_names == receiver_names && explicit_int32_result?(shape)
+              shape.kind.method? && shape.name == name && shape.owner_path_names == receiver_names && typed_graph_signature?(shape)
             end
           else
             false
@@ -186,6 +192,46 @@ module AdamasV2
       nil
     end
 
+    private def self.root_method_shape(
+      origin : ProjectSourceOrigin,
+      definition : SyntaxNode,
+    ) : ProjectNativeCallGraphSourceShape?
+      return nil unless definition.name && definition.children.size == 2 && !definition.path_is_absolute &&
+                        definition.visibility.nil? && !definition.is_abstract
+      tree = origin.tree
+      signature = tree.resolve(definition.children.first)
+      body = tree.resolve(definition.children.last)
+      return nil unless signature.kind.method_signature? && body.kind.method_body?
+      signature_children = signature.children.dup
+      parameter_refs = [] of NodeRef
+      signature_children.each do |ref|
+        break unless tree.resolve(ref).kind.method_parameter?
+        parameter_refs << ref
+      end
+      result_ref = if parameter_refs.size < signature_children.size
+                     return nil unless parameter_refs.size + 1 == signature_children.size
+                     signature_children.last
+                   else
+                     nil
+                   end
+      ProjectNativeCallGraphSourceShape.new(
+        origin,
+        definition.ref,
+        signature.ref,
+        body.ref,
+        ProjectNativeCallGraphCallableKind::Function,
+        definition.name.not_nil!,
+        [] of String,
+        nil,
+        parameter_refs,
+        result_ref,
+        true,
+        true,
+      )
+    rescue ArgumentError | IndexError
+      nil
+    end
+
     private def self.collect_module_children(
       origin : ProjectSourceOrigin,
       module_node : SyntaxNode,
@@ -238,7 +284,18 @@ module AdamasV2
         body = tree.resolve(method_children.last)
         next unless signature.kind.method_signature? && body.kind.method_body?
         signature_children = signature.children
-        next if signature_children.empty? || signature_children.any? { |ref| tree.resolve(ref).kind.type_parameter_list? }
+        next if signature_children.any? { |ref| tree.resolve(ref).kind.type_parameter_list? }
+        parameter_refs = [] of NodeRef
+        signature_children.each do |ref|
+          break unless tree.resolve(ref).kind.method_parameter?
+          parameter_refs << ref
+        end
+        result_ref = if parameter_refs.size < signature_children.size
+                       next unless parameter_refs.size + 1 == signature_children.size
+                       signature_children.last
+                     else
+                       nil
+                     end
         method_name = method.name
         next unless method_name
         shapes << ProjectNativeCallGraphSourceShape.new(
@@ -250,8 +307,8 @@ module AdamasV2
           method_name.not_nil!,
           class_path.not_nil!,
           class_node.ref,
-          signature_children[0...-1],
-          signature_children.last,
+          parameter_refs,
+          result_ref,
           namespace_header_supported && simple_relative_header?(tree, class_node),
         )
       end
@@ -301,7 +358,7 @@ module AdamasV2
              end
       refs.select do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.class_def? || node.kind.module_def?
+        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def?
       end
     end
 
@@ -317,11 +374,23 @@ module AdamasV2
       nil
     end
 
-    private def explicit_int32_result?(shape : ProjectNativeCallGraphSourceShape) : Bool
-      node = shape.origin.tree.resolve(shape.result_ref)
+    private def typed_graph_signature?(shape : ProjectNativeCallGraphSourceShape) : Bool
+      tree = shape.origin.tree
+      return false unless shape.parameter_refs.all? do |ref|
+                            parameter = tree.resolve(ref)
+                            parameter_type = parameter.children.first?.try { |type_ref| tree.resolve(type_ref) }
+                            parameter_type && absolute_scalar_type?(tree, parameter_type.not_nil!, "Int32")
+                          end
+      return true unless result_ref = shape.result_ref
+      result = tree.resolve(result_ref.not_nil!)
+      absolute_scalar_type?(tree, result, "Int32") || absolute_scalar_type?(tree, result, "Bool")
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def absolute_scalar_type?(tree : SyntaxTree, node : SyntaxNode, name : String) : Bool
       node.kind.path? && node.path_is_absolute && node.children.size == 1 &&
-        shape.origin.tree.resolve(node.children.first).kind.path_segment? &&
-        shape.origin.tree.resolve(node.children.first).name == "Int32"
+        tree.resolve(node.children.first).kind.path_segment? && tree.resolve(node.children.first).name == name
     rescue ArgumentError | IndexError
       false
     end
@@ -329,14 +398,14 @@ module AdamasV2
     private def root_declarations(origin : ProjectSourceOrigin) : Array(NodeRef)
       top_refs(origin).select do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.class_def? || node.kind.module_def?
+        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def?
       end
     end
 
     private def root_runtime_refs(origin : ProjectSourceOrigin) : Array(NodeRef)
       top_refs(origin).reject do |ref|
         node = origin.tree.resolve(ref)
-        node.kind.function_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
+        node.kind.function_def? || node.kind.method_def? || node.kind.class_def? || node.kind.module_def? || node.kind.require?
       end
     end
 

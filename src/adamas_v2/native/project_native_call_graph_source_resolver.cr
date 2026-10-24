@@ -3,12 +3,13 @@ require "./project_hir_native_source_bridge"
 require "./scalar_source_call_resolver"
 
 module AdamasV2
-  # Registers a selected declaration with the one graph worklist that owns
-  # dense function/method references and body traversal.
+  # Registers a selected declaration with the one graph builder that owns
+  # dense references, body checking, and memoized result types.
   alias ProjectNativeCallGraphTargetRegistration = Proc(
     ProjectCallableLookupFound,
     ProjectDeclarationCallSite,
-    ScalarCallTarget,
+    Array(ScalarValueType),
+    ScalarSourceCallResolution,
   )
 
   # Origin-bound adapter between checked scalar lowering and the immutable
@@ -52,12 +53,12 @@ module AdamasV2
       demand = argument_types.map { |type| callable_type(type, site.call_span) }
       case selection = @session.select(site, demand)
       when ProjectCallableLookupFound
-        target = @target_registration.call(selection, site)
-        ScalarSourceCallResolution.new(
-          target,
-          selection.argument_types.map { |type| scalar_type(type, site.call_span) },
-          scalar_type(selection.result_type, site.call_span)
-        )
+        resolution = @target_registration.call(selection, site, argument_types)
+        expected_parameters = selection.argument_types.map { |type| scalar_type(type, site.call_span) }
+        unless resolution.parameter_types == expected_parameters
+          refuse(NativeDiagnosticCode::InvalidType, "checked body formal types differ from selected source signature", site.call_span)
+        end
+        resolution
       when ProjectCallableLookupAbsent
         if selection.known_candidate_count > 0
           refuse(NativeDiagnosticCode::InvalidType, "checked call argument types do not match a captured source signature", site.call_span)

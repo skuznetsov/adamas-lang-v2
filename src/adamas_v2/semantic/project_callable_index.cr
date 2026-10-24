@@ -5,12 +5,12 @@ module AdamasV2
   private class ProjectCallableCandidate
     getter event : ProjectDeclarationEvent
     getter argument_types : Array(ProjectCallableScalarType)
-    getter result_type : ProjectCallableScalarType
+    getter result_type : ProjectCallableScalarType?
 
     def initialize(
       @event : ProjectDeclarationEvent,
       argument_types : Array(ProjectCallableScalarType),
-      @result_type : ProjectCallableScalarType,
+      @result_type : ProjectCallableScalarType?,
     )
       @argument_types = argument_types.dup
     end
@@ -284,11 +284,8 @@ module AdamasV2
 
       candidates = [] of ProjectCallableCandidate
       root_named_events.each do |event|
-        return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.declaration_kind.function? &&
-                                                                                  event.syntax_kind.function_def? && event.callable_owner_category.root? && event.lexical_owner.nil? &&
-                                                                                  event.lexical_owner_namespace.id == root_namespace.id && event.visibility.public? &&
-                                                                                  event.generic_parameter_list.nil?
-        candidate = candidate_for_function(event)
+        return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless root_callable_event?(event, root_namespace)
+        candidate = candidate_for_root_callable(event)
         return unknown(ProjectCallableUnknownReason::UnsupportedTypeIdentity) unless candidate
         candidates << candidate.not_nil!
       end
@@ -306,9 +303,7 @@ module AdamasV2
         if callable = site.enclosing_callable
           return false unless site.enclosing_callable_category.root?
           event = @events_by_source_ref[callable.source_ref]?
-          return false unless event && event.not_nil!.declaration_kind.function? &&
-                              event.not_nil!.syntax_kind.function_def? && event.not_nil!.callable_owner_category.root? &&
-                              event.not_nil!.lexical_owner.nil? && event.not_nil!.lexical_owner_namespace.id == root_namespace.id
+          return false unless event && root_callable_event?(event.not_nil!, root_namespace)
         else
           return false unless site.enclosing_callable_category.not_callable?
         end
@@ -612,13 +607,17 @@ module AdamasV2
       return nil unless signature.not_nil!.kind.method_signature?
       return nil unless signature_handle.not_nil!.source_ref.node_ref == method_children[1]
 
-      signature_children = signature.not_nil!.children
-      return nil if signature_children.empty?
-      result_ref = signature_children.pop
-      result_handle = child_handle(signature_handle.not_nil!, tree, result_ref)
-      return nil unless result_handle
-      result_type = scalar_type_for_absolute_path(result_handle.not_nil!)
-      return nil unless result_type
+      signature_children = signature.not_nil!.children.dup
+      result_ref = if signature_children.last?.try { |ref| !tree.resolve(ref).kind.method_parameter? }
+                     signature_children.pop
+                   else
+                     nil
+                   end
+      result_type = result_ref.try do |ref|
+        result_handle = child_handle(signature_handle.not_nil!, tree, ref)
+        return nil unless result_handle
+        scalar_type_for_absolute_path(result_handle.not_nil!) || return nil
+      end
 
       parameter_types = [] of ProjectCallableScalarType
       signature_children.each do |parameter_ref|
@@ -637,36 +636,51 @@ module AdamasV2
         parameter_types << parameter_type.not_nil!
       end
 
-      ProjectCallableCandidate.new(event, parameter_types, result_type.not_nil!)
+      ProjectCallableCandidate.new(event, parameter_types, result_type)
     end
 
-    private def candidate_for_function(event : ProjectDeclarationEvent) : ProjectCallableCandidate?
+    private def root_callable_event?(event : ProjectDeclarationEvent, root_namespace : ProjectNominalNamespaceRef) : Bool
+      return false unless event.callable_owner_category.root? && event.lexical_owner.nil? &&
+                          event.lexical_owner_namespace.id == root_namespace.id && event.visibility.public? &&
+                          event.generic_parameter_list.nil?
+      (event.declaration_kind.function? && event.syntax_kind.function_def? && event.receiver_category.none?) ||
+        (event.declaration_kind.method? && event.syntax_kind.method_def? && event.receiver_category.none?)
+    end
+
+    private def candidate_for_root_callable(event : ProjectDeclarationEvent) : ProjectCallableCandidate?
       definition = resolve(event.declaration)
       signature_handle = event.signature
       return nil unless definition && signature_handle
       signature = resolve(signature_handle.not_nil!)
       return nil unless signature
-      return nil unless definition.not_nil!.kind.function_def? && definition.not_nil!.children.size == 2
-      definition_children = definition.not_nil!.children
       tree = @sources.tree_for(event.declaration.source_ref.unit_key)
-      body = tree.resolve(definition_children.last)
-      return nil unless body.kind.function_body? && signature.not_nil!.kind.function_signature?
-      return nil unless signature_handle.not_nil!.source_ref.node_ref == definition_children.first
+      definition_node = definition.not_nil!
+      signature_node = signature.not_nil!
+      is_function = definition_node.kind.function_def? && event.declaration_kind.function? && definition_node.children.size == 2
+      is_root_method = definition_node.kind.method_def? && event.declaration_kind.method? && definition_node.children.size == 2
+      return nil unless is_function || is_root_method
+      signature_kind = is_function ? signature_node.kind.function_signature? : signature_node.kind.method_signature?
+      body = tree.resolve(definition_node.children.last)
+      body_kind = is_function ? body.kind.function_body? : body.kind.method_body?
+      return nil unless signature_kind && body_kind && signature_handle.not_nil!.source_ref.node_ref == definition_node.children.first
 
-      signature_children = signature.not_nil!.children
-      return nil if signature_children.empty?
-      result_ref = signature_children.pop
-      result_handle = child_handle(signature_handle.not_nil!, tree, result_ref)
-      return nil unless result_handle
-      result_type = scalar_type_for_absolute_path(result_handle.not_nil!)
-      return nil unless result_type
+      signature_children = signature_node.children.dup
+      parameter_kind = is_function ? SyntaxNodeKind::Parameter : SyntaxNodeKind::MethodParameter
+      has_result = signature_children.last?.try { |ref| !tree.resolve(ref).kind.in?(SyntaxNodeKind::Parameter, SyntaxNodeKind::MethodParameter) } || false
+      result_ref = has_result ? signature_children.pop : nil
+      return nil if is_function && result_ref.nil?
+      result_type = result_ref.try do |ref|
+        handle = child_handle(signature_handle.not_nil!, tree, ref)
+        return nil unless handle
+        scalar_type_for_absolute_path(handle.not_nil!) || return nil
+      end
 
       parameter_types = [] of ProjectCallableScalarType
       signature_children.each do |parameter_ref|
         parameter_handle = child_handle(signature_handle.not_nil!, tree, parameter_ref)
         return nil unless parameter_handle
         parameter = resolve(parameter_handle.not_nil!)
-        return nil unless parameter && parameter.not_nil!.kind.parameter?
+        return nil unless parameter && parameter.not_nil!.kind == parameter_kind
         return nil unless parameter.not_nil!.name && !parameter.not_nil!.name.not_nil!.empty?
         return nil unless parameter.not_nil!.external_parameter_name.nil?
         type_refs = parameter.not_nil!.children
@@ -677,8 +691,9 @@ module AdamasV2
         return nil unless parameter_type
         parameter_types << parameter_type.not_nil!
       end
-
-      ProjectCallableCandidate.new(event, parameter_types, result_type.not_nil!)
+      ProjectCallableCandidate.new(event, parameter_types, result_type)
+    rescue ArgumentError | IndexError
+      nil
     end
 
     private def scalar_type_for_absolute_path(handle : ProjectHirNodeHandle) : ProjectCallableScalarType?

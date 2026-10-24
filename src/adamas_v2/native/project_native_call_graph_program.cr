@@ -249,7 +249,7 @@ module AdamasV2
       body.validate!
       raise ArgumentError.new("graph callable body result differs from checked result type") unless body.result_type == entry.result_type
       raise ArgumentError.new("graph callable formals must be ordinary Int32") unless entry.parameter_types.all?(&.int32?)
-      raise ArgumentError.new("graph callable result must be Int32") unless entry.result_type.int32?
+      raise ArgumentError.new("graph callable result must be Int32 or Bool") unless entry.result_type.int32? || entry.result_type.bool?
       local_types = body.local_types
       raise ArgumentError.new("graph callable body has fewer locals than parameters") if local_types.size < entry.parameter_count
       entry.parameter_types.each_with_index do |type, index|

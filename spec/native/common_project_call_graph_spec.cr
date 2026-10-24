@@ -75,7 +75,11 @@ private class ProjectCallGraphWorkspace
   end
 end
 
-private def project_call_graph_parse(workspace : ProjectCallGraphWorkspace) : AdamasV2::ParsedSourceSnapshot
+private def project_call_graph_parse(
+  workspace : ProjectCallGraphWorkspace,
+  max_file_bytes : Int64 = 16_384_i64,
+  max_aggregate_bytes : Int64 = 65_536_i64,
+) : AdamasV2::ParsedSourceSnapshot
   provider = AdamasV2::FileSourceProvider.new(
     project_root: workspace.root,
     workspace_id: "project-call-graph-spec",
@@ -85,8 +89,8 @@ private def project_call_graph_parse(workspace : ProjectCallGraphWorkspace) : Ad
     max_units: 5,
     max_require_edges: 4,
     max_dependency_depth: 4,
-    max_file_bytes: 16_384_i64,
-    max_aggregate_bytes: 65_536_i64,
+    max_file_bytes: max_file_bytes,
+    max_aggregate_bytes: max_aggregate_bytes,
     parse_budget: AdamasV2::ParseBudget.new
   )
   parsed = AdamasV2::CompileSession.new(
@@ -106,6 +110,18 @@ private def project_call_graph_index_budget : AdamasV2::ProjectNominalIndexBudge
     max_nodes: 20_000_i64,
     max_require_edges: 4_i64,
     max_events: 20_000_i64,
+    max_unit_depth: 4,
+    max_ast_depth: 256,
+    max_total_source_bytes: 65_536_i64
+  )
+end
+
+private def project_call_graph_stress_index_budget : AdamasV2::ProjectNominalIndexBudget
+  AdamasV2::ProjectNominalIndexBudget.new(
+    max_units: 5,
+    max_nodes: 50_000_i64,
+    max_require_edges: 4_i64,
+    max_events: 50_000_i64,
     max_unit_depth: 4,
     max_ast_depth: 256,
     max_total_source_bytes: 65_536_i64
@@ -180,6 +196,33 @@ private def project_call_graph_exec(
     stderr.to_s.should eq("")
   ensure
     workspace.remove
+  end
+end
+
+private def project_call_graph_chain_source(length : Int32) : String
+  String.build do |source|
+    length.times do |index|
+      source << "def chain_#{index}(x : ::Int32)\n"
+      if index + 1 < length
+        source << "  chain_#{index + 1}(x)\n"
+      else
+        source << "  x\n"
+      end
+      source << "end\n\n"
+    end
+  end
+end
+
+private def project_call_graph_nested_chain_source(length : Int32, group_depth : Int32, operator_depth : Int32) : String
+  String.build do |source|
+    length.times do |index|
+      expression = index + 1 < length ? "chain_#{index + 1}(x)" : "x"
+      group_depth.times { expression = "(#{expression})" }
+      operator_depth.times { expression = "#{expression} + 0" }
+      source << "def chain_#{index}(x : ::Int32) : ::Int32\n"
+      source << "  #{expression}\n"
+      source << "end\n\n"
+    end
   end
 end
 
@@ -662,6 +705,342 @@ describe "common project call graph" do
     ensure
       first.remove
       second.remove
+    end
+  end
+end
+
+describe "shared inferred-result semantic bridge probe" do
+  it "compiles plus_one with an inferred Int32 result through ProductCompiler and native emission" do
+    workspace = ProjectCallGraphWorkspace.new(<<-ROOT, "")
+      def plus_one(x : ::Int32)
+        x + 1
+      end
+      plus_one(41)
+      ROOT
+    product_output = workspace.absolute("product-output")
+    native_output = workspace.absolute("native-output")
+    begin
+      provider = AdamasV2::FileSourceProvider.new(
+        project_root: workspace.root,
+        workspace_id: "inferred-result-probe",
+        resolution_root_id: "inferred-result-root"
+      )
+      session_budget = AdamasV2::CompileSessionBudget.new(
+        max_units: 5,
+        max_require_edges: 4,
+        max_dependency_depth: 4,
+        max_file_bytes: 16_384_i64,
+        max_aggregate_bytes: 65_536_i64,
+        parse_budget: AdamasV2::ParseBudget.new
+      )
+      session = AdamasV2::CompileSession.new(
+        source_provider: provider,
+        unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+        budget: session_budget
+      )
+      native = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST)
+      product = AdamasV2::ProductCompiler.new(session: session, native_compiler: native).compile(
+        root_path: workspace.absolute("main.cr"),
+        output_directory: product_output,
+        target: PROJECT_CALL_GRAPH_TARGET,
+        mode: "debug"
+      )
+      product.snapshot.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      product.snapshot.diagnostic_count.should eq(0)
+      product.compiled?.should be_true, product.native_result.try { |result| result.diagnostic.try { |diagnostic| span = diagnostic.range.as?(AdamasV2::SourceSpan); "#{diagnostic.code}: #{diagnostic.message}; bytes=#{span.try(&.start_byte)}..#{span.try(&.end_byte)}" } }
+      harness = native.compile(product.snapshot, native_output, PROJECT_CALL_GRAPH_TARGET, "debug", true)
+      harness.success?.should be_true, harness.diagnostic.try(&.message)
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      Process.run(harness.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+      stderr.to_s.should eq("")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "infers omitted results through a nested reachable callable chain" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        bridge(40)
+        ROOT
+      <<-HELPER,
+        def increment(value : ::Int32)
+          value + 1
+        end
+
+        def bridge(value : ::Int32)
+          increment(increment(value))
+        end
+        HELPER
+      "VALUE 42\n"
+    )
+  end
+
+  it "propagates an inferred Bool result through a typed call and LLVM result slot" do
+    workspace = ProjectCallGraphWorkspace.new(
+      <<-ROOT,
+        require "./lib/calls"
+        predicate(1)
+        42
+        ROOT
+      <<-HELPER
+        def predicate(value : ::Int32)
+          value > 0
+        end
+        HELPER
+    )
+    output = workspace.absolute("native-output")
+    begin
+      parsed = project_call_graph_parse(workspace)
+      sealed = AdamasV2::ProjectSourceOrigins.seal(parsed, project_call_graph_index_budget)
+      sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+      origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+      graph = AdamasV2::ProjectNativeCallGraphBuilder.build(origins, project_call_graph_index_budget)
+      graph.should be_a(AdamasV2::ProjectNativeCallGraphReady), graph.as?(AdamasV2::ProjectNativeCallGraphRefused).try(&.diagnostic.message)
+      program = graph.as(AdamasV2::ProjectNativeCallGraphReady).program
+      program.callables.size.should eq(1)
+      program.callables.first.result_type.should eq(AdamasV2::ScalarValueType::Bool)
+      calls = program.main.nodes.select do |node|
+        node.kind.function_call? && node.name == "predicate"
+      end
+      calls.size.should eq(1)
+      calls.first.call_result_type.should eq(AdamasV2::ScalarValueType::Bool)
+
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_CALL_GRAPH_TARGET,
+        "debug",
+        true
+      )
+      unless result.success?
+        project_call_graph_no_artifacts(workspace, output)
+      end
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      llvm_ir = File.read(File.join(output, "module.ll"))
+      llvm_ir.should contain("alloca i1, align 1")
+      llvm_ir.should contain("load i1, ptr %callout")
+      llvm_ir.should contain("store i1")
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      Process.run(result.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+      stderr.to_s.should eq("")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "accepts an explicit ::Bool result through the checked call and native result slot" do
+    workspace = ProjectCallGraphWorkspace.new(
+      <<-ROOT,
+        require "./lib/calls"
+        predicate(1)
+        42
+        ROOT
+      <<-HELPER
+        def predicate(value : ::Int32) : ::Bool
+          value > 0
+        end
+        HELPER
+    )
+    output = workspace.absolute("native-output")
+    begin
+      parsed = project_call_graph_parse(workspace)
+      sealed = AdamasV2::ProjectSourceOrigins.seal(parsed, project_call_graph_index_budget)
+      sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+      origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+      graph = AdamasV2::ProjectNativeCallGraphBuilder.build(origins, project_call_graph_index_budget)
+      graph.should be_a(AdamasV2::ProjectNativeCallGraphReady), graph.as?(AdamasV2::ProjectNativeCallGraphRefused).try(&.diagnostic.message)
+      program = graph.as(AdamasV2::ProjectNativeCallGraphReady).program
+      program.callables.size.should eq(1)
+      program.callables.first.result_type.should eq(AdamasV2::ScalarValueType::Bool)
+      calls = program.main.nodes.select do |node|
+        node.kind.function_call? && node.name == "predicate"
+      end
+      calls.size.should eq(1)
+      calls.first.call_result_type.should eq(AdamasV2::ScalarValueType::Bool)
+
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_CALL_GRAPH_TARGET,
+        "debug",
+        true
+      )
+      unless result.success?
+        project_call_graph_no_artifacts(workspace, output)
+      end
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      llvm_ir = File.read(File.join(output, "module.ll"))
+      llvm_ir.should contain("alloca i1, align 1")
+      llvm_ir.should contain("load i1, ptr %callout")
+      llvm_ir.should contain("store i1")
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      Process.run(result.executable_path.not_nil!, output: stdout, error: stderr).success?.should be_true
+      stdout.to_s.should eq("VALUE 42\n")
+      stderr.to_s.should eq("")
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses an inferred Bool condition while conditional declaration scope remains unknown" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        if predicate(1)
+          42
+        else
+          0
+        end
+        ROOT
+      <<-HELPER,
+        def predicate(value : ::Int32)
+          value > 0
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+  end
+
+  it "rejects arithmetic on an inferred Bool result without an artifact" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        predicate(1) + 1
+        ROOT
+      <<-HELPER,
+        def predicate(value : ::Int32)
+          value > 0
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::InvalidType
+    )
+  end
+
+  it "refuses an inferred recursive callable before guessing its result" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        recursive(1)
+        ROOT
+      <<-HELPER,
+        def recursive(value : ::Int32)
+          recursive(value)
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::InvalidScalarTree
+    )
+  end
+
+  it "refuses a recursive cycle mixing inferred and explicit results" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        inferred(1)
+        ROOT
+      <<-HELPER,
+        def inferred(value : ::Int32)
+          explicit(value)
+        end
+
+        def explicit(value : ::Int32) : ::Int32
+          inferred(value)
+        end
+        HELPER
+      AdamasV2::NativeDiagnosticCode::InvalidScalarTree
+    )
+  end
+
+  it "refuses a generated acyclic chain beyond the bounded recursive demand depth" do
+    project_call_graph_refuse(
+      <<-ROOT,
+        require "./lib/calls"
+        chain_0(1)
+        ROOT
+      project_call_graph_chain_source(65),
+      AdamasV2::NativeDiagnosticCode::BudgetExceeded
+    )
+  end
+
+  it "executes an ordinary 64-callable graph chain within the recursive lower-node guard" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        chain_0(1)
+        ROOT
+      project_call_graph_chain_source(64),
+      "VALUE 1\n"
+    )
+  end
+
+  it "refuses combined deep expression and callable recursion and reuses the unwound budget" do
+    deep = ProjectCallGraphWorkspace.new(
+      <<-ROOT,
+        require "./lib/calls"
+        chain_0(1)
+        ROOT
+      project_call_graph_nested_chain_source(64, 80, 80)
+    )
+    shallow = ProjectCallGraphWorkspace.new(
+      <<-ROOT,
+        require "./lib/calls"
+        reusable(0)
+        ROOT
+      <<-HELPER
+        def reusable(value : ::Int32) : ::Int32
+          value + 1
+        end
+        HELPER
+    )
+    output = deep.absolute("native-output")
+    begin
+      parse_budget = project_call_graph_stress_index_budget
+      parsed = project_call_graph_parse(deep, 65_536_i64, 131_072_i64)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parsed.diagnostic_count.should eq(0)
+      sealed = AdamasV2::ProjectSourceOrigins.seal(parsed, parse_budget)
+      sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed), sealed.as?(AdamasV2::ProjectSourceOriginsRejected).try(&.diagnostic.message)
+      origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+
+      shared_budget = AdamasV2::ScalarCompileBudget.new
+      refused = AdamasV2::ProjectNativeCallGraphBuilder.build(origins, parse_budget, shared_budget)
+      refused.should be_a(AdamasV2::ProjectNativeCallGraphRefused)
+      refused_diagnostic = refused.as(AdamasV2::ProjectNativeCallGraphRefused).diagnostic
+      refused_diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+      refused_diagnostic.message.should contain("active scalar lower-node depth")
+      project_call_graph_no_artifacts(deep, output)
+
+      product_refusal = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_CALL_GRAPH_TARGET,
+        "debug",
+        true
+      )
+      product_refusal.success?.should be_false
+      product_diagnostic = product_refusal.diagnostic.not_nil!
+      product_diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+      product_diagnostic.message.should contain("active scalar lower-node depth")
+      project_call_graph_no_artifacts(deep, output)
+
+      shallow_parsed = project_call_graph_parse(shallow)
+      shallow_sealed = AdamasV2::ProjectSourceOrigins.seal(shallow_parsed, project_call_graph_index_budget)
+      shallow_sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+      reused = AdamasV2::ProjectNativeCallGraphBuilder.build(
+        shallow_sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins,
+        project_call_graph_index_budget,
+        shared_budget
+      )
+      reused.should be_a(AdamasV2::ProjectNativeCallGraphReady), reused.as?(AdamasV2::ProjectNativeCallGraphRefused).try(&.diagnostic.message)
+    ensure
+      deep.remove
+      shallow.remove
     end
   end
 end

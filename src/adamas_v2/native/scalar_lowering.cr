@@ -166,66 +166,72 @@ module AdamasV2
 
     private def lower_node(syntax_tree : SyntaxTree, ref : NodeRef) : NodeRef
       syntax_node = syntax_tree.resolve(ref)
-      case syntax_node.kind
-      when .nop?
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "Nop is only valid as the source root", syntax_node.span)
-      when .expressions?
-        children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
-        append(ScalarNodeKind::Sequence, syntax_node.span, nil, nil, nil, children)
-      when .expressions_paren?
-        child = lower_node(syntax_tree, syntax_node.children.first)
-        append(ScalarNodeKind::Group, syntax_node.span, nil, nil, nil, [child])
-      when .number_literal?
-        integer_literal = syntax_node.integer_literal ||
-                          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
-        if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
+      budget = @budget
+      budget.enter_lower_node!(syntax_node.span) if budget
+      begin
+        case syntax_node.kind
+        when .nop?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "Nop is only valid as the source root", syntax_node.span)
+        when .expressions?
+          children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
+          append(ScalarNodeKind::Sequence, syntax_node.span, nil, nil, nil, children)
+        when .expressions_paren?
+          child = lower_node(syntax_tree, syntax_node.children.first)
+          append(ScalarNodeKind::Group, syntax_node.span, nil, nil, nil, [child])
+        when .number_literal?
+          integer_literal = syntax_node.integer_literal ||
+                            fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
+          if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
+          end
+          unless integer_literal.kind.decimal?
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
+          end
+          spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no spelling", syntax_node.span)
+          value = spelling.to_i32?
+          unless value
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
+          end
+          append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
+        when .bool_literal?
+          spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal has no spelling", syntax_node.span)
+          bool_value = case spelling
+                       when "true"
+                         true
+                       when "false"
+                         false
+                       else
+                         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal payload must be true or false", syntax_node.span)
+                       end
+          append(ScalarNodeKind::Bool, syntax_node.span, nil, nil, nil, [] of NodeRef, bool_value)
+        when .var?
+          name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "variable node has no name", syntax_node.span)
+          if name == "self"
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "self receiver values are outside native scalar lowering", syntax_node.span)
+          end
+          slot = @local_slots[name]?
+          unless slot
+            fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "parser published an unbound variable as a local", syntax_node.span)
+          end
+          append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
+        when .assign?
+          lower_assignment(syntax_tree, syntax_node)
+        when .op_assign?
+          lower_local_op_assignment(syntax_tree, syntax_node)
+        when .call?
+          lower_call(syntax_tree, syntax_node)
+        when .if?
+          lower_if(syntax_tree, syntax_node)
+        when .while?
+          lower_while(syntax_tree, syntax_node)
+        when .break?, .next?
+          keyword = syntax_node.kind.break? ? "Break" : "Next"
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)
+        else
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
         end
-        unless integer_literal.kind.decimal?
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
-        end
-        spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no spelling", syntax_node.span)
-        value = spelling.to_i32?
-        unless value
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
-        end
-        append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
-      when .bool_literal?
-        spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal has no spelling", syntax_node.span)
-        bool_value = case spelling
-                     when "true"
-                       true
-                     when "false"
-                       false
-                     else
-                       fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal payload must be true or false", syntax_node.span)
-                     end
-        append(ScalarNodeKind::Bool, syntax_node.span, nil, nil, nil, [] of NodeRef, bool_value)
-      when .var?
-        name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "variable node has no name", syntax_node.span)
-        if name == "self"
-          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "self receiver values are outside native scalar lowering", syntax_node.span)
-        end
-        slot = @local_slots[name]?
-        unless slot
-          fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "parser published an unbound variable as a local", syntax_node.span)
-        end
-        append(ScalarNodeKind::LocalRead, syntax_node.span, nil, slot, name, [] of NodeRef)
-      when .assign?
-        lower_assignment(syntax_tree, syntax_node)
-      when .op_assign?
-        lower_local_op_assignment(syntax_tree, syntax_node)
-      when .call?
-        lower_call(syntax_tree, syntax_node)
-      when .if?
-        lower_if(syntax_tree, syntax_node)
-      when .while?
-        lower_while(syntax_tree, syntax_node)
-      when .break?, .next?
-        keyword = syntax_node.kind.break? ? "Break" : "Next"
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)
-      else
-        fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "syntax node is outside the scalar slice", syntax_node.span)
+      ensure
+        budget.try(&.leave_lower_node!)
       end
     end
 

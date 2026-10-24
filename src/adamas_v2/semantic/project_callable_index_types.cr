@@ -27,7 +27,9 @@ module AdamasV2
     getter declaration : ProjectHirNodeHandle
     getter signature : ProjectHirNodeHandle
     getter owner_namespace : ProjectNominalNamespaceRef
-    getter result_type : ProjectCallableScalarType
+    # A declaration may omit its result annotation. This remains nil until the
+    # native consumer checks the exact body; the semantic index never guesses.
+    getter result_type : ProjectCallableScalarType?
     getter source_capture_event_ordinal : Int32
     getter project_source_capture_event_ordinal : Int64
     @argument_types : Array(ProjectCallableScalarType)
@@ -37,7 +39,7 @@ module AdamasV2
       @signature : ProjectHirNodeHandle,
       @owner_namespace : ProjectNominalNamespaceRef,
       argument_types : Array(ProjectCallableScalarType),
-      @result_type : ProjectCallableScalarType,
+      @result_type : ProjectCallableScalarType?,
       @source_capture_event_ordinal : Int32,
       @project_source_capture_event_ordinal : Int64,
     )

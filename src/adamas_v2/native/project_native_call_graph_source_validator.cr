@@ -34,23 +34,43 @@ module AdamasV2
       tree = entry.origin.tree
       case entry.reference
       when FunctionRef
-        raise ArgumentError.new("graph FunctionRef must identify a top-level FunctionDef") unless definition.kind.function_def? && direct_root_statement?(tree, definition.ref, parents)
+        raise ArgumentError.new("graph FunctionRef must identify a direct-root callable") unless direct_root_statement?(tree, definition.ref, parents)
         children = definition.children
-        raise ArgumentError.new("graph FunctionDef body handle differs from its exact body child") unless children.size == 2 && children.last == body.ref && body.kind.function_body?
-        signature = tree.resolve(children.first)
-        raise ArgumentError.new("graph FunctionDef has an unsupported signature shape") unless signature.kind.function_signature? && !signature.children.empty?
-        signature_types = signature.children.map { |ref| tree.resolve(ref) }
-        raise ArgumentError.new("graph FunctionDef signature differs from checked parameter count") unless signature_types.size == entry.parameter_count + 1
-        signature_types[0...-1].each_with_index do |parameter, index|
-          unless parameter.kind.parameter? && parameter.children.size == 1 &&
-                 int32_type_syntax?(tree, tree.resolve(parameter.children.first))
-            raise ArgumentError.new("graph FunctionDef formals must declare explicit ::Int32")
+        if definition.kind.function_def?
+          raise ArgumentError.new("graph FunctionDef body handle differs from its exact body child") unless children.size == 2 && children.last == body.ref && body.kind.function_body?
+          signature = tree.resolve(children.first)
+          raise ArgumentError.new("graph FunctionDef has an unsupported signature shape") unless signature.kind.function_signature? && !signature.children.empty?
+          signature_nodes = signature.children.map { |ref| tree.resolve(ref) }
+          raise ArgumentError.new("graph FunctionDef signature differs from checked parameter count") unless signature_nodes.size == entry.parameter_count + 1
+          params = signature_nodes[0...-1]
+          result = signature_nodes.last
+        elsif definition.kind.method_def?
+          raise ArgumentError.new("graph root MethodDef must have no receiver") unless children.size == 2 &&
+                                                                                       definition.visibility.nil? && !definition.is_abstract && !definition.path_is_absolute
+          raise ArgumentError.new("graph root MethodDef body handle differs from its exact body child") unless children.last == body.ref && body.kind.method_body?
+          signature = tree.resolve(children.first)
+          raise ArgumentError.new("graph root MethodDef has an unsupported signature shape") unless signature.kind.method_signature?
+          signature_nodes = signature.children.map { |ref| tree.resolve(ref) }
+          params = [] of SyntaxNode
+          signature_nodes.each { |node| break unless node.kind.method_parameter?; params << node }
+          result = if params.size < signature_nodes.size
+                     raise ArgumentError.new("graph root MethodDef has an unsupported result suffix") unless params.size + 1 == signature_nodes.size
+                     signature_nodes.last
+                   else
+                     nil
+                   end
+          raise ArgumentError.new("graph root MethodDef signature differs from checked parameter count") unless params.size == entry.parameter_count
+        else
+          raise ArgumentError.new("graph FunctionRef target is outside the direct-root callable profile")
+        end
+        params.each_with_index do |parameter, index|
+          expected_kind = definition.kind.function_def? ? parameter.kind.parameter? : parameter.kind.method_parameter?
+          unless expected_kind && parameter.children.size == 1 && int32_type_syntax?(tree, tree.resolve(parameter.children.first))
+            raise ArgumentError.new("graph callable formals must declare explicit ::Int32")
           end
-          raise ArgumentError.new("graph FunctionDef formal type differs from checked signature") unless entry.parameter_types[index].int32?
+          raise ArgumentError.new("graph callable formal type differs from checked signature") unless entry.parameter_types[index].int32?
         end
-        unless int32_type_syntax?(tree, tree.resolve(signature_types.last.ref)) && entry.result_type.int32?
-          raise ArgumentError.new("graph FunctionDef result must declare explicit ::Int32")
-        end
+        validate_optional_result!(tree, result, entry.result_type, "graph root callable")
       when NominalStaticMethodRef
         raise ArgumentError.new("graph method ref must identify a public direct class self method") unless definition.kind.method_def? &&
                                                                                                            definition.visibility.nil? && !definition.is_abstract && !definition.is_struct && !definition.path_is_absolute &&
@@ -63,9 +83,14 @@ module AdamasV2
         raise ArgumentError.new("graph MethodDef signature is not exact") unless signature.kind.method_signature?
         signature_nodes = signature.children.map { |ref| tree.resolve(ref) }
         raise ArgumentError.new("generic graph methods are outside this profile") if signature_nodes.any?(&.kind.type_parameter_list?)
-        raise ArgumentError.new("graph MethodDef must declare an explicit ::Int32 result") if signature_nodes.empty?
-        result = signature_nodes.last
-        params = signature_nodes[0...-1]
+        params = [] of SyntaxNode
+        signature_nodes.each { |node| break unless node.kind.method_parameter?; params << node }
+        result = if params.size < signature_nodes.size
+                   raise ArgumentError.new("graph MethodDef has an unsupported result suffix") unless params.size + 1 == signature_nodes.size
+                   signature_nodes.last
+                 else
+                   nil
+                 end
         raise ArgumentError.new("graph MethodDef formal count differs from checked signature") unless params.size == entry.parameter_count
         params.each_with_index do |parameter, index|
           unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil? &&
@@ -73,11 +98,34 @@ module AdamasV2
             raise ArgumentError.new("graph MethodDef formals must declare ordinary explicit ::Int32")
           end
         end
-        unless int32_type_syntax?(tree, result) && entry.result_type.int32?
-          raise ArgumentError.new("graph MethodDef result must declare explicit ::Int32")
-        end
+        validate_optional_result!(tree, result, entry.result_type, "graph MethodDef")
         validate_direct_class_self_method!(bridge, entry.origin, definition, parents)
       end
+    end
+
+    private def self.validate_optional_result!(
+      tree : SyntaxTree,
+      result : SyntaxNode?,
+      checked_type : ScalarValueType,
+      label : String,
+    ) : Nil
+      return unless result
+      node = result.not_nil!
+      matches = if int32_type_syntax?(tree, node)
+                  checked_type.int32?
+                elsif bool_type_syntax?(tree, node)
+                  checked_type.bool?
+                else
+                  false
+                end
+      raise ArgumentError.new("#{label} declared result differs from checked body result") unless matches
+    end
+
+    private def self.bool_type_syntax?(tree : SyntaxTree, node : SyntaxNode) : Bool
+      node.kind.path? && node.path_is_absolute && node.children.size == 1 &&
+        tree.resolve(node.children.first).kind.path_segment? && tree.resolve(node.children.first).name == "Bool"
+    rescue ArgumentError | IndexError
+      false
     end
 
     def self.validate_call_target!(
@@ -94,7 +142,7 @@ module AdamasV2
 
       case entry.reference
       when FunctionRef
-        unless definition.kind.function_def? && call.call_form == CallForm::ParenthesizedDirect
+        unless (definition.kind.function_def? || root_method_definition?(definition, entry.origin)) && call.call_form == CallForm::ParenthesizedDirect
           raise ArgumentError.new("FunctionRef call is not a direct parenthesized source call")
         end
       when NominalStaticMethodRef
@@ -124,6 +172,16 @@ module AdamasV2
         resolved = nominal.query_lexical_nominal_path(receiver_handle.source_ref, site.lexical_owner_namespace_ref)
         raise ArgumentError.new("method call receiver does not resolve to the exact selected owner slot") unless resolved.is_a?(ProjectNominalPathFound) && resolved.as(ProjectNominalPathFound).slot.id == target_slot.id
       end
+    end
+
+    private def self.root_method_definition?(definition : SyntaxNode, origin : ProjectSourceOrigin) : Bool
+      return false unless definition.kind.method_def? && definition.children.size == 2 && definition.visibility.nil? &&
+                          !definition.is_abstract && !definition.path_is_absolute
+      root = origin.tree.resolve(origin.tree.root)
+      top_refs = root.kind.expressions? ? root.children : (root.kind.nop? ? [] of NodeRef : [root.ref])
+      top_refs.includes?(definition.ref)
+    rescue ArgumentError | IndexError
+      false
     end
 
     private def self.validate_direct_class_self_method!(
