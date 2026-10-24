@@ -2357,3 +2357,76 @@ refreshed here. No type-checking, runtime, native execution, full Crystal
 compatibility, source-closure, or bootstrap claim follows. Refresh this
 evidence if parser, validator, spec, fixture/source, or pinned-oracle inputs
 change; these receipts do not certify later bytes.
+
+## IsA without an ancestry allowlist, 2026-10-24
+
+**Status: VERIFIED within bounded parser, source/shape ownership, and regression
+scope.** This supersedes the IsA-specific body-owner restrictions in the
+preceding historical section. `IsAPredicate` now composes through the shared
+expression and statement validators. The separate ancestry validator, its
+session/tree hooks, and its root require are removed. Method visibility and
+block nesting no longer require IsA-specific permission branches.
+
+The shape validator retains the bounded receiver contract: variable or instance
+variable, grouped variable, zero-argument implicit call, or a one-level property
+call on a variable or zero-argument implicit call. Type operands remain recursive
+and source-owned, with IsA type syntax permitted only in child slot 1. Exact
+token/layout checks, ordered children, unique parentage, reachability, source
+revision, and arena validation remain active. Shared control validation checks
+the actual prefix/postfix geometry, including the consumed closing delimiter of
+`break(1)`, rather than inferring ownership from an IsA ancestor list.
+
+The owner/shape focus passed 30 examples, including public/private/protected
+methods, nested do/end postfix controls, mixed logical conditions, and the
+complete 6,238-byte Yield parser fixture with both predicates. A same-width
+forged postfix keyword in a fresh revision/arena is rejected through shared
+control geometry; the unchanged rehomed control remains valid. The subsequent
+ternary/shape focus passed 24 examples. A visibility-wrapped `def self.collect`
+ternary condition is accepted by the pinned parser and candidate while its
+separate direct-self owner fact remains false. These focus counts overlap and
+are not a coverage denominator.
+
+Root ran the unfiltered pinned suite on base
+`0ae0a16baf682e6aec8f19c41c2f1d468f1ced1d` plus nine reviewed overlays and the
+authenticated deletion of `is_a_predicate_ownership_validator.cr`: 2,605
+effective files, including 241 `src/bin` files. The effective manifest SHA-256
+is `1af7c6ecef4a465a94cc30492109b9d4970a69c795e7aad54ab71ab6a3dc66d3`;
+the overlay map SHA-256 is
+`81cc515542cf5c0ae14a1a8d3d4b337fe85a7ecf8978e50db34a420f7a42e5b9`.
+[Full-01](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-05/runs/full-01/receipt.json>)
+passed **3,873 examples, zero failures/errors/pending**, natural exit 0. Its
+receipt SHA-256 is
+`472d653ee2128f1152a743f43d5c174bcf80f0eef55d74f5ee9a356d0eec0bbb`.
+[Format-all-01](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-05/format-all-01/receipt.json>)
+checked the exact eight changed Crystal paths, exit 0, unchanged hashes
+(receipt SHA-256
+`df5024b0f1069a595eb0ef5872c2dc633684249e06d44086d4e69827f3ece5f3`).
+
+The [independent root audit](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-05/root-post-execution-audit.json>)
+rehashed all declared inputs, before/after maps, raw streams, and the pinned
+compiler, checked natural termination and owned process-group absence, and
+confirmed temporary runtime directories were removed. Its SHA-256 is
+`5d5d3a8898ecbbb83d5667972291fa3854b09394d577b9e5b138487783f9a52d`;
+the adversary verdict is **ROBUST within the declared bounded scope**. The
+earlier gate-04 full run remains RED: 3,873 examples with one obsolete
+private-method ternary refusal expectation. Gate-05 changes that expectation
+to the common-expression contract while retaining the direct-self owner and
+shape/foreign-arena guards; it does not hide the earlier failure.
+
+Risk is **CAUTION**: removing a redundant policy must not remove source or
+structural authentication. The discriminating guard is the forged control
+keyword together with the retained receiver/type/arena tests. Rollback is the
+atomic IsA change; preserve the RED capture evidence. To reproduce, freeze the
+declared source/spec bytes into a new owned SSD packet, then use the pinned
+`scripts/test.py --crystal PINNED_CRYSTAL --temp-root OWNED_PHYSICAL_SSD_TEMP`
+with no `SPEC_SPLIT`; require the full zero-failure/error/pending signal and
+unchanged before/after inputs. Format uses pinned `crystal tool format --check`
+on the eight declared Crystal paths. Refresh after affected source/spec/fixture,
+validator, runner, or Pin changes.
+
+Fresh CompileSession preservation against V50 and V51 is still required.
+Retirement of the obsolete Unsupported validator must be authenticated and
+reported separately from parsing gains; all other prior Complete units and
+source order must survive. No semantic type resolution or narrowing, native
+IsA execution, full Crystal compatibility, source closure, or S1/S2/S3 bootstrap
+is established by these parser gates.

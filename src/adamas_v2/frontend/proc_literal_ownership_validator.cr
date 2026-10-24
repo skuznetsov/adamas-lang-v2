@@ -621,7 +621,7 @@ module AdamasV2
           return false unless type && (type.kind.path? || type.kind.nilable_type?)
           pending << receiver
         when .is_a_predicate?
-          # IsAPredicateOwnershipValidator owns the shared recursive type grammar.
+          # IsAPredicateShapeValidator owns the shared recursive type grammar.
           # Proc traversal only visits the expression receiver; a local kind list
           # here would drift from that validator as the type grammar grows.
           receiver = node.children.first?

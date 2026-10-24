@@ -637,15 +637,9 @@ module AdamasV2
         end
       end
       if @has_is_a_predicate
-        if offender = IsAPredicateOwnershipValidator.new(
-             @revision,
-             nodes_snapshot,
-             root,
-             authenticated_brace_call_block_routes,
-             authenticated_common_call_block_routes,
-             exception_handler_owner
-           ).first_unadmitted
-          unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")
+        predicate_nodes = nodes_snapshot
+        if offender = is_a_predicate_shape_validator.first_unshaped(predicate_nodes)
+          unsupported(offender.span, "IsAPredicate receiver or type is outside the measured syntax shape")
         end
       end
       if @has_generic_application_node

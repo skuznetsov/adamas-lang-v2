@@ -15,6 +15,8 @@ At source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`, the S0-built product 
 
 ### Current parser capture, 2026-10-24
 
+V50 below remains the accepted preservation baseline. Later V51 (`494cb19`) and V52 (`0ae0a16`) captures are RED against it: both report 231 units, 140 Complete / 91 Unsupported / 0 Rejected, but the changed whole `yield_statement_parser.cr` regresses from Complete. V52 preserves all V51 Complete units and reaches the second IsA predicate at `[4674,4706)` inside `private def command_argument_after?`; passing the first predicate did not close the file. The [V52 identity audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/root-v52-identity-audit.json>) authenticates that failed observation. A fresh comparison must preserve V50 and V51 Complete units; a reviewed obsolete Unsupported unit may retire only through an explicit path/source/require-change guard. Deleting that unit is not a parsing gain. Closure and all bootstrap stages remain open.
+
 V50 is bound to committed source `0bfd00780e4db1a54ae332b4b21533e26ada3192`,
 a filtered 2,599-file snapshot, a separate 241-entry `src/bin` input map, and
 the pinned Crystal 1.21.1 compiler. The bounded CompileSession capture contains

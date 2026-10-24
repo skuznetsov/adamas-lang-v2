@@ -196,7 +196,7 @@ describe "Ternary source and shape guards" do
     end
   end
 
-  it "admits the measured direct self owner and rejects wrapper, nonfinal, and other receiver routes" do
+  it "admits common expression owners while preserving the direct-self owner facts" do
     fixture_dir = File.expand_path("fixtures/parser_source_span_full_file", __DIR__)
     production_source = File.read(File.join(fixture_dir, "ternary_nominal_inventory_production.cr"))
     production_result = ternary_shape_parse(production_source, "self-owner-measured")
@@ -213,8 +213,15 @@ describe "Ternary source and shape guards" do
 
     wrapper_source = production_source.sub("    def self.collect", "    private def self.collect")
     wrapper_with_predicate = ternary_shape_parse(wrapper_source, "self-owner-wrapper-predicate")
-    (wrapper_with_predicate.status.unsupported? || wrapper_with_predicate.status.rejected?).should be_true
-    wrapper_with_predicate.tree.should be_nil
+    wrapper_with_predicate.status.should eq(AdamasV2::ParseStatus::Complete), wrapper_with_predicate.issue.try(&.message)
+    wrapper_tree = wrapper_with_predicate.tree.not_nil!
+    wrapper_tree.nodes.count(&.kind.is_a_predicate?).should eq(1)
+    wrapper_ternary = wrapper_tree.nodes.find(&.kind.ternary?).not_nil!
+    wrapper_tree.resolve(wrapper_ternary.children.first).kind.is_a_predicate?.should be_true
+    wrapper_method = wrapper_tree.nodes.find do |node|
+      node.kind.method_def? && node.name == "collect"
+    end.not_nil!
+    AdamasV2::TernaryShapeOwnerProbe.direct_self_valid?(wrapper_tree, wrapper_method.ref).should be_false
 
     wrapper_without_predicate = ternary_shape_parse(
       wrapper_source.sub("outcome.is_a?(NominalInventoryCollected) ? outcome.inventory : nil", "nil"),

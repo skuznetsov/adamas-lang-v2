@@ -184,17 +184,9 @@ module AdamasV2
       authenticated_common_call_block_routes = call_block_owner.common_owner_route_mask
       method_body_brace_call_block_routes = call_block_owner.method_body_route_mask
 
-      # IsAPredicate owns only its exact type child and the measured
-      # receiver-free expression corridor. Run this after the complete parent
-      # and reachability facts exist, before recursive type slots are checked.
-      IsAPredicateOwnershipValidator.new(
-        @revision,
-        @nodes,
-        @root,
-        authenticated_brace_call_block_routes,
-        authenticated_common_call_block_routes,
-        exception_handler_owner
-      ).validate_ownership!(parent_index)
+      # IsAPredicate's receiver/type shape is checked in the shared node-shape
+      # pass. Its type child is constrained to slot 1 by the recursive type
+      # root-slot guard below; parent expressions use ordinary expression slots.
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_parameter_default_ownership!(parent_index)
       validate_multiline_default_and_ivar_method_owner!(parent_index)

@@ -150,10 +150,11 @@ module AdamasV2
   end
 
   # Authenticates the source corridor and payload-free receiver/type shape for
-  # the measured `receiver.is_a?(Type)` syntax. Parser ownership remains the
-  # authority for deciding which expression and type slots may create it.
+  # the measured `receiver.is_a?(Type)` syntax. Shared expression and type
+  # validators decide which parent slots may contain the predicate.
   private class IsAPredicateShapeValidator
     @type_tree_validator : IsAPredicateTypeTreeValidator?
+    @nodes : Array(SyntaxNode)?
 
     def initialize(
       @revision : SourceRevision,
@@ -161,7 +162,29 @@ module AdamasV2
       nodes : Array(SyntaxNode)? = nil,
     )
       @source_index = IsAPredicateSourceIndex.new(@revision)
+      @nodes = nodes
       @type_tree_validator = nodes.try { |tree_nodes| IsAPredicateTypeTreeValidator.new(@revision, tree_nodes) }
+    end
+
+    # ParseSession runs this before arena publication to preserve the existing
+    # tree-free refusal for malformed receiver/type shapes. Parent expression
+    # ownership is deliberately left to the ordinary expression validators.
+    def first_unshaped(nodes : Array(SyntaxNode)) : SyntaxNode?
+      return nil unless nodes.any?(&.kind.is_a_predicate?)
+      return nodes.find(&.kind.is_a_predicate?) unless @revision.valid_utf8?
+
+      type_tree_validator = IsAPredicateTypeTreeValidator.new(@revision, nodes)
+      nodes.each do |node|
+        next unless node.kind.is_a_predicate?
+        return node unless node.children.size == 2
+
+        receiver = resolve(nodes, node.children[0])
+        type = resolve(nodes, node.children[1])
+        return node unless receiver && type && valid_receiver_shape?(receiver, nodes) &&
+                           type_tree_validator.valid?(type.ref) &&
+                           valid_source_layout?(receiver.span, type.span, node.span)
+      end
+      nil
     end
 
     def valid_source_layout?(receiver_span : SourceSpan, type_span : SourceSpan, predicate_span : SourceSpan) : Bool
@@ -217,7 +240,7 @@ module AdamasV2
 
       receiver = children[0]
       type = children[1]
-      unless receiver_kind?(receiver) && valid_type_shape?(type) &&
+      unless valid_receiver_shape?(receiver, @nodes) && valid_type_shape?(type) &&
              receiver.span.start_byte < receiver.span.end_byte &&
              type.span.start_byte < type.span.end_byte &&
              valid_source_layout?(receiver.span, type.span, node.span)
@@ -231,9 +254,37 @@ module AdamasV2
         node.end_span.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty?
     end
 
-    private def receiver_kind?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::Var,
-        SyntaxNodeKind::Call, SyntaxNodeKind::InstanceVariable)
+    private def valid_receiver_shape?(node : SyntaxNode, nodes : Array(SyntaxNode)?) : Bool
+      case node.kind
+      when .var?, .instance_variable?
+        node.children.empty?
+      when .expressions_paren?
+        return false unless node.children.size == 1
+        child = nodes.try { |tree_nodes| resolve(tree_nodes, node.children.first) }
+        child.try { |value| value.kind.var? && value.children.empty? } == true
+      when .call?
+        case node.call_form
+        when CallForm::Implicit
+          node.children.empty?
+        when CallForm::Receiver
+          return false unless node.children.size == 1
+          child = nodes.try { |tree_nodes| resolve(tree_nodes, node.children.first) }
+          child.try do |value|
+            (value.kind.var? && value.children.empty?) ||
+              (value.kind.call? && value.call_form == CallForm::Implicit && value.children.empty?)
+          end == true
+        else
+          false
+        end
+      else
+        false
+      end
+    end
+
+    private def resolve(nodes : Array(SyntaxNode), ref : NodeRef) : SyntaxNode?
+      return nil if ref.index < 0 || ref.index >= nodes.size
+      node = nodes[ref.index.to_i32]?
+      node if node && node.ref == ref
     end
 
     private def valid_type_shape?(node : SyntaxNode) : Bool
