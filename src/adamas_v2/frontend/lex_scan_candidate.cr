@@ -62,6 +62,8 @@ module AdamasV2
     # Keep new variants appended so the existing token ordinals remain stable.
     CompoundAssign
     Tilde
+    BitwiseXor
+    ShiftRight
 
     def compound_assignment? : Bool
       self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)

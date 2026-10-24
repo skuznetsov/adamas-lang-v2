@@ -653,15 +653,22 @@ module AdamasV2
         end
       end
 
-      binary_operator = name.in?("+", "-", "*", "&", "<", "<=", ">", ">=", "==", "!=", "<<")
-      operator = binary_operator || name == "~"
+      operator = name.in?("+", "-", "*", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "<<", ">>") || name == "~"
+      operator_form = operator && form.operator?
+      tilde_receiver_shorthand_form = name == "~" &&
+                                      (form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?)
+      receiver_operator_form = operator &&
+                               (form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments? ||
+                                tilde_receiver_shorthand_form)
+      ordinary_call_form = !operator || receiver_operator_form
       unary = name.in?("+", "-", "~") && children.size == 1
-      valid_binary = binary_operator && name != "<<" && children.size == 2 && form.operator? &&
+      valid_binary = operator_form && !name.in?("<<", ">>", "&", "|", "^", "~") && children.size == 2 &&
                      (valid_operator_span?(name, name_span, children.first, children.last) &&
                       node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                       valid_binary_call_layout?(name, children.first, children.last) ||
                       @layout.valid_signed_transfer_binary_call?(node, children, @nodes))
-      valid_shift_left = valid_shift_left_call?(node, children)
+      valid_bitwise = valid_bitwise_call?(node, children)
+      valid_shift = valid_shift_call?(node, children)
       valid_floor_division = valid_floor_division_call?(node, children)
       valid_unary = unary && form.operator? && name_span.nil? && node.span.start_byte < children.first.span.start_byte &&
                     node.span.end_byte == children.first.span.end_byte && @layout.span_matches_at?(node.span.start_byte, name) &&
@@ -672,43 +679,43 @@ module AdamasV2
                     else
                       false
                     end
-      valid_implicit = !operator && valid_named && form.implicit? && children.empty? &&
+      valid_implicit = ordinary_call_form && valid_named && form.implicit? && children.empty? &&
                        node.span.start_byte == name_span.not_nil!.start_byte && node.span.end_byte == name_span.not_nil!.end_byte
-      valid_direct = !operator && valid_named && form.parenthesized_direct? &&
+      valid_direct = ordinary_call_form && valid_named && form.parenthesized_direct? &&
                      valid_direct_call_span?(node.span, name_span.not_nil!, children,
                        require_adjacent_opening: name != "super")
-      valid_direct_shorthand = !operator && valid_named && form.parenthesized_direct_shorthand? &&
+      valid_direct_shorthand = ordinary_call_form && valid_named && form.parenthesized_direct_shorthand? &&
                                children.any? && children.last.kind.shorthand_block? &&
                                valid_shorthand_call_argument_prefix?(children, 0, children.size - 1) &&
                                valid_direct_call_span?(node.span, name_span.not_nil!, children,
                                  allow_trailing_comma: false, require_adjacent_opening: true)
-      valid_implicit_arguments = !operator && valid_named && form.implicit_arguments? && !children.empty? &&
+      valid_implicit_arguments = ordinary_call_form && valid_named && form.implicit_arguments? && !children.empty? &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
                                  @call_block_source_shape_validator.valid_implicit_arguments_layout?(
                                    node.span, name_span, children
                                  )
-      valid_nominal_property = !operator && name == "property" && valid_named && form.nominal_property? &&
+      valid_nominal_property = ordinary_call_form && name == "property" && valid_named && form.nominal_property? &&
                                node.span.start_byte == name_span.not_nil!.start_byte &&
                                valid_nominal_property_layout?(node.span, name_span.not_nil!, children)
-      valid_receiver = (!operator || name == "~") && valid_named && form.receiver? && children.size == 1 &&
+      valid_receiver = ordinary_call_form && valid_named && form.receiver? && children.size == 1 &&
                        node.span.start_byte == children.first.span.start_byte && node.span.end_byte == name_span.not_nil!.end_byte &&
                        valid_receiver_call_layout?(node, children, name, name_span.not_nil!)
-      valid_receiver_parenthesized = (!operator || name == "~") && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
+      valid_receiver_parenthesized = ordinary_call_form && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
                                      node.span.start_byte == children.first.span.start_byte &&
                                      valid_receiver_call_layout?(node, children, name, name_span.not_nil!) &&
                                      valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
-      valid_receiver_parenthesized_shorthand = (!operator || name == "~") && valid_named && form.receiver_parenthesized_shorthand? &&
+      valid_receiver_parenthesized_shorthand = ordinary_call_form && valid_named && form.receiver_parenthesized_shorthand? &&
                                                children.size == 2 && children.last.kind.shorthand_block? &&
                                                node.span.start_byte == children.first.span.start_byte &&
                                                valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                                valid_direct_call_tail?(node.span, name_span.not_nil!, [children.last], allow_trailing_comma: false)
-      valid_receiver_parenthesized_shorthand_with_arguments = (!operator || name == "~") && valid_named && form.receiver_parenthesized_shorthand_with_arguments? &&
+      valid_receiver_parenthesized_shorthand_with_arguments = ordinary_call_form && valid_named && form.receiver_parenthesized_shorthand_with_arguments? &&
                                                               children.size >= 3 && children.last.kind.shorthand_block? &&
                                                               node.span.start_byte == children.first.span.start_byte &&
                                                               valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                                               valid_shorthand_call_argument_prefix?(children, 1, children.size - 1) &&
                                                               valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
-      valid_receiver_command_arguments = if (!operator || name == "~") && valid_named && form.receiver_command_arguments?
+      valid_receiver_command_arguments = if ordinary_call_form && valid_named && form.receiver_command_arguments?
                                            if roles = node.receiver_argument_children
                                              receiver_ref, argument_refs = roles
                                              receiver = receiver_ref.try { |ref| endpoint_node_for(ref) }
@@ -729,7 +736,7 @@ module AdamasV2
                                          end
       index_read = form.index_read? || form.index_read_safe?
       safe_index_read = form.index_read_safe?
-      valid_index_read = if index_read && children.size >= 1 && !operator
+      valid_index_read = if index_read && children.size >= 1 && ordinary_call_form
                            receiver = children[0]
                            arguments = children[1..]
                            valid_index_arguments = arguments.all? do |argument|
@@ -743,7 +750,7 @@ module AdamasV2
                          else
                            false
                          end
-      valid_index_write = if form.index_write? && children.size == 3 && !operator
+      valid_index_write = if form.index_write? && children.size == 3 && ordinary_call_form
                             receiver = children[0]
                             index = children[1]
                             value = children[2]
@@ -754,14 +761,36 @@ module AdamasV2
                           else
                             false
                           end
-      unless valid_binary || valid_shift_left || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write
+      unless valid_binary || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end
 
-    private def valid_shift_left_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+    private def valid_bitwise_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      operator = node.name
+      return false unless operator && operator.in?("&", "|", "^") && node.call_form == CallForm::Operator && children.size == 2
+      return false unless node.value.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty? &&
+                          !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
+
       name_span = node.name_span
-      return false unless node.name == "<<" && node.call_form == CallForm::Operator && children.size == 2 && name_span
+      return false unless name_span
+      left, right = children
+      left_end = @layout.expression_consumed_end(left, @nodes)
+      return false unless left_end && node.span.start_byte == left.span.start_byte && node.span.end_byte == right.span.end_byte
+
+      name_span.validate_for!(@revision)
+      operator_start = @layout.skip_horizontal_only(left_end, name_span.start_byte)
+      operator_start == name_span.start_byte &&
+        @layout.span_matches?(name_span, operator) &&
+        name_span.end_byte <= right.span.start_byte &&
+        valid_operator_token_boundary?(operator, name_span) &&
+        valid_logical_layout?(operator, left, right)
+    end
+
+    private def valid_shift_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      operator = node.name
+      name_span = node.name_span
+      return false unless operator && operator.in?("<<", ">>") && node.call_form == CallForm::Operator && children.size == 2 && name_span
       return false unless node.value.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty? &&
                           !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
 
@@ -774,16 +803,34 @@ module AdamasV2
                           node.span.start_byte == left.start_byte && node.span.end_byte == right.end_byte
 
       name_span.validate_for!(@revision)
-      return false unless name_span.end_byte == name_span.start_byte + 2 &&
+      return false unless name_span.end_byte == name_span.start_byte + operator.bytesize.to_i64 &&
                           name_span.start_byte >= left_end && name_span.end_byte <= right.start_byte &&
-                          @layout.span_matches?(name_span, "<<")
+                          @layout.span_matches?(name_span, operator)
       return false unless @layout.skip_horizontal_only(left_end, name_span.start_byte) == name_span.start_byte &&
-                          @layout.skip_horizontal_only(name_span.end_byte, right.start_byte) == right.start_byte
+                          @layout.skip_complete_syntax_trivia(name_span.end_byte, right.start_byte) == right.start_byte
 
       # A forged two-byte name span must not hide a longer or compound token.
-      token_continues = name_span.end_byte < @revision.byte_size &&
-                        @revision.byte_at(name_span.end_byte).in?('<'.ord.to_u8, '='.ord.to_u8, '-'.ord.to_u8)
-      !token_continues
+      valid_operator_token_boundary?(operator, name_span)
+    end
+
+    private def valid_operator_token_boundary?(operator : String, span : SourceSpan) : Bool
+      before = span.start_byte > 0 ? @revision.byte_at(span.start_byte - 1) : nil
+      after = span.end_byte < @revision.byte_size ? @revision.byte_at(span.end_byte) : nil
+      case operator
+      when "|"
+        (before.nil? || before.not_nil! != '|'.ord.to_u8) && (after.nil? || !after.not_nil!.in?('|'.ord.to_u8, '='.ord.to_u8))
+      when "^"
+        (before.nil? || before.not_nil! != '^'.ord.to_u8) && (after.nil? || !after.not_nil!.in?('^'.ord.to_u8, '='.ord.to_u8))
+      when "&"
+        (before.nil? || before.not_nil! != '&'.ord.to_u8) &&
+          (after.nil? || !after.not_nil!.in?('&'.ord.to_u8, '='.ord.to_u8, '.'.ord.to_u8, '+'.ord.to_u8, '-'.ord.to_u8, '*'.ord.to_u8))
+      when "<<"
+        (before.nil? || before.not_nil! != '<'.ord.to_u8) && (after.nil? || !after.not_nil!.in?('<'.ord.to_u8, '='.ord.to_u8, '-'.ord.to_u8))
+      when ">>"
+        (before.nil? || before.not_nil! != '>'.ord.to_u8) && (after.nil? || !after.not_nil!.in?('>'.ord.to_u8, '='.ord.to_u8))
+      else
+        false
+      end
     end
 
     private def valid_floor_division_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool

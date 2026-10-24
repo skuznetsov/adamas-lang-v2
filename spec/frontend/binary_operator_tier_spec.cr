@@ -139,5 +139,133 @@ describe "shared binary operator tiers" do
     nominal_eof.status.should eq(AdamasV2::ParseStatus::Rejected)
     nominal_eof.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
     nominal_eof.issue.not_nil!.message.should eq("expected an expression after <")
+
+    bitwise_repeated = binary_operator_tier_parse("1 | ^ 2")
+    bitwise_repeated.status.should eq(AdamasV2::ParseStatus::Rejected)
+    bitwise_repeated.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    bitwise_eof = binary_operator_tier_parse("1 >>")
+    bitwise_eof.status.should eq(AdamasV2::ParseStatus::Rejected)
+    bitwise_eof.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    bitwise_eof.issue.not_nil!.message.should eq("expected an expression after >>")
+  end
+
+  it "places bitwise OR below AND and records source-owned operator spans" do
+    source = "class Bits\n  def value\n    a | b & c\n  end\nend\n"
+    result = binary_operator_tier_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = binary_operator_tier_method_expression(result)
+    outer.name.should eq("|")
+    outer.call_form.should eq(AdamasV2::CallForm::Operator)
+    binary_operator_tier_text(result, outer.name_span.not_nil!).should eq("|")
+    binary_operator_tier_text(result, outer.span).should eq("a | b & c")
+    left = tree.resolve(outer.children.first)
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    left.name.should eq("a")
+    inner = tree.resolve(outer.children.last)
+    inner.name.should eq("&")
+    binary_operator_tier_text(result, inner.name_span.not_nil!).should eq("&")
+    tree.resolve(inner.children.first).name.should eq("b")
+    tree.resolve(inner.children.last).name.should eq("c")
+  end
+
+  it "places XOR and OR on the same left-associative tier" do
+    source = "class Bits\n  def value\n    a ^ b | c\n  end\nend\n"
+    result = binary_operator_tier_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = binary_operator_tier_method_expression(result)
+    outer.name.should eq("|")
+    binary_operator_tier_text(result, outer.name_span.not_nil!).should eq("|")
+    inner = tree.resolve(outer.children.first)
+    inner.name.should eq("^")
+    binary_operator_tier_text(result, inner.name_span.not_nil!).should eq("^")
+    tree.resolve(inner.children.first).name.should eq("a")
+    tree.resolve(inner.children.last).name.should eq("b")
+    tree.resolve(outer.children.last).name.should eq("c")
+
+    reverse_source = "class Bits\n  def value\n    a | b ^ c\n  end\nend\n"
+    reverse = binary_operator_tier_parse(reverse_source)
+    reverse.status.should eq(AdamasV2::ParseStatus::Complete), reverse.issue.try(&.message)
+    reverse_tree = reverse.tree.not_nil!
+    reverse_outer = binary_operator_tier_method_expression(reverse)
+    reverse_outer.name.should eq("^")
+    reverse_inner = reverse_tree.resolve(reverse_outer.children.first)
+    reverse_inner.name.should eq("|")
+    binary_operator_tier_text(reverse, reverse_inner.name_span.not_nil!).should eq("|")
+    reverse_tree.resolve(reverse_inner.children.first).name.should eq("a")
+    reverse_tree.resolve(reverse_inner.children.last).name.should eq("b")
+    reverse_tree.resolve(reverse_outer.children.last).name.should eq("c")
+  end
+
+  it "keeps comparison tiers below bitwise operators" do
+    equality = binary_operator_tier_parse("class Bits\n  def value\n    a == b | c\n  end\nend\n")
+    equality.status.should eq(AdamasV2::ParseStatus::Complete), equality.issue.try(&.message)
+    equality_tree = equality.tree.not_nil!
+    equality_outer = binary_operator_tier_method_expression(equality)
+    equality_outer.name.should eq("==")
+    equality_right = equality_tree.resolve(equality_outer.children.last)
+    equality_right.name.should eq("|")
+    binary_operator_tier_text(equality, equality_right.name_span.not_nil!).should eq("|")
+
+    relational = binary_operator_tier_parse("class Bits\n  def value\n    a < b ^ c\n  end\nend\n")
+    relational.status.should eq(AdamasV2::ParseStatus::Complete), relational.issue.try(&.message)
+    relational_tree = relational.tree.not_nil!
+    relational_outer = binary_operator_tier_method_expression(relational)
+    relational_outer.name.should eq("<")
+    relational_right = relational_tree.resolve(relational_outer.children.last)
+    relational_right.name.should eq("^")
+    binary_operator_tier_text(relational, relational_right.name_span.not_nil!).should eq("^")
+  end
+
+  it "places shifts above bitwise AND and keeps both shifts left-associative" do
+    source = "class Bits\n  def value\n    a & b << c >> d + e\n  end\nend\n"
+    result = binary_operator_tier_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = binary_operator_tier_method_expression(result)
+    outer.name.should eq("&")
+    and_right = tree.resolve(outer.children.last)
+    and_right.name.should eq(">>")
+    binary_operator_tier_text(result, and_right.name_span.not_nil!).should eq(">>")
+    shift_left = tree.resolve(and_right.children.first)
+    shift_left.name.should eq("<<")
+    tree.resolve(shift_left.children.first).name.should eq("b")
+    shift_add = tree.resolve(and_right.children.last)
+    shift_add.name.should eq("+")
+    tree.resolve(shift_add.children.first).name.should eq("d")
+    tree.resolve(shift_add.children.last).name.should eq("e")
+  end
+
+  it "authenticates newline and comment trivia after an operator" do
+    source = "class Bits\n  def value\n    a &\n      # continuation\n      b\n  end\nend\n"
+    result = binary_operator_tier_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = binary_operator_tier_method_expression(result)
+    outer.name.should eq("&")
+    binary_operator_tier_text(result, outer.name_span.not_nil!).should eq("&")
+    tree.resolve(outer.children.first).name.should eq("a")
+    tree.resolve(outer.children.last).name.should eq("b")
+    binary_operator_tier_text(result, outer.span).should eq("a &\n      # continuation\n      b")
+  end
+
+  it "keeps operator-named receiver calls in the existing receiver grammar" do
+    {
+      {"|", "left.|(right)"},
+      {">>", "left.>>(right)"},
+    }.each do |name, expression|
+      source = "class Bits\n  def value\n    #{expression}\n  end\nend\n"
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      call = binary_operator_tier_method_expression(result)
+      call.name.should eq(name)
+      call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+      binary_operator_tier_text(result, call.name_span.not_nil!).should eq(name)
+      tree.resolve(call.children.first).name.should eq("left")
+      tree.resolve(call.children.last).name.should eq("right")
+      binary_operator_tier_text(result, call.span).should eq(expression)
+    end
   end
 end

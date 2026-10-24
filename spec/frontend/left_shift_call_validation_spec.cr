@@ -139,8 +139,8 @@ describe "source-authenticated left-shift Call shape" do
     expect_raises(ArgumentError) { left_shift_validation_tree(extra_header: true) }
   end
 
-  it "rejects source corridors with comments or line breaks" do
-    ["left # note\n<< right", "left <<\nright"].each do |source|
+  it "rejects comments or line breaks before the shift operator" do
+    ["left # note\n<< right", "left\n<< right"].each do |source|
       expect_raises(ArgumentError) do
         left_shift_validation_tree(
           source: source,
@@ -148,6 +148,30 @@ describe "source-authenticated left-shift Call shape" do
           envelope_end: source.index("right").not_nil!.to_i64 + 5_i64,
         )
       end
+    end
+  end
+
+  it "authenticates comments and line breaks after the shift operator" do
+    ["left << # note\nright", "left <<\nright"].each do |source|
+      tree = left_shift_validation_tree(
+        source: source,
+        name_start: source.index("<<").not_nil!.to_i64,
+        envelope_end: source.index("right").not_nil!.to_i64 + 5_i64,
+      )
+      call = tree.resolve(tree.root)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.call_form.should eq(AdamasV2::CallForm::Operator)
+      call.name.should eq("<<")
+      call.name_span.not_nil!.start_byte.should eq(source.index("<<").not_nil!.to_i64)
+      call.name_span.not_nil!.end_byte.should eq(source.index("<<").not_nil!.to_i64 + 2_i64)
+      String.new(tree.revision.bytes[call.span.start_byte.to_i...call.span.end_byte.to_i]).should eq(source)
+      left = tree.resolve(call.children[0])
+      right = tree.resolve(call.children[1])
+      left.name.should eq("left")
+      right.name.should eq("right")
+      left.span.end_byte.should eq(4_i64)
+      right.span.start_byte.should eq(source.index("right").not_nil!.to_i64)
+      right.span.end_byte.should eq(source.index("right").not_nil!.to_i64 + 5_i64)
     end
   end
 

@@ -899,13 +899,16 @@ module AdamasV2
                          {"!=", LexTokenKind::NotEqual}
                        elsif matches_ascii?(start, "<<")
                          {"<<", LexTokenKind::ShiftLeft}
+                       elsif matches_ascii?(start, ">>")
+                         {">>", LexTokenKind::ShiftRight}
                        elsif matches_ascii?(start, "||")
                          {"||", LexTokenKind::Or}
                        elsif matches_ascii?(start, "&&")
                          {"&&", LexTokenKind::And}
-                       elsif (@context.type_syntax? || @context.base_decision.delimited_list_index?) &&
-                             matches_ascii?(start, "|")
+                       elsif matches_ascii?(start, "|")
                          {"|", LexTokenKind::Pipe}
+                       elsif matches_ascii?(start, "^")
+                         {"^", LexTokenKind::BitwiseXor}
                        else
                          case @bytes[start]
                          when 0x3d_u8 then {"=", LexTokenKind::Assign}
@@ -931,7 +934,9 @@ module AdamasV2
       matches_ascii?(position, "===") || matches_ascii?(position, "!==") ||
         matches_ascii?(position, "<=>") ||
         matches_ascii?(position, "<<<") || matches_ascii?(position, "<<-") ||
-        matches_ascii?(position, ">>") || matches_ascii?(position, "=>") ||
+        matches_ascii?(position, ">>>") || matches_ascii?(position, "&+") ||
+        matches_ascii?(position, "&-") || matches_ascii?(position, "&*") ||
+        matches_ascii?(position, "=>") ||
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
         matches_ascii?(position, "**") ||
         matches_ascii?(position, "++") || matches_ascii?(position, "--") ||

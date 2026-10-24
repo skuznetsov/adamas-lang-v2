@@ -90,7 +90,7 @@ describe "compound assignment token boundaries" do
       (token.span.end_byte - token.span.start_byte).should eq(token.value.bytesize.to_i64)
     end
 
-    spaced_supported = "+ = - = * = << = || = && = & + = & - = & * = & ="
+    spaced_supported = "+ = - = * = << = >> = || = && = & + = & - = & * = & ="
     spaced_revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("op-assignment-lexer", "mem://operator-equals-spacing-supported", "root"),
       spaced_supported.to_slice
@@ -100,12 +100,12 @@ describe "compound assignment token boundaries" do
     spaced_tokens = spaced.items.select(AdamasV2::LexToken)
     spaced_tokens.none? { |token| spellings.includes?(token.value) }.should be_true
     spaced_tokens.map(&.value).should eq([
-      "+", "=", "-", "=", "*", "=", "<<", "=", "||", "=", "&&", "=",
+      "+", "=", "-", "=", "*", "=", "<<", "=", ">>", "=", "||", "=", "&&", "=",
       "&", "+", "=", "&", "-", "=", "&", "*", "=", "&", "=",
     ])
     spaced.reconstruct(spaced_revision).should eq(spaced_supported.to_slice)
 
-    {"/ =", "** =", ">> ="}.each_with_index do |spaced_operator, index|
+    {"/ =", "** ="}.each_with_index do |spaced_operator, index|
       source = "#{spaced_operator}"
       revision = AdamasV2::SourceRevision.capture(
         AdamasV2::SourceUnitKey.new("op-assignment-lexer", "mem://operator-equals-spacing-unsupported-#{index}", "root"),
@@ -118,5 +118,4 @@ describe "compound assignment token boundaries" do
       result.reconstruct(revision).should eq(source.to_slice)
     end
   end
-
 end

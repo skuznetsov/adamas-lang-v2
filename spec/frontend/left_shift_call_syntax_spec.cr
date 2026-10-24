@@ -135,8 +135,12 @@ describe "bounded binary left-shift syntax" do
     compound_operator.start_byte.should eq(String.new(compound.revision.bytes).index("<<=").not_nil!.to_i64)
     compound_operator.end_byte.should eq(compound_operator.start_byte + 3_i64)
 
+    right_shift_result = left_shift_parse("left >> right")
+    right_shift = left_shift_expect_operator!(right_shift_result, ">>")
+    left_shift_child(right_shift_result, right_shift, 0).name.should eq("left")
+    left_shift_child(right_shift_result, right_shift, 1).name.should eq("right")
+
     [
-      "left >> right",
       "left <<< right",
       "left <<-TAG",
       "left <<",
@@ -148,16 +152,20 @@ describe "bounded binary left-shift syntax" do
     end
   end
 
-  it "keeps comments and newlines out of both operator corridors" do
-    [
-      "left # note\n<< right",
-      "left << # note\nright",
-      "left\n<< right",
-      "left <<\nright",
-    ].each do |expression|
+  it "rejects trivia before the operator and authenticates trivia after it" do
+    ["left # note\n<< right", "left\n<< right"].each do |expression|
       result = left_shift_parse(expression)
       result.status.should_not eq(AdamasV2::ParseStatus::Complete), expression
       result.tree.should be_nil, expression
+    end
+
+    ["left << # note\nright", "left <<\nright"].each do |expression|
+      result = left_shift_parse(expression)
+      shift = left_shift_expect_operator!(result)
+      String.new(result.revision.bytes[shift.span.start_byte.to_i...shift.span.end_byte.to_i]).should eq(expression)
+      String.new(result.revision.bytes[shift.name_span.not_nil!.start_byte.to_i...shift.name_span.not_nil!.end_byte.to_i]).should eq("<<")
+      left_shift_child(result, shift, 0).name.should eq("left")
+      left_shift_child(result, shift, 1).name.should eq("right")
     end
   end
 

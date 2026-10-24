@@ -733,7 +733,8 @@ module AdamasV2
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
-               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft,
+               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
+               LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
                LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
@@ -767,13 +768,32 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext,
       not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
-      expression = parse_bitwise_and(context, expression_parse_context, not_operand_finisher)
+      expression = parse_bitwise_or_xor(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         @session.consume_item
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
+        right = materialize_expression_value(parse_bitwise_or_xor(context, expression_parse_context), expression_parse_context)
+        expression = ExpressionValue.node(append_operator_call(operator, left, right))
+      end
+      expression
+    end
+
+    private def parse_bitwise_or_xor(
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+      not_operand_finisher : NotOperandFinisher? = nil,
+    ) : ExpressionValue
+      expression = parse_bitwise_and(context, expression_parse_context, not_operand_finisher)
+      while operator = @session.current_token
+        break unless operator.kind.in?(LexTokenKind::Pipe, LexTokenKind::BitwiseXor)
+        @session.consume_item
+        skip_bitwise_continuation_trivia!
+        ensure_operand_after!(operator)
+        left = materialize_expression_value(expression, expression_parse_context)
+        @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         right = materialize_expression_value(parse_bitwise_and(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
@@ -789,6 +809,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         @session.consume_item
+        skip_bitwise_continuation_trivia!
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
@@ -805,8 +826,9 @@ module AdamasV2
     ) : ExpressionValue
       expression = @arithmetic.parse(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
-        break unless operator.kind.shift_left?
+        break unless operator.kind.in?(LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight)
         @session.consume_item
+        skip_bitwise_continuation_trivia!
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
@@ -814,6 +836,14 @@ module AdamasV2
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
       expression
+    end
+
+    private def skip_bitwise_continuation_trivia! : Nil
+      while item = @session.current_item
+        break unless item.is_a?(ParseTrivia) &&
+                     item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+        @session.consume_item
+      end
     end
 
     private def parse_atom_with_postfix(context : StatementContext, expression_parse_context : ExpressionParseContext) : ExpressionValue
@@ -1370,7 +1400,9 @@ module AdamasV2
 
     private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
       token.kind.identifier? || token.kind == LexTokenKind::Tilde ||
-        (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?")))
+        (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))) ||
+        (token.kind.in?(LexTokenKind::BitwiseAnd, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
+          LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight) && token.value.in?("&", "|", "^", "<<", ">>"))
     end
 
     private def parse_direct_call(
@@ -1813,7 +1845,9 @@ module AdamasV2
           @session.unsupported(item.span, "line continuation after #{operator.value} is outside the SourceSpan slice")
         end
         if token = item.as?(ParseToken)
-          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon, LexTokenKind::Or, LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft,
+          if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
+               LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
+               LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end

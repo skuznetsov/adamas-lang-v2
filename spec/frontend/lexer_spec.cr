@@ -621,14 +621,32 @@ describe AdamasV2::Lexer do
     result.reconstruct(revision).should eq(source.to_slice)
   end
 
+  it "recognizes bitwise and right-shift tokens with exact byte spans" do
+    source = "a|b ^ c; d>>e"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://bitwise-shift-tokens", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    operators = result.items.select(AdamasV2::LexToken).select do |token|
+      token.kind.in?(AdamasV2::LexTokenKind::Pipe, AdamasV2::LexTokenKind::BitwiseXor, AdamasV2::LexTokenKind::ShiftRight)
+    end
+    operators.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq([
+      {"Pipe", "|", 1_i64, 2_i64},
+      {"BitwiseXor", "^", 4_i64, 5_i64},
+      {"ShiftRight", ">>", 10_i64, 12_i64},
+    ])
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "recognizes the admitted compound tokens and keeps longer spellings opaque" do
-    ["===", "<=>", "<<=", "<<<", "<<-", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
+    ["===", "<=>", "<<=", ">>=", "|=", "^=", "&=", "<<<", ">>>", "<<-", "&+", "&-", "&*", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"
       unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
-      if {"+=", "-=", "*=", "/=", "<<="}.includes?(operator)
+      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&="}.includes?(operator)
         result.status.should eq(AdamasV2::LexStatus::Complete)
         token_kind = case operator
                      when "+=" then "PlusAssign"

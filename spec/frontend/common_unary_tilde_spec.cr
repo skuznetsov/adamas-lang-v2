@@ -34,6 +34,7 @@ private def common_unary_tilde_wire_tree(
   child_specs : Array(Tuple(String, Int64, Int64)),
   name_span_start : Int64? = nil,
   name_span_end : Int64? = nil,
+  call_name : String = "~",
 ) : AdamasV2::SyntaxTree
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("common-unary-tilde-wire", "mem://common-unary-tilde-wire", "root"),
@@ -68,13 +69,138 @@ private def common_unary_tilde_wire_tree(
     root_ref,
     AdamasV2::SyntaxNodeKind::Call,
     AdamasV2::SourceSpan.new(revision, 0_i64, source.bytesize.to_i64),
-    "~",
+    call_name,
     nil,
     children,
     form,
     name_span,
   )
   AdamasV2::SyntaxTree.new(revision, arena, root_ref, nodes)
+end
+
+private def common_unary_tilde_receiver_shorthand_wire_tree(
+  source : String,
+  with_argument : Bool,
+) : AdamasV2::SyntaxTree
+  unit = AdamasV2::SourceUnitKey.new("common-unary-tilde-shorthand-wire", "mem://common-unary-tilde-shorthand-wire", "root")
+  revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+  arena = AdamasV2::ArenaId.create(revision, "common-unary-tilde-shorthand-wire")
+  nodes = [] of AdamasV2::SyntaxNode
+
+  receiver_start = source.index("left").not_nil!.to_i64
+  receiver_end = receiver_start + 4
+  tilde_start = source.index("~").not_nil!.to_i64
+  tilde_end = tilde_start + 1
+  amp_start = source.index("&.to_s").not_nil!.to_i64
+  body_receiver_dot = amp_start + 1
+  body_name_start = amp_start + 2
+  body_name_end = body_name_start + "to_s".bytesize.to_i64
+
+  receiver_ref = common_unary_tilde_append_wire_node(
+    nodes,
+    revision,
+    arena,
+    AdamasV2::SyntaxNodeKind::Var,
+    receiver_start,
+    receiver_end,
+    "left",
+    [] of AdamasV2::NodeRef,
+  )
+  call_children = [receiver_ref]
+  if with_argument
+    argument_start = source.index("1,").not_nil!.to_i64
+    argument_ref = common_unary_tilde_append_wire_node(
+      nodes,
+      revision,
+      arena,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      argument_start,
+      argument_start + 1,
+      nil,
+      [] of AdamasV2::NodeRef,
+      value: "1",
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("1", 1_i64, AdamasV2::IntegerLiteralKind::Decimal),
+    )
+    call_children << argument_ref
+  end
+
+  body_receiver_ref = common_unary_tilde_append_wire_node(
+    nodes,
+    revision,
+    arena,
+    AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver,
+    body_receiver_dot,
+    body_receiver_dot,
+    nil,
+    [] of AdamasV2::NodeRef,
+  )
+  body_ref = common_unary_tilde_append_wire_node(
+    nodes,
+    revision,
+    arena,
+    AdamasV2::SyntaxNodeKind::Call,
+    body_receiver_dot,
+    body_name_end,
+    "to_s",
+    [body_receiver_ref],
+    AdamasV2::CallForm::Receiver,
+    AdamasV2::SourceSpan.new(revision, body_name_start, body_name_end),
+  )
+  block_ref = common_unary_tilde_append_wire_node(
+    nodes,
+    revision,
+    arena,
+    AdamasV2::SyntaxNodeKind::ShorthandBlock,
+    amp_start,
+    body_name_end,
+    nil,
+    [body_ref],
+  )
+  call_children << block_ref
+  call_form = with_argument ? AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments : AdamasV2::CallForm::ReceiverParenthesizedShorthand
+  root_ref = common_unary_tilde_append_wire_node(
+    nodes,
+    revision,
+    arena,
+    AdamasV2::SyntaxNodeKind::Call,
+    0_i64,
+    source.bytesize.to_i64,
+    "~",
+    call_children,
+    call_form,
+    AdamasV2::SourceSpan.new(revision, tilde_start, tilde_end),
+  )
+
+  AdamasV2::SyntaxTree.new(revision, arena, root_ref, nodes)
+end
+
+private def common_unary_tilde_append_wire_node(
+  nodes : Array(AdamasV2::SyntaxNode),
+  revision : AdamasV2::SourceRevision,
+  arena : AdamasV2::ArenaId,
+  kind : AdamasV2::SyntaxNodeKind,
+  start_byte : Int64,
+  end_byte : Int64,
+  name : String?,
+  children : Array(AdamasV2::NodeRef),
+  form : AdamasV2::CallForm? = nil,
+  name_span : AdamasV2::SourceSpan? = nil,
+  value : String? = nil,
+  integer_literal : AdamasV2::IntegerLiteralPayload? = nil,
+) : AdamasV2::NodeRef
+  ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+  nodes << AdamasV2::SyntaxNode.new(
+    ref,
+    kind,
+    AdamasV2::SourceSpan.new(revision, start_byte, end_byte),
+    name,
+    value,
+    children,
+    form,
+    name_span,
+    integer_literal: integer_literal,
+  )
+  ref
 end
 
 describe "common unary tilde expressions" do
@@ -302,6 +428,58 @@ describe "common unary tilde expressions" do
     end
   end
 
+  it "keeps source-authenticated receiver tilde shorthand call forms structurally valid" do
+    cases = [
+      {"left.~(&.to_s)", false, AdamasV2::CallForm::ReceiverParenthesizedShorthand, 2},
+      {"left.~(1, &.to_s)", true, AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments, 3},
+    ] of Tuple(String, Bool, AdamasV2::CallForm, Int32)
+
+    cases.each do |expression, with_argument, form, child_count|
+      # The lexer/parser has always refused this receiver shorthand because `~`
+      # is not an identifier token in its argument-slot classifier. This wire
+      # tree isolates the structural validator's existing source-owned route.
+      parsed = common_unary_tilde_result(expression, "left : Int32")
+      parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
+      parsed.tree.should be_nil
+
+      tree = common_unary_tilde_receiver_shorthand_wire_tree(expression, with_argument)
+      call = tree.resolve(tree.root)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.call_form.should eq(form)
+      call.name.should eq("~")
+      call.children.size.should eq(child_count)
+      call.name_span.not_nil!.start_byte.should eq(expression.index("~").not_nil!.to_i64)
+      call.name_span.not_nil!.end_byte.should eq(call.name_span.not_nil!.start_byte + 1)
+      String.new(tree.revision.bytes[call.span.start_byte.to_i...call.span.end_byte.to_i]).should eq(expression)
+
+      receiver = tree.resolve(call.children.first)
+      receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      receiver.name.should eq("left")
+      String.new(tree.revision.bytes[receiver.span.start_byte.to_i...receiver.span.end_byte.to_i]).should eq("left")
+
+      if with_argument
+        argument = tree.resolve(call.children[1])
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        String.new(tree.revision.bytes[argument.span.start_byte.to_i...argument.span.end_byte.to_i]).should eq("1")
+      end
+
+      block = tree.resolve(call.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+      block.children.size.should eq(1)
+      body = tree.resolve(block.children.first)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      body.call_form.should eq(AdamasV2::CallForm::Receiver)
+      body.name.should eq("to_s")
+      body.name_span.not_nil!.start_byte.should eq(expression.index("to_s").not_nil!.to_i64)
+      body.name_span.not_nil!.end_byte.should eq(body.name_span.not_nil!.start_byte + "to_s".bytesize.to_i64)
+      String.new(tree.revision.bytes[body.span.start_byte.to_i...body.span.end_byte.to_i]).should eq(".to_s")
+      body_receiver = tree.resolve(body.children.first)
+      body_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+      body_receiver.span.start_byte.should eq(expression.index("&.to_s").not_nil!.to_i64 + 1)
+      body_receiver.span.end_byte.should eq(body_receiver.span.start_byte)
+    end
+  end
+
   it "preserves source-authenticated receiver tilde named arguments" do
     ordinary_receiver = common_unary_tilde_result("left.run(value: 1)", "left : Int32")
     ordinary_receiver.status.should eq(AdamasV2::ParseStatus::Complete), ordinary_receiver.issue.try(&.message)
@@ -413,6 +591,30 @@ describe "common unary tilde expressions" do
         [{"left", 0_i64, 4_i64}],
         tilde_start,
         tilde_start + 1,
+      )
+    end
+  end
+
+  it "rejects operator names forged as implicit or direct calls" do
+    expect_raises(ArgumentError) do
+      common_unary_tilde_wire_tree(
+        "|",
+        AdamasV2::CallForm::Implicit,
+        [] of Tuple(String, Int64, Int64),
+        0_i64,
+        1_i64,
+        call_name: "|",
+      )
+    end
+
+    expect_raises(ArgumentError) do
+      common_unary_tilde_wire_tree(
+        "|()",
+        AdamasV2::CallForm::ParenthesizedDirect,
+        [] of Tuple(String, Int64, Int64),
+        0_i64,
+        1_i64,
+        call_name: "|",
       )
     end
   end
