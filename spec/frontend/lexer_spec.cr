@@ -910,7 +910,7 @@ describe AdamasV2::Lexer do
       result.reconstruct(revision).should eq(source.to_slice)
     end
 
-    ["0xff", "0xff_u16", "0xff_u128", "0xff_i32", "0xff_i128", "0xf_f_u8"].each do |source|
+    ["0xff_u16", "0xff_u128", "0xff_i128", "0xf_f_u8"].each do |source|
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
@@ -1098,7 +1098,7 @@ describe AdamasV2::Lexer do
     ["0xff_u8", "0xff_u16", "0xff_u32", "0xff_u64", "0xff_u128"].each do |source|
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       normal = AdamasV2::Lexer.new(revision).lex
-      if source.ends_with?("_u8")
+      if source.ends_with?("_u8") || source.ends_with?("_u32")
         normal.status.should eq(AdamasV2::LexStatus::Complete)
       else
         normal.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)

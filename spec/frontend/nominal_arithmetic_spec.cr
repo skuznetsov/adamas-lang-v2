@@ -293,7 +293,7 @@ describe "nominal arithmetic expressions" do
       end
     end
 
-    ["1 / 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1.", "1_u32.to_i32"].each do |expression|
+    ["1 / 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1."].each do |expression|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression
@@ -303,6 +303,19 @@ describe "nominal arithmetic expressions" do
     numeric_nil_predicate = nominal_arithmetic_result("class Arithmetic\n  def value\n    2.nil?\n  end\nend\n")
     numeric_nil_predicate.status.should eq(AdamasV2::ParseStatus::Unsupported)
     numeric_nil_predicate.tree.should be_nil
+  end
+
+  it "parses a UInt32 literal as the receiver of an ordinary method call" do
+    result = nominal_arithmetic_result("class Arithmetic\n  def value\n    1_u32.to_i32\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    number = tree.nodes.find(&.kind.number_literal?).not_nil!
+    number.integer_literal.not_nil!.kind.should eq(AdamasV2::IntegerLiteralKind::DecimalUInt32)
+    number.integer_literal.not_nil!.value.should eq(1_u64)
+    receiver_call = nominal_arithmetic_method_expression(result)
+    receiver_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver_call.name.should eq("to_i32")
+    tree.resolve(receiver_call.children.first).ref.should eq(number.ref)
   end
 
   it "parses prefix not over nominal values with source-owned operand and grouping" do

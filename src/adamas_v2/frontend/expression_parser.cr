@@ -1656,6 +1656,29 @@ module AdamasV2
 
     private def parse_integer(token : ParseToken) : NodeRef
       spelling = token.value
+      base_aware = BaseAwareIntegerLiteral.inspect(spelling)
+      case base_aware.status
+      when .valid?
+        kind = base_aware.kind || raise ArgumentError.new("valid base-aware integer requires a kind")
+        value = base_aware.value || raise ArgumentError.new("valid base-aware integer requires a value")
+        normalized = base_aware.normalized_value || raise ArgumentError.new("valid base-aware integer requires normalized text")
+        payload = IntegerLiteralPayload.new(spelling, value, kind)
+        return @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: normalized, integer_literal: payload)
+      when .out_of_range?
+        @session.unsupported(token.span, "integer literal is outside the admitted range")
+      when .malformed?
+        raise ParserAbort.new(
+          ParseStatus::Rejected,
+          ParseIssue.new(ParseIssueCode::LexicalError, "malformed integer literal", token.span)
+        )
+      when .leading_zero?
+        raise ParserAbort.new(
+          ParseStatus::Rejected,
+          ParseIssue.new(ParseIssueCode::LeadingZeroInteger, "octal constants should be prefixed with 0o", token.span)
+        )
+      else
+      end
+
       int64_result = DecimalInt64Literal.inspect(spelling)
       if int64_result.status.valid?
         value = int64_result.value || raise ArgumentError.new("valid decimal Int64 result requires a value")

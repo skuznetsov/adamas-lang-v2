@@ -194,9 +194,11 @@ module AdamasV2
         end
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
-          unless scan_decimal_int64_literal(signed: true)
-            unless scan_decimal_bare_int64_literal(signed: true)
-              scan_integer_or_unsupported(signed: true)
+          unless scan_base_aware_integer(signed: true)
+            unless scan_decimal_int64_literal(signed: true)
+              unless scan_decimal_bare_int64_literal(signed: true)
+                scan_integer_or_unsupported(signed: true)
+              end
             end
           end
         else
@@ -219,13 +221,17 @@ module AdamasV2
         scan_unsupported(LexUnsupportedKind::Syntax)
       else
         if byte == 0x30_u8 && @position + 1 < @bytes.size && @bytes[@position + 1].in?(0x78_u8, 0x58_u8)
-          scan_hex_uint8_or_unsupported
+          unless scan_base_aware_integer
+            scan_hex_uint8_or_unsupported
+          end
         elsif decimal_digit?(byte.to_i32)
-          unless scan_decimal_int64_literal
-            unless scan_decimal_uint64_literal
-              unless scan_decimal_uint8_literal
-                unless scan_decimal_bare_int64_literal
-                  scan_integer_or_unsupported
+          unless scan_base_aware_integer
+            unless scan_decimal_int64_literal
+              unless scan_decimal_uint64_literal
+                unless scan_decimal_uint8_literal
+                  unless scan_decimal_bare_int64_literal
+                    scan_integer_or_unsupported
+                  end
                 end
               end
             end
@@ -234,6 +240,133 @@ module AdamasV2
           scan_identifier_or_unsupported
         end
       end
+    end
+
+    private def scan_base_aware_integer(signed : Bool = false) : Bool
+      start = @position
+      cursor = start + (signed ? 1 : 0)
+      if cursor + 1 < @bytes.size && @bytes[cursor] == 0x30_u8 && @bytes[cursor + 1] == 0x78_u8
+        scan_base_aware_hex_integer(start, cursor, signed)
+      else
+        scan_base_aware_decimal_suffix(start, cursor, signed)
+      end
+    end
+
+    private def scan_base_aware_hex_integer(start : Int32, prefix_start : Int32, signed : Bool) : Bool
+      cursor = prefix_start
+      cursor += 2
+      while cursor < @bytes.size
+        byte = @bytes[cursor]
+        if hexadecimal_digit?(byte.to_i32)
+          cursor += 1
+        elsif byte == 0x5f_u8
+          following = cursor + 1 < @bytes.size ? @bytes[cursor + 1] : nil
+          # Keep malformed separators in the candidate so the shared decoder
+          # rejects them, while leaving non-hex identifier suffixes for the
+          # existing unsupported-suffix route.
+          if following.nil? || following == 0x5f_u8 ||
+             (following && (hexadecimal_digit?(following.to_i32) || following.in?(0x09_u8, 0x0a_u8, 0x0d_u8, 0x20_u8)))
+            cursor += 1
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+
+      suffix = ""
+      finish = cursor
+      if cursor < @bytes.size && @bytes[cursor] == 0x5f_u8
+        suffix_end = cursor + 1
+        while suffix_end < @bytes.size && identifier_part?(codepoint_at(suffix_end)[0])
+          suffix_end += codepoint_at(suffix_end)[1]
+        end
+        suffix = source_text(cursor, suffix_end)
+        return false unless suffix.in?("_i32", "_u32")
+        return false if identifier_part_or_end_at?(suffix_end)
+        finish = suffix_end
+      elsif cursor < @bytes.size && identifier_part?(codepoint_at(cursor)[0])
+        return false
+      end
+
+      spelling = source_text(start, finish)
+      decoded = BaseAwareIntegerLiteral.inspect(spelling)
+      case decoded.status
+      when .valid?
+        @position = finish
+        add_token(LexTokenKind::IntegerLiteral, spelling, start, finish)
+      when .leading_zero?
+        digit_start = start + (signed ? 1 : 0)
+        diagnostic = LexDiagnostic.new(
+          LexDiagnosticCode::LeadingZeroInteger,
+          "octal constants should be prefixed with 0o",
+          RawByteRange.new(@revision, digit_start.to_i64, (digit_start + 1).to_i64)
+        )
+        @position = finish
+        add_error(diagnostic, start, finish)
+        @status = LexStatus::LexicalError if @status.complete?
+      when .malformed?
+        add_integer_error(LexDiagnosticCode::MalformedInteger, "malformed integer literal", start, start, finish)
+      when .out_of_range?
+        add_integer_error(LexDiagnosticCode::IntegerOutOfRange, "integer literal is outside the admitted range", start, start, finish)
+      else
+        return false
+      end
+      true
+    end
+
+    private def scan_base_aware_decimal_suffix(start : Int32, digit_start : Int32, signed : Bool) : Bool
+      cursor = digit_start
+      while cursor < @bytes.size
+        byte = @bytes[cursor]
+        if decimal_digit?(byte.to_i32)
+          cursor += 1
+        elsif byte == 0x5f_u8
+          following = cursor + 1 < @bytes.size ? @bytes[cursor + 1] : nil
+          if following.nil? || following == 0x5f_u8 || (following && decimal_digit?(following.to_i32))
+            cursor += 1
+          else
+            break
+          end
+        else
+          break
+        end
+      end
+
+      return false if cursor >= @bytes.size || @bytes[cursor] != 0x5f_u8
+      suffix_end = cursor + 1
+      while suffix_end < @bytes.size && identifier_part?(codepoint_at(suffix_end)[0])
+        suffix_end += codepoint_at(suffix_end)[1]
+      end
+      suffix = source_text(cursor, suffix_end)
+      return false unless suffix.in?("_i32", "_u32")
+      return false if identifier_part_or_end_at?(suffix_end)
+
+      finish = suffix_end
+      spelling = source_text(start, finish)
+      decoded = BaseAwareIntegerLiteral.inspect(spelling)
+      case decoded.status
+      when .valid?
+        @position = finish
+        add_token(LexTokenKind::IntegerLiteral, spelling, start, finish)
+      when .leading_zero?
+        diagnostic = LexDiagnostic.new(
+          LexDiagnosticCode::LeadingZeroInteger,
+          "octal constants should be prefixed with 0o",
+          RawByteRange.new(@revision, digit_start.to_i64, (digit_start + 1).to_i64)
+        )
+        @position = finish
+        add_error(diagnostic, start, finish)
+        @status = LexStatus::LexicalError if @status.complete?
+      when .malformed?
+        add_integer_error(LexDiagnosticCode::MalformedInteger, "malformed integer literal", start, start, finish)
+      when .out_of_range?
+        add_integer_error(LexDiagnosticCode::IntegerOutOfRange, "integer literal is outside the admitted range", start, start, finish)
+      else
+        return false
+      end
+      true
     end
 
     private def scan_macro_wrapper_marker : Bool

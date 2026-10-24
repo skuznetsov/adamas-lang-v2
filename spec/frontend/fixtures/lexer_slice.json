@@ -2829,17 +2829,17 @@
       ]
     },
     {
-      "name": "unsupported_radix_integer",
+      "name": "base_aware_radix_integer",
       "source": "0xff",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         4,
         4
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "IntegerLiteral",
           "text": "0xff",
           "range": [
             0,

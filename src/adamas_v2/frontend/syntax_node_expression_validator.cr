@@ -148,6 +148,22 @@ module AdamasV2
                             decoded = DecimalUInt8Literal.decode(spelling)
                             payload.value.is_a?(Int64) && decoded == payload.value.as(Int64) &&
                               node.value == payload.value.to_s && @layout.bare_decimal_span_matches?(node.span, spelling)
+                          when IntegerLiteralKind::HexInt32, IntegerLiteralKind::HexInt64,
+                               IntegerLiteralKind::HexUInt64, IntegerLiteralKind::HexUInt32,
+                               IntegerLiteralKind::DecimalInt32, IntegerLiteralKind::DecimalUInt32
+                            decoded = BaseAwareIntegerLiteral.inspect(spelling)
+                            payload_value_matches_kind = if payload.kind.in?(
+                                                              IntegerLiteralKind::HexUInt64,
+                                                              IntegerLiteralKind::HexUInt32,
+                                                              IntegerLiteralKind::DecimalUInt32
+                                                            )
+                                                           payload.value.is_a?(UInt64)
+                                                         else
+                                                           payload.value.is_a?(Int64)
+                                                         end
+                            decoded.status.valid? && decoded.kind == payload.kind && payload_value_matches_kind &&
+                              decoded.value == payload.value &&
+                              node.value == decoded.normalized_value && @layout.span_matches?(node.span, spelling)
                           else
                             false
                           end
