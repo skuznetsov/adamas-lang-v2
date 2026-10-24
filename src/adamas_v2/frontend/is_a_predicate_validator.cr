@@ -191,10 +191,15 @@ module AdamasV2
       receiver_span.validate_for!(@revision)
       type_span.validate_for!(@revision)
       predicate_span.validate_for!(@revision)
+      receiver_origin = if receiver_span.start_byte == receiver_span.end_byte
+                          @source_index.authored_shorthand_receiver_start?(receiver_span.start_byte)
+                        else
+                          @source_index.authored_receiver_start?(receiver_span.start_byte)
+                        end
       return false unless predicate_span.start_byte == receiver_span.start_byte &&
                           receiver_span.end_byte < type_span.start_byte &&
                           type_span.end_byte <= predicate_span.end_byte &&
-                          @source_index.authored_receiver_start?(receiver_span.start_byte)
+                          receiver_origin
 
       dot = @layout.skip_complete_syntax_trivia(receiver_span.end_byte, predicate_span.end_byte)
       return false unless dot && dot < type_span.start_byte && @revision.byte_at(dot) == '.'.ord.to_u8
@@ -240,8 +245,10 @@ module AdamasV2
 
       receiver = children[0]
       type = children[1]
+      valid_receiver_span = receiver.span.start_byte < receiver.span.end_byte ||
+                            (receiver.kind.implicit_block_receiver? && receiver.span.start_byte == receiver.span.end_byte)
       unless valid_receiver_shape?(receiver, @nodes) && valid_type_shape?(type) &&
-             receiver.span.start_byte < receiver.span.end_byte &&
+             valid_receiver_span &&
              type.span.start_byte < type.span.end_byte &&
              valid_source_layout?(receiver.span, type.span, node.span)
         raise ArgumentError.new("IsAPredicate source layout must authenticate its receiver, type, and authored is_a? token")
@@ -256,6 +263,8 @@ module AdamasV2
 
     private def valid_receiver_shape?(node : SyntaxNode, nodes : Array(SyntaxNode)?) : Bool
       case node.kind
+      when .implicit_block_receiver?
+        node.children.empty? && node.span.start_byte == node.span.end_byte
       when .var?, .instance_variable?
         node.children.empty?
       when .expressions_paren?
@@ -298,12 +307,14 @@ module AdamasV2
   private class IsAPredicateSourceIndex
     @tokens : Set(Int64)
     @receiver_starts : Set(Int64)
+    @shorthand_receiver_starts : Set(Int64)
     @cursor : Int64
     @stopped : Bool
 
     def initialize(@revision : SourceRevision)
       @tokens = Set(Int64).new
       @receiver_starts = Set(Int64).new
+      @shorthand_receiver_starts = Set(Int64).new
       @cursor = 0_i64
       @stopped = !@revision.valid_utf8?
     end
@@ -320,6 +331,12 @@ module AdamasV2
       @receiver_starts.includes?(offset)
     end
 
+    def authored_shorthand_receiver_start?(offset : Int64) : Bool
+      return false if offset < 0 || offset >= @revision.byte_size
+      index_through(offset) unless @stopped
+      @shorthand_receiver_starts.includes?(offset)
+    end
+
     private def index_through(offset : Int64) : Nil
       while !@stopped && @cursor <= offset && @cursor < @revision.byte_size
         byte = @revision.byte_at(@cursor)
@@ -329,9 +346,16 @@ module AdamasV2
           @cursor += 1
         when 0x20_u8, 0x09_u8, 0x0a_u8, 0x3b_u8, 0x2e_u8, 0x29_u8,
              0x5b_u8, 0x5d_u8, 0x7d_u8, 0x2c_u8, 0x3a_u8, 0x3d_u8,
-             0x26_u8, 0x7c_u8, 0x21_u8, 0x3f_u8, 0x2b_u8, 0x2d_u8, 0x2a_u8,
+             0x7c_u8, 0x21_u8, 0x3f_u8, 0x2b_u8, 0x2d_u8, 0x2a_u8,
              0x3e_u8
           @cursor += 1
+        when 0x26_u8
+          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x2e_u8
+            @shorthand_receiver_starts << (@cursor + 1)
+            @cursor += 2
+          else
+            @cursor += 1
+          end
         when 0x23_u8
           if location_directive_at?(@cursor)
             @stopped = true

@@ -17,6 +17,15 @@ module AdamasV2
       offsets.map { |offset| index.authored_receiver_start?(offset) }
     end
 
+    def self.shorthand_receiver_start_results(source : String, offsets : Array(Int64)) : Array(Bool)
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("is-a-shorthand-receiver-probe", "mem://is-a-shape/shorthand-receiver-probe", "root"),
+        source.to_slice
+      )
+      index = IsAPredicateSourceIndex.new(revision)
+      offsets.map { |offset| index.authored_shorthand_receiver_start?(offset) }
+    end
+
     def self.keyword_start_results(source : String, offsets : Array(Int64)) : Array(Bool)
       revision = SourceRevision.capture(
         SourceUnitKey.new("is-a-keyword-source-probe", "mem://is-a-shape/keyword-source-probe", "root"),
@@ -658,6 +667,25 @@ describe "IsAPredicate source and shape adversaries" do
       [[0_i64, 5_i64, ordinary_type, ordinary_type + 4, 0_i64, ordinary_type + 5]],
     ).should eq([true])
 
+    shorthand = "&.is_a?(Item)"
+    shorthand_dot = 1_i64
+    shorthand_type = shorthand.index("Item").not_nil!.to_i64
+    AdamasV2::IsAPredicateShapeValidatorProbe.source_layout_results(
+      shorthand,
+      [[shorthand_dot, shorthand_dot, shorthand_type, shorthand_type + 4, shorthand_dot, shorthand.bytesize.to_i64]],
+    ).should eq([true])
+    AdamasV2::IsAPredicateShapeValidatorProbe.receiver_start_results(shorthand, [shorthand_dot]).should eq([false])
+    AdamasV2::IsAPredicateShapeValidatorProbe.shorthand_receiver_start_results(shorthand, [shorthand_dot]).should eq([true])
+
+    detached_marker = "& .is_a?(Item)"
+    detached_dot = 2_i64
+    detached_type = detached_marker.index("Item").not_nil!.to_i64
+    AdamasV2::IsAPredicateShapeValidatorProbe.source_layout_results(
+      detached_marker,
+      [[detached_dot, detached_dot, detached_type, detached_type + 4, detached_dot, detached_marker.bytesize.to_i64]],
+    ).should eq([false])
+    AdamasV2::IsAPredicateShapeValidatorProbe.shorthand_receiver_start_results(detached_marker, [detached_dot]).should eq([false])
+
     # The identifier scanner must not publish the inner is_a? spelling as a
     # method token when it is attached to a numeric literal.
     numeric_keyword = "1is_a?(Item)"
@@ -770,8 +798,10 @@ describe "IsAPredicate source and shape adversaries" do
       "class IsAShapeShorthand\n  def check\n    @values.select(&.is_a?(Item))\n  end\nend\n",
       "shorthand"
     )
-    shorthand.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    shorthand.tree.should be_nil
+    shorthand.status.should eq(AdamasV2::ParseStatus::Complete), shorthand.issue.try(&.message)
+    shorthand_tree = shorthand.tree.not_nil!
+    shorthand_predicate = shorthand_tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    shorthand_tree.resolve(shorthand_predicate.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
 
     generic_cast = is_a_shape_parse(
       is_a_shape_method_source("value.as?(Array(Item))"), "generic-cast"

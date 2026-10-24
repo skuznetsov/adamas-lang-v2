@@ -364,7 +364,7 @@ describe "IsA neighboring syntax preservation" do
     responds_result.tree.should be_nil
   end
 
-  it "does not widen generic as? targets or receiver-shorthand ownership" do
+  it "admits IsA in the existing receiver-shorthand owner without widening type targets" do
     _cast_source, generic_cast = parse_is_a_red_inline("value.as?(Array(Int32))", "generic-as-question")
     generic_cast.status.should eq(AdamasV2::ParseStatus::Unsupported)
     generic_cast.tree.should be_nil
@@ -375,7 +375,9 @@ describe "IsA neighboring syntax preservation" do
       shorthand_source.to_slice
     )
     shorthand = AdamasV2::Parser.new(revision).parse
-    shorthand.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    shorthand.tree.should be_nil
+    shorthand.status.should eq(AdamasV2::ParseStatus::Complete), shorthand.issue.try(&.message)
+    shorthand_tree = shorthand.tree.not_nil!
+    predicate = shorthand_tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    shorthand_tree.resolve(predicate.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
   end
 end

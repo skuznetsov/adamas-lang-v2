@@ -1040,7 +1040,15 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext,
     ) : ExpressionValue
       expression = initial
+      shorthand_is_a_body = false
       loop do
+        if shorthand_is_a_body
+          if token = @session.current_token
+            if token.kind.dot? || token.kind.left_bracket? || token.kind.left_paren? || token.kind.left_brace?
+              @session.unsupported(token.span, "receiver suffixes after shorthand is_a? are outside the admitted expression slice")
+            end
+          end
+        end
         return expression if @session.floor_division_candidate_after?(expression.span(@session).end_byte)
 
         expression_ref = expression.materialized_ref
@@ -1129,10 +1137,12 @@ module AdamasV2
         @session.consume_item
         name = @session.current_token
         if name && name.kind.keyword? && name.value == "is_a?"
-          if @session.in_receiver_shorthand_body?
-            @session.unsupported(name.span, "receiver shorthand is_a? is outside the measured expression slice")
+          if @session.in_receiver_shorthand_body? &&
+             !@session.node_for(expression_ref).kind.implicit_block_receiver?
+            @session.unsupported(name.span, "receiver shorthand IsA is admitted only directly on its marker")
           end
           expression = ExpressionValue.node(@is_a_predicates.parse_after(expression_ref, dot, name))
+          shorthand_is_a_body = @session.in_receiver_shorthand_body?
           next
         end
         if name && name.kind.bang?

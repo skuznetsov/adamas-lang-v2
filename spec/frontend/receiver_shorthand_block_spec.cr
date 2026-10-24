@@ -175,6 +175,31 @@ describe "receiver shorthand block syntax" do
     tree.nodes.any? { |node| node.kind.call? && node.name == "as?" }.should be_false
   end
 
+  it "admits the dedicated IsAPredicate as the direct shorthand body" do
+    source = "class ShorthandProbe\n  def probe : Int32\n    @values.select(&.is_a?(String)).size\n  end\nend\n"
+    result = receiver_shorthand_block_parse(source, "is-a-shorthand-body")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+
+    predicates = tree.nodes.select(&.kind.is_a_predicate?)
+    predicates.size.should eq(1)
+    predicate = predicates.first
+    predicate.children.size.should eq(2)
+    receiver = tree.resolve(predicate.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    marker_dot = source.index("&.").not_nil!.to_i64 + 1
+    receiver.span.start_byte.should eq(marker_dot)
+    receiver.span.end_byte.should eq(marker_dot)
+    type = tree.resolve(predicate.children.last)
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver_shorthand_block_text(tree, type.span).should eq("String")
+    receiver_shorthand_block_text(tree, predicate.span).should eq(".is_a?(String)")
+
+    block = tree.nodes.find(&.kind.shorthand_block?).not_nil!
+    block.children.should eq([predicate.ref])
+  end
+
   it "preserves the dedicated nil? suffix node inside a shorthand body" do
     source = "class ShorthandProbe\n  def probe : Int32\n    @values.select(&.nil?).size\n  end\nend\n"
     tree = receiver_shorthand_block_assert_positive!(source, "special-nil-question", 1)
@@ -369,10 +394,11 @@ describe "receiver shorthand block syntax" do
     tree.nodes.any? { |node| node.kind.call? && node.name == "as" }.should be_false
   end
 
-  it "keeps the measured is_a? and responds_to? suffix guards tree-free" do
+  it "keeps responds_to? and chained IsA receiver suffixes tree-free" do
     controls = [
-      {"is_a", "@values.select(&.is_a?(String)).size"},
       {"responds_to", "@values.select(&.responds_to?(:size)).size"},
+      {"is_a-chained", "@values.select(&.is_a?(String).positive?).size"},
+      {"is_a-nested-argument", "@values.select(&.map(value.is_a?(String))).size"},
     ]
     controls.each do |control|
       source = "class ShorthandProbe\n  def probe : Int32\n    #{control[1]}\n  end\nend\n"

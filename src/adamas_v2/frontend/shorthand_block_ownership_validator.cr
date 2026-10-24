@@ -144,6 +144,9 @@ module AdamasV2
         return current if node.kind.implicit_block_receiver?
 
         receiver_index = case node.kind
+                         when .is_a_predicate?
+                           return nil unless node.children.size == 2
+                           node.children.first.index.to_i32
                          when .call?
                            if name = node.name
                              if name.in?("is_a?", "as", "responds_to?", "nil?", "as?")
