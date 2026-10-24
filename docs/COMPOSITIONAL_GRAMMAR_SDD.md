@@ -2324,3 +2324,36 @@ and focused/full gates when the expression parser, scalar lowerer, affected
 specs, pinned compiler, or fixture bytes change. The passing overlay-state
 suite does not establish full Crystal compatibility, source closure, native
 support, or S0–S3 bootstrap.
+
+## Common logical tiers and IsA expression ownership
+
+**Status: VERIFIED within the measured parser, source-owner, and regression
+scope.** The shared expression parser preserves the &&/|| precedence and
+left association observed in Pin, while structural validation checks each
+operand in its actual tier and side. Grouped expressions retain their own
+structure and spans. Forged reassociation, direct control-transfer nodes on value-demanding
+left operands, and ungrouped range compositions remain rejected.
+
+IsAPredicate ownership is authenticated from source and revision facts. For
+intermediate ordinary-expression nodes, structural validators establish the
+parent-child path without the former per-kind ancestry list; specialized
+body-owner constraints and bounded receiver/type forms remain. The measured
+expression routes include nested If conditions/aggregates, a named-call
+argument value, and a typed-local initializer. Typed-local validation admits
+the common ordinary-expression family plus its pre-existing wrapper forms,
+while retaining the declaration's type, target, owner, and source-layout
+checks. The separate GenericApplication boundary remains guarded. Span, child
+ordering, unique parentage, reachability, and revision checks remain in force.
+
+Focused-08 passed 36 examples. Format-01 passed pinned crystal tool format
+--check on exactly the seven changed Crystal paths with their before/after
+hashes unchanged ([format receipt](</opt/mldata_ssd/adamas-v2/common-logical-expression-repair-20261023-01/runs/final-format-01/receipt.json>), SHA-256 9c66dd1eb2c2eac50f58247510646e332bf1412181d49867a884e8d6ac8fa697). Full-03 passed 3,655 examples
+with zero failures, errors, or pending examples on the filtered commit 9975ed5
+workspace plus the seven reviewed source/spec overlays. The 2,572 declared
+inputs were unchanged; root's independent audit was ROBUST within this parser,
+selected-shape, source-ownership, and regression scope. The last CompileSession
+capture remains V45 at commit 2104fabd18c4e459fe52ba2d741f5b4d3909e520; it predates this slice and was not
+refreshed here. No type-checking, runtime, native execution, full Crystal
+compatibility, source-closure, or bootstrap claim follows. Refresh this
+evidence if parser, validator, spec, fixture/source, or pinned-oracle inputs
+change; these receipts do not certify later bytes.

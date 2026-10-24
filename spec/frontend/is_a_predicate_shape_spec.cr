@@ -973,7 +973,7 @@ describe "IsAPredicate source and shape adversaries" do
     end
   end
 
-  it "allows a multi-statement aggregate only as the direct method-body owner" do
+  it "keeps statement-list ownership direct while admitting predicates inside a method If expression" do
     source = is_a_shape_method_source("result = value.is_a?(Item)\nresult")
     positive = is_a_shape_parse(source, "direct-method-aggregate")
     positive.status.should eq(AdamasV2::ParseStatus::Complete), positive.issue.try(&.message)
@@ -989,15 +989,24 @@ describe "IsAPredicate source and shape adversaries" do
     assignment.children.size.should eq(2)
     tree.resolve(assignment.children.last).ref.should eq(predicate.ref)
 
-    nested_aggregate = is_a_shape_parse(
-      is_a_shape_method_source("if value\n  other.is_a?(Item)\n  false\nelse\n  false\nend"),
-      "nested-aggregate-owner"
-    )
-    nested_aggregate.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    nested_aggregate.tree.should be_nil
-    nested_aggregate.issue.not_nil!.message.should eq(
-      "IsAPredicate is outside an admitted expression/type owner"
-    )
+    nested_source = "class IsAShapeProbe\n  def check(value)\n    if value\n  other.is_a?(Item)\n  false\nelse\n  false\nend\n  end\nend\n"
+    nested = is_a_shape_parse(nested_source, "nested-if-owner")
+    nested.status.should eq(AdamasV2::ParseStatus::Complete), nested.issue.try(&.message)
+    nested_tree = nested.tree.not_nil!
+    nested_predicate = nested_tree.nodes.find { |node| node.kind.to_s == "IsAPredicate" }.not_nil!
+    predicate_start = nested_source.index("other.is_a?(Item)").not_nil!.to_i64
+    nested_predicate.span.start_byte.should eq(predicate_start)
+    nested_predicate.span.end_byte.should eq(predicate_start + "other.is_a?(Item)".bytesize.to_i64)
+    String.new(nested_tree.revision.bytes[nested_predicate.span.start_byte.to_i...nested_predicate.span.end_byte.to_i]).should eq("other.is_a?(Item)")
+    predicate_parent = nested_tree.nodes.find { |node| node.children.includes?(nested_predicate.ref) }.not_nil!
+    predicate_parent.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    predicate_parent.children.index(nested_predicate.ref).should eq(0)
+    conditional = nested_tree.nodes.find do |node|
+      node.kind.if? && node.children.includes?(predicate_parent.ref)
+    end.not_nil!
+    nested_tree.nodes.any? do |node|
+      node.kind.method_body? && node.children.includes?(conditional.ref)
+    end.should be_true
   end
 
   it "keeps the measured nullable target layout and rejects a multiline suffix tree-free" do

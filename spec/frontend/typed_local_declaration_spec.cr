@@ -82,18 +82,28 @@ describe "typed local declarations" do
     typed_local_text(revision, range).should eq(":")
   end
 
-  it "preserves the existing IsAPredicate owner boundary for a local initializer" do
+  it "admits a source-owned IsAPredicate as a typed-local initializer" do
     source = "class TypedLocalIsAPredicateProbe\n  def check\n    answer : Bool = receiver.is_a?(Int32)\n  end\nend\n"
-    _revision, result = typed_local_public_result(source, "is-a-owner-boundary")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    revision, result = typed_local_public_result(source, "is-a-initializer")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    declaration = tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    declaration.children.size.should eq(3)
+    typed_local_text(revision, declaration.span).should eq("answer : Bool = receiver.is_a?(Int32)")
+    target = tree.resolve(declaration.children[0])
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("answer")
+    type = tree.resolve(declaration.children[1])
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    initializer = tree.resolve(declaration.children[2])
+    initializer.kind.should eq(AdamasV2::SyntaxNodeKind::IsAPredicate)
     predicate_text = "receiver.is_a?(Int32)"
     predicate_start = source.index(predicate_text).not_nil!.to_i64
-    range = issue.range.as(AdamasV2::SourceSpan)
-    range.start_byte.should eq(predicate_start)
-    range.end_byte.should eq(predicate_start + predicate_text.bytesize.to_i64)
+    initializer.span.start_byte.should eq(predicate_start)
+    initializer.span.end_byte.should eq(predicate_start + predicate_text.bytesize.to_i64)
+    typed_local_text(revision, initializer.span).should eq(predicate_text)
+    tree.resolve(initializer.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    tree.resolve(initializer.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 end

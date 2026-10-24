@@ -1,4 +1,33 @@
 module AdamasV2
+  # Logical operators consume the parser's precedence tiers, not the wider set
+  # of contexts that happen to accept a value. Keep the four tier/side rules
+  # together; source and wrapper authentication remains with the validator.
+  private class LogicalExpressionOperandGrammar
+    def self.and_left?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+      ordinary_operand?(kind, ordinary, call_block_owned) && !kind.or?
+    end
+
+    def self.and_right?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+      return true if kind.control_transfer?
+      ordinary_operand?(kind, ordinary, call_block_owned) && !kind.and? && !kind.or?
+    end
+
+    def self.or_left?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+      ordinary_operand?(kind, ordinary, call_block_owned)
+    end
+
+    def self.or_right?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+      return true if kind.control_transfer?
+      ordinary_operand?(kind, ordinary, call_block_owned) && !kind.or?
+    end
+
+    private def self.ordinary_operand?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+      ordinary && (!kind.call_with_block? || call_block_owned) &&
+        !kind.in?(SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Ternary,
+          SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign)
+    end
+  end
+
   private class SyntaxNodeExpressionValidator
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
@@ -322,15 +351,31 @@ module AdamasV2
         unless children.size == 2 && no_payload && no_call_metadata &&
                children.none?(&.kind.range_literal?) &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               (and_expression_operand?(children.first) || children.first.kind.is_a_predicate?) &&
-               and_expression_operand?(children.last) &&
+               LogicalExpressionOperandGrammar.or_left?(
+                 children.first.kind,
+                 SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind),
+                 call_block_expression?(children.first)
+               ) &&
+               LogicalExpressionOperandGrammar.or_right?(
+                 children.last.kind,
+                 SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.last.kind),
+                 call_block_expression?(children.last)
+               ) &&
                valid_logical_layout?("||", children.first, children.last)
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
         end
       when .and?
         unless children.size == 2 && no_payload && no_call_metadata &&
-               (and_expression_operand?(children.first) || children.first.kind.is_a_predicate?) &&
-               and_expression_operand?(children.last) &&
+               LogicalExpressionOperandGrammar.and_left?(
+                 children.first.kind,
+                 SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind),
+                 call_block_expression?(children.first)
+               ) &&
+               LogicalExpressionOperandGrammar.and_right?(
+                 children.last.kind,
+                 SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.last.kind),
+                 call_block_expression?(children.last)
+               ) &&
                children.first.span.start_byte < children.first.span.end_byte &&
                children.last.span.start_byte < children.last.span.end_byte &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&

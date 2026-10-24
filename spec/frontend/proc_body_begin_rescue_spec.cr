@@ -451,25 +451,36 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     end
   end
 
-  it "keeps GenericApplication and IsAPredicate inside named values tree-free Unsupported" do
-    named_value_sources = [
-      {"generic-named-value", "Array(Int32)"},
-      {"predicate-named-value", "seed.is_a?(Int32)"},
-    ]
+  it "keeps GenericApplication in named values tree-free Unsupported" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        result = begin
+          FileSourceProvider.new(project_root: Array(Int32), workspace_id: "workspace", resolution_root_id: "root")
+        rescue error : Fault
+          error
+        end
+      }
+      CRYSTAL
+    proc_body_begin_rescue_unsupported!(source, "generic-named-value")
+  end
 
-    named_value_sources.each do |entry|
-      label, value = entry
-      source = <<-CRYSTAL
-        ->(seed : Int32) {
-          result = begin
-            FileSourceProvider.new(project_root: #{value}, workspace_id: "workspace", resolution_root_id: "root")
-          rescue error : Fault
-            error
-          end
-        }
-        CRYSTAL
-      proc_body_begin_rescue_unsupported!(source, label)
-    end
+  it "admits a source-owned IsAPredicate in a named argument value" do
+    source = "->(seed : Int32) {\n  result = begin\n    FileSourceProvider.new(project_root: seed.is_a?(Int32), workspace_id: \"workspace\", resolution_root_id: \"root\")\n  rescue error : Fault\n    error\n  end\n}\n"
+    result = proc_body_begin_rescue_parse(source, "predicate-named-value")
+    tree = proc_body_begin_rescue_tree!(result, "predicate-named-value")
+    predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    predicate_text = "seed.is_a?(Int32)"
+    predicate_start = source.index(predicate_text).not_nil!.to_i64
+    predicate.span.start_byte.should eq(predicate_start)
+    predicate.span.end_byte.should eq(predicate_start + predicate_text.bytesize.to_i64)
+    proc_body_begin_rescue_text(result, predicate.span).should eq(predicate_text)
+    parent = tree.nodes.find do |node|
+      node.kind.named_argument? && node.children.first? == predicate.ref
+    end.not_nil!
+    parent.name.should eq("project_root")
+    parent.children.size.should eq(1)
+    parent.children.first.should eq(predicate.ref)
+    proc_body_begin_rescue_text(result, parent.span).should eq("project_root: #{predicate_text}")
   end
 
   it "authenticates Begin assignment ownership, rescue source bytes, and exact-source rebuilds" do

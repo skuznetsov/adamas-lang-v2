@@ -54,6 +54,33 @@ Ordinary expression `self` is a source-authenticated `Var("self")`; method-heade
 
 Focused-149 and full-3,632 passed on detached base `70630ceaa87eb912ada642373bc3ce801b562c4c` plus 11 overlays; commit `6f1a9dc` (ReturnWhile ownership changes) was not included. See the [compositional SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#ordinary-self-as-an-expression-value), [15-row result](</opt/mldata_ssd/adamas-v2/self-value-atom-20261023-01/run-02/result.json>), [six-row result](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/revision-02/run-02/result.json>), [receiver control](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/revision-04/run-02/result.json>), and [full-suite receipt](</opt/mldata_ssd/adamas-v2/self-value-six-failure-shapes-20261023-01/proposal-01/gate/tools/runs/run-20261023T225640Z-24483/receipt.json>). Refresh on parser/lowerer/spec/fixture or Pin changes. This does not add name or type resolution, native execution, full Crystal compatibility, source closure, or bootstrap.
 
+## Common logical tiers and IsA expression ownership (2026-10-23; VERIFIED within bounded scope)
+
+The shared logical tiers preserve the measured Pin precedence and left
+association, with source-backed checks for operand side, grouping, and
+forged reassociation. Direct control-transfer nodes on value-demanding left
+operands and ungrouped range compositions remain rejected. Intermediate
+ordinary-expression ancestry for IsAPredicate uses shared structural
+validation rather than a per-kind list; specialized body-owner constraints
+and bounded receiver/type forms remain. The measured nested If/aggregate,
+named-argument value, and typed-local initializer routes retain source,
+revision, child-order, and owner validation. Typed-local validation uses the
+shared ordinary-expression family plus its established wrapper forms.
+GenericApplication remains a separate refused boundary.
+
+Focused-08 passed 36 examples; Format-01 passed pinned crystal tool format
+--check on the exact seven changed Crystal files with unchanged hashes
+([format receipt](</opt/mldata_ssd/adamas-v2/common-logical-expression-repair-20261023-01/runs/final-format-01/receipt.json>), SHA-256 9c66dd1eb2c2eac50f58247510646e332bf1412181d49867a884e8d6ac8fa697); Full-03 passed 3,655 with zero failures, errors,
+or pending examples on the filtered commit-9975ed5 workspace plus seven
+overlays. The 2,572 declared inputs were unchanged. Root review was ROBUST
+within the measured parser/source-owner/regression scope. V45 is the
+prior capture at commit 2104fabd18c4e459fe52ba2d741f5b4d3909e520 and was not rerun for this slice. No type
+semantics, runtime/native execution, full Crystal compatibility, source
+closure, or bootstrap is claimed. Refresh after parser, validator, spec,
+fixture/source, or pinned-oracle changes. See the [compositional grammar SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#common-logical-tiers-and-isa-expression-ownership),
+[focused receipt](</opt/mldata_ssd/adamas-v2/common-logical-expression-repair-20261023-01/runs/focused-08/receipt.json>), and
+[full receipt](</opt/mldata_ssd/adamas-v2/common-logical-expression-repair-20261023-01/runs/full-03/receipt.json>).
+
 ## Current bounded parser boundary (2026-10-22; VERIFIED within scope)
 
 The common definition header work is tracked separately in the [2026-10-23

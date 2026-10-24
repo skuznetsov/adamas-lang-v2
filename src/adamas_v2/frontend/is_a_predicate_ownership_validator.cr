@@ -160,63 +160,36 @@ module AdamasV2
       current = predicate_index
       steps = 0
       while steps < @nodes.size
+        return true if current == @root.index
+
         owner_index = parents[current]?
         return false unless owner_index && owner_index >= 0
         owner = @nodes[owner_index]
         slot = slots[current]?
-        return false unless slot
+        return false unless slot && slot >= 0
 
-        if owner.kind.method_body?
-          return valid_direct_method_body_owner?(owner_index, slot, parents)
+        case owner.kind
+        when .method_body?
+          return valid_direct_method_body_owner?(owner_index, slot, current, parents)
+        when .function_body?
+          return valid_direct_function_body_owner?(owner_index, slot, current, parents)
         end
         if owner.kind.proc_literal_body?
           return valid_direct_proc_literal_body_owner?(owner_index, slot, current, parents)
         end
+        if owner.kind.block?
+          return proc_body_call_block_body_edge?(owner_index, slot, parents)
+        end
+        if owner.kind.call_with_block?
+          return false unless proc_body_call_block_route?(owner_index) &&
+                              owner.children.size == 2 && slot.in?(0, 1)
+        end
         return true if @exception_handler_owner.try(&.proc_body_expression_edge?(owner_index, slot)) == true
-        return false unless admitted_expression_edge?(owner_index, slot, parents)
 
         current = owner_index
         steps += 1
       end
       false
-    end
-
-    private def admitted_expression_edge?(owner_index : Int32, slot : Int32, parents : Array(Int32)) : Bool
-      owner = @nodes[owner_index]
-      case owner.kind
-      when .expressions_paren?, .nil_predicate?, .not?
-        owner.children.size == 1 && slot == 0
-      when .cast?
-        owner.children.size == 2 && slot == 0
-      when .expressions?
-        valid_method_body_aggregate?(owner_index, slot, parents)
-      when .block?
-        proc_body_call_block_body_edge?(owner_index, slot, parents)
-      when .call_with_block?
-        proc_body_call_block_route?(owner_index) && owner.children.size == 2 && slot.in?(0, 1)
-      when .and?
-        owner.children.size == 2 && slot == 0
-      when .ternary?
-        owner.children.size == 3 && slot.in?(0, 1, 2)
-      when .return?
-        owner.children.size == 1 && slot == 0
-      when .assign?
-        owner.children.size == 2 && slot == 1
-      when .if?, .unless?
-        owner.children.size == 3 && slot == 0
-      when .call?
-        form = owner.call_form
-        return false unless form
-        if form.receiver?
-          owner.children.size == 1 && slot == 0
-        elsif form.parenthesized_direct?
-          owner.children.size == 1 && slot == 0
-        else
-          false
-        end
-      else
-        false
-      end
     end
 
     private def proc_body_call_block_body_edge?(block_index : Int32, slot : Int32, parents : Array(Int32)) : Bool
@@ -233,20 +206,14 @@ module AdamasV2
         @proc_body_call_block_routes[call_block_index]
     end
 
-    private def valid_method_body_aggregate?(expression_index : Int32, slot : Int32, parents : Array(Int32)) : Bool
-      expression = @nodes[expression_index]
-      return false if expression.children.size < 2 || slot < 0 || slot >= expression.children.size
-
-      method_body_index = parents[expression_index]?
-      return false unless method_body_index && method_body_index >= 0
-      method_body = @nodes[method_body_index]
-      method_body.kind.method_body? && method_body.children.size == 1 &&
-        method_body.children.first == expression.ref
-    end
-
-    private def valid_direct_method_body_owner?(body_index : Int32, body_slot : Int32, parents : Array(Int32)) : Bool
+    private def valid_direct_method_body_owner?(
+      body_index : Int32,
+      body_slot : Int32,
+      statement_index : Int32,
+      parents : Array(Int32),
+    ) : Bool
       body = @nodes[body_index]
-      return false if body_slot < 0 || body_slot >= body.children.size
+      return false if body_slot < 0 || body_slot >= body.children.size || body.children[body_slot].index != statement_index
 
       method_index = parents[body_index]?
       return false unless method_index && method_index >= 0
@@ -256,7 +223,28 @@ module AdamasV2
       layout = SyntaxSourceLayout.new(@revision)
       receiver_free = ReceiverFreeNominalMethodOwnerValidator.new(@nodes, layout)
         .valid?(method_index, parents, allow_visibility_wrapper: false)
-      receiver_free || DirectSelfNominalMethodOwnerValidator.new(@nodes, layout).valid?(method_index, parents)
+      direct_self = DirectSelfNominalMethodOwnerValidator.new(@nodes, layout).valid?(method_index, parents)
+      root_callable = ReturnWhileOwnershipValidator.new(@revision, @nodes, @root)
+        .valid_root_callable_owner?(method_index, parents)
+      receiver_free || direct_self || root_callable
+    end
+
+    private def valid_direct_function_body_owner?(
+      body_index : Int32,
+      body_slot : Int32,
+      statement_index : Int32,
+      parents : Array(Int32),
+    ) : Bool
+      body = @nodes[body_index]?
+      return false unless body && body.kind.function_body? && body_slot >= 0 && body.children[body_slot]?.try(&.index) == statement_index
+
+      function_index = parents[body_index]?
+      return false unless function_index && function_index >= 0
+      function = @nodes[function_index]?
+      return false unless function && function.kind.function_def? && function.children.last? == body.ref
+
+      ReturnWhileOwnershipValidator.new(@revision, @nodes, @root)
+        .valid_root_callable_owner?(function_index, parents)
     end
 
     private def valid_direct_proc_literal_body_owner?(

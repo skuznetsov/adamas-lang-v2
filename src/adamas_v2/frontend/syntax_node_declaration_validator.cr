@@ -165,14 +165,8 @@ module AdamasV2
     end
 
     private def typed_local_initializer_node?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block,
-        SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Or,
-        SyntaxNodeKind::And, SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::Return,
-        SyntaxNodeKind::Ternary, SyntaxNodeKind::Not, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral)
+      SyntaxNodeExpressionValidator.ordinary_expression_kind?(node.kind) ||
+        node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::Return)
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
