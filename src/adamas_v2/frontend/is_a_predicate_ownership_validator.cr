@@ -3,18 +3,24 @@ module AdamasV2
   # local to this syntax node. This validator does not grant general
   # expression, type, or nominal-member ownership.
   private class IsAPredicateOwnershipValidator
-    @proc_body_call_block_routes : Array(Bool)
+    @brace_call_block_routes : Array(Bool)
+    @common_call_block_routes : Array(Bool)
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @type_tree_validator : IsAPredicateTypeTreeValidator
+    @postfix_control_source_edges : PostfixControlSourceEdgeFact
 
     def initialize(
       @revision : SourceRevision,
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
-      @proc_body_call_block_routes : Array(Bool),
+      @brace_call_block_routes : Array(Bool),
+      @common_call_block_routes : Array(Bool),
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
     )
       @type_tree_validator = IsAPredicateTypeTreeValidator.new(@revision, @nodes)
+      @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(
+        @nodes, SyntaxSourceLayout.new(@revision)
+      )
     end
 
     # Called by ParseSession before arena publication. Returning the first
@@ -138,6 +144,7 @@ module AdamasV2
 
     private def valid_owner_corridor?(predicate_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
       current = predicate_index
+      postfix_control : Tuple(Int32, NodeRef, Bool)? = nil
       steps = 0
       while steps < @nodes.size
         return true if current == @root.index
@@ -158,10 +165,23 @@ module AdamasV2
           return valid_direct_proc_literal_body_owner?(owner_index, slot, current, parents)
         end
         if owner.kind.block?
+          if control = postfix_control
+            return false unless control[2]
+            return postfix_control_call_block_body_edge?(
+              owner_index, slot, control[0], control[1], parents, slots
+            ) || proc_body_call_block_body_edge?(owner_index, slot, parents)
+          end
           return proc_body_call_block_body_edge?(owner_index, slot, parents)
         end
+        if owner.kind.in?(SyntaxNodeKind::If, SyntaxNodeKind::Unless) && slot == 0 && owner.end_span.nil?
+          postfix_control ||= {
+            owner_index,
+            owner.ref,
+            authenticated_postfix_control?(owner_index, parents),
+          }
+        end
         if owner.kind.call_with_block?
-          return false unless proc_body_call_block_route?(owner_index) &&
+          return false unless brace_call_block_route?(owner_index) &&
                               owner.children.size == 2 && slot.in?(0, 1)
         end
         return true if @exception_handler_owner.try(&.proc_body_expression_edge?(owner_index, slot)) == true
@@ -176,14 +196,53 @@ module AdamasV2
       block = @nodes[block_index]
       return false unless block.children.size == 1 && slot == 0
       call_block_index = parents[block_index]?
-      return false unless call_block_index && call_block_index >= 0 && proc_body_call_block_route?(call_block_index)
+      return false unless call_block_index && call_block_index >= 0 && brace_call_block_route?(call_block_index)
       call_block = @nodes[call_block_index]
       call_block.kind.call_with_block? && call_block.children.size == 2 && call_block.children[1] == block.ref
     end
 
-    private def proc_body_call_block_route?(call_block_index : Int32) : Bool
-      call_block_index >= 0 && call_block_index < @proc_body_call_block_routes.size &&
-        @proc_body_call_block_routes[call_block_index]
+    private def postfix_control_call_block_body_edge?(
+      block_index : Int32,
+      block_slot : Int32,
+      control_index : Int32,
+      control_ref : NodeRef,
+      parents : Array(Int32),
+      slots : Array(Int32),
+    ) : Bool
+      return false unless valid_node_index?(block_index) && valid_node_index?(control_index)
+      block = @nodes[block_index]
+      control = @nodes[control_index]
+      return false unless control.ref == control_ref &&
+                          parents[control_index]? == block_index && slots[control_index]? == block_slot &&
+                          block.children[block_slot]? == control.ref &&
+                          authenticated_postfix_control?(control_index, parents)
+
+      call_block_index = parents[block_index]?
+      return false unless call_block_index && call_block_index >= 0 &&
+                          slots[block_index]? == 1 && common_call_block_route?(call_block_index)
+      call_block = @nodes[call_block_index]?
+      return false unless call_block
+      call_block.kind.call_with_block? && call_block.children.size == 2 &&
+        call_block.children[1] == block.ref
+    end
+
+    private def authenticated_postfix_control?(control_index : Int32, parents : Array(Int32)) : Bool
+      @postfix_control_source_edges.valid?(control_index, parents) ||
+        @postfix_control_source_edges.valid_after_consumed_body_delimiter?(control_index, parents)
+    end
+
+    private def valid_node_index?(index : Int32) : Bool
+      index >= 0 && index < @nodes.size
+    end
+
+    private def brace_call_block_route?(call_block_index : Int32) : Bool
+      call_block_index >= 0 && call_block_index < @brace_call_block_routes.size &&
+        @brace_call_block_routes[call_block_index]
+    end
+
+    private def common_call_block_route?(call_block_index : Int32) : Bool
+      call_block_index >= 0 && call_block_index < @common_call_block_routes.size &&
+        @common_call_block_routes[call_block_index]
     end
 
     private def valid_direct_method_body_owner?(

@@ -642,6 +642,7 @@ module AdamasV2
              nodes_snapshot,
              root,
              authenticated_brace_call_block_routes,
+             authenticated_common_call_block_routes,
              exception_handler_owner
            ).first_unadmitted
           unsupported(offender.span, "IsAPredicate is outside an admitted expression/type owner")

@@ -192,6 +192,7 @@ module AdamasV2
         @nodes,
         @root,
         authenticated_brace_call_block_routes,
+        authenticated_common_call_block_routes,
         exception_handler_owner
       ).validate_ownership!(parent_index)
       ShorthandBlockOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
