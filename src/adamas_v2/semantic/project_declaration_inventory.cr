@@ -1,3 +1,5 @@
+require "./project_declaration_call_site"
+
 module AdamasV2
   class ProjectDeclarationEvent
     getter declaration : ProjectHirNodeHandle
@@ -80,15 +82,18 @@ module AdamasV2
   class ProjectDeclarationInventory
     @events : Array(ProjectDeclarationEvent)
     @unknowns : Array(ProjectDeclarationUnknown)
+    @call_sites : Array(ProjectDeclarationCallSite)
     @coverage_state : ProjectDeclarationCoverageState
 
     private def initialize(
       events : Array(ProjectDeclarationEvent),
       unknowns : Array(ProjectDeclarationUnknown),
+      call_sites : Array(ProjectDeclarationCallSite),
       @coverage_state : ProjectDeclarationCoverageState,
     )
       @events = events.dup
       @unknowns = unknowns.dup
+      @call_sites = call_sites.dup
       raise ArgumentError.new("complete declaration inventory cannot contain Unknown barriers") if @coverage_state.complete? && !@unknowns.empty?
       raise ArgumentError.new("partial declaration inventory requires an Unknown barrier") if @coverage_state.partial? && @unknowns.empty?
     end
@@ -137,7 +142,30 @@ module AdamasV2
           source_unknown.reason
         )
       end
-      new(events, unknowns, nominal.source_declaration_coverage_state)
+      call_sites = nominal.source_call_sites.map do |source_call_site|
+        ProjectDeclarationCallSite.new(
+          sources.handle(source_call_site.invocation_ref),
+          sources.handle(source_call_site.call_ref),
+          source_call_site.block_ref.try { |ref| sources.handle(ref) },
+          source_call_site.call_child_refs.map { |ref| sources.handle(ref) },
+          source_call_site.lexical_owner_ref.try { |ref| sources.handle(ref) },
+          source_call_site.lexical_owner_namespace_ref,
+          source_call_site.enclosing_callable_ref.try { |ref| sources.handle(ref) },
+          source_call_site.enclosing_callable_category,
+          source_call_site.invocation_kind,
+          source_call_site.call_form,
+          source_call_site.name,
+          source_call_site.scope,
+          source_call_site.span,
+          source_call_site.call_span,
+          source_call_site.name_span,
+          source_call_site.source_capture_event_ordinal,
+          source_call_site.project_source_capture_event_ordinal,
+          source_call_site.hook_barrier_ref.try { |ref| sources.handle(ref) },
+          source_call_site.hook_barrier_reason
+        )
+      end
+      new(events, unknowns, call_sites, nominal.source_declaration_coverage_state)
     end
 
     def events : Array(ProjectDeclarationEvent)
@@ -146,6 +174,10 @@ module AdamasV2
 
     def unknowns : Array(ProjectDeclarationUnknown)
       @unknowns.dup
+    end
+
+    def call_sites : Array(ProjectDeclarationCallSite)
+      @call_sites.dup
     end
 
     def coverage_state : ProjectDeclarationCoverageState

@@ -35,6 +35,38 @@ module AdamasV2
     end
   end
 
+  private class ProjectNominalReplaySourceCallSite
+    getter fact : NominalCapturedCallSiteFact
+    getter invocation_ref : ProjectNominalNodeRef
+    getter call_ref : ProjectNominalNodeRef
+    getter block_ref : ProjectNominalNodeRef?
+    @call_child_refs : Array(ProjectNominalNodeRef)
+    getter lexical_owner_ref : ProjectNominalNodeRef?
+    getter enclosing_callable_ref : ProjectNominalNodeRef?
+    getter enclosing_callable_category : ProjectDeclarationCallableOwnerCategory
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
+
+    def initialize(
+      @fact : NominalCapturedCallSiteFact,
+      @invocation_ref : ProjectNominalNodeRef,
+      @call_ref : ProjectNominalNodeRef,
+      @block_ref : ProjectNominalNodeRef?,
+      call_child_refs : Array(ProjectNominalNodeRef),
+      @lexical_owner_ref : ProjectNominalNodeRef?,
+      @enclosing_callable_ref : ProjectNominalNodeRef?,
+      @enclosing_callable_category : ProjectDeclarationCallableOwnerCategory,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
+    )
+      @call_child_refs = call_child_refs.dup
+    end
+
+    def call_child_refs : Array(ProjectNominalNodeRef)
+      @call_child_refs.dup
+    end
+  end
+
   private class ProjectNominalReplayReady
     getter image : NominalRegistrationImage
     getter owner_by_node : Hash(NodeRef, ProjectNominalNodeRef)
@@ -43,6 +75,7 @@ module AdamasV2
     getter source_event_ordinals : Hash(NodeRef, Int32)
     getter source_declarations : Array(ProjectNominalReplaySourceDeclaration)
     getter source_unknowns : Array(ProjectNominalReplaySourceUnknown)
+    @source_call_sites : Array(ProjectNominalReplaySourceCallSite)
 
     def initialize(
       @image : NominalRegistrationImage,
@@ -52,6 +85,7 @@ module AdamasV2
       source_ordinals : Hash(NodeRef, Int32),
       source_declarations : Array(ProjectNominalReplaySourceDeclaration),
       source_unknowns : Array(ProjectNominalReplaySourceUnknown),
+      source_call_sites : Array(ProjectNominalReplaySourceCallSite),
     )
       @owner_by_node = owners.dup
       @fact_by_node = facts.dup
@@ -59,6 +93,11 @@ module AdamasV2
       @source_event_ordinals = source_ordinals.dup
       @source_declarations = source_declarations.dup
       @source_unknowns = source_unknowns.dup
+      @source_call_sites = source_call_sites.dup
+    end
+
+    def source_call_sites : Array(ProjectNominalReplaySourceCallSite)
+      @source_call_sites.dup
     end
   end
 
@@ -126,6 +165,8 @@ module AdamasV2
       source_event_ordinals = {} of NodeRef => Int32
       source_declarations = [] of ProjectNominalReplaySourceDeclaration
       source_unknowns = [] of ProjectNominalReplaySourceUnknown
+      source_call_sites = [] of ProjectNominalReplaySourceCallSite
+      callable_categories = {} of NodeRef => ProjectDeclarationCallableOwnerCategory
       source_declaration_refs = Set(NodeRef).new
       stack = [ProjectNominalReplayFrame.new(root_unit)]
       visited = Set(SourceUnitKey).new
@@ -152,6 +193,42 @@ module AdamasV2
         return ProjectNominalReplayBudgetExceeded.new("project source-capture event budget exceeded during replay") if project_source_capture_event_ordinal >= budget.max_nodes
         current_source_capture_ordinal = project_source_capture_event_ordinal
         project_source_capture_event_ordinal += 1_i64
+        if call_site = event.call_site
+          unit = frame.unit
+          local_fact = call_site
+          lexical_owner = if local_owner_ref = local_fact.lexical_owner_ref
+                            owners[local_owner_ref]?
+                          end
+          if local_fact.lexical_owner_ref && lexical_owner.nil?
+            return ProjectNominalReplayInvalid.new("CallSiteOwnerMissing", "call site lost its earlier lexical owner declaration")
+          end
+          enclosing_callable = if local_callable_ref = local_fact.enclosing_callable_ref
+                                 owners[local_callable_ref]?
+                               end
+          if local_fact.enclosing_callable_ref && enclosing_callable.nil?
+            return ProjectNominalReplayInvalid.new("CallSiteCallableMissing", "call site lost its earlier enclosing callable declaration")
+          end
+          callable_category = if local_callable_ref = local_fact.enclosing_callable_ref
+                                callable_categories[local_callable_ref]?
+                              else
+                                ProjectDeclarationCallableOwnerCategory::NotCallable
+                              end
+          if local_fact.enclosing_callable_ref && callable_category.nil?
+            return ProjectNominalReplayInvalid.new("CallSiteCallableMissing", "call site enclosing declaration is not a captured callable")
+          end
+          source_call_sites << ProjectNominalReplaySourceCallSite.new(
+            local_fact,
+            ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, local_fact.invocation_ref),
+            ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, local_fact.call_ref),
+            local_fact.block_ref.try { |ref| ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, ref) },
+            local_fact.call_child_refs.map { |ref| ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, ref) },
+            lexical_owner,
+            enclosing_callable,
+            callable_category || ProjectDeclarationCallableOwnerCategory::Unknown,
+            event.source_capture_event_ordinal,
+            current_source_capture_ordinal
+          )
+        end
         if unknown = event.unknown
           unit = frame.unit
           lexical_owner = if local_owner_ref = unknown.lexical_owner_ref
@@ -193,6 +270,10 @@ module AdamasV2
             current_full_source_ordinal
           )
 
+          if fact.declaration_kind.function? || fact.declaration_kind.method?
+            callable_categories[local_ref] = fact.callable_owner_category
+          end
+
           if nominal_fact = fact.nominal_fact
             return ProjectNominalReplayBudgetExceeded.new("project event budget exceeded during replay") if project_event_ordinal >= budget.max_events
             current_ordinal = project_event_ordinal
@@ -228,6 +309,9 @@ module AdamasV2
             visited.add(target)
             stack << ProjectNominalReplayFrame.new(child)
           end
+        elsif event.call_site
+          # Call-site-only facts intentionally do not consume the legacy
+          # full-source or nominal event ordinals.
         else
           return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "captured event has no payload")
         end
@@ -245,7 +329,8 @@ module AdamasV2
           declaration_ordinals,
           source_event_ordinals,
           source_declarations,
-          source_unknowns
+          source_unknowns,
+          source_call_sites
         )
       )
     rescue ArgumentError | IndexError | OverflowError

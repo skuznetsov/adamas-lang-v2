@@ -1,5 +1,6 @@
 require "./project_nominal_index_types"
 require "./project_declaration_inventory_types"
+require "./project_call_site_types"
 require "./project_nominal_input_validator"
 require "./project_nominal_event_replay"
 require "./project_nominal_snapshot"

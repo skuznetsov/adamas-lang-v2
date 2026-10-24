@@ -108,6 +108,7 @@ module AdamasV2
     getter declaration : NominalCapturedSourceDeclarationFact?
     getter require_ref : NodeRef?
     getter unknown : NominalCapturedSourceUnknownFact?
+    getter call_site : NominalCapturedCallSiteFact?
     getter source_capture_event_ordinal : Int32
     getter full_source_event_ordinal : Int32?
     getter legacy_source_event_ordinal : Int32?
@@ -116,17 +117,31 @@ module AdamasV2
       @declaration : NominalCapturedSourceDeclarationFact?,
       @require_ref : NodeRef?,
       @unknown : NominalCapturedSourceUnknownFact?,
+      @call_site : NominalCapturedCallSiteFact?,
       @source_capture_event_ordinal : Int32,
       @full_source_event_ordinal : Int32?,
       @legacy_source_event_ordinal : Int32?,
     )
       payload_count = (@declaration.nil? ? 0 : 1) + (@require_ref.nil? ? 0 : 1) + (@unknown.nil? ? 0 : 1)
-      raise ArgumentError.new("captured source event must contain exactly one payload") unless payload_count == 1
+      if @call_site
+        raise ArgumentError.new("call-site event cannot be combined with a declaration or require") if @declaration || @require_ref
+        raise ArgumentError.new("call-site event must be a fact or its exact Unknown barrier") if payload_count > 1
+        if unknown = @unknown
+          raise ArgumentError.new("call-site Unknown must identify its exact invocation") unless unknown.node_ref == @call_site.not_nil!.invocation_ref
+          raise ArgumentError.new("call-site Unknown must preserve its captured barrier reason") unless unknown.reason == @call_site.not_nil!.hook_barrier_reason
+        elsif @call_site.not_nil!.hook_barrier_reason
+          raise ArgumentError.new("call-site barrier reason has no matching Unknown event")
+        end
+      else
+        raise ArgumentError.new("captured source event must contain exactly one payload") unless payload_count == 1
+      end
       raise ArgumentError.new("source-capture ordinal cannot be negative") if @source_capture_event_ordinal < 0
       if @unknown
         raise ArgumentError.new("unknown source event cannot carry legacy/full-source ordinals") if @full_source_event_ordinal || @legacy_source_event_ordinal
-      else
+      elsif @declaration || @require_ref
         raise ArgumentError.new("declaration or require source event must carry a full-source ordinal") unless @full_source_event_ordinal
+      else
+        raise ArgumentError.new("call-site-only source event cannot carry declaration ordinals") if @full_source_event_ordinal || @legacy_source_event_ordinal
       end
     end
   end
@@ -193,6 +208,7 @@ module AdamasV2
     @events : Array(NominalCapturedEvent)
     @source_events : Array(NominalCapturedSourceEvent)
     @source_unknown_refs : Set(NodeRef)
+    @suppressed_call_refs : Set(NodeRef)
     @next_ordinal : Int32
     @next_source_event_ordinal : Int32
     @next_full_source_event_ordinal : Int32
@@ -216,6 +232,7 @@ module AdamasV2
       @events = [] of NominalCapturedEvent
       @source_events = [] of NominalCapturedSourceEvent
       @source_unknown_refs = Set(NodeRef).new
+      @suppressed_call_refs = Set(NodeRef).new
       @next_ordinal = 0
       @next_source_event_ordinal = 0
       @next_full_source_event_ordinal = 0
@@ -321,27 +338,27 @@ module AdamasV2
       # The old event projection still contains only nominal declarations and
       # requires. The additive source stream also records callable declarations
       # and declaration-bearing Unknown barriers in this one bounded walk.
-      stack = [{@tree.root, nil, nil, NominalSourceWalkMode::DeclarationScope}] of Tuple(NodeRef, NodeRef?, DeclarationVisibility?, NominalSourceWalkMode)
+      stack = [{@tree.root, nil, nil, NominalSourceWalkMode::DeclarationScope, nil}] of Tuple(NodeRef, NodeRef?, DeclarationVisibility?, NominalSourceWalkMode, NodeRef?)
       visited = Set(NodeRef).new
       until stack.empty?
-        ref, lexical_owner, visibility, mode = stack.pop
+        ref, lexical_owner, visibility, mode, enclosing_callable = stack.pop
         raise ArgumentError.new("syntax tree source walk encountered a shared node reference") if visited.includes?(ref)
         visited.add(ref)
         node = @tree.resolve(ref)
         unless source_inventory_kind_classified?(node.kind)
           record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
-          push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           next
         end
         if mode.declaration_scope?
           case node.kind
           when .expressions?, .expressions_paren?, .nominal_body?, .enum_body?
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::DeclarationScope)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::DeclarationScope, enclosing_callable)
           when .require?
             append_require_event(node.ref)
           when .visibility_modifier?
             if child = node.children.first?
-              stack << {child, lexical_owner, node.visibility, NominalSourceWalkMode::DeclarationScope}
+              stack << {child, lexical_owner, node.visibility, NominalSourceWalkMode::DeclarationScope, enclosing_callable}
             else
               record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             end
@@ -353,8 +370,8 @@ module AdamasV2
             append_declaration_event(record_source_declaration(node, lexical_owner, visibility, fact), legacy_ordinal)
             body_ref = node.children.last
             header_refs = node.children.reject { |child_ref| child_ref == body_ref }
-            stack << {body_ref, node.ref, nil, NominalSourceWalkMode::DeclarationScope}
-            push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            stack << {body_ref, node.ref, nil, NominalSourceWalkMode::DeclarationScope, nil}
+            push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .function_def?, .method_def?
             append_declaration_event(record_source_declaration(node, lexical_owner, visibility, nil), nil)
             children = node.children
@@ -364,24 +381,33 @@ module AdamasV2
             end
             if body_ref
               header_refs = children.reject { |child_ref| child_ref == body_ref }
-              stack << {body_ref.not_nil!, lexical_owner, nil, NominalSourceWalkMode::NonDeclarationScan}
-              push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+              stack << {body_ref.not_nil!, lexical_owner, nil, NominalSourceWalkMode::NonDeclarationScan, node.ref}
+              push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, node.ref)
             else
               record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
-              push_children(stack, children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+              push_children(stack, children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
             end
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
-          when .call?, .call_with_block?, .include?
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+          when .call?
+            unless @suppressed_call_refs.includes?(node.ref)
+              append_call_site_event(node, node, nil, ProjectDeclarationCallSiteInvocationKind::Call,
+                lexical_owner, enclosing_callable, mode)
+            end
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+          when .call_with_block?
+            append_call_with_block_site(node, lexical_owner, enclosing_callable, mode)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+          when .include?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedHook, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .type_alias?, .assign?, .op_assign?, .multi_assign?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           else
             # Unknown nonterminal declaration-scope wrappers may contain
             # declarations; record one barrier before scanning children outside
@@ -391,24 +417,33 @@ module AdamasV2
               ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax,
               lexical_owner
             ) unless node.children.empty?
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           end
         else
           case node.kind
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .type_alias?, .include?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
             reason = node.kind.include? || node.kind.require? ? ProjectDeclarationUnknownReason::UnexpandedHook : ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
             record_unknown(node.ref, reason, lexical_owner)
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+          when .call?
+            unless @suppressed_call_refs.includes?(node.ref)
+              append_call_site_event(node, node, nil, ProjectDeclarationCallSiteInvocationKind::Call,
+                lexical_owner, enclosing_callable, mode)
+            end
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
+          when .call_with_block?
+            append_call_with_block_site(node, lexical_owner, enclosing_callable, mode)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           else
             # The non-scope scan is solely a declaration/macro barrier scan;
             # nested executable syntax never becomes a lexical owner.
-            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+            push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           end
         end
       end
@@ -423,6 +458,30 @@ module AdamasV2
       end
     end
 
+    private def append_call_with_block_site(
+      invocation : SyntaxNode,
+      lexical_owner_ref : NodeRef?,
+      enclosing_callable_ref : NodeRef?,
+      mode : NominalSourceWalkMode,
+    ) : Nil
+      children = invocation.children
+      raise ArgumentError.new("CallWithBlock lost its call/block child shape") unless children.size == 2
+      call_node = @tree.resolve(children[0])
+      block_node = @tree.resolve(children[1])
+      raise ArgumentError.new("CallWithBlock first child is not a Call") unless call_node.kind.call?
+      raise ArgumentError.new("CallWithBlock second child is not a Block") unless block_node.kind.block?
+      @suppressed_call_refs.add(call_node.ref)
+      append_call_site_event(
+        invocation,
+        call_node,
+        block_node.ref,
+        ProjectDeclarationCallSiteInvocationKind::CallWithBlock,
+        lexical_owner_ref,
+        enclosing_callable_ref,
+        mode
+      )
+    end
+
     private def append_require_event(ref : NodeRef) : Nil
       ensure_capacity!(@max_require_edges, @require_refs.size.to_i64 + 1_i64)
       ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
@@ -434,9 +493,64 @@ module AdamasV2
           nil,
           ref,
           nil,
+          nil,
           next_source_capture_event_ordinal,
           next_full_source_event_ordinal,
           legacy_ordinal
+        )
+      )
+    end
+
+    private def append_call_site_event(
+      invocation : SyntaxNode,
+      call : SyntaxNode,
+      block_ref : NodeRef?,
+      invocation_kind : ProjectDeclarationCallSiteInvocationKind,
+      lexical_owner_ref : NodeRef?,
+      enclosing_callable_ref : NodeRef?,
+      mode : NominalSourceWalkMode,
+    ) : Nil
+      scope = if mode.declaration_scope?
+                ProjectDeclarationCallSiteScope::DeclarationScope
+              else
+                ProjectDeclarationCallSiteScope::NonDeclarationScan
+              end
+      barrier_ref = mode.declaration_scope? ? invocation.ref : nil
+      barrier_reason = mode.declaration_scope? ? ProjectDeclarationUnknownReason::UnexpandedHook : nil
+      fact = NominalCapturedCallSiteFact.new(
+        invocation.ref,
+        call.ref,
+        block_ref,
+        call.children,
+        lexical_owner_ref,
+        enclosing_callable_ref,
+        invocation_kind,
+        call.call_form,
+        call.name,
+        scope,
+        invocation.span,
+        call.span,
+        call.name_span,
+        barrier_ref,
+        barrier_reason
+      )
+      unknown = if mode.declaration_scope?
+                  @source_unknown_refs.add(invocation.ref)
+                  NominalCapturedSourceUnknownFact.new(
+                    invocation.ref,
+                    ProjectDeclarationUnknownReason::UnexpandedHook,
+                    lexical_owner_ref
+                  )
+                end
+      append_source_event(
+        NominalCapturedSourceEvent.new(
+          nil,
+          nil,
+          unknown,
+          fact,
+          next_source_capture_event_ordinal,
+          nil,
+          nil
         )
       )
     end
@@ -445,6 +559,7 @@ module AdamasV2
       append_source_event(
         NominalCapturedSourceEvent.new(
           fact,
+          nil,
           nil,
           nil,
           next_source_capture_event_ordinal,
@@ -474,6 +589,7 @@ module AdamasV2
         nil,
         nil,
         unknown,
+        nil,
         next_source_capture_event_ordinal,
         nil,
         nil
@@ -721,14 +837,15 @@ module AdamasV2
     end
 
     private def push_children(
-      stack : Array(Tuple(NodeRef, NodeRef?, DeclarationVisibility?, NominalSourceWalkMode)),
+      stack : Array(Tuple(NodeRef, NodeRef?, DeclarationVisibility?, NominalSourceWalkMode, NodeRef?)),
       children : Array(NodeRef),
       lexical_owner : NodeRef?,
       visibility : DeclarationVisibility?,
       mode : NominalSourceWalkMode,
+      enclosing_callable : NodeRef?,
     ) : Nil
       (children.size - 1).downto(0) do |index|
-        stack << {children[index], lexical_owner, visibility, mode}
+        stack << {children[index], lexical_owner, visibility, mode, enclosing_callable}
       end unless children.empty?
     end
 

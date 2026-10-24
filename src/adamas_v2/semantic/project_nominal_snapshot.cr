@@ -38,6 +38,7 @@ module AdamasV2
     @events : Array(ProjectNominalIndexEvent)
     @source_declaration_events : Array(ProjectNominalSourceDeclarationEvent)
     @source_declaration_unknowns : Array(ProjectNominalSourceDeclarationUnknown)
+    @source_call_sites : Array(ProjectNominalSourceCallSite)
     @source_declaration_coverage_state : ProjectDeclarationCoverageState
     @footprints : Array(ProjectNominalUncertaintyFootprint)
     @footprints_by_slot : Hash(Int64, Array(ProjectNominalUncertaintyFootprint))
@@ -52,6 +53,7 @@ module AdamasV2
       events : Array(ProjectNominalIndexEvent),
       source_declaration_events : Array(ProjectNominalSourceDeclarationEvent),
       source_declaration_unknowns : Array(ProjectNominalSourceDeclarationUnknown),
+      source_call_sites : Array(ProjectNominalSourceCallSite),
       footprints : Array(ProjectNominalUncertaintyFootprint),
       footprints_by_slot : Hash(Int64, Array(ProjectNominalUncertaintyFootprint)),
     )
@@ -63,6 +65,7 @@ module AdamasV2
       @events = events.dup
       @source_declaration_events = source_declaration_events.dup
       @source_declaration_unknowns = source_declaration_unknowns.dup
+      @source_call_sites = source_call_sites.dup
       @source_declaration_coverage_state = @source_declaration_unknowns.empty? ? ProjectDeclarationCoverageState::Complete : ProjectDeclarationCoverageState::Partial
       @footprints = footprints.dup
       @footprints_by_slot = footprints_by_slot.transform_values(&.dup)
@@ -191,6 +194,44 @@ module AdamasV2
         )
       end
 
+      source_call_sites = replay.source_call_sites.map do |source_call_site|
+        fact = source_call_site.fact
+        invocation = source_call_site.invocation_ref
+        lexical_owner = source_call_site.lexical_owner_ref
+        namespace_slot_id = if lexical_owner_ref = lexical_owner
+                              slot_by_declaration[lexical_owner_ref]?
+                            else
+                              NominalRegistrationReplay::ROOT_SLOT_ID
+                            end
+        raise ArgumentError.new("call site owner has no canonical namespace") unless namespace_slot_id
+        namespace_ref = ProjectNominalNamespaceRef.new(identity, namespace_slot_id)
+        unit = unit_for(input, invocation.unit_key)
+        hook_barrier_ref = fact.hook_barrier_ref.try do |ref|
+          qualify(unit, ref)
+        end
+        ProjectNominalSourceCallSite.new(
+          invocation,
+          source_call_site.call_ref,
+          source_call_site.block_ref,
+          source_call_site.call_child_refs,
+          lexical_owner,
+          namespace_ref,
+          source_call_site.enclosing_callable_ref,
+          source_call_site.enclosing_callable_category,
+          fact.invocation_kind,
+          fact.call_form,
+          fact.name,
+          fact.scope,
+          fact.span,
+          fact.call_span,
+          fact.name_span,
+          source_call_site.source_capture_event_ordinal,
+          source_call_site.project_source_capture_event_ordinal,
+          hook_barrier_ref,
+          fact.hook_barrier_reason
+        )
+      end
+
       events = replay.image.events.map do |event|
         fact = event.fact
         owner = replay.owner_by_node[fact.node_ref]?
@@ -232,6 +273,7 @@ module AdamasV2
         events,
         source_declaration_events,
         source_declaration_unknowns,
+        source_call_sites,
         footprints,
         footprints_by_slot
       )
@@ -251,6 +293,10 @@ module AdamasV2
 
     def source_declaration_unknowns : Array(ProjectNominalSourceDeclarationUnknown)
       @source_declaration_unknowns.dup
+    end
+
+    def source_call_sites : Array(ProjectNominalSourceCallSite)
+      @source_call_sites.dup
     end
 
     def source_declaration_coverage_state : ProjectDeclarationCoverageState
