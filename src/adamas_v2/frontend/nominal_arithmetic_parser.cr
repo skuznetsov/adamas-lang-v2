@@ -50,10 +50,10 @@ module AdamasV2
             @session.unsupported(operator.span, "signed argument call syntax is outside the method expression slice")
           end
           expression = ExpressionValue.node(append_operator_call(operator.value, operator.span, left, right))
-          # A lexed signed integer follows Pin's distinct signed-number branch;
+          # A lexed signed number follows Pin's distinct signed-number branch;
           # unlike explicit `+`/`-` operators, that branch does not check a
           # direct Break/Next left operand. TokenCursor already stops at newline.
-        elsif signed_integer_token?(operator)
+        elsif signed_numeric_token?(operator)
           sign = operator.value.byte_slice(0, 1)
           sign_span = @session.source_span(operator.span.start_byte, operator.span.start_byte + 1)
           left = @materialize.call(expression, expression_context)
@@ -63,7 +63,11 @@ module AdamasV2
           end
 
           @session.consume_item
-          right = unsigned_signed_integer(operator)
+          right = if operator.kind == LexTokenKind::FloatLiteral
+                    unsigned_signed_float(operator)
+                  else
+                    unsigned_signed_integer(operator)
+                  end
           right = @session.with_scan_decision(LexScanDecision::IndexRead) do
             @parse_receiver_postfix.call(right, context, expression_context)
           end
@@ -257,9 +261,23 @@ module AdamasV2
       )
     end
 
-    private def signed_integer_token?(token : ParseToken) : Bool
-      token.kind.integer_literal? && token.value.bytesize > 1 &&
+    private def signed_numeric_token?(token : ParseToken) : Bool
+      token.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) && token.value.bytesize > 1 &&
         token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
+    end
+
+    private def unsigned_signed_float(token : ParseToken) : NodeRef
+      spelling = token.value.byte_slice(1, token.value.bytesize - 1)
+      result = DecimalFloatLiteral.inspect(spelling)
+      unless result.status.valid? && result.finish_byte == spelling.bytesize
+        @session.reject(token.span, ParseIssueCode::LexicalError, "malformed decimal float literal")
+      end
+
+      digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+      normalized = result.normalized_value || raise ArgumentError.new("valid decimal float requires normalized source text")
+      kind = result.kind || raise ArgumentError.new("valid decimal float requires a type kind")
+      payload = FloatLiteralPayload.new(spelling, kind)
+      @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: normalized, float_literal: payload)
     end
 
     private def unsigned_signed_integer(token : ParseToken) : NodeRef

@@ -130,14 +130,14 @@ module AdamasV2
                         LexTokenKind::InclusiveRangeDelimiter,
                         LexTokenKind::ExclusiveRangeDelimiter,
                       )
-      return false if signed_integer_token?(token) && token.span.start_byte == keyword.span.end_byte
+      return false if signed_numeric_token?(token) && token.span.start_byte == keyword.span.end_byte
       return false if token.kind.keyword? && token.value.in?("if", "unless", "while", "until", "else", "elsif", "end", "when", "rescue", "ensure")
 
       true
     end
 
-    private def signed_integer_token?(token : ParseToken) : Bool
-      token.kind.integer_literal? && token.value.bytesize > 1 &&
+    private def signed_numeric_token?(token : ParseToken) : Bool
+      token.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) && token.value.bytesize > 1 &&
         token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
     end
 

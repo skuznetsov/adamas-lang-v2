@@ -64,6 +64,7 @@ module AdamasV2
     Tilde
     BitwiseXor
     ShiftRight
+    FloatLiteral
 
     def compound_assignment? : Bool
       self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)

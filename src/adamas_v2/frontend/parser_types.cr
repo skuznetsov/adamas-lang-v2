@@ -163,6 +163,7 @@ module AdamasV2
       header_span : SourceSpan? = nil,
       multi_assignment_layout : MultiAssignmentLayout? = nil,
       external_parameter_name : ExternalParameterNameMetadata? = nil,
+      float_literal : FloatLiteralPayload? = nil,
     ) : NodeRef
       span.validate_for!(@revision)
       multi_assignment_layout.try(&.assignment_span.validate_for!(@revision))
@@ -183,7 +184,7 @@ module AdamasV2
       end
 
       ref = NodeRef.new(@arena_id, @nodes.size.to_i64)
-      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name)
+      @nodes << SyntaxNode.new(ref, kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name, float_literal)
       @depths << depth
       @contains_receiver_shorthand_marker << contains_receiver_shorthand_marker
       ref

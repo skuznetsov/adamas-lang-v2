@@ -528,8 +528,13 @@ describe "common unary tilde expressions" do
     bare_decimal_root.value.should eq("12")
 
     float = common_unary_tilde_result("12.5")
-    float.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    float.tree.should be_nil
+    float.status.should eq(AdamasV2::ParseStatus::Complete), float.issue.try(&.message)
+    float_root = common_unary_tilde_method_expression(float)
+    float_root.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    float_root.integer_literal.should be_nil
+    float_root.float_literal.not_nil!.kind.should eq(AdamasV2::FloatLiteralKind::Float64)
+    float_root.float_literal.not_nil!.raw_spelling.should eq("12.5")
+    common_unary_tilde_source_text(float, float_root.span).should eq("12.5")
 
     trailing_dot = common_unary_tilde_result("12.")
     trailing_dot.status.should_not eq(AdamasV2::ParseStatus::Complete)

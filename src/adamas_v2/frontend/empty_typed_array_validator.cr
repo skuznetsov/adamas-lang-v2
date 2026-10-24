@@ -172,7 +172,7 @@ module AdamasV2
 
     private def call_parenthesis_target?(kind : LexTokenKind?, value : String?) : Bool
       return false unless kind
-      return true if kind.identifier? || kind.constant? || kind.integer_literal? || kind.instance_variable? || kind.class_variable? ||
+      return true if kind.identifier? || kind.constant? || kind.integer_literal? || kind.float_literal? || kind.instance_variable? || kind.class_variable? ||
                      kind.string_literal? || kind.char_literal? || kind.right_paren? || kind.right_bracket? || kind.right_brace?
       kind.keyword? && value.try(&.in?("false", "nil", "self", "super", "true")) == true
     end

@@ -194,10 +194,12 @@ module AdamasV2
         end
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
-          unless scan_base_aware_integer(signed: true)
-            unless scan_decimal_int64_literal(signed: true)
-              unless scan_decimal_bare_int64_literal(signed: true)
-                scan_integer_or_unsupported(signed: true)
+          unless scan_decimal_float_literal
+            unless scan_base_aware_integer(signed: true)
+              unless scan_decimal_int64_literal(signed: true)
+                unless scan_decimal_bare_int64_literal(signed: true)
+                  scan_integer_or_unsupported(signed: true)
+                end
               end
             end
           end
@@ -225,12 +227,14 @@ module AdamasV2
             scan_hex_uint8_or_unsupported
           end
         elsif decimal_digit?(byte.to_i32)
-          unless scan_base_aware_integer
-            unless scan_decimal_int64_literal
-              unless scan_decimal_uint64_literal
-                unless scan_decimal_uint8_literal
-                  unless scan_decimal_bare_int64_literal
-                    scan_integer_or_unsupported
+          unless scan_decimal_float_literal
+            unless scan_base_aware_integer
+              unless scan_decimal_int64_literal
+                unless scan_decimal_uint64_literal
+                  unless scan_decimal_uint8_literal
+                    unless scan_decimal_bare_int64_literal
+                      scan_integer_or_unsupported
+                    end
                   end
                 end
               end
@@ -240,6 +244,24 @@ module AdamasV2
           scan_identifier_or_unsupported
         end
       end
+    end
+
+    private def scan_decimal_float_literal : Bool
+      start = @position
+      result = DecimalFloatLiteral.scan(@bytes, start)
+      if result.status.malformed?
+        scan_unsupported(LexUnsupportedKind::Syntax)
+        return true
+      end
+      return false unless result.status.valid?
+
+      finish = result.finish_byte
+      return false unless finish > start
+
+      spelling = source_text(start, finish)
+      @position = finish
+      add_token(LexTokenKind::FloatLiteral, spelling, start, finish)
+      true
     end
 
     private def scan_base_aware_integer(signed : Bool = false) : Bool

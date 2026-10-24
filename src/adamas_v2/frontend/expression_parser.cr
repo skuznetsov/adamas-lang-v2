@@ -936,6 +936,9 @@ module AdamasV2
       when .integer_literal?
         @session.consume_item
         parse_integer(token)
+      when .float_literal?
+        @session.consume_item
+        parse_float(token)
       when .string_literal?
         @session.consume_item
         @session.append(SyntaxNodeKind::StringLiteral, token.span, value: token.value)
@@ -1826,6 +1829,21 @@ module AdamasV2
       end
     end
 
+    private def parse_float(token : ParseToken) : NodeRef
+      result = DecimalFloatLiteral.inspect(token.value)
+      unless result.status.valid? && result.finish_byte == token.value.bytesize
+        raise ParserAbort.new(
+          ParseStatus::Rejected,
+          ParseIssue.new(ParseIssueCode::LexicalError, "malformed decimal float literal", token.span)
+        )
+      end
+
+      normalized = result.normalized_value || raise ArgumentError.new("valid decimal float requires normalized source text")
+      kind = result.kind || raise ArgumentError.new("valid decimal float requires a type kind")
+      payload = FloatLiteralPayload.new(token.value, kind)
+      @session.append(SyntaxNodeKind::NumberLiteral, token.span, value: normalized, float_literal: payload)
+    end
+
     private def append_operator_call(operator : ParseToken, left : NodeRef, right : NodeRef) : NodeRef
       left_span = @session.span_for(left)
       right_span = @session.span_for(right)
@@ -1927,7 +1945,7 @@ module AdamasV2
         return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"
         return false if !allow_parenthesized_argument && following.kind.left_paren?
         following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
-          LexTokenKind::IntegerLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
+          LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
           LexTokenKind::LeftParen)
       else
         false

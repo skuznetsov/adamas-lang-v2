@@ -158,7 +158,7 @@ describe "base-aware integer literal spellings" do
       forged_payload = AdamasV2::IntegerLiteralPayload.new(spelling, forged_value, kind)
       expect_raises(
         ArgumentError,
-        "NumberLiteral nodes require one typed source-matching integer payload and no children/name"
+        "NumberLiteral nodes require exactly one typed source-matching integer or float payload and no children/name"
       ) do
         radix_tree_with_literal_payload(parsed_tree, literal, forged_payload)
       end

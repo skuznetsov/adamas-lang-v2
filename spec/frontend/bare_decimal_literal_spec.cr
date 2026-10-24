@@ -219,7 +219,7 @@ describe "bare decimal integer literals" do
         tree = BareDecimalLiteralSpecSupport.number_tree(source, "2", "2", 2_i64)
         tree.nodes.first.value.should eq("2")
       else
-        expect_raises(ArgumentError, "NumberLiteral nodes require one typed source-matching integer payload and no children/name") do
+        expect_raises(ArgumentError, "NumberLiteral nodes require exactly one typed source-matching integer or float payload and no children/name") do
           BareDecimalLiteralSpecSupport.number_tree(source, "2", "2", 2_i64)
         end
       end
@@ -358,6 +358,22 @@ describe "bare decimal integer literals" do
   end
 
   it "does not complete malformed grouping, leading-zero forms, or suffixed/continued integers" do
+    float_source = "12_345.5\n12_345e2\n"
+    float_result = BareDecimalLiteralSpecSupport.parse(float_source)
+    float_result.status.should eq(AdamasV2::ParseStatus::Complete), float_result.issue.try(&.message)
+    float_nodes = BareDecimalLiteralSpecSupport.number_nodes(float_result.tree.not_nil!)
+      .select { |node| node.float_literal }
+    float_nodes.size.should eq(2)
+    float_nodes.map { |node| node.float_literal.not_nil!.raw_spelling }
+      .should eq(["12_345.5", "12_345e2"] of String)
+    float_nodes.map { |node| node.float_literal.not_nil!.kind }
+      .should eq([AdamasV2::FloatLiteralKind::Float64, AdamasV2::FloatLiteralKind::Float64] of AdamasV2::FloatLiteralKind)
+    float_nodes.each do |node|
+      node.integer_literal.should be_nil
+      String.new(float_result.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+        .should eq(node.float_literal.not_nil!.raw_spelling)
+    end
+
     [
       "1__0",
       "1_",
@@ -366,8 +382,6 @@ describe "bare decimal integer literals" do
       "1_000_i64x",
       "1_000foo",
       "1_000π",
-      "12_345.5",
-      "12_345e2",
     ].each do |item|
       source = item
       parsed = BareDecimalLiteralSpecSupport.parse(source)

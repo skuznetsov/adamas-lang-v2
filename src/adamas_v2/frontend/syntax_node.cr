@@ -181,6 +181,7 @@ module AdamasV2
     getter header_span : SourceSpan?
     getter multi_assignment_layout : MultiAssignmentLayout?
     getter external_parameter_name : ExternalParameterNameMetadata?
+    getter float_literal : FloatLiteralPayload?
 
     @children : Array(NodeRef)
     @block_parameters : Array(BlockParameterMetadata)
@@ -204,6 +205,7 @@ module AdamasV2
       @header_span : SourceSpan? = nil,
       @multi_assignment_layout : MultiAssignmentLayout? = nil,
       @external_parameter_name : ExternalParameterNameMetadata? = nil,
+      @float_literal : FloatLiteralPayload? = nil,
     )
       @children = children.dup
       @block_parameters = block_parameters.map do |parameter|

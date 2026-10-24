@@ -12,6 +12,11 @@ module AdamasV2
     DecimalUInt32
   end
 
+  enum FloatLiteralKind
+    Float32
+    Float64
+  end
+
   # Numeric source identity is kept separately from the normalized value. The
   # spelling is validated against the owned source span when a tree is built.
   struct IntegerLiteralPayload
@@ -21,6 +26,17 @@ module AdamasV2
 
     def initialize(@raw_spelling : String, @value : Int64 | UInt64, @kind : IntegerLiteralKind)
       raise ArgumentError.new("integer literal spelling cannot be empty") if @raw_spelling.empty?
+    end
+  end
+
+  # Floating literals retain source spelling and their explicit/default type
+  # without converting the spelling to a host floating-point value.
+  struct FloatLiteralPayload
+    getter raw_spelling : String
+    getter kind : FloatLiteralKind
+
+    def initialize(@raw_spelling : String, @kind : FloatLiteralKind)
+      raise ArgumentError.new("float literal spelling cannot be empty") if @raw_spelling.empty?
     end
   end
 

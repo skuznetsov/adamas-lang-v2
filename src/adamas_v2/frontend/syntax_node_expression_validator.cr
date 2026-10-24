@@ -110,8 +110,18 @@ module AdamasV2
         end
       when .number_literal?
         payload = node.integer_literal
+        float_payload = node.float_literal
+        float_spelling = float_payload.try(&.raw_spelling)
+        valid_float = if float_payload && float_spelling
+                        decoded = DecimalFloatLiteral.inspect(float_spelling)
+                        decoded.status.valid? && decoded.finish_byte == float_spelling.bytesize &&
+                          decoded.kind == float_payload.kind && node.value == decoded.normalized_value &&
+                          @layout.span_matches?(node.span, float_spelling)
+                      else
+                        false
+                      end
         spelling = payload.try(&.raw_spelling)
-        valid_literal = if payload && spelling
+        valid_integer = if payload && spelling
                           case payload.kind
                           when IntegerLiteralKind::Decimal
                             if spelling.ends_with?(DecimalInt64Literal::SUFFIX)
@@ -158,8 +168,13 @@ module AdamasV2
                         else
                           false
                         end
+        valid_literal = if payload
+                          float_payload.nil? && valid_integer
+                        else
+                          valid_float
+                        end
         unless children.empty? && node.name.nil? && no_call_metadata && valid_literal
-          raise ArgumentError.new("NumberLiteral nodes require one typed source-matching integer payload and no children/name")
+          raise ArgumentError.new("NumberLiteral nodes require exactly one typed source-matching integer or float payload and no children/name")
         end
       when .bool_literal?
         value = node.value

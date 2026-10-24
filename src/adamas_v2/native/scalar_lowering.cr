@@ -179,6 +179,9 @@ module AdamasV2
           child = lower_node(syntax_tree, syntax_node.children.first)
           append(ScalarNodeKind::Group, syntax_node.span, nil, nil, nil, [child])
         when .number_literal?
+          if syntax_node.float_literal
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "floating-point literals are outside the scalar slice", syntax_node.span)
+          end
           integer_literal = syntax_node.integer_literal ||
                             fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
           if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")

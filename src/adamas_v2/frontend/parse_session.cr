@@ -305,8 +305,9 @@ module AdamasV2
       header_span : SourceSpan? = nil,
       multi_assignment_layout : MultiAssignmentLayout? = nil,
       external_parameter_name : ExternalParameterNameMetadata? = nil,
+      float_literal : FloatLiteralPayload? = nil,
     ) : NodeRef
-      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name)
+      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name, float_literal)
       @has_is_a_predicate = true if kind.is_a_predicate?
       @has_generic_application_node = true if kind.generic_application?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,

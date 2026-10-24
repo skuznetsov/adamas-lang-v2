@@ -293,7 +293,48 @@ describe "nominal arithmetic expressions" do
       end
     end
 
-    ["1 / 2", "1 % 2", "1 +\n2", "1.0", "1.2", "1."].each do |expression|
+    {"1.0", "1.2"}.each do |expression|
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      literal = nominal_arithmetic_method_expression(result)
+      literal.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      literal.integer_literal.should be_nil
+      literal.float_literal.not_nil!.raw_spelling.should eq(expression)
+      nominal_arithmetic_source_text(result, literal.span).should eq(expression)
+    end
+
+    {
+      {"1.5+2.5", "+", "1.5", "2.5"},
+      {"1.5-2.5", "-", "1.5", "2.5"},
+      {"1+2.5", "+", "1", "2.5"},
+    }.each do |row|
+      expression, operator, left_source, right_source = row
+      source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
+      result = nominal_arithmetic_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      root = nominal_arithmetic_method_expression(result)
+      root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      root.call_form.should eq(AdamasV2::CallForm::Operator)
+      root.name.should eq(operator)
+      nominal_arithmetic_source_text(result, root.name_span.not_nil!).should eq(operator)
+      nominal_arithmetic_source_text(result, root.span).should eq(expression)
+      left, right = root.children.map { |ref| tree.resolve(ref) }
+      [left, right].zip([left_source, right_source]).each do |node, expected_source|
+        nominal_arithmetic_source_text(result, node.span).should eq(expected_source)
+        if expected_source.includes?('.')
+          node.integer_literal.should be_nil
+          node.float_literal.not_nil!.raw_spelling.should eq(expected_source)
+          node.float_literal.not_nil!.kind.should eq(AdamasV2::FloatLiteralKind::Float64)
+        else
+          node.integer_literal.should_not be_nil
+          node.float_literal.should be_nil
+        end
+      end
+    end
+
+    ["1 / 2", "1 % 2", "1 +\n2", "1."].each do |expression|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression

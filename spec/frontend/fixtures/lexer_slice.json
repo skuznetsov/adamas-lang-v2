@@ -2789,17 +2789,17 @@
       ]
     },
     {
-      "name": "unsupported_decimal_fraction",
+      "name": "decimal_fraction_float",
       "source": "1.0",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         3,
         3
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "FloatLiteral",
           "text": "1.0",
           "range": [
             0,
@@ -2809,17 +2809,17 @@
       ]
     },
     {
-      "name": "unsupported_exponent",
+      "name": "decimal_exponent_float",
       "source": "1e2",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         3,
         3
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "FloatLiteral",
           "text": "1e2",
           "range": [
             0,

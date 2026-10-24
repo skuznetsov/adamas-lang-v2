@@ -552,7 +552,7 @@ describe "explicit decimal Int64 literals" do
       {"1_i64!", 0_i64},
       {"1_i64?", 0_i64},
     }.each do |source, start_byte|
-      expect_raises(ArgumentError, "NumberLiteral nodes require one typed source-matching integer payload and no children/name") do
+      expect_raises(ArgumentError, "NumberLiteral nodes require exactly one typed source-matching integer or float payload and no children/name") do
         forged_decimal_i64_boundary_tree(source, start_byte)
       end
     end
@@ -564,7 +564,7 @@ describe "explicit decimal Int64 literals" do
       {"65_536_i64!", 0_i64},
       {"65_536_i64?", 0_i64},
     }.each do |source, start_byte|
-      expect_raises(ArgumentError, "NumberLiteral nodes require one typed source-matching integer payload and no children/name") do
+      expect_raises(ArgumentError, "NumberLiteral nodes require exactly one typed source-matching integer or float payload and no children/name") do
         forged_decimal_i64_boundary_tree(source, start_byte, "65_536_i64", "65536", 65_536_i64)
       end
     end

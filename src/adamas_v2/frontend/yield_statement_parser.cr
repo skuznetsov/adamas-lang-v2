@@ -132,7 +132,7 @@ module AdamasV2
       end
 
       starts_command_argument = case token.kind
-                                when .identifier?, .underscore?, .constant?, .integer_literal?, .string_literal?,
+                                when .identifier?, .underscore?, .constant?, .integer_literal?, .float_literal?, .string_literal?,
                                      .char_literal?, .instance_variable?, .class_variable?, .left_paren?,
                                      .left_brace?, .left_bracket?, .proc_arrow?
                                   true

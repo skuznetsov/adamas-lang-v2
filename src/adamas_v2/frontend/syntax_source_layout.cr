@@ -203,7 +203,7 @@ module AdamasV2
     end
 
     # Pin's signed-number branch represents the leading +/- as the name span
-    # of an operator Call while the following integer token becomes its
+    # of an operator Call while the following numeric token becomes its
     # unsigned NumberLiteral operand. It is the sole binary form that may use
     # a direct control transfer as its left edge. Keep this exception
     # source-bound and separate from ordinary operator layout validation.
@@ -236,16 +236,28 @@ module AdamasV2
 
       numeric_head = signed_transfer_numeric_head(right, nodes)
       return false unless numeric_head
-      payload = numeric_head.integer_literal
-      return false unless payload
+      float_payload = numeric_head.float_literal
+      integer_payload = numeric_head.integer_literal
+      spelling = float_payload.try(&.raw_spelling) || integer_payload.try(&.raw_spelling)
+      return false unless spelling
 
       return false unless numeric_head.span.start_byte == name_span.end_byte &&
-                          span_matches_at?(numeric_head.span.start_byte, payload.raw_spelling)
+                          span_matches_at?(numeric_head.span.start_byte, spelling)
       lexical_facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
       sign_token = lexical_facts.code_token_at(name_span.start_byte, name_span.end_byte)
-      numeric_token = lexical_facts.code_token_at(numeric_head.span.start_byte, numeric_head.span.end_byte)
-      return false unless sign_token && sign_token.text == name &&
-                          numeric_token && numeric_token.text == "<literal>"
+      return false unless sign_token && sign_token.text == name
+      if float_payload
+        decoded = DecimalFloatLiteral.inspect(spelling)
+        return false unless decoded.status.valid? && decoded.finish_byte == spelling.bytesize &&
+                            decoded.kind == float_payload.kind && decoded.normalized_value == numeric_head.value &&
+                            numeric_head.span.end_byte == numeric_head.span.start_byte + spelling.bytesize.to_i64
+        return false if numeric_head.span.end_byte < @revision.byte_size &&
+                        identifier_boundary_byte?(@revision.byte_at(numeric_head.span.end_byte))
+      else
+        return false unless integer_payload
+        numeric_token = lexical_facts.code_token_at(numeric_head.span.start_byte, numeric_head.span.end_byte)
+        return false unless numeric_token && numeric_token.text == "<literal>"
+      end
 
       right_end = expression_consumed_end(right, nodes)
       !!right_end && node.span.end_byte == right.span.end_byte

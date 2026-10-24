@@ -277,7 +277,7 @@ module AdamasV2
         named_names = [] of String
         loop do
           if argument_start = @session.current_token
-            if argument_start.kind.integer_literal?
+            if argument_start.kind.integer_literal? || argument_start.kind.float_literal?
               @session.unsupported(argument_start.span, "numeric generic arguments are outside the parser slice")
             elsif argument_start.kind.star?
               # Only the measured trailing bare-splat form is rejected here.

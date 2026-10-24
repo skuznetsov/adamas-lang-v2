@@ -85,7 +85,7 @@ module AdamasV2
       prefix = header.prefix
       name = prefix.name
       unless method_name_token?(name)
-        if name.kind.integer_literal? || name.kind.char_literal?
+        if name.kind.integer_literal? || name.kind.float_literal? || name.kind.char_literal?
           @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a method name after 'def'")
         end
         @session.unsupported(name.span, "method name form is outside the SourceSpan slice")

@@ -70,6 +70,12 @@ module AdamasV2
       if !node.kind.in?(SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::ClassVariable) && node.integer_literal
         raise ArgumentError.new("only NumberLiteral nodes may carry integer spelling metadata")
       end
+      if !node.kind.number_literal? && node.float_literal
+        raise ArgumentError.new("only NumberLiteral nodes may carry float spelling metadata")
+      end
+      if node.kind.number_literal? && node.integer_literal && node.float_literal
+        raise ArgumentError.new("NumberLiteral nodes cannot carry both integer and float spelling metadata")
+      end
 
       facts = SyntaxNodeShapeFacts.new(node)
       case node.kind

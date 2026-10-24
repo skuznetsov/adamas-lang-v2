@@ -282,7 +282,7 @@ private def assert_transfer_value_boundary_rejection(kind : AdamasV2::SyntaxNode
   # transfer-layout guard runs. Both refusals preserve the source boundary.
   {
     "#{kind} requires an optional value and exact keyword-through-value span",
-    "NumberLiteral nodes require one typed source-matching integer payload and no children/name",
+    "NumberLiteral nodes require exactly one typed source-matching integer or float payload and no children/name",
   }.should contain(error.message.not_nil!)
 end
 

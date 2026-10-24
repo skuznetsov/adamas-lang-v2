@@ -1757,8 +1757,19 @@ describe AdamasV2::Parser do
   end
 
   it "returns Unsupported with no AST for valid syntax outside the slice" do
+    {"1.0", "1e2"}.each do |source|
+      result = parser_slice_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      floats = tree.nodes.select { |node| node.kind.number_literal? && node.float_literal }
+      floats.size.should eq(1)
+      literal = floats.first
+      literal.float_literal.not_nil!.kind.should eq(AdamasV2::FloatLiteralKind::Float64)
+      literal.float_literal.not_nil!.raw_spelling.should eq(source)
+      parser_span_text(literal.span, result.revision).should eq(source)
+    end
+
     {
-      "1.0", "1e2",
       "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2",
       "2 ** 3", "1 === 1",
     }.each do |source|

@@ -117,8 +117,19 @@ describe "common range expression grammar" do
 
     decimal_source = "1.25..2.5"
     _, decimal_result = common_range_expression_parse(decimal_source, "valid-decimal-coverage-gap")
-    decimal_result.status.should eq(AdamasV2::ParseStatus::Unsupported), decimal_result.issue.try(&.message)
-    decimal_result.tree.should be_nil
+    decimal_result.status.should eq(AdamasV2::ParseStatus::Complete), decimal_result.issue.try(&.message)
+    decimal_tree = decimal_result.tree.not_nil!
+    decimal_range = expect_common_range_expression(
+      decimal_tree, decimal_source, "1.25..2.5", "..", "1.25", "2.5"
+    )
+    decimal_endpoints = decimal_range.children.map { |ref| decimal_tree.resolve(ref) }
+    decimal_endpoints.map { |node| node.float_literal.not_nil!.raw_spelling }
+      .should eq(["1.25", "2.5"] of String)
+    decimal_endpoints.each do |node|
+      node.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      node.integer_literal.should be_nil
+      node.float_literal.not_nil!.kind.should eq(AdamasV2::FloatLiteralKind::Float64)
+    end
   end
 
   it "keeps ordered endpoints inside calls, indexes, groups, and hash values" do

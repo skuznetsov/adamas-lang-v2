@@ -74,7 +74,8 @@ module SyntaxTreeMutationHelpers
         original.block_parameters,
         original.header_span,
         original.multi_assignment_layout,
-        external_parameter_name: original.external_parameter_name
+        external_parameter_name: original.external_parameter_name,
+        float_literal: original.float_literal
       )
     end
 

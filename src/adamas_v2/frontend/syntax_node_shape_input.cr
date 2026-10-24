@@ -73,7 +73,7 @@ module AdamasV2
     getter no_call_metadata : Bool
 
     def initialize(node : SyntaxNode)
-      @no_payload = node.name.nil? && node.value.nil? && node.integer_literal.nil?
+      @no_payload = node.name.nil? && node.value.nil? && node.integer_literal.nil? && node.float_literal.nil?
       @no_declaration_metadata = !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
       @no_call_metadata = node.call_form.nil? && node.name_span.nil? && @no_declaration_metadata
     end
