@@ -64,6 +64,204 @@ describe "IsA measured syntax RED draft" do
     )
   end
 
+  it "admits recursive generic and grouped IsA targets through the receiver type slot" do
+    nested_source, nested_result = parse_is_a_red_inline(
+      "value.is_a?(Array(Array(Int32)))", "nested-generic-parenthesized"
+    )
+    nested_result.status.should eq(AdamasV2::ParseStatus::Complete), nested_result.issue.try(&.message)
+    nested_tree = nested_result.tree.not_nil!
+    nested_predicate = nested_tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    outer_array = nested_tree.resolve(nested_predicate.children[1])
+    outer_array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    inner_array = nested_tree.resolve(outer_array.children[1])
+    inner_array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    nested_tree.resolve(inner_array.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    String.new(nested_tree.revision.bytes[outer_array.span.start_byte.to_i...outer_array.span.end_byte.to_i])
+      .should eq("Array(Array(Int32))")
+    String.new(nested_tree.revision.bytes[inner_array.span.start_byte.to_i...inner_array.span.end_byte.to_i])
+      .should eq("Array(Int32)")
+    nested_source.should contain("value.is_a?(Array(Array(Int32)))")
+
+    union_source, union_result = parse_is_a_red_inline(
+      "value.is_a?(Array(Int32 | String))", "union-generic-parenthesized"
+    )
+    union_result.status.should eq(AdamasV2::ParseStatus::Complete), union_result.issue.try(&.message)
+    union_tree = union_result.tree.not_nil!
+    union_predicate = union_tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    array = union_tree.resolve(union_predicate.children[1])
+    array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    union = union_tree.resolve(array.children[1])
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    union.children.map { |child| union_tree.resolve(child).kind }
+      .should eq([AdamasV2::SyntaxNodeKind::Path, AdamasV2::SyntaxNodeKind::Path])
+    String.new(union_tree.revision.bytes[union.span.start_byte.to_i...union.span.end_byte.to_i])
+      .should eq("Int32 | String")
+    union_source.should contain("value.is_a?(Array(Int32 | String))")
+
+    grouped_source, grouped_result = parse_is_a_red_inline(
+      "value.is_a?((Int32 | String))", "grouped-root-parenthesized"
+    )
+    grouped_result.status.should eq(AdamasV2::ParseStatus::Complete), grouped_result.issue.try(&.message)
+    grouped_tree = grouped_result.tree.not_nil!
+    grouped_predicate = grouped_tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    grouped = grouped_tree.resolve(grouped_predicate.children[1])
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    grouped_union = grouped_tree.resolve(grouped.children.first)
+    grouped_union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    String.new(grouped_tree.revision.bytes[grouped.span.start_byte.to_i...grouped.span.end_byte.to_i])
+      .should eq("(Int32 | String)")
+    grouped_source.should contain("value.is_a?((Int32 | String))")
+  end
+
+  it "keeps recursive targets on the separate unparenthesized union-type route" do
+    source, result = parse_is_a_red_inline(
+      "value.is_a? Array(Array(Int32))", "nested-generic-unparenthesized"
+    )
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    outer_array = tree.resolve(predicate.children[1])
+    outer_array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(outer_array.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    source.should contain("value.is_a? Array(Array(Int32))")
+  end
+
+  it "authenticates recursive combinations of the represented type nodes" do
+    [
+      {"nullable-generic-argument", "value.is_a?(Array(Item?))"},
+      {"generic-under-union", "value.is_a?(Array(Item) | Other)"},
+      {"grouped-union-generic-argument", "value.is_a?(Array((Item | Other)))"},
+      {"repeated-nullable-suffix", "value.is_a?(Item??)"},
+    ].each_with_index do |(label, body), index|
+      _source, result = parse_is_a_red_inline(body, "recursive-profile-#{index}-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+      pending = [predicate.children.last]
+      visited = Set(Int32).new
+      until pending.empty?
+        ref = pending.pop
+        visited.add?(ref.index.to_i32).should_not be_nil
+        node = tree.resolve(ref)
+        node.kind.in?(
+          AdamasV2::SyntaxNodeKind::Path,
+          AdamasV2::SyntaxNodeKind::GenericType,
+          AdamasV2::SyntaxNodeKind::GroupedType,
+          AdamasV2::SyntaxNodeKind::UnionType,
+          AdamasV2::SyntaxNodeKind::NilableType
+        ).should be_true
+        if node.kind.path?
+          node.children.each do |child|
+            segment = tree.resolve(child)
+            segment.kind.path_segment?.should be_true
+            segment.children.should be_empty
+          end
+        else
+          node.children.each { |child| pending << child }
+        end
+      end
+      visited.should_not be_empty
+    end
+  end
+
+  it "admits represented named generic arguments and trailing commas on both IsA routes" do
+    forms = [
+      {"parenthesized-trailing-comma", "value.is_a?(Array(Int32,))", "Array(Int32,)", false},
+      {"parenthesized-named-argument", "value.is_a?(NamedTuple(foo: Int32))", "NamedTuple(foo: Int32)", true},
+      {"parenthesized-named-value-newline", "value.is_a?(NamedTuple(foo:\n  Int32))", "NamedTuple(foo:\n  Int32)", true},
+      {"bare-trailing-comma", "value.is_a? Array(Int32,)", "Array(Int32,)", false},
+      {"bare-named-argument", "value.is_a? NamedTuple(foo: Int32)", "NamedTuple(foo: Int32)", true},
+      {"bare-named-value-newline", "value.is_a? NamedTuple(foo:\n  Int32)", "NamedTuple(foo:\n  Int32)", true},
+    ]
+
+    forms.each do |label, body, expected_type, named_argument|
+      _source, result = parse_is_a_red_inline(body, "generic-edge-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+      generic = tree.resolve(predicate.children[1])
+      generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      String.new(tree.revision.bytes[generic.span.start_byte.to_i...generic.span.end_byte.to_i])
+        .should eq(expected_type)
+
+      argument = tree.resolve(generic.children[1])
+      if named_argument
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::NamedTypeArgument)
+        argument.name.should eq("foo")
+        argument.children.size.should eq(1)
+        value = tree.resolve(argument.children.first)
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        tree.resolve(value.children.first).name.should eq("Int32")
+      else
+        argument.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        tree.resolve(argument.children.first).name.should eq("Int32")
+      end
+    end
+  end
+
+  it "admits trivia owned by generic and grouped type delimiters in either IsA route" do
+    forms = [
+      {"bare-generic-delimiter-trivia", "value.is_a? Array(\n  Int32\n)", "Array(\n  Int32\n)"},
+      {"bare-named-delimiter-trivia", "value.is_a? NamedTuple(foo:\n  Int32)", "NamedTuple(foo:\n  Int32)"},
+      {"bare-union-after-pipe", "value.is_a? Array(Int32 |\n  String)", "Array(Int32 |\n  String)"},
+      {"parenthesized-grouped-union", "value.is_a?((Int32 |\n  String))", "(Int32 |\n  String)"},
+    ]
+
+    forms.each do |label, body, expected_type|
+      _source, result = parse_is_a_red_inline(body, "delimiter-trivia-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+      type_node = tree.resolve(predicate.children.last)
+      String.new(tree.revision.bytes[type_node.span.start_byte.to_i...type_node.span.end_byte.to_i])
+        .should eq(expected_type)
+    end
+
+    _source, union_result = parse_is_a_red_inline(
+      "value.is_a?(Array(Int32 |\n  String))", "delimiter-trivia-parenthesized-union"
+    )
+    union_result.status.should eq(AdamasV2::ParseStatus::Complete), union_result.issue.try(&.message)
+    union_tree = union_result.tree.not_nil!
+    union_predicate = union_tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    union_generic = union_tree.resolve(union_predicate.children.last)
+    union = union_tree.resolve(union_generic.children.last)
+    union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    union.children.size.should eq(2)
+  end
+
+  it "keeps a bare IsA target newline as the outer expression boundary" do
+    source = "class IsAPredicateRedControl\n  def check(value)\n    value.is_a? Item\n    next_call\n  end\nend\n"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("is-a-bare-newline-boundary", "mem://is-a-red/bare-newline-boundary", "root"),
+      source.to_slice
+    )
+    result = AdamasV2::Parser.new(revision).parse
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "check" }.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    expressions = tree.resolve(body.children.first)
+    expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+    expressions.children.size.should eq(2)
+    tree.resolve(expressions.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::IsAPredicate)
+    next_call = tree.resolve(expressions.children.last)
+    next_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    next_call.name.should eq("next_call")
+  end
+
+  it "preserves the outer call terminator when a recursive IsA target is malformed" do
+    source, result = parse_is_a_red_inline(
+      "value.is_a?(Array(Array(Int32))", "missing-is-a-outer-close"
+    )
+    source.should contain("value.is_a?(Array(Array(Int32))")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedRightParen)
+    result.tree.should be_nil
+    result.root.should be_nil
+  end
+
   it "admits only the captured receiver and same-line or multiline type layouts" do
     _source, tree, predicates = expect_complete_is_a_fixture("is_a_receiver_layouts", 6)
     predicates.map { |node| tree.resolve(node.children.first).kind.to_s }.should eq(

@@ -5,6 +5,7 @@ module AdamasV2
   private class IsAPredicateOwnershipValidator
     @proc_body_call_block_routes : Array(Bool)
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
+    @type_tree_validator : IsAPredicateTypeTreeValidator
 
     def initialize(
       @revision : SourceRevision,
@@ -13,6 +14,7 @@ module AdamasV2
       @proc_body_call_block_routes : Array(Bool),
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
     )
+      @type_tree_validator = IsAPredicateTypeTreeValidator.new(@revision, @nodes)
     end
 
     # Called by ParseSession before arena publication. Returning the first
@@ -130,30 +132,8 @@ module AdamasV2
       return false unless predicate.children.size == 2
 
       type_ref = predicate.children[1]
-      return false if type_ref.index < 0 || type_ref.index >= @nodes.size
-      type_index = type_ref.index.to_i32
-      type = @nodes[type_index]
       return false unless predicate.children[0].index >= 0 && predicate.children[0].index < @nodes.size
-
-      case type.kind
-      when .path?
-        valid_path_node?(type)
-      when .generic_type?
-        type.children.size >= 2 && type.children.all? { |child| child.index >= 0 && child.index < @nodes.size && valid_path_node?(@nodes[child.index.to_i32]) }
-      when .union_type?
-        type.children.size >= 2 && type.children.all? { |child| child.index >= 0 && child.index < @nodes.size && valid_path_node?(@nodes[child.index.to_i32]) }
-      when .nilable_type?
-        type.children.size == 1 && type.children.first.index >= 0 && type.children.first.index < @nodes.size &&
-          valid_path_node?(@nodes[type.children.first.index.to_i32])
-      else
-        false
-      end
-    end
-
-    private def valid_path_node?(node : SyntaxNode) : Bool
-      node.kind.path? && !node.children.empty? && node.children.all? do |ref|
-        ref.index >= 0 && ref.index < @nodes.size && @nodes[ref.index.to_i32].kind.path_segment?
-      end
+      @type_tree_validator.valid?(type_ref)
     end
 
     private def valid_owner_corridor?(predicate_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool

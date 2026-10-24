@@ -41,7 +41,7 @@ module AdamasV2
       @yield_validator = YieldShapeValidator.new
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
-      @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout)
+      @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout, nodes)
       @ternary_validator = TernaryShapeValidator.new(revision, layout, nodes)
       @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)

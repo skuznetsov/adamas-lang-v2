@@ -4,6 +4,10 @@ module AdamasV2
   # Keeps source-origin checks independent from complete-tree ownership. The
   # probe follows the test-only pattern used for the private prefix-Not index.
   class IsAPredicateShapeValidatorProbe
+    def self.type_root_valid?(tree : SyntaxTree, root : NodeRef) : Bool
+      IsAPredicateTypeTreeValidator.new(tree.revision, tree.nodes).valid?(root)
+    end
+
     def self.receiver_start_results(source : String, offsets : Array(Int64)) : Array(Bool)
       revision = SourceRevision.capture(
         SourceUnitKey.new("is-a-receiver-source-probe", "mem://is-a-shape/receiver-source-probe", "root"),
@@ -78,7 +82,9 @@ module AdamasV2
       input = SyntaxNodeShapeInput.new(
         revision, predicate, [receiver, path], [] of SyntaxNode
       )
-      IsAPredicateShapeValidator.new(revision, SyntaxSourceLayout.new(revision)).validate!(input)
+      IsAPredicateShapeValidator.new(
+        revision, SyntaxSourceLayout.new(revision), [receiver, segment, path]
+      ).validate!(input)
     end
   end
 end
@@ -327,6 +333,18 @@ private def is_a_shape_forged_fragment(
 end
 
 describe "IsAPredicate source and shape adversaries" do
+  it "rejects a named generic argument when the wrapper is forged as the type root" do
+    _source, tree, predicate = is_a_shape_complete_tree("value.is_a?(NamedTuple(foo: Int32))")
+    generic = tree.resolve(predicate.children.last)
+    wrapper = tree.resolve(generic.children[1])
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::NamedTypeArgument)
+
+    AdamasV2::IsAPredicateShapeValidatorProbe.type_root_valid?(tree, generic.ref).should be_true
+    # The wrapper is source-authentic and valid as this GenericType's direct
+    # argument, but it cannot itself occupy the IsA target slot.
+    AdamasV2::IsAPredicateShapeValidatorProbe.type_root_valid?(tree, wrapper.ref).should be_false
+  end
+
   it "rejects reversed receiver/type children and every call-like payload" do
     _source, tree, predicate = is_a_shape_complete_tree("value.is_a?(Item)")
     reversed = is_a_shape_copy(predicate, children: predicate.children.reverse)
@@ -762,14 +780,15 @@ describe "IsAPredicate source and shape adversaries" do
     generic_cast.tree.should be_nil
   end
 
-  it "keeps unmeasured recursive type compositions tree-free in IsA slots" do
+  it "keeps unrepresented special type forms tree-free in IsA slots" do
     [
-      "value.is_a?(Array(Array(Item)))",
-      "value.is_a?(Array(Item)?)",
-      "value.is_a?(Item??)",
-      "value.is_a?(Array(Item?))",
-      "value.is_a?(Item? | Other)",
-      "value.is_a?((Item | Other))",
+      "value.is_a?(Int32 -> String)",
+      "value.is_a?(typeof(value))",
+      "value.is_a?(self)",
+      "value.is_a?({Int32, String})",
+      "value.is_a?(Int32*)",
+      "value.is_a?(StaticArray(UInt8, 4))",
+      "value.is_a?(Int32.class)",
     ].each_with_index do |body, index|
       result = is_a_shape_parse(is_a_shape_method_source(body), "unmeasured-type-#{index}")
       (result.status.rejected? || result.status.unsupported?).should be_true

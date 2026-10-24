@@ -1,12 +1,167 @@
 require "set"
 
 module AdamasV2
+  # Shared recursive shape check for the IsAPredicate type slot. The parser,
+  # per-node shape pass, and whole-tree ownership pass use the same closed
+  # syntax profile so no one admits a shallow or foreign nested child.
+  # NamedTypeArgument is admitted only as a direct GenericType argument and
+  # keeps its existing source/shape validator. Generic delimiters and
+  # argument order use the shared declaration validator.
+  private class IsAPredicateTypeTreeValidator
+    @generic_type_validator : SyntaxNodeDeclarationValidator
+    @named_type_argument_validator : NamedTypeArgumentShapeValidator
+    @layout : SyntaxSourceLayout
+
+    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
+      @layout = SyntaxSourceLayout.new(@revision)
+      @generic_type_validator = SyntaxNodeDeclarationValidator.new(@revision, @layout)
+      @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(@revision)
+    end
+
+    def valid?(root : NodeRef) : Bool
+      valid?(root) { |ref| resolve_from_nodes(ref) }
+    end
+
+    # ParseSession uses this overload to authenticate the just-built subtree
+    # without taking an O(total-arena-size) snapshot for each predicate.
+    def valid?(root : NodeRef, &resolver : NodeRef -> SyntaxNode?) : Bool
+      return false unless @revision.valid_utf8?
+
+      root_node = yield root
+      return false unless root_node && root_node.ref == root && root_type_kind?(root_node)
+
+      pending = [] of Tuple(NodeRef, Bool)
+      pending << {root, false}
+      visited = Set(Int32).new
+      until pending.empty?
+        ref, allow_question_suffix = pending.pop
+        node = yield ref
+        return false unless node && node.ref == ref
+        index = ref.index.to_i32
+        return false if visited.includes?(index)
+        visited << index
+        node.span.validate_for!(@revision)
+
+        children = node.children
+        case node.kind
+        when .path?
+          return false if children.empty?
+          path_children = [] of SyntaxNode
+          children.each do |child_ref|
+            child = yield child_ref
+            return false unless child && child.ref == child_ref && child.kind.path_segment? &&
+                                child.children.empty? && contained?(node, child)
+            path_children << child
+          end
+          return false unless valid_type_node_shape?(node, path_children) &&
+                              complete_path_token_end?(node.span.end_byte, allow_question_suffix)
+        when .generic_type?
+          return false if children.size < 2
+          type_children = [] of SyntaxNode
+          children.each do |child_ref|
+            child = yield child_ref
+            return false unless child && child.ref == child_ref && contained?(node, child)
+            type_children << child
+          end
+          return false unless type_children.first.kind.path? && valid_type_node_shape?(node, type_children)
+          children.each { |child_ref| pending << {child_ref, false} }
+        when .named_type_argument?
+          return false unless children.size == 1
+          child_ref = children.first
+          child = yield child_ref
+          return false unless child && child.ref == child_ref && contained?(node, child) &&
+                              valid_named_type_argument_shape?(node, child)
+          pending << {child_ref, false}
+        when .union_type?
+          return false if children.size < 2
+          type_children = [] of SyntaxNode
+          children.each do |child_ref|
+            child = yield child_ref
+            return false unless child && child.ref == child_ref && contained?(node, child)
+            type_children << child
+          end
+          return false unless valid_type_node_shape?(node, type_children)
+          children.each { |child_ref| pending << {child_ref, false} }
+        when .grouped_type?, .nilable_type?
+          return false unless children.size == 1
+          child_ref = children.first
+          child = yield child_ref
+          return false unless child && child.ref == child_ref && contained?(node, child) &&
+                              valid_type_node_shape?(node, [child])
+          pending << {child_ref, node.kind.nilable_type?}
+        else
+          return false
+        end
+      end
+
+      true
+    rescue ArgumentError
+      false
+    end
+
+    private def resolve_from_nodes(ref : NodeRef) : SyntaxNode?
+      return nil if ref.index < 0 || ref.index >= @nodes.size
+      node = @nodes[ref.index.to_i32]?
+      node if node && node.ref == ref
+    end
+
+    private def root_type_kind?(node : SyntaxNode) : Bool
+      node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+        SyntaxNodeKind::NilableType)
+    end
+
+    private def valid_type_node_shape?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      input = SyntaxNodeShapeInput.new(@revision, node, children, [] of SyntaxNode)
+      @generic_type_validator.validate!(input, SyntaxNodeShapeFacts.new(node))
+      true
+    rescue ArgumentError
+      false
+    end
+
+    private def valid_named_type_argument_shape?(node : SyntaxNode, child : SyntaxNode) : Bool
+      input = SyntaxNodeShapeInput.new(@revision, node, [child], [] of SyntaxNode)
+      @named_type_argument_validator.validate!(input)
+      true
+    rescue ArgumentError
+      false
+    end
+
+    private def contained?(parent : SyntaxNode, child : SyntaxNode) : Bool
+      child.span.start_byte >= parent.span.start_byte && child.span.end_byte <= parent.span.end_byte
+    end
+
+    # A Path span may otherwise borrow the prefix of a longer identifier.
+    private def complete_path_token_end?(offset : Int64, allow_question_suffix : Bool) : Bool
+      return true if offset >= @revision.byte_size
+
+      byte = @revision.byte_at(offset)
+      return true if allow_question_suffix && byte == 0x3f_u8
+
+      !(identifier_part?(byte) || byte.in?(0x3f_u8, 0x21_u8))
+    end
+
+    private def identifier_part?(byte : UInt8) : Bool
+      byte >= 0x80_u8 || byte == 0x5f_u8 ||
+        (byte >= 0x41_u8 && byte <= 0x5a_u8) ||
+        (byte >= 0x61_u8 && byte <= 0x7a_u8) ||
+        (byte >= 0x30_u8 && byte <= 0x39_u8)
+    end
+  end
+
   # Authenticates the source corridor and payload-free receiver/type shape for
   # the measured `receiver.is_a?(Type)` syntax. Parser ownership remains the
   # authority for deciding which expression and type slots may create it.
   private class IsAPredicateShapeValidator
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+    @type_tree_validator : IsAPredicateTypeTreeValidator?
+
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      nodes : Array(SyntaxNode)? = nil,
+    )
       @source_index = IsAPredicateSourceIndex.new(@revision)
+      @type_tree_validator = nodes.try { |tree_nodes| IsAPredicateTypeTreeValidator.new(@revision, tree_nodes) }
     end
 
     def valid_source_layout?(receiver_span : SourceSpan, type_span : SourceSpan, predicate_span : SourceSpan) : Bool
@@ -38,8 +193,8 @@ module AdamasV2
 
         true
       else
-        # The measured unparenthesized route requires a same-line separator;
-        # multiline type formatting is admitted only inside the call form.
+        # Keep the outer bare-predicate corridor on one line; recursive type
+        # validation owns trivia inside generic and grouped delimiters.
         opener == type_span.start_byte && keyword_end < type_span.start_byte &&
           @layout.skip_horizontal_only(keyword_end, type_span.start_byte) == type_span.start_byte &&
           type_span.end_byte == predicate_span.end_byte
@@ -81,44 +236,8 @@ module AdamasV2
         SyntaxNodeKind::Call, SyntaxNodeKind::InstanceVariable)
     end
 
-    private def type_kind?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::UnionType, SyntaxNodeKind::NilableType)
-    end
-
     private def valid_type_shape?(node : SyntaxNode) : Bool
-      return false unless type_kind?(node)
-
-      children = node.children
-      case node.kind
-      when .path?
-        children.size >= 1 && complete_path_token_end?(node.span.end_byte)
-      when .generic_type?
-        children.size >= 2
-      when .union_type?
-        children.size >= 2
-      when .nilable_type?
-        children.size == 1
-      else
-        false
-      end
-    end
-
-    # A Path span may be a valid prefix of a longer identifier. This local
-    # IsA check closes that borrowing route without changing shared Path
-    # validation for other syntax positions.
-    private def complete_path_token_end?(offset : Int64) : Bool
-      return true if offset >= @revision.byte_size
-
-      byte = @revision.byte_at(offset)
-      !(identifier_part?(byte) || byte.in?(0x3f_u8, 0x21_u8))
-    end
-
-    private def identifier_part?(byte : UInt8) : Bool
-      byte >= 0x80_u8 || byte == 0x5f_u8 ||
-        (byte >= 0x41_u8 && byte <= 0x5a_u8) ||
-        (byte >= 0x61_u8 && byte <= 0x7a_u8) ||
-        (byte >= 0x30_u8 && byte <= 0x39_u8)
+      @type_tree_validator.try(&.valid?(node.ref)) == true
     end
   end
 

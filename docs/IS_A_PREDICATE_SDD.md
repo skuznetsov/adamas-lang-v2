@@ -1,8 +1,8 @@
 # `is_a?` predicate syntax frontier
 
-**Status: VERIFIED within measured `is_a?` syntax, source/owner validation, fail-closed native refusal, and six selected complete-AST comparisons; whole-source compatibility and the overall compiler/bootstrap objective remain IN_PROGRESS.**
+**Current status (2026-10-24): VERIFIED within the bounded recursive syntax, source/shape ownership, regression, format, and integrated-suite scope.** The recursive IsA type grammar passed the integrated root gate on base `bf3c631c308386ca653b5d0d3df854d7ec0aa8bf` plus 29 reviewed Crystal-source overlays, with 2,596 unchanged bound inputs. The historical 2026-10-07 VERIFIED statements below apply only to that earlier IsA slice; neither slice establishes runtime type narrowing, general Crystal compatibility, source closure, or bootstrap. Current evidence and the compiler/test corrections are recorded in the recursive sub-slice below.
 
-The exact two-case Pin observer change, candidate implementation, source/owner guards, and selected complete-AST projection are verified within the measured boundary below. RED01 is historical evidence of the original parser gap; later failed attempts and passing gates remain separate records. This closure makes no whole-language, runtime, or bootstrap claim.
+The earlier two-case Pin observer change, candidate implementation, source/owner guards, and selected complete-AST projection were verified within the historical boundary below. RED01 is historical evidence of the original parser gap. This older closure makes no whole-language, runtime, or bootstrap claim.
 
 The measured parser implementation passed at unchanged HEAD
 `3ccc0809f5b04cead81981c6566a3ab7109c18e8`, with 2,347 stable bound inputs:
@@ -14,6 +14,8 @@ The corresponding record files are in
 verify the measured parser/owner/refusal behavior and selected public suite at
 those inputs. Complete-AST parity for the six selected roots passed in parity
 run02 below; broader whole-source AST progress remains open.
+
+## Historical 2026-10-07 IsA syntax slice
 
 ## Measured boundary
 
@@ -210,7 +212,7 @@ the full source for every predicate or type child.
 
 ## Closure evidence and remaining frontier
 
-This slice is **VERIFIED** for the six measured candidate syntax matrices, their exact source/owner guards, fail-closed native refusal, and selected full-AST projection. The implementation and test receipts are bound to HEAD `3ccc0809f5b04cead81981c6566a3ab7109c18e8` and the stable input closures recorded with each run.
+The 2026-10-07 historical slice was **VERIFIED** for the six measured candidate syntax matrices, their exact source/owner guards, fail-closed native refusal, and selected full-AST projection. The implementation and test receipts are bound to HEAD `3ccc0809f5b04cead81981c6566a3ab7109c18e8` and the stable input closures recorded with each run.
 
 - Focused gate `owner-static-is-a-20261007-04`: the exact four IsA specs passed 29 examples with zero failures, errors, or pending; 2,347 inputs were stable. Format gate `owner-static-format-20261007-10` passed the exact 19 compiled Crystal paths. Full gate `owner-static-full-20261007-07` passed 75 specs and 1,182 examples with zero failures, errors, or pending; 2,347 inputs were stable. Record paths and hashes are indexed in [the IsA evidence packet](../.landmark/evidence/is-a-predicate-syntax.json).
 - Full-AST run02 compared all six complete `Crystal::ClassDef` roots with the explicit `is-a-predicate-full-ast-v1` profile and exact selector tuple documented in the plan. All six passed: 199 Pin nodes and 298 candidate references, with 139 stable inputs and no derived rows. The `.nil?` case preserves Pin `nil_check: true`; ordinary IsA nodes have `nil_check: false`.
@@ -235,4 +237,28 @@ Refresh the six comparisons through the exact row-specific `compare_parser_slice
 
 The post-IsA fixed-35 run `candidate-status-20261007-11` is status-only: 28 Complete, 7 Unsupported, and 0 Rejected across 35 rows, with 119 stable inputs. All five whole-production witnesses remain tree-free. In `nominal_inventory.cr`, the first diagnostic moved to `UnsupportedSyntax` `[4154, 11450)` at the ternary `?` in `outcome.is_a?(NominalInventoryCollected) ? outcome.inventory : nil`, inside receiver-qualified `def self.collect`. This does not publish a production-prefix AST or establish whole-source support. Further progress requires separate measurement of ternary syntax and the receiver-qualified owner corridor; neither is admitted by this slice.
 
-The ROBUST verdict is limited to the declared syntax, source/owner, selected projection, preservation, and native-refusal boundary. Full Crystal/stdlib compatibility, arbitrary owner/type positions, runtime type narrowing, HIR/MIR, LSP, semantics, full-source AST parity, and `S0 → S1 → S2 → S3` bootstrap remain open. Cache receipts are local evidence and may be unavailable outside this checkout; changes to relevant parser/validator/projection code, fixtures, Pin/compiler inputs, or toolchain reopen the corresponding claim and require fresh bounded checks.
+The historical ROBUST verdict is limited to the declared syntax, source/owner, selected projection, preservation, and native-refusal boundary. Full Crystal/stdlib compatibility, arbitrary owner/type positions, runtime type narrowing, HIR/MIR, LSP, semantics, full-source AST parity, and `S0 → S1 → S2 → S3` bootstrap remain open. Cache receipts are local evidence and may be unavailable outside this checkout; changes to relevant parser/validator/projection code, fixtures, Pin/compiler inputs, or toolchain reopen the corresponding claim and require fresh bounded checks.
+
+
+## Current recursive receiver-postfix type sub-slice (2026-10-24)
+
+**VERIFIED within the bounded syntax and source-owned tree contract.** The IsA type child uses the shared recursive type grammar for `Path`, `GenericType`, `GroupedType`, `UnionType`, `NilableType`, and direct generic `NamedTypeArgument` children. The recursive validator checks exact child refs, parent containment, path-segment leaves, and token/suffix boundaries. A `NamedTypeArgument` is valid only as a direct generic child, never as the IsA type root. The integrated focus, exact 29-path format check, and full suite passed; evidence and limits follow.
+
+The parenthesized and bare IsA routes retain their separate outer-expression terminators. Once a grouped or generic delimiter opens, it owns internal type trivia uniformly, including positional/named arguments, union continuations, and grouped types. The bare route still stops at an outer newline; unrelated annotation callers retain their prior trivia policy. Missing outer `)` remains malformed and tree-free. Proc notation, `typeof`, `self`, tuple, pointer, static-array, and metaclass forms remain outside the tested recursive acceptance profile. The parser may reject some such suffix forms as `ExpectedRightParen`; the tests require only a tree-free refusal, so a separate malformed-versus-valid-unrepresented diagnostic classification is unmeasured. No type resolution, type narrowing, truth-value semantics, or native IsA lowering is admitted.
+
+Pin 1.21.1 syntax controls accepted nested `Array(Array(Int32))`, `Array(Int32 | String)`, grouped union roots, nullable generic arguments, trailing-comma generic arguments, and named generic arguments. The exact delimiter-trivia control input is `pin-delimiter-trivia-controls.cr` (SHA-256 `d7eaec427eca94c603668d5fa4cdc7f8d6a7a9a1d067bcfebf0bbdaa3cf68624`); normalized Pin formatter output is `pin-delimiter-trivia-controls.stdout` (SHA-256 `8a67870b0f89eb6e4e691e8390ca6da4b05943a2170a0f12bd6eb62c3644649f`). The generic-edge input SHA-256 is `a12eba39938a8780a818dbf53ffdc73728b2ee350b4de16561b346d7c9d2b4ca`. These are syntax observations only.
+
+The integrated focused gate passed 70 examples with zero failures, errors, or pending. The all-29-path pinned format check passed, and the integrated full suite passed 3,754 examples with zero failures, errors, or pending on the bound 2,596-input set. The source-map SHA-256 is `7db574cb445f62080ac78c628fc913cc3dfcf2cc55d0a593db9de694cdade311`; the full runner's before/after input-manifest SHA-256 is `804bce09c617af2851a6433f6ed0258598346f64d7cee6b7a08dc5a22f6c0bfd`. The full receipt is [here](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-03/runs/full-03/receipt.json>) (SHA-256 `b3d3e5ede0c645838c4784b6c61e94d43d3fd83987742ab24f1cdd82a88f81f6`); its stdout is 3,754 / 0 / 0 / 0 (SHA-256 `094f517588f45e0191a537c8aeddacf0de1caf5a2fec39f71fce280165abba3d`). The focused receipt is [here](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-03/runs/focus-01/receipt.json>) (SHA-256 `edd7fb7c44a91141173d7ba2e64d8c7b647d6d189f2977de680da5736ec0b59c`), and the format receipt is [here](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-03/format-all-03/receipt.json>) (SHA-256 `27b1fccfc050c50d0e9052dd9610e98719c7295ca7bfe473b44143bc0f05ff80`). Root independently audited the raw outputs, input hashes, pinned compiler identity, process cleanup, and runtime removal. The scoped review is ROBUST for this parser/source-ownership/test boundary.
+
+The failure lineage remains useful: full-01 stopped before tests with a Crystal code-generation ICE (`NodeRef <- NodeRef+ (VirtualType)`; [receipt](</opt/mldata_ssd/adamas-v2/common-is-a-root-validation-20261024-01/runs/full-01/receipt.json>), SHA-256 `95f13a18c1eef9cf4b3e0eaafb30340e7abae870a4b319e19ec4e1c05e57b6f9`). Making the worklist element type explicit as `Tuple(NodeRef, Bool)` removed that host-language inference failure. Full-02 then exposed one obsolete refusal expectation: Pin accepts `value.is_a?(Box(path: String))`, so the test now checks its source-owned IsAPredicate → GenericType → NamedTypeArgument → Path structure and exact spans. The corrected test and integrated full gate pass.
+
+This verifies syntax and source-associated tree structure only. It does not resolve the named type, narrow runtime types, establish native IsA lowering, or close source compatibility/bootstrap. Refresh the focused, format, and full evidence after changes to the type/parser/shape validators, relevant specs or fixtures, pinned toolchain, or bound input set.
+
+
+The current full-suite DoD is:
+
+```sh
+python3 scripts/test.py --crystal "$PINNED_CRYSTAL" --temp-root /opt/mldata_ssd/adamas-tests
+```
+
+`PINNED_CRYSTAL` must resolve to the enforced Crystal 1.21.1 binary. For the recorded input state, the expected signal is 3,754 examples with zero failures, errors, or pending.

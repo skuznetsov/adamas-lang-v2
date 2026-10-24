@@ -73,87 +73,48 @@ module AdamasV2
       end
     end
 
-    # IsAPredicate owns a deliberately narrower type grammar than annotations.
-    # Keep this entry point separate from the common recursive type parser.
+    # IsAPredicate reuses the recursive type productions while keeping the
+    # parenthesized and bare outer-expression terminators distinct. Once a
+    # grouped or generic type opens its own delimiter, that delimiter owns
+    # whitespace inside it in either call form.
     def parse_is_a_target(parenthesized : Bool = false) : NodeRef
-      skip_is_a_type_trivia(parenthesized)
-      first = parse_is_a_primary(parenthesized)
-      arms = [first]
-
-      loop do
-        skip_is_a_type_trivia(parenthesized)
-        separator = @session.current_token
-        break unless separator && separator.kind.pipe?
-        unless @session.path_node?(arms.last)
-          @session.unsupported(separator.span, "IsA unions admit Path operands only")
+      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+        skip_scoped_type_trivia(parenthesized)
+        first = @session.current_item
+        token = first.as?(ParseToken)
+        unless token && (token.kind.constant? || token.kind.double_colon? || token.kind.left_paren?)
+          if first
+            @session.unsupported(first.span, "IsA target must begin with a measured constant type")
+          end
+          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA target type")
         end
 
-        @session.consume_item
-        skip_is_a_type_trivia(parenthesized)
-        arm = parse_is_a_primary(parenthesized)
-        unless @session.path_node?(arm)
-          @session.unsupported(@session.span_for(arm), "IsA unions admit Path operands only")
+        target = parse_scoped("IsA target", is_a_parenthesized: parenthesized)
+        unless IsAPredicateTypeTreeValidator.new(@session.revision, [] of SyntaxNode)
+                 .valid?(target) { |ref| @session.node_for(ref) }
+          @session.unsupported(@session.span_for(target), "IsA target is outside the recursive constant-type profile")
         end
-        arms << arm
+        target
       end
-
-      if arms.size > 1
-        skip_is_a_type_trivia(parenthesized)
-        if suffix = @session.current_token
-          if suffix.kind.question?
-            @session.unsupported(suffix.span, "nullable union types are outside the IsA target slice")
-          end
-        end
-        first_span = @session.span_for(arms.first)
-        last_span = @session.span_for(arms.last)
-        return @session.append(
-          SyntaxNodeKind::UnionType,
-          @session.source_span(first_span.start_byte, last_span.end_byte),
-          children: arms
-        )
-      end
-
-      target = first
-      if question = @session.current_token
-        if question.kind.question?
-          unless target_kind_path?(target)
-            @session.unsupported(question.span, "IsA nullable targets require one Path operand")
-          end
-          target_span = @session.span_for(target)
-          nullable_span = @session.source_span(target_span.start_byte, question.span.end_byte)
-          unless @layout.valid_nilable_type_layout?(target_span, nullable_span)
-            @session.unsupported(question.span, "IsA nullable target suffix must follow its Path with horizontal spacing only")
-          end
-          @session.consume_item
-          target = @session.append(
-            SyntaxNodeKind::NilableType,
-            nullable_span,
-            children: [target]
-          )
-          skip_is_a_type_trivia(parenthesized)
-          if repeated = @session.current_token
-            if repeated.kind.question?
-              @session.unsupported(repeated.span, "repeated nullable IsA targets are outside the measured slice")
-            end
-          end
-        end
-      end
-      target
     end
 
-    private def parse_scoped(description : String, allow_expression_or : Bool = false) : NodeRef
-      @session.skip_horizontal_and_comments
-      first = parse_suffixed(description)
+    private def parse_scoped(
+      description : String,
+      allow_expression_or : Bool = false,
+      is_a_parenthesized : Bool? = nil,
+    ) : NodeRef
+      skip_scoped_type_trivia(is_a_parenthesized)
+      first = parse_suffixed(description, is_a_parenthesized)
       arms = [first]
 
       loop do
-        @session.skip_horizontal_and_comments
+        skip_scoped_type_trivia(is_a_parenthesized)
         separator = @session.current_token
         break unless separator && separator.kind.pipe?
 
         @session.consume_item
-        skip_union_continuation_trivia
-        arms << parse_suffixed(description)
+        skip_union_continuation_trivia(is_a_parenthesized)
+        arms << parse_suffixed(description, is_a_parenthesized)
       end
 
       if suffix = @session.current_token
@@ -179,7 +140,9 @@ module AdamasV2
     # A union arm may continue after its pipe. Newlines are admitted only on
     # this side of the separator; the required next type still owns any
     # missing-arm or non-trivia token error.
-    private def skip_union_continuation_trivia : Nil
+    private def skip_union_continuation_trivia(is_a_parenthesized : Bool?) : Nil
+      return if is_a_parenthesized == false
+
       while item = @session.current_item
         trivia = item.as?(ParseTrivia)
         break unless trivia && trivia.kind.newline?
@@ -187,8 +150,8 @@ module AdamasV2
       end
     end
 
-    private def parse_suffixed(description : String) : NodeRef
-      node = parse_atom(description)
+    private def parse_suffixed(description : String, is_a_parenthesized : Bool? = nil) : NodeRef
+      node = parse_atom(description, is_a_parenthesized)
       loop do
         question = @session.current_token
         break unless question && question.kind.question?
@@ -205,12 +168,12 @@ module AdamasV2
       node
     end
 
-    private def parse_atom(description : String) : NodeRef
+    private def parse_atom(description : String, is_a_parenthesized : Bool? = nil) : NodeRef
       reject_special_type_atom!
       atom = @session.current_token
       if atom && atom.kind.left_paren?
         return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          parse_group(atom)
+          parse_group(atom, is_a_parenthesized)
         end
       end
 
@@ -228,7 +191,7 @@ module AdamasV2
       end
 
       @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        parse_generic(base, opener)
+        parse_generic(base, opener, is_a_parenthesized: is_a_parenthesized)
       end
     end
 
@@ -256,10 +219,13 @@ module AdamasV2
       end
     end
 
-    private def parse_group(opener : ParseToken) : NodeRef
+    private def parse_group(opener : ParseToken, is_a_parenthesized : Bool? = nil) : NodeRef
       @session.with_nesting(opener.span, "grouped type") do
         @session.consume_item
-        child = parse_scoped("grouped type")
+        child = parse_scoped(
+          "grouped type",
+          is_a_parenthesized: delimited_type_trivia_policy(is_a_parenthesized)
+        )
         closing = @session.current_token
         unless closing && closing.kind.right_paren?
           item = @session.current_item
@@ -279,11 +245,13 @@ module AdamasV2
       base : NodeRef,
       opener : ParseToken,
       root_kind : SyntaxNodeKind = SyntaxNodeKind::GenericType,
+      is_a_parenthesized : Bool? = nil,
     ) : NodeRef
       @session.with_nesting(opener.span, "generic type") do
         @session.consume_item
+        type_trivia = delimited_type_trivia_policy(is_a_parenthesized)
         children = [base]
-        skip_generic_trivia
+        skip_generic_trivia(type_trivia)
         reject_nonplain_string_generic_argument
 
         if first_argument = @session.current_token
@@ -329,7 +297,7 @@ module AdamasV2
               span = item ? item.span : @session.eof_span
               @session.reject(span, ParseIssueCode::UnexpectedToken, "cannot mix named and positional generic type arguments")
             end
-            argument, argument_name = parse_named_type_argument
+            argument, argument_name = parse_named_type_argument(type_trivia)
             if named_names.includes?(argument_name)
               @session.reject(@session.span_for(argument), ParseIssueCode::UnexpectedToken, "duplicate named generic type argument")
             end
@@ -339,10 +307,10 @@ module AdamasV2
               key = @session.current_token.not_nil!
               @session.reject(key.span, ParseIssueCode::UnexpectedToken, "cannot mix positional and named generic type arguments")
             end
-            argument = parse_scoped("generic type argument")
+            argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia)
           end
           children << argument
-          skip_generic_trivia
+          skip_generic_trivia(type_trivia)
 
           delimiter = @session.current_token
           unless delimiter
@@ -353,7 +321,7 @@ module AdamasV2
 
           if delimiter.kind.comma?
             @session.consume_item
-            skip_generic_trivia
+            skip_generic_trivia(type_trivia)
             reject_nonplain_string_generic_argument
             next_item = @session.current_token
             unless next_item
@@ -392,10 +360,34 @@ module AdamasV2
       end
     end
 
-    private def skip_generic_trivia : Nil
+    private def skip_generic_trivia(is_a_parenthesized : Bool?) : Nil
+      if is_a_parenthesized == false
+        @session.skip_horizontal_and_comments
+        return
+      end
+
       while item = @session.current_item
         break unless item.is_a?(ParseTrivia)
         @session.consume_item
+      end
+    end
+
+    # A caller with an explicit IsA layout mode is already inside a type
+    # grammar. Each grouped/generic delimiter owns trivia within its bounds,
+    # even when the outer IsA call is bare. Nil preserves existing behavior
+    # for unrelated annotation and application callers.
+    private def delimited_type_trivia_policy(is_a_parenthesized : Bool?) : Bool?
+      is_a_parenthesized.nil? ? nil : true
+    end
+
+    private def skip_scoped_type_trivia(is_a_parenthesized : Bool?) : Nil
+      if is_a_parenthesized == true
+        while item = @session.current_item
+          break unless item.is_a?(ParseTrivia)
+          @session.consume_item
+        end
+      else
+        @session.skip_horizontal_and_comments
       end
     end
 
@@ -432,7 +424,7 @@ module AdamasV2
       true
     end
 
-    private def parse_named_type_argument : Tuple(NodeRef, String)
+    private def parse_named_type_argument(type_trivia : Bool? = nil) : Tuple(NodeRef, String)
       key = @session.current_token
       unless key && key.kind.in?(LexTokenKind::Identifier, LexTokenKind::Constant, LexTokenKind::StringLiteral)
         item = @session.current_item
@@ -470,9 +462,12 @@ module AdamasV2
       unless key.span.end_byte == colon_token.span.start_byte
         @session.reject(colon_token.span, ParseIssueCode::UnexpectedToken, "named generic type argument key must immediately precede ':'")
       end
-      skip_generic_trivia
+      skip_generic_trivia(type_trivia)
 
-      value = parse_scoped("named generic type argument value")
+      value = parse_scoped(
+        "named generic type argument value",
+        is_a_parenthesized: type_trivia
+      )
       value_span = @session.span_for(value)
       wrapper = @session.append(
         SyntaxNodeKind::NamedTypeArgument,
@@ -482,108 +477,6 @@ module AdamasV2
         name_span: key.span
       )
       {wrapper, name}
-    end
-
-    private def parse_is_a_primary(parenthesized : Bool) : NodeRef
-      skip_is_a_type_trivia(parenthesized)
-      item = @session.current_item
-      token = item.as?(ParseToken)
-      unless token
-        if item
-          @session.unsupported(item.span, "IsA target must be a measured constant type")
-        end
-        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA target type")
-      end
-      if token.kind.left_paren?
-        @session.unsupported(token.span, "grouped IsA target types are outside the measured slice")
-      end
-
-      base = parse_is_a_path
-      opener = @session.current_token
-      return base unless opener && opener.kind.left_paren?
-
-      base_span = @session.span_for(base)
-      unless base_span.end_byte == opener.span.start_byte
-        @session.unsupported(opener.span, "IsA generic opener must be adjacent to its Path")
-      end
-
-      generic : NodeRef? = nil
-      @session.with_nesting(opener.span, "IsA generic type") do
-        @session.consume_item
-        children = [base]
-        skip_is_a_type_trivia(parenthesized)
-        if closing = @session.current_token
-          if closing.kind.right_paren?
-            @session.unsupported(closing.span, "empty IsA generic argument lists are outside the measured slice")
-          end
-        end
-
-        loop do
-          argument = parse_is_a_path
-          children << argument
-          skip_is_a_type_trivia(parenthesized)
-          delimiter = @session.current_token
-          unless delimiter
-            item = @session.current_item
-            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after IsA generic arguments")
-          end
-          if delimiter.kind.comma?
-            @session.consume_item
-            skip_is_a_type_trivia(parenthesized)
-            next_item = @session.current_token
-            unless next_item
-              item = @session.current_item
-              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected an IsA generic argument")
-            end
-            if next_item.kind.right_paren?
-              @session.unsupported(next_item.span, "trailing IsA generic commas are outside the measured slice")
-            end
-            next
-          elsif delimiter.kind.right_paren?
-            @session.consume_item
-            generic = @session.append(
-              SyntaxNodeKind::GenericType,
-              @session.source_span(base_span.start_byte, delimiter.span.end_byte),
-              children: children
-            )
-            break
-          else
-            @session.unsupported(delimiter.span, "IsA generic arguments must be Paths separated by commas")
-          end
-        end
-      end
-
-      # The generic parser returns the node it appended through this captured
-      # local so the IsA-specific type grammar does not recurse through the
-      # ordinary annotation-position permissions.
-      generic.not_nil!
-    end
-
-    private def parse_is_a_path : NodeRef
-      @session.skip_horizontal_and_comments
-      item = @session.current_item
-      if token = item.as?(ParseToken)
-        unless token.kind.constant? || token.kind.double_colon?
-          @session.unsupported(token.span, "IsA type children must be constant Paths")
-        end
-      elsif item
-        @session.unsupported(item.span, "IsA type children must be constant Paths")
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA constant Path")
-      end
-      @paths.parse("IsA target")
-    end
-
-    private def skip_is_a_type_trivia(parenthesized : Bool) : Nil
-      while item = @session.current_item
-        trivia = item.as?(ParseTrivia)
-        break unless trivia && parenthesized && trivia.kind.newline?
-        @session.consume_item
-      end
-    end
-
-    private def target_kind_path?(ref : NodeRef) : Bool
-      @session.path_node?(ref)
     end
   end
 end

@@ -309,13 +309,53 @@ describe "named type arguments" do
     values.map(&.kind.to_s).should eq(["UnionType", "GroupedType"])
   end
 
-  it "keeps named arguments out of the dedicated IsAPredicate type grammar" do
+  it "preserves named generic argument ownership in IsAPredicate targets" do
     source = "class Host\n  def check(value : Int32)\n    value.is_a?(Box(path: String))\n  end\nend\n"
     result = named_type_argument_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.issue.not_nil!.message.should eq("IsA type children must be constant Paths")
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete),
+      "status=#{result.status}, issue=#{result.issue.try(&.message)}"
+
+    parsed_tree = result.tree.not_nil!
+    tree = AdamasV2::SyntaxTree.new(
+      parsed_tree.revision, parsed_tree.arena_id, parsed_tree.root, parsed_tree.nodes
+    )
+    tree.node_count.should eq(parsed_tree.node_count)
+    tree.nodes.each do |node|
+      node.span.validate_for!(tree.revision)
+      node.name_span.try(&.validate_for!(tree.revision))
+      node.end_span.try(&.validate_for!(tree.revision))
+    end
+
+    predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    predicate.children.size.should eq(2)
+    named_type_argument_node_text(tree, predicate).should eq("value.is_a?(Box(path: String))")
+    receiver = tree.resolve(predicate.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("value")
+
+    generic = tree.resolve(predicate.children.last)
+    generic.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    named_type_argument_node_text(tree, generic).should eq("Box(path: String)")
+    generic.children.size.should eq(2)
+    base = tree.resolve(generic.children.first)
+    base.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    named_type_argument_node_text(tree, base).should eq("Box")
+
+    argument = tree.resolve(generic.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NamedTypeArgument)
+    argument.name.should eq("path")
+    named_type_argument_text(tree.revision, argument.name_span.not_nil!).should eq("path")
+    named_type_argument_node_text(tree, argument).should eq("path: String")
+    argument.children.size.should eq(1)
+
+    value = tree.resolve(argument.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    named_type_argument_node_text(tree, value).should eq("String")
+    value.children.size.should eq(1)
+    segment = tree.resolve(value.children.first)
+    segment.kind.should eq(AdamasV2::SyntaxNodeKind::PathSegment)
+    segment.name.should eq("String")
+    named_type_argument_node_text(tree, segment).should eq("String")
   end
 
   it "preserves recursive generic-union ownership through nested named getter arguments" do

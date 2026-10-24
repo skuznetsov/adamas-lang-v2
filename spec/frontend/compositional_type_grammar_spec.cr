@@ -250,13 +250,17 @@ describe "context-independent recursive type grammar" do
       .should eq(["Int32", "String"])
   end
 
-  it "keeps nullable generic arguments outside the narrow IsA target grammar" do
+  it "shares nullable generic arguments with the recursive IsA target grammar" do
     source = "class TypeLaneOwner\n  def predicate(value : Int32)\n    value.is_a?(Array(Int32?))\n  end\nend\n"
-    _revision, result = compositional_type_grammar_parse(source, "is-a-nullable-target-unsupported")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
-    result.issue.should_not be_nil
+    revision, tree = compositional_type_grammar_expect_complete(source, "is-a-nullable-target")
+    predicate = tree.nodes.find { |node| node.kind.to_s == "IsAPredicate" }.not_nil!
+    target = tree.resolve(predicate.children.last)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    compositional_type_grammar_text(revision, target.span).should eq("Array(Int32?)")
+    nullable_argument = tree.resolve(target.children.last)
+    nullable_argument.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    compositional_type_grammar_text(revision, nullable_argument.span).should eq("Int32?")
+    tree.resolve(nullable_argument.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
   it "keeps malformed and non-type generic arguments tree-free" do
