@@ -210,6 +210,8 @@ Native Proc compilation remains a typed refusal. Proc type checking, runtime exe
 **Historical dirty-worktree full-file parser observation, not OpAssign support.** On the snapshot based on HEAD `e73064dbec1b2ee4a9256f120448b6233ec26f4d`, the public parser advanced past the first two `cursor +=` sites in the 11,744-byte `lex_scan_candidate.cr` input, then returned tree-free `UnsupportedSyntax` at the `return` inside `while`, `[3540,3546)`. A direct-assignment control stopped at the corresponding `return`, `[3556,3562)`; the original's third `+=` at `[3588,3590)` is after its refusal, so the pair does not isolate OpAssign. Pinned Crystal 1.21.1 accepts both complete files as `ModuleDef` (three versus zero OpAssign nodes). This is a two-file syntax observation only, not a current corpus/full-suite, semantic, native, or bootstrap result. See the [probe evidence](.landmark/evidence/lex-scan-real-file-parser-discriminator.json).
 
 
+Typed Proc bodies now also accept measured `do/end` delimiters through the same statement and binding scopes as braces. Root independently passed 198 focused examples and the exact four-file format check. Tests cover nested assignment-RHS conditionals, following outer statements, scope restoration, and malformed/source-forged delimiters. Direct Proc-body `If` and implicit Proc rescue remain Unsupported in the measured controls. This adds parser/source-shape support only. [Scope and receipts](docs/PROC_LITERAL_SDD.md#bounded-frontier-doend-proc-body-delimiters).
+
 ## Narrow semantic capability
 
 The legacy nominal index builds an ordered inventory from one complete,

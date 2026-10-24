@@ -36,9 +36,8 @@ module AdamasV2
              node.span.start_byte == children.first.span.start_byte &&
              node.span.end_byte == children.last.span.end_byte &&
              child_spans_ordered?(children) &&
-             valid_parameter_list_layout?(children) &&
-             @layout.line_terminator_free?(node.span.start_byte, children.last.span.start_byte)
-        raise ArgumentError.new("ProcLiteral requires an exact arrow, typed parameters, and an ordered braced body")
+             valid_parameter_list_layout?(children)
+        raise ArgumentError.new("ProcLiteral requires an exact arrow, typed parameters, and an ordered delimited body")
       end
 
       names = [] of String
@@ -80,7 +79,11 @@ module AdamasV2
         index += 1
       end
 
-      gap_has_exact_delimiter?(last_parameter.span.end_byte, body.span.start_byte, ')'.ord.to_u8)
+      if body_starts_with_brace?(body)
+        gap_has_exact_delimiter?(last_parameter.span.end_byte, body.span.start_byte, ')'.ord.to_u8)
+      else
+        valid_do_header_gap?(last_parameter.span.end_byte, body.span.start_byte)
+      end
     end
 
     private def validate_arrow!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
@@ -105,26 +108,88 @@ module AdamasV2
     end
 
     private def validate_body!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      unless empty_metadata?(node) && node.span.end_byte >= node.span.start_byte + 2 &&
-             @revision.byte_at(node.span.start_byte) == '{'.ord.to_u8 &&
-             @revision.byte_at(node.span.end_byte - 1) == '}'.ord.to_u8 &&
-             valid_body_children_layout?(node, children)
-        raise ArgumentError.new("ProcLiteralBody requires ordered source-owned statements between exact braces")
+      bounds = proc_body_content_bounds(node)
+      unless empty_metadata?(node) && bounds && valid_body_children_layout?(node, children, bounds[0], bounds[1])
+        raise ArgumentError.new("ProcLiteralBody requires ordered source-owned statements inside exact delimiters")
       end
     end
 
-    private def valid_body_children_layout?(body : SyntaxNode, children : Array(SyntaxNode)) : Bool
-      cursor = body.span.start_byte + 1
+    private def proc_body_content_bounds(body : SyntaxNode) : Tuple(Int64, Int64)?
+      return nil if body.span.end_byte <= body.span.start_byte
+
+      if @revision.byte_at(body.span.start_byte) == '{'.ord.to_u8
+        return nil if body.span.end_byte < body.span.start_byte + 2
+        return nil unless @revision.byte_at(body.span.end_byte - 1) == '}'.ord.to_u8
+        return {body.span.start_byte + 1, body.span.end_byte - 1}
+      end
+
+      return nil if body.span.end_byte < body.span.start_byte + 5
+      return nil unless exact_keyword_span?(body.span.start_byte, "do")
+      closing_start = body.span.end_byte - "end".bytesize
+      return nil unless exact_keyword_span?(closing_start, "end")
+
+      {body.span.start_byte + "do".bytesize, closing_start}
+    end
+
+    private def exact_keyword_span?(start_byte : Int64, spelling : String) : Bool
+      end_byte = start_byte + spelling.bytesize
+      span = SourceSpan.new(@revision, start_byte, end_byte)
+      @layout.span_matches?(span, spelling) && @layout.keyword_matches_at?(start_byte, spelling)
+    end
+
+    private def body_starts_with_brace?(body : SyntaxNode) : Bool
+      body.span.end_byte > body.span.start_byte &&
+        @revision.byte_at(body.span.start_byte) == '{'.ord.to_u8
+    end
+
+    private def valid_do_header_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+
+      cursor = start_byte
+      while cursor < end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      return false unless cursor < end_byte && @revision.byte_at(cursor) == ')'.ord.to_u8
+
+      valid_do_separator_gap?(cursor + 1, end_byte)
+    end
+
+    private def valid_do_separator_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+
+      cursor = start_byte
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        if byte.in?(0x20_u8, 0x09_u8, '\n'.ord.to_u8)
+          cursor += 1
+        elsif byte == '\r'.ord.to_u8
+          return false unless cursor + 1 < end_byte && @revision.byte_at(cursor + 1) == '\n'.ord.to_u8
+          cursor += 2
+        elsif byte == '#'.ord.to_u8
+          cursor += 1
+          while cursor < end_byte && !@revision.byte_at(cursor).in?('\r'.ord.to_u8, '\n'.ord.to_u8)
+            cursor += 1
+          end
+          return false if cursor == end_byte
+        else
+          return false
+        end
+      end
+      true
+    end
+
+    private def valid_body_children_layout?(body : SyntaxNode, children : Array(SyntaxNode), content_start : Int64, content_end : Int64) : Bool
+      cursor = content_start
       children.each_with_index do |child, index|
-        return false unless child.span.start_byte >= cursor && child.span.end_byte < body.span.end_byte
+        return false unless child.span.start_byte >= cursor && child.span.end_byte <= content_end
         return false unless valid_body_gap?(cursor, child.span.start_byte, index > 0)
         # Adjacent Break/Next call-style payloads own their closing `)` in
         # the cursor but intentionally omit it from the transfer node span.
         consumed_end = @layout.expression_consumed_end(child, @nodes)
-        return false unless consumed_end && consumed_end >= child.span.end_byte && consumed_end < body.span.end_byte
+        return false unless consumed_end && consumed_end >= child.span.end_byte && consumed_end <= content_end
         cursor = consumed_end
       end
-      valid_body_gap?(cursor, body.span.end_byte - 1, false)
+      valid_body_gap?(cursor, content_end, false)
     end
 
     private def valid_body_gap?(start_byte : Int64, end_byte : Int64, require_separator : Bool) : Bool

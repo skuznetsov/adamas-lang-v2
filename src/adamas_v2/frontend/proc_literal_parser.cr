@@ -52,7 +52,7 @@ module AdamasV2
       if comment = first_comment(arrow.span.end_byte, closing.span.end_byte)
         @session.unsupported(comment, "Proc parameter signatures cannot contain comments")
       end
-      body_ref = parse_braced_body(closing, parameter_names, statement_continuation)
+      body_ref = parse_body(closing, parameter_names, statement_continuation)
       body_span = @session.span_for(body_ref)
 
       children = [arrow_ref] of NodeRef
@@ -165,50 +165,100 @@ module AdamasV2
       end
     end
 
-    private def parse_braced_body(
+    private def parse_body(
       closing_parameters : ParseToken,
       parameter_names : Array(String),
       statement_continuation : StatementContinuation,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
-        opening = same_line_token_after!(
-          closing_parameters.span.end_byte,
-          "Proc literals require a same-line braced body",
-          ParseIssueCode::ExpectedExpression
-        )
-        unless opening.kind.left_brace?
-          if opening.kind.keyword? && opening.value == "do"
-            @session.unsupported(opening.span, "do/end Proc bodies are outside the braced Proc-literal slice")
+        opening = proc_body_opening_after!
+        if opening.kind.left_brace?
+          unless horizontal_only?(closing_parameters.span.end_byte, opening.span.start_byte)
+            @session.unsupported(opening.span, "Proc parameters and braced body must be separated by horizontal space only")
           end
-          @session.unsupported(opening.span, "Proc literal body form is outside the same-line braced slice")
-        end
-        unless horizontal_only?(closing_parameters.span.end_byte, opening.span.start_byte)
-          @session.unsupported(opening.span, "Proc parameters and body must be separated by horizontal space only")
-        end
-        @session.consume_item
-
-        statements = @session.with_proc_literal_body_scope do
-          @session.with_proc_literal_binding_scope(parameter_names) do
-            StatementBodyParser.new(@session).parse_until_right_brace(
+          @session.consume_item
+          statements = parse_proc_body_statements(parameter_names) do |body_parser|
+            body_parser.parse_until_right_brace(
               statement_continuation,
               "Proc literal",
               StatementContext::ProcBody,
               StatementSlot::ProcLiteralBody
             )
           end
+          @session.skip_horizontal_and_comments
+          closing = @session.current_token
+          unless closing && closing.kind.right_brace?
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '}' after Proc literal body")
+          end
+          @session.consume_item
+          @session.append(
+            SyntaxNodeKind::ProcLiteralBody,
+            @session.source_span(opening.span.start_byte, closing.span.end_byte),
+            children: statements
+          )
+        elsif opening.kind.keyword? && opening.value == "do"
+          @session.consume_item
+          statements = parse_proc_body_statements(parameter_names) do |body_parser|
+            body_parser.parse_until_end(
+              statement_continuation,
+              "Proc literal",
+              StatementContext::ProcBody,
+              StatementSlot::ProcLiteralBody
+            )
+          end
+          @session.skip_horizontal_and_comments
+          closing = @session.current_token
+          unless closing && closing.kind.keyword? && closing.value == "end"
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'end' after Proc literal body")
+          end
+          @session.consume_item
+          @session.append(
+            SyntaxNodeKind::ProcLiteralBody,
+            @session.source_span(opening.span.start_byte, closing.span.end_byte),
+            children: statements
+          )
+        else
+          @session.unsupported(opening.span, "Proc literal body form is outside the braced and do/end slice")
         end
-        @session.skip_horizontal_and_comments
-        closing = @session.current_token
-        unless closing && closing.kind.right_brace?
-          item = @session.current_item
-          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '}' after Proc literal body")
+      end
+    end
+
+    private def parse_proc_body_statements(
+      parameter_names : Array(String),
+      &parse : StatementBodyParser -> Array(NodeRef)
+    ) : Array(NodeRef)
+      @session.with_proc_literal_body_scope do
+        @session.with_proc_literal_binding_scope(parameter_names) do
+          yield StatementBodyParser.new(@session)
         end
-        @session.consume_item
-        @session.append(
-          SyntaxNodeKind::ProcLiteralBody,
-          @session.source_span(opening.span.start_byte, closing.span.end_byte),
-          children: statements
-        )
+      end
+    end
+
+    # A `do` Proc may put comments and line breaks after its closed signature.
+    # We scan line terminators here, then the braced branch re-authenticates a
+    # horizontal-only gap before accepting `{`; this keeps its old slice intact.
+    private def proc_body_opening_after! : ParseToken
+      @session.skip_horizontal_and_comments
+      loop do
+        item = @session.current_item
+        unless item
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "Proc literals require a body after the parameter list")
+        end
+        if trivia = item.as?(ParseTrivia)
+          unless trivia.kind.newline?
+            @session.unsupported(trivia.span, "Proc literal body separator is outside the supported layout")
+          end
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          next
+        end
+        token = item.as?(ParseToken)
+        unless token
+          @session.unsupported(item.span, "Proc literal body form is outside the supported slice")
+        end
+        return token
       end
     end
 

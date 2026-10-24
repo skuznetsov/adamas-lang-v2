@@ -93,6 +93,30 @@ compilation was not reached. The probe stdout SHA-256 is
 parser/owner frontier, not a claim of CLI completion. The retained probe run is
 `/opt/mldata_ssd/adamas-v2/nominal-body-statements-20261017-01/oracle-review-20261017-02/product-cli-probe-02/runs/product-cli-20261017T095521.507799Z/`.
 
+### Bounded frontier: `do/end` Proc body delimiters
+
+The Pin probe found six well-formed typed Proc bodies using `do ... end` that the prior parser refused: value, multiple statements, nested `begin/rescue`, same-line, newline-separated, and comment-separated bodies. The parser reuses `StatementBodyParser` with the existing `ProcBody` context, continuation, and Proc body/binding scopes. Typed parameter parsing remains single-line. Only the `do` form admits horizontal space, LF/CRLF, and terminated line comments between `)` and `do`; brace headers retain their horizontal-only rule.
+
+`ProcLiteralBody` owns direct ordered statement refs and spans the complete
+delimiters. The shape validator authenticates the exact, keyword-bounded `do`
+and `end` tokens, then checks child spans and gaps strictly inside them. A
+nested assignment-RHS conditional followed by an outer statement completes
+under both `do/end` and braces; the outer `1` remains a root `NumberLiteral`.
+A direct `If` statement in the Proc body remains Unsupported under both
+delimiters. These cases separate delimiter ownership from the existing
+statement-owner boundary. A do/end scope control confirms that Proc parameters
+and locals are Vars inside the body, cease resolving as locals afterward, and
+do not hide a captured outer local. Nested constructs must consume their own
+terminators; a missing, mismatched, or same-width source-forged delimiter
+cannot publish a tree. Implicit Proc rescue remains Unsupported in the
+measured control; nested forms beyond these controls have no new support claim.
+
+DoD: the pinned Proc body, binding, owner, and control-flow specs pass through `scripts/test.py` using Crystal 1.21.1 and an SSD temp root. Existing brace controls stay green; measured `do/end` bodies complete; nested terminators and an outer following statement retain ownership; malformed and forged delimiters are refused. This establishes only the parser/source-shape slice, not native Proc execution, full Crystal compatibility, or S1/bootstrap.
+
+The isolated implementation run `runs/proc-focus-final-02/` under `/Volumes/Nata's Data/MLData/adamas-v2/proc-literal-do-end-impl-20261024-01/` records 198 examples, 0 failures, 0 errors, and 0 pending. `stdout.log` SHA-256 is `780a31db19791690c5a2e6fffd1ccc51bfc3d0bf35b5d14a2b18ea576d7c3457`; `stderr.log` SHA-256 is `b047db228fa5db0f1629ec4833e405f60bc3cf630954b7b80a93c4585da3acfc`.
+
+Root independently repeated the nine-spec command on filtered `f568e2bd45be280b7d49fa8d88c2d52dea710db0` plus the four exact reviewed Crystal overlays: **198 examples, 0 failures/errors/pending**. The [focus receipt](</opt/mldata_ssd/adamas-v2/common-grammar-root-validation-20261024-01/runs/proc-focus-01/receipt.json>) has SHA-256 `49e865ac9fd177d13141fbc4c3a033a81e252eb58f8f8aadec6cb30be905c867`; the [four-file format receipt](</opt/mldata_ssd/adamas-v2/common-grammar-root-validation-20261024-01/proc-format-01/receipt.json>) has SHA-256 `f37736457a821ab65795fe2a0aa337d8bfea6ccaee81f74750f5f8291f013f0f`. Both used pinned Crystal 1.21.1, executable SHA-256 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. All 2,596 declared workspace inputs stayed unchanged during the focus run; owned process groups exited and runtime caches were removed. Root's delimiter, binding, malformed-source, and unchanged-brace review is **ROBUST within this parser slice**. This is focused regression evidence; the earlier 3,719-example full run predates these overlays. Refresh after parser, shape/owner validator, fixture, launcher, or pinned-toolchain changes.
+
 ## Explicit non-claims and decay
 
 Native compilation deliberately returns `UnsupportedSyntax` with no executable/program, output destination, or staging artifacts; the existing scalar `42` control still succeeds. This does not provide Proc lowering, execution, inference, closure capture, type checking, or native semantics. The selected Pin observation and v4 structural reader do not establish parser/Pin parity or a full-source AST comparison, and they cover only the historical single-expression body. The latest product CLI source probe remains refused at `begin` `[289,294)` as described above. General Crystal/stdlib compatibility, LSP behavior, a current whole-source census, and bootstrap remain open.

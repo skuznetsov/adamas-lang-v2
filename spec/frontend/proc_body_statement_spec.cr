@@ -211,6 +211,213 @@ describe "bounded typed Proc body statements" do
     end
   end
 
+  it "admits measured do/end Proc bodies as direct ordered statements" do
+    cases = [
+      {"inline", "->(x : Int32) do x end\n", ["Var"] of String},
+      {"multiple", "->(x : Int32) do\n  value = x\n  value\nend\n", ["Assign", "Var"] of String},
+      {"after newline", "->(x : Int32)\ndo\n  x\nend\n", ["Var"] of String},
+      {"after comment", "->(x : Int32) # body follows\ndo\n  x\nend\n", ["Var"] of String},
+      {"CRLF", "->(x : Int32)\r\ndo\r\n  x\r\nend\r\n", ["Var"] of String},
+    ]
+
+    cases.each do |label, source, expected_kinds|
+      result = proc_body_statement_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      body = proc_body_statement_body(tree)
+      body.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(expected_kinds), label
+      body_start = source.index("do").not_nil!
+      body_end = source.rindex("end").not_nil! + "end".bytesize
+      body.span.start_byte.should eq(body_start.to_i64), label
+      body.span.end_byte.should eq(body_end.to_i64), label
+      proc_body_statement_text(result, body.span).should eq(source[body_start...body_end]), label
+      body.children.each do |ref|
+        child = tree.resolve(ref)
+        child.span.start_byte.should be >= body.span.start_byte + 2, label
+        child.span.end_byte.should be <= body.span.end_byte - 3, label
+      end
+    end
+  end
+
+  it "keeps nested condition terminators and following outer statements outside a Proc body" do
+    do_source = <<-CR
+      consume(->(seed : Int32) do
+        value = if seed > 0
+          seed
+        else
+          0
+        end
+        value
+      end)
+      1
+    CR
+    result = proc_body_statement_parse(do_source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(2)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    tree.resolve(assignment.children[1]).kind.if?.should be_true
+    tree.resolve(body.children.last).kind.var?.should be_true
+    body_text = proc_body_statement_text(result, body.span)
+    body_text.should contain("value = if seed > 0")
+    body_text.should_not contain("consume")
+    body.span.end_byte.should be < do_source.rindex("1").not_nil!.to_i64
+    do_outer_one_start = do_source.rindex("1").not_nil!.to_i64
+    do_outer_one = tree.nodes.find do |node|
+      node.span.start_byte == do_outer_one_start && node.span.end_byte == do_outer_one_start + 1
+    end.not_nil!
+    tree.resolve(do_outer_one.ref).kind.number_literal?.should be_true
+    proc_body_statement_text(result, do_outer_one.span).should eq("1")
+
+    # Same assignment/conditional under the already admitted braced delimiter
+    # isolates statement ownership from the new do/end boundary.
+    brace_source = <<-CR
+      consume(->(seed : Int32) {
+        value = if seed > 0
+          seed
+        else
+          0
+        end
+        value
+      })
+      1
+    CR
+    brace_result = proc_body_statement_parse(brace_source)
+    brace_result.status.should eq(AdamasV2::ParseStatus::Complete), brace_result.issue.try(&.message)
+    brace_tree = brace_result.tree.not_nil!
+    brace_body = proc_body_statement_body(brace_tree)
+    brace_body.children.size.should eq(2)
+    brace_assignment = brace_tree.resolve(brace_body.children.first)
+    brace_assignment.kind.assign?.should be_true
+    brace_tree.resolve(brace_assignment.children[1]).kind.if?.should be_true
+    brace_tree.resolve(brace_body.children.last).kind.var?.should be_true
+    brace_body.span.end_byte.should be < brace_source.rindex("1").not_nil!.to_i64
+    brace_outer_one_start = brace_source.rindex("1").not_nil!.to_i64
+    brace_outer_one = brace_tree.nodes.find do |node|
+      node.span.start_byte == brace_outer_one_start && node.span.end_byte == brace_outer_one_start + 1
+    end.not_nil!
+    brace_tree.resolve(brace_outer_one.ref).kind.number_literal?.should be_true
+    proc_body_statement_text(brace_result, brace_outer_one.span).should eq("1")
+  end
+
+  it "preserves the direct If refusal under both Proc delimiters" do
+    sources = [
+      "->(value : Int32) do\n  if true\n    value\n  end\nend\n",
+      "->(value : Int32) {\n  if true\n    value\n  end\n}\n",
+    ]
+    results = sources.map { |source| proc_body_statement_expect_unsupported(source) }
+    results.map(&.issue.not_nil!.message).uniq.size.should eq(1)
+  end
+
+  it "keeps implicit Proc rescue syntax unsupported" do
+    proc_body_statement_expect_unsupported(
+      "->(value : Int32) do\n  value\nrescue\n  0\nend\n"
+    )
+  end
+
+  it "restores Proc parameter and local scope after a do/end body" do
+    source = <<-CR
+      class ProcBodyDoScope
+        def run(outer : Int32)
+          outer = 1
+          ->(proc_only : Int32) do
+            proc_only = proc_only + outer
+            inside_only = proc_only
+            inside_only
+          end
+          outer
+          proc_only
+          inside_only
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    proc_body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    proc_body.children.size.should eq(3)
+    parameter_assignment = tree.resolve(proc_body.children.first)
+    parameter_assignment.kind.assign?.should be_true
+    tree.resolve(parameter_assignment.children.first).name.should eq("proc_only")
+    parameter_read = tree.resolve(tree.resolve(parameter_assignment.children.last).children.first)
+    parameter_read.kind.var?.should be_true
+    parameter_read.name.should eq("proc_only")
+    captured_read = tree.resolve(tree.resolve(parameter_assignment.children.last).children.last)
+    captured_read.kind.var?.should be_true
+    captured_read.name.should eq("outer")
+
+    local_assignment = tree.resolve(proc_body.children[1])
+    local_assignment.kind.assign?.should be_true
+    tree.resolve(local_assignment.children.first).name.should eq("inside_only")
+    local_read = tree.resolve(local_assignment.children.last)
+    local_read.kind.var?.should be_true
+    local_read.name.should eq("proc_only")
+    tree.resolve(proc_body.children.last).kind.var?.should be_true
+    tree.resolve(proc_body.children.last).name.should eq("inside_only")
+
+    proc_only_read_start = source.index("proc_only = proc_only + outer").not_nil!.to_i64 + "proc_only = ".bytesize
+    proc_only_read = tree.nodes.find do |node|
+      node.span.start_byte == proc_only_read_start
+    end.not_nil!
+    proc_only_read.kind.var?.should be_true
+    proc_only_read.name.should eq("proc_only")
+
+    inside_after_start = source.rindex("inside_only").not_nil!.to_i64
+    inside_after = tree.nodes.find do |node|
+      node.span.start_byte == inside_after_start && node.span.end_byte == inside_after_start + "inside_only".bytesize
+    end.not_nil!
+    inside_after.kind.call?.should be_true
+    inside_after.call_form.should eq(AdamasV2::CallForm::Implicit)
+    inside_after.children.should be_empty
+
+    proc_only_after_start = source.rindex("proc_only").not_nil!.to_i64
+    proc_only_after = tree.nodes.find do |node|
+      node.span.start_byte == proc_only_after_start && node.span.end_byte == proc_only_after_start + "proc_only".bytesize
+    end.not_nil!
+    proc_only_after.kind.call?.should be_true
+    proc_only_after.call_form.should eq(AdamasV2::CallForm::Implicit)
+    proc_only_after.children.should be_empty
+
+    outer_after_start = source.rindex("outer").not_nil!.to_i64
+    outer_after = tree.nodes.find do |node|
+      node.span.start_byte == outer_after_start && node.span.end_byte == outer_after_start + "outer".bytesize
+    end.not_nil!
+    outer_after.kind.var?.should be_true
+    outer_after.name.should eq("outer")
+  end
+
+  it "does not publish a do/end Proc tree when its closing delimiter is absent or mismatched" do
+    [
+      "->(seed : Int32) do\n  seed\n",
+      "->(seed : Int32) do\n  seed\n}\n",
+    ].each do |source|
+      result = proc_body_statement_parse(source)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "rejects same-width source rebinding of either do/end delimiter" do
+    source = "->(seed : Int32) do\n  seed\nend\n"
+    parsed = proc_body_statement_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+
+    [
+      {"forged-proc-do-keyword", source.sub("do\n", "if\n")},
+      {"forged-proc-end-keyword", source.sub("\nend\n", "\nfun\n")},
+    ].each do |label, rebound_source|
+      rebound_source.bytesize.should eq(source.bytesize)
+      error = expect_raises(ArgumentError) do
+        proc_body_statement_rebind_tree(tree, rebound_source, label)
+      end
+      error.message.not_nil!.should contain("ProcLiteralBody requires ordered source-owned statements inside exact delimiters")
+    end
+  end
+
   it "keeps captured locals visible while restoring Proc-local names afterward" do
     source = <<-CR
       class ProcBodyCapture
