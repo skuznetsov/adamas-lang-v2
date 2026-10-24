@@ -24,6 +24,7 @@ module AdamasV2
     @events_by_name : Hash(String, Array(ProjectDeclarationEvent))
     @events_by_source_ref : Hash(ProjectNominalNodeRef, ProjectDeclarationEvent)
     @call_sites_by_invocation_ref : Hash(ProjectNominalNodeRef, Array(ProjectDeclarationCallSite))
+    @call_sites_by_call_ref : Hash(ProjectNominalNodeRef, Array(ProjectDeclarationCallSite))
 
     private def initialize(@sources : ProjectHirSourceSnapshot, @inventory : ProjectDeclarationInventory)
       raise ArgumentError.new("callable index requires an exact successful HIR snapshot") unless @sources.class == ProjectHirSourceSnapshot
@@ -32,6 +33,7 @@ module AdamasV2
       @events_by_name = {} of String => Array(ProjectDeclarationEvent)
       @events_by_source_ref = {} of ProjectNominalNodeRef => ProjectDeclarationEvent
       @call_sites_by_invocation_ref = {} of ProjectNominalNodeRef => Array(ProjectDeclarationCallSite)
+      @call_sites_by_call_ref = {} of ProjectNominalNodeRef => Array(ProjectDeclarationCallSite)
       @inventory.events.each do |event|
         name = event.name
         if named_events = @events_by_name[name]?
@@ -55,6 +57,13 @@ module AdamasV2
         else
           @call_sites_by_invocation_ref[ref] = [site]
         end
+
+        call_ref = site.call.source_ref
+        if sites = @call_sites_by_call_ref[call_ref]?
+          sites << site
+        else
+          @call_sites_by_call_ref[call_ref] = [site]
+        end
       end
     end
 
@@ -69,6 +78,21 @@ module AdamasV2
       return false unless site.class == ProjectDeclarationCallSite
       candidates = @call_sites_by_invocation_ref[site.invocation.source_ref]?
       candidates.try(&.any? { |candidate| candidate.same?(site) }) || false
+    end
+
+    # Returns the single inventory-issued fact whose raw call is this exact
+    # snapshot-owned handle. CallWithBlock wrappers remain distinguishable by
+    # their invocation handle; ambiguous raw-call projections are refused.
+    def call_site_for_call(call : ProjectHirNodeHandle) : ProjectDeclarationCallSite?
+      return nil unless call.class == ProjectHirNodeHandle
+      @sources.resolve(call)
+      candidates = @call_sites_by_call_ref[call.source_ref]?
+      return nil unless candidates && candidates.not_nil!.size == 1
+      site = candidates.not_nil!.first
+      return nil unless owns_call_site?(site) && site.call.source_ref == call.source_ref
+      site
+    rescue ArgumentError | IndexError
+      nil
     end
 
     # `argument_types` are demand inputs supplied by the caller. This first

@@ -1,0 +1,194 @@
+require "../semantic/project_callable_batch_session"
+require "./project_hir_native_source_bridge"
+require "./scalar_source_call_resolver"
+
+module AdamasV2
+  # Registers a selected declaration with the one graph worklist that owns
+  # dense function/method references and body traversal.
+  alias ProjectNativeCallGraphTargetRegistration = Proc(
+    ProjectCallableLookupFound,
+    ProjectDeclarationCallSite,
+    ScalarCallTarget,
+  )
+
+  # Origin-bound adapter between checked scalar lowering and the immutable
+  # semantic batch session. It maps only exact source call occurrences through
+  # the retained bridge; it does not resolve names or traverse syntax itself.
+  class ProjectNativeCallGraphSourceResolver < ScalarSourceCallResolver
+    getter origin : ProjectSourceOrigin
+
+    @bridge : ProjectHirNativeSourceBridge
+    @index : ProjectCallableIndex
+    @session : ProjectCallableBatchSession
+    @target_registration : ProjectNativeCallGraphTargetRegistration
+
+    def initialize(
+      @bridge : ProjectHirNativeSourceBridge,
+      @index : ProjectCallableIndex,
+      @session : ProjectCallableBatchSession,
+      @origin : ProjectSourceOrigin,
+      @target_registration : ProjectNativeCallGraphTargetRegistration,
+    )
+      unless @bridge.class == ProjectHirNativeSourceBridge &&
+             @index.class == ProjectCallableIndex && @session.class == ProjectCallableBatchSession &&
+             @index.sources.same?(@bridge.hir_snapshot) && @session.index.same?(@index) &&
+             @bridge.source_origins.owns?(@origin)
+        raise ArgumentError.new("source-call resolver inputs must share one captured bridge, index, session, and origin")
+      end
+    end
+
+    def resolve_source_call(
+      syntax_tree : SyntaxTree,
+      call_ref : NodeRef,
+      argument_refs : Array(NodeRef),
+      argument_types : Array(ScalarValueType),
+      budget : ScalarCompileBudget?,
+    ) : ScalarSourceCallResolution
+      site = exact_site(syntax_tree, call_ref)
+      unless supported_call_site?(site, syntax_tree, call_ref, argument_refs)
+        refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call shape is outside the graph profile", site.call_span)
+      end
+
+      demand = argument_types.map { |type| callable_type(type, site.call_span) }
+      case selection = @session.select(site, demand)
+      when ProjectCallableLookupFound
+        target = @target_registration.call(selection, site)
+        ScalarSourceCallResolution.new(
+          target,
+          selection.argument_types.map { |type| scalar_type(type, site.call_span) },
+          scalar_type(selection.result_type, site.call_span)
+        )
+      when ProjectCallableLookupAbsent
+        if selection.known_candidate_count > 0
+          refuse(NativeDiagnosticCode::InvalidType, "checked call argument types do not match a captured source signature", site.call_span)
+        else
+          refuse(NativeDiagnosticCode::UnresolvedImplicitCall, "no captured source callable matches this call", site.call_span)
+        end
+      when ProjectCallableLookupUnknown
+        if selection.reason.missing_method_name_witness?
+          refuse(NativeDiagnosticCode::UnresolvedImplicitCall, "no captured source callable matches this call", site.call_span)
+        else
+          refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call selection is unknown: #{selection.reason}", site.call_span)
+        end
+      when ProjectCallableLookupInvalidReference
+        refuse(NativeDiagnosticCode::InvalidScalarTree, "source call site is foreign or stale", site.call_span)
+      else
+        refuse(NativeDiagnosticCode::InvalidScalarTree, "callable batch returned an unsupported selection result", site.call_span)
+      end
+    rescue error : ScalarCallResolutionError
+      raise error
+    rescue ArgumentError | IndexError
+      refuse(NativeDiagnosticCode::InvalidScalarTree, "source call could not be authenticated by the captured project", nil)
+    end
+
+    def record_primitive(
+      syntax_tree : SyntaxTree,
+      operator_ref : NodeRef,
+      operand_refs : Array(NodeRef),
+      operand_types : Array(ScalarValueType),
+      result_type : ScalarValueType,
+      budget : ScalarCompileBudget?,
+    ) : Nil
+      site = exact_site(syntax_tree, operator_ref)
+      unless site.invocation_kind.call? && site.block.nil? && site.call_form.try(&.operator?)
+        refuse(NativeDiagnosticCode::UnsupportedSyntax, "operator is not an admitted direct primitive site", site.call_span)
+      end
+
+      expected_refs = site.call_children.map do |child|
+        @bridge.to_native(child).node_ref
+      end
+      unless expected_refs == operand_refs
+        refuse(NativeDiagnosticCode::InvalidScalarTree, "operator operands differ from their ordered source children", site.call_span)
+      end
+
+      operand_handles = operand_refs.map { |ref| hir_handle(syntax_tree, ref) }
+      demand_types = operand_types.map { |type| callable_type(type, site.call_span) }
+      result = @session.record_primitive(site, operand_handles, demand_types, callable_type(result_type, site.call_span))
+      unless result.is_a?(ProjectCallableBatchPrimitiveRecorded)
+        refuse(NativeDiagnosticCode::UnsupportedSyntax, "operator site has no authenticated primitive disposition", site.call_span)
+      end
+      nil
+    rescue error : ScalarCallResolutionError
+      raise error
+    rescue ArgumentError | IndexError
+      refuse(NativeDiagnosticCode::InvalidScalarTree, "operator site could not be authenticated by the captured project", nil)
+    end
+
+    private def exact_site(syntax_tree : SyntaxTree, call_ref : NodeRef) : ProjectDeclarationCallSite
+      unless syntax_tree.class == SyntaxTree && syntax_tree.same?(@origin.tree)
+        refuse(NativeDiagnosticCode::InvalidScalarTree, "scalar call tree differs from its captured source origin", nil)
+      end
+      handle = hir_handle(syntax_tree, call_ref)
+      site = @index.call_site_for_call(handle)
+      refuse(NativeDiagnosticCode::InvalidScalarTree, "source call has no unique issued inventory site", nil) unless site
+      site.not_nil!
+    end
+
+    private def hir_handle(syntax_tree : SyntaxTree, ref : NodeRef) : ProjectHirNodeHandle
+      raise ArgumentError.new("source call tree differs from its captured origin") unless syntax_tree.same?(@origin.tree)
+      @bridge.to_hir(@origin.ref(ref))
+    end
+
+    private def supported_call_site?(
+      site : ProjectDeclarationCallSite,
+      syntax_tree : SyntaxTree,
+      call_ref : NodeRef,
+      argument_refs : Array(NodeRef),
+    ) : Bool
+      return false unless @index.owns_call_site?(site)
+      return false unless site.invocation_kind.call? && site.block.nil?
+      return false unless site.call.source_ref.unit_key == @origin.unit_key && site.call.source_ref.node_ref == call_ref
+
+      call_node = syntax_tree.resolve(call_ref)
+      return false unless call_node.kind.call? && call_node.call_form == site.call_form && call_node.name == site.name
+      children = call_node.children
+      facts = site.call_children
+      return false unless children.size == facts.size
+      return false unless children.each_with_index.all? do |child_ref, index|
+                            child = facts[index]
+                            child.source_ref.unit_key == @origin.unit_key &&
+                            @bridge.to_native(child).node_ref == child_ref
+                          end
+
+      call_form = site.call_form
+      return false unless call_form
+      expected_arguments = case call_form
+                           when CallForm::ParenthesizedDirect
+                             children
+                           when CallForm::ReceiverParenthesized
+                             children.skip(1).to_a
+                           else
+                             return false
+                           end
+      expected_arguments == argument_refs
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def callable_type(type : ScalarValueType, span : SourceSpan) : ProjectCallableScalarType
+      case type
+      when ScalarValueType::Int32
+        ProjectCallableScalarType::Int32
+      when ScalarValueType::Bool
+        ProjectCallableScalarType::Bool
+      else
+        refuse(NativeDiagnosticCode::InvalidType, "source callable argument has no value type", span)
+      end
+    end
+
+    private def scalar_type(type : ProjectCallableScalarType, span : SourceSpan) : ScalarValueType
+      case type
+      when ProjectCallableScalarType::Int32
+        ScalarValueType::Int32
+      when ProjectCallableScalarType::Bool
+        ScalarValueType::Bool
+      else
+        refuse(NativeDiagnosticCode::InvalidType, "source callable signature has no scalar value type", span)
+      end
+    end
+
+    private def refuse(code : NativeDiagnosticCode, message : String, span : SourceSpan?) : NoReturn
+      raise ScalarCallResolutionError.new(NativeDiagnostic.new(code, message, span))
+    end
+  end
+end

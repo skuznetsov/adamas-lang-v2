@@ -1,3 +1,5 @@
+require "./scalar_source_call_resolver"
+
 module AdamasV2
   # Forward declaration for the one build-only resolver accepted below. The
   # implementation is private and is loaded with nominal_static_method_index.
@@ -36,6 +38,7 @@ module AdamasV2
     @arena_id : ArenaId
     @control_depth : Int32
     @call_resolver : ScalarCallResolver?
+    @source_call_resolver : ScalarSourceCallResolver?
     @budget : ScalarCompileBudget?
     @nominal_method_index : NominalStaticMethodIndex?
     @project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver?
@@ -50,6 +53,7 @@ module AdamasV2
       @arena_id = ArenaId.create(@revision, "scalar")
       @control_depth = 0
       @call_resolver = nil
+      @source_call_resolver = nil
       @budget = nil
       @nominal_method_index = nil
       @project_nominal_method_resolver = nil
@@ -83,6 +87,7 @@ module AdamasV2
       nominal_method_index : NominalStaticMethodIndex? = nil,
       project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver? = nil,
       nominal_method_reservation : NominalStaticMethodReservation? = nil,
+      source_call_resolver : ScalarSourceCallResolver? = nil,
     ) : ScalarLoweringResult
       unless syntax_tree.revision.id == @revision.id
         return failure(NativeDiagnosticCode::InvalidScalarTree, "syntax tree belongs to another source revision")
@@ -95,6 +100,7 @@ module AdamasV2
       @local_names.clear
       @control_depth = 0
       @call_resolver = call_resolver
+      @source_call_resolver = source_call_resolver
       @budget = budget
       @nominal_method_index = nominal_method_index
       @project_nominal_method_resolver = project_nominal_method_resolver
@@ -103,6 +109,10 @@ module AdamasV2
 
       if nominal_method_reservation && (call_resolver || nominal_method_index || project_nominal_method_resolver)
         return failure(NativeDiagnosticCode::InvalidScalarTree, "nominal source-call resolvers cannot be combined")
+      end
+
+      if source_call_resolver && (call_resolver || nominal_method_index || project_nominal_method_resolver || nominal_method_reservation)
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "checked source-call resolver cannot be combined with legacy call resolvers")
       end
 
       if reservation = nominal_method_reservation
@@ -355,6 +365,20 @@ module AdamasV2
         unless children.all? { |child| type_of(child).int32? }
           fail_lowering(NativeDiagnosticCode::InvalidType, "checked arithmetic requires Int32 operands", syntax_node.span)
         end
+        if resolver = @source_call_resolver
+          unless name.in?("+", "*") && syntax_children.size == 2
+            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "graph primitives admit only binary + and *", syntax_node.span)
+          end
+          operand_types = children.map { |child| type_of(child) }
+          resolver.record_primitive(
+            syntax_tree,
+            syntax_node.ref,
+            syntax_children,
+            operand_types,
+            ScalarValueType::Int32,
+            @budget,
+          )
+        end
         kind = if children.size == 1
                  name == "+" ? ScalarNodeKind::Positive : ScalarNodeKind::NegateChecked
                else
@@ -374,6 +398,9 @@ module AdamasV2
         unless operators.size == operand_syntax_refs.size - 1 && !operators.empty?
           fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "comparison receiver spine is malformed", syntax_node.span)
         end
+        if @source_call_resolver && !(name == ">" && operators.size == 1 && operand_syntax_refs.size == 2)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "graph primitives admit only a single direct > comparison", syntax_node.span)
+        end
 
         children = [] of NodeRef
         operand_syntax_refs.each_with_index do |child, index|
@@ -389,6 +416,17 @@ module AdamasV2
           end
         end
         validate_comparison_edges!(operators, children, syntax_node.span)
+        if resolver = @source_call_resolver
+          operand_types = children.map { |child| type_of(child) }
+          resolver.record_primitive(
+            syntax_tree,
+            syntax_node.ref,
+            operand_syntax_refs,
+            operand_types,
+            ScalarValueType::Bool,
+            @budget,
+          )
+        end
         if operators.size == 1
           return append(ScalarNodeKind::Compare, syntax_node.span, nil, nil, operators.first, children)
         end
@@ -421,6 +459,10 @@ module AdamasV2
       end
 
       if form.parenthesized_direct?
+        if @source_call_resolver
+          syntax_name_span = syntax_node.name_span || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "direct call has no source name span", syntax_node.span)
+          return lower_source_call(syntax_tree, syntax_node, syntax_node.children, name, syntax_name_span)
+        end
         resolver = @call_resolver || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "direct function calls are outside the scalar slice", syntax_node.span)
         resolution = resolver.resolve(name, syntax_node.children.size.to_i32, syntax_node.span)
         syntax_name_span = syntax_node.name_span || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "direct call has no source name span", syntax_node.span)
@@ -460,6 +502,10 @@ module AdamasV2
           "explicit receiver call has no source name span",
           syntax_node.span
         )
+        if @source_call_resolver
+          argument_refs = children[1..]
+          return lower_source_call(syntax_tree, syntax_node, argument_refs, name, syntax_name_span)
+        end
         argument_count = (children.size - 1).to_i32
         resolution = if resolver = @project_nominal_method_resolver
                        resolver.resolve_source_call(
@@ -552,6 +598,50 @@ module AdamasV2
         fail_lowering(NativeDiagnosticCode::UnresolvedImplicitCall, "unresolved implicit call #{name}", syntax_node.span)
       end
       fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "call form is outside the scalar slice", syntax_node.span)
+    end
+
+    private def lower_source_call(
+      syntax_tree : SyntaxTree,
+      syntax_node : SyntaxNode,
+      argument_refs : Array(NodeRef),
+      name : String,
+      name_span : SourceSpan,
+    ) : NodeRef
+      resolver = @source_call_resolver || fail_lowering(
+        NativeDiagnosticCode::InvalidScalarTree,
+        "checked source-call resolver is unavailable",
+        syntax_node.span,
+      )
+      arguments = argument_refs.map { |argument_ref| lower_node(syntax_tree, argument_ref) }
+      argument_types = arguments.map { |argument| type_of(argument) }
+      resolution = resolver.resolve_source_call(
+        syntax_tree,
+        syntax_node.ref,
+        argument_refs,
+        argument_types,
+        @budget,
+      )
+      parameter_types = resolution.parameter_types
+      unless arguments.size == parameter_types.size
+        fail_lowering(NativeDiagnosticCode::InvalidType, "source call argument count differs from its signature", syntax_node.span)
+      end
+      arguments.each_with_index do |argument, index|
+        unless type_of(argument) == parameter_types[index]
+          fail_lowering(NativeDiagnosticCode::InvalidType, "source call argument type differs from its signature", syntax_node.span)
+        end
+      end
+      append(
+        ScalarNodeKind::FunctionCall,
+        syntax_node.span,
+        nil,
+        nil,
+        name,
+        arguments,
+        call_result_type: resolution.result_type,
+        function_name_span: name_span,
+        function_syntax_ref: syntax_node.ref,
+        call_target: resolution.call_target,
+      )
     end
 
     private def flatten_comparison_receiver_spine(

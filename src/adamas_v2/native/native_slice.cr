@@ -5,6 +5,8 @@ require "./scalar_lowering"
 require "./scalar_function_lowering"
 require "./project_scalar_lowering"
 require "./project_scalar_emission_plan"
+require "./project_native_call_graph_builder"
+require "./project_native_call_graph_emission_plan"
 require "./llvm_scalar_backend"
 
 module AdamasV2
@@ -64,6 +66,44 @@ module AdamasV2
         return NativeCompileResult.new(nil, NativeDiagnostic.new(code, diagnostic.message, diagnostic.span))
       else
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
+      end
+
+      # The explicit absolute ::Int32 source witness selects the graph lane.
+      # Any selected refusal is terminal; only NotSelected reaches the legacy
+      # inventory/lowering path below.
+      case graph = ProjectNativeCallGraphBuilder.build(origins, project_source_budget)
+      when ProjectNativeCallGraphNotSelected
+        # Preserve the independent legacy entry point for programs outside the
+        # common source-authenticated graph profile.
+      when ProjectNativeCallGraphRefused
+        return NativeCompileResult.new(nil, graph.diagnostic)
+      when ProjectNativeCallGraphReady
+        graph_plan = begin
+          ProjectNativeCallGraphEmissionPlan.build(graph.program)
+        rescue abort : ScalarBudgetExceeded
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(
+            NativeDiagnosticCode::BudgetExceeded,
+            abort.message || "graph emission budget exceeded",
+            abort.range,
+          ))
+        rescue error : ArgumentError | IndexError | OverflowError
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(
+            NativeDiagnosticCode::InvalidScalarTree,
+            "graph emission validation failed: #{error.message}",
+            origins.root_origin.tree.resolve(origins.root_origin.tree.root).span,
+          ))
+        end
+
+        toolchain.verify!
+        parent = File.dirname(destination)
+        FileUtils.mkdir_p(parent)
+        staging = create_staging_directory(parent, File.basename(destination))
+        executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(graph_plan, staging, harness, mode)
+        File.rename(staging, destination)
+        staging = nil
+        return NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
+      else
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "graph dispatch returned an unsupported outcome")
       end
 
       inventory = ProjectFunctionInventory.build(origins)

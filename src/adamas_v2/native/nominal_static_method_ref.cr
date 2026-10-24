@@ -31,8 +31,8 @@ module AdamasV2
   end
 
   # A method-table handle is deliberately distinct from FunctionRef. It does
-  # not grant lookup authority; the issuing NominalStaticMethodIndex must
-  # validate the table owner, slot, owner proof, and source record together.
+  # not grant lookup authority; the owning immutable index or graph validator
+  # must validate the table owner and dense slot against its source-bound entry.
   class NominalStaticMethodRef
     class OwnerMismatchError < ArgumentError
     end

@@ -2,6 +2,7 @@ require "digest/sha256"
 require "file_utils"
 require "json"
 require "./project_scalar_emission_plan"
+require "./project_native_call_graph_emission_plan"
 
 module AdamasV2
   private class NativeBackendAbort < Exception
@@ -186,6 +187,8 @@ module AdamasV2
     @emission_plan : ScalarEmissionPlan?
     @project_program : ProjectScalarProgram?
     @project_emission_plan : ProjectScalarEmissionPlan?
+    @graph_program : ProjectNativeCallGraphProgram?
+    @graph_emission_plan : ProjectNativeCallGraphEmissionPlan?
     @harness : Bool
     @local_types : Array(ScalarValueType)
     @lines : Array(String)
@@ -199,9 +202,11 @@ module AdamasV2
       @emission_plan : ScalarEmissionPlan? = nil,
       @project_program : ProjectScalarProgram? = nil,
       @project_emission_plan : ProjectScalarEmissionPlan? = nil,
+      @graph_program : ProjectNativeCallGraphProgram? = nil,
+      @graph_emission_plan : ProjectNativeCallGraphEmissionPlan? = nil,
     )
       if program = @program
-        raise ArgumentError.new("single-unit and project programs cannot share one emitter") if @project_program || @project_emission_plan
+        raise ArgumentError.new("single-unit, project, and graph programs cannot share one emitter") if @project_program || @project_emission_plan || @graph_program || @graph_emission_plan
         plan = @emission_plan || raise ArgumentError.new("program emission requires a scalar emission plan")
         raise ArgumentError.new("scalar emission plan belongs to another program") unless plan.bound_to?(program)
       elsif @emission_plan
@@ -213,6 +218,17 @@ module AdamasV2
         raise ArgumentError.new("project emission plan belongs to another program") unless plan.bound_to?(project_program)
       elsif @project_emission_plan
         raise ArgumentError.new("project emission plan requires its bound project program")
+      end
+      if graph_program = @graph_program
+        raise ArgumentError.new("graph programs require exact validated input") unless graph_program.class == ProjectNativeCallGraphProgram
+        plan = @graph_emission_plan || raise ArgumentError.new("graph emission requires a graph emission plan")
+        raise ArgumentError.new("graph emission plan belongs to another program") unless plan.bound_to?(graph_program)
+      elsif @graph_emission_plan
+        raise ArgumentError.new("graph emission plan requires its bound graph program")
+      end
+      if (@program || @emission_plan) && (@project_program || @project_emission_plan || @graph_program || @graph_emission_plan) ||
+         (@project_program || @project_emission_plan) && (@graph_program || @graph_emission_plan)
+        raise ArgumentError.new("scalar, project, and graph emission inputs are mutually exclusive")
       end
       @local_types = @tree.local_types
       @lines = [] of String
@@ -236,8 +252,10 @@ module AdamasV2
         add_format("bool_false", "false")
       end
       @lines << ""
-      if @program || @project_program
-        entries = if project_plan = @project_emission_plan
+      if @program || @project_program || @graph_program
+        entries = if graph_plan = @graph_emission_plan
+                    graph_plan.callable_entries
+                  elsif project_plan = @project_emission_plan
                     project_plan.callable_entries
                   else
                     plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "program has no scalar emission plan")
@@ -313,7 +331,7 @@ module AdamasV2
     end
 
     private def emit_evaluator : Nil
-      @tree = @program.try(&.main) || @project_program.try(&.main) || @tree
+      @tree = @program.try(&.main) || @project_program.try(&.main) || @graph_program.try(&.main) || @tree
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
@@ -426,7 +444,9 @@ module AdamasV2
 
     private def emit_function_call(node : ScalarNode) : String
       call_target = node.call_target || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no tagged target")
-      target = if project_plan = @project_emission_plan
+      target = if graph_plan = @graph_emission_plan
+                 graph_plan.resolve(call_target)
+               elsif project_plan = @project_emission_plan
                  project_plan.resolve(call_target)
                else
                  plan = @emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall requires a validated emission plan")
@@ -818,6 +838,22 @@ module AdamasV2
       compile_emitter(ScalarLLVMEmitter.new(program.main, harness, nil, nil, program, plan), staging, mode)
     rescue error : ArgumentError | IndexError | OverflowError
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission validation failed: #{error.message}")
+    end
+
+    def compile(plan : ProjectNativeCallGraphEmissionPlan, staging : String, harness : Bool, mode : String) : String
+      unless plan.class == ProjectNativeCallGraphEmissionPlan
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "graph backend requires an exact validated emission plan")
+      end
+      program = plan.program
+      unless program.class == ProjectNativeCallGraphProgram && plan.bound_to?(program)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "graph emission plan is not bound to its exact program")
+      end
+      plan.validate!
+      compile_emitter(ScalarLLVMEmitter.new(program.main, harness, nil, nil, nil, nil, program, plan), staging, mode)
+    rescue error : ScalarBudgetExceeded
+      raise NativeBackendAbort.new(NativeDiagnosticCode::BudgetExceeded, "graph emission validation exceeded its aggregate budget: #{error.message}")
+    rescue error : ArgumentError | IndexError | OverflowError
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "graph emission validation failed: #{error.message}")
     end
 
     private def compile_emitter(emitter : ScalarLLVMEmitter, staging : String, mode : String) : String
