@@ -164,18 +164,78 @@ private def nominal_receiver_call_assignment_expect_invalid(
   result
 end
 
-private def nominal_receiver_call_assignment_expect_proc_owner_unsupported(
+private def nominal_receiver_call_assignment_assert_named_proc_shape(
   source : String,
   label : String,
-) : AdamasV2::ParseResult
+  owner_name : String?,
+  call_name : String,
+  expected_call : String,
+  parent_kind : AdamasV2::SyntaxNodeKind?,
+) : Nil
   result = nominal_receiver_call_assignment_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-  result.tree.should be_nil, label
-  result.root.should be_nil, label
-  issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-  issue.message.should eq("ProcLiteral is outside an admitted expression owner"), label
-  result
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+  result.issue.should be_nil
+  tree = result.tree.not_nil!
+  tree.nodes.each { |node| node.span.validate_for!(result.revision) }
+
+  call = tree.nodes.find do |node|
+    node.kind.call? && node.name == call_name &&
+      nominal_receiver_call_assignment_text(tree, node.span) == expected_call
+  end.not_nil!
+  call.call_form.should eq(owner_name ? AdamasV2::CallForm::ReceiverParenthesized : AdamasV2::CallForm::ParenthesizedDirect)
+  call.span.validate_for!(result.revision)
+  nominal_receiver_call_assignment_text(tree, call.span).should eq(expected_call)
+  call.name_span.should_not be_nil
+  nominal_receiver_call_assignment_text(tree, call.name_span.not_nil!).should eq(call_name)
+
+  parent = tree.nodes.find { |node| node.children.includes?(call.ref) }
+  if parent_kind
+    parent.not_nil!.kind.should eq(parent_kind)
+  else
+    parent.should be_nil
+    call.ref.should eq(tree.root)
+  end
+  if owner_name
+    call.children.size.should eq(2)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    receiver.path_is_absolute.should be_false
+    receiver.children.size.should eq(1)
+    nominal_receiver_call_assignment_text(tree, receiver.span).should eq(owner_name)
+  else
+    call.children.size.should eq(1)
+  end
+
+  named = tree.resolve(call.children.last)
+  named.kind.named_argument?.should be_true
+  named.name.should eq("callback")
+  tree.named_call_argument_member?(named.ref).should be_true
+  named.name_span.should_not be_nil
+  key_span = named.name_span.not_nil!
+  nominal_receiver_call_assignment_text(tree, key_span).should eq("callback")
+  named.span.validate_for!(result.revision)
+  nominal_receiver_call_assignment_text(tree, named.span).should eq(
+    "callback: ->(item : Int32) { item }"
+  )
+
+  proc = tree.resolve(named.children.first)
+  proc.kind.to_s.should eq("ProcLiteral")
+  proc.span.validate_for!(result.revision)
+  nominal_receiver_call_assignment_text(tree, proc.span).should eq("->(item : Int32) { item }")
+  proc_children = proc.children.map { |ref| tree.resolve(ref) }
+  proc_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+  parameter = proc_children[1]
+  parameter.name.should eq("item")
+  parameter.children.size.should eq(1)
+  type = tree.resolve(parameter.children.first)
+  type.kind.path?.should be_true
+  nominal_receiver_call_assignment_text(tree, type.span).should eq("Int32")
+  body = proc_children.last
+  body.children.size.should eq(1)
+  body_value = tree.resolve(body.children.first)
+  body_value.kind.var?.should be_true
+  body_value.name.should eq("item")
+  nominal_receiver_call_assignment_text(tree, body_value.span).should eq("item")
 end
 
 describe "Path receiver calls on nominal local-assignment RHS" do
@@ -288,47 +348,54 @@ describe "Path receiver calls on nominal local-assignment RHS" do
     tree.resolve(call.children.last).kind.to_s.should eq("ProcLiteral")
   end
 
-  it "keeps named ProcLiteral arguments outside method-body receiver and direct-call owner corridors" do
-    cases = [
-      {
-        "method-body receiver call",
-        "class NamedProcReceiverMethodBodyProbe\n  def run\n    Factory.build(callback: ->(item : Int32) { item })\n  end\nend\n",
-      },
-      {
-        "method-body ParenthesizedDirect call",
-        "class NamedProcDirectMethodBodyProbe\n  def run\n    build(callback: ->(item : Int32) { item })\n  end\nend\n",
-      },
-    ]
-
-    cases.each do |label, source|
-      nominal_receiver_call_assignment_expect_proc_owner_unsupported(source, label)
-    end
-  end
-
-  it "keeps named arguments outside the top-level receiver call's scalar argument slice" do
-    result = nominal_receiver_call_assignment_parse(
-      "Factory.build(callback: ->(item : Int32) { item })\n",
-      "top-level-named-receiver-argument"
+  it "preserves named ProcLiteral source ownership in root, method, assignment, and nested-call parents" do
+    receiver_method = "Factory.build(callback: ->(item : Int32) { item })"
+    nominal_receiver_call_assignment_assert_named_proc_shape(
+      "class NamedProcReceiverMethodBodyProbe\n  def run\n    #{receiver_method}\n  end\nend\n",
+      "method-body receiver call", "Factory", "build", receiver_method,
+      AdamasV2::SyntaxNodeKind::MethodBody
     )
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("ProcLiteral is outside an admitted expression owner")
-  end
 
-  it "does not grant the nominal RHS Proc owner to a method-local assignment" do
-    nominal_receiver_call_assignment_expect_proc_owner_unsupported(
-      "class MethodLocalNamedProcReceiverGuard\n  def run\n    result = Factory.build(callback: ->(item : Int32) { item })\n  end\nend\n",
-      "method-local-assignment-proc-owner"
+    direct_method = "build(callback: ->(item : Int32) { item })"
+    nominal_receiver_call_assignment_assert_named_proc_shape(
+      "class NamedProcDirectMethodBodyProbe\n  def run\n    #{direct_method}\n  end\nend\n",
+      "method-body direct call", nil, "build", direct_method,
+      AdamasV2::SyntaxNodeKind::MethodBody
     )
+
+    assigned_call = "Factory.build(callback: ->(item : Int32) { item })"
+    nominal_receiver_call_assignment_assert_named_proc_shape(
+      "class MethodLocalNamedProcReceiverGuard\n  def run\n    result = #{assigned_call}\n  end\nend\n",
+      "method-local assignment", "Factory", "build", assigned_call,
+      AdamasV2::SyntaxNodeKind::Assign
+    )
+
+    nested_call = "Builder.build(callback: ->(item : Int32) { item })"
+    source = "module NestedNamedProcReceiverGuard\n  result = Factory.wrap(config: #{nested_call})\nend\n"
+    nominal_receiver_call_assignment_assert_named_proc_shape(
+      source, "nested named call", "Builder", "build", nested_call,
+      AdamasV2::SyntaxNodeKind::NamedArgument
+    )
+    result = nominal_receiver_call_assignment_parse(source, "nested-named-call-shell")
+    tree = result.tree.not_nil!
+    assignment = nominal_receiver_call_assignment_node(tree, "result")
+    outer_call = tree.resolve(assignment.children.last)
+    outer_call.kind.call?.should be_true
+    outer_call.name.should eq("wrap")
+    outer_call.children.size.should eq(2)
+    outer_named = tree.resolve(outer_call.children.last)
+    outer_named.kind.named_argument?.should be_true
+    outer_named.name.should eq("config")
+    outer_named.children.size.should eq(1)
+    tree.resolve(outer_named.children.first).name.should eq("build")
   end
 
-  it "does not inherit the nominal RHS owner through a named argument and nested receiver call" do
-    nominal_receiver_call_assignment_expect_proc_owner_unsupported(
-      "module NestedNamedProcReceiverGuard\n  result = Factory.wrap(config: Builder.build(callback: ->(item : Int32) { item }))\nend\n",
-      "nested-named-receiver-proc-owner"
+  it "admits a source-owned named ProcLiteral argument in a top-level receiver call" do
+    receiver_call = "Factory.build(callback: ->(item : Int32) { item })"
+    nominal_receiver_call_assignment_assert_named_proc_shape(
+      "#{receiver_call}\n",
+      "top-level-named-receiver-argument", "Factory", "build", receiver_call,
+      nil
     )
   end
 

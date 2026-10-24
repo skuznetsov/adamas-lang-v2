@@ -325,12 +325,36 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     nested_tree.resolve(outer_arm.children.last).name.should eq("outer")
   end
 
+  it "admits a method-owned Proc with a source-owned Begin/rescue body" do
+    source = "def check\n  ->(item : Int32) {\n    begin\n      item\n    rescue\n      0\n    end\n  }\nend\n"
+    result = proc_body_begin_rescue_parse(source, "method-owned-proc-begin")
+    tree = proc_body_begin_rescue_tree!(result, "method-owned-proc-begin")
+
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.method_body?.should be_true
+    method_body.children.size.should eq(1)
+    proc = tree.resolve(method_body.children.first)
+    proc.kind.proc_literal?.should be_true
+    proc_body = tree.resolve(proc.children.last)
+    proc_body.kind.proc_literal_body?.should be_true
+    proc_body.children.size.should eq(1)
+    handler = tree.resolve(proc_body.children.first)
+    handler.kind.exception_handler?.should be_true
+    proc_body_begin_rescue_text(result, handler.header_span.not_nil!).should eq("begin")
+    proc_body_begin_rescue_text(result, handler.end_span.not_nil!).should eq("end")
+    arm = tree.resolve(handler.children.last)
+    arm.kind.rescue_arm?.should be_true
+    value = tree.resolve(arm.children.last)
+    value.kind.number_literal?.should be_true
+    proc_body_begin_rescue_text(result, value.span).should eq("0")
+  end
+
   it "keeps unrepresented Proc Begin assignment routes tree-free Unsupported" do
     excluded_sources = [
       {"op-assignment-rhs", "->(seed : Int32) { value = 1; value += begin\nwork\nrescue error : Fault\nerror\nend }"},
       {"nonlocal-assignment-target", "->(seed : Int32) { @value = begin\nwork\nrescue error : Fault\nerror\nend }"},
       {"rescue-arm-named-call", "->(seed : Int32) { value = begin\nwork\nrescue error : Fault\nFileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\")\nend }"},
-      {"method-owned-proc-literal", "def check\n  ->(item : Int32) {\n    begin\n      item\n    rescue\n      0\n    end\n  }\nend\n"},
     ]
 
     excluded_sources.each do |entry|

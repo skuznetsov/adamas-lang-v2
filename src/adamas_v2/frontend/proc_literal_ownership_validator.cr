@@ -1,6 +1,6 @@
 module AdamasV2
-  # Restricts ProcLiteral to the source-measured expression slots. This does
-  # not grant general owner routes to any other expression kind.
+  # Authenticates the expression-parent path from a ProcLiteral to one of the
+  # existing source-owned root or method-body owners.
   private class ProcLiteralOwnershipValidator
     @layout : SyntaxSourceLayout
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
@@ -162,35 +162,83 @@ module AdamasV2
 
     private def admitted_owner?(index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
       return false if index < 0 || index >= @nodes.size
-      return true if @nodes[index].ref == @root
       return false if has_proc_ancestor?(index, parents) || has_call_block_ancestor?(index, parents)
 
-      parent_index = parents[index]?
-      slot = slots[index]?
-      return false unless parent_index && parent_index >= 0 && slot && slot >= 0
-      parent = @nodes[parent_index]?
-      return false unless parent && parent.children[slot]? == @nodes[index].ref
+      current_index = index
+      remaining = @nodes.size
+      while remaining > 0
+        current = @nodes[current_index]?
+        return false unless current
+        return true if current.ref == @root
 
-      if parent.kind.named_argument?
-        return false unless slot == 0 && parent.children.size == 1 && parent.children.first? == @nodes[index].ref
-        return admitted_nominal_assignment_named_proc_argument?(parent_index, parents, slots, parent, @nodes[index])
+        parent_index = parents[current_index]?
+        slot = slots[current_index]?
+        return false unless parent_index && parent_index >= 0 && slot && slot >= 0
+        parent = @nodes[parent_index]?
+        return false unless parent && parent.children[slot]? == current.ref
+
+        # Assignment is not in the ordinary-expression category because its
+        # left edge is a binding target. The shared Assign shape/source
+        # validators authenticate the full layout; Proc values may ascend only
+        # through the single right-hand value child.
+        if parent.kind.assign?
+          return false unless parent.children.size == 2 && slot == 1
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
+        # Root and method body sequences are terminal owners. Nested
+        # Expressions sequences are ordinary ordered body edges, so continue
+        # through their authenticated parent instead of imposing a direct-body
+        # placement rule.
+        if parent.kind.expressions?
+          return true if parent_index.to_i64 == @root.index || method_body_expressions?(parent_index, parents)
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+        return true if parent.kind.nominal_body? && parent.children[slot]? == current.ref
+        return true if parent.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
+                       direct_method_body_expression?(parent_index, slot, current_index, parents)
+
+        if parent.kind.named_argument?
+          return false unless slot == 0 && parent.children.size == 1 &&
+                              parent.children.first? == current.ref &&
+                              valid_proc_named_argument_shell?(parent, current)
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
+        if parent.kind.call?
+          return false unless valid_proc_call_value_edge?(parent, slot)
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
+        if parent.kind.return? && slot == 0 && parent.children.size == 1
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
+        if SyntaxNodeExpressionValidator.ordinary_expression_kind?(parent.kind)
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
+        return false
       end
+      false
+    end
 
-      return true if parent.kind == SyntaxNodeKind::Expressions &&
-                     (parent_index.to_i64 == @root.index || method_body_expressions?(parent_index, parents))
-      return true if parent.kind.nominal_body? && parent.children[slot]? == @nodes[index].ref
-      return true if parent.kind.method_body? &&
-                     direct_method_body_expression?(parent_index, slots[index], index, parents)
-
-      return false unless parent.kind.call?
-      case parent.call_form
-      when CallForm::ParenthesizedDirect
-        slot < parent.children.size
-      when CallForm::ReceiverParenthesized
-        slot > 0 && slot < parent.children.size
-      else
-        false
-      end
+    private def valid_proc_call_value_edge?(call : SyntaxNode, slot : Int32) : Bool
+      # Call children are source-authenticated receiver/argument/value edges;
+      # the CallShape and named-argument validators enforce each form's slots.
+      slot >= 0 && slot < call.children.size
     end
 
     private def has_proc_ancestor?(index : Int32, parents : Array(Int32)) : Bool
@@ -217,12 +265,13 @@ module AdamasV2
       return false unless method_body_index && method_body_index >= 0
       method_body = @nodes[method_body_index]?
       expressions = @nodes[expressions_index]?
-      return false unless method_body && expressions && method_body.kind.method_body? &&
+      return false unless method_body && expressions &&
+                          method_body.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
                           method_body.children.size == 1 && method_body.children.first == expressions.ref
 
       method_def_index = parents[method_body_index]?
       return false unless method_def_index && method_def_index >= 0
-      ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout).valid?(method_def_index, parents, true)
+      authenticated_method_owner?(method_def_index, parents)
     end
 
     private def direct_method_body_expression?(
@@ -233,11 +282,23 @@ module AdamasV2
     ) : Bool
       method_body = @nodes[method_body_index]?
       expression = @nodes[expression_index]?
-      return false unless method_body && expression && method_body.children.size == 1 && slot == 0 &&
+      return false unless method_body && expression &&
+                          method_body.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
+                          method_body.children.size == 1 && slot == 0 &&
                           method_body.children.first == expression.ref
       method_def_index = parents[method_body_index]?
       return false unless method_def_index && method_def_index >= 0
-      ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout).valid?(method_def_index, parents, true)
+      authenticated_method_owner?(method_def_index, parents)
+    end
+
+    private def authenticated_method_owner?(method_index : Int32, parents : Array(Int32)) : Bool
+      method = @nodes[method_index]?
+      return false unless method && method.kind.in?(SyntaxNodeKind::FunctionDef, SyntaxNodeKind::MethodDef)
+      return true if ReturnWhileOwnershipValidator.new(@revision, @nodes, @root)
+                       .valid_root_callable_owner?(method_index, parents)
+
+      return false unless method.kind.method_def?
+      ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout).valid?(method_index, parents, true)
     end
 
     private def valid_proc_children?(node : SyntaxNode) : Bool
@@ -420,23 +481,6 @@ module AdamasV2
         value.span.start_byte > key.end_byte)
     end
 
-    private def admitted_nominal_assignment_named_proc_argument?(
-      argument_index : Int32,
-      parents : Array(Int32),
-      slots : Array(Int32),
-      argument : SyntaxNode,
-      value : SyntaxNode,
-    ) : Bool
-      return false unless valid_proc_named_argument_shell?(argument, value)
-      call_index = parents[argument_index]?
-      call_slot = slots[argument_index]?
-      return false unless call_index && call_index >= 0 && call_slot && call_slot > 0
-      call = @nodes[call_index]?
-      return false unless call && call.kind.call? && call.children[call_slot]? == argument.ref
-
-      !NominalAssignmentPathCallOwnerFact.authenticate(@nodes, @layout, call_index, parents).nil?
-    end
-
     private def admitted_brace_call_block?(wrapper : SyntaxNode) : Bool
       index = wrapper.ref.index.to_i32
       return false unless index >= 0 && index < @brace_call_block_routes.size &&
@@ -492,10 +536,10 @@ module AdamasV2
             return false
           end
           node.children.each { |child| pending << child }
-        when .break?, .next?
-          # Common Break/Next atoms are valid Proc-body expressions. Their
-          # source shape is checked per node, and operand-slot restrictions
-          # are enforced by the source-role validator.
+        when .return?, .break?, .next?
+          # Transfer atoms are syntax expressions here. Their source shape and
+          # payload slots are authenticated by the shared validators; semantic
+          # target legality remains outside this parser profile.
           return false if node.children.size > 1
           node.children.each { |child| pending << child }
         when .call_with_block?
@@ -526,12 +570,19 @@ module AdamasV2
           return false unless type && type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
                                 SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
           pending << receiver
-        when .nilable_cast?, .is_a_predicate?
+        when .nilable_cast?
           receiver = node.children.first?
           type_ref = node.children.last?
           return false unless receiver && type_ref
           type = resolve_ref(type_ref)
           return false unless type && (type.kind.path? || type.kind.nilable_type?)
+          pending << receiver
+        when .is_a_predicate?
+          # IsAPredicateOwnershipValidator owns the shared recursive type grammar.
+          # Proc traversal only visits the expression receiver; a local kind list
+          # here would drift from that validator as the type grammar grows.
+          receiver = node.children.first?
+          return false unless receiver && node.children.size == 2
           pending << receiver
         else
           return false

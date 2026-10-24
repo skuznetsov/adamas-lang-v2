@@ -124,7 +124,7 @@ end
 
 private def proc_body_statement_expect_unsupported(source : String) : AdamasV2::ParseResult
   result = proc_body_statement_parse(source)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{source}: #{result.issue.try(&.message)}"
   result.tree.should be_nil
   result.root.should be_nil
   issue = result.issue.not_nil!
@@ -609,6 +609,38 @@ describe "bounded typed Proc body statements" do
     after_proc.name.should eq("future")
   end
 
+  it "rejects a forged Proc local read in a method before its later declaration" do
+    source = "def run\n  callback = ->(item : Int32) { future }\n  future = 1\n  callback\nend"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    future_start = source.index("future").not_nil!.to_i64
+    future_read = tree.nodes.find do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit &&
+        node.name == "future" && node.span.start_byte == future_start
+    end.not_nil!
+    future_read.span.end_byte.should eq(future_start + "future".bytesize)
+
+    error = expect_raises(ArgumentError) do
+      proc_body_statement_rebuild_tree(tree, "forged-method-proc-unbound-var") do |node|
+        if node.ref.index == future_read.ref.index
+          proc_body_statement_replace_node(
+            node,
+            AdamasV2::SyntaxNodeKind::Var,
+            [] of AdamasV2::NodeRef,
+            nil,
+            nil
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding")
+    error.message.not_nil!.should contain("unbound local future")
+  end
+
   it "rejects forged local-read classifications and assignment slot swaps" do
     source = "->(seed : Int32) { local = seed; local; future; future = seed }"
     parsed = proc_body_statement_parse(source)
@@ -968,6 +1000,26 @@ describe "bounded typed Proc body statements" do
     expression.children.size.should eq(2)
   end
 
+  it "admits the shared recursive union type grammar in a Proc type predicate" do
+    source = "->(value : Int32) { value.is_a?(Array(Int32) | Nil) }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    predicate = tree.resolve(body.children.first)
+    predicate.kind.is_a_predicate?.should be_true
+    predicate.children.size.should eq(2)
+    type = tree.resolve(predicate.children.last)
+    type.kind.union_type?.should be_true
+    type.children.size.should eq(2)
+    generic = tree.resolve(type.children.first)
+    generic.kind.generic_type?.should be_true
+    generic.children.size.should eq(2)
+    tree.resolve(generic.children.last).kind.path?.should be_true
+    tree.resolve(type.children.last).kind.path?.should be_true
+  end
+
   it "admits source-owned named arguments in a Proc body" do
     result = proc_body_statement_parse("->(value : Int32) { identity(value: value) }")
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
@@ -1170,15 +1222,29 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { def nested; 1; end }")
   end
 
-  it "does not inherit return or loop-transfer authority from an enclosing method or loop" do
+  it "keeps transfer atoms as source-authenticated Proc syntax" do
     sources = [
-      "class ProcBodyReturnGuard\n  def run\n    ->(value : Int32) {\n      return value\n    }\n  end\nend\n",
-      "class ProcBodyBreakGuard\n  def run\n    while true\n      ->(value : Int32) { break }\n    end\n  end\nend\n",
-      "class ProcBodyNextGuard\n  def run\n    while true\n      ->(value : Int32) { next }\n    end\n  end\nend\n",
+      {"method-loop-next", "class ProcBodyNextSyntax\n  def run\n    while true\n      ->(value : Int32) { next }\n    end\n  end\nend\n", "Next"},
+      {"method-return", "class ProcBodyReturnSyntax\n  def run\n    ->(value : Int32) { return value }\n  end\nend\n", "Return"},
+      {"method-loop-break", "class ProcBodyBreakSyntax\n  def run\n    while true\n      ->(value : Int32) { break }\n    end\n  end\nend\n", "Break"},
     ]
 
-    sources.each do |source|
-      proc_body_statement_expect_unsupported(source)
+    sources.each do |entry|
+      label, source, kind = entry
+      result = proc_body_statement_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      body = proc_body_statement_body(tree)
+      body.children.size.should eq(1), label
+      transfer = tree.resolve(body.children.first)
+      transfer.kind.to_s.should eq(kind), label
+      transfer.span.start_byte.should eq(source.index(kind.downcase).not_nil!.to_i64), label
+      if kind == "Return"
+        transfer.children.size.should eq(1), label
+        tree.resolve(transfer.children.first).name.should eq("value"), label
+      else
+        transfer.children.should be_empty, label
+      end
     end
   end
 end

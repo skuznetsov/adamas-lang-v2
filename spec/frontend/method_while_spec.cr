@@ -335,7 +335,7 @@ describe "method-body while boundary" do
     end
   end
 
-  it "rejects value-required Return slots, parses callback Return, and preserves Proc-owner refusal in While" do
+  it "rejects value-required Return slots and parses callback and Proc-body Returns in While" do
     value_required_sources = [
       <<-CRYSTAL,
         class ReturnWhileConditionRefusalProbe
@@ -427,10 +427,33 @@ describe "method-body while boundary" do
     measured_owner_sources.each do |label, source, expected_return|
       result = method_while_parse(source)
       if label == "proc"
-        result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-        result.tree.should be_nil
-        result.root.should be_nil
-        result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+        result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+        result.issue.should be_nil
+        tree = result.tree.not_nil!
+        loop_node = tree.nodes.find!(&.kind.while?)
+        assignment = tree.nodes.find do |node|
+          node.kind.assign? && node.children.size == 2 &&
+            tree.resolve(node.children.first).name == "callback"
+        end.not_nil!
+        assignment.span.start_byte.should be > loop_node.span.start_byte
+        assignment.span.end_byte.should be < loop_node.span.end_byte
+        tree.resolve(assignment.children.first).name.should eq("callback")
+        proc = tree.resolve(assignment.children.last)
+        proc.kind.to_s.should eq("ProcLiteral")
+        proc_children = proc.children.map { |ref| tree.resolve(ref) }
+        proc_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+        parameter = proc_children[1]
+        parameter.name.should eq("value")
+        body = proc_children.last
+        body.children.size.should eq(1)
+        returned = tree.resolve(body.children.first)
+        returned.kind.return?.should be_true
+        method_while_source_text(result, returned.span).should eq(expected_return)
+        returned.children.size.should eq(1)
+        value = tree.resolve(returned.children.first)
+        value.kind.var?.should be_true
+        value.name.should eq("value")
+        method_while_source_text(result, value.span).should eq("value")
         next
       end
 
