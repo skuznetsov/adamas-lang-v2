@@ -94,5 +94,46 @@
     "platform": "macOS",
     "minimum_version": "26.0",
     "sdk_version": "26.5"
+  },
+  "native_instance_runtime": {
+    "schema": 1,
+    "profile_id": "bdwgc-8.2.12-scanned-instance-v1",
+    "collector": {
+      "name": "bdw-gc",
+      "version": "8.2.12",
+      "library_path": "/opt/homebrew/Cellar/bdw-gc/8.2.12/lib/libgc.1.5.6.dylib",
+      "library_sha256": "5f74d1a03ba7a27860463522d16a9b4cbc6a648e93a5bb915c79652584443073",
+      "architecture": "arm64",
+      "minimum_macos_version": "26.0",
+      "sdk_version": "26.2",
+      "install_name": "/opt/homebrew/opt/bdw-gc/lib/libgc.1.dylib",
+      "dependencies": ["/usr/lib/libSystem.B.dylib"],
+      "symbols": {
+        "initialize": "GC_init",
+        "scanned_allocate": "GC_malloc",
+        "register_roots": "GC_add_roots"
+      },
+      "signatures": {
+        "initialize": "void(void)",
+        "scanned_allocate": "void*(size_t)",
+        "register_roots": "void(void*,void*)"
+      }
+    },
+    "root_policy": {
+      "id": "registered-static-root-table-store-reload-after-may-collect-v1",
+      "storage": "module-static-pointer-table",
+      "registration_range": "low-inclusive-high-exclusive",
+      "lifetime": "process",
+      "slot_access": "volatile",
+      "store_before_may_collect": true,
+      "reload_after_may_collect": true,
+      "register_before_first_allocation": true,
+      "unregister_before_exit": false
+    },
+    "deployment": {
+      "relative_library_path": "lib/libgc.1.dylib",
+      "install_name": "@rpath/libgc.1.dylib",
+      "executable_rpath": "@executable_path/../lib"
+    }
   }
 }

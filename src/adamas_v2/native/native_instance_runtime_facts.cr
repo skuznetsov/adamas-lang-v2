@@ -1,0 +1,547 @@
+require "digest/sha256"
+require "json"
+require "./native_target_facts"
+
+module AdamasV2
+  class NativeInstanceRuntimeFactsError < Exception
+  end
+
+  # Immutable metadata for the first BDWGC-backed native instance runtime profile.
+  # This class validates link/runtime identities; it never loads the collector or
+  # allocates a managed object.
+  class NativeInstanceRuntimeFacts
+    struct MachOBuildVersion
+      getter platform : String
+      getter minimum_macos_version : String
+      getter sdk_version : String
+
+      def initialize(@platform : String, @minimum_macos_version : String, @sdk_version : String)
+      end
+
+      # Parse vtool's build-version fields without substring matching. Each
+      # field must appear exactly once and contain exactly one value.
+      def self.parse!(output : String) : MachOBuildVersion
+        fields = Hash(String, Array(String)).new do |hash, key|
+          hash[key] = [] of String
+        end
+
+        output.each_line do |line|
+          parts = line.strip.split(/\s+/)
+          next if parts.empty?
+
+          key = parts[0]
+          next unless key == "platform" || key == "minos" || key == "sdk"
+
+          unless parts.size == 2 && !parts[1].empty?
+            raise NativeInstanceRuntimeFactsError.new("collector Mach-O build metadata has an ambiguous #{key} field")
+          end
+          fields[key] << parts[1]
+        end
+
+        {"platform", "minos", "sdk"}.each do |key|
+          unless fields[key].size == 1
+            raise NativeInstanceRuntimeFactsError.new("collector Mach-O build metadata must contain exactly one #{key} field")
+          end
+        end
+
+        new(fields["platform"][0], fields["minos"][0], fields["sdk"][0])
+      end
+    end
+
+    @manifest_path : String
+    @manifest_sha256 : String
+    @target_facts : NativeTargetFacts
+    @target_key_sha256 : String
+    @profile_id : String
+    @collector_name : String
+    @collector_version : String
+    @library_path : String
+    @library_sha256 : String
+    @library_install_name : String
+    @dependency_install_names : Array(String)
+    @architecture : String
+    @minimum_macos_version : String
+    @sdk_version : String
+    @initialize_symbol : String
+    @initialize_signature : String
+    @scanned_allocation_symbol : String
+    @scanned_allocation_signature : String
+    @root_registration_symbol : String
+    @root_registration_signature : String
+    @root_policy_id : String
+    @root_table_storage : String
+    @root_table_lifetime : String
+    @store_before_may_collect : Bool
+    @reload_after_may_collect : Bool
+    @register_before_first_allocation : Bool
+    @unregister_before_exit : Bool
+    @bundle_relative_library_path : String
+    @bundle_install_name : String
+    @executable_rpath : String
+
+    private def initialize(
+      @manifest_path : String,
+      @manifest_sha256 : String,
+      @target_facts : NativeTargetFacts,
+      @target_key_sha256 : String,
+      @profile_id : String,
+      @collector_name : String,
+      @collector_version : String,
+      @library_path : String,
+      @library_sha256 : String,
+      @library_install_name : String,
+      dependency_install_names : Array(String),
+      @architecture : String,
+      @minimum_macos_version : String,
+      @sdk_version : String,
+      @initialize_symbol : String,
+      @initialize_signature : String,
+      @scanned_allocation_symbol : String,
+      @scanned_allocation_signature : String,
+      @root_registration_symbol : String,
+      @root_registration_signature : String,
+      @root_policy_id : String,
+      @root_table_storage : String,
+      @root_table_lifetime : String,
+      @store_before_may_collect : Bool,
+      @reload_after_may_collect : Bool,
+      @register_before_first_allocation : Bool,
+      @unregister_before_exit : Bool,
+      @bundle_relative_library_path : String,
+      @bundle_install_name : String,
+      @executable_rpath : String,
+    )
+      @dependency_install_names = dependency_install_names.dup
+    end
+
+    def self.load(manifest_path : String) : NativeInstanceRuntimeFacts
+      path = File.expand_path(manifest_path)
+      raw = File.read(path)
+      manifest_sha256 = Digest::SHA256.hexdigest(raw)
+      document = JSON.parse(raw)
+      unless document["schema"].as_i == 1
+        mismatch("unsupported native toolchain manifest schema")
+      end
+      unless document.as_h.has_key?("native_instance_runtime")
+        mismatch("native toolchain manifest has no native_instance_runtime extension")
+      end
+
+      runtime = document["native_instance_runtime"]
+      unless runtime["schema"].as_i == 1
+        mismatch("unsupported native instance runtime schema")
+      end
+      unless runtime.as_h.keys.sort == ["collector", "deployment", "profile_id", "root_policy", "schema"]
+        mismatch("native instance runtime extension has an unexpected shape")
+      end
+
+      profile_id = runtime["profile_id"].as_s
+      unless profile_id == "bdwgc-8.2.12-scanned-instance-v1"
+        mismatch("unsupported native instance runtime profile")
+      end
+
+      collector = runtime["collector"]
+      unless collector.as_h.keys.sort == [
+               "architecture", "dependencies", "install_name", "library_path", "library_sha256",
+               "minimum_macos_version", "name", "sdk_version", "signatures", "symbols", "version",
+             ]
+        mismatch("native instance collector facts have an unexpected shape")
+      end
+      collector_name = collector["name"].as_s
+      collector_version = collector["version"].as_s
+      unless collector_name == "bdw-gc" && collector_version == "8.2.12"
+        mismatch("unsupported native instance collector identity")
+      end
+
+      library_path = collector["library_path"].as_s
+      library_sha256 = collector["library_sha256"].as_s
+      library_install_name = collector["install_name"].as_s
+      architecture = collector["architecture"].as_s
+      minimum_macos_version = collector["minimum_macos_version"].as_s
+      sdk_version = collector["sdk_version"].as_s
+      dependencies = collector["dependencies"].as_a.map(&.as_s)
+      symbols = collector["symbols"]
+      unless symbols.as_h.keys.sort == ["initialize", "register_roots", "scanned_allocate"]
+        mismatch("native instance collector symbol facts have an unexpected shape")
+      end
+      initialize_symbol = symbols["initialize"].as_s
+      scanned_allocation_symbol = symbols["scanned_allocate"].as_s
+      root_registration_symbol = symbols["register_roots"].as_s
+      unless initialize_symbol == "GC_init" &&
+             scanned_allocation_symbol == "GC_malloc" &&
+             root_registration_symbol == "GC_add_roots"
+        mismatch("unsupported collector symbol profile")
+      end
+      signatures = collector["signatures"]
+      unless signatures.as_h.keys.sort == ["initialize", "register_roots", "scanned_allocate"]
+        mismatch("native instance collector ABI facts have an unexpected shape")
+      end
+      initialize_signature = signatures["initialize"].as_s
+      scanned_allocation_signature = signatures["scanned_allocate"].as_s
+      root_registration_signature = signatures["register_roots"].as_s
+      unless initialize_signature == "void(void)" &&
+             scanned_allocation_signature == "void*(size_t)" &&
+             root_registration_signature == "void(void*,void*)"
+        mismatch("unsupported collector ABI profile")
+      end
+
+      root_policy = runtime["root_policy"]
+      unless root_policy.as_h.keys.sort == [
+               "id", "lifetime", "register_before_first_allocation", "registration_range",
+               "reload_after_may_collect", "slot_access", "storage", "store_before_may_collect",
+               "unregister_before_exit",
+             ]
+        mismatch("native instance root policy has an unexpected shape")
+      end
+      root_policy_id = root_policy["id"].as_s
+      root_table_storage = root_policy["storage"].as_s
+      registration_range = root_policy["registration_range"].as_s
+      root_table_lifetime = root_policy["lifetime"].as_s
+      slot_access = root_policy["slot_access"].as_s
+      store_before_may_collect = root_policy["store_before_may_collect"].as_bool
+      reload_after_may_collect = root_policy["reload_after_may_collect"].as_bool
+      register_before_first_allocation = root_policy["register_before_first_allocation"].as_bool
+      unregister_before_exit = root_policy["unregister_before_exit"].as_bool
+      unless root_policy_id == "registered-static-root-table-store-reload-after-may-collect-v1" &&
+             root_table_storage == "module-static-pointer-table" &&
+             registration_range == "low-inclusive-high-exclusive" &&
+             root_table_lifetime == "process" &&
+             slot_access == "volatile" &&
+             store_before_may_collect &&
+             reload_after_may_collect &&
+             register_before_first_allocation &&
+             !unregister_before_exit
+        mismatch("unsupported instance root policy")
+      end
+
+      deployment = runtime["deployment"]
+      unless deployment.as_h.keys.sort == ["executable_rpath", "install_name", "relative_library_path"]
+        mismatch("native instance deployment facts have an unexpected shape")
+      end
+      bundle_relative_library_path = deployment["relative_library_path"].as_s
+      bundle_install_name = deployment["install_name"].as_s
+      executable_rpath = deployment["executable_rpath"].as_s
+      unless bundle_relative_library_path == "lib/libgc.1.dylib" &&
+             bundle_install_name == "@rpath/libgc.1.dylib" &&
+             executable_rpath == "@executable_path/../lib"
+        mismatch("unsupported runtime bundle binding")
+      end
+
+      target_facts = NativeTargetFacts.load(path)
+      unless target_facts.class == NativeTargetFacts
+        mismatch("runtime facts require target facts issued by NativeTargetFacts.load")
+      end
+      unless target_facts.manifest_sha256 == manifest_sha256
+        mismatch("toolchain manifest changed while target and runtime facts were loading")
+      end
+      unless architecture == "arm64" && target_facts.normalized_llvm_triple.starts_with?("arm64-apple-macosx")
+        mismatch("collector architecture differs from target")
+      end
+      unless minimum_macos_version == target_facts.minimum_macos_version
+        mismatch("collector minimum OS differs from target")
+      end
+
+      verify_library_path!(library_path)
+      verify_sha256!(library_path, library_sha256)
+      verify_architecture!(library_path, architecture)
+      verify_build_version!(library_path, minimum_macos_version, sdk_version)
+      verify_install_name!(library_path, library_install_name)
+      verify_dependencies!(library_path, library_install_name, dependencies)
+      verify_symbols!(library_path, [initialize_symbol, scanned_allocation_symbol, root_registration_symbol])
+      unless sha256_file(library_path) == library_sha256 && sha256_file(path) == manifest_sha256
+        mismatch("native instance runtime inputs changed while facts were loading")
+      end
+
+      new(
+        path,
+        manifest_sha256,
+        target_facts,
+        target_facts.target_key_sha256,
+        profile_id,
+        collector_name,
+        collector_version,
+        library_path,
+        library_sha256,
+        library_install_name,
+        dependencies,
+        architecture,
+        minimum_macos_version,
+        sdk_version,
+        initialize_symbol,
+        initialize_signature,
+        scanned_allocation_symbol,
+        scanned_allocation_signature,
+        root_registration_symbol,
+        root_registration_signature,
+        root_policy_id,
+        root_table_storage,
+        root_table_lifetime,
+        store_before_may_collect,
+        reload_after_may_collect,
+        register_before_first_allocation,
+        unregister_before_exit,
+        bundle_relative_library_path,
+        bundle_install_name,
+        executable_rpath,
+      )
+    rescue error : NativeInstanceRuntimeFactsError
+      raise error
+    rescue error : Exception
+      mismatch("native instance runtime facts validation failed: #{error.message}")
+    end
+
+    # Validate that a consumer received a value issued by this exact loader,
+    # rather than a subclass that can override freshness checks or metadata.
+    def self.assert_issued_current!(facts : NativeInstanceRuntimeFacts) : Nil
+      unless facts.class == NativeInstanceRuntimeFacts
+        mismatch("runtime facts must be issued by NativeInstanceRuntimeFacts.load")
+      end
+      facts.assert_current!
+    end
+
+    def manifest_sha256 : String
+      @manifest_sha256.dup
+    end
+
+    # The same-manifest target facts used to issue this runtime profile. Layout
+    # queries may consume this exact NativeTargetFacts snapshot.
+    def target_facts : NativeTargetFacts
+      @target_facts
+    end
+
+    def target_key_sha256 : String
+      @target_key_sha256.dup
+    end
+
+    def profile_id : String
+      @profile_id.dup
+    end
+
+    def collector_name : String
+      @collector_name.dup
+    end
+
+    def collector_version : String
+      @collector_version.dup
+    end
+
+    def library_path : String
+      @library_path.dup
+    end
+
+    def library_sha256 : String
+      @library_sha256.dup
+    end
+
+    def library_install_name : String
+      @library_install_name.dup
+    end
+
+    def dependency_install_names : Array(String)
+      @dependency_install_names.dup
+    end
+
+    def architecture : String
+      @architecture.dup
+    end
+
+    def minimum_macos_version : String
+      @minimum_macos_version.dup
+    end
+
+    def sdk_version : String
+      @sdk_version.dup
+    end
+
+    def initialize_symbol : String
+      @initialize_symbol.dup
+    end
+
+    def initialize_signature : String
+      @initialize_signature.dup
+    end
+
+    def scanned_allocation_symbol : String
+      @scanned_allocation_symbol.dup
+    end
+
+    def scanned_allocation_signature : String
+      @scanned_allocation_signature.dup
+    end
+
+    def root_registration_symbol : String
+      @root_registration_symbol.dup
+    end
+
+    def root_registration_signature : String
+      @root_registration_signature.dup
+    end
+
+    def root_policy_id : String
+      @root_policy_id.dup
+    end
+
+    def root_table_storage : String
+      @root_table_storage.dup
+    end
+
+    def root_table_lifetime : String
+      @root_table_lifetime.dup
+    end
+
+    def store_before_may_collect? : Bool
+      @store_before_may_collect
+    end
+
+    def reload_after_may_collect? : Bool
+      @reload_after_may_collect
+    end
+
+    def register_before_first_allocation? : Bool
+      @register_before_first_allocation
+    end
+
+    def unregister_before_exit? : Bool
+      @unregister_before_exit
+    end
+
+    def bundle_relative_library_path : String
+      @bundle_relative_library_path.dup
+    end
+
+    def bundle_install_name : String
+      @bundle_install_name.dup
+    end
+
+    def executable_rpath : String
+      @executable_rpath.dup
+    end
+
+    # Revalidate every byte input that makes this metadata snapshot current.
+    # This performs no collector load or initialization.
+    def assert_current! : Nil
+      unless current_sha256_file(@manifest_path) == @manifest_sha256
+        raise NativeInstanceRuntimeFactsError.new("toolchain manifest changed after runtime facts were issued")
+      end
+      @target_facts.assert_current!
+      unless @target_facts.class == NativeTargetFacts &&
+             @target_facts.manifest_sha256 == @manifest_sha256 &&
+             @target_facts.target_key_sha256 == @target_key_sha256
+        raise NativeInstanceRuntimeFactsError.new("native target key changed after runtime facts were issued")
+      end
+      verify_current_sha256!(@library_path, @library_sha256)
+    rescue error : NativeInstanceRuntimeFactsError
+      raise error
+    rescue error : Exception
+      raise NativeInstanceRuntimeFactsError.new("native instance runtime freshness check failed: #{error.message}")
+    end
+
+    private def verify_current_sha256!(path : String, expected : String) : Nil
+      unless File.file?(path) && !File.symlink?(path) && current_sha256_file(path) == expected
+        raise NativeInstanceRuntimeFactsError.new("collector library hash differs after runtime facts were issued")
+      end
+    end
+
+    private def current_sha256_file(path : String) : String
+      unless File.file?(path)
+        raise NativeInstanceRuntimeFactsError.new("pinned native instance runtime input is missing: #{path}")
+      end
+      Digest::SHA256.hexdigest do |digest|
+        File.open(path) do |file|
+          digest.update(file)
+        end
+      end
+    end
+
+    private def self.verify_library_path!(path : String) : Nil
+      unless path.starts_with?("/") && File.file?(path) && !File.symlink?(path)
+        mismatch("collector library path must be an absolute regular non-symlink file")
+      end
+      unless File.realpath(path) == path
+        mismatch("collector library path must be canonical")
+      end
+    end
+
+    private def self.verify_sha256!(path : String, expected : String) : Nil
+      unless sha256_file(path) == expected
+        mismatch("collector library hash differs from the native manifest")
+      end
+    end
+
+    private def self.verify_architecture!(path : String, expected : String) : Nil
+      output = run_tool!("/usr/bin/lipo", ["-archs", path])
+      unless output.strip == expected
+        mismatch("collector architecture differs from its Mach-O file")
+      end
+    end
+
+    private def self.verify_build_version!(path : String, minimum : String, sdk : String) : Nil
+      output = run_tool!("/usr/bin/vtool", ["-show-build", path])
+      build = MachOBuildVersion.parse!(output)
+      unless build.platform == "MACOS" && build.minimum_macos_version == minimum
+        mismatch("collector platform or minimum OS differs from the pinned dylib build metadata")
+      end
+      unless build.sdk_version == sdk
+        mismatch("collector SDK differs from the pinned dylib build metadata")
+      end
+    end
+
+    private def self.verify_install_name!(path : String, expected : String) : Nil
+      lines = run_tool!("/usr/bin/otool", ["-D", path]).lines.map(&.strip).reject(&.empty?)
+      unless lines.size == 2 && lines[1] == expected
+        mismatch("collector install name differs from the native manifest")
+      end
+    end
+
+    private def self.verify_dependencies!(path : String, install_name : String, dependencies : Array(String)) : Nil
+      actual = [] of String
+      run_tool!("/usr/bin/otool", ["-L", path]).each_line do |line|
+        name = line.strip
+        next if name.empty? || name.ends_with?(":")
+        actual << name.split(" (", 2)[0]
+      end
+      expected = ([install_name] + dependencies).sort
+      unless actual.sort == expected && dependencies.uniq == dependencies
+        mismatch("collector dependencies differ from the native manifest")
+      end
+    end
+
+    private def self.verify_symbols!(path : String, expected : Array(String)) : Nil
+      symbols = [] of String
+      run_tool!("/usr/bin/nm", ["-gU", path]).each_line do |line|
+        parts = line.split(/\s+/).reject(&.empty?)
+        if symbol = parts.last?
+          symbols << symbol
+        end
+      end
+      missing = expected.reject { |symbol| symbols.includes?("_#{symbol}") }
+      unless missing.empty?
+        mismatch("collector is missing a required runtime symbol: #{missing.join(", ")}")
+      end
+    end
+
+    private def self.run_tool!(path : String, args : Array(String)) : String
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      status = Process.run(path, args, output: stdout, error: stderr, clear_env: true)
+      unless status.success?
+        mismatch("runtime metadata tool failed: #{path} #{args.join(" ")}: #{stderr.to_s}")
+      end
+      stdout.to_s
+    end
+
+    private def self.sha256_file(path : String) : String
+      unless File.file?(path)
+        mismatch("pinned native instance runtime input is missing: #{path}")
+      end
+      Digest::SHA256.hexdigest do |digest|
+        File.open(path) do |file|
+          digest.update(file)
+        end
+      end
+    end
+
+    private def self.mismatch(message : String) : NoReturn
+      raise NativeInstanceRuntimeFactsError.new(message)
+    end
+  end
+end
