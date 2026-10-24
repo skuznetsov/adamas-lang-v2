@@ -53,10 +53,35 @@ respective declaration forms. Its inherited `semantic_scope` label mentions
 Return/Begin/Yield, but the measured rows are the two declaration controls. See
 the [result](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/same-line-method-compat-20261023-01/run-01/result.json>).
 
-A prior V44 parse-only CompileSession capture was Stable / NotReady across 215
-reachable units (99 `Complete`, 116 `Unsupported`, 0 `Rejected`) ([report](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/capture/capture-01/probe-report.json>)).
-The combined V45 refresh for the integrated parser remains pending; V44 does
-not measure this removal.
+V45 at commit `2104fabd18c4e459fe52ba2d741f5b4d3909e520` is Stable / closure
+Rejected / NotReady across the same 215 CompileSession URI units: 111 `Complete`,
+104 `Unsupported`, and 0 parse-status `Rejected`. It preserves all 99 V44
+Complete units; 12 former Unsupported units advanced to Complete, with no URI
+changes or regressions; all URI statuses are compared with the [V44 report](</opt/mldata_ssd/adamas-v2/common-control-expression-v44-setup-20261023-01/capture/capture-01/probe-report.json>). The newly Complete sources are:
+`src/adamas_v2/frontend/begin_rescue_ownership_validator.cr`,
+`src/adamas_v2/frontend/call_block_source_shape_validator.cr`,
+`src/adamas_v2/frontend/cast_parser.cr`,
+`src/adamas_v2/frontend/if_chain_ownership_validator.cr`,
+`src/adamas_v2/frontend/lex_string_interpolation_frame.cr`,
+`src/adamas_v2/frontend/macro_expression_source_shape_validator.cr`,
+`src/adamas_v2/frontend/prefix_not_support.cr`,
+`src/adamas_v2/frontend/proc_body_named_call_owner_fact.cr`,
+`src/adamas_v2/frontend/receiver_brace_postfix_control_owner_validator.cr`,
+`src/adamas_v2/frontend/return_while_ownership_validator.cr`,
+`src/adamas_v2/native/scalar_function_lowering.cr`, and
+`src/adamas_v2/semantic/nominal_registration.cr`. The separate 225-entry map
+authenticates candidate `src/bin` inputs; it is not the capture denominator.
+The 215 captured CompileSession units comprise 209 local candidate units and
+6 pinned Crystal units. The report SHA-256 is
+`1d5574b4f752031acde07ebf190c47a31523699f35007703d0e021cadb9e7355` ([V45 report](</Volumes/Nata's Data/MLData/adamas-v2/external-parameter-source-capture-v45-20261023-01/capture-01/probe-report.json>));
+the receipt SHA-256 is
+`dd488af942175ebc88c971fd6069c31e00029b5495feab117491e74000e07f1e` ([receipt](</Volumes/Nata's Data/MLData/adamas-v2/external-parameter-source-capture-v45-20261023-01/capture-01/receipt.json>));
+and cleanup SHA-256 is
+`19835421964d5da45bf5c8d2faf91a94dd4159b9dce72f987056dc784b791fb4` ([cleanup record](</Volumes/Nata's Data/MLData/adamas-v2/external-parameter-source-capture-v45-20261023-01/capture-01/cleanup.json>)).
+The source-map SHA-256 is
+`c0a745e03888d2d47b274d27b54033bba7175a80f8d670e334d9fadfb701ecc0`.
+The capture is parse-only and does not establish full Crystal compatibility,
+semantic legality, native execution, source closure, or bootstrap.
 
 The portable rerun DoD is `python3.12 -I -B -S scripts/test.py --crystal <pinned-crystal> --temp-root <physical-SSD-temp-root>`, expected to report 3,622 examples with 0 failures, errors, or pending at the verified source state.
 Root adversary review is ROBUST within parser and source-owner tests only, not

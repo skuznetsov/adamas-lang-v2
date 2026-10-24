@@ -46,6 +46,8 @@ bootstrap. See the [SDD and bounded receipts](docs/COMMON_CONTROL_EXPRESSION_SDD
 [33-row comparison](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/paired-after-gap-01/run-01/result.json>),
 and [declaration controls](</opt/mldata_ssd/adamas-v2/functiondef-root-owner-gap-repair-20261023-01/same-line-method-compat-20261023-01/run-01/result.json>).
 
+V45 at commit `2104fabd18c4e459fe52ba2d741f5b4d3909e520` captured the same 215 CompileSession URIs as V44: 111 `Complete`, 104 `Unsupported`, 0 parse-status `Rejected`, Stable / closure Rejected / NotReady. All 99 prior Complete units were preserved and 12 Unsupported units advanced, with no regressions or URI changes ([V45 report](</Volumes/Nata's Data/MLData/adamas-v2/external-parameter-source-capture-v45-20261023-01/capture-01/probe-report.json>)). This is parse-only evidence and does not establish source closure, native execution, or bootstrap.
+
 ## Ordinary `self` expression value (2026-10-23; VERIFIED within bounded scope)
 
 Ordinary expression `self` is a source-authenticated `Var("self")`; method-header `MethodSelfReceiver` and type-context `SelfType` retain their separate roles. The 15-row Pin comparison, six-row shape comparison, and two-row receiver control establish only the measured parser and source-span boundaries. Scalar lowering refuses this Var with `UnsupportedSyntax` before local lookup, and the native regression checks for no executable or staging output. Pin-positive `self : Int32 = 1` and Proc-body `self` remain candidate `Unsupported`; `value : Self = self` is a different, Pin-accepted form.
