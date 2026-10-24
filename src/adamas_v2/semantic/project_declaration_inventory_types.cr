@@ -48,6 +48,8 @@ module AdamasV2
     getter source_ref : ProjectNominalNodeRef
     getter lexical_owner_ref : ProjectNominalNodeRef?
     getter lexical_owner_namespace_ref : ProjectNominalNamespaceRef
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
     getter full_source_event_ordinal : Int32
     getter project_full_source_event_ordinal : Int64
     getter syntax_kind : SyntaxNodeKind
@@ -68,6 +70,8 @@ module AdamasV2
       @source_ref : ProjectNominalNodeRef,
       @lexical_owner_ref : ProjectNominalNodeRef?,
       @lexical_owner_namespace_ref : ProjectNominalNamespaceRef,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
       @full_source_event_ordinal : Int32,
       @project_full_source_event_ordinal : Int64,
       @syntax_kind : SyntaxNodeKind,
@@ -93,9 +97,20 @@ module AdamasV2
 
   class ProjectNominalSourceDeclarationUnknown
     getter source_ref : ProjectNominalNodeRef
+    getter lexical_owner_ref : ProjectNominalNodeRef?
+    getter lexical_owner_namespace_ref : ProjectNominalNamespaceRef
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
     getter reason : ProjectDeclarationUnknownReason
 
-    def initialize(@source_ref : ProjectNominalNodeRef, @reason : ProjectDeclarationUnknownReason)
+    def initialize(
+      @source_ref : ProjectNominalNodeRef,
+      @lexical_owner_ref : ProjectNominalNodeRef?,
+      @lexical_owner_namespace_ref : ProjectNominalNamespaceRef,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
+      @reason : ProjectDeclarationUnknownReason,
+    )
     end
   end
 end

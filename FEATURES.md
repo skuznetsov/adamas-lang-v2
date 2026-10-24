@@ -273,6 +273,8 @@ focused seven-example contract passed on 850 unchanged inputs ([result](</opt/ml
 bind or infer generics, lower bodies, compile native code, or establish source
 closure or S1/bootstrap ([SDD](docs/SEMANTIC_SDD.md#initial-source-declaration-inventory-slice-implemented-bounded-facts-only)).
 
+The bounded `ProjectCallableIndex` query is **IMPLEMENTED; verified only for declaration-signature selection**. It reuses the captured declaration inventory and snapshot-owned call/declaration handles. The current profile selects an exact public static signature on a direct root class from explicit `Int32`/`Bool` argument-type demand inputs; it does not infer argument types, validate a method body against its declared result, bind generics, lower code, or establish native readiness. Exact known type mismatches are `Absent`; uncertain types, unsupported same-name candidates, or remaining source barriers are `Unknown`. Later identical supported signatures win in source order. On base HEAD `6a4745d9ada6dc3a3f9f907c4f233c06b1e1d0e3` plus nine tested Crystal-source overlays, the 3,676-example full suite passed with zero failures/errors/pending over 2,577 stable inputs ([receipt](</opt/mldata_ssd/adamas-v2/typed-callable-index-final-20261023-01/runs/full-02/receipt.json>), SHA-256 `ec6969a7591195c9e26e2b1601a084e5db93886cb85e469cda33096521d6fecd`); the nine-path format check also passed. General call resolution, body checking, generic specialization, native lowering, source closure, and S1/bootstrap remain open ([SDD](docs/SEMANTIC_SDD.md#bounded-typed-callable-signature-query-implemented-declaration-selection-only)).
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 
@@ -385,8 +387,11 @@ packet](.landmark/evidence/helper-body-calls.json)).
   `TypeColon` annotation sites; slash-versus-division/regex
   classification also remains open. Gate A keeps the existing `Legacy` scanner decision. See the
   [parser SDD](docs/PARSER_SDD.md) and [Gate A evidence](.landmark/evidence/contextual-cursor-gate-a.json).
-- General semantic resolution, generic specialization, and method/overload
-  resolution remain open; plain generic-parameter syntax does not imply them.
+- General semantic resolution, generic specialization, and general
+  method/overload resolution remain open. The bounded `ProjectCallableIndex`
+  above selects among a narrow set of captured declarations from explicit
+  argument-type demands; it does not infer, specialize generics, or typecheck
+  method bodies. Plain generic-parameter syntax does not imply those behaviors.
 - General HIR/MIR and its type-analysis/lowering consumers remain open; the
   verified Project HIR slice above is only an internal annotation-based source
   fact interface over the bounded captured local closure. Hybrid memory and its general

@@ -3,6 +3,8 @@ module AdamasV2
     getter declaration : ProjectHirNodeHandle
     getter lexical_owner : ProjectHirNodeHandle?
     getter lexical_owner_namespace : ProjectNominalNamespaceRef
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
     getter full_source_event_ordinal : Int32
     getter project_full_source_event_ordinal : Int64
     getter syntax_kind : SyntaxNodeKind
@@ -23,6 +25,8 @@ module AdamasV2
       @declaration : ProjectHirNodeHandle,
       @lexical_owner : ProjectHirNodeHandle?,
       @lexical_owner_namespace : ProjectNominalNamespaceRef,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
       @full_source_event_ordinal : Int32,
       @project_full_source_event_ordinal : Int64,
       @syntax_kind : SyntaxNodeKind,
@@ -53,9 +57,20 @@ module AdamasV2
 
   class ProjectDeclarationUnknown
     getter node : ProjectHirNodeHandle
+    getter lexical_owner : ProjectHirNodeHandle?
+    getter lexical_owner_namespace : ProjectNominalNamespaceRef
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
     getter reason : ProjectDeclarationUnknownReason
 
-    def initialize(@node : ProjectHirNodeHandle, @reason : ProjectDeclarationUnknownReason)
+    def initialize(
+      @node : ProjectHirNodeHandle,
+      @lexical_owner : ProjectHirNodeHandle?,
+      @lexical_owner_namespace : ProjectNominalNamespaceRef,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
+      @reason : ProjectDeclarationUnknownReason,
+    )
     end
   end
 
@@ -93,6 +108,8 @@ module AdamasV2
           declaration,
           lexical_owner,
           source_event.lexical_owner_namespace_ref,
+          source_event.source_capture_event_ordinal,
+          source_event.project_source_capture_event_ordinal,
           source_event.full_source_event_ordinal,
           source_event.project_full_source_event_ordinal,
           source_event.syntax_kind,
@@ -110,7 +127,15 @@ module AdamasV2
         )
       end
       unknowns = nominal.source_declaration_unknowns.map do |source_unknown|
-        ProjectDeclarationUnknown.new(sources.handle(source_unknown.source_ref), source_unknown.reason)
+        lexical_owner = source_unknown.lexical_owner_ref.try { |ref| sources.handle(ref) }
+        ProjectDeclarationUnknown.new(
+          sources.handle(source_unknown.source_ref),
+          lexical_owner,
+          source_unknown.lexical_owner_namespace_ref,
+          source_unknown.source_capture_event_ordinal,
+          source_unknown.project_source_capture_event_ordinal,
+          source_unknown.reason
+        )
       end
       new(events, unknowns, nominal.source_declaration_coverage_state)
     end

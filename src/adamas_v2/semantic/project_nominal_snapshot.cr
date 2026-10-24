@@ -154,6 +154,8 @@ module AdamasV2
           owner,
           lexical_owner,
           namespace_ref,
+          source_declaration.source_capture_event_ordinal,
+          source_declaration.project_source_capture_event_ordinal,
           source_declaration.full_source_event_ordinal,
           source_declaration.project_full_source_event_ordinal,
           fact.syntax_kind,
@@ -172,7 +174,21 @@ module AdamasV2
       end
 
       source_declaration_unknowns = replay.source_unknowns.map do |unknown|
-        ProjectNominalSourceDeclarationUnknown.new(unknown.source_ref, unknown.reason)
+        namespace_slot_id = if lexical_owner = unknown.lexical_owner_ref
+                              slot_by_declaration[lexical_owner]?
+                            else
+                              NominalRegistrationReplay::ROOT_SLOT_ID
+                            end
+        raise ArgumentError.new("source Unknown owner has no canonical namespace") unless namespace_slot_id
+        namespace_ref = ProjectNominalNamespaceRef.new(identity, namespace_slot_id)
+        ProjectNominalSourceDeclarationUnknown.new(
+          unknown.source_ref,
+          unknown.lexical_owner_ref,
+          namespace_ref,
+          unknown.source_capture_event_ordinal,
+          unknown.project_source_capture_event_ordinal,
+          unknown.reason
+        )
       end
 
       events = replay.image.events.map do |event|

@@ -2,12 +2,16 @@ module AdamasV2
   private class ProjectNominalReplaySourceDeclaration
     getter fact : NominalCapturedSourceDeclarationFact
     getter source_ref : ProjectNominalNodeRef
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
     getter full_source_event_ordinal : Int32
     getter project_full_source_event_ordinal : Int64
 
     def initialize(
       @fact : NominalCapturedSourceDeclarationFact,
       @source_ref : ProjectNominalNodeRef,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
       @full_source_event_ordinal : Int32,
       @project_full_source_event_ordinal : Int64,
     )
@@ -17,8 +21,17 @@ module AdamasV2
   private class ProjectNominalReplaySourceUnknown
     getter source_ref : ProjectNominalNodeRef
     getter reason : ProjectDeclarationUnknownReason
+    getter lexical_owner_ref : ProjectNominalNodeRef?
+    getter source_capture_event_ordinal : Int32
+    getter project_source_capture_event_ordinal : Int64
 
-    def initialize(@source_ref : ProjectNominalNodeRef, @reason : ProjectDeclarationUnknownReason)
+    def initialize(
+      @source_ref : ProjectNominalNodeRef,
+      @reason : ProjectDeclarationUnknownReason,
+      @lexical_owner_ref : ProjectNominalNodeRef?,
+      @source_capture_event_ordinal : Int32,
+      @project_source_capture_event_ordinal : Int64,
+    )
     end
   end
 
@@ -119,6 +132,7 @@ module AdamasV2
       visited.add(root)
       project_event_ordinal = 0_i64
       project_full_source_event_ordinal = 0_i64
+      project_source_capture_event_ordinal = 0_i64
 
       until stack.empty?
         frame = stack.last
@@ -132,11 +146,26 @@ module AdamasV2
 
         event = events[frame.event_index]
         frame.event_index += 1
+        unless event.source_capture_event_ordinal == frame.event_index - 1
+          return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "unit source-capture ordinals are not contiguous")
+        end
+        return ProjectNominalReplayBudgetExceeded.new("project source-capture event budget exceeded during replay") if project_source_capture_event_ordinal >= budget.max_nodes
+        current_source_capture_ordinal = project_source_capture_event_ordinal
+        project_source_capture_event_ordinal += 1_i64
         if unknown = event.unknown
           unit = frame.unit
+          lexical_owner = if local_owner_ref = unknown.lexical_owner_ref
+                            owners[local_owner_ref]?
+                          end
+          if unknown.lexical_owner_ref && lexical_owner.nil?
+            return ProjectNominalReplayInvalid.new("UnknownOwnerMissing", "source Unknown lost its earlier lexical owner declaration")
+          end
           source_unknowns << ProjectNominalReplaySourceUnknown.new(
             ProjectNominalNodeRef.new(unit.captured.key, unit.captured.revision, unit.inventory.arena_id, unknown.node_ref),
-            unknown.reason
+            unknown.reason,
+            lexical_owner,
+            event.source_capture_event_ordinal,
+            current_source_capture_ordinal
           )
         elsif fact = event.declaration
           return ProjectNominalReplayBudgetExceeded.new("project full-source event budget exceeded during replay") if project_full_source_event_ordinal >= budget.max_nodes
@@ -155,7 +184,14 @@ module AdamasV2
           owners[local_ref] = qualified_ref
           source_ordinal = event.full_source_event_ordinal
           return ProjectNominalReplayInvalid.new("MalformedCapturedEvent", "source declaration has no full-source ordinal") unless source_ordinal
-          source_declarations << ProjectNominalReplaySourceDeclaration.new(fact, qualified_ref, source_ordinal, current_full_source_ordinal)
+          source_declarations << ProjectNominalReplaySourceDeclaration.new(
+            fact,
+            qualified_ref,
+            event.source_capture_event_ordinal,
+            current_source_capture_ordinal,
+            source_ordinal,
+            current_full_source_ordinal
+          )
 
           if nominal_fact = fact.nominal_fact
             return ProjectNominalReplayBudgetExceeded.new("project event budget exceeded during replay") if project_event_ordinal >= budget.max_events

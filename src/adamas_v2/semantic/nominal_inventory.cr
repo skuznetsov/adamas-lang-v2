@@ -98,8 +98,9 @@ module AdamasV2
   private class NominalCapturedSourceUnknownFact
     getter node_ref : NodeRef
     getter reason : ProjectDeclarationUnknownReason
+    getter lexical_owner_ref : NodeRef?
 
-    def initialize(@node_ref : NodeRef, @reason : ProjectDeclarationUnknownReason)
+    def initialize(@node_ref : NodeRef, @reason : ProjectDeclarationUnknownReason, @lexical_owner_ref : NodeRef?)
     end
   end
 
@@ -107,6 +108,7 @@ module AdamasV2
     getter declaration : NominalCapturedSourceDeclarationFact?
     getter require_ref : NodeRef?
     getter unknown : NominalCapturedSourceUnknownFact?
+    getter source_capture_event_ordinal : Int32
     getter full_source_event_ordinal : Int32?
     getter legacy_source_event_ordinal : Int32?
 
@@ -114,13 +116,15 @@ module AdamasV2
       @declaration : NominalCapturedSourceDeclarationFact?,
       @require_ref : NodeRef?,
       @unknown : NominalCapturedSourceUnknownFact?,
+      @source_capture_event_ordinal : Int32,
       @full_source_event_ordinal : Int32?,
       @legacy_source_event_ordinal : Int32?,
     )
       payload_count = (@declaration.nil? ? 0 : 1) + (@require_ref.nil? ? 0 : 1) + (@unknown.nil? ? 0 : 1)
       raise ArgumentError.new("captured source event must contain exactly one payload") unless payload_count == 1
+      raise ArgumentError.new("source-capture ordinal cannot be negative") if @source_capture_event_ordinal < 0
       if @unknown
-        raise ArgumentError.new("unknown source event cannot carry event ordinals") if @full_source_event_ordinal || @legacy_source_event_ordinal
+        raise ArgumentError.new("unknown source event cannot carry legacy/full-source ordinals") if @full_source_event_ordinal || @legacy_source_event_ordinal
       else
         raise ArgumentError.new("declaration or require source event must carry a full-source ordinal") unless @full_source_event_ordinal
       end
@@ -324,6 +328,11 @@ module AdamasV2
         raise ArgumentError.new("syntax tree source walk encountered a shared node reference") if visited.includes?(ref)
         visited.add(ref)
         node = @tree.resolve(ref)
+        unless source_inventory_kind_classified?(node.kind)
+          record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+          push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
+          next
+        end
         if mode.declaration_scope?
           case node.kind
           when .expressions?, .expressions_paren?, .nominal_body?, .enum_body?
@@ -334,7 +343,7 @@ module AdamasV2
             if child = node.children.first?
               stack << {child, lexical_owner, node.visibility, NominalSourceWalkMode::DeclarationScope}
             else
-              record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+              record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             end
           when .module_def?, .class_def?, .enum_def?
             ensure_capacity!(@max_events, @events.size.to_i64 + 1_i64)
@@ -358,20 +367,20 @@ module AdamasV2
               stack << {body_ref.not_nil!, lexical_owner, nil, NominalSourceWalkMode::NonDeclarationScan}
               push_children(stack, header_refs, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
             else
-              record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+              record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
               push_children(stack, children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
             end
           when .macro_expression?, .macro_output_expression?
-            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro)
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           when .call?, .call_with_block?, .include?
-            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedHook)
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedHook, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
-            record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope)
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           when .type_alias?, .assign?, .op_assign?, .multi_assign?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
-            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           else
             # Unknown nonterminal declaration-scope wrappers may contain
@@ -379,21 +388,22 @@ module AdamasV2
             # declaration scope. Inert leaves are fully accounted without facts.
             record_unknown(
               node.ref,
-              ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
+              ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax,
+              lexical_owner
             ) unless node.children.empty?
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           end
         else
           case node.kind
           when .macro_expression?, .macro_output_expression?
-            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro)
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           when .if?, .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
-            record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope)
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .type_alias?, .include?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
             reason = node.kind.include? || node.kind.require? ? ProjectDeclarationUnknownReason::UnexpandedHook : ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
-            record_unknown(node.ref, reason)
+            record_unknown(node.ref, reason, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan)
           else
             # The non-scope scan is solely a declaration/macro barrier scan;
@@ -407,9 +417,9 @@ module AdamasV2
       # producer is still an explicit barrier rather than an invisible fact.
       @nodes.each do |node|
         next if visited.includes?(node.ref)
-        next unless declaration_bearing_or_hook?(node.kind)
+        next unless declaration_bearing_or_hook?(node.kind) || !source_inventory_kind_classified?(node.kind)
         reason = node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
-        record_unknown(node.ref, reason)
+        record_unknown(node.ref, reason, nil)
       end
     end
 
@@ -419,7 +429,16 @@ module AdamasV2
       @require_refs << ref
       legacy_ordinal = next_source_event_ordinal
       @events << NominalCapturedEvent.new(nil, ref, legacy_ordinal)
-      append_source_event(NominalCapturedSourceEvent.new(nil, ref, nil, next_full_source_event_ordinal, legacy_ordinal))
+      append_source_event(
+        NominalCapturedSourceEvent.new(
+          nil,
+          ref,
+          nil,
+          next_source_capture_event_ordinal,
+          next_full_source_event_ordinal,
+          legacy_ordinal
+        )
+      )
     end
 
     private def append_declaration_event(fact : NominalCapturedSourceDeclarationFact, legacy_ordinal : Int32?) : Nil
@@ -428,6 +447,7 @@ module AdamasV2
           fact,
           nil,
           nil,
+          next_source_capture_event_ordinal,
           next_full_source_event_ordinal,
           legacy_ordinal
         )
@@ -440,13 +460,29 @@ module AdamasV2
       @source_events << event
     end
 
-    private def record_unknown(ref : NodeRef, reason : ProjectDeclarationUnknownReason) : Nil
+    private def record_unknown(
+      ref : NodeRef,
+      reason : ProjectDeclarationUnknownReason,
+      lexical_owner_ref : NodeRef?,
+    ) : Nil
       return if @source_unknown_refs.includes?(ref)
       node_limit = @max_nodes || @tree.node_count
       raise NominalInventoryBudgetExceeded.new if @source_events.size.to_i64 >= node_limit
       @source_unknown_refs.add(ref)
-      unknown = NominalCapturedSourceUnknownFact.new(ref, reason)
-      @source_events << NominalCapturedSourceEvent.new(nil, nil, unknown, nil, nil)
+      unknown = NominalCapturedSourceUnknownFact.new(ref, reason, lexical_owner_ref)
+      @source_events << NominalCapturedSourceEvent.new(
+        nil,
+        nil,
+        unknown,
+        next_source_capture_event_ordinal,
+        nil,
+        nil
+      )
+    end
+
+    private def next_source_capture_event_ordinal : Int32
+      raise NominalInventoryBudgetExceeded.new if @source_events.size >= Int32::MAX
+      @source_events.size.to_i32
     end
 
     private def declaration_bearing_or_hook?(kind : SyntaxNodeKind) : Bool
@@ -480,6 +516,123 @@ module AdamasV2
         SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign,
         SyntaxNodeKind::MultiAssign
+      )
+    end
+
+    # This is an exhaustive accounting list, not a syntax admission list. A
+    # future SyntaxNodeKind is unclassified until this collector decides how
+    # the source walk accounts for it; the walk then emits Unknown even when
+    # that node is a leaf.
+    private def source_inventory_kind_classified?(kind : SyntaxNodeKind) : Bool
+      kind.in?(
+        SyntaxNodeKind::Nop,
+        SyntaxNodeKind::Expressions,
+        SyntaxNodeKind::ExpressionsParen,
+        SyntaxNodeKind::NumberLiteral,
+        SyntaxNodeKind::Var,
+        SyntaxNodeKind::Call,
+        SyntaxNodeKind::CallWithBlock,
+        SyntaxNodeKind::Block,
+        SyntaxNodeKind::Assign,
+        SyntaxNodeKind::OpAssign,
+        SyntaxNodeKind::ClassVariable,
+        SyntaxNodeKind::BoolLiteral,
+        SyntaxNodeKind::If,
+        SyntaxNodeKind::While,
+        SyntaxNodeKind::FunctionDef,
+        SyntaxNodeKind::FunctionSignature,
+        SyntaxNodeKind::Parameter,
+        SyntaxNodeKind::TypeName,
+        SyntaxNodeKind::FunctionBody,
+        SyntaxNodeKind::StringLiteral,
+        SyntaxNodeKind::Require,
+        SyntaxNodeKind::Path,
+        SyntaxNodeKind::PathSegment,
+        SyntaxNodeKind::TypeParameterList,
+        SyntaxNodeKind::TypeParameter,
+        SyntaxNodeKind::NominalBody,
+        SyntaxNodeKind::EnumBody,
+        SyntaxNodeKind::EnumMember,
+        SyntaxNodeKind::ModuleDef,
+        SyntaxNodeKind::ClassDef,
+        SyntaxNodeKind::EnumDef,
+        SyntaxNodeKind::VisibilityModifier,
+        SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::ReadInstanceVar,
+        SyntaxNodeKind::TypeDeclaration,
+        SyntaxNodeKind::TypedLocalDeclaration,
+        SyntaxNodeKind::MethodDef,
+        SyntaxNodeKind::MethodSignature,
+        SyntaxNodeKind::MethodParameter,
+        SyntaxNodeKind::InstanceVariableParameter,
+        SyntaxNodeKind::MethodBody,
+        SyntaxNodeKind::Unless,
+        SyntaxNodeKind::Or,
+        SyntaxNodeKind::Return,
+        SyntaxNodeKind::MethodSelfReceiver,
+        SyntaxNodeKind::SelfType,
+        SyntaxNodeKind::And,
+        SyntaxNodeKind::Ternary,
+        SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::NilLiteral,
+        SyntaxNodeKind::ParameterDefault,
+        SyntaxNodeKind::NilPredicate,
+        SyntaxNodeKind::NilableCast,
+        SyntaxNodeKind::ShorthandBlock,
+        SyntaxNodeKind::ImplicitBlockReceiver,
+        SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::Case,
+        SyntaxNodeKind::WhenArm,
+        SyntaxNodeKind::WhenHeader,
+        SyntaxNodeKind::WhenBody,
+        SyntaxNodeKind::ElseArm,
+        SyntaxNodeKind::UnionType,
+        SyntaxNodeKind::GroupedType,
+        SyntaxNodeKind::Not,
+        SyntaxNodeKind::HashLiteral,
+        SyntaxNodeKind::ArrayLiteral,
+        SyntaxNodeKind::IsAPredicate,
+        SyntaxNodeKind::CharLiteral,
+        SyntaxNodeKind::MethodKeywordSeparator,
+        SyntaxNodeKind::ProcLiteral,
+        SyntaxNodeKind::ProcLiteralArrow,
+        SyntaxNodeKind::ProcLiteralParameter,
+        SyntaxNodeKind::ProcLiteralBody,
+        SyntaxNodeKind::Break,
+        SyntaxNodeKind::Next,
+        SyntaxNodeKind::NamedArgument,
+        SyntaxNodeKind::TypeAlias,
+        SyntaxNodeKind::BeginRescue,
+        SyntaxNodeKind::RescueArm,
+        SyntaxNodeKind::RescueTypeList,
+        SyntaxNodeKind::RangeLiteral,
+        SyntaxNodeKind::TupleLiteral,
+        SyntaxNodeKind::GenericApplication,
+        SyntaxNodeKind::MethodBlockParameter,
+        SyntaxNodeKind::ProcType,
+        SyntaxNodeKind::ProcTypeInputs,
+        SyntaxNodeKind::NamedTypeArgument,
+        SyntaxNodeKind::WhenImplicitReceiver,
+        SyntaxNodeKind::Include,
+        SyntaxNodeKind::SymbolLiteral,
+        SyntaxNodeKind::WildcardType,
+        SyntaxNodeKind::Yield,
+        SyntaxNodeKind::BeginEnsure,
+        SyntaxNodeKind::EnsureArm,
+        SyntaxNodeKind::Cast,
+        SyntaxNodeKind::NonemptyArrayLiteral,
+        SyntaxNodeKind::NonemptyHashLiteral,
+        SyntaxNodeKind::InterpolatedString,
+        SyntaxNodeKind::StringInterpolationText,
+        SyntaxNodeKind::StringInterpolationExpression,
+        SyntaxNodeKind::ExceptionHandler,
+        SyntaxNodeKind::ExceptionElseArm,
+        SyntaxNodeKind::ExceptionEnsureArm,
+        SyntaxNodeKind::Until,
+        SyntaxNodeKind::MultiAssign,
+        SyntaxNodeKind::PointerOf,
+        SyntaxNodeKind::MacroExpression,
+        SyntaxNodeKind::MacroOutputExpression
       )
     end
 
