@@ -133,6 +133,7 @@ module AdamasV2
         source_member = @if_chain_source_index.not_nil!.member_at(node.span.start_byte)
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
+      validate_forall_type_parameter_ownership!(parent_index)
       validate_method_signature_body_separators!
       MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
 
@@ -489,7 +490,7 @@ module AdamasV2
       when .function_signature?
         !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
-        !children.empty? && slot == children.size - 1 && valid_method_signature_owner?(owner_index, parent_index)
+        slot == method_signature_result_index(owner) && valid_method_signature_owner?(owner_index, parent_index)
       when .type_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .typed_local_declaration?
@@ -572,14 +573,43 @@ module AdamasV2
     end
 
     private def method_signature_parameter_limit(signature : SyntaxNode) : Int32
-      last_ref = signature.children.last?
-      has_result = if last_ref
-                     @nodes[last_ref.index.to_i32].kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-                       SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::SelfType)
-                   else
-                     false
-                   end
-      signature.children.size - (has_result ? 1 : 0)
+      result_index = method_signature_result_index(signature)
+      result_index || method_signature_content_limit(signature)
+    end
+
+    private def method_signature_content_limit(signature : SyntaxNode) : Int32
+      signature.children.size - (method_signature_forall_list_index(signature) ? 1 : 0)
+    end
+
+    private def method_signature_forall_list_index(signature : SyntaxNode) : Int32?
+      last = signature.children.size - 1
+      return nil if last < 0
+      @nodes[signature.children[last].index.to_i32].kind.forall_type_parameter_list? ? last : nil
+    end
+
+    private def method_signature_result_index(signature : SyntaxNode) : Int32?
+      content_limit = method_signature_content_limit(signature)
+      candidate = content_limit - 1
+      return nil if candidate < 0
+      kind = @nodes[signature.children[candidate].index.to_i32].kind
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::SelfType) ? candidate : nil
+    end
+
+    private def validate_forall_type_parameter_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.forall_type_parameter_list?
+        owner_index = parent_index[index]?
+        unless owner_index && owner_index >= 0
+          raise ArgumentError.new("ForallTypeParameterList requires one MethodSignature owner")
+        end
+        owner = @nodes[owner_index]
+        slot = owner.children.index(node.ref)
+        unless owner.kind.method_signature? && slot == owner.children.size - 1 &&
+               valid_method_signature_owner?(owner_index, parent_index)
+          raise ArgumentError.new("ForallTypeParameterList must be the final child of an owned MethodSignature")
+        end
+      end
     end
 
     private def valid_method_signature_owner?(signature_index : Int32, parent_index : Array(Int32)) : Bool
@@ -828,8 +858,9 @@ module AdamasV2
             validate_self_parameter_owner!(index, owner_index, parent_index)
           else
             signature_index = owner_index
-            unless signature_index >= 0 && @nodes[signature_index].kind.method_signature? &&
-                   @nodes[signature_index].children.last? == node.ref
+            signature = signature_index >= 0 ? @nodes[signature_index] : nil
+            unless signature && signature.kind.method_signature? &&
+                   method_signature_result_index(signature) == signature.children.index(node.ref)
               raise ArgumentError.new("SelfType must be a MethodParameter restriction or final MethodSignature result")
             end
             method_index = parent_index[signature_index]
@@ -917,15 +948,15 @@ module AdamasV2
         raise ArgumentError.new("receiver-bearing MethodDef requires a MethodSignature")
       end
 
-      parameter_limit = method_signature_parameter_limit(signature)
-      if parameter_limit < signature.children.size
-        result = @nodes[signature.children.last.index.to_i32]
+      if result_index = method_signature_result_index(signature)
+        result = @nodes[signature.children[result_index].index.to_i32]
         unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
                  SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
           raise ArgumentError.new("receiver-bearing MethodDef result must be a recursive type or SelfType")
         end
       end
 
+      parameter_limit = method_signature_parameter_limit(signature)
       parameter_refs = signature.children[0...parameter_limit]
       parameter_refs.each do |parameter_ref|
         parameter = @nodes[parameter_ref.index.to_i32]

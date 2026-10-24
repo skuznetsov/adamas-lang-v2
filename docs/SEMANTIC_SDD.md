@@ -277,3 +277,21 @@ Before implementing semantic behavior, validate the pinned source rules for alia
 
 - [Compiler + LSP Frontier SDD](FRONTIER_SDD.md): goals, shared laws, first bounded slice, and roadmap.
 - [Frontend and Project Snapshot SDD](FRONTEND_SDD.md): source revisions, syntax ownership, input capture, LSP lifecycle, and publication.
+
+### Method-level `forall` is a declaration fact, not an inference rule
+
+`ProjectDeclarationInventory` now carries an optional, snapshot-qualified
+`callable_forall_list` handle for a method-owned `ForallTypeParameterList`. It
+is separate from `generic_parameter_list`, which describes a nominal owner.
+`ProjectNominalIndexSnapshot` qualifies the source reference, and the existing
+source validators authenticate the list's ordered unique names and exact
+header layout. This fact is enough to keep generic callables out of existing
+nongeneric candidate/native lanes; it does not bind type variables or imply a
+usable specialization.
+
+A root call to such a declaration remains a recorded `UnexpandedHook` unknown
+and keeps declaration-inventory coverage partial. Method-level forall syntax
+therefore adds no generic inference, method-body checking, generic native
+execution, or bootstrap/S1 support. A newline-before-`forall` typing result
+from the pinned oracle is not evidence that its parser rejects that source
+layout.

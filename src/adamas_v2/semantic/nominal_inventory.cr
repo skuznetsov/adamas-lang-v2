@@ -66,6 +66,7 @@ module AdamasV2
     getter signature_ref : NodeRef?
     getter receiver_ref : NodeRef?
     getter generic_parameter_list_ref : NodeRef?
+    getter callable_forall_list_ref : NodeRef?
     getter nominal_fact : NominalDeclarationFact?
 
     @name : String
@@ -85,6 +86,7 @@ module AdamasV2
       @signature_ref : NodeRef?,
       @receiver_ref : NodeRef?,
       @generic_parameter_list_ref : NodeRef?,
+      @callable_forall_list_ref : NodeRef?,
       @nominal_fact : NominalDeclarationFact?,
     )
       @name = String.new(name.to_slice)
@@ -690,6 +692,7 @@ module AdamasV2
         SyntaxNodeKind::PathSegment,
         SyntaxNodeKind::TypeParameterList,
         SyntaxNodeKind::TypeParameter,
+        SyntaxNodeKind::ForallTypeParameterList,
         SyntaxNodeKind::NominalBody,
         SyntaxNodeKind::EnumBody,
         SyntaxNodeKind::EnumMember,
@@ -815,6 +818,11 @@ module AdamasV2
                                    else
                                      node.children.find { |child_ref| @tree.resolve(child_ref).kind.type_parameter_list? }
                                    end
+      callable_forall_list_ref = if signature = signature_ref
+                                   @tree.resolve(signature).children.find do |child_ref|
+                                     @tree.resolve(child_ref).kind.forall_type_parameter_list?
+                                   end
+                                 end
       name_path_ref = nominal_fact.try(&.name_path_ref)
       name = if nominal_fact
                nominal_fact.path.names.join("::")
@@ -844,6 +852,7 @@ module AdamasV2
         signature_ref,
         receiver_ref,
         generic_parameter_list_ref,
+        callable_forall_list_ref,
         nominal_fact
       )
     end

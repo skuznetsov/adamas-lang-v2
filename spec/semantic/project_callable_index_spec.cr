@@ -206,6 +206,59 @@ describe "ProjectCallableIndex exact typed selection" do
     end
   end
 
+  it "keeps root forall candidates unknown while the nongeneric control remains selectable" do
+    generic_workspace = ProjectCallableIndexSpecWorkspace.new
+    fixed_workspace = ProjectCallableIndexSpecWorkspace.new
+    begin
+      generic_workspace.write("root.cr", <<-CR)
+        def identity(value : T) : T forall T
+          value
+        end
+        identity(41)
+        CR
+      fixed_workspace.write("root.cr", <<-CR)
+        def identity(value : ::Int32) : ::Int32
+          value
+        end
+        identity(41)
+        CR
+
+      generic_parsed = project_callable_capture(generic_workspace)
+      fixed_parsed = project_callable_capture(fixed_workspace)
+      project_callable_assert_ready(generic_parsed)
+      project_callable_assert_ready(fixed_parsed)
+      generic_snapshot = project_callable_snapshot(generic_parsed)
+      fixed_snapshot = project_callable_snapshot(fixed_parsed)
+      generic_index = AdamasV2::ProjectCallableIndex.from_snapshot(generic_snapshot)
+      fixed_index = AdamasV2::ProjectCallableIndex.from_snapshot(fixed_snapshot)
+      generic_site = generic_index.inventory.call_sites.find { |site| site.name == "identity" }.not_nil!
+      fixed_site = fixed_index.inventory.call_sites.find { |site| site.name == "identity" }.not_nil!
+
+      generic_site.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      generic = generic_index.lookup_for_batch(
+        generic_site,
+        [AdamasV2::ProjectCallableScalarType::Int32]
+      )
+      generic.should be_a(AdamasV2::ProjectCallableLookupUnknown)
+      generic.as(AdamasV2::ProjectCallableLookupUnknown).reason.should eq(
+        AdamasV2::ProjectCallableUnknownReason::UnsupportedCandidate
+      )
+
+      fixed_site.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      fixed = fixed_index.lookup_for_batch(
+        fixed_site,
+        [AdamasV2::ProjectCallableScalarType::Int32]
+      )
+      fixed.should be_a(AdamasV2::ProjectCallableLookupFound)
+      fixed.as(AdamasV2::ProjectCallableLookupFound).result_type.should eq(
+        AdamasV2::ProjectCallableScalarType::Int32
+      )
+    ensure
+      generic_workspace.remove
+      fixed_workspace.remove
+    end
+  end
+
   it "returns a bounded known no-match, not an Unknown, for a fully known type mismatch" do
     workspace = ProjectCallableIndexSpecWorkspace.new
     begin

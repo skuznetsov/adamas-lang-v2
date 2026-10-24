@@ -20,6 +20,7 @@ module AdamasV2
     getter signature : ProjectHirNodeHandle?
     getter receiver : ProjectHirNodeHandle?
     getter generic_parameter_list : ProjectHirNodeHandle?
+    getter callable_forall_list : ProjectHirNodeHandle?
 
     @name : String
 
@@ -43,6 +44,7 @@ module AdamasV2
       @signature : ProjectHirNodeHandle?,
       @receiver : ProjectHirNodeHandle?,
       @generic_parameter_list : ProjectHirNodeHandle?,
+      @callable_forall_list : ProjectHirNodeHandle?,
     )
       raise ArgumentError.new("declaration inventory name must be nonempty") if name.empty?
       @name = String.new(name.to_slice)
@@ -109,6 +111,7 @@ module AdamasV2
         signature = source_event.signature_ref.try { |ref| sources.handle(ref) }
         receiver = source_event.receiver_ref.try { |ref| sources.handle(ref) }
         generic_parameter_list = source_event.generic_parameter_list_ref.try { |ref| sources.handle(ref) }
+        callable_forall_list = source_event.callable_forall_list_ref.try { |ref| sources.handle(ref) }
         ProjectDeclarationEvent.new(
           declaration,
           lexical_owner,
@@ -128,7 +131,8 @@ module AdamasV2
           name_path,
           signature,
           receiver,
-          generic_parameter_list
+          generic_parameter_list,
+          callable_forall_list
         )
       end
       unknowns = nominal.source_declaration_unknowns.map do |source_unknown|

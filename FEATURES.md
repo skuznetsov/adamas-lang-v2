@@ -464,5 +464,15 @@ Bounded native instance compilation is **VERIFIED within the measured source-to-
   boundary are recorded in the [frontier SDD](docs/FRONTIER_SDD.md) and
   [bootstrap SDD](docs/BOOTSTRAP_SDD.md).
 
+- Method-level `forall` headers now retain an ordered source-owned type-variable
+  list across root, nominal, and abstract method syntax. Snapshot-qualified
+  declaration handles keep it distinct from owner generics. Calls remain behind
+  the existing `UnexpandedHook` unknown barrier; callable selection and the
+  legacy native instance lane continue to refuse generic methods. This is a
+  syntax/source-fact increment only: it adds no type-variable inference, body
+  checking, generic native execution, or S1/bootstrap support. See the
+  [compositional grammar SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#method-level-forall-source-facts-bounded-syntax-only)
+  and [semantic SDD](docs/SEMANTIC_SDD.md#method-level-forall-is-a-declaration-fact-not-an-inference-rule).
+
 Update this inventory when a capability is admitted by a later implementation
 commit, keeping its level and evidence scope explicit.

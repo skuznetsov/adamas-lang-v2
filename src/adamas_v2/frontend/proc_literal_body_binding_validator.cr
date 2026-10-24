@@ -608,7 +608,7 @@ module AdamasV2
         walk_proc_exception_handler(node, diagnostic_prefix)
       when .begin_expression?
         walk_proc_begin_expression(node, diagnostic_prefix)
-      when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
+      when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?, .forall_type_parameter_list?
         # Type operands are not lexical value reads.
       else
         node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }

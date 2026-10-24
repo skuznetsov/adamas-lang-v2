@@ -110,6 +110,7 @@ module AdamasV2
     MacroOutputExpression
     BeginExpression
     AbstractMethodDef
+    ForallTypeParameterList
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

@@ -514,6 +514,13 @@ module AdamasV2
         unless signature.kind.method_signature? && method_body.kind.method_body?
           raise refusal("UnsupportedInstanceMethodShape", "instance method signature/body shape is unsupported", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref))
         end
+        method_handle = @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref)
+        method_event = @bridge.hir_snapshot.nominal_index.source_declaration_events.find do |candidate|
+          candidate.source_ref == method_handle.source_ref
+        end || raise refusal("MissingMethodSourceFact", "instance method has no exact captured declaration event", method_handle)
+        if method_event.callable_forall_list_ref
+          raise refusal("GenericMethodUnsupported", "method-level forall signatures are outside the instance profile", method_handle)
+        end
         parameters, result_type = parse_signature(origin, signature, member.name.not_nil!)
         resolution_key = {member.name.not_nil!, parameters.size}
         unless method_resolution_keys.add?(resolution_key)

@@ -172,7 +172,8 @@ module AdamasV2
           fact.name_path_ref.try { |ref| qualify(unit, ref) },
           fact.signature_ref.try { |ref| qualify(unit, ref) },
           fact.receiver_ref.try { |ref| qualify(unit, ref) },
-          fact.generic_parameter_list_ref.try { |ref| qualify(unit, ref) }
+          fact.generic_parameter_list_ref.try { |ref| qualify(unit, ref) },
+          fact.callable_forall_list_ref.try { |ref| qualify(unit, ref) }
         )
       end
 

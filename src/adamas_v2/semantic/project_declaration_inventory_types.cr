@@ -63,6 +63,7 @@ module AdamasV2
     getter signature_ref : ProjectNominalNodeRef?
     getter receiver_ref : ProjectNominalNodeRef?
     getter generic_parameter_list_ref : ProjectNominalNodeRef?
+    getter callable_forall_list_ref : ProjectNominalNodeRef?
 
     @name : String
 
@@ -86,6 +87,7 @@ module AdamasV2
       @signature_ref : ProjectNominalNodeRef?,
       @receiver_ref : ProjectNominalNodeRef?,
       @generic_parameter_list_ref : ProjectNominalNodeRef?,
+      @callable_forall_list_ref : ProjectNominalNodeRef?,
     )
       @name = String.new(name.to_slice)
     end

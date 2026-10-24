@@ -271,8 +271,14 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
-      has_result = children.last?.try { |child| child.kind.self_type? || type_node?(child.kind) } || false
-      elements = has_result ? children[0...-1] : children
+      forall = children.last?.try { |child| child if child.kind.forall_type_parameter_list? }
+      content_count = children.size - (forall ? 1 : 0)
+      result_index = if content_count > 0 && method_result_type?(children[content_count - 1].kind)
+                       content_count - 1
+                     end
+      result = result_index.try { |index| children[index] }
+      parameter_count = content_count - (result ? 1 : 0)
+      elements = children[0...parameter_count]
       return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
                             SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter))
       block_parameters = elements.select(&.kind.method_block_parameter?)
@@ -315,10 +321,9 @@ module AdamasV2
       end
       has_untyped = parameter_facts.any?(&.untyped?)
       return false if has_untyped && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
-      result = has_result ? children.last : nil
 
       if span.start_byte == span.end_byte
-        return parameters.empty? && result.nil?
+        return parameters.empty? && result.nil? && forall.nil?
       end
 
       if @revision.byte_at(span.start_byte) == '('.ord.to_u8
@@ -327,14 +332,32 @@ module AdamasV2
         if result
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
-          return horizontal_only?(colon + 1, result.span.start_byte) && result.span.end_byte == span.end_byte
+          return false unless horizontal_only?(colon + 1, result.span.start_byte)
+          return valid_method_forall_suffix?(span, result.span.end_byte, forall)
         end
-        return closing.end_byte == span.end_byte
+        return forall ? valid_method_forall_suffix?(span, closing.end_byte, forall) : closing.end_byte == span.end_byte
       end
 
-      return false unless parameters.empty? && result
-      return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8 && result.span.end_byte == span.end_byte
-      horizontal_only?(span.start_byte + 1, result.span.start_byte)
+      return false unless parameters.empty?
+      if result
+        return false unless @revision.byte_at(span.start_byte) == ':'.ord.to_u8
+        return false unless horizontal_only?(span.start_byte + 1, result.span.start_byte)
+        valid_method_forall_suffix?(span, result.span.end_byte, forall)
+      elsif forall
+        span.start_byte == forall.span.start_byte && forall.span.end_byte == span.end_byte
+      else
+        false
+      end
+    end
+
+    private def valid_method_forall_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?) : Bool
+      return previous_end == span.end_byte unless forall
+      @layout.line_terminator_free?(previous_end, forall.span.start_byte) &&
+        horizontal_only?(previous_end, forall.span.start_byte) && forall.span.end_byte == span.end_byte
+    end
+
+    private def method_result_type?(kind : SyntaxNodeKind) : Bool
+      kind.self_type? || type_node?(kind)
     end
 
     private def valid_required_default_order?(parameters : Array(MethodParameterFact)) : Bool

@@ -42,7 +42,7 @@ module AdamasV2
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
 
-      typed_profile = !header.opening.nil? && !header.result_type.nil? &&
+      typed_profile = header.forall_type_parameters.nil? && !header.opening.nil? && !header.result_type.nil? &&
                       header.parameters.all? do |parameter|
                         parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
                           parameter.default_value.nil? && parameter.special_node.nil? &&
@@ -129,6 +129,7 @@ module AdamasV2
       end
       signature_children = parameters
       signature_children << header.result_type.not_nil! if header.result_type
+      signature_children << header.forall_type_parameters.not_nil! if header.forall_type_parameters
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
       finish_root_callable(open, name, signature, SyntaxNodeKind::MethodBody, function_definition: false)
     end

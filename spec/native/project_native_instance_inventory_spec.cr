@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/adamas_v2"
+require "../support/native_instance_bridge"
 
 private BASIC_FIXTURE_ROOT            = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
 private CELL_PROJECT                  = BASIC_FIXTURE_ROOT
@@ -150,5 +151,26 @@ describe "project native instance inventory" do
     result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
     result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected)
     result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("MultipleInitializersUnsupported")
+  end
+
+  it "refuses an unused method forall even when its concrete scalar signature fits the native lane" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-forall") do |project|
+      File.write(File.join(project, "main.cr"), <<-CR)
+        class GenericMethodProbe
+          def read(value : ::Int32) : ::Int32 forall T
+            value
+          end
+        end
+        CR
+
+      pin = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      pin[:success].should be_true, pin[:stderr]
+
+      origins = capture_instance_project(project, "main.cr")
+      result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+      result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected)
+      rejected = result.as(AdamasV2::ProjectNativeInstanceInventoryRejected)
+      rejected.code.should eq("GenericMethodUnsupported")
+    end
   end
 end

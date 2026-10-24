@@ -141,7 +141,7 @@ module AdamasV2
       parsed_candidates = [] of ProjectCallableCandidate
       explicit_self_candidates.each do |event|
         return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.visibility.public?
-        return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.generic_parameter_list.nil?
+        return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.generic_parameter_list.nil? && event.callable_forall_list.nil?
         return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless direct_method_member?(event, owner_slot)
         candidate = candidate_for(event)
         return unknown(ProjectCallableUnknownReason::UnsupportedTypeIdentity) unless candidate
@@ -324,7 +324,8 @@ module AdamasV2
       return false unless event && event.not_nil!.callable_owner_category.nominal? &&
                           event.not_nil!.declaration_kind.method? && event.not_nil!.syntax_kind.method_def? &&
                           event.not_nil!.receiver_category.explicit_self? && event.not_nil!.visibility.public? &&
-                          event.not_nil!.generic_parameter_list.nil? && event.not_nil!.lexical_owner.try(&.source_ref) == owner.source_ref &&
+                          event.not_nil!.generic_parameter_list.nil? && event.not_nil!.callable_forall_list.nil? &&
+                          event.not_nil!.lexical_owner.try(&.source_ref) == owner.source_ref &&
                           event.not_nil!.callable_owner_category == site.enclosing_callable_category &&
                           direct_method_member?(event.not_nil!, owner_slot.not_nil!)
 
@@ -367,7 +368,8 @@ module AdamasV2
       candidates = [] of ProjectCallableCandidate
       explicit_self.each do |event|
         return unknown(ProjectCallableUnknownReason::UnsupportedCandidate) unless event.visibility.public? &&
-                                                                                  event.generic_parameter_list.nil? && direct_method_member?(event, owner_slot.not_nil!)
+                                                                                  event.generic_parameter_list.nil? && event.callable_forall_list.nil? &&
+                                                                                  direct_method_member?(event, owner_slot.not_nil!)
         candidate = candidate_for(event)
         return unknown(ProjectCallableUnknownReason::UnsupportedTypeIdentity) unless candidate
         candidates << candidate.not_nil!
@@ -642,7 +644,7 @@ module AdamasV2
     private def root_callable_event?(event : ProjectDeclarationEvent, root_namespace : ProjectNominalNamespaceRef) : Bool
       return false unless event.callable_owner_category.root? && event.lexical_owner.nil? &&
                           event.lexical_owner_namespace.id == root_namespace.id && event.visibility.public? &&
-                          event.generic_parameter_list.nil?
+                          event.generic_parameter_list.nil? && event.callable_forall_list.nil?
       (event.declaration_kind.function? && event.syntax_kind.function_def? && event.receiver_category.none?) ||
         (event.declaration_kind.method? && event.syntax_kind.method_def? && event.receiver_category.none?)
     end

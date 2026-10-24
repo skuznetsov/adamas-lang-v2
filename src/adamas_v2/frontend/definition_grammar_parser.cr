@@ -19,6 +19,7 @@ module AdamasV2
     getter parameters : Array(DefinitionParameterParts)
     getter result_colon : ParseToken?
     getter result_type : NodeRef?
+    getter forall_type_parameters : NodeRef?
     getter signature_span : SourceSpan
 
     def initialize(
@@ -28,6 +29,7 @@ module AdamasV2
       @parameters : Array(DefinitionParameterParts),
       @result_colon : ParseToken?,
       @result_type : NodeRef?,
+      @forall_type_parameters : NodeRef?,
       @signature_span : SourceSpan,
     )
     end
@@ -86,8 +88,22 @@ module AdamasV2
         @session.skip_horizontal_and_comments
       end
 
-      signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) || name.span.end_byte
-      signature_end = result_type.try { |ref| @session.span_for(ref).end_byte } || closing.try(&.span.end_byte) || signature_start
+      forall_type_parameters : NodeRef? = nil
+      if forall_keyword = @session.current_token
+        if forall_keyword.kind.identifier? && forall_keyword.value == "forall"
+          header_end = result_type.try { |ref| @session.span_for(ref).end_byte } ||
+                       closing.try(&.span.end_byte) || name.span.end_byte
+          if SyntaxSourceLayout.new(@session.revision).line_terminator_free?(header_end, forall_keyword.span.start_byte)
+            forall_type_parameters = parse_forall_type_parameter_list!(forall_keyword)
+            @session.skip_horizontal_and_comments
+          end
+        end
+      end
+
+      signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) ||
+                        forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
+      signature_end = forall_type_parameters.try { |ref| @session.span_for(ref).end_byte } ||
+                      result_type.try { |ref| @session.span_for(ref).end_byte } || closing.try(&.span.end_byte) || signature_start
       DefinitionHeaderParts.new(
         prefix,
         opening,
@@ -95,7 +111,47 @@ module AdamasV2
         parameters,
         result_colon,
         result_type,
+        forall_type_parameters,
         @session.source_span(signature_start, signature_end)
+      )
+    end
+
+    private def parse_forall_type_parameter_list!(keyword : ParseToken) : NodeRef
+      @session.consume_item
+      @session.skip_horizontal_space
+      parameters = [] of NodeRef
+      names = Set(String).new
+
+      loop do
+        token = @session.current_token
+        unless token
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a type parameter after 'forall'")
+        end
+        unless token.kind.constant?
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "forall parameters must be constant identifiers")
+        end
+        unless names.add?(token.value)
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "duplicate forall type parameter #{token.value}")
+        end
+        @session.consume_item
+        parameters << @session.append(SyntaxNodeKind::TypeParameter, token.span, name: token.value)
+        @session.skip_horizontal_space
+        following = @session.current_item
+        if comma = following.as?(ParseToken)
+          break unless comma.kind.comma?
+          @session.consume_item
+          @session.skip_horizontal_space
+        else
+          break
+        end
+      end
+
+      last = parameters.last? || raise ArgumentError.new("forall type-parameter list cannot be empty")
+      @session.append(
+        SyntaxNodeKind::ForallTypeParameterList,
+        @session.source_span(keyword.span.start_byte, @session.span_for(last).end_byte),
+        children: parameters
       )
     end
 

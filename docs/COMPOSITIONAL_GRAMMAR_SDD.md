@@ -2733,3 +2733,28 @@ with the directly scoped regressions and ledger entry, while preserving the
 inventory Unknown guard. Evidence decays if nominal dispatch, shared assignment
 parsing, source-shape validation, inventory handling, pinned Crystal, or the
 tested source inputs change.
+
+## Method-level `forall` source facts (bounded syntax only)
+
+The shared definition-header grammar captures a same-header `forall` list for
+root, nominal, and abstract methods. The list is an ordered, unique sequence of
+constant-name leaves in a `ForallTypeParameterList`, attached as the final
+child of `MethodSignature`; source spans, keyword spelling, commas, and unique
+child ownership are validated. Eligible nongeneric typed root headers keep
+the legacy `FunctionDef` projection; forall-bearing root headers use the syntax-only
+`MethodDef`/`MethodSignature` projection. Nominal headers retain
+`MethodDef`/`MethodSignature`, and abstract headers retain
+`AbstractMethodDef`/`MethodSignature`. The nominal snapshot qualifies the list
+handle, and the declaration inventory exposes it
+as `callable_forall_list`, distinct from a nominal owner's generic parameter
+list.
+
+This admits parsing and source-qualified handles only. The callable index and
+legacy native instance lane continue to refuse method-level generic callables;
+a root invocation retains its `UnexpandedHook` unknown barrier and partial
+coverage. No type-variable substitution, generic inference, body typechecking,
+generic native lowering, or `S0 → S1 → S2 → S3` claim follows. In particular,
+a newline before `forall` is not asserted to be a parser rejection: the pinned
+probe only established an undefined-`T` typing failure for that arrangement.
+The focused source-fact tests cover missing/empty variables, list line breaks
+and comments, foreign handles, and misplaced list children.

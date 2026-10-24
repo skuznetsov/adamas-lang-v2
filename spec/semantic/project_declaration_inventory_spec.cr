@@ -160,6 +160,84 @@ describe "ProjectDeclarationInventory source facts" do
     end
   end
 
+  it "projects root and nominal callable forall handles without confusing owner generics" do
+    workspace = ProjectDeclarationInventorySpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        def identity(value : T) : T forall T
+          value
+        end
+        identity(1_i32)
+
+        class ForallContainer(T)
+          def echo(value : U) : U forall U
+            value
+          end
+        end
+        CR
+      parsed = project_declaration_inventory_capture(workspace)
+      snapshot = project_declaration_inventory_snapshot(parsed)
+      inventory = project_declaration_inventory_for(snapshot)
+
+      root_method = inventory.events.find do |event|
+        event.name == "identity" && event.declaration_kind.method?
+      end.not_nil!
+      root_method.syntax_kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+      root_method.callable_owner_category.should eq(AdamasV2::ProjectDeclarationCallableOwnerCategory::Root)
+      root_method.lexical_owner.should be_nil
+      root_method.generic_parameter_list.should be_nil
+      root_forall = root_method.callable_forall_list.not_nil!
+      root_forall_node = snapshot.resolve(root_forall)
+      root_forall_node.kind.should eq(AdamasV2::SyntaxNodeKind::ForallTypeParameterList)
+      root_forall_node.children.map { |ref| snapshot.tree_for(root_forall.source_ref.unit_key).resolve(ref).name.not_nil! }.should eq(["T"])
+      root_signature = snapshot.resolve(root_method.signature.not_nil!)
+      root_signature.children.last.should eq(root_forall.source_ref.node_ref)
+      snapshot.resolve(root_method.declaration).kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+
+      root_call = inventory.call_sites.find { |site| site.name == "identity" }.not_nil!
+      root_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      root_call.lexical_owner.should be_nil
+      root_call.enclosing_callable.should be_nil
+      root_call.source_capture_event_ordinal.should be > root_method.source_capture_event_ordinal
+      root_call.project_source_capture_event_ordinal.should be > root_method.project_source_capture_event_ordinal
+      root_call_node = snapshot.resolve(root_call.call)
+      root_call_node.kind.call?.should be_true
+      root_call_node.name.should eq("identity")
+      root_call.call.source_ref.unit_key.should eq(root_method.declaration.source_ref.unit_key)
+
+      nominal_owner = inventory.events.find do |event|
+        event.name == "ForallContainer" && event.declaration_kind.class?
+      end.not_nil!
+      nominal_method = inventory.events.find do |event|
+        event.name == "echo" && event.declaration_kind.method?
+      end.not_nil!
+      nominal_owner.generic_parameter_list.should_not be_nil
+      snapshot.resolve(nominal_owner.generic_parameter_list.not_nil!).kind.should eq(AdamasV2::SyntaxNodeKind::TypeParameterList)
+      nominal_method.lexical_owner.not_nil!.source_ref.should eq(nominal_owner.declaration.source_ref)
+      nominal_method.generic_parameter_list.should be_nil
+      nominal_forall = nominal_method.callable_forall_list.not_nil!
+      nominal_forall_node = snapshot.resolve(nominal_forall)
+      nominal_forall_node.kind.should eq(AdamasV2::SyntaxNodeKind::ForallTypeParameterList)
+      nominal_forall_node.children.map { |ref| snapshot.tree_for(nominal_forall.source_ref.unit_key).resolve(ref).name.not_nil! }.should eq(["U"])
+      nominal_signature = snapshot.resolve(nominal_method.signature.not_nil!)
+      nominal_signature.children.last.should eq(nominal_forall.source_ref.node_ref)
+      nominal_method.project_source_capture_event_ordinal.should be > nominal_owner.project_source_capture_event_ordinal
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      unknowns = inventory.unknowns
+      unknowns.size.should eq(1)
+      unknowns.first.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnexpandedHook)
+      unknowns.first.node.source_ref.should eq(root_call.call.source_ref)
+
+      stale_forall = root_forall
+      workspace.write("root.cr", "def replacement(value : ::Int32) : ::Int32\n  value\nend\n")
+      recaptured = project_declaration_inventory_capture(workspace)
+      fresh_snapshot = project_declaration_inventory_snapshot(recaptured)
+      expect_raises(ArgumentError) { fresh_snapshot.resolve(stale_forall) }
+    ensure
+      workspace.remove
+    end
+  end
+
   it "retains explicit-self receiver facts without charging callable events to the legacy budget" do
     workspace = ProjectDeclarationInventorySpecWorkspace.new
     begin

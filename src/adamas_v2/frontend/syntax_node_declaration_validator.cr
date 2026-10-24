@@ -71,6 +71,13 @@ module AdamasV2
                names.all? { |name| !name.nil? } && names.uniq.size == names.size && valid_delimited_name_list?(node.span, children, '(', ')')
           raise ArgumentError.new("TypeParameterList requires ordered type-parameter leaves in parentheses")
         end
+      when .forall_type_parameter_list?
+        names = children.map(&.name)
+        unless no_payload && no_declaration_metadata && no_call_metadata && children.size >= 1 &&
+               children.all?(&.kind.type_parameter?) && names.all? { |name| !name.nil? } &&
+               names.uniq.size == names.size && valid_forall_type_parameter_list?(node.span, children)
+          raise ArgumentError.new("ForallTypeParameterList requires ordered unique type-parameter leaves and exact source layout")
+        end
       when .nominal_body?
         unless no_payload && no_call_metadata && valid_nominal_body_members?(input, children) && valid_body_span?(node.span, children, nil)
           raise ArgumentError.new("NominalBody requires ordered nominal declaration children")
@@ -405,6 +412,32 @@ module AdamasV2
       end
       close = @layout.skip_horizontal_only(cursor, span.end_byte - 1)
       close == span.end_byte - 1
+    end
+
+    private def valid_forall_type_parameter_list?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      return false unless span.start_byte < span.end_byte && @layout.span_matches_at?(span.start_byte, "forall") &&
+                          @layout.line_terminator_free?(span.start_byte, span.end_byte)
+
+      cursor = span.start_byte + "forall".bytesize.to_i64
+      first = children.first
+      first_start = @layout.skip_horizontal_only(cursor, first.span.start_byte)
+      return false unless first_start && first_start == first.span.start_byte && first_start > cursor
+
+      children.each_with_index do |child, index|
+        name = child.name
+        return false unless name && valid_path_segment_spelling?(name) && @layout.span_matches?(child.span, name)
+        cursor = child.span.end_byte
+        if index < children.size - 1
+          comma = @layout.skip_horizontal_only(cursor, span.end_byte)
+          return false unless comma && comma < span.end_byte && @revision.byte_at(comma) == ','.ord.to_u8
+          cursor = comma + 1
+          following = children[index + 1]
+          start = @layout.skip_horizontal_only(cursor, following.span.start_byte)
+          return false unless start == following.span.start_byte
+        end
+      end
+
+      cursor == span.end_byte
     end
   end
 end
