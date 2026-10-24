@@ -56,21 +56,7 @@ module AdamasV2
     end
 
     def self.ordinary_expression_kind?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
-        SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::BoolLiteral,
-        SyntaxNodeKind::If, SyntaxNodeKind::Unless, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString,
-        SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
-        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
-        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::PointerOf,
-        SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
-        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
-        SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
-        SyntaxNodeKind::TypedLocalDeclaration,
-        SyntaxNodeKind::Yield)
+      ExpressionGrammar.ordinary_expression_kind?(kind)
     end
 
     # Range delimiters surround parse_or expressions. Keep this grammar

@@ -2456,3 +2456,33 @@ the exact nine Crystal paths recorded in the full receipt; the integrated full
 gate passed 3,888 examples with zero failures, errors, or pending on 2,607
 unchanged inputs. This selected AST-shape coverage is not whole-source AST
 parity. See the [focused output](</opt/mldata_ssd/adamas-v2/unary-tilde-v53-private-trial-20261024-01/workspace/focus-tilde-receiver-05/stdout.log>), [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `e916b2f1b085827bf6a4b03bbe2375a6b0aa4e253b02553c1b70de7cf2b3d8dd`), [root audit](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/root-post-execution-audit.json>) (SHA-256 `97bcf0f9719c42b89e5ac901d0dcf4e44ade4ac88bce31c6aaf13a56d4f27a35`), and [effective input manifest](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/effective-input-manifest.json>) (SHA-256 `d0d13fa81db307da79c96e48940fa109b0276db07aef15ff11eb21fc1f5ac8cf`). The bounded V53 parser-capture observation is recorded in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24); it does not establish full Crystal compatibility, source closure, or an Adamas compiler stage. Refresh after relevant parser, lexer, validator, test, pinned-tool, or input-map changes.
+
+## Shared delimited expression values (2026-10-24)
+
+**VERIFIED within the measured focused parser/source-ownership, formatter, pinned full-suite, and input-preservation scope.** Array and tuple
+children now use one `DelimitedExpressionGrammar` predicate built from the
+shared ordinary-expression category plus the legacy literal-only wrapper
+forms (`Expressions`, `ShorthandBlock`, `ImplicitBlockReceiver`, and
+`ProcLiteralArrow`). The measured `{{ ... }}` output wrapper is admitted as an
+expression value; `{% ... %}` control wrappers remain outside this delimited
+value rule. Macro marker, body-shape, and exact wrapper-ownership checks remain
+in force. The shared `ExpressionGrammar` also supplies the existing ordinary-
+expression predicate; array and tuple validators retain their distinct
+delimiter, source-gap, consumed-end, child-order, unique-ownership, and revision
+checks.
+
+Pinned Crystal 1.21.1 accepts array and tuple values containing `yield`, `if`,
+`begin`, `pointerof`, interpolation, `case`, and `{{1}}` inside an ordinary
+method. Pin represents the latter wrapper as `Crystal::MacroExpression`; this
+frontend represents `{{ ... }}` as `MacroOutputExpression`. The candidate
+previously raised `ArgumentError` for the authenticated output-wrapper child;
+after this extraction and scoped admission, the focused five-spec run covering
+delimited grammar, array/tuple ownership and source context, and macro-
+expression integrity passed 49 examples with zero failures, errors, or pending
+examples. Transfer forms remain tree-free Rejected and malformed delimiters
+remain tree-free Unsupported. This selected coverage does not establish full
+Pin AST parity, native support, source-closure improvement, or bootstrap
+progress. Refresh the focused checks when either expression category, literal
+validator, source layout, or ownership guard changes.
+
+The five-spec focus passed 49 examples; pinned Crystal formatting passed on the six changed Crystal paths; and the frozen full validation at `7f3fa68c1d0ca78c9a785d063eaec205e976f5d9+delimited-expression-grammar-overlay-01` returned 0 with 3,923 examples, zero failures/errors/pending, across 2,612 effective inputs. All input hashes matched before and after (both maps SHA-256 `eebbd20fe2c620b75693d6f1bbf4e816f0d7dc771b4bffb3e5073f8046d1c725`). The [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/delimited-expression-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `d70e1de414de6d743b5c5629356c3533ee053f4757f4440760fc513dbc108b41`) and [root audit](</Volumes/Nata's Data/MLData/adamas-v2/delimited-expression-full-validation-20261024-01/root-post-execution-audit.json>) (SHA-256 `a3cb00d55994456ff0ce13e343707824586781ce277069eb556dcfcd18fb7b00`) bind the gate. Full-suite stderr records an `ld64.lld` warning for the missing pinned Crystal `lib/crystal` search path; the suite still returned 0. This result adds no Pin-wide AST parity, native execution, source-closure, or S0–S3/bootstrap evidence.

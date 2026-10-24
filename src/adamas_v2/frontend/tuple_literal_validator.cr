@@ -54,20 +54,7 @@ module AdamasV2
     end
 
     private def tuple_element_kind?(kind : SyntaxNodeKind) : Bool
-      kind.in?(
-        SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral,
-        SyntaxNodeKind::Var, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::ClassVariable,
-        SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::NilPredicate,
-        SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
-        SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
-        SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ShorthandBlock,
-        SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
-        SyntaxNodeKind::TypedLocalDeclaration,
-        SyntaxNodeKind::OpAssign
-      )
+      DelimitedExpressionGrammar.value_kind?(kind)
     end
 
     private def valid_child_gaps?(children : Array(SyntaxNode)) : Bool
