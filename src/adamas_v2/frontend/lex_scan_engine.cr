@@ -906,6 +906,12 @@ module AdamasV2
         return
       end
 
+      if matches_ascii?(start, "&+")
+        @position += 2
+        add_token(LexTokenKind::WrappingPlus, "&+", start, @position)
+        return
+      end
+
       if unsupported_operator_at?(start)
         scan_unsupported(LexUnsupportedKind::Syntax)
         return
@@ -956,7 +962,7 @@ module AdamasV2
       matches_ascii?(position, "===") || matches_ascii?(position, "!==") ||
         matches_ascii?(position, "<=>") ||
         matches_ascii?(position, "<<<") || matches_ascii?(position, "<<-") ||
-        matches_ascii?(position, ">>>") || matches_ascii?(position, "&+") ||
+        matches_ascii?(position, ">>>") ||
         matches_ascii?(position, "&-") || matches_ascii?(position, "&*") ||
         matches_ascii?(position, "=>") ||
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||

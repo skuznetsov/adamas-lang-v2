@@ -646,12 +646,13 @@ describe AdamasV2::Lexer do
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
-      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&="}.includes?(operator)
+      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&=", "&+"}.includes?(operator)
         result.status.should eq(AdamasV2::LexStatus::Complete)
         token_kind = case operator
                      when "+=" then "PlusAssign"
                      when "-=" then "MinusAssign"
                      when "*=" then "StarAssign"
+                     when "&+" then "WrappingPlus"
                      else           "CompoundAssign"
                      end
         operator_end = 1_i64 + operator.bytesize.to_i64

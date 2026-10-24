@@ -126,6 +126,7 @@ module AdamasV2
                         LexTokenKind::FatArrow,
                         LexTokenKind::Plus,
                         LexTokenKind::Minus,
+                        LexTokenKind::WrappingPlus,
                         LexTokenKind::Dot,
                         LexTokenKind::InclusiveRangeDelimiter,
                         LexTokenKind::ExclusiveRangeDelimiter,

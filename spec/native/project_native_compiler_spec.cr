@@ -800,6 +800,35 @@ describe AdamasV2::ProjectScalarProgramLowerer do
       workspace.remove
     end
   end
+
+  it "keeps wrapping addition outside scalar project lowering after frontend admission" do
+    workspace = ProjectNativeCompilerWorkspace.new("two-unit-increment")
+    begin
+      File.write(
+        workspace.absolute("lib/increment.cr"),
+        "def increment(value : Int32) : Int32\n  value &+ 1\nend\n"
+      )
+      parsed = project_native_parse(workspace, "main.cr")
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      origins = project_native_seal(parsed)
+      helper_key = parsed.sources.units.keys.find { |key| key.uri.ends_with?("lib/increment.cr") }.not_nil!
+      helper = origins.origin_for(helper_key).not_nil!
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+
+      result = AdamasV2::ProjectScalarProgramLowerer.new(origins, inventory, origins.root_origin).lower
+      result.success?.should be_false
+      unavailable = result.unavailable.not_nil!
+      unavailable.reason.should eq(AdamasV2::ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable)
+      unavailable.caller_origin.same?(helper).should be_true
+      unavailable.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      unavailable.diagnostic.message.should eq("call form is outside the scalar slice")
+      range = unavailable.diagnostic.range.as(AdamasV2::SourceSpan)
+      range.validate_for!(helper.revision)
+      project_native_text(helper.revision, range).should eq("value &+ 1")
+    ensure
+      workspace.remove
+    end
+  end
 end
 
 describe AdamasV2::ProjectScalarProgramLowerer do

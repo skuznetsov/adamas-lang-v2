@@ -36,7 +36,7 @@ module AdamasV2
         operator = @session.current_token
         break unless operator
 
-        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus)
+        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::WrappingPlus)
           @session.consume_item
           @session.skip_horizontal_and_comments
           ensure_operand_after!(operator)
@@ -45,7 +45,8 @@ module AdamasV2
           right = @materialize.call(parse_product(context, expression_context), expression_context)
           left_span = @session.span_for(left)
           right_span = @session.span_for(right)
-          if @session.unparenthesized_command_call?(left) && left_span.end_byte < operator.span.start_byte &&
+          if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus) &&
+             @session.unparenthesized_command_call?(left) && left_span.end_byte < operator.span.start_byte &&
              operator.span.end_byte == right_span.start_byte
             @session.unsupported(operator.span, "signed argument call syntax is outside the method expression slice")
           end
@@ -197,7 +198,7 @@ module AdamasV2
         if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
-               LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
+               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
                LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
@@ -321,7 +322,7 @@ module AdamasV2
         if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
-               LexTokenKind::BitwiseAnd, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight, LexTokenKind::EqualEqual,
+               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight, LexTokenKind::EqualEqual,
                LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual,
                LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")

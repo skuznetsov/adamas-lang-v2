@@ -268,4 +268,69 @@ describe "shared binary operator tiers" do
       binary_operator_tier_text(result, call.span).should eq(expression)
     end
   end
+
+  it "places wrapping addition on the additive tier and preserves its exact source span" do
+    cases = {
+      {"1 &+ 2 + 3", "+", "&+", "3"},
+      {"1 + 2 &+ 3", "&+", "+", "3"},
+      {"1 &+ 2 &+ 3", "&+", "&+", "3"},
+    }
+    cases.each do |source, outer_name, left_name, right_value|
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      outer = tree.resolve(result.root.not_nil!)
+      outer.name.should eq(outer_name)
+      outer.call_form.should eq(AdamasV2::CallForm::Operator)
+      binary_operator_tier_text(result, outer.name_span.not_nil!).should eq(outer_name)
+      left = tree.resolve(outer.children.first)
+      left.name.should eq(left_name)
+      tree.resolve(outer.children.last).value.should eq(right_value)
+    end
+
+    product_source = "1 &+ 2 * 3"
+    product = binary_operator_tier_parse(product_source)
+    product.status.should eq(AdamasV2::ParseStatus::Complete), product.issue.try(&.message)
+    product_tree = product.tree.not_nil!
+    product_root = product_tree.resolve(product.root.not_nil!)
+    product_root.name.should eq("&+")
+    product_tree.resolve(product_root.children.last).name.should eq("*")
+
+    {"1 &+ +2", "1&++2"}.each do |source|
+      adjacent_unary = binary_operator_tier_parse(source)
+      adjacent_unary.status.should eq(AdamasV2::ParseStatus::Complete), adjacent_unary.issue.try(&.message)
+      adjacent_tree = adjacent_unary.tree.not_nil!
+      adjacent_root = adjacent_tree.resolve(adjacent_unary.root.not_nil!)
+      adjacent_root.name.should eq("&+")
+      binary_operator_tier_text(adjacent_unary, adjacent_tree.resolve(adjacent_root.children.last).span).should eq("+2")
+    end
+
+    spaced_bitwise = binary_operator_tier_parse("1 & +2")
+    spaced_bitwise.status.should eq(AdamasV2::ParseStatus::Complete), spaced_bitwise.issue.try(&.message)
+    spaced_tree = spaced_bitwise.tree.not_nil!
+    spaced_root = spaced_tree.resolve(spaced_bitwise.root.not_nil!)
+    spaced_root.name.should eq("&")
+    binary_operator_tier_text(spaced_bitwise, spaced_tree.resolve(spaced_root.children.last).span).should eq("+2")
+
+    method_source = "class Counter\n  def add(delta : Int32)\n    @value &+ delta\n  end\nend\n"
+    method_result = binary_operator_tier_parse(method_source)
+    method_result.status.should eq(AdamasV2::ParseStatus::Complete), method_result.issue.try(&.message)
+    method_tree = method_result.tree.not_nil!
+    method_call = binary_operator_tier_method_expression(method_result)
+    method_call.name.should eq("&+")
+    method_call.call_form.should eq(AdamasV2::CallForm::Operator)
+    binary_operator_tier_text(method_result, method_call.name_span.not_nil!).should eq("&+")
+    method_tree.resolve(method_call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    method_tree.resolve(method_call.children.last).name.should eq("delta")
+
+    newline = binary_operator_tier_parse("class Counter\n  def add\n    1 &+\n      2\n  end\nend\n")
+    newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
+
+    comment_newline = binary_operator_tier_parse("class Counter\n  def add\n    1 &+ # continuation\n      2\n  end\nend\n")
+    comment_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
+
+    malformed = binary_operator_tier_parse("1 &+* 2")
+    malformed.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    malformed.tree.should be_nil
+  end
 end
