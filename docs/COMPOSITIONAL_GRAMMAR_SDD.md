@@ -2431,6 +2431,60 @@ source order must survive. No semantic type resolution or narrowing, native
 IsA execution, full Crystal compatibility, source closure, or S1/S2/S3 bootstrap
 is established by these parser gates.
 
+## Incremental IsA source-origin scanning, 2026-10-24
+
+**Status: VERIFIED in the private filtered candidate within the focused
+source-origin and shape scope.** `IsAPredicateSourceIndex` now consumes the
+shared `LexScanCursor` in `ParserDemand` mode with the explicit
+`DelimitedListIndex` context. It records receiver starts and the exact `is_a?`
+keyword only from token candidates in root code or interpolation code. Macro
+frames and string-text frames are excluded; unsupported or error candidates
+stop later lookups. The index remains demand-driven and retains the scanner's
+consumed prefix history, so its memory use grows with the number of candidates
+needed to answer the furthest lookup.
+
+The existing receiver, keyword, and layout checks remain in place. The shared
+token stream preserves complete `@value` versus `@@value`, numeric and symbol
+token boundaries, grouped receiver starts, and the exact adjacent `&.` pair.
+The index also preserves its existing fail-closed boundary for `<<` immediately
+followed by a non-space/tab byte, where this bounded scanner does not decide
+between a shift operand and a heredoc introducer. Spaced shift expressions
+remain accepted. The measured macro test verifies that source-origin lookup
+resumes after a closed macro and recognizes a later root candidate; it does
+not establish complete parser admission for the combined macro/root form. IsA
+expressions inside a properly closed string interpolation are admitted by the
+measured cases; string-tail lookalikes remain excluded.
+
+Parser admission remains responsible for whole-input closure. The unclosed
+interpolation case is verified by `AdamasV2::Parser` under pinned Crystal
+returning Rejected or Unsupported with no tree; the source-origin index does
+not independently reparse the file or certify whole-file completion. This is
+lexical-origin evidence, not expanded interpolation grammar or full source
+acceptance.
+
+The two focused IsA specs passed 40 examples with zero failures, errors, or
+pending examples under pinned Crystal 1.21.1 (binary SHA-256
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`). The
+pinned formatter passed `--check` on the two changed Crystal paths. The
+unfiltered Adamas v2 suite passed 3,964 examples with zero failures, errors,
+or pending examples on the frozen 2,624-file private input map. All 2,624 safe
+input rows rehashed identically after the run. The run preceded the final
+documentation-only edits to this subsection and `FEATURES.md`; production and
+specification bytes are unchanged from the tested map. Receipts and streams
+are under
+`/opt/mldata_ssd/adamas-v2/isa-lexscan-private-4b673e6-20261024-01/`:
+[focused result](</opt/mldata_ssd/adamas-v2/isa-lexscan-private-4b673e6-20261024-01/isa-focused-green-03/receipt.json>),
+[format result](</opt/mldata_ssd/adamas-v2/isa-lexscan-private-4b673e6-20261024-01/isa-format-03/receipt.json>),
+[full result](</opt/mldata_ssd/adamas-v2/isa-lexscan-private-4b673e6-20261024-01/full-suite-run-01/receipt.json>),
+[frozen input map](</opt/mldata_ssd/adamas-v2/isa-lexscan-private-4b673e6-20261024-01/full-suite-input-manifest-01.json>),
+and [post-run input audit](</opt/mldata_ssd/adamas-v2/isa-lexscan-private-4b673e6-20261024-01/full-suite-post-run-input-audit-01.json>).
+This does not refresh CompileSession/source-capture evidence or establish
+whole-source acceptance, native IsA execution, or S1/bootstrap. Rollback is
+limited to the IsA index, focused tests, this SDD subsection, and its
+`FEATURES.md` row. Evidence decays if the shared cursor/context behavior, IsA
+source checks, pinned compiler, or suite roster changes; rerun the focused and
+full gates with a refreshed safe input map before relying on this result.
+
 ## Common unary tilde (2026-10-24; bounded syntax verified)
 
 **VERIFIED** within the measured parser/source-shape, focused guard, formatter,

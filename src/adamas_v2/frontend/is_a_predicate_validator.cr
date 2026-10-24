@@ -301,21 +301,25 @@ module AdamasV2
     end
   end
 
-  # Demand-driven source-origin index. It records only authored `is_a?` token
-  # starts outside comments and the scanner's plain one-line string form;
-  # unsupported literal/macro regions stop later lookups from borrowing bytes.
+  # Demand-driven source-origin index backed by the shared parser-demand
+  # scanner. It records only authored tokens in root or interpolation code;
+  # opaque scanner results stop later lookups from borrowing source bytes.
   private class IsAPredicateSourceIndex
     @tokens : Set(Int64)
     @receiver_starts : Set(Int64)
     @shorthand_receiver_starts : Set(Int64)
-    @cursor : Int64
+    @scan : LexScanCursor?
+    @scanner_context : LexScanContext
+    @last_candidate : LexScanCandidate?
     @stopped : Bool
 
     def initialize(@revision : SourceRevision)
       @tokens = Set(Int64).new
       @receiver_starts = Set(Int64).new
       @shorthand_receiver_starts = Set(Int64).new
-      @cursor = 0_i64
+      @scan = @revision.valid_utf8? ? LexScanCursor.new(@revision, LexScanUse::ParserDemand) : nil
+      @scanner_context = scanner_context
+      @last_candidate = nil
       @stopped = !@revision.valid_utf8?
     end
 
@@ -338,209 +342,88 @@ module AdamasV2
     end
 
     private def index_through(offset : Int64) : Nil
-      while !@stopped && @cursor <= offset && @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        case byte
-        when 0x28_u8
-          @receiver_starts << @cursor
-          @cursor += 1
-        when 0x20_u8, 0x09_u8, 0x0a_u8, 0x3b_u8, 0x2e_u8, 0x29_u8,
-             0x5b_u8, 0x5d_u8, 0x7d_u8, 0x2c_u8, 0x3a_u8, 0x3d_u8,
-             0x7c_u8, 0x21_u8, 0x3f_u8, 0x2b_u8, 0x2d_u8, 0x2a_u8,
-             0x3e_u8
-          @cursor += 1
-        when 0x26_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x2e_u8
-            @shorthand_receiver_starts << (@cursor + 1)
-            @cursor += 2
-          else
-            @cursor += 1
-          end
-        when 0x23_u8
-          if location_directive_at?(@cursor)
-            @stopped = true
-          else
-            skip_comment
-          end
-        when 0x22_u8
-          skip_plain_string
-        when 0x7b_u8
-          if @cursor + 1 < @revision.byte_size &&
-             @revision.byte_at(@cursor + 1).in?(0x7b_u8, 0x25_u8)
-            @stopped = true
-          else
-            @cursor += 1
-          end
-        when 0x3c_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x3c_u8
-            operator_end = @cursor + 2
-            if operator_end < @revision.byte_size && @revision.byte_at(operator_end).in?(0x20_u8, 0x09_u8)
-              @cursor = operator_end
-            else
-              @stopped = true
-            end
-          else
-            @cursor += 1
-          end
-        when 0x25_u8, 0x2f_u8, 0x27_u8, 0x5c_u8, 0x60_u8
+      while !@stopped
+        cursor = @scan
+        break unless cursor
+
+        before = cursor.checkpoint
+        if before.position.to_i64 >= @revision.byte_size
           @stopped = true
-        when 0x24_u8
-          # Global variables and other dollar-prefixed forms are outside the
-          # measured receiver grammar. Do not resume inside their identifier.
-          @stopped = true
-        when 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @cursor += 2
-          else
-            @stopped = true
-          end
-        when 0x00_u8
-          @stopped = true
-        else
-          if identifier_start?(byte)
-            scan_identifier
-          elsif byte == '@'.ord.to_u8
-            scan_instance_variable
-          else
-            @cursor += codepoint_width_at(@cursor)
-          end
+          break
         end
+        if before.position.to_i64 > offset
+          break
+        end
+        unless before.status == LexStatus::Complete
+          @stopped = true
+          break
+        end
+
+        candidate = cursor.consume(@scanner_context)
+        unless candidate
+          @stopped = true
+          break
+        end
+
+        after = cursor.checkpoint
+        if candidate.event_kind.unsupported? || candidate.event_kind.error? ||
+           after.status != LexStatus::Complete || after.position <= before.position ||
+           (candidate.event_kind.token? && authored_code_scope?(before) && no_space_shift_left?(candidate))
+          @last_candidate = candidate
+          @stopped = true
+          break
+        end
+
+        index_token(candidate) if candidate.event_kind.token? && authored_code_scope?(before)
+        @last_candidate = candidate
       end
     end
 
-    private def scan_identifier : Nil
-      start = @cursor
-      @receiver_starts << start if receiver_origin_start_allowed?(start)
-      @cursor += codepoint_width_at(@cursor)
-      while @cursor < @revision.byte_size && identifier_part?(@revision.byte_at(@cursor))
-        @cursor += codepoint_width_at(@cursor)
-      end
-      if @cursor < @revision.byte_size && @revision.byte_at(@cursor).in?(0x3f_u8, 0x21_u8)
-        @cursor += 1
-      end
-      finish = @cursor
-      if receiver_origin_start_allowed?(start) && finish - start == "is_a?".bytesize && ascii_at?(start, "is_a?") &&
-         (finish >= @revision.byte_size || !identifier_part_or_suffix?(@revision.byte_at(finish)))
-        @tokens << start
-      end
-    end
+    private def index_token(candidate : LexScanCandidate) : Nil
+      token_kind = candidate.token_kind
+      return unless token_kind
 
-    private def receiver_origin_start_allowed?(start : Int64) : Bool
-      return true if start == 0
-
-      previous = @revision.byte_at(start - 1)
-      # An identifier adjoining a numeric token is rejected by the scanner's
-      # numeric-extension path, and an identifier after ':' may be a symbol or
-      # keyword label. Neither proves a receiver token starts at this byte.
-      !digit?(previous) && previous != 0x3a_u8
-    end
-
-    private def digit?(byte : UInt8) : Bool
-      byte >= 0x30_u8 && byte <= 0x39_u8
-    end
-
-    private def scan_instance_variable : Nil
-      start = @cursor
-      following = start + 1
-      if following < @revision.byte_size && @revision.byte_at(following) == '@'.ord.to_u8
-        # Consume class variables as a whole token, but never expose their
-        # second sigil or name as an instance-variable receiver start.
-        @cursor = following + 1
-        skip_identifier_tail if @cursor < @revision.byte_size && identifier_start?(@revision.byte_at(@cursor))
-      elsif following < @revision.byte_size && identifier_start?(@revision.byte_at(following))
+      start = candidate.start_byte.to_i64
+      case token_kind
+      when .identifier?, .instance_variable?, .left_paren?
         @receiver_starts << start
-        @cursor = following
-        skip_identifier_tail
-      else
-        @cursor = following
-      end
-    end
-
-    private def skip_identifier_tail : Nil
-      @cursor += codepoint_width_at(@cursor)
-      while @cursor < @revision.byte_size && identifier_part?(@revision.byte_at(@cursor))
-        @cursor += codepoint_width_at(@cursor)
-      end
-    end
-
-    private def skip_comment : Nil
-      while @cursor < @revision.byte_size
-        byte = @revision.byte_at(@cursor)
-        if byte == 0x0a_u8
-          @cursor += 1
-          return
-        elsif byte == 0x0d_u8
-          if @cursor + 1 < @revision.byte_size && @revision.byte_at(@cursor + 1) == 0x0a_u8
-            @cursor += 2
-            return
-          end
-          @stopped = true
-          return
-        elsif byte == 0x00_u8
-          @stopped = true
-          return
-        else
-          @cursor += codepoint_width_at(@cursor)
+      when .keyword?
+        @tokens << start if candidate.token_value == "is_a?"
+      when .dot?
+        previous = @last_candidate
+        if previous && previous.event_kind.token? &&
+           previous.token_kind.try(&.bitwise_and?) == true &&
+           previous.finish_byte == candidate.start_byte
+          @shorthand_receiver_starts << start
         end
       end
     end
 
-    private def skip_plain_string : Nil
-      cursor = @cursor + 1
-      while cursor < @revision.byte_size
-        byte = @revision.byte_at(cursor)
-        if byte == 0x22_u8
-          @cursor = cursor + 1
-          return
-        elsif byte.in?(0x00_u8, 0x0a_u8, 0x0d_u8, 0x5c_u8)
-          @stopped = true
-          return
-        elsif byte == 0x23_u8 && cursor + 1 < @revision.byte_size &&
-              @revision.byte_at(cursor + 1) == 0x7b_u8
-          @stopped = true
-          return
-        else
-          cursor += codepoint_width_at(cursor)
-        end
-      end
-      @stopped = true
+    # Keep the existing heredoc/shift-left ambiguity boundary: this bounded
+    # index cannot decide whether an adjacent name after `<<` is an operand or
+    # a heredoc introducer, so it must not authenticate later source bytes.
+    private def no_space_shift_left?(candidate : LexScanCandidate) : Bool
+      return false unless candidate.token_kind.try(&.shift_left?) == true
+      following = candidate.finish_byte.to_i64
+      following >= @revision.byte_size || !@revision.byte_at(following).in?(0x20_u8, 0x09_u8)
     end
 
-    private def location_directive_at?(offset : Int64) : Bool
-      ascii_at?(offset, "#<loc:")
+    private def authored_code_scope?(checkpoint : LexScanCheckpoint) : Bool
+      return false unless checkpoint.macro_frames.empty?
+      frames = checkpoint.string_frames
+      return true if frames.empty?
+      frames.top?.try(&.mode.interpolation_code?) == true
     end
 
-    private def ascii_at?(offset : Int64, spelling : String) : Bool
-      return false if offset < 0 || offset + spelling.bytesize.to_i64 > @revision.byte_size
-      spelling.to_slice.each_with_index.all? do |byte, index|
-        @revision.byte_at(offset + index.to_i64) == byte
-      end
-    end
-
-    private def codepoint_width_at(offset : Int64) : Int64
-      first = @revision.byte_at(offset)
-      if first < 0x80_u8
-        1_i64
-      elsif first < 0xe0_u8
-        2_i64
-      elsif first < 0xf0_u8
-        3_i64
-      else
-        4_i64
-      end
-    end
-
-    private def identifier_start?(byte : UInt8) : Bool
-      byte >= 0x80_u8 || byte == 0x5f_u8 ||
-        (byte >= 0x41_u8 && byte <= 0x5a_u8) || (byte >= 0x61_u8 && byte <= 0x7a_u8)
-    end
-
-    private def identifier_part?(byte : UInt8) : Bool
-      identifier_start?(byte) || (byte >= 0x30_u8 && byte <= 0x39_u8)
-    end
-
-    private def identifier_part_or_suffix?(byte : UInt8) : Bool
-      identifier_part?(byte) || byte.in?(0x3f_u8, 0x21_u8)
+    private def scanner_context : LexScanContext
+      LexScanContext.new(
+        LexScanDecision::DelimitedListIndex,
+        ternary_delimiters_enabled: true,
+        brace_call_block_tokens_enabled: true,
+        floor_division_tokens_enabled: true,
+        symbol_literals_enabled: true,
+        common_brace_fat_arrow_tokens_enabled: true,
+      )
     end
   end
 end

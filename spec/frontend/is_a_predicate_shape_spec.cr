@@ -596,6 +596,83 @@ describe "IsAPredicate source and shape adversaries" do
     )
   end
 
+  it "authenticates IsA in interpolation code but not closed string-tail text" do
+    source = "class IsAInterpolationSource\n  def check(value)\n    message = \"prefix \#{value.is_a?(Item)} tail value.is_a?(Item)\"\n  end\nend\n"
+    result = is_a_shape_parse(source, "interpolation-code-origin")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    predicates = tree.nodes.select(&.kind.is_a_predicate?)
+    predicates.size.should eq(1)
+    predicate = predicates.first
+    String.new(tree.revision.bytes[predicate.span.start_byte.to_i...predicate.span.end_byte.to_i])
+      .should eq("value.is_a?(Item)")
+
+    interpolation = tree.nodes.find(&.kind.string_interpolation_expression?).not_nil!
+    tree.resolve(interpolation.children.first).ref.should eq(predicate.ref)
+
+    code_keyword = source.index("is_a?").not_nil!.to_i64
+    tail_keyword = source.rindex("is_a?").not_nil!.to_i64
+    AdamasV2::IsAPredicateShapeValidatorProbe.keyword_start_results(
+      source, [tail_keyword, code_keyword, tail_keyword]
+    ).should eq([false, true, false])
+
+    tail_receiver = source.rindex("value.is_a?").not_nil!.to_i64
+    tail_type = source.rindex("Item").not_nil!.to_i64
+    AdamasV2::IsAPredicateShapeValidatorProbe.receiver_start_results(
+      source, [tail_receiver]
+    ).should eq([false])
+    tail_row = [tail_receiver, tail_receiver + 5, tail_type, tail_type + 4,
+                tail_receiver, tail_type + 5]
+    AdamasV2::IsAPredicateShapeValidatorProbe.source_layout_results(
+      source, [tail_row]
+    ).should eq([false])
+
+    forged_span = AdamasV2::SourceSpan.new(
+      tree.revision, predicate.span.start_byte, predicate.span.end_byte + 1
+    )
+    expect_raises(ArgumentError) do
+      is_a_shape_replace(tree, [is_a_shape_copy(predicate, span: forged_span)])
+    end
+
+    foreign_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("is-a-interpolation-foreign", "mem://is-a-shape/interpolation-foreign", "root"),
+      tree.revision.bytes
+    )
+    foreign_span = AdamasV2::SourceSpan.new(
+      foreign_revision, predicate.span.start_byte, predicate.span.end_byte
+    )
+    expect_raises(ArgumentError) do
+      is_a_shape_replace(tree, [is_a_shape_copy(predicate, span: foreign_span)])
+    end
+  end
+
+  it "continues source-origin scanning after character and interpolation prefixes" do
+    [
+      {"character-prefix", "'x'\nvalue.is_a?(Item)"},
+      {"closed-interpolation-prefix", "message = \"prefix \#{name}\"\nvalue.is_a?(Item)"},
+    ].each do |label, body|
+      result = is_a_shape_parse(is_a_shape_method_source(body), "prefix-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.tree.not_nil!.nodes.count(&.kind.is_a_predicate?).should eq(1)
+    end
+  end
+
+  it "excludes macro-body IsA spelling and resumes after the macro closes" do
+    source = "{{ hidden.is_a?(Item) }}\nvalue.is_a?(Item)"
+    macro_keyword = source.index("is_a?").not_nil!.to_i64
+    root_keyword = source.rindex("is_a?").not_nil!.to_i64
+    AdamasV2::IsAPredicateShapeValidatorProbe.keyword_start_results(
+      source, [root_keyword, macro_keyword, root_keyword]
+    ).should eq([true, false, true])
+  end
+
+  it "keeps unclosed interpolation source tree-free and unauthorized" do
+    source = "message = \"prefix \#{value.is_a?(Item)"
+    result = is_a_shape_parse(source, "unclosed-interpolation-origin")
+    (result.status.rejected? || result.status.unsupported?).should be_true
+    result.tree.should be_nil
+  end
+
   it "authenticates complete instance-variable receiver token starts" do
     plain = "value.is_a?(Item)"
     plain_type = plain.index("Item").not_nil!.to_i64
