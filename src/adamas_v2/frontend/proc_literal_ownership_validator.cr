@@ -557,7 +557,7 @@ module AdamasV2
           return false unless valid_proc_begin_expression_tree?(node)
         when .exception_handler?
           return false unless valid_proc_exception_handler_tree?(node)
-        when .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
+        when .yield?, .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
           node.children.each { |child| pending << child }
         when .if?
           return false unless @assignment_rhs_if_members.includes?(node.ref) && node.children.size == 3

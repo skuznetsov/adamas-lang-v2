@@ -40,7 +40,8 @@ module AdamasV2
         if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
              SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm,
              SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm,
-             SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::StringInterpolationExpression)
+             SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::StringInterpolationExpression,
+             SyntaxNodeKind::Yield)
           raise ArgumentError.new("only source-owned header nodes may carry a header span")
         end
         node.children.each { |child| child.validate_for!(@arena_id, index.to_i64) }
@@ -159,9 +160,8 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
-        exception_handler_source_index,
-        exception_handler_owner
-      ).validate_ownership!(parent_index)
+        exception_handler_source_index
+      ).validate_ownership!
 
       named_call_argument_members = NamedCallArgumentsOwnerValidator.new(
         @revision,

@@ -109,6 +109,39 @@ private def begin_ensure_yield_assert_leaf(source : String, node : AdamasV2::Syn
   node.visibility.should be_nil
 end
 
+private def begin_ensure_yield_ancestors(
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+) : Array(AdamasV2::SyntaxNode)
+  ancestors = [] of AdamasV2::SyntaxNode
+  child = node.ref
+  loop do
+    parent = tree.nodes.find { |candidate| candidate.children.any? { |reference| reference == child } }
+    break unless parent
+    ancestors << parent
+    child = parent.ref
+  end
+  ancestors
+end
+
+private def begin_ensure_yield_assert_arguments(
+  source : String,
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+  spelling : String,
+  expected_arguments : Array(String),
+) : Nil
+  node.kind.should eq(AdamasV2::SyntaxNodeKind::Yield)
+  begin_ensure_yield_slice(source, node.span).should eq(spelling)
+  keyword = node.header_span.not_nil!
+  begin_ensure_yield_slice(source, keyword).should eq("yield")
+  node.span.start_byte.should eq(keyword.start_byte)
+  ending = node.end_span.not_nil!
+  begin_ensure_yield_slice(source, ending).should eq(")")
+  node.span.end_byte.should eq(ending.end_byte)
+  node.children.map { |reference| begin_ensure_yield_slice(source, tree.resolve(reference).span) }.should eq(expected_arguments)
+end
+
 private def begin_ensure_yield_assert_begin_ensure(
   source : String,
   tree : AdamasV2::SyntaxTree,
@@ -357,6 +390,69 @@ private def begin_ensure_yield_rebuild_children(
   AdamasV2::SyntaxTree.new(tree.revision, arena, refs[tree.root.index.to_i32], nodes)
 end
 
+private def begin_ensure_yield_rebuild_node(
+  tree : AdamasV2::SyntaxTree,
+  label : String,
+  child_indexes : Array(Int32)? = nil,
+  span_start_delta : Int64 = 0_i64,
+  span_end_delta : Int64 = 0_i64,
+  erase_header_span : Bool = false,
+  erase_end_span : Bool = false,
+) : AdamasV2::SyntaxTree
+  target = tree.nodes.find(&.kind.yield?).not_nil!
+  arena = AdamasV2::ArenaId.create(tree.revision, label)
+  refs = {} of Int32 => AdamasV2::NodeRef
+  tree.nodes.each do |node|
+    refs[node.ref.index.to_i32] = AdamasV2::NodeRef.new(arena, node.ref.index)
+  end
+  nodes = tree.nodes.map do |node|
+    indexes = if node.ref == target.ref && child_indexes
+                child_indexes
+              else
+                node.children.map(&.index.to_i32)
+              end
+    children = indexes.map { |index| refs[index] }
+    span = if node.ref == target.ref
+             AdamasV2::SourceSpan.new(
+               tree.revision,
+               node.span.start_byte + span_start_delta,
+               node.span.end_byte + span_end_delta
+             )
+           else
+             node.span
+           end
+    header_span = if node.ref == target.ref && erase_header_span
+                    nil
+                  else
+                    node.header_span
+                  end
+    end_span = if node.ref == target.ref && erase_end_span
+                 nil
+               else
+                 node.end_span
+               end
+    AdamasV2::SyntaxNode.new(
+      refs[node.ref.index.to_i32],
+      node.kind,
+      span,
+      node.name,
+      node.value,
+      children,
+      node.call_form,
+      node.name_span,
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      end_span,
+      node.integer_literal,
+      node.block_parameters,
+      header_span
+    )
+  end
+  AdamasV2::SyntaxTree.new(tree.revision, arena, refs[tree.root.index.to_i32], nodes)
+end
+
 private def begin_ensure_yield_replace_equal(source : String, old : String, replacement : String) : String
   old.bytesize.should eq(replacement.bytesize)
   offset = source.index(old).not_nil!.to_i
@@ -364,7 +460,7 @@ private def begin_ensure_yield_replace_equal(source : String, old : String, repl
 end
 
 describe "bare yield and explicit begin/ensure" do
-  it "keeps bare yield unsupported in nested If, assignment, and callback positions" do
+  it "admits bare yield as an ordinary expression in If, assignment, and callback positions" do
     sources = {
       "yield-inside-if" => <<-CRYSTAL,
         class NestedYield
@@ -394,7 +490,23 @@ describe "bare yield and explicit begin/ensure" do
     }
 
     sources.each do |label, source|
-      begin_ensure_yield_unsupported(source, label)
+      result = begin_ensure_yield_complete(source, label)
+      tree = result.tree.not_nil!
+      yielded_nodes = tree.nodes.select(&.kind.yield?)
+      yielded_nodes.size.should eq(1)
+      yielded = yielded_nodes.first
+      begin_ensure_yield_assert_leaf(source, yielded, "yield")
+      ancestors = begin_ensure_yield_ancestors(tree, yielded)
+      case label
+      when "yield-inside-if"
+        ancestors.any?(&.kind.if?).should be_true
+      when "yield-as-assigned-value"
+        ancestors.any?(&.kind.assign?).should be_true
+      when "yield-inside-callback"
+        ancestors.any?(&.kind.call_with_block?).should be_true
+      else
+        fail "unexpected Yield fixture #{label}"
+      end
     end
   end
 
@@ -469,7 +581,206 @@ describe "bare yield and explicit begin/ensure" do
     tree.nodes.none? { |node| node.kind.var? && node.name == "yield" }.should be_true
   end
 
-  it "keeps argument-bearing and with-scoped yield forms outside this slice" do
+  it "parses a leading parenthesized yield through the ordinary logical expression grammar" do
+    source = <<-CRYSTAL
+      class YieldLogicalOperand
+        def run
+          yield(1) && ready
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "yield-leading-logical-operand")
+    tree = result.tree.not_nil!
+    logical = tree.nodes.find(&.kind.and?).not_nil!
+    yielded = tree.resolve(logical.children.first)
+    yielded.kind.should eq(AdamasV2::SyntaxNodeKind::Yield)
+    yielded.children.size.should eq(1)
+    tree.resolve(yielded.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    begin_ensure_yield_slice(source, yielded.span).should eq("yield(1)")
+    begin_ensure_yield_slice(source, yielded.header_span.not_nil!).should eq("yield")
+  end
+
+  it "preserves ordinary postfix and infix continuations after bare yield" do
+    expressions = {
+      "postfix-if"     => "yield if ready",
+      "postfix-unless" => "yield unless ready",
+      "logical-and"    => "yield && ready",
+      "logical-or"     => "yield || ready",
+      "receiver"       => "yield.to_s",
+      "index"          => "yield[0]",
+      "multiply"       => "yield * values",
+      "add"            => "yield + 1",
+      "subtract"       => "yield - 1",
+    }
+
+    failures = [] of String
+    expressions.each do |label, expression|
+      source = "class YieldContinuations\n  def run\n    #{expression}\n  end\nend\n"
+      begin
+        result = begin_ensure_yield_complete(source, "yield-#{label}")
+        tree = result.tree.not_nil!
+        yields = tree.nodes.select(&.kind.yield?)
+        yields.size.should eq(1), label
+        begin_ensure_yield_slice(source, yields.first.span).should eq("yield")
+        yields.first.children.should be_empty
+
+        case label
+        when "postfix-if"
+          tree.nodes.any?(&.kind.if?).should be_true
+        when "postfix-unless"
+          tree.nodes.any?(&.kind.unless?).should be_true
+        when "logical-and"
+          tree.nodes.any?(&.kind.and?).should be_true
+        when "logical-or"
+          tree.nodes.any?(&.kind.or?).should be_true
+        when "receiver"
+          tree.nodes.any? { |node| node.kind.call? && node.name == "to_s" }.should be_true
+        when "index"
+          tree.nodes.any? { |node| node.kind.call? && node.call_form == AdamasV2::CallForm::IndexRead }.should be_true
+        when "multiply", "add", "subtract"
+          expected_name = {"multiply" => "*", "add" => "+", "subtract" => "-"}[label]
+          operator = tree.nodes.find do |node|
+            node.kind.call? && node.call_form == AdamasV2::CallForm::Operator && node.name == expected_name
+          end.not_nil!
+          operator.children.size.should eq(2)
+          tree.resolve(operator.children.first).kind.yield?.should be_true
+          begin_ensure_yield_slice(source, operator.span).should eq(expression)
+        end
+      rescue error : ArgumentError
+        failures << "#{label}: #{error.message}"
+      end
+    end
+    fail failures.join("\n") unless failures.empty?
+  end
+
+  it "preserves positional Yield arguments and their nested delimiters" do
+    source = <<-CRYSTAL
+      class YieldForwarder
+        def forward
+          sink(yield(first(1, 2), second), third)
+          yield(yield(3), 4,)
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "yield-positional-arguments")
+    tree = result.tree.not_nil!
+    yielded_nodes = tree.nodes.select(&.kind.yield?)
+    yielded_nodes.size.should eq(3)
+
+    nested_call_yield = yielded_nodes.find { |node| begin_ensure_yield_slice(source, node.span) == "yield(first(1, 2), second)" }.not_nil!
+    begin_ensure_yield_assert_arguments(source, tree, nested_call_yield, "yield(first(1, 2), second)", ["first(1, 2)", "second"])
+    begin_ensure_yield_ancestors(tree, nested_call_yield).any? { |node| node.kind.call? && node.name == "sink" }.should be_true
+
+    nested_yield = yielded_nodes.find { |node| begin_ensure_yield_slice(source, node.span) == "yield(yield(3), 4,)" }.not_nil!
+    begin_ensure_yield_assert_arguments(source, tree, nested_yield, "yield(yield(3), 4,)", ["yield(3)", "4"])
+    inner_yield = yielded_nodes.find { |node| begin_ensure_yield_slice(source, node.span) == "yield(3)" }.not_nil!
+    begin_ensure_yield_assert_arguments(source, tree, inner_yield, "yield(3)", ["3"])
+  end
+
+  it "admits positional Yield syntax at root, in a free method, and inside a typed Proc" do
+    root_source = "yield(1, 2)\n"
+    root_tree = begin_ensure_yield_complete(root_source, "root-yield-arguments").tree.not_nil!
+    root_yield = root_tree.nodes.find(&.kind.yield?).not_nil!
+    begin_ensure_yield_assert_arguments(root_source, root_tree, root_yield, "yield(1, 2)", ["1", "2"])
+
+    method_source = "def run\n  yield(3)\nend\n"
+    method_tree = begin_ensure_yield_complete(method_source, "free-method-yield-arguments").tree.not_nil!
+    method_yield = method_tree.nodes.find(&.kind.yield?).not_nil!
+    begin_ensure_yield_assert_arguments(method_source, method_tree, method_yield, "yield(3)", ["3"])
+
+    proc_source = <<-CRYSTAL
+      class TypedProcYield
+        def run
+          ->(item : Int32) { yield(item, 4) }
+        end
+      end
+      CRYSTAL
+    proc_tree = begin_ensure_yield_complete(proc_source, "typed-proc-yield-arguments").tree.not_nil!
+    proc_yield = proc_tree.nodes.find(&.kind.yield?).not_nil!
+    begin_ensure_yield_assert_arguments(proc_source, proc_tree, proc_yield, "yield(item, 4)", ["item", "4"])
+    begin_ensure_yield_ancestors(proc_tree, proc_yield).any? { |node| node.kind.to_s == "ProcLiteral" }.should be_true
+  end
+
+  it "authenticates empty and multiline positional lists with comments and trailing commas" do
+    source = <<-CRYSTAL
+      class YieldLayout
+        def run
+          yield()
+          yield(
+            # comments and newlines are delimiter trivia
+            first(1, 2),
+            second,
+          )
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "yield-empty-and-multiline-layout")
+    tree = result.tree.not_nil!
+    yields = tree.nodes.select(&.kind.yield?).sort_by(&.span.start_byte)
+    yields.size.should eq(2)
+    begin_ensure_yield_assert_arguments(source, tree, yields[0], "yield()", [] of String)
+    begin_ensure_yield_assert_arguments(source, tree, yields[1], "yield(\n      # comments and newlines are delimiter trivia\n      first(1, 2),\n      second,\n    )", ["first(1, 2)", "second"])
+  end
+
+  it "keeps named, block, and splat Yield argument forms outside the positional slice" do
+    sources = {
+      "named" => "class UnsupportedYieldArgs\n  def run\n    yield(value: 1)\n  end\nend\n",
+      "block" => "class UnsupportedYieldArgs\n  def run\n    yield(&callback)\n  end\nend\n",
+      "splat" => "class UnsupportedYieldArgs\n  def run\n    yield(*values)\n  end\nend\n",
+    }
+
+    sources.each do |label, source|
+      begin_ensure_yield_unsupported(source, "yield-#{label}-arguments")
+    end
+  end
+
+  it "rejects forged Yield payload order, multiplicity, and delimiter ownership" do
+    source = <<-CRYSTAL
+      class YieldPayloadOwnership
+        def run
+          yield(first, second)
+        end
+      end
+      CRYSTAL
+    tree = begin_ensure_yield_complete(source, "yield-payload-ownership").tree.not_nil!
+    yielded = tree.nodes.find(&.kind.yield?).not_nil!
+    argument_indexes = yielded.children.map(&.index.to_i32)
+    argument_indexes.size.should eq(2)
+
+    {
+      "drop"      => [argument_indexes.first],
+      "reorder"   => argument_indexes.reverse,
+      "duplicate" => [argument_indexes.first, argument_indexes.first],
+    }.each do |label, children|
+      expect_raises(ArgumentError) do
+        begin_ensure_yield_rebuild_node(tree, "yield-payload-#{label}", children)
+      end
+    end
+
+    {
+      "missing-header" => {0_i64, 0_i64, true, false},
+      "missing-end"    => {0_i64, 0_i64, false, true},
+      "keyword-erased" => {5_i64, 0_i64, false, false},
+      "close-erased"   => {0_i64, -1_i64, false, false},
+    }.each do |label, deltas|
+      expect_raises(ArgumentError) do
+        begin_ensure_yield_rebuild_node(
+          tree,
+          "yield-span-#{label}",
+          nil,
+          deltas[0],
+          deltas[1],
+          deltas[2],
+          deltas[3]
+        )
+      end
+    end
+  end
+
+  it "keeps command-form and with-scoped yield forms outside this slice" do
     sources = {
       "yield-one-argument" => <<-CRYSTAL,
         class YieldForwarder
@@ -478,10 +789,10 @@ describe "bare yield and explicit begin/ensure" do
           end
         end
         CRYSTAL
-      "yield-parenthesized-arguments" => <<-CRYSTAL,
+      "yield-nonadjacent-parentheses" => <<-CRYSTAL,
         class YieldForwarder
           def forward(value)
-            yield(value, 2)
+            yield (value)
           end
         end
         CRYSTAL
@@ -492,11 +803,46 @@ describe "bare yield and explicit begin/ensure" do
           end
         end
         CRYSTAL
+      "splat-command"         => "class UnsupportedYieldArgs\n  def run\n    yield *values\n  end\nend\n",
+      "signed-minus-command"  => "class UnsupportedYieldArgs\n  def run\n    yield -1\n  end\nend\n",
+      "signed-plus-command"   => "class UnsupportedYieldArgs\n  def run\n    yield +1\n  end\nend\n",
+      "bang-command"          => "class UnsupportedYieldArgs\n  def run\n    yield !ready\n  end\nend\n",
+      "signed-string-command" => "class UnsupportedYieldArgs\n  def run\n    yield +\"value\"\n  end\nend\n",
+      "not-command"           => "class UnsupportedYieldArgs\n  def run\n    yield not ready\n  end\nend\n",
+      "array-command"         => "class UnsupportedYieldArgs\n  def run\n    yield [0]\n  end\nend\n",
     }
 
     sources.each do |label, source|
       begin_ensure_yield_unsupported(source, label)
     end
+  end
+
+  it "keeps prefix If inside a parenthesized Yield argument source-authenticated" do
+    source = <<-CRYSTAL
+      class YieldPrefixIfArgument
+        def run
+          yield(if ready
+            1
+          else
+            0
+          end)
+        end
+      end
+      CRYSTAL
+    result = begin_ensure_yield_complete(source, "yield-prefix-if-argument")
+    tree = result.tree.not_nil!
+    yielded = tree.nodes.find(&.kind.yield?).not_nil!
+    yielded.children.size.should eq(1)
+    argument = tree.resolve(yielded.children.first)
+    argument.kind.if?.should be_true
+    begin_ensure_yield_slice(source, yielded.span).should eq("yield(if ready\n      1\n    else\n      0\n    end)")
+    begin_ensure_yield_slice(source, argument.span).should start_with("if ready")
+  end
+
+  it "rejects a missing positional Yield closing delimiter without publishing a tree" do
+    source = "class MissingYieldClose\n  def run\n    yield(first(1, 2),\n"
+    result = begin_ensure_yield_not_complete(source, "missing-yield-close")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
   end
 
   it "admits yield in nonempty protected and cleanup bodies with comments and separators" do
@@ -696,7 +1042,7 @@ describe "bare yield and explicit begin/ensure" do
       error = expect_raises(ArgumentError) do
         begin_ensure_yield_source_only_tree(source, "interpolated-yield-#{label}")
       end
-      error.message.not_nil!.should contain("Yield source occurrence is outside the admitted syntax slice")
+      error.message.not_nil!.should contain("Yield source occurrence is outside the represented syntax slice")
       source.byte_slice(yield_start.to_i, "yield".bytesize).should eq("yield")
     end
 
@@ -726,23 +1072,19 @@ describe "bare yield and explicit begin/ensure" do
     end
   end
 
-  it "rejects a source-authentic Yield grafted into an If body" do
-    original = <<-CRYSTAL
-      class GraftedYield
-        def run
-          if condition
-            other
-          end
-        end
-      end
-      CRYSTAL
-    tree = begin_ensure_yield_complete(original, "wrong-owner-yield-source").tree.not_nil!
-    source = begin_ensure_yield_replace_equal(original, "other", "yield")
+  it "parses a source-owned Yield expression inside string interpolation" do
+    interpolation_open = String.build { |builder| builder << '#' << '{' }
+    source = "class InterpolatedYield\n" +
+             "  def render\n" +
+             "    value = \"prefix " + interpolation_open + "yield(1)} suffix\"\n" +
+             "  end\n" +
+             "end\n"
 
-    error = expect_raises(ArgumentError) do
-      begin_ensure_yield_rebase_call_as_yield(tree, source, "wrong-owner-yield-graft", "other")
-    end
-    error.message.not_nil!.should contain("Yield is outside an admitted source-owned method body")
+    result = begin_ensure_yield_complete(source, "yield-in-code-interpolation")
+    tree = result.tree.not_nil!
+    yielded = tree.nodes.find(&.kind.yield?).not_nil!
+    begin_ensure_yield_assert_arguments(source, tree, yielded, "yield(1)", ["1"])
+    begin_ensure_yield_ancestors(tree, yielded).any?(&.kind.string_interpolation_expression?).should be_true
   end
 
   it "rejects a forged Yield that leaves an argument as a sibling statement" do
@@ -782,7 +1124,15 @@ describe "bare yield and explicit begin/ensure" do
         "other"
       )
     end
-    error.message.not_nil!.should contain("Yield source occurrence is outside the admitted syntax slice")
+    error.message.not_nil!.should contain("bare Yield requires one exact source keyword and no arguments")
+  end
+
+  it "rejects a Yield source token that has no corresponding tree node" do
+    source = "yield\n"
+    error = expect_raises(ArgumentError) do
+      begin_ensure_yield_source_only_tree(source, "unrepresented-yield-source")
+    end
+    error.message.not_nil!.should contain("Yield source occurrence is outside the represented syntax slice")
   end
 
   it "preserves a grouped bare Return inside a Begin/ensure body" do

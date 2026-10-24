@@ -644,11 +644,11 @@ module AdamasV2
 
       previous = @tokens[index - 1]?.try(&.text)
       return true unless previous
-      return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "yield", "&&", "||", "?")
+      return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "&&", "||", "?")
       # A same-line value-less return before `if` or `unless` is a postfix
       # modifier, not a new block opener. A line break or explicit separator
       # still takes the opener path above.
-      return false if @tokens[index].text.in?("if", "unless") && previous.in?("break", "next", "true", "false", "nil", "self", "return")
+      return false if @tokens[index].text.in?("if", "unless") && previous.in?("break", "next", "true", "false", "nil", "self", "return", "yield")
       !token_can_end_expression?(@tokens[index - 1])
     end
 

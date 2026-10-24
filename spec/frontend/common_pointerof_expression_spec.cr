@@ -447,6 +447,10 @@ describe "PointerOf as a shared expression" do
 
     yield_inside_source = "class PointerProbe\n  def value\n    pointerof(yield value)\n  end\nend\n"
     common_pointerof_expect_unsupported(yield_inside_source, "yield-inside-pointerof")
+    nonadjacent_parentheses_source = "class PointerProbe\n  def value\n    pointerof(yield (value))\n  end\nend\n"
+    common_pointerof_expect_unsupported(nonadjacent_parentheses_source, "nonadjacent-yield-parentheses-inside-pointerof")
+    nested_command_source = "class PointerProbe\n  def value\n    pointerof(yield pointerof(value))\n  end\nend\n"
+    common_pointerof_expect_unsupported(nested_command_source, "nested-command-yield-inside-pointerof")
 
     return_payload_source = "class PointerProbe\n  def value\n    return pointerof(value)\n  end\nend\n"
     return_payload_tree = common_pointerof_complete(return_payload_source, "pointerof-in-return-payload")

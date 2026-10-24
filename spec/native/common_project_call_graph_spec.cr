@@ -152,21 +152,31 @@ private def project_call_graph_refuse(
   extra_sources : Hash(String, String) = {} of String => String,
 ) : Nil
   workspace = ProjectCallGraphWorkspace.new(root_source, helper_source, extra_sources)
-  output = workspace.absolute("native-output")
   begin
-    result = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
-      project_call_graph_parse(workspace),
-      output,
-      PROJECT_CALL_GRAPH_TARGET,
-      "debug",
-      true
-    )
-    result.success?.should be_false
-    result.diagnostic.not_nil!.code.should eq(expected_code), result.diagnostic.not_nil!.message
-    project_call_graph_no_artifacts(workspace, output)
+    project_call_graph_refuse_parsed(workspace, project_call_graph_parse(workspace), expected_code)
   ensure
     workspace.remove
   end
+end
+
+private def project_call_graph_refuse_parsed(
+  workspace : ProjectCallGraphWorkspace,
+  parsed : AdamasV2::ParsedSourceSnapshot,
+  expected_code : AdamasV2::NativeDiagnosticCode,
+) : AdamasV2::NativeDiagnostic
+  output = workspace.absolute("native-output")
+  result = AdamasV2::NativeSliceCompiler.new(PROJECT_CALL_GRAPH_MANIFEST).compile(
+    parsed,
+    output,
+    PROJECT_CALL_GRAPH_TARGET,
+    "debug",
+    true
+  )
+  result.success?.should be_false
+  diagnostic = result.diagnostic.not_nil!
+  diagnostic.code.should eq(expected_code), diagnostic.message
+  project_call_graph_no_artifacts(workspace, output)
+  diagnostic
 end
 
 private def project_call_graph_exec(
@@ -684,6 +694,76 @@ describe "common project call graph" do
         HELPER
       AdamasV2::NativeDiagnosticCode::InvalidType
     )
+  end
+
+  it "refuses root Yield after confirming the root unit parsed completely" do
+    workspace = ProjectCallGraphWorkspace.new("yield\n", "")
+    begin
+      parsed = project_call_graph_parse(workspace)
+      parsed.sources.units.size.should eq(1)
+
+      root_key = parsed.sources.root
+      root_parse = parsed.parses[root_key]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+      root_tree = root_parse.tree.not_nil!
+      yields = root_tree.nodes.select(&.kind.yield?)
+      yields.size.should eq(1)
+
+      diagnostic = project_call_graph_refuse_parsed(
+        workspace,
+        parsed,
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+      )
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      refused_span = diagnostic.range.as(AdamasV2::SourceSpan)
+      refused_span.validate_for!(root_parse.revision)
+      refused_span.start_byte.should eq(yields.first.span.start_byte)
+      refused_span.end_byte.should eq(yields.first.span.end_byte)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses Yield in a reached require-backed helper after both units parse completely" do
+    workspace = ProjectCallGraphWorkspace.new(
+      <<-ROOT,
+        require "./lib/calls"
+        yielded(41)
+        ROOT
+      <<-HELPER
+        def yielded(value : ::Int32) : ::Int32
+          yield
+        end
+        HELPER
+    )
+    begin
+      parsed = project_call_graph_parse(workspace)
+      units = parsed.sources.units
+      units.size.should eq(2)
+
+      root_key = parsed.sources.root
+      helper_key = units.keys.find { |key| key != root_key }.not_nil!
+      root_parse = parsed.parses[root_key]
+      helper_parse = parsed.parses[helper_key]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+      helper_parse.status.should eq(AdamasV2::ParseStatus::Complete), helper_parse.issue.try(&.message)
+      helper_tree = helper_parse.tree.not_nil!
+      yields = helper_tree.nodes.select(&.kind.yield?)
+      yields.size.should eq(1)
+
+      diagnostic = project_call_graph_refuse_parsed(
+        workspace,
+        parsed,
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+      )
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      refused_span = diagnostic.range.as(AdamasV2::SourceSpan)
+      refused_span.validate_for!(helper_parse.revision)
+      refused_span.start_byte.should eq(yields.first.span.start_byte)
+      refused_span.end_byte.should eq(yields.first.span.end_byte)
+    ensure
+      workspace.remove
+    end
   end
 
   it "rejects a HIR handle minted by a different capture even for identical source bytes" do

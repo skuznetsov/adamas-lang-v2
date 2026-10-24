@@ -46,7 +46,6 @@ module AdamasV2
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
-    @yield_statement_parser : YieldStatementParser
 
     def initialize(@session : ParseSession)
       @statement_body_parser = StatementBodyParser.new(@session)
@@ -75,7 +74,6 @@ module AdamasV2
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
       @case_parser = CaseParser.new(@session)
-      @yield_statement_parser = YieldStatementParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
         ->(context : StatementContext, slot : StatementSlot) do
@@ -234,17 +232,6 @@ module AdamasV2
           unsupported(token.span, "only parenthesized super calls with a horizontal name-to-parenthesis gap are admitted")
         end
         return @expressions.parse_admitted_super_call(token, context)
-      end
-
-      if token.kind.keyword? && token.value == "yield"
-        direct_method_yield = slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
-                              @session.loop_transfer_statement_authorized?(slot)
-        begin_body_yield = slot == StatementSlot::ExceptionBody
-        unless context.method_body? && @session.loop_transfer_method_host? &&
-               (direct_method_yield || begin_body_yield)
-          unsupported(token.span, "bare yield is outside an admitted direct method statement")
-        end
-        return @yield_statement_parser.parse(token)
       end
 
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless")

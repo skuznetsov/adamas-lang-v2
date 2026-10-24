@@ -241,9 +241,21 @@ describe "common call-block statement entry" do
     end
   end
 
+  it "keeps Yield as a source-owned syntax node in a root callback" do
+    source = "work do\n  yield\nend\n"
+    result = common_call_block_entry_complete!(source, "root-callback-yield-syntax")
+    tree = result.tree.not_nil!
+    wrapper = common_call_block_entry_wrapper!(tree, "work")
+    block = tree.resolve(wrapper.children.last)
+    block.children.size.should eq(1)
+    yield_node = tree.resolve(block.children.first)
+    yield_node.kind.should eq(AdamasV2::SyntaxNodeKind::Yield)
+    yield_node.children.should be_empty
+    common_call_block_entry_text(result, yield_node.span).should eq("yield")
+  end
+
   controls = [
     {"super", "super()", "super"},
-    {"yield", "yield", "yield"},
   ] of Tuple(String, String, String)
 
   controls.each do |label, body, diagnostic_text|

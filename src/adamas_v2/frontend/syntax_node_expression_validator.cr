@@ -68,7 +68,8 @@ module AdamasV2
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::PointerOf,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
-        SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler)
+        SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
+        SyntaxNodeKind::Yield)
     end
 
     # Range delimiters surround parse_or expressions. Keep this grammar
@@ -1076,7 +1077,7 @@ module AdamasV2
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
-        SyntaxNodeKind::GenericApplication) || call_block_expression?(node)
+        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::Yield) || call_block_expression?(node)
     end
 
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool

@@ -38,7 +38,7 @@ module AdamasV2
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
       @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(revision)
       @exception_handler_validator = ExceptionHandlerShapeValidator.new(revision, layout)
-      @yield_validator = YieldShapeValidator.new
+      @yield_validator = YieldShapeValidator.new(revision, layout)
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout, nodes)

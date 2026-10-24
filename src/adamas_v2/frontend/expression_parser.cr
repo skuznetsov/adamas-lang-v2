@@ -41,6 +41,7 @@ module AdamasV2
     @statement_continuation : StatementContinuation
     @begin_rescue_parser : BeginRescueParser
     @macro_expressions : MacroExpressionParser
+    @yield_expressions : YieldExpressionParser
 
     def initialize(
       @session : ParseSession,
@@ -91,6 +92,12 @@ module AdamasV2
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, @statement_continuation)
       @begin_rescue_parser = BeginRescueParser.new(@session)
+      @yield_expressions = YieldExpressionParser.new(
+        @session,
+        ->(context : StatementContext, expression_context : ExpressionParseContext) do
+          parse_value_required(context, "yield argument", expression_context)
+        end
+      )
       @arithmetic = NominalArithmeticParser.new(
         @session,
         ->(context : StatementContext, expression_context : ExpressionParseContext) { parse_atom_with_postfix(context, expression_context) },
@@ -945,6 +952,8 @@ module AdamasV2
             context,
             expression_parse_context.statement_continuation_or(@statement_continuation),
           )
+        when "yield"
+          @yield_expressions.parse(token, context, expression_parse_context)
         when "true", "false"
           @session.consume_item
           @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)

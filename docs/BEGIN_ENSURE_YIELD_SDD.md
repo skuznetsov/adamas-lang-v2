@@ -1,7 +1,71 @@
-# Begin/ensure and bare yield syntax
+# Begin/ensure and Yield syntax
 
-**Status: VERIFIED within the bounded parser/source/shape/owner slice.** The evidence below does
-not establish full Crystal compatibility, runtime behavior, or bootstrap completion.
+## Current Yield-expression contract
+
+**VERIFIED within the bounded common-expression parser, exact Yield source/shape and Proc-binding,
+regression, and native-refusal scope; root's independent audit returned ROBUST.** The current
+focused raw run passed 67 examples with zero failures/errors/pending; see the
+[focused stdout](/opt/mldata_ssd/adamas-v2/common-yield-final-focus-20261024-01/run-04/stdout.log)
+(SHA-256 `e6be42977bd90de50b757733540291df595e3f3e14ddc28117aec8b6f9577d14`). The root-audited
+full-02 gate passed 3,817 examples with zero failures/errors/pending, and format-all-02 passed all
+15 changed Crystal files. It used filtered base `158c75fe6d46b8de7e719d0b127322452f9fdf9d` plus 16
+frozen overlays across 2,599 unchanged inputs. The [full receipt](/opt/mldata_ssd/adamas-v2/common-yield-expression-integration-20261024-02/runs/full-02/receipt.json)
+(SHA-256 `b6665233512962a6e0cde65cbfc34ca47629b18f82a021de9ab6eeda48ce4e4a`) and [format receipt](/opt/mldata_ssd/adamas-v2/common-yield-expression-integration-20261024-02/format-all-02/receipt.json)
+(SHA-256 `8135ed93d3fa10ccde500d25456b5c47c7b551005f6808ad2545b08dc57eb842`) retain commands, inputs,
+and raw-log bindings. The [root post-execution audit](/opt/mldata_ssd/adamas-v2/common-yield-expression-integration-20261024-02/root-post-execution-audit.json)
+has SHA-256 `2735364b090d6dc7e26101e57ca4b46ca0e8a110f45d5da0dad30de14e900b05`.
+
+Yield is dispatched through the common expression atom path. The represented form is a bare
+`yield` keyword or an immediately adjacent parenthesized list of positional expressions. It composes
+with ordinary expression precedence and nesting; measured continuations include postfix `if` and
+`unless`, logical operators, receiver/index access, and spaced infix `+`, `-`, and `*`. Tight
+command-adjacent `+`, `-`, `*`, and `&` controls are kept distinct from spaced infix parsing; the
+focused spec also checks postfix `if` and a prefix `if` inside a parenthesized Yield argument. Yield
+does not create a callable context or prove that a runtime target exists. Proc body ownership
+traverses authenticated Yield nodes through its existing expression-child walk; this is structural
+syntax admission, not a callable-legality grant.
+
+For `yield(args...)`, the Yield node owns the full byte extent from the `yield` keyword through the
+closing `)`, records the keyword as its header span and the `)` as its end span, and stores argument
+expressions as ordered children. `yield()` is the zero-child form. The shared Yield source check
+pairs every represented Yield header with exactly one code-scope `yield` token and rejects unmatched,
+duplicated, or donated keyword occurrences. The shape checks authenticate the delimiter spans,
+whole expression extent, child order, and argument edges; a Yield token alone cannot donate or hide
+payload children.
+
+The current positional argument boundary includes nested expressions, nested Yield, comments and
+newlines inside delimiters, and trailing commas. Command form (`yield value`), named, splat, block,
+and `with ... yield` argument forms remain outside this representation and are tree-free
+`Unsupported` in the measured controls. Malformed delimiters remain parser rejections. These are
+syntax and tree-authentication rules only; callable legality, return-target semantics, and native
+lowering remain later consumer responsibilities. The native consumer guard continues to refuse
+parsed Yield without producing artifacts.
+
+The focused run includes root, free-method, and typed-Proc positional Yield witnesses. The typed
+Proc case exposed a missing child-walk case in Proc body ownership; it now passes after the shared
+walker was taught to recurse through Yield children. Native guards parse a root Yield and a selected
+require-backed `::Int32` helper as `Complete`, then refuse lowering with `UnsupportedSyntax` and no
+artifact/staging output. Native Yield lowering remains unsupported. The earlier full-01 result
+(3,815 examples, one stale root-callback expectation, and one real command-Yield classification
+error where `pointerof(yield value)` reached `ExpectedRightParen` instead of tree-free `Unsupported`)
+is retained as historical. The latter was corrected by the shared early-Unsupported path; full-02
+above is the current integrated result. No callback execution, general Crystal compatibility, full
+source closure, or S1/bootstrap is claimed.
+
+Refresh after changes to shared expression grammar, Yield source indexing or shape/owner validation,
+Proc traversal, native dispatch, relevant specs, Pin, or the validated input set. If source
+authentication fails, roll back the shared Yield admission together with its ownership route and
+retain native refusal until the source boundary is restored.
+
+## Historical baseline: Begin/ensure and bare Yield implementation
+
+The contract in the sections below records the earlier bare-Yield slice. Its direct-method/body-slot
+Yield admission and zero-argument-only restrictions are superseded by the current Yield-expression
+contract above. The Begin/rescue/ensure family, its source ownership rules, and its historical test
+receipts remain useful context; they do not narrow the current common Yield atom.
+
+The historical verification claim is scoped to its original bounded parser/source/shape/owner slice;
+it does not establish full Crystal compatibility, runtime behavior, or bootstrap completion.
 
 ## Trigger and boundary
 

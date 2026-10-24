@@ -592,18 +592,12 @@ module AdamasV2
         @revision,
         nodes,
         root,
-        exception_handler_source_index,
-        exception_handler_owner
+        exception_handler_source_index
       )
       if offender_span = yield_owner.first_unadmitted_span?
         unsupported(
           offender_span,
           YieldOwnershipValidator::SOURCE_REFUSAL
-        )
-      elsif offender = yield_owner.first_unadmitted
-        unsupported(
-          offender.span,
-          YieldOwnershipValidator::OWNER_REFUSAL
         )
       end
 
