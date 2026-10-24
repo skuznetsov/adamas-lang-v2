@@ -538,23 +538,26 @@ describe AdamasV2::NativeSliceCompiler do
     )
   end
 
-  it "refuses untyped, defaulted, and splat receiver parameter forms tree-free" do
-    {
-      {
-        "class Counter\n  def self.answer(value) : Int32\n    42\n  end\nend\n",
-        "value",
-      },
-      {
-        "class Counter\n  def self.answer(value : Int32 = 41) : Int32\n    value\n  end\nend\n",
-        "=",
-      },
-      {
-        "class Counter\n  def self.answer(*value : Int32) : Int32\n    42\n  end\nend\n",
-        "*",
-      },
-    }.each do |(helper_source, source_fragment)|
-      project_nominal_cross_unit_parse_refuse(helper_source, source_fragment)
-    end
+  it "admits receiver untyped and defaulted formals to semantics but refuses native output" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(41)\n",
+      "class Counter\n  def self.answer(value) : Int32\n    42\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "value"
+    )
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(41)\n",
+      "class Counter\n  def self.answer(value : Int32 = 41) : Int32\n    value\n  end\nend\n",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "="
+    )
+  end
+
+  it "keeps receiver splat parameters on the tree-free parse refusal path" do
+    project_nominal_cross_unit_parse_refuse(
+      "class Counter\n  def self.answer(*value : Int32) : Int32\n    42\n  end\nend\n",
+      "*"
+    )
   end
 
   it "keeps free-function calls from helper bodies outside the nominal helper-call lane" do

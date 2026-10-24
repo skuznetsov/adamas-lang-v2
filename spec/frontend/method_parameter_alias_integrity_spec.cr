@@ -307,16 +307,24 @@ describe "external parameter name ownership" do
     error.message.should eq("external method parameter names require a receiver-free nominal MethodDef owner")
   end
 
-  it "rejects source-matching alias metadata under a self receiver owner" do
+  it "authenticates a source-matching alias under a self receiver in its rebased revision" do
     source = "class C(T)\n  def self.copy(value : T) : T\n  end\nend\n"
     tree = method_parameter_alias_integrity_complete!(source, "self-owner-control")
     method = tree.nodes.find { |node| node.kind.method_def? && node.name == "copy" }.not_nil!
     tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
     parameter = method_parameter_alias_integrity_parameter!(tree, "value")
 
-    error = expect_raises(ArgumentError) do
-      method_parameter_alias_integrity_add_source_label(tree, parameter, "source", "self-owner-forgery")
-    end
-    error.message.should eq("external method parameter names require a receiver-free nominal MethodDef owner")
+    rebased = method_parameter_alias_integrity_add_source_label(tree, parameter, "source", "self-owner-alias")
+    rebased.revision.should_not eq(tree.revision)
+    rebased_source = String.new(rebased.revision.bytes)
+    rebased_source.should eq("class C(T)\n  def self.copy(source value : T) : T\n  end\nend\n")
+    rebased_method = rebased.nodes.find { |node| node.kind.method_def? && node.name == "copy" }.not_nil!
+    rebased.resolve(rebased_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    rebased_parameter = method_parameter_alias_integrity_parameter!(rebased, "value")
+    metadata = rebased_parameter.external_parameter_name.not_nil!
+    metadata.name.should eq("source")
+    method_parameter_alias_integrity_external_text(rebased.revision, metadata).should eq("source")
+    String.new(rebased.revision.bytes[rebased_parameter.span.start_byte.to_i...rebased_parameter.span.end_byte.to_i])
+      .should eq("source value : T")
   end
 end

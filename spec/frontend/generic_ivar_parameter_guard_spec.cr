@@ -427,7 +427,7 @@ describe "Generic instance-variable parameter boundary guards" do
   it "keeps receiver-qualified IVar parameters on their existing earlier rejection path" do
     source = "class Box\n  def self.take(@items : Array(Int32))\n  end\nend\n"
     issue = generic_ivar_parameter_guard_expect_tree_free_unsupported(source)
-    issue.message.should eq("receiver-qualified methods do not admit instance-variable parameters")
+    issue.message.should eq("receiver-qualified methods require ordinary parameters with supported restrictions")
     range = issue.range.as(AdamasV2::SourceSpan)
     target_start = source.index("@items").not_nil!.to_i64
     range.start_byte.should eq(target_start)

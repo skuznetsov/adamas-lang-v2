@@ -191,7 +191,7 @@ describe "source-owned Char literal placement in method defaults" do
     expect_raises(ArgumentError) { character_owner_replace(tree, forged_owner) }
   end
 
-  it "preserves the receiver-qualified default refusal and anchors it at the equals token" do
+  it "projects a receiver Char default with source-owned literal spans" do
     source = <<-CRYSTAL
       class ReceiverCharacterDefaultProbe
         def self.echo(value : Char = '!') : Char
@@ -200,16 +200,19 @@ describe "source-owned Char literal placement in method defaults" do
       end
       CRYSTAL
     revision, result = character_owner_parse(source, "receiver-default")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("receiver-qualified methods do not admit parameter defaults")
-    span = issue.range.as(AdamasV2::SourceSpan)
-    span.validate_for!(revision)
-    equals = source.index("= '!'").not_nil!.to_i64
-    span.start_byte.should eq(equals)
-    span.end_byte.should eq(equals + 1)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "echo" }.not_nil!
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    default = tree.resolve(parameter.children.last)
+    default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    value = tree.resolve(default.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::CharLiteral)
+    character_owner_text(revision, default.span).should eq("= '!'")
+    character_owner_text(revision, value.span).should eq("'!'")
   end
 
   it "refuses command-style Char arguments at the opening quote while preserving String arguments" do

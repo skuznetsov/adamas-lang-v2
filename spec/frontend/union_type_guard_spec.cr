@@ -1157,7 +1157,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       builder,
       root,
-      "receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults"
+      "receiver-bearing MethodDef parameters must use ordinary MethodParameter nodes"
     )
   end
 

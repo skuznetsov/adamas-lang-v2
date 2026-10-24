@@ -654,7 +654,27 @@ describe "named call arguments in one attached do block" do
     )
 
     receiver_source = "class NamedCallReceiverMethodProbe\n  def self.run(component_path)\n    callbacks.each do\n      File.info?(component_path, follow_symlinks: false)\n    end\n  end\nend\n"
-    named_call_block_assert_unsupported(receiver_source, "untyped-receiver-method")
+    receiver_result = named_call_block_parse(receiver_source, "untyped-receiver-method")
+    receiver_result.status.should eq(AdamasV2::ParseStatus::Complete), receiver_result.issue.try(&.message)
+    receiver_tree = receiver_result.tree.not_nil!
+    receiver_method = receiver_tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    receiver_tree.resolve(receiver_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    receiver_signature = receiver_tree.resolve(receiver_method.children[1])
+    receiver_signature.children.size.should eq(1)
+    receiver_parameter = receiver_tree.resolve(receiver_signature.children.first)
+    receiver_parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    receiver_parameter.name.should eq("component_path")
+    named_call_block_assert_named_call(
+      receiver_result,
+      receiver_source,
+      "info?",
+      "File.info?(component_path, follow_symlinks: false)",
+      AdamasV2::CallForm::ReceiverParenthesized,
+      "follow_symlinks",
+      "follow_symlinks: false",
+      [AdamasV2::SyntaxNodeKind::MethodBody, AdamasV2::SyntaxNodeKind::MethodDef,
+       AdamasV2::SyntaxNodeKind::CallWithBlock]
+    )
   end
 
   it "rejects a detached Path-receiver named call at tree sealing" do

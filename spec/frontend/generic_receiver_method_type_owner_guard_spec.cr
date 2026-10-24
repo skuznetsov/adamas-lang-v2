@@ -170,12 +170,35 @@ describe "direct self Generic owner guards" do
     end
   end
 
+  it "admits receiver defaults and untyped formals through the shared signature projection" do
+    cases = [
+      {"default", "class Box\n  def self.take(values : Array(Int32) = 1) : Int32\n    1\n  end\nend\n", true},
+      {"untyped", "class Box\n  def self.take(values) : Int32\n    1\n  end\nend\n", false},
+    ]
+
+    cases.each do |label, source, has_default|
+      result = receiver_generic_owner_guard_parse(source, "admitted-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
+      tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      signature = tree.resolve(method.children[1])
+      parameter = tree.resolve(signature.children.first)
+      parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+      parameter.name.should eq("values")
+      if has_default
+        parameter.children.size.should eq(2)
+        tree.resolve(parameter.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+      else
+        parameter.children.should be_empty
+      end
+    end
+  end
+
   it "keeps independent receiver-method restrictions while admitting recursive type slots across visibility wrappers" do
     denied = [
       {"top-level parameter", "def self.take(values : Array(Int32)) : Int32\n  1\nend\n"},
       {"top-level result", "def self.rows : Array(Int32)\n  1\nend\n"},
-      {"default", "class Box\n  def self.take(values : Array(Int32) = 1) : Int32\n    1\n  end\nend\n"},
-      {"untyped", "class Box\n  def self.take(values) : Int32\n    1\n  end\nend\n"},
       {"ivar", "class Box\n  def self.take(@values : Array(Int32)) : Int32\n    1\n  end\nend\n"},
       {"self pseudo-type generic argument", "class Box\n  def self.take(values : Array(self)) : Int32\n    1\n  end\nend\n"},
       {"cast target", "class Box\n  def self.take(value : Int32) : Int32\n    value.as?(Array(Int32))\n  end\nend\n"},

@@ -378,6 +378,11 @@ module AdamasV2
           end
           next
         end
+        # The ordinary MethodSignature shape validator has already authenticated
+        # multiline parameter/default layout. Receiver ownership is checked in
+        # the following pass, where the exact direct or visibility-wrapped
+        # NominalBody source owner is available.
+        next if receiver_bearing_method?(method) && method.children[1]? == signature.ref
 
         member_parent = parent_index[method_index]
         if member_parent >= 0 && @nodes[member_parent].kind.visibility_modifier? && method.children.size == 2
@@ -725,15 +730,19 @@ module AdamasV2
           signature = signature_index >= 0 ? @nodes[signature_index] : nil
           method_index = signature_index >= 0 ? parent_index[signature_index] : -1
           method = method_index >= 0 ? @nodes[method_index] : nil
-          valid_owner = if signature && method && signature.kind.method_signature? && method.kind.method_def?
-                          method.children.first? == signature.ref &&
-                            receiver_free_owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) &&
-                            receiver_free_owner_validator.valid_source_prefix?(method_index, parent_index, allow_visibility_wrapper: true)
-                        else
-                          false
-                        end
-          unless valid_owner
-            raise ArgumentError.new("external method parameter names require a receiver-free nominal MethodDef owner")
+          receiver_signature = signature && method && signature.kind.method_signature? && method.kind.method_def? &&
+                               receiver_bearing_method?(method) && method.children.size == 3 && method.children[1]? == signature.ref
+          unless receiver_signature
+            valid_owner = if signature && method && signature.kind.method_signature? && method.kind.method_def?
+                            method.children.first? == signature.ref &&
+                              receiver_free_owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) &&
+                              receiver_free_owner_validator.valid_source_prefix?(method_index, parent_index, allow_visibility_wrapper: true)
+                          else
+                            false
+                          end
+            unless valid_owner
+              raise ArgumentError.new("external method parameter names require a receiver-free nominal MethodDef owner")
+            end
           end
         end
         if node.kind.method_self_receiver?
@@ -837,13 +846,13 @@ module AdamasV2
       parameter_refs = signature.children[0...parameter_limit]
       parameter_refs.each do |parameter_ref|
         parameter = @nodes[parameter_ref.index.to_i32]
-        unless parameter.kind.method_parameter? && parameter.children.size == 1
-          raise ArgumentError.new("receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults")
+        unless parameter.kind.method_parameter?
+          raise ArgumentError.new("receiver-bearing MethodDef parameters must use ordinary MethodParameter nodes")
         end
-        restriction = @nodes[parameter.children.first.index.to_i32]
-        unless restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-                 SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
-          raise ArgumentError.new("receiver-bearing MethodDef parameters require one recursive type restriction")
+        restriction = parameter.children.first?
+        next unless restriction && !@nodes[restriction.index.to_i32].kind.parameter_default?
+        if @nodes[restriction.index.to_i32].kind.self_type?
+          raise ArgumentError.new("SelfType parameters require a receiver-free MethodDef owner")
         end
       end
     end

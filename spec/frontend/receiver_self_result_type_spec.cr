@@ -201,10 +201,38 @@ describe "receiver-qualified Self result with parameters" do
     tree.nodes.count(&.kind.self_type?).should eq(1)
   end
 
-  it "retains receiver parameter, default, and nested Self composition refusals" do
+  it "admits source-owned defaults and untyped parameters with a Self result" do
+    cases = [
+      {"default", "class Box\n  def self.build(value : Int32 = 1) : self\n    nil\n  end\nend\n", true},
+      {"untyped", "class Box\n  def self.build(value) : self\n    nil\n  end\nend\n", false},
+    ]
+
+    cases.each do |label, source, has_default|
+      result = receiver_self_result_parse(source, "admitted-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "build" }.not_nil!
+      tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      signature = tree.resolve(method.children[1])
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      parameter = tree.resolve(signature.children.first)
+      parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+      parameter.name.should eq("value")
+      if has_default
+        parameter.children.size.should eq(2)
+        default = tree.resolve(parameter.children.last)
+        default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+        receiver_self_result_text(tree, default.span).should eq("= 1")
+        tree.resolve(default.children.first).value.should eq("1")
+      else
+        parameter.children.should be_empty
+      end
+      tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    end
+  end
+
+  it "retains instance-variable and nested Self composition refusals" do
     denied = [
-      {"default", "class Box\n  def self.build(value : Int32 = 1) : self\n    nil\n  end\nend\n"},
-      {"untyped", "class Box\n  def self.build(value) : self\n    nil\n  end\nend\n"},
       {"instance-variable", "class Box\n  def self.build(@value : Int32) : self\n    nil\n  end\nend\n"},
       {"Self parameter", "class Box\n  def self.build(value : self) : self\n    nil\n  end\nend\n"},
       {"nested Self parameter", "class Box\n  def self.build(value : Array(self)) : self\n    nil\n  end\nend\n"},

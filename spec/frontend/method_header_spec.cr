@@ -230,7 +230,11 @@ private def method_header_orphan_signature_parts(
       node.is_abstract,
       node.visibility,
       node.end_span,
-      node.integer_literal
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span,
+      node.multi_assignment_layout,
+      node.external_parameter_name
     )
   end
 
@@ -280,7 +284,11 @@ private def method_header_orphan_method_parts(
       node.is_abstract,
       node.visibility,
       node.end_span,
-      node.integer_literal
+      node.integer_literal,
+      node.block_parameters,
+      node.header_span,
+      node.multi_assignment_layout,
+      node.external_parameter_name
     )
   end
 
@@ -739,13 +747,105 @@ describe "parenthesized nominal method headers" do
     tree.resolve(signature.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
   end
 
-  it "keeps receiver defaults and instance-variable parameters outside this owner policy" do
-    method_header_assert_unsupported("class Box\n  def self.f(value : Int32 = 1) : Int32\n    value\n  end\nend\n")
-    method_header_assert_unsupported("class Box\n  def self.f(value) : Int32\n    value\n  end\nend\n")
+  it "projects receiver defaults, untyped formals, and external names through the common signature" do
+    source = "class Box\n  def self.f(value : Int32 = 1) : Int32\n    value\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    signature.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::MethodParameter,
+      AdamasV2::SyntaxNodeKind::Path,
+    ])
+    parameter = tree.resolve(signature.children.first)
+    parameter.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
+    parameter.name.should eq("value")
+    parameter.name_span.not_nil!.validate_for!(result.revision)
+    default = tree.resolve(parameter.children.last)
+    default.span.validate_for!(result.revision)
+    default.span.start_byte.should eq(source.index("= 1").not_nil!.to_i64)
+    method_header_text(result, default.span).should eq("= 1")
+    tree.resolve(default.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    untyped = method_header_result("class Box\n  def self.f(value) : Int32\n    value\n  end\nend\n")
+    untyped.status.should eq(AdamasV2::ParseStatus::Complete), untyped.issue.try(&.message)
+    untyped_tree = untyped.tree.not_nil!
+    untyped_parameter = untyped_tree.nodes.find(&.kind.method_parameter?).not_nil!
+    untyped_parameter.children.should be_empty
+    untyped_parameter.name.should eq("value")
+
+    alias_source = "class Box\n  def self.f(label value : Int32 = 1) : Int32\n    value\n  end\nend\n"
+    aliased = method_header_result(alias_source)
+    aliased.status.should eq(AdamasV2::ParseStatus::Complete), aliased.issue.try(&.message)
+    aliased_parameter = aliased.tree.not_nil!.nodes.find(&.kind.method_parameter?).not_nil!
+    metadata = aliased_parameter.external_parameter_name.not_nil!
+    metadata.name.should eq("label")
+    metadata.span.validate_for!(aliased.revision)
+    method_header_text(aliased, metadata.span).should eq("label")
+    aliased_parameter.name.should eq("value")
+    aliased_parameter.children.map { |ref| aliased.tree.not_nil!.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
+
     method_header_assert_unsupported("class Box\n  def self.f(@value : Int32) : Int32\n    @value\n  end\nend\n")
   end
 
-  it "admits direct multiline defaults and typed instance variables but keeps untyped parameters denied" do
+  it "binds each default after parsing it in receiver signatures" do
+    source = "class Box\n  def self.f(first : Int32 = 1, second : Int32 = first, third : Int32 = third)\n    second\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    signature = tree.resolve(method.children[1])
+    signature.children.size.should eq(3)
+
+    first, second, third = signature.children.map { |ref| tree.resolve(ref) }
+    [first, second, third].each do |parameter|
+      parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+      parameter.children.size.should eq(2)
+      parameter.span.validate_for!(result.revision)
+      parameter.name_span.not_nil!.validate_for!(result.revision)
+    end
+    first_default = tree.resolve(first.children.last)
+    tree.resolve(first_default.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    second_default = tree.resolve(second.children.last)
+    prior_reference = tree.resolve(second_default.children.first)
+    prior_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    prior_reference.name.should eq("first")
+    third_default = tree.resolve(third.children.last)
+    own_reference = tree.resolve(third_default.children.first)
+    own_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    own_reference.name.should eq("third")
+  end
+
+  it "admits source-owned receiver defaults through a visibility wrapper" do
+    source = "class Box\n  private def self.f(first : Int32 = 1, second : Int32 = first)\n    second\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    visibility = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    method = tree.resolve(visibility.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.children.size.should eq(3)
+    signature = tree.resolve(method.children[1])
+    first, second = signature.children.map { |ref| tree.resolve(ref) }
+    first.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
+    prior_reference = tree.resolve(tree.resolve(second.children.last).children.first)
+    prior_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    prior_reference.name.should eq("first")
+  end
+
+  it "admits direct multiline defaults and typed instance variables but keeps nominal untyped multiline parameters denied" do
     default_result = method_header_result("class Box\n  def f(value : Int32 = 1\n) : Int32\n    value\n  end\nend\n")
     default_result.status.should eq(AdamasV2::ParseStatus::Complete), default_result.issue.try(&.message)
     default_tree = default_result.tree.not_nil!
@@ -887,12 +987,26 @@ describe "parenthesized nominal method headers" do
     method_header_assert_rejected("class Box\n  def f(value : Int32 = 1, required : Int32,) : Int32\n    required\n  end\nend\n")
   end
 
-  it "keeps receiver defaults outside the final-comma route" do
-    method_header_assert_unsupported("class Box\n  def self.f(value : Int32 = 1,) : Int32\n    value\n  end\nend\n")
+  it "admits receiver defaults through the final-comma route" do
+    source = "class Box\n  def self.f(value : Int32 = 1,) : Int32\n    value\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find(&.kind.method_parameter?).not_nil!
+    parameter.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Path,
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
   end
 
-  it "keeps receiver untyped parameters outside the final-comma route" do
-    method_header_assert_unsupported("class Box\n  def self.f(value,) : Int32\n    value\n  end\nend\n")
+  it "admits receiver untyped parameters through the final-comma route" do
+    source = "class Box\n  def self.f(value,) : Int32\n    value\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    parameter = tree.nodes.find(&.kind.method_parameter?).not_nil!
+    parameter.children.should be_empty
+    parameter.name.should eq("value")
   end
 
   it "keeps receiver instance-variable parameters outside the final-comma route" do
@@ -982,7 +1096,7 @@ describe "parenthesized nominal method headers" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
     end
-    error.message.not_nil!.should eq("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")
+    error.message.not_nil!.should eq("receiver-bearing MethodDef must be a direct NominalBody member")
   end
 
   it "rejects a forged root self receiver without a direct nominal owner" do
@@ -995,13 +1109,91 @@ describe "parenthesized nominal method headers" do
     error.message.not_nil!.should eq("receiver-bearing MethodDef must be a direct NominalBody member")
   end
 
-  it "rejects a forged defaulted receiver parameter before checking nominal ownership" do
+  it "rejects a forged defaulted receiver parameter at the source owner boundary" do
     source = "def self.f(value : Int32 = true) : Int32\n  value\nend"
     revision, arena, nodes, method_ref = method_header_forged_receiver_parts(source)
 
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, method_ref, nodes)
     end
-    error.message.not_nil!.should eq("receiver-bearing MethodDef parameters must be typed ordinary identifiers without defaults")
+    error.message.not_nil!.should eq("receiver-bearing MethodDef must be a direct NominalBody member")
+  end
+
+  it "keeps external receiver metadata under direct nominal source ownership" do
+    source = "class Box\n  def self.f(label value : Int32 = 1) : Int32\n    value\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    method = parsed.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
+    arena, nodes, root = method_header_orphan_method_parts(parsed.tree.not_nil!, method)
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(parsed.revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should eq("receiver-bearing MethodDef must be a direct NominalBody member")
+  end
+
+  it "rejects forged receiver-default spans and defaults outside a formal slot" do
+    source = "class Box\n  def self.f(value : Int32 = 1) : Int32\n    value\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    default = tree.nodes.find(&.kind.parameter_default?).not_nil!
+    forged_nodes = tree.nodes
+    forged_nodes[default.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
+      default.ref,
+      default.kind,
+      AdamasV2::SourceSpan.new(parsed.revision, default.span.start_byte - 1, default.span.end_byte),
+      default.name,
+      default.value,
+      default.children,
+      default.call_form,
+      default.name_span,
+      default.path_is_absolute,
+      default.is_struct,
+      default.is_abstract,
+      default.visibility,
+      default.end_span,
+      default.integer_literal,
+      default.block_parameters,
+      default.header_span,
+      default.multi_assignment_layout,
+      default.external_parameter_name
+    )
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(parsed.revision, tree.arena_id, tree.root, forged_nodes)
+    end
+    error.message.not_nil!.should eq("ParameterDefault requires one exact same-line source-owned expression and no payload")
+
+    orphan_source = "= true"
+    orphan_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("orphan-method-default", "mem://method-header/orphan-default", "root"),
+      orphan_source.to_slice
+    )
+    orphan_arena = AdamasV2::ArenaId.create(orphan_revision, "orphan-method-default")
+    expression_ref = AdamasV2::NodeRef.new(orphan_arena, 0_i64)
+    default_ref = AdamasV2::NodeRef.new(orphan_arena, 1_i64)
+    orphan_nodes = [
+      AdamasV2::SyntaxNode.new(
+        expression_ref,
+        AdamasV2::SyntaxNodeKind::BoolLiteral,
+        AdamasV2::SourceSpan.new(orphan_revision, 2_i64, 6_i64),
+        nil,
+        "true",
+        [] of AdamasV2::NodeRef
+      ),
+      AdamasV2::SyntaxNode.new(
+        default_ref,
+        AdamasV2::SyntaxNodeKind::ParameterDefault,
+        AdamasV2::SourceSpan.new(orphan_revision, 0_i64, 6_i64),
+        nil,
+        nil,
+        [expression_ref]
+      ),
+    ]
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(orphan_revision, orphan_arena, default_ref, orphan_nodes)
+    end
+    error.message.not_nil!.should eq("ParameterDefault must be child slot 1 of a typed method parameter")
   end
 end

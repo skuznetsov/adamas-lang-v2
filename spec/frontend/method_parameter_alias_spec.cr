@@ -321,10 +321,16 @@ describe "typed method parameter aliases" do
     )
   end
 
-  it "keeps explicit self receiver typed aliases outside this syntax slice" do
-    method_parameter_alias_assert_unsupported(
+  it "accepts a source-owned typed alias under a self receiver" do
+    method_parameter_alias_assert_complete(
       "class C(T)\n  def self.build(source value : T)\n  end\nend\n",
-      "self-receiver-typed-alias"
+      "self-receiver-typed-alias",
+      "build",
+      AdamasV2::SyntaxNodeKind::MethodParameter,
+      "value",
+      "T",
+      "source",
+      "source value : T"
     )
   end
 

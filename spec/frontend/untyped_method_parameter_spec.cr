@@ -696,12 +696,24 @@ describe "parenthesized untyped method parameters" do
     end
   end
 
-  it "keeps receiver-qualified method parameters outside this corridor" do
+  it "projects a source-owned untyped parameter under a self receiver" do
     source = "class Box\n  def self.f(value)\n    value\n  end\nend\n"
     result = untyped_method_parameter_result(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = untyped_method_parameter_method(tree)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("value")
+    parameter.children.should be_empty
+    untyped_method_parameter_text(result, parameter.name_span.not_nil!).should eq("value")
+    body_value = untyped_method_parameter_body_value(tree)
+    body_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_value.name.should eq("value")
   end
 
   it "keeps untyped instance-variable parameters outside this corridor" do

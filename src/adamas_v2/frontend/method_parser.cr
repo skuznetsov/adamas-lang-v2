@@ -55,28 +55,22 @@ module AdamasV2
           @session.unsupported(@session.span_for(special), "receiver-qualified methods do not admit special parameters") if receiver_ref
           special
         else
-          project_method_parameter(parameter, receiver_bearing: !receiver_ref.nil?)
+          project_method_parameter(parameter)
         end
       end
-      has_default = header.parameters.any?(&.has_default)
-      has_instance_variable_parameter = header.parameters.any?(&.instance_variable)
       result_type = header.result_type
 
       if receiver_ref
         unless header.parameters.all? { |parameter| receiver_method_parameter?(parameter) }
           evidence = header.parameters.find { |parameter| !receiver_method_parameter?(parameter) }
             .try(&.name_token).try(&.span) || name.span
-          @session.unsupported(evidence, "receiver-qualified methods require typed ordinary parameters without defaults")
+          @session.unsupported(evidence, "receiver-qualified methods require ordinary parameters with supported restrictions")
         end
       end
 
       signature_children = parameter_nodes
       signature_children << result_type.not_nil! if result_type
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
-
-      if receiver_ref && (has_default || has_instance_variable_parameter)
-        @session.unsupported(header.signature_span, "receiver-qualified methods do not admit defaults or instance-variable parameters")
-      end
 
       @session.with_empty_typed_hash_preflight do
         @definitions.consume_body_separator!("method", StatementContext::MethodBody)
@@ -135,17 +129,8 @@ module AdamasV2
       end
     end
 
-    private def project_method_parameter(parameter : DefinitionParameterParts, receiver_bearing : Bool) : NodeRef
+    private def project_method_parameter(parameter : DefinitionParameterParts) : NodeRef
       token = parameter.name_token.not_nil!
-      if receiver_bearing
-        @session.unsupported(token.span, "receiver-qualified methods require typed parameters") unless parameter.restriction
-        @session.unsupported(token.span, "receiver-qualified methods do not admit external parameter names") if parameter.external_name_token
-        @session.unsupported(token.span, "receiver-qualified methods do not admit instance-variable parameters") if parameter.instance_variable
-        @session.unsupported(parameter.default_equals_token.not_nil!.span, "receiver-qualified methods do not admit parameter defaults") if parameter.default_value
-        if parameter.restriction.try { |ref| @session.node_for(ref).kind.self_type? }
-          @session.unsupported(@session.span_for(parameter.restriction.not_nil!), "Self parameter is outside receiver-qualified method signatures")
-        end
-      end
       if parameter.external_name_token && parameter.restriction.nil?
         @session.unsupported(parameter.external_name_token.not_nil!.span, "untyped external method parameter names are outside the SourceSpan slice")
       end
@@ -176,10 +161,13 @@ module AdamasV2
     end
 
     private def receiver_method_parameter?(parameter : DefinitionParameterParts) : Bool
-      parameter.special_node.nil? && !parameter.restriction.nil? && !parameter.default_value &&
-        !parameter.external_name_token && !parameter.instance_variable &&
-        !@session.node_for(parameter.restriction.not_nil!).kind.self_type? &&
-        type_node?(parameter.restriction.not_nil!)
+      return false if parameter.special_node || parameter.instance_variable
+
+      if restriction = parameter.restriction
+        !@session.node_for(restriction).kind.self_type? && type_node?(restriction)
+      else
+        true
+      end
     end
 
     private def parse_method_definition(
