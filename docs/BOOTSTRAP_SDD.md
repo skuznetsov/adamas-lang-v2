@@ -11,7 +11,45 @@ The v2 repository contains the source-revision/span/node-owner foundation ([pack
 
 The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler identity and provenance are indexed in the [oracle packet](../.landmark/evidence/oracle-slice.json). The native slice also records one manifested macOS arm64 target profile ([manifest](../tools/native/toolchain-manifest.json)). These observations establish an available oracle/profile for bounded differentials, not an Adamas stage, publisher-signed toolchain, full platform closure, or bootstrap result. Refresh those identities before starting a stage build.
 
-At source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`, the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). Local source discovery exists; pinned-source authority and external require resolution remain proposed. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
+At source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`, the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). That historical observation established local source discovery but did not establish pinned-source authority or external require resolution. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
+
+### Current parser capture, 2026-10-24
+
+V50 is bound to committed source `0bfd00780e4db1a54ae332b4b21533e26ada3192`,
+a filtered 2,599-file snapshot, a separate 241-entry `src/bin` input map, and
+the pinned Crystal 1.21.1 compiler. The bounded CompileSession capture contains
+230 units: 132 `Complete`, 98 `Unsupported`, and zero parse-status `Rejected`.
+The units comprise 223 repository sources and seven pinned sources; this is a
+reachable mixed-source sample, not a measure of Crystal grammar coverage.
+Capture is `Stable`, closure remains `Rejected`, and readiness is `NotReady`.
+Neither ProductCompiler nor native compilation was invoked. No `S1` exists.
+
+All 223 V49 units survive. The independent comparison found 127
+`Complete -> Complete`, 94 `Unsupported -> Unsupported`, and two
+`Unsupported -> Complete` transitions, both on unchanged repository source.
+Seven units were newly discovered: three Complete local units, three
+Unsupported local units, and one Unsupported pinned unit. No prior Complete
+unit regressed or disappeared. The earlier V49 preservation failure against
+V48 remains historical evidence: `begin_rescue_ownership_validator.cr` is
+Complete again; `is_a_predicate_validator.cr` remains Unsupported.
+
+The executed command was pinned Python `-I -B -S` against
+[`run_external_parameter_source_capture_v50_enabled.py`](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/run_external_parameter_source_capture_v50_enabled.py>).
+The five child stages returned zero with no timeout or log truncation. Root
+independently checked the actual source/log hashes, all prior-unit transitions
+and diagnostic-array deltas, unchanged input/tool identities, absent owned
+process groups, and removal of runtime caches with zero remaining `.bc/.o`.
+The [receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/receipt.json>)
+has SHA-256 `cef84ff555a02210389d3e320d48c6c20f0febe203648f716a95d6a9e4c864da`;
+the [report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/probe-report.json>)
+has SHA-256 `b659f0eccb407c6ed04c2f45110dce03913c453b5bbc78acb3dfc02d3ae22815`;
+the [root audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/root-post-execution-audit.json>)
+has SHA-256 `a5d66b4850ef7bbfa10d2e0e411b6617bacccfcf84fd1de7e4ae57cd307de96d`.
+The verdict is ROBUST only within capture and baseline-preservation scope.
+Refresh after source, parser, resolver/profile, budget, or tool changes using
+a newly bound packet. Removing a prior path or losing any prior Complete
+status must fail preservation, including when its source changed. General
+semantics, runtime closure, and all Adamas-produced stages remain open.
 
 ## Stage vocabulary and invariant inputs
 
