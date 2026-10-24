@@ -174,10 +174,9 @@ describe "empty explicitly typed array atom" do
     end
   end
 
-  it "does not grant bare, nonempty, or named array forms" do
+  it "does not grant bare-empty or named array forms" do
     sources = {
       {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
-      {"class Probe\n  def value\n    [1, 2] of Int32\n  end\nend\n", "nonempty"},
       {"class Probe\n  def value\n    Array(Int32) { 3, 4 }\n  end\nend\n", "named-array"},
     }
     sources.each do |source, label|

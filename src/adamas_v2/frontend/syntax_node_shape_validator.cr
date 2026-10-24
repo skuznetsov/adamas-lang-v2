@@ -12,6 +12,7 @@ module AdamasV2
     @yield_validator : YieldShapeValidator
     @generic_application_validator : GenericApplicationShapeValidator
     @method_block_parameter_validator : MethodBlockParameterShapeValidator
+    @typed_array_validator : TypedArrayLiteralValidator
     @nonempty_array_validator : NonemptyArrayLiteralValidator
     @nonempty_hash_validator : NonemptyHashLiteralValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
@@ -45,10 +46,16 @@ module AdamasV2
       @ternary_validator = TernaryShapeValidator.new(revision, layout, nodes)
       @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
-      @empty_typed_array_validator = EmptyTypedArrayValidator.new(revision, layout, typed_literal_source_index)
       delimited_list_source_index = DelimitedListSourceIndex.new(revision)
       @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
+      @typed_array_validator = TypedArrayLiteralValidator.new(
+        revision,
+        layout,
+        typed_literal_source_index,
+        delimited_list_source_index,
+        @nonempty_array_validator,
+      )
       @nonempty_hash_validator = NonemptyHashLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @expression_validator = SyntaxNodeExpressionValidator.new(
         revision,
@@ -98,7 +105,7 @@ module AdamasV2
       when SyntaxNodeKind::HashLiteral
         @empty_typed_hash_validator.validate!(input)
       when SyntaxNodeKind::ArrayLiteral
-        @empty_typed_array_validator.validate!(input)
+        @typed_array_validator.validate!(input)
       when SyntaxNodeKind::TupleLiteral
         @tuple_literal_validator.validate!(input)
       when SyntaxNodeKind::NonemptyArrayLiteral

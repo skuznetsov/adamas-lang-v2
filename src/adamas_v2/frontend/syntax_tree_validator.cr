@@ -499,7 +499,7 @@ module AdamasV2
       when .include?
         children.size == 1 && slot == 0
       when .array_literal?
-        children.size == 1 && slot == 0
+        !children.empty? && slot == children.size - 1
       when .hash_literal?
         children.size == 2 && slot.in?(0, 1)
       when .nilable_cast?

@@ -19,9 +19,12 @@ The admitted atom is `[] H* of H+ Type`: brackets are adjacent, only
 horizontal trivia may separate `]` and `of`, and at least one horizontal
 separator precedes the type. It publishes the existing `ArrayLiteral` node
 with one ordered, same-revision type child. The existing validator authenticates
-the brackets, `of`, type span, node span, and child ownership. This does not
-admit comments or newlines in those separators, nonempty typed arrays, or
-`StaticArray` types.
+the brackets, `of`, type span, node span, and child ownership. This empty-array
+value slice does not itself admit comments or newlines in those separators,
+typed nonempty arrays, or `StaticArray` types. A separate parser-only typed
+nonempty suffix extension is recorded in
+[Compositional Grammar](COMPOSITIONAL_GRAMMAR_SDD.md#typed-nonempty-array-suffix-extension);
+it does not add array evaluation or runtime support to this value slice.
 
 After parsing the complete type, the atom participates in the shared ordinary
 expression grammar at existing expression caller/body positions. Operators,
@@ -71,6 +74,17 @@ Its primary audit matched all 801 recorded inputs to live hashes, confirmed
 `SPEC_SPLIT` was absent, and verified cleanup. Root's adversary verdict is
 ROBUST within this bounded parser, source-ownership, native-refusal, and
 projection scope.
+
+The later typed nonempty-array parser extension was composed with the current
+grammar and passed a corrected six-spec focus (56 examples), format on 22
+changed Crystal paths, and the unfiltered suite (4,006 examples; zero failures,
+errors, or pending) on 2,677 stable safe inputs. This is regression evidence
+for the composed parser state, not an expansion of this empty-array value
+contract. It adds no array runtime, source-capture, or S1/bootstrap claim. See
+the [typed suffix evidence](COMPOSITIONAL_GRAMMAR_SDD.md#typed-nonempty-array-suffix-extension),
+[focus receipt](</opt/mldata_ssd/adamas-v2/typed-array-native-compose-d4ee-20261024-01/focused-contract-update-01/focused-receipt.json>),
+[format receipt](</opt/mldata_ssd/adamas-v2/typed-array-native-compose-d4ee-20261024-01/focused-contract-update-01/format-receipt.json>), and
+[full-suite receipt](</opt/mldata_ssd/adamas-v2/typed-array-native-compose-d4ee-20261024-01/full-suite-02/full-suite-receipt.json>).
 
 The 225-fixture whole-AST comparison recorded 177 matches, 26 distinct
 both-refused outcomes, 20 incomparable rows, and two unsupported gaps, with

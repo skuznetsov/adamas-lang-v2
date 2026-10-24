@@ -757,13 +757,21 @@ describe "ordinary nonempty array literal elements" do
     end
   end
 
-  it "keeps typed-nonempty and splat forms tree-free" do
-    {
-      {"[19, 20] of Int32", "typed-nonempty"},
-      {"[*items]", "splat-elements"},
-    }.each do |expression, label|
-      source = "class NonemptyArrayUnsupportedProbe\n  def value(items : Array)\n    #{expression}\n  end\nend\n"
-      nonempty_array_expect_unsupported(source, label)
-    end
+  it "publishes typed nonempty arrays and keeps splat forms tree-free" do
+    typed_source = "class NonemptyArrayTypedProbe\n  def value\n    [19, 20] of Int32\n  end\nend\n"
+    typed_revision, typed_result = nonempty_array_parse(typed_source, "typed-nonempty")
+    typed_tree = nonempty_array_complete!(typed_result, "typed nonempty array")
+    typed_array = typed_tree.nodes.find(&.kind.array_literal?).not_nil!
+    typed_array.children.size.should eq(3)
+    typed_array.children[0, 2].map { |ref| typed_tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+    ])
+    type = typed_tree.resolve(typed_array.children.last)
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    nonempty_array_text(typed_revision, type.span).should eq("Int32")
+
+    splat_source = "class NonemptyArrayUnsupportedProbe\n  def value(items : Array)\n    [*items]\n  end\nend\n"
+    nonempty_array_expect_unsupported(splat_source, "splat-elements")
   end
 end

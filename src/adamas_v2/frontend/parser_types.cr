@@ -370,7 +370,7 @@ module AdamasV2
 
     # ArrayLiteral follows the same narrow grouping/assignment recognition as
     # the typed-hash slice, but remains an independent decision and owner fact.
-    def empty_typed_array_expression?(ref : NodeRef) : Bool
+    def typed_array_literal_expression?(ref : NodeRef) : Bool
       node = validated_node(ref)
       while node.kind.expressions_paren?
         return false unless node.children.size == 1

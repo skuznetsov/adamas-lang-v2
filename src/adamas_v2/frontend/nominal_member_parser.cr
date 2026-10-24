@@ -398,8 +398,8 @@ module AdamasV2
         if @session.empty_typed_hash_expression?(value)
           @session.unsupported(@session.span_for(value), "empty typed hashes are outside nominal class-variable initializer slots")
         end
-        if @session.empty_typed_array_expression?(value)
-          @session.unsupported(@session.span_for(value), "empty typed arrays are outside nominal class-variable initializer slots")
+        if @session.typed_array_literal_expression?(value)
+          @session.unsupported(@session.span_for(value), "typed array literals are outside nominal class-variable initializer slots")
         end
         value
       end

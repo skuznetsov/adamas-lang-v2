@@ -494,8 +494,8 @@ module AdamasV2
       @arena.empty_typed_hash_operator_composition?(ref)
     end
 
-    def empty_typed_array_expression?(ref : NodeRef) : Bool
-      @arena.empty_typed_array_expression?(ref)
+    def typed_array_literal_expression?(ref : NodeRef) : Bool
+      @arena.typed_array_literal_expression?(ref)
     end
 
     def with_loop_transfer_method_scope(direct_root : Bool, owner_static_candidate : Bool, self_case_candidate : Bool, &block : -> T) : T forall T

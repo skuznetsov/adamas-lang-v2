@@ -114,8 +114,8 @@ module AdamasV2
           if @session.empty_typed_hash_expression?(value)
             @session.unsupported(@session.span_for(value), "empty typed hashes require a typed Property initializer")
           end
-          if @session.empty_typed_array_expression?(value)
-            @session.unsupported(@session.span_for(value), "empty typed arrays require a typed Property initializer")
+          if @session.typed_array_literal_expression?(value)
+            @session.unsupported(@session.span_for(value), "typed array literals require a typed Property initializer")
           end
           @session.bind(name.value)
           target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)

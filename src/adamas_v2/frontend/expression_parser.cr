@@ -79,7 +79,7 @@ module AdamasV2
       end
       @brace_literals = BraceLiteralParser.new(@session, parse_expression)
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @types)
-      @nonempty_arrays = NonemptyArrayLiteralParser.new(@session, parse_expression)
+      @nonempty_arrays = NonemptyArrayLiteralParser.new(@session, parse_expression, @types)
       @ternary_parser = TernaryParser.new(@session)
       @op_assignments = OpAssignmentParser.new(@session, @plain_assignments)
       @postfix_controls = PostfixControlParser.new(@session)
@@ -1101,7 +1101,7 @@ module AdamasV2
         end
 
         reject_empty_typed_hash_postfix!(expression_ref)
-        reject_empty_typed_array_postfix!(expression_ref)
+        reject_typed_array_postfix!(expression_ref)
         if opening = @session.current_token
           if opening.kind.left_bracket? && @session.contains_receiver_shorthand_marker?(expression_ref)
             @session.unsupported(opening.span, "index reads on receiver shorthand expressions are outside the method expression slice")
@@ -1382,7 +1382,7 @@ module AdamasV2
       end
     end
 
-    private def reject_empty_typed_array_postfix!(expression : NodeRef) : Nil
+    private def reject_typed_array_postfix!(expression : NodeRef) : Nil
       return unless @session.node_for(expression).kind.array_literal?
 
       item = @session.current_item
@@ -1391,12 +1391,12 @@ module AdamasV2
       if token = item.as?(ParseToken)
         if token.kind.left_bracket? || token.kind.dot? || token.kind.question? ||
            token.kind.keyword? && token.value.in?("nil?", "as?")
-          @session.unsupported(token.span, "postfix composition on an empty typed array is outside the expression slice")
+          @session.unsupported(token.span, "postfix composition on a typed array literal is outside the expression slice")
         end
       elsif unsupported = item.as?(ParseUnsupported)
         if unsupported.span.start_byte < @session.revision.byte_size &&
            @session.revision.byte_at(unsupported.span.start_byte) == 0x3f_u8
-          @session.unsupported(unsupported.span, "postfix composition on an empty typed array is outside the expression slice")
+          @session.unsupported(unsupported.span, "postfix composition on a typed array literal is outside the expression slice")
         end
       end
     end

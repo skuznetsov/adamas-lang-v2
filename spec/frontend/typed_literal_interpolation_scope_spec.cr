@@ -170,13 +170,13 @@ describe "typed literal source ownership across interpolation" do
     error = expect_raises(ArgumentError) do
       typed_literal_interpolation_publish_array(unclosed, "unclosed", unclosed_start)
     end
-    error.message.should eq("ArrayLiteral requires source-owned adjacent brackets, of, and one recursive type")
+    error.message.should eq("ArrayLiteral requires one scanner-authenticated source bracket pair")
 
     unsupported, unsupported_start = typed_literal_interpolation_source_with_array("unsupported", "}\\q\"")
     error = expect_raises(ArgumentError) do
       typed_literal_interpolation_publish_array(unsupported, "unsupported", unsupported_start)
     end
-    error.message.should eq("ArrayLiteral requires source-owned adjacent brackets, of, and one recursive type")
+    error.message.should eq("ArrayLiteral requires one scanner-authenticated source bracket pair")
   end
 
   it "does not publish a closed child string before its outer interpolation closes" do
@@ -189,7 +189,7 @@ describe "typed literal source ownership across interpolation" do
     error = expect_raises(ArgumentError) do
       typed_literal_interpolation_publish_array(source, "nested-parent-unclosed", start_byte)
     end
-    error.message.should eq("ArrayLiteral requires source-owned adjacent brackets, of, and one recursive type")
+    error.message.should eq("ArrayLiteral requires one scanner-authenticated source bracket pair")
   end
 
   it "keeps later interpolation provenance available after a negative StringText query" do
@@ -213,6 +213,6 @@ describe "typed literal source ownership across interpolation" do
     error = expect_raises(ArgumentError) do
       typed_literal_interpolation_publish_array(source, "forged-string-text", fake_start)
     end
-    error.message.should eq("ArrayLiteral requires source-owned adjacent brackets, of, and one recursive type")
+    error.message.should eq("ArrayLiteral requires one scanner-authenticated source bracket pair")
   end
 end

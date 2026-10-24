@@ -5,10 +5,11 @@ module AdamasV2
   # sharing the common recursive type grammar for its element.
   private class EmptyTypedArrayParser
     @session : ParseSession
-    @types : TypeParser
+    @typed_suffix : TypedArraySuffixParser
     @layout : SyntaxSourceLayout
 
-    def initialize(@session : ParseSession, @types : TypeParser)
+    def initialize(@session : ParseSession, types : TypeParser)
+      @typed_suffix = TypedArraySuffixParser.new(@session, types)
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
@@ -25,22 +26,7 @@ module AdamasV2
             @session.unsupported(@session.source_span(opening.span.start_byte, closing.span.end_byte), "empty typed array brackets must be adjacent")
           end
           @session.consume_item
-
-          of_token = current_marker("of") do |token|
-            token.kind.keyword? && token.value == "of"
-          end
-          require_horizontal_corridor!(closing.span.end_byte, of_token.span.start_byte, "closing bracket and of")
-          @session.consume_item
-
-          type = @types.parse_expression_owned_type("typed array element")
-          type_span = @session.span_for(type)
-          require_horizontal_corridor!(of_token.span.end_byte, type_span.start_byte, "of and element type", require_separator: true)
-
-          @session.append(
-            SyntaxNodeKind::ArrayLiteral,
-            @session.source_span(opening.span.start_byte, type_span.end_byte),
-            children: [type]
-          )
+          @typed_suffix.parse(opening, closing, [] of NodeRef)
         end
       end
     end
@@ -55,22 +41,6 @@ module AdamasV2
         @session.unsupported(item.span, "expected #{description} in empty typed array")
       end
       @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected #{description} in empty typed array")
-    end
-
-    private def require_horizontal_corridor!(
-      start_byte : Int64,
-      finish_byte : Int64,
-      description : String,
-      require_separator : Bool = false,
-    ) : Nil
-      cursor = @layout.skip_horizontal_only(start_byte, finish_byte)
-      valid = cursor == finish_byte && (!require_separator || finish_byte > start_byte)
-      return if valid
-
-      @session.unsupported(
-        @session.source_span(start_byte, finish_byte),
-        "#{description} corridor is outside the empty typed array slice"
-      )
     end
   end
 end

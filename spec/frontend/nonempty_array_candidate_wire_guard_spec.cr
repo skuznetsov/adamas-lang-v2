@@ -28,7 +28,7 @@ private def nonempty_array_wire_attempt(
 end
 
 describe "nonempty array candidate wire boundary" do
-  it "keeps typed-empty arrays in V4/V5 while refusing the appended nonempty kind" do
+  it "keeps typed-empty arrays and transports typed nonempty nodes without widening old consumers" do
     schemas = [] of Tuple(String, String?)
     v4_schema_id = nil.as(String?)
     v5_schema_id = CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)
@@ -59,6 +59,39 @@ describe "nonempty array candidate wire boundary" do
       projection["status"].as_s.should eq("Rejected")
       projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree")
       nonempty_document.as_h["tree"].raw.should be_nil
+
+      typed_nonempty_result, typed_nonempty_serialized, typed_nonempty_document = nonempty_array_wire_attempt(
+        "[1, 2] of Int32\n",
+        "#{label.downcase}-typed-nonempty-shape-guard",
+        schema_id
+      )
+      typed_nonempty_result.status.should eq(AdamasV2::ParseStatus::Complete), typed_nonempty_result.issue.try(&.message)
+      typed_nonempty_serialized.parse_status.should eq("Complete")
+      typed_nonempty_serialized.projection_status.should eq("Complete")
+      typed_projection = typed_nonempty_document.as_h["projection"].as_h
+      typed_projection["status"].as_s.should eq("Complete")
+      typed_projection["issue"].raw.should be_nil
+      typed_tree = typed_nonempty_document.as_h["tree"].as_h
+      typed_nodes = typed_tree["nodes"].as_a
+      typed_array = typed_nodes.find { |node| node.as_h["kind"].as_s == "ArrayLiteral" }.not_nil!
+      typed_array_ref = typed_array.as_h["ref"].as_h
+      typed_children = typed_array.as_h["children"].as_a
+      typed_children.size.should eq(3)
+      typed_children.map { |child| child.as_h["arena_ref"].as_s }.uniq.should eq([typed_array_ref["arena_ref"].as_s])
+      child_slots = typed_children.map { |child| child.as_h["slot"].as_i }
+      child_nodes = child_slots.map do |slot|
+        typed_nodes.find { |node| node.as_h["ref"].as_h["slot"].as_i == slot }.not_nil!
+      end
+      child_nodes.map { |node| node.as_h["kind"].as_s }.should eq(%w(NumberLiteral NumberLiteral Path))
+      child_nodes[0, 2].map { |node| node.as_h["value"].as_s }.should eq(["1", "2"])
+      type_path = child_nodes.last
+      type_path_children = type_path.as_h["children"].as_a
+      type_path_children.size.should eq(1)
+      type_path_children.first.as_h["arena_ref"].as_s.should eq(typed_array_ref["arena_ref"].as_s)
+      type_segment_slot = type_path_children.first.as_h["slot"].as_i
+      type_segment = typed_nodes.find { |node| node.as_h["ref"].as_h["slot"].as_i == type_segment_slot }.not_nil!
+      type_segment.as_h["kind"].as_s.should eq("PathSegment")
+      type_segment.as_h["name"].as_s.should eq("Int32")
     end
   end
 end

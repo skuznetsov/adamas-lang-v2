@@ -27,6 +27,25 @@ module AdamasV2
       valid_delimiter_pair?(open_byte, close_byte, LexTokenKind::LeftBracket, LexTokenKind::RightBracket)
     end
 
+    def matching_bracket_close_before?(open_byte : Int64, limit_byte : Int64) : Int64?
+      return nil if open_byte < 0 || limit_byte <= open_byte
+      index_through(limit_byte)
+      close_byte = @matching_delimiters[open_byte]?
+      return nil unless close_byte && close_byte < limit_byte
+      closing = @events_by_start[close_byte]?
+      return nil unless closing && closing.event_kind.token? && closing.token_kind.try(&.right_bracket?)
+      close_byte
+    end
+
+    def keyword_at?(offset : Int64, spelling : String) : Bool
+      return false if offset < 0 || spelling.empty?
+      finish = offset + spelling.bytesize.to_i64
+      index_through(finish)
+      token = @events_by_start[offset]?
+      !!(token && token.event_kind.token? && token.token_kind.try(&.keyword?) == true &&
+        token.token_value == spelling && token.finish_byte.to_i64 == finish)
+    end
+
     private def valid_delimiter_pair?(
       open_byte : Int64,
       close_byte : Int64,

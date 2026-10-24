@@ -1,6 +1,7 @@
 module AdamasV2
-  # Rechecks nonempty-array child order and separators against scanner events
-  # from the exact source revision used by the syntax tree.
+  # Rechecks ordered array elements and separators against scanner events from
+  # the exact source revision. TypedArrayLiteralValidator shares this element
+  # check while validating its additional source-owned type suffix.
   private class NonemptyArrayLiteralValidator
     def initialize(
       @revision : SourceRevision,
@@ -17,33 +18,42 @@ module AdamasV2
       node.span.validate_for!(@revision)
 
       unless input.revision.id == @revision.id && node.kind.nonempty_array_literal? &&
-             valid_metadata_absence?(node) && !children.empty? && children.size == refs.size &&
-             children.each_with_index.all? { |child, index| child.ref == refs[index] && expression_kind?(child.kind) }
-        raise ArgumentError.new("NonemptyArrayLiteral requires one or more ordered expression children and no metadata")
+             valid_metadata_absence?(node) && !children.empty? && children.size == refs.size
+        raise ArgumentError.new("NonemptyArrayLiteral requires ordered expression children and no metadata")
       end
 
-      previous_end = node.span.start_byte
+      closing_start = node.span.end_byte - 1
+      validate_elements!(node, children, closing_start)
+    end
+
+    def validate_elements!(node : SyntaxNode, children : Array(SyntaxNode), closing_start : Int64) : Nil
+      refs = node.children
+      unless !children.empty? && children.size <= refs.size &&
+             children.each_with_index.all? { |child, index| child.ref == refs[index] && expression_kind?(child.kind) }
+        raise ArgumentError.new("array elements must be an ordered expression prefix of their literal children")
+      end
+
       children.each do |child|
         child.span.validate_for!(@revision)
         consumed_end = expression_consumed_end(child)
-        unless consumed_end && child.span.start_byte >= previous_end && child.span.start_byte < child.span.end_byte &&
-               child.span.end_byte < node.span.end_byte && consumed_end <= node.span.end_byte - 1
-          raise ArgumentError.new("NonemptyArrayLiteral children must be nonempty, source ordered, and contained by its brackets")
+        unless consumed_end && child.span.start_byte >= node.span.start_byte &&
+               child.span.start_byte < child.span.end_byte && consumed_end <= closing_start
+          raise ArgumentError.new("array elements must be source ordered and contained before the closing bracket")
         end
-        previous_end = consumed_end
+      end
+      unless valid_source_order?(children)
+        raise ArgumentError.new("array elements must be source ordered and non-overlapping")
       end
 
       first = children.first
-      last = children.last
-      closing_start = node.span.end_byte - 1
       valid_span = node.span.start_byte < closing_start
       valid_brackets = valid_span && @source_index.valid_bracket_pair?(node.span.start_byte, closing_start)
       valid_leading_gap = valid_brackets && @source_index.trivia_corridor?(node.span.start_byte + 1, first.span.start_byte)
       valid_child_gaps = valid_leading_gap && valid_child_gaps?(children)
-      last_end = expression_consumed_end(last)
+      last_end = expression_consumed_end(children.last)
       valid_trailing_gap = valid_child_gaps && last_end && valid_trailing_gap?(last_end, closing_start)
       unless valid_trailing_gap
-        raise ArgumentError.new("NonemptyArrayLiteral requires source-owned brackets and exact comma/trivia gaps")
+        raise ArgumentError.new("array elements require source-owned brackets and exact comma/trivia gaps")
       end
     end
 
@@ -55,6 +65,16 @@ module AdamasV2
 
     private def expression_kind?(kind : SyntaxNodeKind) : Bool
       DelimitedExpressionGrammar.value_kind?(kind)
+    end
+
+    private def valid_source_order?(children : Array(SyntaxNode)) : Bool
+      return true if children.size == 1
+
+      children.each_cons(2).all? do |pair|
+        consumed_end = expression_consumed_end(pair[0])
+        consumed_end && pair[0].span.start_byte < pair[1].span.start_byte &&
+          consumed_end <= pair[1].span.start_byte
+      end
     end
 
     private def valid_child_gaps?(children : Array(SyntaxNode)) : Bool

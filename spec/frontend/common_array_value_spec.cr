@@ -370,10 +370,26 @@ describe "empty typed arrays as common expression values" do
     end
   end
 
-  it "keeps direct slot-root, nonempty, bare, and named boundaries intact" do
+  it "publishes nonempty typed-array elements before the source-owned final type" do
+    source = "class CommonArrayValueExpressionProbe\n  def values\n    [1, 2] of Int32\n  end\nend\n"
+    revision, tree = common_array_value_expect_complete(source, "nonempty-typed-array-method-value")
+    array = common_array_value_method_body(tree, "values")
+    array.kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+    array.children.size.should eq(3)
+    array.children[0, 2].each_with_index do |child_ref, index|
+      child = tree.resolve(child_ref)
+      child.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      common_array_value_text(revision, child.span).should eq((index + 1).to_s)
+    end
+    element_type = tree.resolve(array.children.last)
+    element_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    common_array_value_text(revision, element_type.span).should eq("Int32")
+    common_array_value_text(revision, array.span).should eq("[1, 2] of Int32")
+  end
+
+  it "keeps direct slot-root, bare, and named boundaries intact" do
     sources = [
       {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
-      {"class Probe\n  def value\n    [1, 2] of Int32\n  end\nend\n", "nonempty-typed-array"},
       {"class Probe\n  def value\n    Array(Int32) { 1, 2 }\n  end\nend\n", "named-array"},
       {"class Probe\n  @@values = [] of Int32\nend\n", "nominal-class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-nominal-class-variable-rhs"},

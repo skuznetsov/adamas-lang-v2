@@ -1394,13 +1394,18 @@ closure, whole-Crystal compatibility, or bootstrap.
 
 ## Common nonempty array elements
 
-Status: **VERIFIED within the measured parser and refusal scope**, based on
-`4cc1e22`. The pre-change direct capture had
+**Earlier checkpoint:** **VERIFIED within the measured parser and refusal
+scope**, based on `4cc1e22`. At that source state, the pre-change direct capture had
 14 first barriers involving array-primary syntax: seven suffix refusals at
 `[` and seven `expected ]` diagnostics when the empty-typed-array parser sees
 an element. This is a first-barrier inventory, not a prediction that 14 whole
 files would become Complete. `ExpressionParser` dispatched a primary `[` only
 to `EmptyTypedArrayParser`; postfix index reads have a separate existing path.
+
+The historical notes below record the untyped-array implementation and its
+first-barrier evidence. Their statements that a nonempty `of Type` suffix is
+Unsupported are superseded by the current bounded extension at the end of this
+section.
 
 Root ran the frozen four-example candidate at
 `/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-array-elements-next-01/nonempty_array_elements_red_spec.cr`.
@@ -1572,12 +1577,92 @@ ambiguous. A corrected copy selects by both `NonemptyArrayLiteral` kind and
 span; the original RED remains behavioral lineage, not the sole structural
 evidence. The repository tests assert kind and source spans directly.
 
-This slice admits only the appended `NonemptyArrayLiteral` with ordered
-ordinary-expression children. Empty typed `ArrayLiteral` keeps its one-TYPE
-child shape; typed nonempty arrays and splatted elements remain tree-free
-Unsupported. Native output and frozen V4/V5 candidate-wire projection remain
-refused for the new kind. No element evaluation/typing, native array support,
-general Pin AST parity, full Crystal compatibility, or S1/bootstrap is claimed.
+At this checkpoint, the slice admitted only the appended
+`NonemptyArrayLiteral`; the current typed-suffix extension below supersedes
+that shape description. Native output and frozen V4/V5 candidate-wire
+projection remain refused for the appended untyped kind. No element
+evaluation/typing, native array support, general Pin AST parity, full Crystal
+compatibility, or S1/bootstrap was established by this earlier checkpoint.
+
+### Typed nonempty array suffix extension
+
+**Current bounded result:** the parser admits a nonempty typed literal in
+existing expression positions as `ArrayLiteral` children ordered as one or
+more ordinary expression elements followed by the recursive element type.
+The existing empty form `[] of Type` remains an `ArrayLiteral` with exactly
+one type child. The untyped nonempty form remains the appended
+`NonemptyArrayLiteral`; no enum ordinal or old empty-node shape changed.
+
+The parser reuses the common bracket-element parser, delimited-list source
+index, and shared typed-suffix parser. The validator authenticates the
+scanner-owned bracket pair, ordered element references and source ranges,
+comma/trivia gaps, the final-only recursive type child, and the source-owned
+`of`/type corridor. Closed interpolation is admitted as element source; bracket
+bytes inside string text and an unclosed interpolation cannot supply the
+literal's source evidence. Recursive generic types, a trailing comma, and
+multiline element lists are covered. Splat elements, missing/doubled
+separators, missing close/type, and direct postfix continuation remain
+refused. The measured nominal-body refusals are an untyped Property
+initializer (`property values = [1, 2] of Int32`), a class-variable
+initializer (`@@values = ...`), and a standalone class-body instance-variable
+assignment (`@values = ...`). The explicit typed Property form
+`property values : Array(Int32) = [1, 2] of Int32` is admitted: pinned
+Crystal's AST and this parser both represent it as a Property `TypeDeclaration`
+whose value is an `ArrayLiteral` with ordered elements followed by the `Int32`
+type child. This is a parser/tree-shape result only; it does not establish
+Property initialization, accessor, typing, or runtime semantics, nor does it
+measure other declaration initializer routes.
+
+The measured suffix corridor allows horizontal trivia between `]` and `of`,
+and requires horizontal separation between `of` and the type. A newline after
+`of` is a known compatibility gap: the current parser refuses it. A newline
+before `of` is a different construct: pinned Crystal parses `[1, 2]` followed
+by a free `of Int32` call as separate expressions, and a defined `of` method
+executes. The parser preserves that distinction rather than folding
+newline-separated tokens into a typed suffix.
+
+The focused roster, including the typed Property positive control, passed 64
+examples with zero failures, errors, or pending tests. Its before/after safe
+input maps are identical (2,628 paths; 34,613,944 bytes; SHA-256
+`ebee48f5f763ea226b1627352c7c9c8caddbd74dc1acba5be6a5ef3adb6c4dae`). The
+receipt is
+[`focus-04`](</opt/mldata_ssd/adamas-v2/typed-array-grammar-impl-596793c-20261024-01/property-positive-control-01/focus-04/receipt.json>)
+(SHA-256
+`40a2b801dddc8a377d743f9ba6397decee107bfb898e17b0e96ce1a93686b4a5`). The
+updated Crystal spec passed the pinned format check; its receipt is
+[`format`](</opt/mldata_ssd/adamas-v2/typed-array-grammar-impl-596793c-20261024-01/property-positive-control-01/focus-04/format.receipt.json>)
+(SHA-256
+`15e5ace98a771d07627478eec0d5f09ba1bab46e8a75d2d8b9b8a6d9b3e5cf1c`). The
+separate pinned AST probe is
+[`pin-ast-03`](</opt/mldata_ssd/adamas-v2/typed-array-grammar-impl-596793c-20261024-01/property-positive-control-01/pin-ast-03.receipt.json>)
+(SHA-256
+`8223fd1dc09ce06a67d09dca055b36b00c7af56a4607e91eb884ac038e01cf75`);
+its output is 306 bytes, SHA-256
+`3be8a841d605f3e3c076d0b19c6085c880cd524e51d6c06062bc8e14890cf207`. Attempt-01
+was red on two stale assertions and is retained as historical falsifier
+evidence. The later corrected six-spec focus passed 56 examples with zero
+failures, errors, or pending tests. Pinned format checks covered all 22
+changed Crystal files. The unfiltered pinned suite then passed 4,006 examples
+with zero failures, errors, or pending tests on 2,677 safe inputs. Before and
+after maps were identical (SHA-256
+`3d11f65beab4143f3b2fffc5cbff55e80a1834f0e17649288d8bb61dc3f9c40b`). The
+focus, format, and full-suite receipts are
+[`corrected focus`](</opt/mldata_ssd/adamas-v2/typed-array-native-compose-d4ee-20261024-01/focused-contract-update-01/focused-receipt.json>),
+[`format`](</opt/mldata_ssd/adamas-v2/typed-array-native-compose-d4ee-20261024-01/focused-contract-update-01/format-receipt.json>), and
+[`full suite`](</opt/mldata_ssd/adamas-v2/typed-array-native-compose-d4ee-20261024-01/full-suite-02/full-suite-receipt.json>).
+This later regression gate covers the composed parser/spec state, not source
+capture, runtime array support, or S1/bootstrap.
+
+Generic tree serialization returns `Complete` for the typed `ArrayLiteral`,
+which does not imply admission by the frozen empty-array projection profiles.
+A test-only materialization of the actual fixture payload through the
+unchanged V4 and V5 consumers preserves that fixture's node kinds, child
+ordering, and spans (it is not a general lossless adapter); both consumers
+refuse the three-child shape with `empty typed ArrayLiteral requires exactly
+one ordered of Path child`. No V4/V5 schema, golden, HIR, native lowering,
+element typing, allocation, or evaluation support was added. The focused
+result establishes parser/tree-shape and refusal behavior only, not full
+Crystal compatibility, source closure, or S1/bootstrap capability.
 
 ## Open public-tree binding limitation
 
