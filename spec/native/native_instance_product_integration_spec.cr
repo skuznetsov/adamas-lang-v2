@@ -1,0 +1,445 @@
+require "spec"
+require "file_utils"
+require "json"
+require "../../src/adamas_v2"
+require "../support/native_instance_bridge"
+
+private NATIVE_INSTANCE_PRODUCT_ROOT       = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private NATIVE_INSTANCE_PRODUCT_TARGET     = AdamasV2::PinnedCrystalProfileLock::TARGET
+private NATIVE_INSTANCE_PRODUCT_FIXTURE    = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
+private NATIVE_INSTANCE_DISCRIMINATOR_ROOT = File.realpath(File.expand_path("fixtures/instance-bridge-discriminators", __DIR__))
+
+private def native_instance_product_compiler(
+  project_root : String,
+  pinned : Bool = true,
+  manifest : String = NATIVE_INSTANCE_PRODUCT_ROOT,
+) : AdamasV2::ProductCompiler
+  provider = AdamasV2::FileSourceProvider.new(
+    project_root: project_root,
+    workspace_id: "native-instance-product-spec",
+    resolution_root_id: "native-instance-product-spec-root",
+  )
+  configuration = pinned ? AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment : nil
+  session = AdamasV2::CompileSession.new(
+    source_provider: provider,
+    unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+    pinned_configuration: configuration,
+    budget: AdamasV2::CompileSessionBudget.new(
+      max_units: 8,
+      max_require_edges: 16,
+      max_dependency_depth: 4,
+      max_file_bytes: 16_384_i64,
+      max_aggregate_bytes: 65_536_i64,
+      parse_budget: AdamasV2::ParseBudget.new(128, 20_000, 256),
+    ),
+  )
+  AdamasV2::ProductCompiler.new(
+    session: session,
+    native_compiler: AdamasV2::NativeSliceCompiler.new(manifest, configuration),
+  )
+end
+
+describe "ProductCompiler native instance integration" do
+  it "compiles the pinned multi-unit instance source and matches its executable oracle" do
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(NATIVE_INSTANCE_PRODUCT_FIXTURE)
+    oracle[:success].should be_true
+    oracle[:stdout].should eq("34\n")
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-product") do |scratch|
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(NATIVE_INSTANCE_PRODUCT_FIXTURE).compile(
+        root_path: File.join(NATIVE_INSTANCE_PRODUCT_FIXTURE, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      unless result.compiled?
+        diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+        raise "ProductCompiler declined the pinned instance fixture: #{diagnostic}"
+      end
+      native = result.native_result.not_nil!
+      native.success?.should be_true
+      native.executable_path.should eq(File.join(output, "bundle", "bin", "program"))
+
+      executable = native.executable_path.not_nil!
+      collector = File.join(output, "bundle", "lib", "libgc.1.dylib")
+      File.file?(executable).should be_true
+      File.file?(collector).should be_true
+      AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(executable)[:success].should be_true
+      AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(collector)[:success].should be_true
+
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      status = Process.run(executable, [] of String, output: stdout, error: stderr)
+      status.exit_code.should eq(oracle[:exit_code])
+      status.success?.should be_true
+      stdout.to_s.should eq(oracle[:stdout])
+      stderr.to_s.should eq("")
+      Dir.glob(File.join(output, "**", "*.bc")).should be_empty
+      Dir.glob(File.join(output, "**", "*.o")).should be_empty
+      Dir.glob(File.join(output, "**", "work")).should be_empty
+    end
+  end
+
+  it "publishes the nested executable through an owned symlinked output parent" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-symlink-parent") do |scratch|
+      real_parent = File.join(scratch, "real-parent")
+      FileUtils.mkdir_p(real_parent)
+      linked_parent = File.join(scratch, "linked-parent")
+      File.symlink(real_parent, linked_parent)
+      output = File.join(linked_parent, "output")
+      result = native_instance_product_compiler(NATIVE_INSTANCE_PRODUCT_FIXTURE).compile(
+        root_path: File.join(NATIVE_INSTANCE_PRODUCT_FIXTURE, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      unless result.compiled?
+        diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+        raise "ProductCompiler declined the symlink-parent instance fixture: #{diagnostic}"
+      end
+      executable = result.native_result.not_nil!.executable_path.not_nil!
+      executable.should eq(File.join(output, "bundle", "bin", "program"))
+      File.file?(executable).should be_true
+    end
+  end
+
+  it "tracks renamed owners, multiple objects, call order, and alias identity against Pin" do
+    cases = {
+      File.join(NATIVE_INSTANCE_DISCRIMINATOR_ROOT, "renamed"),
+      File.join(NATIVE_INSTANCE_DISCRIMINATOR_ROOT, "reordered"),
+      File.join(NATIVE_INSTANCE_DISCRIMINATOR_ROOT, "alias-first"),
+      File.join(NATIVE_INSTANCE_DISCRIMINATOR_ROOT, "alias-second"),
+    }
+    cases.each_with_index do |source_root, fixture_index|
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(source_root)
+      oracle[:success].should be_true
+      {"debug", "release"}.each do |mode|
+        label = "#{fixture_index}-#{mode}"
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-owner-#{label}") do |scratch|
+          output = File.join(scratch, "output")
+          result = native_instance_product_compiler(source_root).compile(
+            root_path: File.join(source_root, "main.cr"),
+            output_directory: output,
+            target: NATIVE_INSTANCE_PRODUCT_TARGET,
+            mode: mode,
+          )
+          unless result.compiled?
+            diagnostic = result.native_result.try(&.diagnostic).try(&.message) || "product compiler did not enter native compilation"
+            raise "ProductCompiler declined discriminator fixture #{label}: #{diagnostic}"
+          end
+          executable = result.native_result.not_nil!.executable_path.not_nil!
+          executable.should eq(File.join(output, "bundle", "bin", "program"))
+          stdout = IO::Memory.new
+          stderr = IO::Memory.new
+          status = Process.run(executable, [] of String, output: stdout, error: stderr)
+          status.exit_code.should eq(oracle[:exit_code])
+          status.success?.should be_true
+          stdout.to_s.should eq(oracle[:stdout])
+          stderr.to_s.should eq("")
+          File.file?(File.join(output, "bundle", "lib", "libgc.1.dylib")).should be_true
+          Dir.glob(File.join(output, "**", "*.bc")).should be_empty
+          Dir.glob(File.join(output, "**", "*.o")).should be_empty
+          Dir.glob(File.join(output, "**", "work")).should be_empty
+        end
+      end
+    end
+  end
+
+  it "refuses selected instance compilation when the runtime profile has drifted" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-profile-drift") do |scratch|
+      manifest = File.join(scratch, "toolchain-manifest.json")
+      stale = File.read(NATIVE_INSTANCE_PRODUCT_ROOT).sub(
+        "\"profile_id\": \"bdwgc-8.2.12-scanned-instance-v1\"",
+        "\"profile_id\": \"stale-bdwgc-profile\"",
+      )
+      stale.should_not eq(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+      File.write(manifest, stale)
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(NATIVE_INSTANCE_PRODUCT_FIXTURE, manifest: manifest).compile(
+        root_path: File.join(NATIVE_INSTANCE_PRODUCT_FIXTURE, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      result.compiled?.should be_false
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("unsupported native instance runtime profile")
+      File.exists?(output).should be_false
+      Dir.glob(File.join(scratch, ".output.adamas-native-*")).should be_empty
+    end
+  end
+
+  it "rejects absolute, parent-traversing, and outside-stage artifact paths" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-path-guards") do |scratch|
+      stage = File.join(scratch, "stage")
+      FileUtils.mkdir_p(stage)
+      AdamasV2::NativeInstanceArtifactPaths.resolve_relative(stage, "bundle/bin/program").should eq(File.join(stage, "bundle/bin/program"))
+      AdamasV2::NativeInstanceArtifactPaths.resolve_relative(stage, "/tmp/outside/program").should be_nil
+      AdamasV2::NativeInstanceArtifactPaths.resolve_relative(stage, "../outside/program").should be_nil
+      AdamasV2::NativeInstanceArtifactPaths.resolve_relative(stage, "bundle/../../outside/program").should be_nil
+
+      outside = File.join(scratch, "outside")
+      FileUtils.mkdir_p(outside)
+      AdamasV2::NativeInstanceArtifactPaths.relative_from_backend(stage, File.join(outside, "program")).should be_nil
+      AdamasV2::NativeInstanceArtifactPaths.relative_from_backend(stage, "/tmp/../outside/program").should be_nil
+    end
+  end
+
+  it "matches Pin for wrapping overflow" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-overflow") do |scratch|
+      wrapping_project = File.join(scratch, "wrapping")
+      FileUtils.mkdir_p(wrapping_project)
+      File.write(File.join(wrapping_project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def add(delta : ::Int32) : ::Int32
+            @value &+ delta
+          end
+        end
+
+        counter = Counter.new(2147483647)
+        puts(counter.add(1))
+        CRYSTAL
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(wrapping_project)
+      oracle[:success].should be_true
+      oracle[:stdout].should eq("-2147483648\n")
+      wrapping_output = File.join(scratch, "wrapping-output")
+      wrapping = native_instance_product_compiler(wrapping_project).compile(
+        root_path: File.join(wrapping_project, "main.cr"),
+        output_directory: wrapping_output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      unless wrapping.compiled?
+        diagnostic = wrapping.native_result.try(&.diagnostic).try(&.message) ||
+                     wrapping.snapshot.diagnostics.map { |entry| "#{entry.phase}/#{entry.code}: #{entry.message}" }.join("; ")
+        diagnostic = "ProductCompiler returned no native result" if diagnostic.empty?
+        raise "ProductCompiler refused wrapping instance program: #{diagnostic}"
+      end
+      wrapping_executable = wrapping.native_result.not_nil!.executable_path.not_nil!
+      wrapping_stdout = IO::Memory.new
+      wrapping_stderr = IO::Memory.new
+      wrapping_status = Process.run(wrapping_executable, [] of String, output: wrapping_stdout, error: wrapping_stderr)
+      wrapping_status.success?.should be_true
+      wrapping_status.exit_code.should eq(oracle[:exit_code])
+      wrapping_stdout.to_s.should eq(oracle[:stdout])
+      wrapping_stderr.to_s.should eq("")
+    end
+  end
+
+  it "runs the actual CLI with the pinned profile and publishes its nested executable" do
+    pin_src, pin_lib = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_roots
+    pin_source_root = File.realpath(File.expand_path("..", pin_src))
+    crystal = File.join(pin_source_root, ".build", "crystal")
+    repo_root = File.realpath(File.expand_path("../..", __DIR__))
+    cli = File.join(repo_root, "bin", "adamas-v2.cr")
+    oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(NATIVE_INSTANCE_PRODUCT_FIXTURE)
+    oracle[:success].should be_true
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-cli") do |scratch|
+      {"debug", "release"}.each do |mode|
+        output = File.join(scratch, "output-#{mode}")
+        arguments = [
+          "run", cli, "--",
+          "--project-root", NATIVE_INSTANCE_PRODUCT_FIXTURE,
+          "--source", "main.cr",
+          "--output-dir", output,
+          "--toolchain-manifest", NATIVE_INSTANCE_PRODUCT_ROOT,
+          "--target", NATIVE_INSTANCE_PRODUCT_TARGET,
+          "--mode", mode,
+          "--pinned-crystal-authority", AdamasV2::SpecSupport::NativeInstanceBridge::PINNED_AUTHORITY,
+          "--pinned-crystal-src-root", pin_src,
+          "--pinned-crystal-lib-root", pin_lib,
+        ]
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(crystal, arguments, chdir: repo_root, output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        response = JSON.parse(stdout.to_s)
+        response["status"].as_s.should eq("compiled")
+        executable = response["executable_path"].as_s
+        executable.should eq(File.join(output, "bundle", "bin", "program"))
+        File.file?(executable).should be_true
+        collector = File.join(output, "bundle", "lib", "libgc.1.dylib")
+        File.file?(collector).should be_true
+        AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(executable)[:success].should be_true
+        AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(collector)[:success].should be_true
+        native_stdout = IO::Memory.new
+        native_stderr = IO::Memory.new
+        native_status = Process.run(executable, [] of String, output: native_stdout, error: native_stderr)
+        native_status.success?.should be_true
+        native_status.exit_code.should eq(oracle[:exit_code])
+        native_stdout.to_s.should eq(oracle[:stdout])
+        native_stderr.to_s.should eq("")
+        Dir.glob(File.join(output, "**", "*.bc")).should be_empty
+        Dir.glob(File.join(output, "**", "*.o")).should be_empty
+        Dir.glob(File.join(output, "**", "work")).should be_empty
+      end
+    end
+  end
+
+  it "refuses selected constructor programs without a profile or required output" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-terminal-refusal") do |scratch|
+      no_profile_output = File.join(scratch, "no-profile-output")
+      no_profile = native_instance_product_compiler(NATIVE_INSTANCE_PRODUCT_FIXTURE, pinned: false).compile(
+        root_path: File.join(NATIVE_INSTANCE_PRODUCT_FIXTURE, "main.cr"),
+        output_directory: no_profile_output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      no_profile.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      no_profile.compiled?.should be_false
+      no_profile.native_result.not_nil!.diagnostic.not_nil!.message.should contain("selected instance program requires the pinned Crystal source profile")
+      File.exists?(no_profile_output).should be_false
+
+      malformed_project = File.join(scratch, "constructor-only")
+      FileUtils.mkdir_p(malformed_project)
+      File.write(File.join(malformed_project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def increment(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        counter = Counter.new(1)
+        CRYSTAL
+      malformed_output = File.join(scratch, "malformed-output")
+      malformed = native_instance_product_compiler(malformed_project).compile(
+        root_path: File.join(malformed_project, "main.cr"),
+        output_directory: malformed_output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      malformed.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      malformed.compiled?.should be_false
+      malformed.native_result.not_nil!.diagnostic.not_nil!.message.should contain("selected instance program refused source")
+      File.exists?(malformed_output).should be_false
+      Dir.glob(File.join(scratch, ".malformed-output.adamas-native-*")).should be_empty
+    end
+  end
+
+  it "keeps the existing graph route available without an instance profile" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-graph-control") do |scratch|
+      project = File.join(scratch, "project")
+      FileUtils.mkdir_p(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        def plus_one(value : ::Int32)
+          value + 1
+        end
+
+        plus_one(41)
+        CRYSTAL
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(project, pinned: false).compile(
+        root_path: File.join(project, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      result.compiled?.should be_true, result.native_result.try { |native| native.diagnostic.try(&.message) }
+      executable = result.native_result.not_nil!.executable_path.not_nil!
+      executable.should eq(File.join(output, "program"))
+      status = Process.run(executable)
+      status.success?.should be_true
+    end
+  end
+
+  it "refuses selected runtime target drift without creating an output" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-target-drift") do |scratch|
+      manifest = File.join(scratch, "toolchain-manifest.json")
+      stale = File.read(NATIVE_INSTANCE_PRODUCT_ROOT).sub(
+        "\"normalized_llvm_triple\": \"arm64-apple-macosx26.0.0\"",
+        "\"normalized_llvm_triple\": \"x86_64-apple-macosx26.0.0\"",
+      )
+      stale.should_not eq(File.read(NATIVE_INSTANCE_PRODUCT_ROOT))
+      File.write(manifest, stale)
+
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(NATIVE_INSTANCE_PRODUCT_FIXTURE, manifest: manifest).compile(
+        root_path: File.join(NATIVE_INSTANCE_PRODUCT_FIXTURE, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "release",
+      )
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      result.compiled?.should be_false
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("selected instance runtime or target facts were rejected")
+      File.exists?(output).should be_false
+      Dir.glob(File.join(scratch, ".output.adamas-native-*")).should be_empty
+    end
+  end
+
+  it "reports an existing destination before instance lowering and preserves its contents" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-preserve-output") do |scratch|
+      project = File.join(scratch, "constructor-only")
+      FileUtils.mkdir_p(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def increment(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        counter = Counter.new(1)
+        CRYSTAL
+      output = File.join(scratch, "output")
+      FileUtils.mkdir_p(output)
+      marker = File.join(output, "previous-release.txt")
+      File.write(marker, "previous output remains")
+      result = native_instance_product_compiler(project).compile(
+        root_path: File.join(project, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true
+      result.compiled?.should be_false
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("native output destination already exists")
+      File.read(marker).should eq("previous output remains")
+      Dir.glob(File.join(scratch, ".output.adamas-native-*")).should be_empty
+    end
+  end
+
+  it "compiles checked overflow operations and reports a nonzero runtime result" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-checked-overflow") do |scratch|
+      project = File.join(scratch, "checked")
+      FileUtils.mkdir_p(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def add(delta : ::Int32) : ::Int32
+            @value + delta
+          end
+        end
+
+        counter = Counter.new(2147483647)
+        puts(counter.add(1))
+        CRYSTAL
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_false
+      output = File.join(scratch, "output")
+      result = native_instance_product_compiler(project).compile(
+        root_path: File.join(project, "main.cr"),
+        output_directory: output,
+        target: NATIVE_INSTANCE_PRODUCT_TARGET,
+        mode: "debug",
+      )
+      result.compiled?.should be_true, result.native_result.try { |native| native.diagnostic.try(&.message) }
+      executable = result.native_result.not_nil!.executable_path.not_nil!
+      status = Process.run(executable)
+      status.success?.should be_false
+      status.exit_code?.should_not eq(0)
+    end
+  end
+end

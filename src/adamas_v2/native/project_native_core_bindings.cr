@@ -1,0 +1,297 @@
+require "./project_hir_native_source_bridge"
+require "../semantic/project_native_instance_inventory"
+require "../compiler/pinned_crystal_source_environment"
+
+module AdamasV2
+  enum ProjectNativeCoreBindingOperation
+    Int32CheckedAdd
+    Int32WrappingAdd
+    RootFreePutsDefinition
+  end
+
+  enum ProjectNativeCoreEffect
+    Pure
+    RaisesOverflow
+    WritesStdout
+  end
+
+  enum ProjectNativeCoreOverflowLowering
+    NotApplicable
+    TrapUntilExceptionRuntime
+  end
+
+  # A binding is evidence for one definition in the authenticated pinned
+  # profile. It is not a call-site resolution and cannot be built from a name,
+  # digest, or public profile descriptor supplied by a caller.
+  class ProjectNativeCoreBinding
+    getter operation : ProjectNativeCoreBindingOperation
+    getter effect : ProjectNativeCoreEffect
+    getter overflow_lowering : ProjectNativeCoreOverflowLowering
+    @semantic_signature : String
+    @environment : PinnedCrystalSourceEnvironment
+    @inventory : ProjectNativeInstanceInventory
+    @captured_sources : Array(CapturedUnit)
+
+    private def initialize(
+      @operation : ProjectNativeCoreBindingOperation,
+      @effect : ProjectNativeCoreEffect,
+      @overflow_lowering : ProjectNativeCoreOverflowLowering,
+      signature : String,
+      @environment : PinnedCrystalSourceEnvironment,
+      @inventory : ProjectNativeInstanceInventory,
+      captured_sources : Array(CapturedUnit),
+    )
+      @semantic_signature = String.new(signature.to_slice)
+      @captured_sources = captured_sources.dup
+    end
+
+    def semantic_signature : String
+      String.new(@semantic_signature.to_slice)
+    end
+
+    def source_sha256 : String
+      String.new(@captured_sources.first.content_sha256.to_slice)
+    end
+
+    def source_sha256s : Array(String)
+      @captured_sources.map { |captured| String.new(captured.content_sha256.to_slice) }
+    end
+
+    def profile_commit : String
+      @environment.profile.crystal_commit
+    end
+
+    def authorized_for?(inventory : ProjectNativeInstanceInventory, operation : ProjectNativeCoreBindingOperation) : Bool
+      return false unless @inventory.same?(inventory) && @operation == operation
+      @captured_sources.all? do |captured|
+        current = @environment.revalidate(captured, PinnedCrystalProfileLock::SELECTED_SOURCE_MAX_BYTES.to_i64)
+        current.is_a?(PinnedRequireRevalidationSuccess)
+      end
+    rescue ex : ArgumentError | File::Error | IO::Error
+      false
+    end
+
+    protected def self.issue(
+      operation : ProjectNativeCoreBindingOperation,
+      effect : ProjectNativeCoreEffect,
+      overflow_lowering : ProjectNativeCoreOverflowLowering,
+      signature : String,
+      environment : PinnedCrystalSourceEnvironment,
+      inventory : ProjectNativeInstanceInventory,
+      captured_sources : Array(CapturedUnit),
+    ) : ProjectNativeCoreBinding
+      new(operation, effect, overflow_lowering, signature, environment, inventory, captured_sources)
+    end
+  end
+
+  abstract class ProjectNativeCoreBindingBuildResult
+  end
+
+  class ProjectNativeCoreBindingsBuilt < ProjectNativeCoreBindingBuildResult
+    getter bindings : ProjectNativeCoreBindingSet
+
+    def initialize(@bindings : ProjectNativeCoreBindingSet)
+    end
+  end
+
+  class ProjectNativeCoreBindingsRejected < ProjectNativeCoreBindingBuildResult
+    getter code : String
+    getter message : String
+
+    def initialize(@code : String, @message : String)
+    end
+  end
+
+  private class ProjectNativeCoreBindingRefusal < Exception
+    getter code : String
+
+    def initialize(@code : String, message : String)
+      super(message)
+    end
+  end
+
+  # Source-origin authority and project-inventory authority are distinct.
+  # This set combines them only after the pinned primitive definitions were
+  # captured and the user's exact sealed closure passed the shadow guards.
+  class ProjectNativeCoreBindingSet
+    @environment : PinnedCrystalSourceEnvironment
+    @inventory : ProjectNativeInstanceInventory
+    @checked_int32_add : ProjectNativeCoreBinding
+    @wrapping_int32_add : ProjectNativeCoreBinding
+    @root_puts_definition : ProjectNativeCoreBinding
+
+    private def initialize(
+      @environment : PinnedCrystalSourceEnvironment,
+      @inventory : ProjectNativeInstanceInventory,
+      @checked_int32_add : ProjectNativeCoreBinding,
+      @wrapping_int32_add : ProjectNativeCoreBinding,
+      @root_puts_definition : ProjectNativeCoreBinding,
+    )
+      validate_publication!
+    end
+
+    def self.build(
+      environment : PinnedCrystalSourceEnvironment,
+      inventory : ProjectNativeInstanceInventory,
+    ) : ProjectNativeCoreBindingBuildResult
+      unless environment.class == PinnedCrystalSourceEnvironment && inventory.class == ProjectNativeInstanceInventory
+        return ProjectNativeCoreBindingsRejected.new("InvalidCoreBindingInputs", "core binding requires exact loaded source environment and instance inventory")
+      end
+
+      begin
+        validate_profile!(environment)
+        validate_user_closure!(inventory)
+        primitive_definitions = capture_locked_source!(environment, "primitives.cr", 18_146_i64,
+          "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf", 0_u64)
+        primitive_codegen = capture_locked_source!(environment, "compiler/crystal/codegen/primitives.cr", 53_721_i64,
+          "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10", 1_u64)
+        kernel = capture_locked_source!(environment, "kernel.cr", 21_801_i64,
+          "305cdae6784e26b44c926490fbb51f0ba7492cd3de758d5aa05b258edffe5d73", 2_u64)
+        arithmetic_sources = [primitive_definitions, primitive_codegen]
+
+        checked = ProjectNativeCoreBinding.issue(
+          ProjectNativeCoreBindingOperation::Int32CheckedAdd,
+          ProjectNativeCoreEffect::RaisesOverflow,
+          ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime,
+          "::Int32#+(other : ::Int32) : ::Int32",
+          environment,
+          inventory,
+          arithmetic_sources,
+        )
+        wrapping = ProjectNativeCoreBinding.issue(
+          ProjectNativeCoreBindingOperation::Int32WrappingAdd,
+          ProjectNativeCoreEffect::Pure,
+          ProjectNativeCoreOverflowLowering::NotApplicable,
+          "::Int32#&+(other : ::Int32) : ::Int32",
+          environment,
+          inventory,
+          arithmetic_sources,
+        )
+        puts_definition = ProjectNativeCoreBinding.issue(
+          ProjectNativeCoreBindingOperation::RootFreePutsDefinition,
+          ProjectNativeCoreEffect::WritesStdout,
+          ProjectNativeCoreOverflowLowering::NotApplicable,
+          "::puts(*objects) : ::Nil; call-site specialization is unresolved",
+          environment,
+          inventory,
+          [kernel],
+        )
+        ProjectNativeCoreBindingsBuilt.new(new(environment, inventory, checked, wrapping, puts_definition))
+      rescue ex : ProjectNativeCoreBindingRefusal
+        ProjectNativeCoreBindingsRejected.new(ex.code, ex.message.not_nil!)
+      rescue ex : ArgumentError | IndexError | OverflowError | File::Error | IO::Error
+        ProjectNativeCoreBindingsRejected.new("InvalidCoreBindingEvidence", "pinned source binding evidence could not be authenticated")
+      end
+    end
+
+    def checked_int32_add_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      return nil unless @inventory.same?(inventory)
+      @checked_int32_add.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd) ? @checked_int32_add : nil
+    end
+
+    def wrapping_int32_add_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      return nil unless @inventory.same?(inventory)
+      @wrapping_int32_add.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd) ? @wrapping_int32_add : nil
+    end
+
+    # This authenticates the pinned free definition only. A future call-site
+    # resolver must still prove an unqualified root call and selected overload.
+    def root_puts_definition_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      return nil unless @inventory.same?(inventory)
+      @root_puts_definition.authorized_for?(inventory, ProjectNativeCoreBindingOperation::RootFreePutsDefinition) ? @root_puts_definition : nil
+    end
+
+    private def validate_publication! : Nil
+      raise ArgumentError.new("core binding set lost exact source or inventory owners") unless @environment.class == PinnedCrystalSourceEnvironment && @inventory.class == ProjectNativeInstanceInventory
+      raise ArgumentError.new("checked arithmetic binding is missing codegen source provenance") unless @checked_int32_add.source_sha256s == [
+                                                                                                          "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf",
+                                                                                                          "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10",
+                                                                                                        ]
+      raise ArgumentError.new("free puts binding is missing pinned kernel provenance") unless @root_puts_definition.source_sha256s == ["305cdae6784e26b44c926490fbb51f0ba7492cd3de758d5aa05b258edffe5d73"]
+      raise ArgumentError.new("checked Int32 add effect differs from pinned semantics") unless @checked_int32_add.operation.int32_checked_add? &&
+                                                                                               @checked_int32_add.effect.raises_overflow? &&
+                                                                                               @checked_int32_add.overflow_lowering.trap_until_exception_runtime?
+      raise ArgumentError.new("wrapping Int32 add must remain distinct from checked add") unless @wrapping_int32_add.operation.int32_wrapping_add? &&
+                                                                                                 @wrapping_int32_add.effect.pure? &&
+                                                                                                 @wrapping_int32_add.overflow_lowering.not_applicable?
+      raise ArgumentError.new("puts binding must retain the pinned free definition") unless @root_puts_definition.operation.root_free_puts_definition? &&
+                                                                                            @root_puts_definition.effect.writes_stdout? &&
+                                                                                            @root_puts_definition.semantic_signature.includes?("call-site specialization is unresolved")
+    end
+
+    private def self.validate_profile!(environment : PinnedCrystalSourceEnvironment) : Nil
+      profile = environment.profile
+      unless profile.target == PinnedCrystalProfileLock::TARGET &&
+             profile.authority_sha256 == PinnedCrystalProfileLock::AUTHORITY_SHA256 &&
+             profile.crystal_version == PinnedCrystalProfileLock::CRYSTAL_VERSION &&
+             profile.crystal_commit == PinnedCrystalProfileLock::CRYSTAL_COMMIT &&
+             profile.crystal_path_sha256 == PinnedCrystalProfileLock::CRYSTAL_PATH_SHA256
+        raise ProjectNativeCoreBindingRefusal.new("PinnedCoreProfileMismatch", "core definitions require the exact product-locked Crystal source profile")
+      end
+    end
+
+    private def self.validate_user_closure!(inventory : ProjectNativeInstanceInventory) : Nil
+      inventory.bridge.source_origins.origins.each do |origin|
+        origin.tree.nodes.each do |node|
+          if node.kind.macro_expression? || node.kind.macro_output_expression?
+            raise ProjectNativeCoreBindingRefusal.new(
+              "UnexpandedCompileTimeEffect",
+              "user-source macro nodes are outside the first native core-binding closure",
+            )
+          end
+        end
+        if root_free_puts_definition?(origin.tree, origin.tree.root, false)
+          raise ProjectNativeCoreBindingRefusal.new(
+            "RootFreePutsShadowUnsupported",
+            "a user root-scope puts definition could change the pinned free-name binding",
+          )
+        end
+      end
+    end
+
+    private def self.root_free_puts_definition?(tree : SyntaxTree, ref : NodeRef, inside_nominal : Bool) : Bool
+      node = tree.resolve(ref)
+      if !inside_nominal && (node.kind.method_def? || node.kind.function_def?) && node.name == "puts"
+        return true
+      end
+      nested_nominal = inside_nominal || node.kind.class_def? || node.kind.module_def? || node.kind.enum_def?
+      node.children.any? { |child| root_free_puts_definition?(tree, child, nested_nominal) }
+    end
+
+    private def self.capture_locked_source!(
+      environment : PinnedCrystalSourceEnvironment,
+      relative_path : String,
+      expected_bytes : Int64,
+      expected_sha256 : String,
+      ordinal : UInt64,
+    ) : CapturedUnit
+      root = environment.canonical_root_for("pin-src") ||
+             raise ProjectNativeCoreBindingRefusal.new("PinnedCoreSourceRootMissing", "locked pin-src root is unavailable")
+      resolution_root = environment.provider_resolution_root_id("pin-src") ||
+                        raise ProjectNativeCoreBindingRefusal.new("PinnedCoreProviderMissing", "locked pin-src provider is unavailable")
+      entry = environment.authority_entry("pin-src", relative_path) ||
+              raise ProjectNativeCoreBindingRefusal.new("PinnedCoreSourceRowMissing", "pinned core source has no locked authority row")
+      unless entry.kind.file? && entry.byte_count == expected_bytes && entry.sha256 == expected_sha256
+        raise ProjectNativeCoreBindingRefusal.new("PinnedCoreSourceRowMismatch", "pinned core source row differs from the reviewed source identity")
+      end
+      selection = PinnedRequireSelected.new(
+        File.join(root, relative_path),
+        "pin-src",
+        resolution_root,
+        environment.target,
+        "native-core-binding",
+        nil,
+        expected_bytes,
+        expected_sha256,
+      )
+      case result = environment.capture(selection, ordinal, PinnedCrystalProfileLock::SELECTED_SOURCE_MAX_BYTES.to_i64)
+      when PinnedRequireCaptureSuccess
+        result.captured
+      when PinnedRequireCaptureRefusal
+        raise ProjectNativeCoreBindingRefusal.new("PinnedCoreCaptureRefused", "pinned core source capture did not match its locked row")
+      else
+        raise ProjectNativeCoreBindingRefusal.new("PinnedCoreCaptureResultInvalid", "pinned core source capture returned an unsupported result")
+      end
+    end
+  end
+end

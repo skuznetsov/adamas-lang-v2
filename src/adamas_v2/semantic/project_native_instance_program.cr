@@ -1,0 +1,801 @@
+require "./project_native_instance_initializer_ir"
+require "./project_native_instance_ir"
+require "./project_native_instance_output_ir"
+require "../native/project_native_core_bindings"
+
+module AdamasV2
+  abstract class ProjectNativeInstanceProgramInstruction
+    getter source : ProjectHirNodeHandle
+
+    protected def initialize(@source : ProjectHirNodeHandle)
+    end
+  end
+
+  class ProjectNativeInstanceConstructInstruction < ProjectNativeInstanceProgramInstruction
+    getter logical_object_id : Int32
+    getter local_name : String
+    getter klass : ProjectNativeInstanceClass
+    getter initializer : ProjectNativeInstanceInitializerIR
+    getter initial_value : Int32
+    getter argument_source : ProjectHirNodeHandle
+    getter call_source : ProjectHirNodeHandle
+
+    protected def initialize(
+      @logical_object_id : Int32,
+      local_name : String,
+      @klass : ProjectNativeInstanceClass,
+      @initializer : ProjectNativeInstanceInitializerIR,
+      @initial_value : Int32,
+      @argument_source : ProjectHirNodeHandle,
+      @call_source : ProjectHirNodeHandle,
+      source : ProjectHirNodeHandle,
+    )
+      super(source)
+      @local_name = String.new(local_name.to_slice)
+    end
+
+    protected def self.issue(
+      logical_object_id : Int32,
+      local_name : String,
+      klass : ProjectNativeInstanceClass,
+      initializer : ProjectNativeInstanceInitializerIR,
+      initial_value : Int32,
+      argument_source : ProjectHirNodeHandle,
+      call_source : ProjectHirNodeHandle,
+      source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstanceConstructInstruction
+      new(logical_object_id, local_name, klass, initializer, initial_value, argument_source, call_source, source)
+    end
+  end
+
+  class ProjectNativeInstanceAliasInstruction < ProjectNativeInstanceProgramInstruction
+    getter local_name : String
+    getter logical_object_id : Int32
+
+    protected def initialize(local_name : String, @logical_object_id : Int32, source : ProjectHirNodeHandle)
+      super(source)
+      @local_name = String.new(local_name.to_slice)
+    end
+
+    protected def self.issue(local_name : String, logical_object_id : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceAliasInstruction
+      new(local_name, logical_object_id, source)
+    end
+  end
+
+  class ProjectNativeInstanceInt32LiteralInstruction < ProjectNativeInstanceProgramInstruction
+    getter result_id : Int32
+    getter value : Int32
+
+    protected def initialize(@result_id : Int32, @value : Int32, source : ProjectHirNodeHandle)
+      super(source)
+    end
+
+    protected def self.issue(result_id : Int32, value : Int32, source : ProjectHirNodeHandle) : ProjectNativeInstanceInt32LiteralInstruction
+      new(result_id, value, source)
+    end
+  end
+
+  class ProjectNativeInstanceInvocation < ProjectNativeInstanceProgramInstruction
+    getter result_id : Int32
+    getter receiver_object_id : Int32
+    getter method_ir : ProjectNativeInstanceMethodIR
+    getter argument : Int32
+    getter argument_source : ProjectHirNodeHandle
+
+    protected def initialize(
+      @result_id : Int32,
+      @receiver_object_id : Int32,
+      @method_ir : ProjectNativeInstanceMethodIR,
+      @argument : Int32,
+      @argument_source : ProjectHirNodeHandle,
+      source : ProjectHirNodeHandle,
+    )
+      super(source)
+    end
+
+    protected def self.issue(
+      result_id : Int32,
+      receiver_object_id : Int32,
+      method_ir : ProjectNativeInstanceMethodIR,
+      argument : Int32,
+      argument_source : ProjectHirNodeHandle,
+      source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstanceInvocation
+      new(result_id, receiver_object_id, method_ir, argument, argument_source, source)
+    end
+  end
+
+  class ProjectNativeInstanceCheckedAddInstruction < ProjectNativeInstanceProgramInstruction
+    getter result_id : Int32
+    getter left_value_id : Int32
+    getter right_value_id : Int32
+    getter binding : ProjectNativeCoreBinding
+
+    protected def initialize(
+      @result_id : Int32,
+      @left_value_id : Int32,
+      @right_value_id : Int32,
+      @binding : ProjectNativeCoreBinding,
+      source : ProjectHirNodeHandle,
+    )
+      super(source)
+    end
+
+    protected def self.issue(
+      result_id : Int32,
+      left_value_id : Int32,
+      right_value_id : Int32,
+      binding : ProjectNativeCoreBinding,
+      source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstanceCheckedAddInstruction
+      new(result_id, left_value_id, right_value_id, binding, source)
+    end
+  end
+
+  class ProjectNativeInstancePutsInstruction < ProjectNativeInstanceProgramInstruction
+    getter argument_value_id : Int32
+    getter argument_source : ProjectHirNodeHandle
+    getter binding : ProjectNativeRootPutsInt32CallSiteBinding
+
+    protected def initialize(
+      @argument_value_id : Int32,
+      @argument_source : ProjectHirNodeHandle,
+      @binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      source : ProjectHirNodeHandle,
+    )
+      super(source)
+    end
+
+    protected def self.issue(
+      argument_value_id : Int32,
+      argument_source : ProjectHirNodeHandle,
+      binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      source : ProjectHirNodeHandle,
+    ) : ProjectNativeInstancePutsInstruction
+      new(argument_value_id, argument_source, binding, source)
+    end
+  end
+
+  class ProjectNativeInstanceProgram
+    getter inventory : ProjectNativeInstanceInventory
+    getter core_bindings : ProjectNativeCoreBindingSet
+    @instructions : Array(ProjectNativeInstanceProgramInstruction)
+    @require_order : Array(SourceUnitKey)
+
+    private def initialize(
+      @inventory : ProjectNativeInstanceInventory,
+      @core_bindings : ProjectNativeCoreBindingSet,
+      instructions : Array(ProjectNativeInstanceProgramInstruction),
+      require_order : Array(SourceUnitKey),
+    )
+      @instructions = instructions.dup
+      @require_order = require_order.dup
+      validate!
+    end
+
+    protected def self.issue(
+      inventory : ProjectNativeInstanceInventory,
+      core_bindings : ProjectNativeCoreBindingSet,
+      instructions : Array(ProjectNativeInstanceProgramInstruction),
+      require_order : Array(SourceUnitKey),
+    ) : ProjectNativeInstanceProgram
+      new(inventory, core_bindings, instructions, require_order)
+    end
+
+    def instructions : Array(ProjectNativeInstanceProgramInstruction)
+      @instructions.dup
+    end
+
+    def require_order : Array(SourceUnitKey)
+      @require_order.dup
+    end
+
+    def constructions : Array(ProjectNativeInstanceConstructInstruction)
+      @instructions.compact_map { |item| item.as?(ProjectNativeInstanceConstructInstruction) }
+    end
+
+    def aliases : Array(ProjectNativeInstanceAliasInstruction)
+      @instructions.compact_map { |item| item.as?(ProjectNativeInstanceAliasInstruction) }
+    end
+
+    def additions : Array(ProjectNativeInstanceCheckedAddInstruction)
+      @instructions.compact_map { |item| item.as?(ProjectNativeInstanceCheckedAddInstruction) }
+    end
+
+    def invocations : Array(ProjectNativeInstanceInvocation)
+      @instructions.compact_map { |item| item.as?(ProjectNativeInstanceInvocation) }
+    end
+
+    def outputs : Array(ProjectNativeInstancePutsInstruction)
+      @instructions.compact_map { |item| item.as?(ProjectNativeInstancePutsInstruction) }
+    end
+
+    # This is a conservative process-lifetime root count, not a liveness or
+    # no-escape result. The runtime profile retains every allocated object.
+    def root_slot_count : Int32
+      constructions.size
+    end
+
+    def instance_classes : Array(ProjectNativeInstanceClass)
+      result = [] of ProjectNativeInstanceClass
+      constructions.each do |construction|
+        result << construction.klass unless result.any? { |candidate| candidate.type_key.same_type?(construction.klass.type_key) }
+      end
+      result
+    end
+
+    def field_carriers_for(klass : ProjectNativeInstanceClass) : Array(ProjectNativeInstanceScalarKind)
+      raise ArgumentError.new("layout request class is outside the exact program inventory") unless instance_classes.any? { |candidate| candidate.type_key.same_type?(klass.type_key) }
+      klass.fields.map(&.carrier)
+    end
+
+    private def validate! : Nil
+      raise ArgumentError.new("instance program requires exact inventory and authenticated core bindings") unless @inventory.class == ProjectNativeInstanceInventory &&
+                                                                                                                  @core_bindings.class == ProjectNativeCoreBindingSet
+      origins = @inventory.bridge.source_origins
+      raise ArgumentError.new("require traversal must cover every sealed source unit exactly once") unless @require_order.size == origins.origin_count && @require_order.uniq.size == origins.origin_count &&
+                                                                                                           @require_order.last? == origins.root_origin.unit_key &&
+                                                                                                           @require_order.all? { |unit| origins.origin_for(unit) != nil }
+
+      objects = {} of Int32 => ProjectNativeInstanceClass
+      locals = {} of String => Int32
+      value_sources = {} of Int32 => ProjectHirNodeHandle
+      next_value_id = 0
+      next_object_id = 0
+      output_count = 0
+
+      @instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          raise ArgumentError.new("constructed object ids must be dense source-order ids") unless instruction.logical_object_id == next_object_id
+          @inventory.authenticate_type!(instruction.klass.type_key)
+          raise ArgumentError.new("class profile requires one Int32 instance field") unless instruction.klass.fields.size == 1 && instruction.klass.fields.first.value_type.kind.int32?
+          raise ArgumentError.new("initializer must write that exact one-field owner") unless instruction.initializer.inventory.same?(@inventory) &&
+                                                                                              instruction.initializer.klass.type_key.same_type?(instruction.klass.type_key) &&
+                                                                                              instruction.initializer.field_writes.size == 1 &&
+                                                                                              instruction.initializer.field_writes.first.field.owner.same_type?(instruction.klass.type_key) &&
+                                                                                              instruction.initializer.field_writes.first.field.value_type.kind.int32?
+          assignment = @inventory.bridge.hir_snapshot.resolve(instruction.source)
+          native_assignment = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
+          call = @inventory.bridge.hir_snapshot.resolve(instruction.call_source)
+          native_call = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.call_source))
+          native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
+          argument = unwrap_source_node(instruction.argument_source)
+          raise ArgumentError.new("construction instruction must preserve its local, class call, and Int32 argument") unless root_source?(instruction.source) && root_source?(instruction.call_source) && root_source?(instruction.argument_source) &&
+                                                                                                                             assignment.kind.assign? && assignment.children.size == 2 &&
+                                                                                                                             assignment.children.last == instruction.call_source.source_ref.node_ref &&
+                                                                                                                             native_assignment.node.ref == instruction.source.source_ref.node_ref &&
+                                                                                                                             native_call.node.ref == instruction.call_source.source_ref.node_ref &&
+                                                                                                                             native_assignment.origin.unit_key == native_call.origin.unit_key &&
+                                                                                                                             native_argument.origin.unit_key == native_call.origin.unit_key &&
+                                                                                                                             call.kind.call? && call.name == "new" &&
+                                                                                                                             call.call_form.try(&.receiver_parenthesized?) == true && call.children.size == 2 &&
+                                                                                                                             call.children.last == instruction.argument_source.source_ref.node_ref &&
+                                                                                                                             native_call.node.kind.call? && native_call.node.name == "new" &&
+                                                                                                                             native_call.node.call_form.try(&.receiver_parenthesized?) == true && native_call.node.children.size == 2 &&
+                                                                                                                             native_call.node.children.last == native_argument.node.ref &&
+                                                                                                                             native_argument.node.ref == instruction.argument_source.source_ref.node_ref &&
+                                                                                                                             constructor_path_matches?(native_call.origin, native_call.node, instruction.klass) &&
+                                                                                                                             inventory_class_is_exact?(instruction.klass) &&
+                                                                                                                             argument.kind.number_literal? && argument.value.try(&.to_i32?) == instruction.initial_value
+          target_node = native_assignment.origin.tree.resolve(native_assignment.node.children.first)
+          raise ArgumentError.new("constructor local name differs from source assignment") unless target_node.kind.var? && target_node.name == instruction.local_name
+          objects[instruction.logical_object_id] = instruction.klass
+          locals[instruction.local_name] = instruction.logical_object_id
+          next_object_id += 1
+        when ProjectNativeInstanceAliasInstruction
+          assignment = @inventory.bridge.hir_snapshot.resolve(instruction.source)
+          native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
+          raise ArgumentError.new("alias instruction must preserve the exact local assignment") unless root_source?(instruction.source) &&
+                                                                                                       assignment.kind.assign? && assignment.children.size == 2
+          target = native.origin.tree.resolve(assignment.children.first)
+          value = native.origin.tree.resolve(assignment.children.last)
+          logical_object_id = locals[value.name]? if value.kind.var? && value.name
+          raise ArgumentError.new("alias must read a previously bound object local") unless target.kind.var? && target.name == instruction.local_name &&
+                                                                                            value.kind.var? && value.name && logical_object_id == instruction.logical_object_id &&
+                                                                                            objects.has_key?(instruction.logical_object_id)
+          locals[instruction.local_name] = instruction.logical_object_id
+        when ProjectNativeInstanceInt32LiteralInstruction
+          raise ArgumentError.new("literal result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
+          node = @inventory.bridge.hir_snapshot.resolve(instruction.source)
+          raise ArgumentError.new("literal instruction differs from its source Int32 literal") unless root_source?(instruction.source) &&
+                                                                                                      node.kind.number_literal? && node.value.try(&.to_i32?) == instruction.value
+          value_sources[instruction.result_id] = instruction.source
+          next_value_id += 1
+        when ProjectNativeInstanceInvocation
+          raise ArgumentError.new("receiver call result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
+          receiver_class = objects[instruction.receiver_object_id]? ||
+                           raise ArgumentError.new("receiver call refers to an unallocated object")
+          method = instruction.method_ir.method
+          raise ArgumentError.new("receiver call must use exact owner/method IR from this inventory") unless instruction.method_ir.inventory.same?(@inventory) &&
+                                                                                                             method.owner.same_type?(receiver_class.type_key) &&
+                                                                                                             @inventory.resolve_method(method.owner, method.name, 1).try(&.declaration.source_ref) == method.declaration.source_ref
+          call = @inventory.bridge.hir_snapshot.resolve(instruction.source)
+          native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
+          native_argument = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.argument_source))
+          receiver_node = native.origin.tree.resolve(call.children.first)
+          argument = unwrap_source_node(instruction.argument_source)
+          raise ArgumentError.new("receiver call differs from source receiver, method, and Int32 argument") unless root_source?(instruction.source) && root_source?(instruction.argument_source) &&
+                                                                                                                   call.kind.call? && call.name == method.name && call.call_form.try(&.receiver_parenthesized?) == true &&
+                                                                                                                   call.children.size == 2 && receiver_node.kind.var? && receiver_node.name &&
+                                                                                                                   locals[receiver_node.name]? == instruction.receiver_object_id &&
+                                                                                                                   native.origin.unit_key == native_argument.origin.unit_key &&
+                                                                                                                   native.origin.tree.same?(native_argument.origin.tree) && call.children.last == native_argument.node.ref &&
+                                                                                                                   argument.kind.number_literal? && argument.value.try(&.to_i32?) == instruction.argument
+          value_sources[instruction.result_id] = instruction.source
+          next_value_id += 1
+        when ProjectNativeInstanceCheckedAddInstruction
+          raise ArgumentError.new("checked-add result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
+          left = value_sources[instruction.left_value_id]? if instruction.left_value_id >= 0
+          right = value_sources[instruction.right_value_id]? if instruction.right_value_id >= 0
+          raise ArgumentError.new("checked-add operands must be previously defined") unless left && right
+          raise ArgumentError.new("checked-add requires the exact checked Int32 core authority") unless instruction.binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+          node = @inventory.bridge.hir_snapshot.resolve(instruction.source)
+          native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(instruction.source))
+          raise ArgumentError.new("checked-add and operand values must belong to the root program unit") unless root_source?(instruction.source) && root_source?(left.not_nil!) && root_source?(right.not_nil!)
+          left_ref = transparent_ref(native.origin.tree, node.children.first)
+          right_ref = transparent_ref(native.origin.tree, node.children.last)
+          raise ArgumentError.new("checked-add source operands differ from the exact ordered SSA sources") unless node.kind.call? && node.name == "+" && node.call_form.try(&.operator?) == true &&
+                                                                                                                  node.children.size == 2 && left.not_nil!.source_ref.node_ref == left_ref &&
+                                                                                                                  right.not_nil!.source_ref.node_ref == right_ref
+          value_sources[instruction.result_id] = instruction.source
+          next_value_id += 1
+        when ProjectNativeInstancePutsInstruction
+          output_count += 1
+          argument_source = value_sources[instruction.argument_value_id]? if instruction.argument_value_id >= 0
+          raise ArgumentError.new("puts argument must reference a previously computed Int32 value") unless argument_source
+          raise ArgumentError.new("puts binding differs from the exact output argument and core resolver") unless instruction.binding.authorized_for?(@inventory, @core_bindings, instruction.source, instruction.argument_source) &&
+                                                                                                                  transparent_ref(@inventory.bridge.source_origins.root_origin.tree, instruction.argument_source.source_ref.node_ref) ==
+                                                                                                                    argument_source.not_nil!.source_ref.node_ref
+        else
+          raise ArgumentError.new("unknown program instruction class")
+        end
+      end
+
+      raise ArgumentError.new("program requires at least one construction, receiver call, and output") unless next_object_id > 0 && invocations.size > 0 && output_count > 0
+    end
+
+    private def unwrap_source_node(handle : ProjectHirNodeHandle) : SyntaxNode
+      node = @inventory.bridge.hir_snapshot.resolve(handle)
+      native = @inventory.bridge.source_origins.resolve(@inventory.bridge.to_native(handle))
+      current = native.node
+      while current.kind.expressions_paren?
+        raise ArgumentError.new("parenthesized expression must contain exactly one source child") unless current.children.size == 1
+        current = native.origin.tree.resolve(current.children.first)
+      end
+      current
+    end
+
+    private def transparent_ref(tree : SyntaxTree, ref : NodeRef) : NodeRef
+      current = tree.resolve(ref)
+      while current.kind.expressions_paren?
+        raise ArgumentError.new("parenthesized expression must contain exactly one source child") unless current.children.size == 1
+        current = tree.resolve(current.children.first)
+      end
+      current.ref
+    end
+
+    private def root_source?(handle : ProjectHirNodeHandle) : Bool
+      handle.source_ref.unit_key == @inventory.bridge.source_origins.root_origin.unit_key
+    end
+
+    private def constructor_path_matches?(
+      origin : ProjectSourceOrigin,
+      call : SyntaxNode,
+      klass : ProjectNativeInstanceClass,
+    ) : Bool
+      return false unless call.children.size == 2
+      receiver = origin.tree.resolve(call.children.first)
+      return false unless receiver.kind.path? && !receiver.children.empty?
+      path = receiver.children.map do |ref|
+        segment = origin.tree.resolve(ref)
+        return false unless segment.kind.path_segment? && segment.name
+        segment.name.not_nil!
+      end
+      path == klass.type_key.qualified_path
+    end
+
+    private def inventory_class_is_exact?(klass : ProjectNativeInstanceClass) : Bool
+      selected = @inventory.class_for_path(klass.type_key.qualified_path, klass.type_key.kind)
+      selected.try(&.declaration.source_ref) == klass.declaration.source_ref &&
+        selected.try(&.type_key.same_type?(klass.type_key)) == true
+    end
+  end
+
+  abstract class ProjectNativeInstanceProgramBuildResult
+  end
+
+  class ProjectNativeInstanceProgramBuilt < ProjectNativeInstanceProgramBuildResult
+    getter program : ProjectNativeInstanceProgram
+
+    def initialize(@program : ProjectNativeInstanceProgram)
+    end
+  end
+
+  class ProjectNativeInstanceProgramRejected < ProjectNativeInstanceProgramBuildResult
+    getter code : String
+    getter message : String
+    getter source : ProjectHirNodeHandle?
+
+    def initialize(@code : String, @message : String, @source : ProjectHirNodeHandle? = nil)
+    end
+  end
+
+  private class ProjectNativeInstanceProgramRefusal < Exception
+    getter code : String
+    getter source : ProjectHirNodeHandle?
+
+    def initialize(@code : String, message : String, @source : ProjectHirNodeHandle? = nil)
+      super(message)
+    end
+  end
+
+  class ProjectNativeInstanceProgramBuilder
+    def self.build(
+      inventory : ProjectNativeInstanceInventory,
+      core_bindings : ProjectNativeCoreBindingSet,
+    ) : ProjectNativeInstanceProgramBuildResult
+      return ProjectNativeInstanceProgramRejected.new("InvalidProgramInputs", "instance program requires exact inventory and core binding set") unless inventory.class == ProjectNativeInstanceInventory && core_bindings.class == ProjectNativeCoreBindingSet
+      ProjectNativeInstanceProgramBuilt.new(ProjectNativeInstanceProgramLowering.new(inventory, core_bindings).build)
+    rescue ex : ProjectNativeInstanceProgramRefusal
+      ProjectNativeInstanceProgramRejected.new(ex.code, ex.message.not_nil!, ex.source)
+    rescue ex : ArgumentError | IndexError | OverflowError
+      ProjectNativeInstanceProgramRejected.new("InvalidInstanceProgram", ex.message || "source-ordered instance program failed source, call, or type validation")
+    end
+  end
+
+  private class ProjectNativeInstanceProgramLowering
+    def initialize(@inventory : ProjectNativeInstanceInventory, @core_bindings : ProjectNativeCoreBindingSet)
+      @instructions = [] of ProjectNativeInstanceProgramInstruction
+      @locals = Hash(String, Int32).new
+      @objects = [] of ProjectNativeInstanceClass
+      @initializers = [] of Tuple(ProjectNativeInstanceClass, ProjectNativeInstanceInitializerIR)
+      @method_irs = [] of ProjectNativeInstanceMethodIR
+      @next_value_id = 0
+    end
+
+    def build : ProjectNativeInstanceProgram
+      origins = @inventory.bridge.source_origins
+      require_order = validate_closure_and_get_require_order(origins)
+      validate_inventory_declarations!(origins)
+      root = origins.root_origin
+      statements = source_statements(root)
+      runtime_seen = false
+      statements.each do |statement|
+        if statement.kind.require?
+          raise refusal("LateRequireUnsupported", "root require must precede runtime statements", handle(root, statement.ref)) if runtime_seen
+          next
+        end
+        if statement.kind.module_def? || statement.kind.class_def?
+          validate_declaration_tree!(root, statement)
+          raise refusal("LateDeclarationUnsupported", "declarations must precede runtime statements", handle(root, statement.ref)) if runtime_seen
+          next
+        end
+        runtime_seen = true
+        case
+        when statement.kind.assign?
+          lower_assignment!(root, statement)
+        when statement.kind.call? && statement.name == "puts"
+          lower_puts!(root, statement)
+        else
+          raise refusal("UnsupportedRootOperation", "root execution admits only object construction, object alias, and pinned puts", handle(root, statement.ref))
+        end
+      end
+      ProjectNativeInstanceProgram.issue(@inventory, @core_bindings, @instructions, require_order)
+    end
+
+    private def validate_closure_and_get_require_order(origins : ProjectSourceOrigins) : Array(SourceUnitKey)
+      origins.origins.each do |origin|
+        statements = source_statements(origin)
+        edges = origins.require_edges_for(origin)
+        require_nodes = statements.select(&.kind.require?)
+        unless require_nodes.size == edges.size
+          raise refusal("RequireCoverageMismatch", "source require statements differ from sealed require edges", handle(origin, origin.tree.root))
+        end
+        require_nodes.each do |node|
+          matching = edges.select do |edge|
+            edge.consumer == origin.unit_key && edge.consumer_revision.same?(origin.revision) &&
+              edge.literal == node.value && edge.source_range.start_byte == node.span.start_byte &&
+              edge.source_range.end_byte == node.span.end_byte
+          end
+          unless matching.size == 1 && matching.first.target && matching.first.resolution.resolved?
+            raise refusal("UnresolvedRequireEdge", "every require must bind one exact resolved sealed source edge", handle(origin, node.ref))
+          end
+          unless origins.origin_for(matching.first.target.not_nil!)
+            raise refusal("RequireTargetOutsideClosure", "resolved require target is outside the exact sealed closure", handle(origin, node.ref))
+          end
+        end
+      end
+
+      order = [] of SourceUnitKey
+      visiting = Set(SourceUnitKey).new
+      visited = Set(SourceUnitKey).new
+      visit = uninitialized Proc(ProjectSourceOrigin, Nil)
+      visit = ->(origin : ProjectSourceOrigin) do
+        return if visited.includes?(origin.unit_key)
+        if visiting.includes?(origin.unit_key)
+          raise refusal("RequireCycleUnsupported", "cyclic source require order is outside the first closed profile", handle(origin, origin.tree.root))
+        end
+        visiting << origin.unit_key
+        source_statements(origin).each do |node|
+          next unless node.kind.require?
+          edge = origins.require_edges_for(origin).find do |candidate|
+            candidate.source_range.start_byte == node.span.start_byte && candidate.source_range.end_byte == node.span.end_byte
+          end || raise refusal("RequireEdgeMissing", "source require has no exact sealed edge", handle(origin, node.ref))
+          target = edge.target.try { |key| origins.origin_for(key) } ||
+                   raise refusal("RequireTargetMissing", "sealed require target has no captured source origin", handle(origin, node.ref))
+          visit.call(target)
+        end
+        visiting.delete(origin.unit_key)
+        visited << origin.unit_key
+        order << origin.unit_key
+        nil
+      end
+      visit.call(origins.root_origin)
+      unless visited.size == origins.origin_count
+        raise refusal("UnreachableCapturedSource", "sealed source closure contains a unit unreachable from root require execution", handle(origins.root_origin, origins.root_origin.tree.root))
+      end
+
+      origins.origins.each do |origin|
+        next if origin.unit_key == origins.root_origin.unit_key
+        validate_dependency_declarations!(origin)
+      end
+      order
+    end
+
+    private def validate_dependency_declarations!(origin : ProjectSourceOrigin) : Nil
+      source_statements(origin).each do |node|
+        next if node.kind.require?
+        unless node.kind.module_def? || node.kind.class_def?
+          raise refusal("DependencyTopLevelEffectUnsupported", "required source units may contain only require, module, and class declarations", handle(origin, node.ref))
+        end
+        validate_declaration_tree!(origin, node)
+      end
+    end
+
+    private def validate_declaration_tree!(origin : ProjectSourceOrigin, node : SyntaxNode) : Nil
+      if node.kind.class_def?
+        handle(origin, node.ref)
+        return
+      end
+      declaration_ref = ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, node.ref)
+      declaration_event = @inventory.bridge.hir_snapshot.nominal_index.source_declaration_events.find do |event|
+        event.source_ref == declaration_ref
+      end
+      unless node.kind.module_def? && !node.is_abstract && declaration_event &&
+             declaration_event.generic_parameter_list_ref.nil? && node.children.size >= 2
+        raise refusal("UnsupportedModuleDeclaration", "namespace declarations must be ordinary nongeneric modules", handle(origin, node.ref))
+      end
+      body = origin.tree.resolve(node.children.last)
+      unless body.kind.nominal_body?
+        raise refusal("UnsupportedModuleBody", "module body is not the exact nominal body", handle(origin, node.ref))
+      end
+      body.children.each do |child_ref|
+        child = origin.tree.resolve(child_ref)
+        unless child.kind.module_def? || child.kind.class_def?
+          raise refusal("NamespaceTopLevelEffectUnsupported", "nested namespace bodies may contain only module and class declarations", handle(origin, child.ref))
+        end
+        validate_declaration_tree!(origin, child)
+      end
+    end
+
+    private def validate_inventory_declarations!(origins : ProjectSourceOrigins) : Nil
+      declarations = [] of ProjectHirNodeHandle
+      origins.origins.each do |origin|
+        origin.tree.nodes.each do |node|
+          declarations << handle(origin, node.ref) if node.kind.class_def?
+        end
+      end
+      declarations.each do |declaration|
+        unless @inventory.classes.any? { |klass| klass.declaration.source_ref == declaration.source_ref }
+          raise refusal("ClassDeclarationNotSelected", "every source class must have one exact native inventory contribution", declaration)
+        end
+      end
+    end
+
+    private def lower_assignment!(origin : ProjectSourceOrigin, assignment : SyntaxNode) : Nil
+      unless assignment.children.size == 2
+        raise refusal("MalformedLocalAssignment", "local assignment requires one target and one value", handle(origin, assignment.ref))
+      end
+      target = origin.tree.resolve(assignment.children.first)
+      unless target.kind.var? && target.name && !target.name.not_nil!.empty?
+        raise refusal("UnsupportedLocalTarget", "instance profile assignments require one named local target", handle(origin, target.ref))
+      end
+      value = origin.tree.resolve(assignment.children.last)
+      if value.kind.var?
+        logical_object_id = @locals[value.name]? if value.name
+        raise refusal("AliasOfUnknownLocal", "object alias must name a previously constructed object local", handle(origin, value.ref)) unless logical_object_id
+        @instructions << ProjectNativeInstanceAliasInstruction.issue(target.name.not_nil!, logical_object_id.not_nil!, handle(origin, assignment.ref))
+        @locals[target.name.not_nil!] = logical_object_id.not_nil!
+        return
+      end
+      unless value.kind.call? && value.name == "new" && value.call_form.try(&.receiver_parenthesized?) == true && value.children.size == 2
+        raise refusal("UnsupportedConstructorDispatch", "object construction requires a source class .new(Int32) call", handle(origin, value.ref))
+      end
+      receiver = origin.tree.resolve(value.children.first)
+      unless receiver.kind.path?
+        raise refusal("UnresolvedConstructorOwner", "synthetic new receiver must be one exact qualified class path", handle(origin, receiver.ref))
+      end
+      path = path_segments(origin, receiver)
+      klass = @inventory.class_for_path(path, NominalKind::Class) ||
+              raise refusal("UnknownConstructorOwner", "constructor path does not resolve to one exact inventoried class", handle(origin, receiver.ref))
+      initializer = initializer_for(klass)
+      argument_node = unwrap_node(origin.tree, origin.tree.resolve(value.children.last))
+      initial_value = int32_literal!(origin, argument_node)
+      raise refusal("ConstructorArityUnsupported", "first native object profile requires one Int32 initializer parameter", handle(origin, value.ref)) unless initializer.field_writes.size == 1 && initializer.method.parameters.size == 1 &&
+                                                                                                                                                             initializer.field_writes.first.field.value_type.kind.int32?
+      logical_object_id = @objects.size
+      instruction = ProjectNativeInstanceConstructInstruction.issue(
+        logical_object_id,
+        target.name.not_nil!,
+        klass,
+        initializer,
+        initial_value,
+        handle(origin, origin.tree.resolve(value.children.last).ref),
+        handle(origin, value.ref),
+        handle(origin, assignment.ref),
+      )
+      @instructions << instruction
+      @objects << klass
+      @locals[target.name.not_nil!] = logical_object_id
+    end
+
+    private def lower_puts!(origin : ProjectSourceOrigin, call : SyntaxNode) : Nil
+      unless call.call_form.try(&.parenthesized_direct?) == true && call.children.size == 1 &&
+             !origin.tree.resolve(call.children.first).kind.named_argument?
+        raise refusal("UnsupportedPutsCallShape", "puts requires one positional parenthesized source expression", handle(origin, call.ref))
+      end
+      argument = origin.tree.resolve(call.children.first)
+      result_id = lower_expression!(origin, argument)
+      argument_handle = handle(origin, argument.ref)
+      puts_handle = handle(origin, call.ref)
+      binding = ProjectNativeRootPutsInt32CallSiteResolver.resolve(
+        @inventory,
+        @core_bindings,
+        puts_handle,
+        argument_handle,
+      ) || raise refusal("UnresolvedRootPutsCall", "pinned free puts call-site authority did not resolve", puts_handle)
+      @instructions << ProjectNativeInstancePutsInstruction.issue(result_id, argument_handle, binding, puts_handle)
+    end
+
+    private def lower_expression!(origin : ProjectSourceOrigin, node : SyntaxNode) : Int32
+      node = unwrap_node(origin.tree, node)
+      if node.kind.number_literal?
+        value = int32_literal!(origin, node)
+        result_id = @next_value_id
+        @next_value_id += 1
+        @instructions << ProjectNativeInstanceInt32LiteralInstruction.issue(result_id, value, handle(origin, node.ref))
+        return result_id
+      end
+      if node.kind.call? && node.name == "+" && node.call_form.try(&.operator?) == true && node.children.size == 2
+        left = lower_expression!(origin, origin.tree.resolve(node.children.first))
+        right = lower_expression!(origin, origin.tree.resolve(node.children.last))
+        binding = @core_bindings.checked_int32_add_for(@inventory) ||
+                  raise refusal("CheckedInt32BindingMissing", "pinned checked Int32 addition is not authenticated", handle(origin, node.ref))
+        result_id = @next_value_id
+        @next_value_id += 1
+        @instructions << ProjectNativeInstanceCheckedAddInstruction.issue(result_id, left, right, binding, handle(origin, node.ref))
+        return result_id
+      end
+      if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size == 2
+        return lower_receiver_call!(origin, node)
+      end
+      raise refusal("UnsupportedInt32Expression", "output expressions admit only Int32 literals, checked addition, and resolved instance calls", handle(origin, node.ref))
+    end
+
+    private def lower_receiver_call!(origin : ProjectSourceOrigin, call : SyntaxNode) : Int32
+      receiver = origin.tree.resolve(call.children.first)
+      unless receiver.kind.var? && receiver.name
+        raise refusal("UnsupportedReceiverExpression", "receiver call must use a local object binding", handle(origin, receiver.ref))
+      end
+      logical_object_id = @locals[receiver.name.not_nil!]? ||
+                          raise refusal("UnboundReceiverLocal", "receiver local does not name a previously constructed object", handle(origin, receiver.ref))
+      klass = @objects[logical_object_id]? || raise refusal("ReceiverObjectMissing", "receiver id has no constructed class binding", handle(origin, receiver.ref))
+      name = call.name || raise refusal("UnnamedInstanceCall", "receiver call has no method name", handle(origin, call.ref))
+      method = @inventory.resolve_method(klass.type_key, name, 1) ||
+               raise refusal("UnresolvedInstanceMethod", "receiver name and arity do not resolve on the exact object's class", handle(origin, call.ref))
+      method_ir = method_ir_for(klass, method)
+      argument_node = origin.tree.resolve(call.children.last)
+      argument_value = int32_literal!(origin, unwrap_node(origin.tree, argument_node))
+      result_id = @next_value_id
+      @next_value_id += 1
+      @instructions << ProjectNativeInstanceInvocation.issue(
+        result_id,
+        logical_object_id,
+        method_ir,
+        argument_value,
+        handle(origin, argument_node.ref),
+        handle(origin, call.ref),
+      )
+      result_id
+    end
+
+    private def initializer_for(klass : ProjectNativeInstanceClass) : ProjectNativeInstanceInitializerIR
+      cached = @initializers.find { |entry| entry[0].type_key.same_type?(klass.type_key) }
+      return cached.not_nil![1] if cached
+      raise refusal("UnsupportedInstanceClassProfile", "class must expose one Int32 field and one ivar initializer") unless klass.fields.size == 1 && klass.fields.first.value_type.kind.int32?
+      result = ProjectNativeInstanceInitializerLowerer.lower(@inventory, klass)
+      ir = case result
+           when ProjectNativeInstanceInitializerBuilt
+             result.ir
+           when ProjectNativeInstanceInitializerRejected
+             raise refusal("InitializerRejected:#{result.code}", result.message, result.source)
+           else
+             raise refusal("InitializerRejected", "initializer lowering returned an unsupported result")
+           end
+      unless ir.method.parameters.size == 1 && ir.field_writes.size == 1 &&
+             ir.method.parameters.first.value_type.kind.int32? && ir.field_writes.first.field.value_type.kind.int32?
+        raise refusal("UnsupportedInitializerProfile", "constructor profile requires one Int32 ivar parameter")
+      end
+      @initializers << {klass, ir}
+      ir
+    end
+
+    private def method_ir_for(klass : ProjectNativeInstanceClass, method : ProjectNativeInstanceMethod) : ProjectNativeInstanceMethodIR
+      existing = @method_irs.find do |candidate|
+        candidate.method.owner.same_type?(method.owner) && candidate.method.declaration.source_ref == method.declaration.source_ref
+      end
+      return existing.not_nil! if existing
+      result = ProjectNativeInstanceMethodLowerer.lower(@inventory, method, @core_bindings)
+      case result
+      when ProjectNativeInstanceIRBuilt
+        ir = result.ir
+        raise refusal("UnsupportedInstanceMethodProfile", "receiver call result must be Int32") unless ir.method.result_type.kind.int32?
+        @method_irs << ir
+        ir
+      when ProjectNativeInstanceIRRejected
+        raise refusal("MethodRejected:#{result.code}", result.message, result.source)
+      else
+        raise refusal("MethodRejected", "instance method lowering returned an unsupported result")
+      end
+    end
+
+    private def source_statements(origin : ProjectSourceOrigin) : Array(SyntaxNode)
+      root = origin.tree.resolve(origin.tree.root)
+      refs = root.kind.expressions? ? root.children : [root.ref]
+      refs.map { |ref| origin.tree.resolve(ref) }
+    end
+
+    private def path_segments(origin : ProjectSourceOrigin, path : SyntaxNode) : Array(String)
+      raise refusal("InvalidTypePath", "class receiver path has no segments", handle(origin, path.ref)) if path.children.empty?
+      path.children.map do |ref|
+        segment = origin.tree.resolve(ref)
+        unless segment.kind.path_segment? && segment.name
+          raise refusal("InvalidTypePath", "class receiver path contains a non-segment", handle(origin, ref))
+        end
+        segment.name.not_nil!
+      end
+    end
+
+    private def int32_literal!(origin : ProjectSourceOrigin, node : SyntaxNode) : Int32
+      payload = node.integer_literal
+      unless node.kind.number_literal? && payload && payload.kind.decimal? && !payload.raw_spelling.ends_with?("_i64")
+        raise refusal("NonInt32Literal", "first instance program profile admits unsuffixed decimal Int32 literals", handle(origin, node.ref))
+      end
+      node.value.try(&.to_i32?) || raise refusal("NonInt32Literal", "literal does not fit the signed Int32 source ABI", handle(origin, node.ref))
+    end
+
+    private def unwrap_node(tree : SyntaxTree, node : SyntaxNode) : SyntaxNode
+      current = node
+      while current.kind.expressions_paren?
+        raise refusal("MalformedParenthesizedExpression", "parentheses must contain one exact expression", handle_tree_node(tree, current.ref)) unless current.children.size == 1
+        current = tree.resolve(current.children.first)
+      end
+      current
+    end
+
+    private def handle_tree_node(tree : SyntaxTree, ref : NodeRef) : ProjectHirNodeHandle
+      origin = @inventory.bridge.source_origins.origins.find { |candidate| candidate.tree.same?(tree) } ||
+               raise ArgumentError.new("syntax tree is outside the sealed source closure")
+      handle(origin, ref)
+    end
+
+    private def handle(origin : ProjectSourceOrigin, ref : NodeRef) : ProjectHirNodeHandle
+      @inventory.bridge.to_hir(origin.ref(ref))
+    end
+
+    private def refusal(code : String, message : String, source : ProjectHirNodeHandle? = nil) : ProjectNativeInstanceProgramRefusal
+      ProjectNativeInstanceProgramRefusal.new(code, message, source)
+    end
+  end
+end

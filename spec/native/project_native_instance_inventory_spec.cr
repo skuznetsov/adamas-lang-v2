@@ -1,0 +1,154 @@
+require "spec"
+require "../../src/adamas_v2"
+
+private BASIC_FIXTURE_ROOT            = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
+private CELL_PROJECT                  = BASIC_FIXTURE_ROOT
+private IDENTITY_PROJECT              = File.realpath(File.join(BASIC_FIXTURE_ROOT, "identity"))
+private REOPEN_PROJECT                = File.realpath(File.join(BASIC_FIXTURE_ROOT, "reopen"))
+private ROOT_INT32_REOPEN_PROJECT     = File.realpath(File.join(BASIC_FIXTURE_ROOT, "root-int32-reopening"))
+private DUPLICATE_METHOD_PROJECT      = File.realpath(File.join(BASIC_FIXTURE_ROOT, "duplicate-method"))
+private MULTIPLE_INITIALIZERS_PROJECT = File.realpath(File.join(BASIC_FIXTURE_ROOT, "multiple-initializers"))
+
+private def native_instance_budget : AdamasV2::ProjectNominalIndexBudget
+  AdamasV2::ProjectNominalIndexBudget.new(
+    max_units: 8,
+    max_nodes: 20_000_i64,
+    max_require_edges: 16_i64,
+    max_events: 20_000_i64,
+    max_unit_depth: 4,
+    max_ast_depth: 256,
+    max_total_source_bytes: 65_536_i64,
+  )
+end
+
+private def capture_instance_project(project : String, root : String) : AdamasV2::ProjectSourceOrigins
+  provider = AdamasV2::FileSourceProvider.new(
+    project_root: project,
+    workspace_id: "native-instance-inventory",
+    resolution_root_id: "native-instance-inventory-root",
+  )
+  session = AdamasV2::CompileSession.new(
+    source_provider: provider,
+    unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+    budget: AdamasV2::CompileSessionBudget.new(
+      max_units: 8,
+      max_require_edges: 16,
+      max_dependency_depth: 4,
+      max_file_bytes: 16_384_i64,
+      max_aggregate_bytes: 65_536_i64,
+      parse_budget: AdamasV2::ParseBudget.new,
+    ),
+  )
+  parsed = session.run(root_path: File.expand_path(root, project))
+  unless parsed.readiness == AdamasV2::CompileReadiness::ReadyForSemanticPhase
+    detail = parsed.diagnostics.map do |diagnostic|
+      "#{diagnostic.phase}/#{diagnostic.code}: #{diagnostic.message} (#{diagnostic.detail_code})"
+    end.join("\n")
+    raise "compile session is not ready: #{detail}"
+  end
+  parsed.diagnostic_count.should eq(0)
+  result = AdamasV2::ProjectSourceOrigins.seal(parsed, native_instance_budget)
+  result.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+  result.as(AdamasV2::ProjectSourceOriginsSealed).origins
+end
+
+describe "project native instance inventory" do
+  it "binds Cell field, method parameters, and receiver-first ABI to the captured two-file closure" do
+    origins = capture_instance_project(CELL_PROJECT, "main.cr")
+    origins.origin_count.should eq(2)
+    origins.require_edge_count.should eq(1)
+
+    result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+    result.should be_a(AdamasV2::ProjectNativeInstanceInventoryBuilt)
+    inventory = result.as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
+    inventory.classes.size.should eq(1)
+
+    klass = inventory.class_for_path(["Cell"]).not_nil!
+    klass.type_key.qualified_name.should eq("Cell")
+    klass.fields.map(&.name).should eq(["value"])
+    klass.fields.first.carrier.should eq(AdamasV2::ProjectNativeInstanceScalarKind::Int32)
+
+    initializer = inventory.resolve_method(klass.type_key, "initialize", 1).not_nil!
+    expect_raises(ArgumentError) { inventory.resolve_method(klass.type_key, "initialize", -1) }
+    initializer.result_type.kind.should eq(AdamasV2::ProjectNativeInstanceTypeKind::NoValue)
+    initializer.parameters.map(&.name).should eq(["value"])
+    initializer.parameters.first.instance_variable.should be_true
+
+    initialization = AdamasV2::ProjectNativeInstanceInitializerLowerer.lower(inventory, klass)
+    initialization.should be_a(AdamasV2::ProjectNativeInstanceInitializerBuilt)
+    initializer_ir = initialization.as(AdamasV2::ProjectNativeInstanceInitializerBuilt).ir
+    initializer_ir.formals.map(&.value_id).should eq([0, 1])
+    initializer_ir.formals.map(&.value_type.kind).should eq([
+      AdamasV2::ProjectNativeInstanceTypeKind::Reference,
+      AdamasV2::ProjectNativeInstanceTypeKind::Int32,
+    ])
+    initializer_ir.field_writes.map(&.field.name).should eq(["value"])
+    initializer_ir.field_writes.map(&.receiver_id).should eq([0])
+    initializer_ir.field_writes.map(&.value_id).should eq([1])
+
+    add = inventory.resolve_method(klass.type_key, "add", 1).not_nil!
+    add.result_type.kind.should eq(AdamasV2::ProjectNativeInstanceTypeKind::Int32)
+    add.parameters.map(&.name).should eq(["delta"])
+    add.physical_parameter_types.map(&.kind).should eq([
+      AdamasV2::ProjectNativeInstanceTypeKind::Reference,
+      AdamasV2::ProjectNativeInstanceTypeKind::Int32,
+    ])
+    add.physical_parameter_types.first.nominal_key.should eq(klass.type_key)
+
+    lowered = AdamasV2::ProjectNativeInstanceMethodLowerer.lower(inventory, add)
+    lowered.should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
+    lowered.as(AdamasV2::ProjectNativeInstanceIRRejected).code.should eq("UnresolvedOperatorBinding")
+
+    second_snapshot = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+      .as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
+    second_key = second_snapshot.class_for_path(["Cell"]).not_nil!.type_key
+    klass.type_key.same_type?(second_key).should be_false
+    foreign_lowering = AdamasV2::ProjectNativeInstanceMethodLowerer.lower(second_snapshot, add)
+    foreign_lowering.should be_a(AdamasV2::ProjectNativeInstanceIRRejected)
+    foreign_lowering.as(AdamasV2::ProjectNativeInstanceIRRejected).code.should eq("ForeignMethod")
+  end
+
+  it "keeps equal short class names distinct by canonical qualified owner" do
+    origins = capture_instance_project(IDENTITY_PROJECT, "main.cr")
+    result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+    result.should be_a(AdamasV2::ProjectNativeInstanceInventoryBuilt)
+    inventory = result.as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
+
+    left = inventory.class_for_path(["Left", "Cell"]).not_nil!
+    right = inventory.class_for_path(["Right", "Cell"]).not_nil!
+    left.type_key.qualified_name.should eq("Left::Cell")
+    right.type_key.qualified_name.should eq("Right::Cell")
+    left.type_key.same_type?(right.type_key).should be_false
+    inventory.resolve_field(left.type_key, "value").not_nil!.owner.same_type?(left.type_key).should be_true
+    inventory.resolve_field(right.type_key, "value").not_nil!.owner.same_type?(right.type_key).should be_true
+  end
+
+  it "refuses same-path class contributions until reopen semantics are merged" do
+    origins = capture_instance_project(REOPEN_PROJECT, "main.cr")
+    result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+    result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected)
+    result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("ClassReopeningUnsupported")
+  end
+
+  it "refuses a root Int32 reopening from another required source unit" do
+    origins = capture_instance_project(ROOT_INT32_REOPEN_PROJECT, "main.cr")
+    origins.origin_count.should eq(3)
+    result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+    result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected)
+    result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("BuiltinTypeReopeningUnsupported")
+  end
+
+  it "refuses duplicate method resolution keys instead of selecting a source definition implicitly" do
+    origins = capture_instance_project(DUPLICATE_METHOD_PROJECT, "main.cr")
+    result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+    result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected)
+    result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("DuplicateMethodResolutionKey")
+  end
+
+  it "refuses multiple initializer arities before constructing implicit field writes" do
+    origins = capture_instance_project(MULTIPLE_INITIALIZERS_PROJECT, "main.cr")
+    result = AdamasV2::ProjectNativeInstanceInventory.build(origins, native_instance_budget)
+    result.should be_a(AdamasV2::ProjectNativeInstanceInventoryRejected)
+    result.as(AdamasV2::ProjectNativeInstanceInventoryRejected).code.should eq("MultipleInitializersUnsupported")
+  end
+end

@@ -1,0 +1,114 @@
+require "spec"
+require "../../src/adamas_v2"
+require "../support/native_instance_bridge"
+
+private BASIC_FIXTURE_ROOT  = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
+private CELL_CORE_PROJECT   = BASIC_FIXTURE_ROOT
+private PUTS_SHADOW_PROJECT = File.realpath(File.join(BASIC_FIXTURE_ROOT, "puts-shadow"))
+
+private def core_inventory_budget : AdamasV2::ProjectNominalIndexBudget
+  AdamasV2::ProjectNominalIndexBudget.new(
+    max_units: 8,
+    max_nodes: 20_000_i64,
+    max_require_edges: 16_i64,
+    max_events: 20_000_i64,
+    max_unit_depth: 4,
+    max_ast_depth: 256,
+    max_total_source_bytes: 65_536_i64,
+  )
+end
+
+private def core_origins(project : String) : AdamasV2::ProjectSourceOrigins
+  provider = AdamasV2::FileSourceProvider.new(
+    project_root: project,
+    workspace_id: "native-core-binding",
+    resolution_root_id: "native-core-binding-root",
+  )
+  session = AdamasV2::CompileSession.new(
+    source_provider: provider,
+    unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+    budget: AdamasV2::CompileSessionBudget.new(
+      max_units: 8,
+      max_require_edges: 16,
+      max_dependency_depth: 4,
+      max_file_bytes: 16_384_i64,
+      max_aggregate_bytes: 65_536_i64,
+      parse_budget: AdamasV2::ParseBudget.new,
+    ),
+  )
+  parsed = session.run(root_path: File.expand_path("main.cr", project))
+  unless parsed.readiness == AdamasV2::CompileReadiness::ReadyForSemanticPhase
+    detail = parsed.diagnostics.map { |d| "#{d.phase}/#{d.code}: #{d.message}" }.join("\n")
+    raise "compile session is not ready: #{detail}"
+  end
+  parsed.diagnostic_count.should eq(0)
+  sealed = AdamasV2::ProjectSourceOrigins.seal(parsed, core_inventory_budget)
+  sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed)
+  sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+end
+
+private def core_inventory(origins : AdamasV2::ProjectSourceOrigins) : AdamasV2::ProjectNativeInstanceInventory
+  result = AdamasV2::ProjectNativeInstanceInventory.build(origins, core_inventory_budget)
+  result.should be_a(AdamasV2::ProjectNativeInstanceInventoryBuilt)
+  result.as(AdamasV2::ProjectNativeInstanceInventoryBuilt).inventory
+end
+
+private def pinned_core_environment : AdamasV2::PinnedCrystalSourceEnvironment
+  AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
+end
+
+describe "pinned native core bindings" do
+  it "binds checked and wrapping Int32 operators plus the free puts definition to locked source captures" do
+    origins = core_origins(CELL_CORE_PROJECT)
+    inventory = core_inventory(origins)
+    built = AdamasV2::ProjectNativeCoreBindingSet.build(pinned_core_environment, inventory)
+    built.should be_a(AdamasV2::ProjectNativeCoreBindingsBuilt)
+    bindings = built.as(AdamasV2::ProjectNativeCoreBindingsBuilt).bindings
+
+    checked = bindings.checked_int32_add_for(inventory).not_nil!
+    checked.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+    checked.effect.should eq(AdamasV2::ProjectNativeCoreEffect::RaisesOverflow)
+    checked.overflow_lowering.should eq(AdamasV2::ProjectNativeCoreOverflowLowering::TrapUntilExceptionRuntime)
+    checked.semantic_signature.should eq("::Int32#+(other : ::Int32) : ::Int32")
+    checked.source_sha256.should eq("62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf")
+    checked.source_sha256s.should eq([
+      "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf",
+      "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10",
+    ])
+    checked.profile_commit.should eq("73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef")
+
+    wrapping = bindings.wrapping_int32_add_for(inventory).not_nil!
+    wrapping.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::Int32WrappingAdd)
+    wrapping.effect.should eq(AdamasV2::ProjectNativeCoreEffect::Pure)
+    wrapping.semantic_signature.should eq("::Int32#&+(other : ::Int32) : ::Int32")
+    wrapping.should_not be(checked)
+
+    puts_definition = bindings.root_puts_definition_for(inventory).not_nil!
+    puts_definition.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::RootFreePutsDefinition)
+    puts_definition.effect.should eq(AdamasV2::ProjectNativeCoreEffect::WritesStdout)
+    puts_definition.semantic_signature.should contain("call-site specialization is unresolved")
+    puts_definition.source_sha256.should eq("305cdae6784e26b44c926490fbb51f0ba7492cd3de758d5aa05b258edffe5d73")
+
+    klass = inventory.class_for_path(["Cell"]).not_nil!
+    add = inventory.resolve_method(klass.type_key, "add", 1).not_nil!
+    lowered = AdamasV2::ProjectNativeInstanceMethodLowerer.lower(inventory, add, bindings)
+    lowered.should be_a(AdamasV2::ProjectNativeInstanceIRBuilt)
+    ir = lowered.as(AdamasV2::ProjectNativeInstanceIRBuilt).ir
+    addition = ir.operations[1]
+    addition.kind.should eq(AdamasV2::ProjectNativeInstanceIROperationKind::CheckedAddInt32)
+    addition.core_binding.should eq(checked)
+    addition.left_id.should eq(2)
+    addition.right_id.should eq(1)
+
+    other_inventory = core_inventory(origins)
+    bindings.checked_int32_add_for(other_inventory).should be_nil
+  end
+
+  it "refuses a user root-scope puts definition before binding the pinned free definition" do
+    origins = core_origins(PUTS_SHADOW_PROJECT)
+    inventory = core_inventory(origins)
+    result = AdamasV2::ProjectNativeCoreBindingSet.build(pinned_core_environment, inventory)
+    result.should be_a(AdamasV2::ProjectNativeCoreBindingsRejected)
+    result.as(AdamasV2::ProjectNativeCoreBindingsRejected).code.should eq("RootFreePutsShadowUnsupported")
+  end
+end

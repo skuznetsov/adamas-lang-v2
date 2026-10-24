@@ -1,0 +1,253 @@
+require "./project_native_instance_emission_plan"
+
+module AdamasV2
+  class NativeInstanceEmissionError < Exception
+    getter code : String
+
+    def initialize(@code : String, message : String)
+      super(message)
+    end
+  end
+
+  # Emits LLVM IR only from the issued source-operation stream and its exact
+  # target/layout/runtime plan. No fixture names, values, paths, or object
+  # counts are recognized here.
+  class LLVMNativeInstanceEmitter
+    @plan : ProjectNativeInstanceEmissionPlan
+    @program : ProjectNativeInstanceProgram
+    @lines : Array(String)
+    @main_values : Hash(Int32, String)
+    @next_check : Int32
+
+    def self.emit(plan : ProjectNativeInstanceEmissionPlan) : String
+      unless plan.class == ProjectNativeInstanceEmissionPlan
+        raise NativeInstanceEmissionError.new("InvalidPlan", "native instance emission requires an exact emission plan")
+      end
+      plan.validate!
+      new(plan).emit
+    rescue error : ProjectNativeInstanceEmissionPlanError
+      raise NativeInstanceEmissionError.new(error.code, error.message.not_nil!)
+    end
+
+    private def initialize(@plan : ProjectNativeInstanceEmissionPlan)
+      @program = @plan.program
+      @lines = [] of String
+      @main_values = {} of Int32 => String
+      @next_check = 0
+    end
+
+    def emit : String
+      target = @plan.runtime_facts.target_facts
+      @lines << "source_filename = \"adamas-v2-native-instance\""
+      @lines << "target datalayout = \"#{target.llvm_data_layout}\""
+      @lines << "target triple = \"#{target.normalized_llvm_triple}\""
+      @lines << ""
+      @plan.planned_classes.each do |planned|
+        fields = planned.klass.fields.map do |field|
+          unless field.carrier.int32?
+            raise NativeInstanceEmissionError.new("UnsupportedFieldCarrier", "current method/initializer operations require Int32 fields")
+          end
+          "i32"
+        end
+        unless fields.size == 1 && planned.layout.field_carriers == [NativeInstanceFieldCarrier::Int32]
+          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "first instance emitter requires one measured Int32 field")
+        end
+        @lines << "%#{type_name(planned)} = type { i32, #{fields.join(", ")} }"
+      end
+      root_count = @program.root_slot_count
+      raise NativeInstanceEmissionError.new("EmptyProgram", "instance program has no rooted objects") if root_count <= 0
+      @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer"
+      @lines << "@fmt_int32_line = private unnamed_addr constant [4 x i8] c\"%d\\0A\\00\", align 1"
+      @lines << ""
+      @lines << "declare void @#{@plan.runtime_facts.initialize_symbol}()"
+      @lines << "declare ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64)"
+      @lines << "declare void @#{@plan.runtime_facts.root_registration_symbol}(ptr, ptr)"
+      @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
+      @lines << "declare void @llvm.trap()"
+      @lines << "declare i32 @printf(ptr, ...)"
+      @lines << ""
+      emit_methods
+      emit_main
+      @lines.join("\n") + "\n"
+    end
+
+    private def emit_methods : Nil
+      @plan.method_irs.each_with_index do |ir, method_index|
+        planned = @plan.class_for(ir.method.owner)
+        unless ir.method.physical_parameter_types.size == 2 && ir.formals.map(&.value_id) == [0, 1]
+          raise NativeInstanceEmissionError.new("UnsupportedMethodABI", "instance method ABI is receiver-first followed by one source parameter")
+        end
+        @lines << "define internal i32 @#{@plan.method_symbol(ir)}(ptr %receiver, i32 %argument) {"
+        @lines << "entry:"
+        values = {0 => "%receiver", 1 => "%argument"} of Int32 => String
+        ir.operations.each do |operation|
+          case operation.kind
+          when .field_read?
+            field = operation.field || raise NativeInstanceEmissionError.new("InvalidFieldRead", "field-read operation has no source-owned field")
+            unless field.owner.same_type?(ir.method.owner) && field.carrier.int32? && operation.receiver_id == 0
+              raise NativeInstanceEmissionError.new("InvalidFieldRead", "field read differs from the exact receiver owner or Int32 carrier")
+            end
+            field_layout = planned.layout.field_alignment_bytes[field.index]? ||
+                           raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field layout has no alignment entry")
+            field_pointer = "%method_#{method_index}_field_#{field.index}"
+            result = value_name(operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "field read has no SSA result"))
+            @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr %receiver, i32 0, i32 #{field.index + 1}"
+            @lines << "  #{result} = load i32, ptr #{field_pointer}, align #{field_layout}"
+            values[operation.result_id.not_nil!] = result
+          when .checked_add_int32?, .wrapping_add_int32?
+            left = value(values, operation.left_id)
+            right = value(values, operation.right_id)
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "integer add has no SSA result")
+            binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "integer add has no authenticated primitive binding")
+            if operation.kind.checked_add_int32?
+              unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+                raise NativeInstanceEmissionError.new("MissingCoreBinding", "checked add lacks source-authenticated Int32#+ authority")
+              end
+              emit_checked_add(left, right, result_id, "method_#{method_index}")
+            else
+              unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd)
+                raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping add lacks source-authenticated Int32#&+ authority")
+              end
+              result = value_name(result_id)
+              @lines << "  #{result} = add i32 #{left}, #{right}"
+            end
+            values[result_id] = value_name(result_id)
+          when .return_value?
+            returned = value(values, operation.left_id)
+            @lines << "  ret i32 #{returned}"
+          else
+            raise NativeInstanceEmissionError.new("UnsupportedMethodOperation", "instance method IR operation is outside the emitter profile")
+          end
+        end
+        @lines << "}"
+        @lines << ""
+      end
+    end
+
+    private def emit_main : Nil
+      count = @program.root_slot_count
+      @lines << "define i32 @main() {"
+      @lines << "entry:"
+      count.times do |index|
+        @lines << "  %root_slot_#{index} = getelementptr inbounds [#{count} x ptr], ptr @instance_roots, i64 0, i64 #{index}"
+      end
+      @lines << "  %root_table_end = getelementptr inbounds [#{count} x ptr], ptr @instance_roots, i64 0, i64 #{count}"
+      @lines << "  call void @#{@plan.runtime_facts.initialize_symbol}()"
+      @lines << "  call void @#{@plan.runtime_facts.root_registration_symbol}(ptr @instance_roots, ptr %root_table_end)"
+
+      @program.instructions.each do |instruction|
+        case instruction
+        when ProjectNativeInstanceConstructInstruction
+          emit_construction(instruction)
+        when ProjectNativeInstanceAliasInstruction
+          # Aliases share the source-bound logical object ID and root slot.
+        when ProjectNativeInstanceInt32LiteralInstruction
+          @main_values[instruction.result_id] = instruction.value.to_s
+        when ProjectNativeInstanceInvocation
+          receiver_slot = instruction.receiver_object_id
+          receiver = "%receiver_#{instruction.result_id}"
+          @lines << "  #{receiver} = load volatile ptr, ptr %root_slot_#{receiver_slot}"
+          result = value_name(instruction.result_id)
+          @lines << "  #{result} = call i32 @#{@plan.method_symbol(instruction.method_ir)}(ptr #{receiver}, i32 #{instruction.argument})"
+          @main_values[instruction.result_id] = result
+        when ProjectNativeInstanceCheckedAddInstruction
+          left = value(@main_values, instruction.left_value_id)
+          right = value(@main_values, instruction.right_value_id)
+          unless instruction.binding.authorized_for?(@program.inventory, ProjectNativeCoreBindingOperation::Int32CheckedAdd)
+            raise NativeInstanceEmissionError.new("MissingCoreBinding", "program addition lacks source-authenticated Int32#+ authority")
+          end
+          emit_checked_add(left, right, instruction.result_id, "main")
+          @main_values[instruction.result_id] = value_name(instruction.result_id)
+        when ProjectNativeInstancePutsInstruction
+          unless instruction.binding.authorized_for?(@program.inventory, @program.core_bindings, instruction.source, instruction.argument_source)
+            raise NativeInstanceEmissionError.new("UnresolvedOutput", "puts has no exact source-authorized one-Int32 call-site binding")
+          end
+          argument = value(@main_values, instruction.argument_value_id)
+          format_pointer = "%puts_format_#{instruction.argument_value_id}"
+          @lines << "  #{format_pointer} = getelementptr inbounds [4 x i8], ptr @fmt_int32_line, i64 0, i64 0"
+          @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, i32 #{argument})"
+        else
+          raise NativeInstanceEmissionError.new("UnsupportedProgramOperation", "source program operation is outside the native instance emitter")
+        end
+      end
+      @lines << "  ret i32 0"
+      @lines << "}"
+    end
+
+    private def emit_construction(instruction : ProjectNativeInstanceConstructInstruction) : Nil
+      logical_id = instruction.logical_object_id
+      planned = @plan.class_for(instruction.klass.type_key)
+      layout = planned.layout
+      unless instruction.initializer.field_writes.size == 1 &&
+             instruction.initializer.field_writes.first.value_id == 1 &&
+             instruction.initializer.field_writes.first.field.index == 0 &&
+             instruction.initializer.field_writes.first.field.carrier.int32?
+        raise NativeInstanceEmissionError.new("UnsupportedInitializer", "constructor is outside the one-Int32-field initializer profile")
+      end
+
+      logical_id.times do |prior_id|
+        prior_value = "%pre_root_#{logical_id}_#{prior_id}"
+        @lines << "  #{prior_value} = load volatile ptr, ptr %root_slot_#{prior_id}"
+        @lines << "  store volatile ptr #{prior_value}, ptr %root_slot_#{prior_id}"
+      end
+
+      raw = "%allocated_#{logical_id}"
+      failed = "allocation_failed_#{logical_id}"
+      ready = "allocation_ready_#{logical_id}"
+      @lines << "  #{raw} = call ptr @#{@plan.runtime_facts.scanned_allocation_symbol}(i64 #{layout.size_bytes})"
+      is_null = "%allocation_is_null_#{logical_id}"
+      @lines << "  #{is_null} = icmp eq ptr #{raw}, null"
+      @lines << "  br i1 #{is_null}, label %#{failed}, label %#{ready}"
+      @lines << "#{failed}:"
+      @lines << "  call void @llvm.trap()"
+      @lines << "  unreachable"
+      @lines << "#{ready}:"
+      @lines << "  store volatile ptr #{raw}, ptr %root_slot_#{logical_id}"
+      (logical_id + 1).times do |root_id|
+        @lines << "  %post_root_#{logical_id}_#{root_id} = load volatile ptr, ptr %root_slot_#{root_id}"
+      end
+
+      header_pointer = "%header_#{logical_id}"
+      @lines << "  #{header_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 0"
+      @lines << "  store i32 #{planned.class_id}, ptr #{header_pointer}, align #{layout.header_alignment_bytes}"
+      write = instruction.initializer.field_writes.first
+      field_pointer = "%constructor_field_#{logical_id}_#{write.field.index}"
+      field_alignment = layout.field_alignment_bytes[write.field.index]? ||
+                        raise NativeInstanceEmissionError.new("InvalidFieldLayout", "initializer field has no target alignment")
+      @lines << "  #{field_pointer} = getelementptr inbounds %#{type_name(planned)}, ptr #{raw}, i32 0, i32 #{write.field.index + 1}"
+      @lines << "  store i32 #{instruction.initial_value}, ptr #{field_pointer}, align #{field_alignment}"
+    end
+
+    private def emit_checked_add(left : String, right : String, result_id : Int32, scope : String) : Nil
+      pair = "%#{scope}_checked_pair_#{@next_check}"
+      result = value_name(result_id)
+      overflow = "%#{scope}_overflow_#{@next_check}"
+      failure = "#{scope}_overflow_fail_#{@next_check}"
+      continuation = "#{scope}_overflow_ok_#{@next_check}"
+      @next_check += 1
+      @lines << "  #{pair} = call { i32, i1 } @llvm.sadd.with.overflow.i32(i32 #{left}, i32 #{right})"
+      @lines << "  #{result} = extractvalue { i32, i1 } #{pair}, 0"
+      @lines << "  #{overflow} = extractvalue { i32, i1 } #{pair}, 1"
+      @lines << "  br i1 #{overflow}, label %#{failure}, label %#{continuation}"
+      @lines << "#{failure}:"
+      @lines << "  call void @llvm.trap()"
+      @lines << "  unreachable"
+      @lines << "#{continuation}:"
+    end
+
+    private def type_name(planned : ProjectNativeInstancePlannedClass) : String
+      "instance_class_#{planned.class_id}"
+    end
+
+    private def value_name(id : Int32) : String
+      raise NativeInstanceEmissionError.new("InvalidValueID", "native instance SSA IDs must be nonnegative") if id < 0
+      "%value_#{id}"
+    end
+
+    private def value(values : Hash(Int32, String), id : Int32?) : String
+      index = id || raise NativeInstanceEmissionError.new("MissingOperand", "native instance operation has a missing operand")
+      raise NativeInstanceEmissionError.new("InvalidValueID", "native instance SSA IDs must be nonnegative") if index < 0
+      values[index]? || raise NativeInstanceEmissionError.new("UndefinedOperand", "native instance operation uses an undefined SSA value")
+    end
+  end
+end

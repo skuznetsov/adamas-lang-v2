@@ -1,0 +1,707 @@
+require "./project_nominal_index"
+require "./project_hir/project_hir_identity"
+require "../native/project_source_origin"
+require "../native/project_hir_native_source_bridge"
+
+module AdamasV2
+  enum ProjectNativeInstanceScalarKind
+    Int32
+    Bool
+  end
+
+  enum ProjectNativeInstanceTypeKind
+    NoValue
+    Int32
+    Bool
+    Reference
+  end
+
+  # A nominal type key is semantic within one authenticated source snapshot.
+  # Source unit is deliberately absent: source refs below retain contribution
+  # provenance while reopened declarations refer to one canonical nominal slot.
+  class ProjectNativeInstanceTypeKey
+    @issuer : ProjectNativeInstanceInventoryIssuer
+    @qualified_path : Array(String)
+
+    private def initialize(
+      @issuer : ProjectNativeInstanceInventoryIssuer,
+      path : Array(String),
+      @kind : NominalKind,
+    )
+      raise ArgumentError.new("instance type path cannot be empty") if path.empty?
+      @qualified_path = path.map { |part| String.new(part.to_slice) }
+    end
+
+    getter kind : NominalKind
+
+    def qualified_path : Array(String)
+      @qualified_path.map(&.dup)
+    end
+
+    def qualified_name : String
+      @qualified_path.join("::")
+    end
+
+    def same_type?(other : ProjectNativeInstanceTypeKey) : Bool
+      other.class == ProjectNativeInstanceTypeKey &&
+        @issuer.same?(other.@issuer) &&
+        @kind == other.@kind &&
+        @qualified_path == other.@qualified_path
+    end
+
+    def ==(other : ProjectNativeInstanceTypeKey) : Bool
+      same_type?(other)
+    end
+
+    def hash(hasher)
+      @issuer.object_id.hash(hasher)
+      @kind.hash(hasher)
+      @qualified_path.hash(hasher)
+    end
+
+    protected def self.issue(
+      issuer : ProjectNativeInstanceInventoryIssuer,
+      path : Array(String),
+      kind : NominalKind,
+    ) : ProjectNativeInstanceTypeKey
+      new(issuer, path, kind)
+    end
+  end
+
+  # Issuer identity can only be minted by the exact inventory build path.
+  class ProjectNativeInstanceInventoryIssuer
+    private def initialize
+    end
+
+    protected def self.issue : ProjectNativeInstanceInventoryIssuer
+      new
+    end
+  end
+
+  class ProjectNativeInstanceValueType
+    getter kind : ProjectNativeInstanceTypeKind
+    getter nominal_key : ProjectNativeInstanceTypeKey?
+
+    private def initialize(@kind : ProjectNativeInstanceTypeKind, @nominal_key : ProjectNativeInstanceTypeKey? = nil)
+      raise ArgumentError.new("reference value type requires a nominal owner") if @kind.reference? && !@nominal_key
+      raise ArgumentError.new("only reference types may carry a nominal owner") if !@kind.reference? && @nominal_key
+    end
+
+    def self.no_value : ProjectNativeInstanceValueType
+      new(ProjectNativeInstanceTypeKind::NoValue)
+    end
+
+    def self.int32 : ProjectNativeInstanceValueType
+      new(ProjectNativeInstanceTypeKind::Int32)
+    end
+
+    def self.bool : ProjectNativeInstanceValueType
+      new(ProjectNativeInstanceTypeKind::Bool)
+    end
+
+    def self.reference(key : ProjectNativeInstanceTypeKey) : ProjectNativeInstanceValueType
+      new(ProjectNativeInstanceTypeKind::Reference, key)
+    end
+
+    def same_type?(other : ProjectNativeInstanceValueType) : Bool
+      return false unless other.class == ProjectNativeInstanceValueType && @kind == other.@kind
+      if key = @nominal_key
+        other.@nominal_key.try { |candidate| key.same_type?(candidate) } == true
+      else
+        other.@nominal_key.nil?
+      end
+    end
+  end
+
+  class ProjectNativeInstanceParameter
+    getter syntax : ProjectHirNodeHandle
+    getter value_type : ProjectNativeInstanceValueType
+    getter instance_variable : Bool
+    @name : String
+
+    protected def initialize(
+      @syntax : ProjectHirNodeHandle,
+      name : String,
+      @value_type : ProjectNativeInstanceValueType,
+      @instance_variable : Bool,
+    )
+      @name = String.new(name.to_slice)
+    end
+
+    def name : String
+      String.new(@name.to_slice)
+    end
+
+    protected def self.issue(
+      syntax : ProjectHirNodeHandle,
+      name : String,
+      value_type : ProjectNativeInstanceValueType,
+      instance_variable : Bool,
+    ) : ProjectNativeInstanceParameter
+      new(syntax, name, value_type, instance_variable)
+    end
+  end
+
+  class ProjectNativeInstanceField
+    getter owner : ProjectNativeInstanceTypeKey
+    getter declaration : ProjectHirNodeHandle
+    getter index : Int32
+    getter carrier : ProjectNativeInstanceScalarKind
+    @name : String
+
+    protected def initialize(
+      @owner : ProjectNativeInstanceTypeKey,
+      name : String,
+      @declaration : ProjectHirNodeHandle,
+      @index : Int32,
+      @carrier : ProjectNativeInstanceScalarKind,
+    )
+      @name = String.new(name.to_slice)
+    end
+
+    def name : String
+      String.new(@name.to_slice)
+    end
+
+    def value_type : ProjectNativeInstanceValueType
+      @carrier.int32? ? ProjectNativeInstanceValueType.int32 : ProjectNativeInstanceValueType.bool
+    end
+
+    protected def self.issue(
+      owner : ProjectNativeInstanceTypeKey,
+      name : String,
+      declaration : ProjectHirNodeHandle,
+      index : Int32,
+      carrier : ProjectNativeInstanceScalarKind,
+    ) : ProjectNativeInstanceField
+      new(owner, name, declaration, index, carrier)
+    end
+  end
+
+  class ProjectNativeInstanceMethod
+    getter owner : ProjectNativeInstanceTypeKey
+    getter declaration : ProjectHirNodeHandle
+    getter signature : ProjectHirNodeHandle
+    getter body : ProjectHirNodeHandle
+    getter result_type : ProjectNativeInstanceValueType
+    @name : String
+    @parameters : Array(ProjectNativeInstanceParameter)
+
+    protected def initialize(
+      @owner : ProjectNativeInstanceTypeKey,
+      name : String,
+      @declaration : ProjectHirNodeHandle,
+      @signature : ProjectHirNodeHandle,
+      @body : ProjectHirNodeHandle,
+      parameters : Array(ProjectNativeInstanceParameter),
+      @result_type : ProjectNativeInstanceValueType,
+    )
+      @name = String.new(name.to_slice)
+      @parameters = parameters.dup
+    end
+
+    def name : String
+      String.new(@name.to_slice)
+    end
+
+    def parameters : Array(ProjectNativeInstanceParameter)
+      @parameters.dup
+    end
+
+    # The first physical argument is always the exact receiver type. Explicit
+    # source parameters follow in source order.
+    def physical_parameter_types : Array(ProjectNativeInstanceValueType)
+      [ProjectNativeInstanceValueType.reference(@owner)] + @parameters.map(&.value_type)
+    end
+
+    protected def self.issue(
+      owner : ProjectNativeInstanceTypeKey,
+      name : String,
+      declaration : ProjectHirNodeHandle,
+      signature : ProjectHirNodeHandle,
+      body : ProjectHirNodeHandle,
+      parameters : Array(ProjectNativeInstanceParameter),
+      result_type : ProjectNativeInstanceValueType,
+    ) : ProjectNativeInstanceMethod
+      new(owner, name, declaration, signature, body, parameters, result_type)
+    end
+  end
+
+  class ProjectNativeInstanceClass
+    getter type_key : ProjectNativeInstanceTypeKey
+    getter declaration : ProjectHirNodeHandle
+    @fields : Array(ProjectNativeInstanceField)
+    @methods : Array(ProjectNativeInstanceMethod)
+
+    protected def initialize(
+      @type_key : ProjectNativeInstanceTypeKey,
+      @declaration : ProjectHirNodeHandle,
+      fields : Array(ProjectNativeInstanceField),
+      methods : Array(ProjectNativeInstanceMethod),
+    )
+      @fields = fields.dup
+      @methods = methods.dup
+    end
+
+    def fields : Array(ProjectNativeInstanceField)
+      @fields.dup
+    end
+
+    def methods : Array(ProjectNativeInstanceMethod)
+      @methods.dup
+    end
+
+    def field(name : String) : ProjectNativeInstanceField?
+      @fields.find(&.name.==(name))
+    end
+
+    def method(name : String, arity : Int32) : ProjectNativeInstanceMethod?
+      @methods.find { |candidate| candidate.name == name && candidate.parameters.size == arity }
+    end
+
+    protected def self.issue(
+      type_key : ProjectNativeInstanceTypeKey,
+      declaration : ProjectHirNodeHandle,
+      fields : Array(ProjectNativeInstanceField),
+      methods : Array(ProjectNativeInstanceMethod),
+    ) : ProjectNativeInstanceClass
+      new(type_key, declaration, fields, methods)
+    end
+  end
+
+  abstract class ProjectNativeInstanceInventoryBuildResult
+  end
+
+  class ProjectNativeInstanceInventoryBuilt < ProjectNativeInstanceInventoryBuildResult
+    getter inventory : ProjectNativeInstanceInventory
+
+    def initialize(@inventory : ProjectNativeInstanceInventory)
+    end
+  end
+
+  class ProjectNativeInstanceInventoryRejected < ProjectNativeInstanceInventoryBuildResult
+    getter code : String
+    getter message : String
+    getter source : ProjectHirNodeHandle?
+
+    def initialize(@code : String, @message : String, @source : ProjectHirNodeHandle? = nil)
+    end
+  end
+
+  private class ProjectNativeInstanceInventoryRefusal < Exception
+    getter code : String
+    getter source : ProjectHirNodeHandle?
+
+    def initialize(@code : String, message : String, @source : ProjectHirNodeHandle? = nil)
+      super(message)
+    end
+  end
+
+  class ProjectNativeInstanceInventory
+    getter bridge : ProjectHirNativeSourceBridge
+    @issuer : ProjectNativeInstanceInventoryIssuer
+    @classes : Array(ProjectNativeInstanceClass)
+
+    private def initialize(
+      @bridge : ProjectHirNativeSourceBridge,
+      @issuer : ProjectNativeInstanceInventoryIssuer,
+      classes : Array(ProjectNativeInstanceClass),
+    )
+      @classes = classes.dup
+      validate_publication!
+    end
+
+    protected def self.issue(
+      bridge : ProjectHirNativeSourceBridge,
+      issuer : ProjectNativeInstanceInventoryIssuer,
+      classes : Array(ProjectNativeInstanceClass),
+    ) : ProjectNativeInstanceInventory
+      new(bridge, issuer, classes)
+    end
+
+    def classes : Array(ProjectNativeInstanceClass)
+      @classes.dup
+    end
+
+    def class_for_path(path : Array(String), kind : NominalKind = NominalKind::Class) : ProjectNativeInstanceClass?
+      @classes.find do |candidate|
+        key = candidate.type_key
+        key.kind == kind && key.qualified_path == path
+      end
+    end
+
+    def resolve_field(owner : ProjectNativeInstanceTypeKey, name : String) : ProjectNativeInstanceField?
+      authenticate_type!(owner)
+      class_for_path(owner.qualified_path, owner.kind).try(&.field(name))
+    end
+
+    def resolve_method(
+      owner : ProjectNativeInstanceTypeKey,
+      name : String,
+      arity : Int32,
+    ) : ProjectNativeInstanceMethod?
+      raise ArgumentError.new("method arity must be nonnegative") if arity < 0
+      authenticate_type!(owner)
+      class_for_path(owner.qualified_path, owner.kind).try(&.method(name, arity))
+    end
+
+    def authenticate_type!(key : ProjectNativeInstanceTypeKey) : Nil
+      raise ArgumentError.new("instance type key belongs to another inventory") unless key.class == ProjectNativeInstanceTypeKey &&
+                                                                                       @classes.any? { |candidate| candidate.type_key.same_type?(key) }
+    end
+
+    def self.build(
+      origins : ProjectSourceOrigins,
+      budget : ProjectNominalIndexBudget,
+    ) : ProjectNativeInstanceInventoryBuildResult
+      unless origins.class == ProjectSourceOrigins
+        return ProjectNativeInstanceInventoryRejected.new("InvalidSourceSeal", "instance inventory requires an exact ProjectSourceOrigins seal")
+      end
+
+      bridge_result = ProjectHirNativeSourceBridge.capture(origins, budget)
+      return ProjectNativeInstanceInventoryRejected.new(
+        "SourceBridgeRejected",
+        bridge_result.message,
+      ) if bridge_result.is_a?(ProjectHirRejected)
+      bridge = bridge_result.as(ProjectHirNativeSourceBridge)
+      issuer = ProjectNativeInstanceInventoryIssuer.issue
+      builder = ProjectNativeInstanceInventoryBuilder.new(bridge, issuer, budget)
+      ProjectNativeInstanceInventoryBuilt.new(builder.build)
+    rescue ex : ProjectNativeInstanceInventoryRefusal
+      ProjectNativeInstanceInventoryRejected.new(ex.code, ex.message.not_nil!, ex.source)
+    rescue ex : ArgumentError | IndexError | OverflowError
+      ProjectNativeInstanceInventoryRejected.new("InvalidInstanceSource", "instance inventory failed source validation")
+    end
+
+    private def validate_publication! : Nil
+      raise ArgumentError.new("instance inventory requires a successful HIR bridge") unless @bridge.class == ProjectHirNativeSourceBridge
+      raise ArgumentError.new("instance inventory issuer is invalid") unless @issuer.class == ProjectNativeInstanceInventoryIssuer
+      seen = Set(Tuple(Array(String), NominalKind)).new
+      @classes.each do |klass|
+        key = klass.type_key
+        raise ArgumentError.new("instance class type belongs to another inventory") unless key.@issuer.same?(@issuer)
+        identity = {key.qualified_path, key.kind}
+        raise ArgumentError.new("instance inventory has a duplicate canonical class") if seen.includes?(identity)
+        seen << identity
+        field_names = Set(String).new
+        klass.fields.each_with_index do |field, index|
+          raise ArgumentError.new("instance field owner differs from containing class") unless field.owner.same_type?(key)
+          raise ArgumentError.new("instance field order is not contiguous") unless field.index == index
+          raise ArgumentError.new("instance field name is duplicated") unless field_names.add?(field.name)
+        end
+        method_resolution_keys = Set(Tuple(String, Int32)).new
+        klass.methods.each do |method|
+          raise ArgumentError.new("instance method owner differs from containing class") unless method.owner.same_type?(key)
+          resolution_key = {method.name, method.parameters.size}
+          raise ArgumentError.new("instance method resolution key is duplicated") unless method_resolution_keys.add?(resolution_key)
+          physical = method.physical_parameter_types
+          raise ArgumentError.new("instance method receiver must be physical parameter zero") unless physical.first?.try { |type| type.kind.reference? && type.nominal_key.try(&.same_type?(key)) } == true
+          raise ArgumentError.new("instance method physical ABI lost explicit parameters") unless physical.size == method.parameters.size + 1
+        end
+      end
+    end
+  end
+
+  private class ProjectNativeInstanceInventoryBuilder
+    def initialize(
+      @bridge : ProjectHirNativeSourceBridge,
+      @issuer : ProjectNativeInstanceInventoryIssuer,
+      @budget : ProjectNominalIndexBudget,
+    )
+    end
+
+    def build : ProjectNativeInstanceInventory
+      sources = @bridge.hir_snapshot
+      nominal = sources.nominal_index
+      validate_root_int32_reopening!(sources, nominal)
+      class_events = nominal.source_declaration_events.select(&.syntax_kind.class_def?)
+      validate_class_event_coverage!(class_events)
+      classes = [] of ProjectNativeInstanceClass
+      class_events.each do |event|
+        slot = nominal.slot_for_declaration(event.source_ref) ||
+               raise refusal("MissingCanonicalClassSlot", "class declaration has no canonical nominal slot", sources.handle(event.source_ref))
+        next unless slot.kind.class?
+        validate_class_slot!(slot, event)
+        key = ProjectNativeInstanceTypeKey.issue(@issuer, qualified_path(slot), slot.kind)
+        classes << build_class(key, slot, event)
+      end
+      ProjectNativeInstanceInventory.issue(@bridge, @issuer, classes)
+    end
+
+    private def validate_root_int32_reopening!(
+      sources : ProjectHirSourceSnapshot,
+      nominal : ProjectNominalIndexSnapshot,
+    ) : Nil
+      nominal.source_declaration_events.each do |event|
+        slot = nominal.slot_for_declaration(event.source_ref) || next
+        next unless qualified_path(slot) == ["Int32"]
+        raise refusal(
+          "BuiltinTypeReopeningUnsupported",
+          "root Int32 source contributions require semantic operator binding before native selection",
+          sources.handle(event.source_ref),
+        )
+      end
+    end
+
+    # Other declaration categories may remain partial while the native
+    # instance slice is still complete for classes. Prove that every class
+    # node in every sealed source unit has exactly one declaration event;
+    # unknown non-class syntax is handled by the narrower ancestry/member and
+    # expression consumers that actually depend on it.
+    private def validate_class_event_coverage!(events : Array(ProjectNominalSourceDeclarationEvent)) : Nil
+      expected = Set(ProjectNominalNodeRef).new
+      @bridge.source_origins.origins.each do |origin|
+        origin.tree.nodes.each do |node|
+          next unless node.kind.class_def?
+          expected << ProjectNominalNodeRef.new(origin.unit_key, origin.revision, origin.tree.arena_id, node.ref)
+        end
+      end
+      actual = events.map(&.source_ref).to_set
+      unless actual.size == events.size && actual == expected
+        raise refusal("IncompleteClassDeclarationCoverage", "source class nodes and sealed class declaration events differ")
+      end
+    end
+
+    private def build_class(
+      key : ProjectNativeInstanceTypeKey,
+      slot : ProjectNominalSlotView,
+      event : ProjectNominalSourceDeclarationEvent,
+    ) : ProjectNativeInstanceClass
+      contributions = slot.contributions
+      unless contributions.size == 1 && contributions.first.declaration_ref == event.source_ref
+        raise refusal(
+          "ClassReopeningUnsupported",
+          "same-path class contributions require a semantic merge before instance selection",
+          @bridge.hir_snapshot.handle(event.source_ref),
+        )
+      end
+
+      origin = @bridge.source_origins.origin_for(event.source_ref.unit_key) ||
+               raise refusal("ClassContributionOutsideClosure", "class contribution is outside the sealed source closure")
+      declaration = @bridge.hir_snapshot.resolve(@bridge.hir_snapshot.handle(event.source_ref))
+      unless declaration.kind.class_def? && !declaration.is_struct && !declaration.is_abstract &&
+             declaration.children.size == 2
+        raise refusal("UnsupportedClassHeader", "instance classes require a concrete simple class header", @bridge.hir_snapshot.handle(event.source_ref))
+      end
+      path_ref = event.name_path_ref || raise refusal("MissingClassPath", "class has no exact declaration path")
+      unless contributions.first.name_path_ref == path_ref
+        raise refusal("ClassPathContributionMismatch", "class path differs from its registered contribution")
+      end
+      validate_simple_path!(origin.tree, path_ref.node_ref, slot.name)
+      body = origin.tree.resolve(declaration.children.last)
+      unless body.kind.nominal_body? && body.ref != declaration.children.first
+        raise refusal("UnsupportedClassBody", "class body is not an exact NominalBody", @bridge.hir_snapshot.handle(event.source_ref))
+      end
+
+      method_resolution_keys = Set(Tuple(String, Int32)).new
+      prepared_methods = [] of Tuple(SyntaxNode, SyntaxNode, SyntaxNode, Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
+      body.children.each do |member_ref|
+        member = origin.tree.resolve(member_ref)
+        unless member.kind.method_def? && member.visibility.nil? && !member.is_abstract && member.name
+          raise refusal("UnsupportedClassMember", "instance class admits only direct public concrete methods", @bridge.hir_snapshot.handle(event.source_ref))
+        end
+        if member.children.size == 3 && origin.tree.resolve(member.children.first).kind.method_self_receiver?
+          name = member.name.not_nil!
+          code = name == "new" ? "ExplicitConstructorUnsupported" : "StaticClassMethodUnsupported"
+          message = name == "new" ? "explicit self.new is selected and not yet implemented" : "class-level method is outside the instance profile"
+          raise refusal(code, message, @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref))
+        end
+        unless member.children.size == 2
+          raise refusal("UnsupportedInstanceMethodShape", "instance method must have exact signature and body children", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref))
+        end
+        signature = origin.tree.resolve(member.children.first)
+        method_body = origin.tree.resolve(member.children.last)
+        unless signature.kind.method_signature? && method_body.kind.method_body?
+          raise refusal("UnsupportedInstanceMethodShape", "instance method signature/body shape is unsupported", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref))
+        end
+        parameters, result_type = parse_signature(origin, signature, member.name.not_nil!)
+        resolution_key = {member.name.not_nil!, parameters.size}
+        unless method_resolution_keys.add?(resolution_key)
+          raise refusal(
+            "DuplicateMethodResolutionKey",
+            "same-owner methods with the same name and arity require source-order redefinition or overload dispatch",
+            @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref),
+          )
+        end
+        prepared_methods << {member, signature, method_body, parameters, result_type}
+      end
+
+      initializer_declarations = prepared_methods.select { |entry| entry[0].name == "initialize" }
+      raise refusal("MissingInitializer", "first instance profile requires an explicit initialize method", @bridge.hir_snapshot.handle(event.source_ref)) if initializer_declarations.empty?
+      if initializer_declarations.size != 1
+        raise refusal(
+          "MultipleInitializersUnsupported",
+          "multiple initialize arities require Crystal constructor dispatch and field-initialization analysis",
+          @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, initializer_declarations[1][0].ref),
+        )
+      end
+
+      fields = [] of ProjectNativeInstanceField
+      methods = [] of ProjectNativeInstanceMethod
+      prepared_methods.each do |entry|
+        member, signature, method_body, parameters, result_type = entry
+        parameters.each do |parameter|
+          next unless parameter.instance_variable
+          unless member.name == "initialize"
+            raise refusal("IvarParameterOutsideInitializer", "ivar parameters are admitted only on initialize", parameter.syntax)
+          end
+          name = parameter.name
+          if fields.any? { |field| field.name == name }
+            raise refusal("DuplicateInstanceField", "initializer declares the same instance field twice", parameter.syntax)
+          end
+          carrier = parameter.value_type.kind.int32? ? ProjectNativeInstanceScalarKind::Int32 : ProjectNativeInstanceScalarKind::Bool
+          fields << ProjectNativeInstanceField.issue(key, name, parameter.syntax, fields.size, carrier)
+        end
+        methods << ProjectNativeInstanceMethod.issue(
+          key,
+          member.name.not_nil!,
+          @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, member.ref),
+          @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, signature.ref),
+          @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, method_body.ref),
+          parameters,
+          result_type,
+        )
+      end
+      ProjectNativeInstanceClass.issue(
+        key,
+        @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, declaration.ref),
+        fields,
+        methods,
+      )
+    end
+
+    private def parse_signature(
+      origin : ProjectSourceOrigin,
+      signature : SyntaxNode,
+      method_name : String,
+    ) : Tuple(Array(ProjectNativeInstanceParameter), ProjectNativeInstanceValueType)
+      children = signature.children
+      parameters = [] of ProjectNativeInstanceParameter
+      result_ref = nil.as(NodeRef?)
+      saw_result = false
+      parameter_names = Set(String).new
+      children.each do |child_ref|
+        node = origin.tree.resolve(child_ref)
+        if node.kind.method_parameter? || node.kind.instance_variable_parameter?
+          raise refusal("ParameterOrderUnsupported", "method result annotation must follow all parameters") if saw_result
+          unless node.name && node.children.size == 1 && node.external_parameter_name.nil?
+            raise refusal("UnsupportedParameterShape", "instance parameters require one exact type and no default/label", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref))
+          end
+          name = node.name.not_nil!
+          raise refusal("DuplicateParameter", "instance parameter name is duplicated", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref)) unless parameter_names.add?(name)
+          carrier = parse_scalar_type(origin.tree, node.children.first, node.ref)
+          value_type = carrier.int32? ? ProjectNativeInstanceValueType.int32 : ProjectNativeInstanceValueType.bool
+          parameters << ProjectNativeInstanceParameter.issue(
+            @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref),
+            name,
+            value_type,
+            node.kind.instance_variable_parameter?,
+          )
+        else
+          raise refusal("DuplicateMethodResult", "method signature has more than one result annotation") if result_ref
+          saw_result = true
+          result_ref = child_ref
+        end
+      end
+
+      if method_name == "initialize" && result_ref.nil?
+        return {parameters, ProjectNativeInstanceValueType.no_value}
+      end
+      result_ref || raise refusal("MissingMethodResult", "non-initializer instance methods require a result annotation")
+      result_carrier = parse_scalar_type(origin.tree, result_ref.not_nil!, signature.ref)
+      result_type = result_carrier.int32? ? ProjectNativeInstanceValueType.int32 : ProjectNativeInstanceValueType.bool
+      {parameters, result_type}
+    end
+
+    private def parse_scalar_type(tree : SyntaxTree, ref : NodeRef, owner_ref : NodeRef) : ProjectNativeInstanceScalarKind
+      node = tree.resolve(ref)
+      unless node.kind.path? && node.path_is_absolute && node.children.size == 1
+        raise refusal("UnsupportedInstanceType", "instance types must use exact absolute ::Int32 or ::Bool syntax")
+      end
+      name_node = tree.resolve(node.children.first)
+      unless name_node.kind.path_segment? && name_node.name
+        raise refusal("UnsupportedInstanceType", "instance type path must contain one exact name")
+      end
+      case name_node.name
+      when "Int32"
+        ProjectNativeInstanceScalarKind::Int32
+      when "Bool"
+        ProjectNativeInstanceScalarKind::Bool
+      else
+        raise refusal("UnsupportedInstanceType", "instance type is outside the first scalar carrier profile")
+      end
+    end
+
+    private def validate_class_slot!(
+      slot : ProjectNominalSlotView,
+      event : ProjectNominalSourceDeclarationEvent,
+    ) : Nil
+      raise refusal("UnsupportedClassKind", "only concrete nongeneric classes are admitted") unless slot.kind.class? && !slot.is_abstract && slot.generic_header.nil? &&
+                                                                                                    event.declaration_kind.class? && event.visibility.public? &&
+                                                                                                    event.generic_parameter_list_ref.nil?
+      validate_ancestry!(slot)
+    end
+
+    private def validate_ancestry!(slot : ProjectNominalSlotView) : Nil
+      nominal = @bridge.hir_snapshot.nominal_index
+      current = nominal.parent_slot(slot) ||
+                raise refusal("BrokenNominalAncestry", "class has no canonical parent namespace")
+      until current.kind.root?
+        raise refusal("UnsupportedClassAncestry", "class ancestry may contain only ordinary nongeneric modules") unless current.kind.module? && current.generic_header.nil?
+        parent = nominal.parent_slot(current) ||
+                 raise refusal("BrokenNominalAncestry", "module has no canonical parent namespace")
+        current.contributions.each do |contribution|
+          event = nominal.source_declaration_events.find { |candidate| candidate.source_ref == contribution.declaration_ref } ||
+                  raise refusal("MissingModuleContribution", "module contribution has no exact source declaration")
+          unless event.syntax_kind.module_def? && event.declaration_kind.module? &&
+                 event.visibility.public? && event.generic_parameter_list_ref.nil? &&
+                 event.lexical_owner_namespace_ref.id == parent.id &&
+                 event.name_path_ref == contribution.name_path_ref
+            raise refusal("UnsupportedModuleContribution", "module ancestry contribution is not public/simple/owned by its canonical parent")
+          end
+          origin = @bridge.source_origins.origin_for(contribution.declaration_ref.unit_key) ||
+                   raise refusal("ModuleContributionOutsideClosure", "module contribution is outside the source seal")
+          validate_simple_path!(origin.tree, contribution.name_path_ref.node_ref, current.name)
+          declaration = origin.tree.resolve(contribution.declaration_ref.node_ref)
+          unless declaration.kind.module_def? && declaration.children.size == 2 &&
+                 origin.tree.resolve(declaration.children.last).kind.nominal_body?
+            raise refusal("UnsupportedModuleShape", "module ancestry declaration must have a simple module body")
+          end
+        end
+        current = parent
+      end
+    end
+
+    private def qualified_path(slot : ProjectNominalSlotView) : Array(String)
+      nominal = @bridge.hir_snapshot.nominal_index
+      names = [slot.name]
+      current = nominal.parent_slot(slot) ||
+                raise refusal("BrokenNominalAncestry", "class has no canonical parent")
+      until current.kind.root?
+        names << current.name
+        current = nominal.parent_slot(current) ||
+                  raise refusal("BrokenNominalAncestry", "nominal path has a broken parent chain")
+      end
+      names.reverse
+    end
+
+    private def validate_simple_path!(tree : SyntaxTree, path_ref : NodeRef, expected_name : String) : Nil
+      path = tree.resolve(path_ref)
+      unless path.kind.path? && !path.path_is_absolute && path.children.size == 1
+        raise refusal("QualifiedDeclarationHeader", "type declarations require one simple relative path segment")
+      end
+      segment = tree.resolve(path.children.first)
+      unless segment.kind.path_segment? && segment.name == expected_name
+        raise refusal("DeclarationHeaderMismatch", "source header differs from canonical nominal slot")
+      end
+    end
+
+    private def refusal(
+      code : String,
+      message : String,
+      source : ProjectHirNodeHandle? = nil,
+    ) : ProjectNativeInstanceInventoryRefusal
+      ProjectNativeInstanceInventoryRefusal.new(code, message, source)
+    end
+  end
+end

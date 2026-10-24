@@ -1,4 +1,5 @@
 require "file_utils"
+require "./project_native_instance_slice_compiler"
 require "./scalar_ir"
 require "./scalar_program"
 require "./scalar_lowering"
@@ -26,7 +27,10 @@ module AdamasV2
   # Compiles a revision through the bounded parser/lowerer and a pinned LLVM
   # toolchain. Callers cannot inject parse trees or scalar IR.
   class NativeSliceCompiler
-    def initialize(@toolchain_manifest : String)
+    def initialize(
+      @toolchain_manifest : String,
+      @pinned_environment : PinnedCrystalSourceEnvironment? = nil,
+    )
     end
 
     # Project compilation stays source-only: callers supply the captured and
@@ -68,6 +72,36 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
       end
 
+      instance_staging_factory = Proc(String).new do
+        parent = File.dirname(destination)
+        FileUtils.mkdir_p(parent)
+        staging = create_staging_directory(parent, File.basename(destination))
+        staging.not_nil!
+      end
+      case instance = ProjectNativeInstanceSliceCompiler.new(@toolchain_manifest, @pinned_environment).compile(
+        origins,
+        target,
+        mode,
+        instance_staging_factory,
+      )
+      when ProjectNativeInstanceSliceNotSelected
+        # Existing graph and scalar routes remain eligible only when the
+        # source selector found no declared-class constructor candidate.
+      when ProjectNativeInstanceSliceRefused
+        return NativeCompileResult.new(nil, instance.diagnostic)
+      when ProjectNativeInstanceSliceReady
+        relative = instance.executable_relative_path
+        published_path = NativeInstanceArtifactPaths.resolve_relative(staging.not_nil!, relative)
+        unless published_path && File.file?(published_path.not_nil!) && !File.symlink?(published_path.not_nil!)
+          return failure(NativeDiagnosticCode::BackendFailure, "selected instance executable path failed stage-relative publication validation")
+        end
+        File.rename(staging.not_nil!, destination)
+        staging = nil
+        return NativeCompileResult.new(File.join(destination, relative), nil)
+      else
+        return failure(NativeDiagnosticCode::InvalidScalarTree, "instance dispatch returned an unsupported outcome")
+      end
+
       # The explicit absolute ::Int32 source witness selects the graph lane.
       # Any selected refusal is terminal; only NotSelected reaches the legacy
       # inventory/lowering path below.
@@ -97,9 +131,10 @@ module AdamasV2
         toolchain.verify!
         parent = File.dirname(destination)
         FileUtils.mkdir_p(parent)
-        staging = create_staging_directory(parent, File.basename(destination))
-        executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(graph_plan, staging, harness, mode)
-        File.rename(staging, destination)
+        graph_staging = create_staging_directory(parent, File.basename(destination))
+        staging = graph_staging
+        executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(graph_plan, graph_staging, harness, mode)
+        File.rename(graph_staging, destination)
         staging = nil
         return NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
       else
@@ -151,9 +186,10 @@ module AdamasV2
       toolchain.verify!
       parent = File.dirname(destination)
       FileUtils.mkdir_p(parent)
-      staging = create_staging_directory(parent, File.basename(destination))
-      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(emission_plan, staging, harness, mode)
-      File.rename(staging, destination)
+      scalar_staging = create_staging_directory(parent, File.basename(destination))
+      staging = scalar_staging
+      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(emission_plan, scalar_staging, harness, mode)
+      File.rename(scalar_staging, destination)
       staging = nil
       NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
     rescue abort : NativeBackendAbort
@@ -161,7 +197,9 @@ module AdamasV2
     rescue error : Exception
       NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BackendFailure, "native compilation failed: #{error.message}"))
     ensure
-      FileUtils.rm_rf(staging) if staging && File.exists?(staging)
+      staging.try do |owned_stage|
+        FileUtils.rm_rf(owned_stage) if File.exists?(owned_stage)
+      end
     end
 
     def compile(
@@ -200,9 +238,10 @@ module AdamasV2
       toolchain.verify!
       parent = File.dirname(destination)
       FileUtils.mkdir_p(parent)
-      staging = create_staging_directory(parent, File.basename(destination))
-      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(program, staging, harness, mode)
-      File.rename(staging, destination)
+      scalar_staging = create_staging_directory(parent, File.basename(destination))
+      staging = scalar_staging
+      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(program, scalar_staging, harness, mode)
+      File.rename(scalar_staging, destination)
       staging = nil
       NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
     rescue abort : NativeBackendAbort
@@ -210,7 +249,9 @@ module AdamasV2
     rescue error : Exception
       NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BackendFailure, "native compilation failed: #{error.message}"))
     ensure
-      FileUtils.rm_rf(staging) if staging && File.exists?(staging)
+      staging.try do |owned_stage|
+        FileUtils.rm_rf(owned_stage) if File.exists?(owned_stage)
+      end
     end
 
     private def create_staging_directory(parent : String, destination_name : String) : String

@@ -30,7 +30,10 @@ module AdamasV2
     )
     ProductCompiler.new(
       session: session,
-      native_compiler: NativeSliceCompiler.new(options.toolchain_manifest)
+      native_compiler: NativeSliceCompiler.new(
+        options.toolchain_manifest,
+        pinned_configuration.as?(PinnedCrystalSourceEnvironment),
+      )
     ).compile(
       root_path: File.expand_path(options.source, source_provider.context.canonical_project_root),
       output_directory: options.output_directory,

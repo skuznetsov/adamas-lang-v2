@@ -1,0 +1,188 @@
+require "./native_instance_runtime_facts"
+require "./project_native_instance_layout"
+require "../semantic/project_native_instance_program"
+
+module AdamasV2
+  class ProjectNativeInstanceEmissionPlanError < Exception
+    getter code : String
+
+    def initialize(@code : String, message : String)
+      super(message)
+    end
+  end
+
+  # One semantic owner paired with its program-local type number and the exact
+  # TargetData layout measured for this runtime target.
+  class ProjectNativeInstancePlannedClass
+    getter klass : ProjectNativeInstanceClass
+    getter class_id : Int32
+    getter layout : ProjectNativeInstanceLayout
+
+    private def initialize(@klass : ProjectNativeInstanceClass, @class_id : Int32, @layout : ProjectNativeInstanceLayout)
+    end
+
+    protected def self.issue(klass : ProjectNativeInstanceClass, class_id : Int32, layout : ProjectNativeInstanceLayout) : ProjectNativeInstancePlannedClass
+      new(klass, class_id, layout)
+    end
+  end
+
+  # Binds the source-issued operation stream to current target and collector
+  # facts. It is a plan only: no allocation, linking, or execution occurs here.
+  class ProjectNativeInstanceEmissionPlan
+    getter program : ProjectNativeInstanceProgram
+    getter runtime_facts : NativeInstanceRuntimeFacts
+    @classes : Array(ProjectNativeInstancePlannedClass)
+    @methods : Array(ProjectNativeInstanceMethodIR)
+
+    private def initialize(
+      @program : ProjectNativeInstanceProgram,
+      @runtime_facts : NativeInstanceRuntimeFacts,
+      classes : Array(ProjectNativeInstancePlannedClass),
+      methods : Array(ProjectNativeInstanceMethodIR),
+    )
+      @classes = classes.dup
+      @methods = methods.dup
+      validate!
+    end
+
+    def self.build(
+      program : ProjectNativeInstanceProgram,
+      runtime_facts : NativeInstanceRuntimeFacts,
+    ) : ProjectNativeInstanceEmissionPlan
+      unless program.class == ProjectNativeInstanceProgram
+        raise ProjectNativeInstanceEmissionPlanError.new("InvalidProgram", "instance emission requires an exact validated source program")
+      end
+      NativeInstanceRuntimeFacts.assert_issued_current!(runtime_facts)
+      unless runtime_facts.root_table_storage == "module-static-pointer-table" &&
+             runtime_facts.root_table_lifetime == "process" &&
+             runtime_facts.store_before_may_collect? &&
+             runtime_facts.reload_after_may_collect? &&
+             runtime_facts.register_before_first_allocation? &&
+             !runtime_facts.unregister_before_exit?
+        raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedRootPolicy", "runtime facts do not authorize the static root-table policy")
+      end
+
+      classes = program.instance_classes.each_with_index.map do |klass, class_id|
+        carriers = klass.fields.each_with_index.map do |field, index|
+          unless field.owner.same_type?(klass.type_key) && field.index == index
+            raise ProjectNativeInstanceEmissionPlanError.new("InvalidFieldOrder", "instance fields are not an ordered sequence owned by the exact class")
+          end
+          case field.carrier
+          when .int32?
+            NativeInstanceFieldCarrier::Int32
+          when .bool?
+            NativeInstanceFieldCarrier::Bool
+          else
+            raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedFieldCarrier", "instance field carrier is outside the measured layout profile")
+          end
+        end.to_a
+        layout = ProjectNativeInstanceLayout.query(runtime_facts.target_facts, carriers)
+        unless layout.target_key_sha256 == runtime_facts.target_key_sha256 &&
+               layout.field_carriers == carriers &&
+               layout.field_offsets_bytes.size == klass.fields.size &&
+               layout.field_alignment_bytes.size == klass.fields.size &&
+               layout.size_bytes > 0_u64 && layout.alignment_bytes > 0_u32 &&
+               layout.header_offset_bytes == 0_u64 && layout.header_alignment_bytes > 0_u32
+          raise ProjectNativeInstanceEmissionPlanError.new("LayoutTargetMismatch", "instance record layout is incomplete or bound to another target")
+        end
+        ProjectNativeInstancePlannedClass.issue(klass, class_id.to_i32, layout)
+      end.to_a
+
+      methods = [] of ProjectNativeInstanceMethodIR
+      program.invocations.each do |invocation|
+        ir = invocation.method_ir
+        unless ir.class == ProjectNativeInstanceMethodIR && ir.inventory.same?(program.inventory)
+          raise ProjectNativeInstanceEmissionPlanError.new("ForeignMethodIR", "receiver call method IR belongs to another source inventory")
+        end
+        unless methods.any? { |candidate| same_method_ir?(candidate, ir) }
+          methods << ir
+        end
+      end
+
+      new(program, runtime_facts, classes, methods)
+    rescue error : NativeInstanceRuntimeFactsError | NativeTargetFactsError
+      raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "target or runtime facts became stale or were not issued by their exact loaders")
+    rescue error : ArgumentError | IndexError | OverflowError
+      raise ProjectNativeInstanceEmissionPlanError.new("InvalidInstancePlan", "source program or measured instance layout failed plan validation")
+    end
+
+    def planned_classes : Array(ProjectNativeInstancePlannedClass)
+      @classes.dup
+    end
+
+    def method_irs : Array(ProjectNativeInstanceMethodIR)
+      @methods.dup
+    end
+
+    def class_for(type_key : ProjectNativeInstanceTypeKey) : ProjectNativeInstancePlannedClass
+      @classes.find { |entry| entry.klass.type_key.same_type?(type_key) } ||
+        raise ProjectNativeInstanceEmissionPlanError.new("UnknownClass", "source operation refers to a class outside the exact program")
+    end
+
+    def method_symbol(ir : ProjectNativeInstanceMethodIR) : String
+      index = @methods.index do |candidate|
+        candidate.inventory.same?(ir.inventory) &&
+          candidate.method.owner.same_type?(ir.method.owner) &&
+          candidate.method.declaration.source_ref == ir.method.declaration.source_ref &&
+          candidate.method.signature.source_ref == ir.method.signature.source_ref &&
+          candidate.method.body.source_ref == ir.method.body.source_ref
+      end ||
+              raise ProjectNativeInstanceEmissionPlanError.new("UnknownMethod", "method IR is outside the exact planned program")
+      "instance_method_#{index}"
+    end
+
+    def bound_to?(program : ProjectNativeInstanceProgram, runtime_facts : NativeInstanceRuntimeFacts) : Bool
+      @program.same?(program) && @runtime_facts.same?(runtime_facts)
+    end
+
+    def validate! : Nil
+      raise ProjectNativeInstanceEmissionPlanError.new("InvalidProgram", "plan lost its exact program or runtime facts") unless @program.class == ProjectNativeInstanceProgram && @runtime_facts.class == NativeInstanceRuntimeFacts
+      NativeInstanceRuntimeFacts.assert_issued_current!(@runtime_facts)
+      unless @runtime_facts.target_facts.class == NativeTargetFacts &&
+             @runtime_facts.target_facts.target_key_sha256 == @runtime_facts.target_key_sha256 &&
+             @classes.size == @program.instance_classes.size &&
+             @classes.each_with_index.all? do |entry, index|
+               entry.class == ProjectNativeInstancePlannedClass &&
+               entry.class_id == index &&
+               entry.klass.type_key.same_type?(@program.instance_classes[index].type_key) &&
+               entry.layout.target_key_sha256 == @runtime_facts.target_key_sha256
+             end &&
+             @methods.size == @program.invocations.map(&.method_ir).uniq { |ir| ir.method.declaration.source_ref }.size
+        raise ProjectNativeInstanceEmissionPlanError.new("PlanBindingMismatch", "plan entries no longer match exact source owners or target facts")
+      end
+
+      @program.constructions.each do |construction|
+        planned = class_for(construction.klass.type_key)
+        initializer = construction.initializer
+        unless initializer.class == ProjectNativeInstanceInitializerIR &&
+               initializer.inventory.same?(@program.inventory) &&
+               initializer.klass.type_key.same_type?(planned.klass.type_key) &&
+               initializer.formals.size == 2 && initializer.formals[1].value_id == 1 &&
+               initializer.field_writes.size == 1 &&
+               initializer.field_writes.first.value_id == 1 &&
+               initializer.field_writes.first.field.index == 0 &&
+               initializer.field_writes.first.field.carrier.int32?
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedInitializer", "emission requires the exact one-field Int32 ivar-initializer profile")
+        end
+      end
+
+      @methods.each do |ir|
+        unless ir.formals.size == 2 && ir.formals[0].value_id == 0 && ir.formals[1].value_id == 1 &&
+               ir.method.physical_parameter_types.size == 2 && ir.operations.size == 3 &&
+               ir.operations.last.kind.return_value?
+          raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires a receiver-first one-Int32-argument method body")
+        end
+      end
+    rescue error : NativeInstanceRuntimeFactsError
+      raise ProjectNativeInstanceEmissionPlanError.new("NativeFactsRejected", "runtime facts became stale after plan issuance")
+    end
+
+    private def self.same_method_ir?(left : ProjectNativeInstanceMethodIR, right : ProjectNativeInstanceMethodIR) : Bool
+      left.inventory.same?(right.inventory) &&
+        left.method.owner.same_type?(right.method.owner) &&
+        left.method.declaration.source_ref == right.method.declaration.source_ref &&
+        left.method.signature.source_ref == right.method.signature.source_ref &&
+        left.method.body.source_ref == right.method.body.source_ref
+    end
+  end
+end
