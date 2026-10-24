@@ -108,6 +108,7 @@ module AdamasV2
     PointerOf
     MacroExpression
     MacroOutputExpression
+    BeginExpression
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

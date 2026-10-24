@@ -25,14 +25,6 @@ private def begin_rescue_expression_tree!(
   result.tree.not_nil!
 end
 
-private def begin_rescue_expression_unsupported(source : String, label : String) : AdamasV2::ParseResult
-  result = begin_rescue_expression_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
-  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-  result.tree.should be_nil
-  result
-end
-
 describe "bounded Begin/rescue expressions" do
   it "keeps arbitrary binders and flat Path alternatives with Crystal's persistent local binding" do
     source = <<-CRYSTAL
@@ -324,21 +316,137 @@ describe "bounded Begin/rescue expressions" do
     end
   end
 
-  it "returns tree-free Unsupported for unadmitted owners, types, and nested blocks" do
-    valid_arm = "rescue item: Fault::Primary\n  return item\n"
-    method_prefix = "class RejectedBeginRescueProbe\n  def run\n"
-    method_suffix = "  end\nend\n"
-    cases = {
-      "top-level"                   => "begin\n  work\n  #{valid_arm}end\n",
-      "assignment-outside-callback" => method_prefix + "    value = begin\n      work\n      #{valid_arm}    end\n" + method_suffix,
-      "receiver-free-callback"      => method_prefix + "    transact do\n      value = begin\n        work\n        #{valid_arm}      end\n      value\n    end\n" + method_suffix,
-      "missing-rescue"              => method_prefix + "    begin\n      work\n    end\n" + method_suffix,
-      "nested-begin"                => method_prefix + "    begin\n      begin\n        work\n      end\n      #{valid_arm}    end\n" + method_suffix,
-    }
+  it "admits source-owned Begin expressions at root, method, callback, and nested positions" do
+    root_source = "begin\n  1\nrescue\n  2\nend\n"
+    root_tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(root_source, "root-begin-rescue"))
+    root_handler = root_tree.nodes[root_tree.root.index.to_i32]
+    root_handler.kind.exception_handler?.should be_true
+    root_handler.span.start_byte.should eq(0)
+    root_handler.span.end_byte.should eq(root_source.bytesize.to_i64 - 1)
+    begin_rescue_expression_slice(root_source, root_handler.header_span.not_nil!).should eq("begin")
+    begin_rescue_expression_slice(root_source, root_handler.end_span.not_nil!).should eq("end")
 
-    cases.each do |label, source|
-      begin_rescue_expression_unsupported(source, label)
+    method_source = <<-CRYSTAL
+      class BeginRescueExpressionOwnerProbe
+        def run
+          value = begin
+            work
+          rescue item: Fault::Primary
+            item
+          end
+          value
+        end
+      end
+      CRYSTAL
+    method_result = begin_rescue_expression_parse(method_source, "method-assignment-begin")
+    method_tree = begin_rescue_expression_tree!(method_result, "method-assignment-begin")
+    assignment = method_tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 && method_tree.resolve(node.children.last).kind.exception_handler?
+    end.not_nil!
+    method_body = method_tree.nodes.find(&.kind.method_body?).not_nil!
+    method_statements = method_body.children.map { |reference| method_tree.resolve(reference) }.flat_map do |node|
+      if node.kind.expressions?
+        node.children.map { |reference| method_tree.resolve(reference) }
+      else
+        [node]
+      end
     end
+    method_statements.map(&.kind.to_s).should eq(["Assign", "Var"])
+    method_statements.first.ref.should eq(assignment.ref)
+    method_statements.last.name.should eq("value")
+    method_tree.resolve(assignment.children.first).name.should eq("value")
+    method_handler = method_tree.resolve(assignment.children.last)
+    begin_rescue_expression_slice(method_source, method_handler.header_span.not_nil!).should eq("begin")
+    begin_rescue_expression_slice(method_source, method_handler.end_span.not_nil!).should eq("end")
+    arm = method_tree.resolve(method_handler.children.last)
+    arm.name.should eq("item")
+    begin_rescue_expression_slice(method_source, arm.name_span.not_nil!).should eq("item")
+    method_tree.resolve(arm.children.last).name.should eq("item")
+
+    callback_source = <<-CRYSTAL
+      class BeginRescueCallbackOwnerProbe
+        def run
+          transact do
+            value = begin
+              work
+            rescue error: Fault
+              error
+            end
+            value
+          end
+        end
+      end
+      CRYSTAL
+    callback_result = begin_rescue_expression_parse(callback_source, "callback-assignment-begin")
+    callback_tree = begin_rescue_expression_tree!(callback_result, "callback-assignment-begin")
+    callback_handler = callback_tree.nodes.find(&.kind.exception_handler?).not_nil!
+    callback_assignment = callback_tree.nodes.find do |node|
+      node.kind.assign? && node.children.last? == callback_handler.ref
+    end.not_nil!
+    block = callback_tree.nodes.find(&.kind.block?).not_nil!
+    block.children.should contain(callback_assignment.ref)
+    begin_rescue_expression_slice(callback_source, callback_handler.header_span.not_nil!).should eq("begin")
+    begin_rescue_expression_slice(callback_source, callback_handler.end_span.not_nil!).should eq("end")
+
+    nested_source = <<-CRYSTAL
+      def run
+        begin
+          begin
+            work
+          end
+        rescue outer: Fault
+          outer
+        end
+      end
+      CRYSTAL
+    nested_tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(nested_source, "nested-plain-begin"))
+    outer_handler = nested_tree.nodes.find(&.kind.exception_handler?).not_nil!
+    inner_begin = nested_tree.resolve(outer_handler.children.first)
+    inner_begin.kind.begin_expression?.should be_true
+    inner_begin.children.size.should eq(1)
+    begin_rescue_expression_slice(nested_source, inner_begin.header_span.not_nil!).should eq("begin")
+    begin_rescue_expression_slice(nested_source, inner_begin.end_span.not_nil!).should eq("end")
+    begin_rescue_expression_slice(nested_source, outer_handler.header_span.not_nil!).should eq("begin")
+    begin_rescue_expression_slice(nested_source, outer_handler.end_span.not_nil!).should eq("end")
+
+    empty_source = "begin\nend\n"
+    empty_tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(empty_source, "root-empty-begin"))
+    empty_begin = empty_tree.nodes[empty_tree.root.index.to_i32]
+    empty_begin.kind.begin_expression?.should be_true
+    empty_begin.children.size.should eq(1)
+    empty_body = empty_tree.resolve(empty_begin.children.first)
+    empty_body.kind.nop?.should be_true
+    empty_body.span.start_byte.should eq(empty_body.span.end_byte)
+    begin_rescue_expression_slice(empty_source, empty_begin.header_span.not_nil!).should eq("begin")
+    begin_rescue_expression_slice(empty_source, empty_begin.end_span.not_nil!).should eq("end")
+
+    multiple_source = <<-CRYSTAL
+      def run
+        begin
+          first
+          second
+        end
+      end
+      CRYSTAL
+    multiple_tree = begin_rescue_expression_tree!(begin_rescue_expression_parse(multiple_source, "method-multiple-begin"))
+    multiple_method_body = multiple_tree.nodes.find(&.kind.method_body?).not_nil!
+    multiple_begin = multiple_tree.resolve(multiple_method_body.children.first)
+    multiple_begin.kind.begin_expression?.should be_true
+    multiple_begin.children.size.should eq(1)
+    multiple_body = multiple_tree.resolve(multiple_begin.children.first)
+    multiple_body.kind.expressions?.should be_true
+    multiple_body.children.size.should eq(2)
+    multiple_tree.resolve(multiple_body.children[0]).name.should eq("first")
+    multiple_tree.resolve(multiple_body.children[1]).name.should eq("second")
+  end
+
+  it "rejects malformed clause order without publishing a partial Begin tree" do
+    source = "def run\n  begin\n    work\n  else\n    2\n  end\nend\n"
+    result = begin_rescue_expression_parse(source, "else-without-rescue")
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
   end
 
   it "admits a protected call block with a typed rescue and source-owned delimiters" do

@@ -367,6 +367,60 @@ describe "common project call graph" do
     )
   end
 
+  it "executes a leading absolute receiver path at project root" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        ::Demo::Counter.step(21)
+        ROOT
+      <<-HELPER,
+        module Demo
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+        HELPER
+      "VALUE 22\n"
+    )
+  end
+
+  it "keeps an absolute receiver rooted despite a nearer shadowing namespace" do
+    project_call_graph_exec(
+      <<-ROOT,
+        require "./lib/calls"
+        Outer::Probe.run(21)
+        ROOT
+      <<-HELPER,
+        module Demo
+          class Counter
+            def self.step(value : ::Int32) : ::Int32
+              value + 1
+            end
+          end
+        end
+
+        module Outer
+          module Demo
+            class Counter
+              def self.step(value : ::Int32) : ::Int32
+                value + 100
+              end
+            end
+          end
+
+          class Probe
+            def self.run(value : ::Int32) : ::Int32
+              ::Demo::Counter.step(value)
+            end
+          end
+        end
+        HELPER
+      "VALUE 22\n"
+    )
+  end
+
   it "refuses a nearer class missing the called method instead of falling back outward" do
     project_call_graph_refuse(
       <<-ROOT,

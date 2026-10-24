@@ -46,7 +46,6 @@ module AdamasV2
     @typed_local_declaration_parser : TypedLocalDeclarationParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
-    @begin_rescue_parser : BeginRescueParser
     @yield_statement_parser : YieldStatementParser
 
     def initialize(@session : ParseSession)
@@ -76,7 +75,6 @@ module AdamasV2
       @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
       @case_parser = CaseParser.new(@session)
-      @begin_rescue_parser = BeginRescueParser.new(@session)
       @yield_statement_parser = YieldStatementParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
@@ -249,15 +247,6 @@ module AdamasV2
         return @yield_statement_parser.parse(token)
       end
 
-      if token.kind.keyword? && token.value == "begin"
-        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody) &&
-               @session.loop_transfer_method_host? && @session.loop_transfer_statement_authorized?(slot)
-          unsupported(token.span, "Begin ensure/rescue is outside an admitted direct MethodBody statement")
-        end
-        entry = BeginRescueEntry.new(BeginRescueEntryKind::DirectMethodBody, token.span.start_byte, token.span.start_byte, slot)
-        return @begin_rescue_parser.parse(token, entry, statement_continuation)
-      end
-
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless")
         return parse_expression(
           context,
@@ -419,40 +408,8 @@ module AdamasV2
       statement_slot : StatementSlot = StatementSlot::Disabled,
       rhs_expression : ExpressionContinuation? = nil,
     ) : PlainAssignmentRhs
-      ->(assignment_target : PlainAssignmentTarget, _assignment : ParseToken, rhs_context : StatementContext) do
-        target_token = assignment_target.token || raise ArgumentError.new("statement assignment target has no token")
-
-        # This is only a lookahead for the special Begin assignment route.
-        # Do not demand a token in the default lexical context: a method-body
-        # RHS may start with a context-dependent symbol literal, which the
-        # expression parser will reclassify at its own entry point.
-        begin_token = @session.raw_item_at(0).as?(ParseToken)
-        if begin_token &&
-           ContextualNameGrammar.typed_local_target?(target_token.kind, target_token.value) &&
-           begin_token.kind.keyword? && begin_token.value == "begin"
-          opening = @session.current_call_block_body_opening_start?
-          proc_body = rhs_context.proc_body? && statement_slot == StatementSlot::ProcLiteralBody
-          callback_body = rhs_context.method_body? && statement_slot == StatementSlot::CallBlockBody &&
-                          @session.in_call_block_scope? && opening && @session.loop_transfer_method_host? &&
-                          @session.loop_transfer_statement_authorized?(statement_slot)
-          unless proc_body || callback_body
-            unsupported(begin_token.span, "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement")
-          end
-
-          entry = BeginRescueEntry.new(
-            proc_body ? BeginRescueEntryKind::ProcAssignmentRhs : BeginRescueEntryKind::CallBlockAssignmentRhs,
-            begin_token.span.start_byte,
-            target_token.span.start_byte,
-            statement_slot,
-            target_token.value,
-            proc_body ? nil : opening
-          )
-          @begin_rescue_parser.parse(
-            begin_token,
-            entry,
-            statement_continuation
-          )
-        elsif continuation = rhs_expression
+      ->(_assignment_target : PlainAssignmentTarget, _assignment : ParseToken, rhs_context : StatementContext) do
+        if continuation = rhs_expression
           continuation.call(rhs_context)
         else
           parse_expression(

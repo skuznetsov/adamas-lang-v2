@@ -13,6 +13,8 @@ module AdamasV2
       node = input.node
       children = input.children
       case node.kind
+      when .begin_expression?
+        validate_begin_expression!(node, children)
       when .exception_handler?
         validate_exception_handler!(node, children)
       when .rescue_arm?
@@ -25,6 +27,20 @@ module AdamasV2
         validate_clause_arm!(node, children, "ensure")
       else
         raise ArgumentError.new("ExceptionHandlerShapeValidator received a different syntax kind")
+      end
+    end
+
+    private def validate_begin_expression!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      header = node.header_span
+      ending = node.end_span
+      body = children.first?
+      unless plain_container?(node) && children.size == 1 && body && handler_body_root?(body) &&
+             header && ending && node.span.start_byte == header.start_byte &&
+             node.span.end_byte == ending.end_byte &&
+             @layout.keyword_span_matches?(header, "begin") &&
+             @layout.keyword_span_matches?(ending, "end") &&
+             header.end_byte <= body.span.start_byte && body.span.end_byte <= ending.start_byte
+        raise ArgumentError.new("BeginExpression requires one body and exact begin/end delimiters")
       end
     end
 

@@ -1,15 +1,45 @@
 # Begin/rescue in typed Proc assignment bodies
 
-**Status: VERIFIED within the bounded Proc assignment-RHS parser, source/owner validation, ordered
-binding replay, and typed-refusal scope.** The focused/full gates and actual product-source probe
-were audited on the manifest-bound working tree based on `a7042f3fe5a9b6c211df04bdbdeeee07fd59b614`;
-this is not a committed implementation revision. Compatibility rollback is that base commit.
+**Current candidate status: root-audited retry02 passed 3,746 examples with
+zero failures, errors, or pending; the exact 22-file format check passed.** This
+is verified within the bounded Proc binding/source-owner regression scope. See
+the evidence in the [common exception SDD](COMMON_EXCEPTION_HANDLER_SDD.md#begin-as-a-common-expression-atom).
+The earlier full-01 failure is historical; its stale expectations were corrected
+in the retry. This does not establish general Proc support, native execution, or
+bootstrap.
 
-## Trigger and claim boundary
+**Historical status: VERIFIED within the bounded Proc assignment-RHS parser, source/owner validation, ordered binding replay, and typed-refusal scope.** The focused/full gates and actual product-source probe were audited on the manifest-bound working tree based on `a7042f3fe5a9b6c211df04bdbdeeee07fd59b614`; this is not a committed implementation revision. Compatibility rollback is that base commit.
 
-The product-source parse now passes the former Begin/rescue assignment-RHS refusal for the
+## Supersession note: Begin under common Proc expression parents (2026-10-24; retry02 passed)
+
+The positional Proc routes below describe the earlier measured profile. The
+current candidate uses the shared expression-parent owner traversal for the
+measured Begin-in-Proc cases and retains Proc binding checks; it does not grant
+arbitrary Proc ancestry or broaden every Proc form. The measured refusal
+controls are Begin/handler on an OpAssign RHS and on an instance-variable
+assignment RHS inside a typed Proc, a named-argument call in a rescue arm, and
+the tested zero-parameter `-> {}` forms. One typed-Proc-inside-Method row is
+also observed as Unsupported. A four-row Pin comparison accepted all four
+Proc-placement sources: root-level ordinary and Begin bodies were Complete,
+while the two method-body variants were Unsupported with the existing
+`ProcLiteral is outside an admitted expression owner` diagnostic. This is the
+current method-body Proc owner boundary, not a Begin-specific failure. These
+are specific controls, not a general claim about every instance-variable
+expression, rescue-arm call, or untyped Proc. An isolated P Focus-08 passed
+159 examples on an earlier `14afd94`-based mirror; it is not an integrated root
+focus. The integrated root retry02 passed 3,746 examples with zero
+failures, errors, or pending, and the exact 22-file format check passed; see the
+[common exception SDD](COMMON_EXCEPTION_HANDLER_SDD.md#begin-as-a-common-expression-atom)
+for the manifest and receipts. The earlier full-01 failure remains historical,
+with stale expectations corrected in the retry. The Proc delimiter result
+remains scoped to its own measured do/end body cases.
+
+## Historical trigger and claim boundary
+
+At the earlier assignment-only checkpoint, the product-source parse passed
+the former Begin/rescue assignment-RHS refusal for the
 `source_provider = begin` Proc body, including its protected named-argument
-`FileSourceProvider.new(...)` and typed rescue arm. The current probe then returns `ParseFailure`,
+`FileSourceProvider.new(...)` and typed rescue arm. At that snapshot, the product probe then returned `ParseFailure`,
 `source suffix is outside the parser slice`, at `bin/adamas-v2.cr:26`, column 25, over
 `[941,1465)`. The span starts at numeric literal `65_536_i64` in the `max_file_bytes` argument
 inside `CompileSessionBudget.new`.
@@ -120,11 +150,12 @@ Prepublication parsing returns typed, tree-free `Unsupported` for syntactically 
 owners or families before `Arena.finish`. Malformed syntax remains tree-free `Rejected` or
 `Unsupported`; no raw validation exception escapes. Completed forged trees fail with `ArgumentError`.
 
-## Refusal boundary and rollback
+## Historical refusal boundary and rollback
 
-Refuse direct Proc-body Begin; Begin outside the complete plain-local assignment RHS; nested or
-wrapped Begin; named arguments outside the exact protected-call owner; rescue bodies outside the
-ordinary Proc expression family; and unsupported binder, type, clause, or separator forms. Preserve
+At that earlier profile, tested refusals included direct Proc-body Begin; Begin outside the
+complete plain-local assignment RHS; nested or wrapped Begin; named arguments outside the exact
+protected-call owner; rescue bodies outside the ordinary Proc expression family; and unsupported
+binder, type, clause, or separator forms. Preserve
 postfix-return and callback ownership checks. No ambient MethodBody grant or semantic, native, wire,
 execution, or S1 capability is implied.
 

@@ -168,6 +168,7 @@ module AdamasV2
 
     it "rejects orphan handler, clause, and type tags without a source-owned ExceptionHandler" do
       {
+        AdamasV2::SyntaxNodeKind::BeginExpression,
         AdamasV2::SyntaxNodeKind::ExceptionHandler,
         AdamasV2::SyntaxNodeKind::RescueArm,
         AdamasV2::SyntaxNodeKind::RescueTypeList,
@@ -194,6 +195,86 @@ module AdamasV2
         validator.first_unadmitted.should_not be_nil
         expect_raises(ArgumentError) { validator.validate_ownership!([-1_i32, 0_i32]) }
       end
+    end
+
+    it "rejects a BeginExpression whose body was pruned while its source extent remains" do
+      source = "begin\n  1\nend\n"
+      tree = begin_rescue_owner_parsed_tree(source, "begin-body-pruned")
+      begin_node = tree.nodes.find(&.kind.begin_expression?).not_nil!
+      begin_node.children.size.should eq(1)
+      body_ref = begin_node.children.first
+
+      removed = Set(Int32).new
+      pending = [body_ref]
+      while reference = pending.pop?
+        index = reference.index.to_i32
+        next unless removed.add?(index)
+        tree.nodes[index].children.each { |child| pending << child }
+      end
+
+      arena = AdamasV2::ArenaId.create(tree.revision, "begin-body-pruned-tree")
+      nodes, remapped = begin_rescue_owner_rebase_nodes(tree.nodes, tree.revision, arena, removed)
+      root = remapped[tree.root.index.to_i32]
+      pruned_begin = nodes.find(&.kind.begin_expression?).not_nil!
+      pruned_begin.children.should be_empty
+      pruned_begin.span.start_byte.should eq(begin_node.span.start_byte)
+      pruned_begin.span.end_byte.should eq(begin_node.span.end_byte)
+      pruned_header = pruned_begin.header_span.not_nil!
+      original_header = begin_node.header_span.not_nil!
+      pruned_header.start_byte.should eq(original_header.start_byte)
+      pruned_header.end_byte.should eq(original_header.end_byte)
+      pruned_end = pruned_begin.end_span.not_nil!
+      original_end = begin_node.end_span.not_nil!
+      pruned_end.start_byte.should eq(original_end.start_byte)
+      pruned_end.end_byte.should eq(original_end.end_byte)
+
+      error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(tree.revision, arena, root, nodes)
+      end
+      error.message.should eq("BeginExpression requires one body and exact begin/end delimiters")
+    end
+
+    it "rejects a nested BeginExpression that borrows its parent's closing end" do
+      source = "begin\n  begin\n    1\n  end\nend\n"
+      tree = begin_rescue_owner_parsed_tree(source, "begin-end-borrowed")
+      begin_nodes = tree.nodes.select(&.kind.begin_expression?).sort_by(&.span.start_byte)
+      begin_nodes.size.should eq(2)
+      outer_begin = begin_nodes.first
+      inner_begin = begin_nodes.last
+      outer_end = outer_begin.end_span.not_nil!
+      outer_end.start_byte.should_not eq(inner_begin.end_span.not_nil!.start_byte)
+
+      arena = AdamasV2::ArenaId.create(tree.revision, "begin-end-borrowed-tree")
+      nodes, remapped = begin_rescue_owner_rebase_nodes(tree.nodes, tree.revision, arena)
+      root = remapped[tree.root.index.to_i32]
+      inner_ref = remapped[inner_begin.ref.index.to_i32]
+      nodes = nodes.map do |node|
+        next node unless node.ref == inner_ref
+        borrowed_span = AdamasV2::SourceSpan.new(tree.revision, node.span.start_byte, outer_end.end_byte)
+        AdamasV2::SyntaxNode.new(
+          node.ref,
+          node.kind,
+          borrowed_span,
+          node.name,
+          node.value,
+          node.children,
+          node.call_form,
+          node.name_span,
+          node.path_is_absolute,
+          node.is_struct,
+          node.is_abstract,
+          node.visibility,
+          outer_end,
+          node.integer_literal,
+          node.block_parameters,
+          node.header_span
+        )
+      end
+
+      error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(tree.revision, arena, root, nodes)
+      end
+      error.message.should eq("BeginExpression requires one body and exact begin/end delimiters")
     end
 
     it "rejects a Return whose value subtree was pruned while its old extent remains" do

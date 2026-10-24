@@ -1142,8 +1142,28 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { while true\n  value\nend }")
   end
 
-  it "refuses begin/rescue statements in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { begin\n  value\nrescue\n  value\nend }")
+  it "admits a source-owned Begin/rescue expression in a typed Proc body" do
+    source = "->(value : Int32) { begin\n  value\nrescue\n  value\nend }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    expression = tree.resolve(body.children.first)
+    expression.kind.exception_handler?.should be_true
+    expression.span.start_byte.should eq(source.index("begin").not_nil!.to_i64)
+    proc_body_statement_text(result, expression.header_span.not_nil!).should eq("begin")
+    proc_body_statement_text(result, expression.end_span.not_nil!).should eq("end")
+    expression.children.size.should eq(2)
+    protected_value = tree.resolve(expression.children.first)
+    protected_value.kind.var?.should be_true
+    protected_value.name.should eq("value")
+    rescue_arm = tree.resolve(expression.children.last)
+    rescue_arm.kind.rescue_arm?.should be_true
+    rescue_arm.children.size.should eq(1)
+    rescue_value = tree.resolve(rescue_arm.children.first)
+    rescue_value.kind.var?.should be_true
+    rescue_value.name.should eq("value")
   end
 
   it "refuses nested declarations in a Proc body" do

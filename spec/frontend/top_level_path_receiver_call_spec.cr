@@ -446,8 +446,33 @@ describe "top-level relative Path receiver calls" do
     top_level_path_receiver_text(cast_tree, cast_root.span).should eq("Left.as?(Int32)")
   end
 
-  it "keeps still-unprojected call routes tree-free without classifying their syntax as invalid" do
-    top_level_path_receiver_assert_tree_free("::Left.answer()\n", "unprojected-absolute-owner-path")
+  it "parses an absolute constant path as a receiver without resolving its owner" do
+    source = "::Demo::Counter.step(21)\n"
+    result = top_level_path_receiver_parse(source, "absolute-owner-path")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = tree.resolve(tree.root)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("step")
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.children.size.should eq(2)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver.path_is_absolute.should be_true
+    receiver.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["Demo", "Counter"])
+    top_level_path_receiver_text(tree, receiver.span).should eq("::Demo::Counter")
+    top_level_path_receiver_text(tree, call.span).should eq("::Demo::Counter.step(21)")
+    tree.resolve(call.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+  end
+
+  it "rejects incomplete leading absolute paths without publishing a tree" do
+    {"::\n", "::Demo::\n", "::Demo::Counter.\n"}.each_with_index do |source, index|
+      result = top_level_path_receiver_parse(source, "malformed-absolute-path-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected)
+      result.tree.should be_nil
+      result.root.should be_nil
+      result.issue.should_not be_nil
+    end
   end
 
   it "admits a positional argument on a top-level Path receiver call" do

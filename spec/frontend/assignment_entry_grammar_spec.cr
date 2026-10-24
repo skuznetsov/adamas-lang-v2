@@ -230,7 +230,7 @@ describe "scalar assignment entry preservation" do
     assignment_entry_text(nested_local_ivar, ivar_outer.span).should end_with("end")
   end
 
-  it "keeps Begin/rescue assignment limited to the measured direct hosts" do
+  it "composes Begin/rescue assignment with ordinary method and call-block expressions" do
     proc_source = "->(seed : Int32) { value = begin\nseed\nrescue error : Fault\nseed\nend }"
     proc_result = assignment_entry_complete!(proc_source, "direct-proc-begin")
     proc_tree = proc_result.tree.not_nil!
@@ -260,19 +260,15 @@ describe "scalar assignment entry preservation" do
     assignment_entry_text(method_block, handler.header_span.not_nil!).should eq("begin")
     assignment_entry_text(method_block, handler.end_span.not_nil!).should eq("end")
 
-    refused_sources = [
-      {"method-statement", "class AssignmentEntryMethodRefusal\n  def run\n    result = begin\n      work\n    rescue error : Fault\n      work\n    end\n  end\nend\n"},
-      {"grouped-proc-rhs", "->(seed : Int32) { value = (begin\nseed\nrescue error : Fault\nseed\nend) }"},
-    ]
-    refused_sources.each do |label, source|
-      message = if label == "method-statement"
-                  "Begin/rescue assignment RHS requires a direct method-owned CallBlockBody statement"
-                else
-                  "keyword expression is outside the method expression slice"
-                end
-      diagnostic_start = source.index("begin").not_nil!.to_i64
-      assignment_entry_unsupported!(source, "begin-#{label}", message, diagnostic_start, "begin")
-    end
+    method_source = "class AssignmentEntryMethodBegin\n  def run\n    result = begin\n      work\n    rescue error : Fault\n      work\n    end\n  end\nend\n"
+    method_result = assignment_entry_complete!(method_source, "method-begin-assignment")
+    method_tree = method_result.tree.not_nil!
+    method_assignment = assignment_entry_assignment!(method_result, "result")
+    method_handler = method_tree.resolve(method_assignment.children.last)
+    method_handler.kind.to_s.should eq("ExceptionHandler")
+    assignment_entry_text(method_result, method_handler.span).should eq("begin\n      work\n    rescue error : Fault\n      work\n    end")
+    method_assignment.span.start_byte.should eq(method_source.index("result =").not_nil!.to_i64)
+    method_assignment.span.end_byte.should eq(method_handler.span.end_byte)
   end
 
   it "keeps method postfix and method control assignment slots source-owned" do
@@ -356,25 +352,39 @@ describe "scalar assignment entry preservation" do
     grouped_tree.resolve(grouped_subject.children[2]).kind.nop?.should be_true
   end
 
-  it "keeps nested and grouped scalar RHS outside the root-only Begin adapter" do
-    sources = {
-      {"nested-begin", "->(seed : Int32) { outer = inner = begin\nseed\nrescue error : Fault\nseed\nend }"},
-      {"grouped-begin", "->(seed : Int32) { value = (begin\nseed\nrescue error : Fault\nseed\nend) }"},
-    }
-    messages = {
-      "nested-begin"  => "keyword expression is outside the method expression slice",
-      "grouped-begin" => "keyword expression is outside the method expression slice",
-    }
-    sources.each do |label, source|
-      diagnostic_start = source.index("begin").not_nil!.to_i64
-      assignment_entry_unsupported!(
-        source,
-        "#{label}-adapter-boundary",
-        messages[label],
-        diagnostic_start,
-        "begin"
-      )
-    end
+  it "admits grouped Begin RHS while retaining the Proc nested-assignment owner boundary" do
+    grouped_source = "->(seed : Int32) { value = (begin\nseed\nrescue error : Fault\nseed\nend) }"
+    grouped = assignment_entry_complete!(grouped_source, "grouped-proc-begin-rhs")
+    grouped_tree = grouped.tree.not_nil!
+    grouped_assignment = assignment_entry_assignment!(grouped, "value")
+    grouped_value = grouped_tree.resolve(grouped_assignment.children.last)
+    grouped_value.kind.expressions_paren?.should be_true
+    assignment_entry_text(grouped, grouped_value.span).should eq("(begin\nseed\nrescue error : Fault\nseed\nend)")
+    grouped_handler = grouped_tree.resolve(grouped_value.children.first)
+    grouped_handler.kind.to_s.should eq("ExceptionHandler")
+    assignment_entry_text(grouped, grouped_handler.header_span.not_nil!).should eq("begin")
+    assignment_entry_text(grouped, grouped_handler.end_span.not_nil!).should eq("end")
+    grouped_assignment.span.end_byte.should eq(grouped_value.span.end_byte)
+
+    nested_source = "->(seed : Int32) { outer = inner = begin\nseed\nrescue error : Fault\nseed\nend }"
+    nested = assignment_entry_unsupported!(
+      nested_source,
+      "proc-nested-assignment-owner-boundary",
+      "ProcLiteral is outside an admitted expression owner",
+      0_i64,
+      "->"
+    )
+    nested.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+
+    plain_nested_source = "->(seed : Int32) { outer = inner = seed }"
+    plain_nested = assignment_entry_unsupported!(
+      plain_nested_source,
+      "proc-nested-assignment-control",
+      "ProcLiteral is outside an admitted expression owner",
+      0_i64,
+      "->"
+    )
+    plain_nested.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
   end
 
   it "refuses the Proc-literal MultiAssign host before parsing its RHS" do
@@ -388,7 +398,7 @@ describe "scalar assignment entry preservation" do
     )
   end
 
-  it "keeps an admitted method MultiAssign RHS on ordinary keyword parsing" do
+  it "admits a Begin expression as the final method MultiAssign value" do
     source = <<-CRYSTAL
       class AssignmentEntryMethodMultiBegin
         def run(seed : Int32)
@@ -400,12 +410,22 @@ describe "scalar assignment entry preservation" do
         end
       end
       CRYSTAL
-    assignment_entry_unsupported!(
-      source,
-      "method-multi-assignment-begin-rhs",
-      "keyword expression is outside the method expression slice",
-      source.index("begin").not_nil!.to_i64,
-      "begin"
-    )
+    result = assignment_entry_complete!(source, "method-multi-assignment-begin-rhs")
+    tree = result.tree.not_nil!
+    multi = tree.nodes.find(&.kind.multi_assign?).not_nil!
+    multi_text = assignment_entry_text(result, multi.span)
+    multi_text.starts_with?("left, right = 1, begin").should be_true
+    multi_text.ends_with?("end").should be_true
+    multi.children.size.should eq(4)
+    tree.resolve(multi.children[0]).name.should eq("left")
+    tree.resolve(multi.children[1]).name.should eq("right")
+    first_value = tree.resolve(multi.children[2])
+    first_value.integer_literal.should_not be_nil
+    handler = tree.resolve(multi.children[3])
+    handler.kind.to_s.should eq("ExceptionHandler")
+    assignment_entry_text(result, handler.header_span.not_nil!).should eq("begin")
+    assignment_entry_text(result, handler.end_span.not_nil!).should eq("end")
+    multi.span.start_byte.should eq(source.index("left, right").not_nil!.to_i64)
+    multi.span.end_byte.should eq(handler.span.end_byte)
   end
 end

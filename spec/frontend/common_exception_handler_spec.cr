@@ -472,7 +472,7 @@ describe "common explicit and implicit exception handlers" do
     ])
   end
 
-  it "keeps unadmitted rescue type frontiers tree-free and rejects malformed union tails" do
+  it "rejects rescue type expressions that Pin does not admit" do
     cases = {
       "typeof"       => "class RescueTypeofProbe\n  def run\n    begin\n      work\n    rescue error: typeof(1)\n      fallback\n    end\n  end\nend\n",
       "self"         => "class RescueSelfProbe\n  def run\n    begin\n      work\n    rescue error: self\n      fallback\n    end\n  end\nend\n",
@@ -480,14 +480,19 @@ describe "common explicit and implicit exception handlers" do
     }
     cases.each do |label, source|
       result = common_exception_handler_parse(source, "rescue-type-syntax-#{label}")
-      expected = label == "union-typeof" ? AdamasV2::ParseStatus::Rejected : AdamasV2::ParseStatus::Unsupported
-      result.status.should eq(expected), label
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
       result.tree.should be_nil
       result.root.should be_nil
-      result.issue.should_not be_nil
-      if label != "union-typeof"
-        result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-      end
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken), label
+      issue.range.validate_for!(result.revision)
+      expected_text = case label
+                      when "self"
+                        "self"
+                      else
+                        "typeof"
+                      end
+      String.new(result.revision.bytes[issue.range.start_byte.to_i...issue.range.end_byte.to_i]).should eq(expected_text)
     end
   end
 

@@ -364,26 +364,13 @@ private def begin_ensure_yield_replace_equal(source : String, old : String, repl
 end
 
 describe "bare yield and explicit begin/ensure" do
-  it "does not grant statement ownership to nested If, assignment, or callback positions" do
+  it "keeps bare yield unsupported in nested If, assignment, and callback positions" do
     sources = {
       "yield-inside-if" => <<-CRYSTAL,
         class NestedYield
           def run
             if condition
               yield
-            end
-          end
-        end
-        CRYSTAL
-      "begin-inside-if" => <<-CRYSTAL,
-        class NestedBegin
-          def run
-            if condition
-              begin
-                prepare
-              ensure
-                cleanup
-              end
             end
           end
         end
@@ -409,6 +396,41 @@ describe "bare yield and explicit begin/ensure" do
     sources.each do |label, source|
       begin_ensure_yield_unsupported(source, label)
     end
+  end
+
+  it "binds an explicit ensure handler as the direct body expression of a nested If" do
+    source = <<-CRYSTAL
+      class NestedBegin
+        def run
+          if condition
+            begin
+              prepare
+            ensure
+              cleanup
+            end
+          end
+        end
+      end
+      CRYSTAL
+
+    result = begin_ensure_yield_complete(source, "begin-expression-inside-if")
+    tree = result.tree.not_nil!
+    conditional = tree.nodes.find(&.kind.if?).not_nil!
+    conditional.children.size.should eq(3)
+    tree.resolve(conditional.children.first).name.should eq("condition")
+    handler = tree.nodes.find(&.kind.exception_handler?).not_nil!
+    if_body = tree.resolve(conditional.children[1])
+    if_body.ref.should eq(handler.ref)
+    if_body.kind.should eq(AdamasV2::SyntaxNodeKind::ExceptionHandler)
+    else_body = tree.resolve(conditional.children[2])
+    else_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    begin_ensure_yield_slice(source, if_body.span).should start_with("begin")
+    begin_ensure_yield_slice(source, if_body.span).should end_with("end")
+
+    _, _, protected_statements, cleanup_statements =
+      begin_ensure_yield_assert_begin_ensure(source, tree, handler)
+    protected_statements.map(&.name).should eq(["prepare"])
+    cleanup_statements.map(&.name).should eq(["cleanup"])
   end
 
   it "admits bare yield in an ordinary method without a block formal" do
@@ -849,7 +871,7 @@ describe "bare yield and explicit begin/ensure" do
     end
   end
 
-  it "keeps clause-free begin outside this slice and preserves an empty ensure body" do
+  it "admits clause-free begin expressions and preserves an empty ensure body" do
     empty_begin = <<-CRYSTAL
       class EmptyBegin
         def run
@@ -869,7 +891,18 @@ describe "bare yield and explicit begin/ensure" do
       end
       CRYSTAL
 
-    begin_ensure_yield_unsupported(empty_begin, "empty-plain-begin")
+    begin_tree = begin_ensure_yield_complete(empty_begin, "empty-plain-begin").tree.not_nil!
+    begin_expression = begin_tree.nodes.find(&.kind.begin_expression?).not_nil!
+    begin_expression.children.size.should eq(1)
+    begin_header = begin_expression.header_span.not_nil!
+    begin_ensure_yield_slice(empty_begin, begin_header).should eq("begin")
+    begin_ensure_yield_slice(empty_begin, begin_expression.end_span.not_nil!).should eq("end")
+    begin_body = begin_tree.resolve(begin_expression.children.first)
+    begin_body.kind.should eq(AdamasV2::SyntaxNodeKind::Nop)
+    begin_body.span.start_byte.should eq(begin_body.span.end_byte)
+    begin_body.span.start_byte.should eq(begin_expression.end_span.not_nil!.start_byte)
+    begin_ensure_yield_slice(empty_begin, begin_body.span).should be_empty
+
     tree = begin_ensure_yield_complete(empty_ensure, "empty-ensure-body").tree.not_nil!
     handler = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
     handler.children.size.should eq(2)

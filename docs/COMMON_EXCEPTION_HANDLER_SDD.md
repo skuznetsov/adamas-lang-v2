@@ -1,9 +1,12 @@
 # Common Exception Handler Grammar
 
-Status: VERIFIED within the bounded syntax, source-ownership, and tested
-immutable-tree refusal scope below. The own-source capture remains
-Rejected/NotReady. This does not establish exception runtime semantics, native
-lowering, public-wire admission, or bootstrap capability.
+Current candidate status: **VERIFIED within the bounded common Begin syntax,
+source-ownership, Proc-binding, and regression scope.** Root-audited retry02
+passed 3,746 examples with zero failures, errors, or pending; the exact 22-file
+format check also passed. The own-source capture remains Rejected/NotReady.
+The bound receipts and input lineage are recorded below. This does not establish
+exception runtime semantics, native lowering, public-wire admission, or
+bootstrap capability.
 
 ## Problem and factual anchor
 
@@ -133,10 +136,99 @@ nested constructs consume their own clauses and terminators first. Do not
 duplicate the suffix loop in each body adapter. Do not widen the unrelated
 top-level function header grammar.
 
-Preserve existing explicit-begin entry authorization during migration, including
-Proc and call-block assignment routes. Preserve binding replay and independent
-yield/loop-transfer checks while migrating them to the common representation.
-These checks do not select a different exception grammar.
+The earlier positional entry routes are historical. In the current candidate,
+`begin` enters through ordinary `parse_primary`; the caller's actual statement
+context and continuation govern body parsing. Binding replay and independent
+yield/loop-transfer checks remain in force and do not select a separate
+exception grammar.
+
+## Begin as a common expression atom
+
+The root-audited retry02 format and full-suite gates passed on the bound
+22-file candidate: 3,746 examples with zero failures, errors, or pending. The
+earlier failed full-01 remains an immutable historical attempt; its four
+failures were stale test expectations corrected in the retry. The parser-status
+observation below is dated 2026-10-23.
+
+The current candidate continuation routes `begin` as an ordinary `parse_primary`
+atom. It delegates body collection to `StatementBodyParser` and clause parsing
+to `ExceptionClauseParser`, passing the caller's actual statement context and
+continuation. With no rescue or ensure clause it emits the appended
+`BeginExpression`; with rescue or ensure it emits the existing
+`ExceptionHandler` representation. The surrounding expression parser resumes
+at the authenticated consumed end. Source validation reconciles the exact
+`begin`, rescue/else/ensure, and `end` intervals with body scope, child spans,
+and ownership. Proc contexts keep the common expression-parent owner walk and
+existing binding checks. Absolute `::` receiver paths reuse `PathParser`.
+
+Pair05 is a parser-status observation only. It contains 30 rows: 22
+`Complete` / Pin-accepted, 6 `Unsupported` / Pin-accepted, and 2 `Rejected` /
+Pin-syntax-error, with zero probe or contract errors. The packet's result is
+`/opt/mldata_ssd/adamas-v2/common-begin-expression-grammar-20261023-01/run-pair-05/result.json`
+(SHA-256 `aea5f71807b6c42dca7536fbebbae6bf7a2bcb77c49ae0d7fc64aee58f408303`);
+its stdout SHA-256 is
+`90038171a59d677ff09489f16fc57fafedf23c8cc55b8c8f54c7bff04901bfe2`.
+This agent-produced probe was independently inspected by root; it is not a
+whole-AST comparison or a separate root-audit receipt. It used a 250-input
+manifest (`9143a8208a7e204e5feae018a6960306571e7d27e77c28df3c3d15295101923e`),
+a 234-source map (`ea23ba78375f27992469c790c539a5d97b5e1a074f4c183a0ec62a363499232c`),
+and pinned Crystal 1.21.1 binary SHA-256
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`.
+
+M's focused native call-graph suite passed 17 examples. Two qualified
+static-call cases assert the `VALUE22` result; the remaining examples are other
+graph checks, not `VALUE22` observations. The frozen output log is
+`/opt/mldata_ssd/adamas-v2/common-project-call-graph-20261024-absolute-receiver-impl-01/focus-native-01/native-focus.log`
+(SHA-256 `03854d1d2c070f6fe1509c5d76f91be0ff9c1b5149abd72eb60570aeb75a5a4f`).
+This tests qualified static-call graph behavior, not Begin parsing or
+execution.
+
+The measured Proc refusal controls are narrow: Begin/handler on an OpAssign
+RHS and on an instance-variable assignment RHS inside a typed Proc, a
+named-argument call in a rescue arm, and the tested zero-parameter `-> {}`
+forms remain `Unsupported`. A four-row Pin comparison accepted all four
+Proc-placement sources. Candidate root-level ordinary and Begin bodies were
+`Complete`; both method-body variants were `Unsupported` with the existing
+`ProcLiteral is outside an admitted expression owner` diagnostic. This
+identifies the current method-body Proc owner boundary, not a Begin-specific
+failure. Do not generalize these controls to every instance-variable
+expression, every rescue-arm call, or all untyped Proc forms. The result is
+`/opt/mldata_ssd/adamas-v2/common-proc-method-placement-discriminator-20261024-02/run-02/result.json`
+(SHA-256 `90aee4dce3a3746e0df191927400b244059197083bf5a3a6544e4d07491dbe2f`);
+stdout SHA-256 is `b3995deb3ef7d3f40695fa822793218ca06d663dc7e9c0c9446defd41480ecc1`.
+
+The isolated P Focus-08 passed 159 examples with no failures, errors, or
+pending on an earlier `14afd94`-based mirror; it is not an integrated root focus
+(receipt SHA-256 `de4f9cc33cb7e5a2ecac5387d63ca4f6081eefce09bd64dffc4b72a254adbaa7`).
+The integrated checks used filtered base revision
+`be205c815fe6275b689d20e0bf2bf3938eefa909`, base manifest SHA-256
+`07216d35e5037ec21b9f4079d5400ca5c486d1dbe81bae565c56477c877fbfa3` (2,596
+inputs), effective manifest SHA-256
+`ec704bf985d494d7bcd3817e7daf94bebeb0f5410045fdb39af39228aaa42db5`, and
+source-overlay map SHA-256
+`30b0eaf1726de5ca82325ee712a831e8e1bd045cd8d21a9a672073dd0992820a` (22
+`.cr` overlays), in
+`/opt/mldata_ssd/adamas-v2/common-begin-proc-root-validation-20261024-02`.
+The exact 22-file format check passed in 1.526 seconds; its receipt SHA-256 is
+`526c296a7504685a485a4f49eae256e26c2c86c81bc8a75f17ec265626b0252f`. The
+root-run full retry passed 3,746 examples with zero failures, errors, or
+pending in 147.695 seconds. Its [receipt](/opt/mldata_ssd/adamas-v2/common-begin-proc-root-validation-20261024-02/runs/full-01/receipt.json)
+SHA-256 is `34ac967a2bb4348560396a3657ac17eb90fdbbbfc2920c9cd209e8619c6ade5e`;
+stdout SHA-256 is `395543e515e47a738b855e0327ce2f16370135833c125cc54f834bf79b6bfef0`
+and stderr SHA-256 is `eacab51aeb3bc21eb97c248adb99add3bae5c58b90188d069c466d20ac8f5300`.
+Root audited the exact input map, pinned compiler, logs, process cleanup, and
+private-runtime removal; review is ROBUST within this bounded scope.
+
+The earlier full attempt in packet `common-begin-proc-root-validation-20261024-01`
+remains an immutable failure record: four stale test expectations (one
+`common_exception_handler` typeof expectation and three
+`assignment_entry_grammar` position/diagnostic expectations). The retry updates
+those test expectations against the measured Pin boundary. Roll back this
+continuation to the `be205c8` base without disturbing earlier committed work.
+Refresh these checks if parser, source-owner/binding, specs or fixtures, pinned
+compiler, or the bound input map changes. This slice establishes neither
+whole-AST parity, general exception semantics, source closure, nor S1/bootstrap
+capability.
 
 ## Source ownership and highest-risk failure
 

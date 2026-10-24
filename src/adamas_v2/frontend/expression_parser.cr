@@ -38,12 +38,13 @@ module AdamasV2
     @brace_call_block_suppression_depth : Int32
     @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
-    @proc_body_statements : StatementContinuation
+    @statement_continuation : StatementContinuation
+    @begin_rescue_parser : BeginRescueParser
     @macro_expressions : MacroExpressionParser
 
     def initialize(
       @session : ParseSession,
-      proc_body_statements : StatementContinuation? = nil,
+      statement_continuation : StatementContinuation? = nil,
       @scalar_control_expression : Proc(ParseToken, StatementContext, StatementSlot?, ExpressionParseContext, NodeRef?)? = nil,
     )
       @prefix_statement_slot = nil
@@ -51,7 +52,7 @@ module AdamasV2
       @statement_slot = nil
       @statement_start_byte = nil
       @statement_context = StatementContext::TopLevel
-      @proc_body_statements = proc_body_statements || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
+      @statement_continuation = statement_continuation || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
       @generic_applications = GenericApplicationParser.new(@session, @types)
@@ -88,7 +89,8 @@ module AdamasV2
       )
       @brace_call_block_suppression_depth = 0
       @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
-      @proc_literals = ProcLiteralParser.new(@session, @types, @proc_body_statements)
+      @proc_literals = ProcLiteralParser.new(@session, @types, @statement_continuation)
+      @begin_rescue_parser = BeginRescueParser.new(@session)
       @arithmetic = NominalArithmeticParser.new(
         @session,
         ->(context : StatementContext, expression_context : ExpressionParseContext) { parse_atom_with_postfix(context, expression_context) },
@@ -401,7 +403,7 @@ module AdamasV2
       context : StatementContext,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
-      @proc_literals.parse(token, context, expression_parse_context.statement_continuation_or(@proc_body_statements))
+      @proc_literals.parse(token, context, expression_parse_context.statement_continuation_or(@statement_continuation))
     end
 
     def parse_admitted_super_call(token : ParseToken, context : StatementContext) : NodeRef
@@ -415,7 +417,7 @@ module AdamasV2
     ) : NodeRef
       parse_statement(
         context,
-        @proc_body_statements,
+        @statement_continuation,
         statement_slot: slot,
         expression_parse_context: expression_parse_context
       )
@@ -899,7 +901,7 @@ module AdamasV2
         end
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
-      when .constant?
+      when .constant?, .double_colon?
         path = parse_path("expression", yield_before_floor_division: true)
         @generic_applications.after_path(path)
       when .identifier?, .underscore?
@@ -925,6 +927,12 @@ module AdamasV2
         end
       when .keyword?
         case token.value
+        when "begin"
+          @begin_rescue_parser.parse(
+            token,
+            context,
+            expression_parse_context.statement_continuation_or(@statement_continuation),
+          )
         when "true", "false"
           @session.consume_item
           @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
@@ -1082,7 +1090,7 @@ module AdamasV2
                 expression_ref,
                 opening,
                 context,
-                expression_parse_context.statement_continuation_or(@proc_body_statements)
+                expression_parse_context.statement_continuation_or(@statement_continuation)
               ))
               next
             end
@@ -1589,7 +1597,7 @@ module AdamasV2
           ->(condition_context : StatementContext) do
             parse_condition_with_call_block(
               condition_context,
-              expression_parse_context.statement_continuation_or(@proc_body_statements),
+              expression_parse_context.statement_continuation_or(@statement_continuation),
               false,
               enclosing_expression_context: expression_parse_context
             )

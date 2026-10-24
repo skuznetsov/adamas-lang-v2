@@ -1,9 +1,9 @@
 require "set"
 
 module AdamasV2
-  # Reconciles the shared explicit/implicit handler tree with authenticated
-  # code-scope keyword facts and its exact source owner. The same inventory is
-  # reused by named-call, Proc binding, and expression-owner consumers.
+  # Reconciles Begin expressions and explicit/implicit handlers with
+  # authenticated code-scope keyword facts and exact source regions. The
+  # handler-specific queries remain available to consumers that need them.
   private class ExceptionHandlerOwnershipValidator
     ERROR = "exception handler requires exact source-owned delimiters and body regions"
 
@@ -18,6 +18,7 @@ module AdamasV2
     @family_indices : Set(Int32)
     @implicit_handler_indices : Set(Int32)
     @proc_assignment_route_indices : Set(Int32)
+    @begin_expression_indices : Set(Int32)
     @admitted_family_tag_indices : Set(Int32)
     @first_unadmitted : SyntaxNode?
     @first_unadmitted_span : SourceSpan?
@@ -34,6 +35,7 @@ module AdamasV2
       @family_indices = Set(Int32).new
       @implicit_handler_indices = Set(Int32).new
       @proc_assignment_route_indices = Set(Int32).new
+      @begin_expression_indices = Set(Int32).new
       @admitted_family_tag_indices = Set(Int32).new
       @first_unadmitted = nil.as(SyntaxNode?)
       @first_unadmitted_span = nil.as(SourceSpan?)
@@ -59,19 +61,27 @@ module AdamasV2
       return false unless @routes_complete && @first_unadmitted.nil?
       handler_index = body_handler_index(parent_index, child_slot)
       !!(handler_index && @family_indices.includes?(handler_index) &&
-        handler_entry_route?(handler_index, @parents, @slots) && proc_owned_handler?(handler_index))
+        source_owned_handler?(handler_index, @parents) && proc_owned_handler?(handler_index))
     end
 
     def handler_body_expression_edge?(parent_index : Int32, child_slot : Int32) : Bool
       return false unless @routes_complete && @first_unadmitted.nil?
       handler_index = body_handler_index(parent_index, child_slot)
       !!(handler_index && @family_indices.includes?(handler_index) &&
-        handler_entry_route?(handler_index, @parents, @slots))
+        source_owned_handler?(handler_index, @parents))
     end
 
     def authenticated_handler?(handler_index : Int32) : Bool
       @routes_complete && @first_unadmitted.nil? && @family_indices.includes?(handler_index) &&
-        handler_entry_route?(handler_index, @parents, @slots)
+        source_owned_handler?(handler_index, @parents)
+    end
+
+    def authenticated_begin_expression?(begin_index : Int32) : Bool
+      @routes_complete && @first_unadmitted.nil? && @begin_expression_indices.includes?(begin_index)
+    end
+
+    def proc_body_begin_expression?(begin_index : Int32) : Bool
+      authenticated_begin_expression?(begin_index) && proc_owned_expression_path?(begin_index)
     end
 
     def nominal_method_handler?(handler_index : Int32) : Bool
@@ -125,8 +135,7 @@ module AdamasV2
 
       @family_indices.each do |index|
         node = @nodes[index]?
-        unless node && node.kind.exception_handler? && valid_handler?(index, @parents, @slots) &&
-               handler_entry_route?(index, @parents, @slots)
+        unless node && node.kind.exception_handler? && valid_handler?(index, @parents, @slots)
           raise ArgumentError.new(ERROR)
         end
       end
@@ -164,6 +173,7 @@ module AdamasV2
       end
 
       handlers = [] of Int32
+      begin_expressions = [] of Int32
       rescue_arms = [] of Int32
       type_lists = [] of Int32
       else_arms = [] of Int32
@@ -173,6 +183,8 @@ module AdamasV2
         case node.kind
         when .exception_handler?
           handlers << index.to_i32
+        when .begin_expression?
+          begin_expressions << index.to_i32
         when .rescue_arm?
           rescue_arms << index.to_i32
         when .rescue_type_list?
@@ -200,10 +212,10 @@ module AdamasV2
       rescue_fact_counts = keyword_fact_span_counts(rescue_facts)
       else_fact_counts = keyword_fact_span_counts(else_facts)
       ensure_fact_counts = keyword_fact_span_counts(ensure_facts)
-      handler_header_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
+      begin_owner_header_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
       handlers.each do |index|
         header = @nodes[index]?.try(&.header_span)
-        increment_span_count(handler_header_counts, header) if header
+        increment_span_count(begin_owner_header_counts, header) if header
       end
 
       explicit_begin_counts = Hash(Tuple(Int64, Int64), Int32).new(0)
@@ -275,8 +287,24 @@ module AdamasV2
         end
       end
 
+      begin_expressions.each do |index|
+        node = @nodes[index]?
+        unless node && valid_begin_expression?(node)
+          mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
+          next
+        end
+        @begin_expression_indices << index
+        header = node.header_span
+        if header
+          increment_span_count(begin_owner_header_counts, header)
+          increment_span_count(explicit_begin_counts, header)
+        else
+          mark_unadmitted(node, node.span)
+        end
+      end
+
       begin_facts.each do |fact|
-        matches = span_count(handler_header_counts, fact.span)
+        matches = span_count(begin_owner_header_counts, fact.span)
         explicit_matches = span_count(explicit_begin_counts, fact.span)
         source_matches = span_count(begin_fact_counts, fact.span)
         mark_unadmitted(root_node, fact.span) unless matches == 1 && explicit_matches == 1 && source_matches == 1
@@ -326,14 +354,21 @@ module AdamasV2
         node = @nodes[index]?
         mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
       end
+    end
 
-      # Route checks must run only after the full family set is known because
-      # nested handlers authenticate through their enclosing handler's body.
-      @family_indices.each do |index|
-        next if handler_entry_route?(index, @parents, @slots)
-        node = @nodes[index]?
-        mark_unadmitted(node, node.try(&.header_span) || node.try(&.span))
-      end
+    private def valid_begin_expression?(node : SyntaxNode) : Bool
+      return false unless node.kind.begin_expression? && node.children.size == 1
+      header = node.header_span
+      ending = node.end_span
+      body = node.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+      return false unless header && ending && body && handler_body_root?(body)
+      return false unless @source_index.keyword_fact_at?(header, "begin") &&
+                          @source_index.keyword_fact_at?(ending, "end") &&
+                          @source_index.same_code_scope?(header, "begin", ending, "end")
+      return false unless node.span.start_byte == header.start_byte && node.span.end_byte == ending.end_byte
+      valid_handler_region?(body, header.end_byte, ending.start_byte)
+    rescue ArgumentError
+      false
     end
 
     private def valid_handler?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
@@ -593,33 +628,11 @@ module AdamasV2
       nil
     end
 
-    private def handler_entry_route?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      handler = @nodes[handler_index]?
-      return false unless handler && handler.kind.exception_handler?
-      return true if @implicit_handler_indices.includes?(handler_index) && implicit_definition_details(handler_index, parents)
-      return false if @implicit_handler_indices.includes?(handler_index)
+    private def source_owned_handler?(handler_index : Int32, parents : Array(Int32)) : Bool
+      return false unless @family_indices.includes?(handler_index)
+      return true unless @implicit_handler_indices.includes?(handler_index)
 
-      direct_method_body_owner?(handler_index, parents, slots) ||
-        callback_assignment_owns?(handler_index, parents, slots, require_named_call: false) ||
-        proc_assignment_owns?(handler_index, parents, slots) ||
-        enclosing_handler_route?(handler_index, parents, slots)
-    end
-
-    private def enclosing_handler_route?(handler_index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
-      cursor = handler_index
-      seen = Set(Int32).new
-      loop do
-        return false unless seen.add?(cursor)
-        parent_index = parents[cursor]?
-        return false unless parent_index && parent_index >= 0
-        parent = @nodes[parent_index]?
-        return false unless parent
-        if parent.kind.exception_handler?
-          return false unless @family_indices.includes?(parent_index) && handler_descends_through_body?(handler_index, parent_index, parents, slots)
-          return handler_entry_route?(parent_index, parents, slots)
-        end
-        cursor = parent_index
-      end
+      !implicit_definition_details(handler_index, parents).nil?
     end
 
     private def handler_descends_through_body?(
@@ -672,18 +685,95 @@ module AdamasV2
     end
 
     private def proc_owned_handler?(handler_index : Int32) : Bool
-      return true if @proc_assignment_route_indices.includes?(handler_index)
-      cursor = handler_index
+      proc_owned_expression_path?(handler_index)
+    end
+
+    # Walk expression-parent edges to the actual ProcLiteralBody. The syntax
+    # and source validators authenticate each intermediate node; this check
+    # only ensures that the occurrence remains in that Proc's expression/body
+    # corridor and does not cross a method, block, or nested owner boundary.
+    private def proc_owned_expression_path?(expression_index : Int32) : Bool
+      return false unless expression_index >= 0 && expression_index < @nodes.size
+      cursor = expression_index
+      seen = Set(Int32).new
+      loop do
+        return false unless seen.add?(cursor)
+        parent_index = @parents[cursor]?
+        return false unless parent_index && parent_index >= 0
+        slot = @slots[cursor]?
+        parent = @nodes[parent_index]?
+        child = @nodes[cursor]?
+        return false unless slot && slot >= 0 && parent && child && parent.children[slot]? == child.ref
+
+        case parent.kind
+        when .proc_literal_body?
+          return proc_body_owns_expression?(parent_index, cursor, slot)
+        when .exception_handler?
+          return false unless @family_indices.includes?(parent_index) &&
+                              handler_descends_through_body?(cursor, parent_index, @parents, @slots)
+        when .rescue_arm?, .exception_else_arm?, .exception_ensure_arm?
+          return false unless handler_arm_body_contains?(cursor, parent_index)
+        when .assign?
+          return false unless proc_assignment_value_edge?(parent_index, cursor, slot)
+        when .expressions?
+          # This is the source-separated sequence container produced by the
+          # shared statement continuation, not a value-expression grant.
+        else
+          return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(parent.kind)
+        end
+        cursor = parent_index
+      end
+    end
+
+    private def proc_body_owns_expression?(body_index : Int32, child_index : Int32, child_slot : Int32) : Bool
+      body = @nodes[body_index]?
+      child = @nodes[child_index]?
+      return false unless body && child && body.kind.proc_literal_body? && child_slot >= 0 &&
+                          body.children[child_slot]? == child.ref
+      proc_index = @parents[body_index]?
+      proc_slot = @slots[body_index]?
+      proc_literal = proc_index.try { |index| index >= 0 ? @nodes[index]? : nil }
+      return false unless proc_slot && proc_literal && proc_literal.kind.proc_literal? &&
+                          proc_literal.children.last? == body.ref && proc_slot == proc_literal.children.size - 1
+      refs = proc_literal.children
+      return false unless refs.size >= 2
+      arrow = refs.first?.try { |ref| @nodes[ref.index.to_i32]? }
+      !!(arrow && arrow.kind.proc_literal_arrow? && refs[1...-1].all? do |ref|
+        @nodes[ref.index.to_i32]?.try(&.kind.proc_literal_parameter?) == true
+      end)
+    end
+
+    private def proc_assignment_value_edge?(assignment_index : Int32, child_index : Int32, child_slot : Int32) : Bool
+      assignment = @nodes[assignment_index]?
+      child = @nodes[child_index]?
+      return false unless assignment && child && assignment.kind.assign? && child_slot == 1 &&
+                          assignment.children.size == 2 && assignment.children[1]? == child.ref
+      target = @nodes[assignment.children[0].index.to_i32]?
+      return false unless target && target.kind.var? && target.children.empty?
+      name = target.name
+      !!(name && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
+        @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+        @layout.span_matches?(target.span, name) &&
+        @layout.valid_horizontal_assignment_layout?(assignment.span, target.span, child.span))
+    end
+
+    private def handler_arm_body_contains?(descendant_index : Int32, arm_index : Int32) : Bool
+      arm = @nodes[arm_index]?
+      return false unless arm && arm.kind.in?(SyntaxNodeKind::RescueArm,
+                            SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm)
+      body_slot = if arm.kind.rescue_arm?
+                    rescue_body_slot(arm)
+                  else
+                    arm.children.size == 1 ? 0 : nil
+                  end
+      return false unless body_slot
+      cursor = descendant_index
       seen = Set(Int32).new
       loop do
         return false unless seen.add?(cursor)
         parent = @parents[cursor]?
         return false unless parent && parent >= 0
-        parent_node = @nodes[parent]?
-        return false unless parent_node
-        if parent_node.kind.exception_handler?
-          return @proc_assignment_route_indices.includes?(parent) || proc_owned_handler?(parent)
-        end
+        return @slots[cursor]? == body_slot if parent == arm_index
         cursor = parent
       end
     end

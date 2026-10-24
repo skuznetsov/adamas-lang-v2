@@ -37,7 +37,7 @@ module AdamasV2
         if !node.kind.block? && !node.block_parameters.empty?
           raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
         end
-        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::ExceptionHandler,
+        if node.header_span && !node.kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
              SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm,
              SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm,
              SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::StringInterpolationExpression)

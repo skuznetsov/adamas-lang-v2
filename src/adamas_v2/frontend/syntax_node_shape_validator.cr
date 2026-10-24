@@ -105,7 +105,7 @@ module AdamasV2
         @method_block_parameter_validator.validate!(input)
       when SyntaxNodeKind::Case, SyntaxNodeKind::WhenArm, SyntaxNodeKind::WhenHeader, SyntaxNodeKind::WhenBody, SyntaxNodeKind::ElseArm
         @case_validator.validate_shape!(input)
-      when SyntaxNodeKind::ExceptionHandler, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList,
+      when SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler, SyntaxNodeKind::RescueArm, SyntaxNodeKind::RescueTypeList,
            SyntaxNodeKind::ExceptionElseArm, SyntaxNodeKind::ExceptionEnsureArm
         @exception_handler_validator.validate!(input)
       when SyntaxNodeKind::Yield

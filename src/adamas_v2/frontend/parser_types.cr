@@ -47,33 +47,6 @@ module AdamasV2
   private alias ExpressionContinuation = Proc(StatementContext, NodeRef)
   private alias CaseSubjectContinuation = Proc(StatementContext, NodeRef)
 
-  private enum BeginRescueEntryKind
-    DirectMethodBody
-    CallBlockAssignmentRhs
-    ProcAssignmentRhs
-  end
-
-  # Immutable facts for one parser entry. The entry never flows into recursive
-  # expression parsing; BeginRescueParser consumes it only for this construct.
-  private struct BeginRescueEntry
-    getter kind : BeginRescueEntryKind
-    getter begin_start_byte : Int64
-    getter statement_start_byte : Int64
-    getter statement_slot : StatementSlot
-    getter target_name : String?
-    getter call_block_start_byte : Int64?
-
-    def initialize(
-      @kind : BeginRescueEntryKind,
-      @begin_start_byte : Int64,
-      @statement_start_byte : Int64,
-      @statement_slot : StatementSlot,
-      @target_name : String? = nil,
-      @call_block_start_byte : Int64? = nil,
-    )
-    end
-  end
-
   enum ParseStatus
     Complete
     Rejected

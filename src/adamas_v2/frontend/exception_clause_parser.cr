@@ -25,12 +25,21 @@ module AdamasV2
       protected_anchor = boundary_start(protected_sequence.boundary)
       protected_body = sequence_body(protected_sequence, protected_anchor)
       arms = parse_suffix(statements, context)
-      unless arms.size > 0 && arms.any? { |arm| @session.node_for(arm).kind.in?(SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionEnsureArm) }
-        @session.unsupported(@session.current_item.try(&.span) || @session.eof_span, "explicit begin requires a rescue or ensure clause")
-      end
-
       ending = current_end!("begin handler")
       @session.consume_item
+      unless arms.any? { |arm| @session.node_for(arm).kind.in?(SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionEnsureArm) }
+        unless arms.empty?
+          @session.reject(ending.span, ParseIssueCode::UnexpectedToken, "begin expression cannot have else without rescue")
+        end
+        return @session.append(
+          SyntaxNodeKind::BeginExpression,
+          @session.source_span(keyword.span.start_byte, ending.span.end_byte),
+          children: [protected_body],
+          end_span: ending.span,
+          header_span: keyword.span
+        )
+      end
+
       @session.append(
         SyntaxNodeKind::ExceptionHandler,
         @session.source_span(keyword.span.start_byte, ending.span.end_byte),

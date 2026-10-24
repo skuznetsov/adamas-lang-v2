@@ -295,17 +295,27 @@ module AdamasV2
     private def valid_proc_body_expression_tree?(root_ref : NodeRef) : Bool
       node = resolve_ref(root_ref)
       return false unless node
-      return false if node.kind.exception_handler?
+      return valid_proc_exception_handler_tree?(node) if node.kind.exception_handler?
+      return valid_proc_begin_expression_tree?(node) if node.kind.begin_expression?
 
       valid_body_expression_tree?(root_ref)
     end
 
-    # An exception handler is accepted only as the complete RHS of the plain
-    # assignment already checked by ExceptionHandlerOwnershipValidator.
+    private def valid_proc_begin_expression_tree?(begin_node : SyntaxNode) : Bool
+      owner = @exception_handler_owner
+      body = begin_node.children.first?.try { |ref| resolve_ref(ref) }
+      !!(owner && begin_node.kind.begin_expression? && begin_node.children.size == 1 && body &&
+        owner.authenticated_begin_expression?(begin_node.ref.index.to_i32) &&
+        owner.proc_body_begin_expression?(begin_node.ref.index.to_i32) &&
+        valid_proc_handler_body_tree?(body, protected_region: false))
+    end
+
+    # Explicit handlers are admitted only when their exact source-owned body
+    # edge belongs to this validated ProcLiteralBody or a handler nested below it.
     private def valid_proc_exception_handler_tree?(handler : SyntaxNode) : Bool
       owner = @exception_handler_owner
       index = handler.ref.index.to_i32
-      return false unless owner && handler.kind.exception_handler? && owner.proc_assignment_route?(index)
+      return false unless owner && handler.kind.exception_handler? && owner.authenticated_handler?(index)
       return false if handler.children.size < 2 || !owner.proc_body_expression_edge?(index, 0)
 
       protected_node = resolve_ref(handler.children.first)
@@ -499,6 +509,10 @@ module AdamasV2
         when .named_argument?
           return false unless admitted_proc_body_named_argument?(node)
           pending << node.children.first
+        when .begin_expression?
+          return false unless valid_proc_begin_expression_tree?(node)
+        when .exception_handler?
+          return false unless valid_proc_exception_handler_tree?(node)
         when .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
           node.children.each { |child| pending << child }
         when .if?

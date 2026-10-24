@@ -68,7 +68,7 @@ module AdamasV2
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::PointerOf,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
-        SyntaxNodeKind::Case)
+        SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler)
     end
 
     # Range delimiters surround parse_or expressions. Keep this grammar

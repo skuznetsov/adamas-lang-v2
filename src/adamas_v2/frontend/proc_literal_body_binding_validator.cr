@@ -501,6 +501,8 @@ module AdamasV2
         end
       when .return?, .break?, .next?
         statement.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
+      when .exception_handler?
+        walk_proc_exception_handler(statement, diagnostic_prefix)
       else
         walk_proc_expression(statement, diagnostic_prefix)
       end
@@ -536,9 +538,9 @@ module AdamasV2
     ) : Nil
       owner = @exception_handler_owner
       handler_index = handler.ref.index.to_i32
-      unless owner && owner.proc_assignment_route?(handler_index) && handler.children.size >= 2 &&
+      unless owner && owner.authenticated_handler?(handler_index) && handler.children.size >= 2 &&
              owner.proc_body_expression_edge?(handler_index, 0)
-        raise ArgumentError.new("#{diagnostic_prefix}exception handler has no exact assignment owner")
+        raise ArgumentError.new("#{diagnostic_prefix}exception handler has no exact Proc body owner")
       end
 
       walk_proc_handler_body(node_for(handler.children.first), diagnostic_prefix)
@@ -594,12 +596,29 @@ module AdamasV2
       when .call_with_block?
         walk_proc_call_with_block(node, diagnostic_prefix)
       when .exception_handler?
-        raise ArgumentError.new("#{diagnostic_prefix}exception handler requires a complete assignment RHS")
+        walk_proc_exception_handler(node, diagnostic_prefix)
+      when .begin_expression?
+        walk_proc_begin_expression(node, diagnostic_prefix)
       when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?
         # Type operands are not lexical value reads.
       else
         node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
       end
+    end
+
+    private def walk_proc_begin_expression(
+      begin_node : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
+      owner = @exception_handler_owner
+      begin_index = begin_node.ref.index.to_i32
+      body_ref = begin_node.children.first?
+      unless owner && begin_node.kind.begin_expression? && begin_node.children.size == 1 && body_ref &&
+             owner.authenticated_begin_expression?(begin_index) && owner.proc_body_begin_expression?(begin_index)
+        raise ArgumentError.new("#{diagnostic_prefix}BeginExpression has no exact Proc expression owner")
+      end
+
+      walk_proc_handler_body(node_for(body_ref), diagnostic_prefix)
     end
 
     private def walk_proc_call_with_block(

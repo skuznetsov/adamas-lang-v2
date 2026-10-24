@@ -257,14 +257,80 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     proc_body_begin_rescue_text(result, exception_type.span).should eq("ProjectRootUnavailable")
   end
 
-  it "keeps Begin/rescue within a direct local assignment RHS and rejects bounded neighbors" do
+  it "admits a source-owned Begin/rescue expression directly in a typed Proc body" do
+    source = "->(seed : Int32) { begin\nseed\nrescue error : Fault\nerror\nend }"
+    result = proc_body_begin_rescue_parse(source, "direct-proc-begin")
+    tree = proc_body_begin_rescue_tree!(result, "direct-proc-begin")
+
+    proc_node = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_node.children.last)
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+    handler = tree.resolve(body.children.first)
+    handler.kind.exception_handler?.should be_true
+    handler.children.size.should eq(2)
+    proc_body_begin_rescue_text(result, handler.header_span.not_nil!).should eq("begin")
+    proc_body_begin_rescue_text(result, handler.end_span.not_nil!).should eq("end")
+
+    protected_value = tree.resolve(handler.children.first)
+    protected_value.kind.var?.should be_true
+    protected_value.name.should eq("seed")
+    proc_body_begin_rescue_text(result, protected_value.span).should eq("seed")
+
+    rescue_arm = tree.resolve(handler.children.last)
+    rescue_arm.kind.rescue_arm?.should be_true
+    rescue_arm.name.should eq("error")
+    proc_body_begin_rescue_text(result, rescue_arm.name_span.not_nil!).should eq("error")
+    rescue_value = tree.resolve(rescue_arm.children.last)
+    rescue_value.kind.var?.should be_true
+    rescue_value.name.should eq("error")
+    proc_body_begin_rescue_text(result, rescue_value.span).should eq("error")
+  end
+
+  it "admits grouped and nested Begin/rescue assignment values with Proc bindings" do
+    grouped_source = "->(seed : Int32) { value = (begin\nwork\nrescue error : Fault\nerror\nend) }"
+    grouped_result = proc_body_begin_rescue_parse(grouped_source, "grouped-proc-begin-rhs")
+    grouped_tree = proc_body_begin_rescue_tree!(grouped_result, "grouped-proc-begin-rhs")
+    grouped_proc = grouped_tree.nodes.find(&.kind.proc_literal?).not_nil!
+    grouped_body = grouped_tree.resolve(grouped_proc.children.last)
+    assignment = grouped_tree.resolve(grouped_body.children.first)
+    assignment.kind.assign?.should be_true
+    grouped_value = grouped_tree.resolve(assignment.children.last)
+    grouped_value.kind.expressions_paren?.should be_true
+    grouped_handler = grouped_tree.resolve(grouped_value.children.first)
+    grouped_handler.kind.exception_handler?.should be_true
+    grouped_arm = grouped_tree.resolve(grouped_handler.children.last)
+    grouped_arm.name.should eq("error")
+    grouped_error = grouped_tree.resolve(grouped_arm.children.last)
+    grouped_error.kind.var?.should be_true
+    grouped_error.name.should eq("error")
+    proc_body_begin_rescue_text(grouped_result, grouped_error.span).should eq("error")
+
+    nested_source = "->(seed : Int32) { value = begin\nbegin\nwork\nrescue nested : Fault\nnested\nend\nrescue outer : Fault\nouter\nend }"
+    nested_result = proc_body_begin_rescue_parse(nested_source, "nested-proc-begin-rhs")
+    nested_tree = proc_body_begin_rescue_tree!(nested_result, "nested-proc-begin-rhs")
+    nested_proc = nested_tree.nodes.find(&.kind.proc_literal?).not_nil!
+    nested_body = nested_tree.resolve(nested_proc.children.last)
+    nested_assignment = nested_tree.resolve(nested_body.children.first)
+    nested_assignment.kind.assign?.should be_true
+    outer = nested_tree.resolve(nested_assignment.children.last)
+    outer.kind.exception_handler?.should be_true
+    inner = nested_tree.resolve(outer.children.first)
+    inner.kind.exception_handler?.should be_true
+    nested_arm = nested_tree.resolve(inner.children.last)
+    nested_arm.name.should eq("nested")
+    outer_arm = nested_tree.resolve(outer.children.last)
+    outer_arm.name.should eq("outer")
+    nested_tree.resolve(nested_arm.children.last).name.should eq("nested")
+    nested_tree.resolve(outer_arm.children.last).name.should eq("outer")
+  end
+
+  it "keeps unrepresented Proc Begin assignment routes tree-free Unsupported" do
     excluded_sources = [
-      {"direct-proc-begin", "->(seed : Int32) { begin\nwork\nrescue error : Fault\nerror\nend }"},
-      {"grouped-begin-rhs", "->(seed : Int32) { value = (begin\nwork\nrescue error : Fault\nerror\nend) }"},
-      {"nested-begin-rhs", "->(seed : Int32) { value = begin\nbegin\nwork\nrescue nested : Fault\nnested\nend\nrescue outer : Fault\nouter\nend }"},
       {"op-assignment-rhs", "->(seed : Int32) { value = 1; value += begin\nwork\nrescue error : Fault\nerror\nend }"},
       {"nonlocal-assignment-target", "->(seed : Int32) { @value = begin\nwork\nrescue error : Fault\nerror\nend }"},
       {"rescue-arm-named-call", "->(seed : Int32) { value = begin\nwork\nrescue error : Fault\nFileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\")\nend }"},
+      {"method-owned-proc-literal", "def check\n  ->(item : Int32) {\n    begin\n      item\n    rescue\n      0\n    end\n  }\nend\n"},
     ]
 
     excluded_sources.each do |entry|

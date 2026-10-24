@@ -1,8 +1,31 @@
 # Begin/Rescue expression frontier
 
-Status: **VERIFIED within the bounded Begin/Rescue module extraction, refreshed V5 wire/loader epoch, and 12 fixture-local artifact scope.** Final-gate attempt -12 passed all 14 steps; the 73-example focused selection and 143-spec / 1,732-example roster had zero failures, errors, or pending examples. Root independently audited the raw receipts and source snapshot and returned **ROBUST** for this scope. The earlier bounded-syntax packet remains immutable historical evidence; this result does not establish a clean-HEAD production census or production VerifiedView provenance.
+Status: **VERIFIED within the bounded common Begin syntax, source-ownership,
+Proc-binding, and regression scope.** Root-audited retry02 passed 3,746 examples
+with zero failures, errors, or pending, and the exact 22-file format check
+passed. See the current evidence in the [common exception SDD](COMMON_EXCEPTION_HANDLER_SDD.md#begin-as-a-common-expression-atom).
+The earlier full-01 failure is retained as historical evidence; its four stale
+test expectations were corrected in the retry. This does not establish
+exception runtime semantics, native lowering, source closure, or bootstrap.
 
-The extraction moves existing protected-expression and rescue-Return callbacks into a private helper. It preserves the admitted grammar, source-owner checks, diagnostics, and node spans. The next separate frontier is a clean-HEAD production census and full-roster capture immediately after the coherent module-and-epoch commit.
+## Historical module extraction (bounded V5 epoch)
+
+At the earlier bounded module-extraction epoch, final-gate attempt -12 passed its 14 steps, including a 73-example focus and a 143-spec / 1,732-example roster with no failures, errors, or pending examples; root audited that epoch as ROBUST within its fixture-local artifact scope. That extraction moved protected-expression and rescue-Return callbacks into a private helper while preserving the then-admitted grammar, source-owner checks, diagnostics, and spans. Its then-next frontier was a clean-HEAD production census and full-roster capture after the module-and-epoch commit; that historical next step is superseded by the current candidate and its full retry02 above. The earlier failed full-01 remains historical. The old result does not establish current candidate behavior, clean-HEAD census, or production VerifiedView provenance.
+
+## Supersession note: shared expression continuation (2026-10-24; retry02 passed)
+
+The bounded routes below are historical and are no longer the exhaustive
+parser-entry contract. The current candidate treats `begin` as a common
+expression atom, using the caller's actual body context and continuation; the
+common exception SDD records the node, span, ownership, lineage, and measured
+status contract. Pair05 observed 22 Complete/Pin-accepted, 6
+Unsupported/Pin-accepted, and 2 Rejected/Pin-syntax-error rows. This is
+parser-status evidence, not AST parity. An isolated 159-example focused gate passed on an earlier `14afd94`-based
+mirror; it is not an integrated root focus. The first integrated full-01
+attempt failed on four stale test expectations; the corrected root retry02 passed
+3,746 examples with zero failures, errors, or pending, and the exact 22-file
+format check passed. See the current contract, bindings, and receipt in
+[the common exception SDD](COMMON_EXCEPTION_HANDLER_SDD.md#begin-as-a-common-expression-atom).
 
 ## Historical bounded syntax and source-ownership baseline
 
@@ -103,4 +126,4 @@ Gate -12 passed all 14 steps, including format, the eight-spec focused selection
 
 Attempts -09 and -10 remain immutable FAIL records: -09 used a stale 26,261-byte map-size expectation; -10 compared the capture's sorted ASCII tree-digest domain with ordinary wire UTF-8. Attempt -11 also remains FAIL: its held-77 guard child exited 0 and produced the expected 611-byte output, but the finalizer classified it against the immediate 80-kind predecessor map; steps 13–14 did not run. Gate -12 corrected only those held-77 finalizer fields and kept ordinary wire UTF-8 and the oracle/kernel/roster unchanged. Its secondary launcher exited 2 after the supervised child passed because it caught its own `SystemExit(0)`; this launcher error does not change the independently audited child result, and the gate was not rerun.
 
-**Next frontier:** after this module-and-epoch unit is atomically committed, run and audit the clean-HEAD production census and full-roster capture. That separate census remains pending and is not implied by this module verification. The claim also does not establish exception runtime behavior, native lowering, full Crystal compatibility, Pin AST equality, or S1/bootstrap. If callback behavior or source/map binding diverges, restore the helper extraction and its source/map/fixture epoch coherently; retain the historical bounded-syntax packet and unrelated work.
+**Historical next frontier (superseded):** after that module-and-epoch unit was atomically committed, run and audit the clean-HEAD production census and full-roster capture. That separate census was not implied by the module verification. The current candidate status and retry02 evidence are recorded above; full-01 is only the retained failed attempt. The claim also does not establish exception runtime behavior, native lowering, full Crystal compatibility, Pin AST equality, or S1/bootstrap. If callback behavior or source/map binding diverges, restore the helper extraction and its source/map/fixture epoch coherently; retain the historical bounded-syntax packet and unrelated work.
