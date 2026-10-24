@@ -830,9 +830,26 @@ names; it does not establish whole-source AST parity. The project-scoped nominal
 budget, legacy-preservation, and recorded-suite scope** ([SDD](docs/PROJECT_NOMINAL_SDD.md),
 [plan](docs/PROJECT_NOMINAL_IMPLEMENTATION_PLAN.md),
 [evidence packet](.landmark/evidence/project-nominal-index.json)). It does not
-add project-wide name/type resolution. Separately, the ProductCompiler command
-path is **VERIFIED only** for its exact fixed-manifest two-unit debug witness,
-checked-overflow trap, and typed refusal controls ([evidence packet](.landmark/evidence/product-compiler-cli.json)).
+add project-wide name/type resolution. The earlier aggregate ProductCompiler
+CLI packet is a historical **FAIL** ([packet](.landmark/evidence/product-compiler-cli.json));
+it is not current verification. The reconstructed run-05 below is **VERIFIED
+only** for its fixed-manifest CLI-plumbing scope. It exercised nine stages on frozen source
+`0bfd00780e4db1a54ae332b4b21533e26ada3192`: CLI build succeeded; the PATH
+shim baseline returned 97 and remained unchanged after CLI compilation; the
+supported two-file compile and silent run succeeded; root and dependency
+`puts` were refused as `UnresolvedImplicitCall`; a missing project root was
+refused as `ProjectRootUnavailable`; and checked-overflow compilation
+succeeded while execution ended with `-5` (`SIGTRAP`). The positive run
+emitted no output and records `value_claim: null`, so this establishes CLI
+plumbing only, not an arithmetic value. All three refusals produced no output
+or staging. The lifecycle audit records unchanged inputs, absent owned process
+groups, clear `lsof`, and an empty owned runtime. Earlier failed preflights
+remain historical; run-05 is the reconstructed successful gate. See the [run-05 receipt](</opt/mldata_ssd/adamas-v2/product-compiler-cli-refresh-20261024-01/runs/run-05/receipt.json>)
+(SHA-256 `8dc10ec909746d9e0fcde103e03f2176a1588d508e095ce342024c7fbfced60f`),
+[root output audit](</opt/mldata_ssd/adamas-v2/product-compiler-cli-refresh-20261024-01/root-run-05-output-audit.json>)
+(SHA-256 `e64e9c2fe00dfd7c1975eb1b6af86e301e7ffb9ba0bffbf9741b21783cc70468`),
+and [root lifecycle audit](</opt/mldata_ssd/adamas-v2/product-compiler-cli-refresh-20261024-01/root-run-05-lifecycle-audit.json>)
+(SHA-256 `a40da10a9bfa37ec640297a705b3640d7dd60ec8983f319657a1d2422e52fd17`).
 General-purpose CLI/project semantics, full Crystal compatibility, and S1
 remain open.
 

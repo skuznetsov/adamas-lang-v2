@@ -333,12 +333,32 @@ passed 79 specs / 1,233 examples and format07 passed the exact seven-path
 check at their recorded stable bindings. The [B3 packet](.landmark/evidence/project-native-emission.json)
 binds source/fixture hashes, receipts, the four expected same-policy process
 denials, and historical failure lineage. This internal API is not itself a
-multi-unit CLI. A separate ProductCompiler command path is **VERIFIED only**
-for the fixed-manifest two-unit debug compile/silent-run witness, one checked
-overflow trap witness, and typed refusal controls in the [Product CLI packet](.landmark/evidence/product-compiler-cli.json).
-Neither result establishes release-mode runtime, general require
-initialization/cycle semantics, broad graph execution, full Crystal
-compatibility, or `S1`.
+multi-unit CLI. The earlier aggregate ProductCompiler CLI packet is a
+historical **FAIL** ([packet](.landmark/evidence/product-compiler-cli.json));
+it is not current verification. The reconstructed run-05 below is **VERIFIED
+only** for its fixed-manifest CLI-plumbing scope. Neither result establishes
+release-mode runtime, general require initialization/cycle semantics, broad
+graph execution, full Crystal compatibility, or `S1`.
+
+The reconstructed real-CLI plumbing refresh is **VERIFIED only within its
+fixed-manifest, nine-stage scope** on frozen source
+`0bfd00780e4db1a54ae332b4b21533e26ada3192`: CLI build succeeded; the PATH
+shim baseline returned 97 and remained unchanged after CLI compilation; the
+supported two-file compile and silent run succeeded; root and dependency
+`puts` were refused as `UnresolvedImplicitCall`; a missing project root was
+refused as `ProjectRootUnavailable`; and checked-overflow compilation
+succeeded while execution ended with `-5` (`SIGTRAP`). The positive run
+emitted no output and records `value_claim: null`, so this establishes CLI
+plumbing only, not an arithmetic value or bootstrap. All three refusals
+produced no output or staging. The lifecycle audit records unchanged inputs,
+absent owned process groups, clear `lsof`, and an empty owned runtime. Earlier
+failed preflights remain historical; run-05 is the reconstructed successful
+gate. See the [run-05 receipt](</opt/mldata_ssd/adamas-v2/product-compiler-cli-refresh-20261024-01/runs/run-05/receipt.json>)
+(SHA-256 `8dc10ec909746d9e0fcde103e03f2176a1588d508e095ce342024c7fbfced60f`),
+[root output audit](</opt/mldata_ssd/adamas-v2/product-compiler-cli-refresh-20261024-01/root-run-05-output-audit.json>)
+(SHA-256 `e64e9c2fe00dfd7c1975eb1b6af86e301e7ffb9ba0bffbf9741b21783cc70468`),
+and [root lifecycle audit](</opt/mldata_ssd/adamas-v2/product-compiler-cli-refresh-20261024-01/root-run-05-lifecycle-audit.json>)
+(SHA-256 `a40da10a9bfa37ec640297a705b3640d7dd60ec8983f319657a1d2422e52fd17`).
 
 A separate bounded native slice executes source-owned methods called through
 explicit fresh class owners: each owner has one direct public zero-argument
