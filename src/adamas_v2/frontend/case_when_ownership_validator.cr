@@ -114,39 +114,69 @@ module AdamasV2
 
       prior_end = expression_consumed_end(children.first)
       raise ArgumentError.new("Case subject has no authenticated consumed extent") unless prior_end
-      arms.each do |arm|
-        unless arm.span.start_byte > prior_end && gap_has_line_break?(prior_end, arm.span.start_byte)
-          raise ArgumentError.new("Case subject and arms require source-owned line separators")
+      previous_empty_anchor = false
+      arms.each_with_index do |arm, index|
+        if index == 0
+          unless arm.span.start_byte > prior_end && gap_has_line_break?(prior_end, arm.span.start_byte)
+            raise ArgumentError.new("Case subject and arms require source-owned line separators")
+          end
+        elsif arm.span.start_byte == prior_end
+          raise ArgumentError.new("adjacent Case arms require an authenticated empty-body anchor") unless previous_empty_anchor
+        elsif arm.span.start_byte > prior_end
+          unless gap_has_line_break?(prior_end, arm.span.start_byte)
+            raise ArgumentError.new("Case subject and arms require source-owned line separators")
+          end
+        else
+          raise ArgumentError.new("Case arms must be ordered after their preceding source extent")
         end
-        prior_end = when_arm_consumed_end(arm)
-        raise ArgumentError.new("WhenArm has no authenticated consumed extent") unless prior_end
+
+        body = when_arm_body(arm)
+        if body && body.children.empty?
+          stop_start, stop_word = following_when_stop(children, index, arms.size, optional_else, ending)
+          unless valid_empty_when_anchor?(body, stop_start, stop_word)
+            raise ArgumentError.new("empty WhenBody must anchor at its immediate Case delimiter")
+          end
+          prior_end = stop_start
+          previous_empty_anchor = true
+        else
+          prior_end = when_arm_consumed_end(arm)
+          raise ArgumentError.new("WhenArm has no authenticated consumed extent") unless prior_end
+          previous_empty_anchor = false
+        end
       end
       if optional_else
         else_arm = children.last
-        unless else_arm.span.start_byte > prior_end && gap_has_line_break?(prior_end, else_arm.span.start_byte)
+        unless (else_arm.span.start_byte > prior_end && gap_has_line_break?(prior_end, else_arm.span.start_byte)) ||
+               (previous_empty_anchor && else_arm.span.start_byte == prior_end)
           raise ArgumentError.new("Case ElseArm must follow its WhenArm children on a new line")
         end
         prior_end = statement_container_consumed_end(else_arm)
         raise ArgumentError.new("ElseArm has no authenticated consumed extent") unless prior_end
+        previous_empty_anchor = false
       end
-      unless prior_end < ending.start_byte && gap_has_line_break?(prior_end, ending.start_byte)
+      unless (prior_end < ending.start_byte && gap_has_line_break?(prior_end, ending.start_byte)) ||
+             (previous_empty_anchor && prior_end == ending.start_byte)
         raise ArgumentError.new("Case requires a line separator before its closing end")
       end
     end
 
     private def validate_when_arm!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       header_end = children[0]?.try { |header| when_header_consumed_end(header) }
-      body_start = children[1]?.try(&.span.start_byte)
-      inline_then = if header_end && body_start
-                      inline_then_gap?(header_end, body_start)
-                    else
-                      false
-                    end
+      body = children[1]?
+      body_start = body.try(&.span.start_byte)
+      body_empty = body.try { |candidate| candidate.children.empty? } == true
+      inline_then = header_end && body_start ? inline_then_gap?(header_end, body_start) : false
+      multiline_then = header_end && body_start ? multiline_then_gap?(header_end, body_start) : false
+      ordinary_gap = header_end && body_start ? gap_has_line_break?(header_end, body_start) : false
+      valid_body_gap = if body_empty
+                         ordinary_gap || multiline_then
+                       else
+                         ordinary_gap || (inline_then && body.try(&.children.size) == 1) || multiline_then
+                       end
       unless header_end && plain_wrapper?(node) && children.size == 2 && children[0].kind.when_header? &&
              children[1].kind.when_body? && node.span.start_byte == children[0].span.start_byte &&
              node.span.end_byte == children[1].span.end_byte &&
-             (gap_has_line_break?(header_end, children[1].span.start_byte) ||
-             (inline_then && children[1].children.size == 1))
+             valid_body_gap
         raise ArgumentError.new("WhenArm requires one source-owned WhenHeader and following WhenBody")
       end
     end
@@ -177,8 +207,15 @@ module AdamasV2
     end
 
     private def validate_statement_body!(node : SyntaxNode, children : Array(SyntaxNode), label : String) : Nil
-      unless plain_wrapper?(node) && !children.empty? &&
-             node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
+      if children.empty?
+        unless plain_wrapper?(node) && node.span.start_byte == node.span.end_byte
+          raise ArgumentError.new("#{label} empty body must be an unadorned zero-width source anchor")
+        end
+        return
+      end
+
+      unless plain_wrapper?(node) && node.span.start_byte == children.first.span.start_byte &&
+             node.span.end_byte == children.last.span.end_byte &&
              children.all? { |child| case_statement_node?(child.kind) }
         raise ArgumentError.new("#{label} requires one or more admitted direct statements")
       end
@@ -190,18 +227,22 @@ module AdamasV2
       inline_gap = keyword && !children.empty? &&
                    @layout.skip_horizontal_only(keyword.end_byte, children.first.span.start_byte) ==
                    children.first.span.start_byte
+      valid_children = if children.empty?
+                         keyword && node.span.end_byte == keyword.end_byte
+                       else
+                         keyword && node.span.end_byte == children.last.span.end_byte &&
+                           keyword.end_byte < children.first.span.start_byte &&
+                           (gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) ||
+                             (inline_gap && children.size == 1)) &&
+                           children.all? { |child| case_statement_node?(child.kind) }
+                       end
       unless node.name.nil? && node.value.nil? && node.call_form.nil? && !node.path_is_absolute &&
              !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-             node.integer_literal.nil? && keyword && !children.empty? &&
-             keyword.start_byte == node.span.start_byte && @layout.keyword_span_matches?(keyword, "else") &&
-             node.span.end_byte == children.last.span.end_byte &&
-             keyword.end_byte < children.first.span.start_byte &&
-             (gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) ||
-             (inline_gap && children.size == 1)) &&
-             children.all? { |child| case_statement_node?(child.kind) }
-        raise ArgumentError.new("ElseArm requires its exact else token and nonempty direct statements")
+             node.integer_literal.nil? && keyword && keyword.start_byte == node.span.start_byte &&
+             @layout.keyword_span_matches?(keyword, "else") && valid_children
+        raise ArgumentError.new("ElseArm requires its exact else token and admitted direct statements")
       end
-      validate_statement_gaps!(children, "ElseArm")
+      validate_statement_gaps!(children, "ElseArm") unless children.empty?
     end
 
     private def inline_then_gap?(start_byte : Int64, finish_byte : Int64) : Bool
@@ -209,6 +250,28 @@ module AdamasV2
       return false unless then_start && then_start + "then".bytesize <= finish_byte &&
                           @layout.keyword_matches_at?(then_start, "then")
       @layout.skip_horizontal_only(then_start + "then".bytesize, finish_byte) == finish_byte
+    end
+
+    private def multiline_then_gap?(start_byte : Int64, finish_byte : Int64) : Bool
+      then_start = @layout.skip_horizontal_only(start_byte, finish_byte)
+      return false unless then_start && then_start + "then".bytesize <= finish_byte &&
+                          @layout.keyword_matches_at?(then_start, "then")
+      trivia_start = then_start + "then".bytesize
+      return false unless @layout.skip_complete_syntax_trivia(trivia_start, finish_byte) == finish_byte
+      contains_line_break?(trivia_start, finish_byte)
+    end
+
+    private def contains_line_break?(start_byte : Int64, finish_byte : Int64) : Bool
+      cursor = start_byte
+      while cursor < finish_byte
+        byte = @revision.byte_at(cursor)
+        return true if byte == 0x0a_u8
+        if byte == 0x0d_u8 && cursor + 1 < finish_byte && @revision.byte_at(cursor + 1) == 0x0a_u8
+          return true
+        end
+        cursor += 1
+      end
+      false
     end
 
     private def validate_statement_gaps!(children : Array(SyntaxNode), label : String) : Nil
@@ -237,11 +300,50 @@ module AdamasV2
       return nil unless arm.kind.when_arm? && arm.children.size == 2
       body = node_for(arm.children[1])
       return nil unless body && body.kind.when_body? && body.span.end_byte == arm.span.end_byte
+      return body.span.start_byte if body.children.empty? && body.span.start_byte == body.span.end_byte
       statement_container_consumed_end(body)
     end
 
+    private def when_arm_body(arm : SyntaxNode) : SyntaxNode?
+      return nil unless arm.kind.when_arm? && arm.children.size == 2
+      body = node_for(arm.children[1])
+      body if body && body.kind.when_body?
+    end
+
+    private def following_when_stop(
+      children : Array(SyntaxNode),
+      arm_index : Int32,
+      arm_count : Int32,
+      optional_else : Bool,
+      ending : SourceSpan,
+    ) : Tuple(Int64, String)
+      if arm_index + 1 < arm_count
+        {children[arm_index + 2].span.start_byte, "when"}
+      elsif optional_else
+        {children.last.span.start_byte, "else"}
+      else
+        {ending.start_byte, "end"}
+      end
+    end
+
+    private def valid_empty_when_anchor?(body : SyntaxNode, offset : Int64, word : String) : Bool
+      body.span.start_byte == offset && body.span.end_byte == offset &&
+        @layout.keyword_matches_at?(offset, word)
+    end
+
     private def statement_container_consumed_end(container : SyntaxNode) : Int64?
-      return nil if container.children.empty?
+      if container.children.empty?
+        if container.kind.when_body?
+          return container.span.start_byte if container.span.start_byte == container.span.end_byte
+        elsif container.kind.else_arm?
+          keyword = container.name_span
+          return keyword.end_byte if keyword &&
+                                     keyword.start_byte == container.span.start_byte &&
+                                     keyword.end_byte == container.span.end_byte &&
+                                     @layout.keyword_span_matches?(keyword, "else")
+        end
+        return nil
+      end
       first = node_for(container.children.first)
       last = node_for(container.children.last)
       return nil unless first && last && last.span.end_byte == container.span.end_byte

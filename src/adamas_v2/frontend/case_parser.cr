@@ -107,22 +107,30 @@ module AdamasV2
       then_keyword = @session.current_token
       if then_keyword && then_keyword.kind.keyword? && then_keyword.value == "then"
         @session.consume_item
-        body_statements = parse_inline_case_body(
-          context,
-          statements,
-          loop_transfers_authorized,
-          "when arm",
-          "then requires one same-line statement"
-        )
+        if consume_optional_line_breaks(
+             context,
+             symbol_expression_entry: true,
+             initial_symbol_expression_entry: true,
+           )
+          body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
+        else
+          body_statements = parse_inline_case_body(
+            context,
+            statements,
+            loop_transfers_authorized,
+            "when arm",
+            "then requires one same-line statement or a line break"
+          )
+        end
       else
         consume_required_line_breaks!(context, "when header requires a line break before its body", symbol_expression_entry: true)
         body_statements = parse_arm_body(context, statements, loop_transfers_authorized)
       end
-      if body_statements.empty?
-        item = @session.current_item
-        @session.unsupported(item ? item.span : @session.eof_span, "empty when bodies are outside the case slice")
-      end
-      body = statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
+      body = if body_statements.empty?
+               empty_statement_body_node(SyntaxNodeKind::WhenBody)
+             else
+               statement_body_node(SyntaxNodeKind::WhenBody, body_statements)
+             end
       @session.append(
         SyntaxNodeKind::WhenArm,
         @session.source_span(keyword.span.start_byte, @session.span_for(body).end_byte),
@@ -175,14 +183,13 @@ module AdamasV2
           "else requires one same-line statement or a line break"
         )
       end
-      if body_statements.empty?
-        item = @session.current_item
-        @session.unsupported(item ? item.span : @session.eof_span, "empty else bodies are outside the case slice")
-      end
       body = body_statements
       @session.append(
         SyntaxNodeKind::ElseArm,
-        @session.source_span(keyword.span.start_byte, @session.span_for(body.last).end_byte),
+        @session.source_span(
+          keyword.span.start_byte,
+          body.empty? ? keyword.span.end_byte : @session.span_for(body.last).end_byte
+        ),
         children: body,
         name_span: keyword.span
       )
@@ -311,6 +318,12 @@ module AdamasV2
         @session.source_span(@session.span_for(statements.first).start_byte, @session.span_for(statements.last).end_byte),
         children: statements
       )
+    end
+
+    private def empty_statement_body_node(kind : SyntaxNodeKind) : NodeRef
+      item = @session.current_item
+      anchor = item ? item.span.start_byte : @session.eof_span.start_byte
+      @session.append(kind, @session.source_span(anchor, anchor), children: [] of NodeRef)
     end
 
     private def consume_required_line_breaks!(

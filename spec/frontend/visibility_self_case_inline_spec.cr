@@ -585,6 +585,6 @@ describe "visibility-wrapped self Case with inline arm statements" do
         [first_else_statement, second_else_statement, forged_else_arm]
       )
     end
-    else_error.message.should eq("ElseArm requires its exact else token and nonempty direct statements")
+    else_error.message.should eq("ElseArm requires its exact else token and admitted direct statements")
   end
 end

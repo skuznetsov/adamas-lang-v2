@@ -449,6 +449,39 @@ describe "ordinary method-body case/when public RED" do
   end
 end
 
+private def assert_case_empty_when_fixture_topology(source : String, tree : AdamasV2::SyntaxTree) : Nil
+  cases = tree.nodes.select(&.kind.case?)
+  cases.size.should eq(1)
+  case_node = cases.first
+  arms = case_node.children[1..].map { |ref| tree.resolve(ref) }.select(&.kind.when_arm?)
+  arms.size.should eq(2)
+  empty_arm, following_arm = arms
+  empty_header = tree.resolve(empty_arm.children[0])
+  empty_body = tree.resolve(empty_arm.children[1])
+  empty_header.kind.should eq(AdamasV2::SyntaxNodeKind::WhenHeader)
+  empty_body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody)
+  empty_body.children.should be_empty
+  empty_body.span.start_byte.should eq(empty_body.span.end_byte)
+  empty_body.span.start_byte.should eq(following_arm.span.start_byte)
+  case_when_source_slice(source, empty_body.span).should eq("")
+  case_when_source_slice(source, following_arm.span)[0, 4].should eq("when")
+  empty_arm.span.end_byte.should eq(empty_body.span.start_byte)
+end
+
+private def assert_case_empty_else_fixture_topology(source : String, tree : AdamasV2::SyntaxTree) : Nil
+  case_node = tree.nodes.find(&.kind.case?).not_nil!
+  else_arm = tree.resolve(case_node.children.last)
+  else_arm.kind.should eq(AdamasV2::SyntaxNodeKind::ElseArm)
+  else_arm.children.should be_empty
+  keyword = else_arm.name_span.not_nil!
+  else_arm.span.start_byte.should eq(keyword.start_byte)
+  else_arm.span.end_byte.should eq(keyword.end_byte)
+  case_when_source_slice(source, keyword).should eq("else")
+  ending = case_node.end_span.not_nil!
+  case_when_source_slice(source, ending).should eq("end")
+  case_node.span.end_byte.should eq(ending.end_byte)
+end
+
 describe "the captured Case/When partition with current if/else promotion" do
   it "matches all fourteen immutable rows and source-owned diagnostics" do
     fixture = JSON.parse(File.read("spec/frontend/fixtures/case_when_candidate_statuses.json"))
@@ -470,7 +503,9 @@ describe "the captured Case/When partition with current if/else promotion" do
       captured_observed[captured_status] += 1
       promoted_if_unless = row["name"].as_s == "if_unless_return_preservation"
       promoted_case_assignment = row["name"].as_s == "case_in_assignment_value_boundary"
-      expected_status = promoted_if_unless || promoted_case_assignment ? "Complete" : captured_status
+      promoted_empty_when = row["name"].as_s == "empty_when_body_before_next_arm"
+      promoted_empty_else = row["name"].as_s == "explicit_empty_else_body"
+      expected_status = promoted_if_unless || promoted_case_assignment || promoted_empty_when || promoted_empty_else ? "Complete" : captured_status
       observed[expected_status] += 1
       issue_detail = if issue = result.issue
                        range = issue.range
@@ -494,6 +529,12 @@ describe "the captured Case/When partition with current if/else promotion" do
           diagnostic["anchor"].as_s.should eq("case")
           diagnostic["message"].as_s.should eq("keyword expression is outside the method expression slice")
           assert_case_assignment_promotion_topology(source, result.tree.not_nil!)
+        elsif promoted_empty_when
+          captured_status.should eq("Unsupported")
+          assert_case_empty_when_fixture_topology(source, result.tree.not_nil!)
+        elsif promoted_empty_else
+          captured_status.should eq("Unsupported")
+          assert_case_empty_else_fixture_topology(source, result.tree.not_nil!)
         end
         next
       end
@@ -519,7 +560,7 @@ describe "the captured Case/When partition with current if/else promotion" do
     end
 
     captured_observed.should eq({"Complete" => 5, "Unsupported" => 8, "Rejected" => 1})
-    observed.should eq({"Complete" => 7, "Unsupported" => 6, "Rejected" => 1})
+    observed.should eq({"Complete" => 9, "Unsupported" => 4, "Rejected" => 1})
     pin_observed.should eq({"Accepted" => 11, "Rejected" => 3})
   end
 end
