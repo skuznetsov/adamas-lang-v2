@@ -717,9 +717,9 @@ module AdamasV2
       true
     end
 
-    # Common type unions use horizontal trivia around each separator. Check
-    # only the gaps between arms so multiline syntax contained within an arm
-    # remains independent of the separator grammar.
+    # Common type unions permit line breaks after the separator, but not
+    # before it. Check each side of the source-owned pipe independently so
+    # multiline syntax contained within an arm remains independent.
     def valid_common_type_union_separator_gaps?(children : Array(SyntaxNode)) : Bool
       return false if children.size < 2
 
@@ -727,7 +727,11 @@ module AdamasV2
         next if index == children.size - 1
 
         following = children[index + 1]
-        return false unless line_terminator_free?(child.span.end_byte, following.span.start_byte)
+        pipe = skip_complete_syntax_trivia(child.span.end_byte, following.span.start_byte)
+        return false unless pipe && pipe < following.span.start_byte && @revision.byte_at(pipe) == '|'.ord.to_u8
+        return false if pipe + 1 < following.span.start_byte && @revision.byte_at(pipe + 1) == '|'.ord.to_u8
+        return false unless line_terminator_free?(child.span.end_byte, pipe)
+        return false unless skip_complete_syntax_trivia(pipe + 1, following.span.start_byte) == following.span.start_byte
       end
 
       true

@@ -32,12 +32,13 @@ private def union_type_syntax_assert_span(
   source : String,
   node : AdamasV2::SyntaxNode,
   expected : String,
+  expected_start_byte : Int64? = nil,
 ) : Nil
   node.span.validate_for!(tree.revision)
   union_type_syntax_text(tree, node).should eq(expected)
   node.span.end_byte.should eq(node.span.start_byte + expected.bytesize)
   source.index(expected).should_not be_nil
-  node.span.start_byte.should eq(source.index(expected).not_nil!.to_i64)
+  node.span.start_byte.should eq(expected_start_byte || source.index(expected).not_nil!.to_i64)
 end
 
 private def union_type_syntax_assert_union(
@@ -46,15 +47,20 @@ private def union_type_syntax_assert_union(
   union_text : String,
   arm_texts : Array(String),
   arm_kinds : Array(String),
+  arm_start_bytes : Array(Int64)? = nil,
 ) : AdamasV2::SyntaxNode
   union = union_type_syntax_expect_node(tree, "UnionType", union_text)
   union_type_syntax_assert_span(tree, source, union, union_text)
   union.children.size.should eq(arm_texts.size)
   arm_texts.size.should eq(arm_kinds.size)
+  if starts = arm_start_bytes
+    starts.size.should eq(arm_texts.size)
+  end
   arm_texts.each_with_index do |arm_text, index|
     arm = tree.resolve(union.children[index])
     arm.kind.to_s.should eq(arm_kinds[index])
-    union_type_syntax_assert_span(tree, source, arm, arm_text)
+    start_byte = arm_start_bytes ? arm_start_bytes.not_nil![index] : nil
+    union_type_syntax_assert_span(tree, source, arm, arm_text, start_byte)
   end
   union
 end
@@ -79,6 +85,25 @@ private def union_type_syntax_expect_unsupported(case_id : String, source : Stri
   result = union_type_syntax_result(case_id, source)
   result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
   result.tree.should be_nil
+end
+
+private def union_type_syntax_expect_rejected(
+  case_id : String,
+  source : String,
+  expected_issue_start : Int64? = nil,
+  expected_issue_end : Int64? = nil,
+) : Nil
+  result = union_type_syntax_result(case_id, source)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+  result.tree.should be_nil
+
+  if start_byte = expected_issue_start
+    issue = result.issue.not_nil!
+    span = issue.range.as?(AdamasV2::SourceSpan).not_nil!
+    span.validate_for!(result.revision)
+    span.start_byte.should eq(start_byte)
+    span.end_byte.should eq(expected_issue_end.not_nil!)
+  end
 end
 
 describe "measured union and grouped type syntax" do
@@ -118,6 +143,94 @@ describe "measured union and grouped type syntax" do
     union.ref.should eq(union_type_syntax_assert_union(tree, source, "Int32 | String", ["Int32", "String"], ["Path", "Path"]).ref)
     signature.children.last.should eq(union.ref)
     method.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["MethodSignature", "MethodBody"])
+  end
+
+  it "continues a root TypeAlias Union after the pipe while retaining ordered arm spans" do
+    source = "alias UnionRoot = Path |\n  String\n"
+    tree = union_type_syntax_complete(union_type_syntax_result("root_alias_pipe_newline", source)).not_nil!
+    declaration = tree.nodes.find { |node| node.kind.to_s == "TypeAlias" }.not_nil!
+    declaration.children.size.should eq(2)
+    union_type_syntax_assert_union(
+      tree,
+      source,
+      "Path |\n  String",
+      ["Path", "String"],
+      ["Path", "Path"]
+    ).ref.should eq(tree.resolve(declaration.children.last).ref)
+  end
+
+  it "continues a private module TypeAlias across a comment and line break" do
+    source = "module UnionOwner\n  private alias Local = Path | # continue\n    String\nend\n"
+    tree = union_type_syntax_complete(union_type_syntax_result("private_module_alias_pipe_comment", source)).not_nil!
+    declaration = tree.nodes.find { |node| node.kind.to_s == "TypeAlias" }.not_nil!
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.children.should eq([declaration.ref])
+    wrapper.visibility.to_s.downcase.should eq("private")
+    union = tree.resolve(declaration.children.last)
+    union_type_syntax_assert_union(
+      tree,
+      source,
+      "Path | # continue\n    String",
+      ["Path", "String"],
+      ["Path", "Path"]
+    ).ref.should eq(union.ref)
+  end
+
+  it "continues multiline unions in formal and result type slots" do
+    formal_source = "def run(value : Path |\n\n  String)\n  value\nend\n"
+    formal_tree = union_type_syntax_complete(union_type_syntax_result("formal_pipe_blank_lines", formal_source)).not_nil!
+    formal = formal_tree.nodes.find { |node| node.kind.to_s == "MethodParameter" && node.name == "value" }.not_nil!
+    formal_type = formal_tree.resolve(formal.children.first)
+    union_type_syntax_assert_union(
+      formal_tree,
+      formal_source,
+      "Path |\n\n  String",
+      ["Path", "String"],
+      ["Path", "Path"]
+    ).ref.should eq(formal_type.ref)
+
+    result_source = "def run(value : Path) : Path | # result continuation\n  String\n  value\nend\n"
+    result_tree = union_type_syntax_complete(union_type_syntax_result("result_pipe_comment_line", result_source)).not_nil!
+    function = result_tree.resolve(result_tree.root)
+    signature = result_tree.resolve(function.children.first)
+    result_type = result_tree.resolve(signature.children.last)
+    union_type_syntax_assert_union(
+      result_tree,
+      result_source,
+      "Path | # result continuation\n  String",
+      ["Path", "String"],
+      ["Path", "Path"],
+      [
+        result_source.index("Path | # result continuation\n  String").not_nil!.to_i64,
+        result_source.index("String").not_nil!.to_i64,
+      ]
+    ).ref.should eq(result_type.ref)
+  end
+
+  it "rejects missing union arms and semicolons without publishing a partial tree" do
+    union_type_syntax_expect_rejected(
+      "alias_missing_union_rhs",
+      "alias Broken = Path |\n",
+      22_i64,
+      22_i64
+    )
+    union_type_syntax_expect_rejected(
+      "alias_next_declaration_is_not_a_union_arm",
+      "alias Broken = Path |\nalias Next = String\n"
+    )
+    union_type_syntax_expect_rejected(
+      "alias_semicolon_after_union_pipe",
+      "alias UnionSemicolon = Path |; String\n",
+      29_i64,
+      30_i64
+    )
+  end
+
+  it "does not move a union pipe across a line break before the separator" do
+    union_type_syntax_expect_unsupported(
+      "alias_newline_before_pipe",
+      "alias UnionBefore = Path\n  | String\n"
+    )
   end
 
   it "admits direct private and protected result Union wrappers already owned by the nominal corridor" do

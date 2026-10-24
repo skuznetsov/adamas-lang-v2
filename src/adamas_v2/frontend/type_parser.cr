@@ -152,7 +152,7 @@ module AdamasV2
         break unless separator && separator.kind.pipe?
 
         @session.consume_item
-        @session.skip_horizontal_and_comments
+        skip_union_continuation_trivia
         arms << parse_suffixed(description)
       end
 
@@ -174,6 +174,17 @@ module AdamasV2
         @session.source_span(first_span.start_byte, last_span.end_byte),
         children: children
       )
+    end
+
+    # A union arm may continue after its pipe. Newlines are admitted only on
+    # this side of the separator; the required next type still owns any
+    # missing-arm or non-trivia token error.
+    private def skip_union_continuation_trivia : Nil
+      while item = @session.current_item
+        trivia = item.as?(ParseTrivia)
+        break unless trivia && trivia.kind.newline?
+        @session.consume_item
+      end
     end
 
     private def parse_suffixed(description : String) : NodeRef

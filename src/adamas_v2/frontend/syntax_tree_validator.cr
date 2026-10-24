@@ -406,7 +406,7 @@ module AdamasV2
         if node.kind.union_type? && !is_a_union_type_target?(node, owner_index)
           union_children = node.children.map { |child| @nodes[child.index.to_i32] }
           unless @layout.valid_common_type_union_separator_gaps?(union_children)
-            raise ArgumentError.new("common type Union separators must not cross a line terminator")
+            raise ArgumentError.new("common type Union separators must not cross a line terminator before the pipe")
           end
         end
         root_path_only_nilable = index == @root.index.to_i32 && node.kind.nilable_type? && path_through_nilable?(index)

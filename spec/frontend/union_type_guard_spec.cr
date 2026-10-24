@@ -910,22 +910,54 @@ describe "UnionType/GroupedType ownership guards" do
     tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
   end
 
-  it "rejects a result Union forgery when either separator gap contains a newline" do
+  it "rejects a result Union separator newline before the pipe" do
     donor = "class C\n  def f() : Int32 | String\n  end\nend\n"
-    [donor.sub(" |", "\n|"), donor.sub("| ", "|\n")].each_with_index do |source, index|
-      source.bytesize.should eq(donor.bytesize)
-      _revision, parsed = union_type_guard_parse(source, "nominal-result-union-newline-gap-parser-#{index}")
-      parsed.status.should_not eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-      parsed.issue.should_not be_nil
-      parsed.tree.should be_nil
+    source = donor.sub(" |", "\n|")
+    source.bytesize.should eq(donor.bytesize)
+    _revision, parsed = union_type_guard_parse(source, "nominal-result-union-newline-before-pipe-parser")
+    parsed.status.should_not eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed.issue.should_not be_nil
+    parsed.tree.should be_nil
 
-      builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-union-newline-gap-forgery-#{index}")
-      union_type_guard_tree_error(
-        builder,
-        root,
-        "common type Union separators must not cross a line terminator"
-      )
-    end
+    builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-union-newline-before-pipe-forgery")
+    union_type_guard_tree_error(
+      builder,
+      root,
+      "common type Union separators must not cross a line terminator before the pipe"
+    )
+  end
+
+  it "accepts complete trivia after a source-owned result Union pipe" do
+    donor = "class C\n  def f() : Int32 | String\n  end\nend\n"
+    source = donor.sub("| ", "|\n")
+    source.bytesize.should eq(donor.bytesize)
+    _revision, parsed = union_type_guard_parse(source, "nominal-result-union-newline-after-pipe-parser")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed.tree.should_not be_nil
+
+    builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-union-newline-after-pipe-forgery")
+    tree = builder.finish(root)
+    union = tree.nodes.find(&.kind.union_type?).not_nil!
+    tree.resolve(union.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(union.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    union.span.start_byte.should eq(source.index("Int32").not_nil!.to_i64)
+    union.span.end_byte.should eq(source.index("String").not_nil!.to_i64 + "String".bytesize.to_i64)
+  end
+
+  it "rejects a semicolon rather than treating it as Union separator trivia" do
+    donor = "class C\n  def f() : Int32 | String\n  end\nend\n"
+    source = donor.sub("| ", "|; ")
+    _revision, parsed = union_type_guard_parse(source, "nominal-result-union-semicolon-parser")
+    parsed.status.should_not eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    parsed.issue.should_not be_nil
+    parsed.tree.should be_nil
+
+    builder, root = union_type_guard_nominal_result_tree(source, "nominal-result-union-semicolon-forgery")
+    union_type_guard_tree_error(
+      builder,
+      root,
+      "UnionType requires ordered non-Union arms and one exact single-pipe gap between each arm"
+    )
   end
 
   it "keeps multiline Generic arm contents outside common Union separator gaps" do
