@@ -274,7 +274,7 @@ describe "public Proc-literal parser slice" do
     comparison.name.should eq(">")
   end
 
-  it "admits positional callback calls and retains call-block refusals" do
+  it "admits positional calls and source-owned brace blocks while retaining nested refusals" do
     admitted_bodies = [
       {"combine(y, x)", ["y", "x"]},
       {"combine(x)", ["x"]},
@@ -307,8 +307,33 @@ describe "public Proc-literal parser slice" do
       end
     end
 
+    source = <<-CRYSTAL
+      class ProcBodyCallBlockAdmission
+        def run
+          consume(->(x : Int32, y : Int32) { combine(x, y) { 1 } })
+        end
+      end
+    CRYSTAL
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_literal_public_span_text(result, wrapper.span).should eq("combine(x, y) { 1 }")
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("combine")
+    call.children.map { |ref| tree.resolve(ref).name.not_nil! }.should eq(["x", "y"])
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    proc_literal_public_span_text(result, tree.resolve(block.children.first).span).should eq("1")
+
     rejected_bodies = [
-      "combine(x, y) { 1 }",
       "combine(x, y) { consume(->(nested : Int32) { nested }) }",
       "consume(->(nested : Int32) { nested })",
     ]

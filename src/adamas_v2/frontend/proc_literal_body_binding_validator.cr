@@ -21,6 +21,9 @@ module AdamasV2
     @method_body_brace_parameter_names : Hash(Int32, Set(String))
     @method_body_brace_routes : Array(Bool)
     @active_method_body_brace_parameter_names : Set(String)?
+    @argument_value_roots : ArgumentValueRootIndex
+    @parent_index : Array(Int32)
+    @postfix_control_source_edges : PostfixControlSourceEdgeFact
 
     def initialize(
       @revision : SourceRevision,
@@ -42,6 +45,9 @@ module AdamasV2
       @multi_assignment_rhs_depth = 0
       @macro_name_mode_depth = 0
       @active_method_body_brace_parameter_names = nil
+      @argument_value_roots = ArgumentValueRootIndex.new(@nodes)
+      @parent_index = build_parent_index
+      @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(@nodes, @layout)
     end
 
     def validate! : Nil
@@ -77,18 +83,14 @@ module AdamasV2
       when .if?, .unless?
         children = node.children.map { |child| node_for(child) }
         postfix = SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
-        postfix_multi_assignment = postfix && children[1].kind.multi_assign?
-        if postfix_multi_assignment || @multi_assignment_rhs_depth > 0
-          if postfix
-            # Pin classifies these in source order: the postfix body precedes
-            # its condition for local-binding decisions. Prefix controls retain
-            # their ordinary condition-first AST order.
-            walk_source(children[1])
-            walk_source(children[0])
-            walk_source(children[2])
-          else
-            children.each { |child| walk_source(child) }
-          end
+        if postfix
+          authenticate_postfix_control!(node, "Source binding: ")
+          # Pin classifies postfix controls in source order: the body precedes
+          # the condition for local-binding decisions. Prefix controls retain
+          # their ordinary condition-first AST order.
+          walk_source(children[1])
+          walk_source(children[0])
+          walk_source(children[2])
         else
           node.children.each { |child| walk_source(node_for(child)) }
         end
@@ -260,15 +262,24 @@ module AdamasV2
     end
 
     private def walk_typed_local_declaration(declaration : SyntaxNode) : Nil
-      return unless declaration.children.size == 3
+      return unless declaration.children.size.in?(2, 3)
       target = node_for(declaration.children[0])
-      initializer = node_for(declaration.children[2])
       name = target.name
       return unless target.kind.var? && name && name != "_"
 
-      @bindings[name] = ProcLiteralBindingState::Initializing
-      walk_source(initializer)
-      @bindings[name] = ProcLiteralBindingState::Bound
+      previous = @bindings[name]?
+      raise ArgumentError.new("Typed local binding: local #{name} is still initializing") if previous == ProcLiteralBindingState::Initializing
+
+      if declaration.children.size == 3
+        # The initializer is evaluated before a fresh binding is installed.
+        # An earlier binding remains visible while a same-name declaration is
+        # checked, matching the parser's Var/Call classification.
+        walk_source(node_for(declaration.children[2]))
+      end
+
+      unless direct_argument_value_root?(target) || declaration.children.size == 2 && previous == ProcLiteralBindingState::Bound
+        @bindings[name] = ProcLiteralBindingState::Bound
+      end
     end
 
     private def walk_type_declaration_initializer(declaration : SyntaxNode) : Nil
@@ -485,13 +496,7 @@ module AdamasV2
       when .expressions?
         statement.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
       when .if?, .unless?
-        if statement.children.size == 3
-          walk_proc_expression(node_for(statement.children[0]), diagnostic_prefix)
-          walk_proc_statement(node_for(statement.children[1]), diagnostic_prefix)
-          walk_proc_statement(node_for(statement.children[2]), diagnostic_prefix)
-        else
-          walk_proc_expression(statement, diagnostic_prefix)
-        end
+        walk_proc_if_control(statement, diagnostic_prefix)
       when .while?, .until?
         if statement.children.size == 2 && @prefix_loop_source_shape_validator.valid_loop?(statement)
           walk_proc_expression(node_for(statement.children[0]), diagnostic_prefix)
@@ -595,6 +600,10 @@ module AdamasV2
         end
       when .call_with_block?
         walk_proc_call_with_block(node, diagnostic_prefix)
+      when .if?, .unless?
+        walk_proc_if_control(node, diagnostic_prefix)
+      when .typed_local_declaration?
+        walk_proc_typed_local_declaration(node, diagnostic_prefix)
       when .exception_handler?
         walk_proc_exception_handler(node, diagnostic_prefix)
       when .begin_expression?
@@ -604,6 +613,73 @@ module AdamasV2
       else
         node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
       end
+    end
+
+    private def walk_proc_if_control(
+      control : SyntaxNode,
+      diagnostic_prefix : String,
+    ) : Nil
+      unless control.children.size == 3
+        raise ArgumentError.new("#{diagnostic_prefix}If/Unless requires condition and both branch slots")
+      end
+
+      children = control.children.map { |ref| node_for(ref) }
+      if SyntaxNodeExpressionValidator.postfix_control_node?(control, children)
+        authenticate_postfix_control!(control, diagnostic_prefix)
+        walk_proc_statement(children[1], diagnostic_prefix)
+        walk_proc_expression(children[0], diagnostic_prefix)
+        walk_proc_statement(children[2], diagnostic_prefix)
+      else
+        walk_proc_expression(children[0], diagnostic_prefix)
+        walk_proc_statement(children[1], diagnostic_prefix)
+        walk_proc_statement(children[2], diagnostic_prefix)
+      end
+    end
+
+    private def walk_proc_typed_local_declaration(
+      declaration : SyntaxNode,
+      diagnostic_prefix : String,
+    ) : Nil
+      unless declaration.children.size.in?(2, 3)
+        raise ArgumentError.new("#{diagnostic_prefix}TypedLocalDeclaration has an invalid child layout")
+      end
+
+      target = node_for(declaration.children[0])
+      name = local_name!(target, diagnostic_prefix)
+      previous = @bindings[name]?
+      if previous == ProcLiteralBindingState::Initializing
+        raise ArgumentError.new("#{diagnostic_prefix}local #{name} is still initializing")
+      end
+
+      if declaration.children.size == 3
+        walk_proc_expression(node_for(declaration.children[2]), diagnostic_prefix)
+      end
+
+      unless direct_argument_value_root?(target) || declaration.children.size == 2 && previous == ProcLiteralBindingState::Bound
+        @bindings[name] = ProcLiteralBindingState::Bound
+      end
+    end
+
+    private def authenticate_postfix_control!(control : SyntaxNode, diagnostic_prefix : String) : Nil
+      unless @postfix_control_source_edges.valid?(control.ref.index.to_i32, @parent_index) ||
+             @postfix_control_source_edges.valid_after_consumed_body_delimiter?(control.ref.index.to_i32, @parent_index)
+        raise ArgumentError.new("#{diagnostic_prefix}postfix If/Unless is not source-authenticated")
+      end
+    end
+
+    private def direct_argument_value_root?(target : SyntaxNode) : Bool
+      @argument_value_roots.includes_source_start?(target.span.start_byte)
+    end
+
+    private def build_parent_index : Array(Int32)
+      parents = Array(Int32).new(@nodes.size, -1)
+      @nodes.each_with_index do |node, parent_index|
+        node.children.each do |child|
+          child_index = child.index.to_i32
+          parents[child_index] = parent_index.to_i32 if child_index >= 0 && child_index < parents.size
+        end
+      end
+      parents
     end
 
     private def walk_proc_begin_expression(

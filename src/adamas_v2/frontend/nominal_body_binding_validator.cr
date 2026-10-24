@@ -11,10 +11,16 @@ module AdamasV2
   private class NominalBodyBindingValidator
     @layout : SyntaxSourceLayout
     @bindings : Hash(String, NominalBodyBindingState)
+    @argument_value_roots : ArgumentValueRootIndex
+    @parent_index : Array(Int32)
+    @postfix_control_source_edges : PostfixControlSourceEdgeFact
 
     def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
       @layout = SyntaxSourceLayout.new(@revision)
       @bindings = {} of String => NominalBodyBindingState
+      @argument_value_roots = ArgumentValueRootIndex.new(@nodes)
+      @parent_index = build_parent_index
+      @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(@nodes, @layout)
     end
 
     def validate! : Nil
@@ -45,12 +51,13 @@ module AdamasV2
         walk_top_level(node_for(node.children.last)) if node.children.size == 2 && target.kind.var?
       when .if?, .unless?
         children = node.children.map { |child| node_for(child) }
-        if SyntaxNodeExpressionValidator.postfix_control_node?(node, children) && children[1].kind.multi_assign?
-          # Postfix source order is body then condition. This matters when the
-          # MultiAssign establishes locals read by the trailing condition.
-          walk_top_level(node_for(node.children[1]))
-          walk_top_level(node_for(node.children[0]))
-          walk_top_level(node_for(node.children[2]))
+        if SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
+          authenticate_postfix_control!(node)
+          # Postfix expressions are classified in source order: the body is
+          # visited before the trailing condition, which may read a new local.
+          walk_top_level(children[1])
+          walk_top_level(children[0])
+          walk_top_level(children[2])
         else
           node.children.each { |child| walk_top_level(node_for(child)) }
         end
@@ -64,6 +71,8 @@ module AdamasV2
             seed_root_local(target)
           end
         end
+      when .typed_local_declaration?
+        process_typed_local_declaration(node, top_level: true)
       else
         node.children.each { |child| walk_top_level(node_for(child)) }
       end
@@ -131,6 +140,8 @@ module AdamasV2
         member.children.each { |child| walk_nominal_member(node_for(child)) }
       when .type_declaration?
         walk_expression(member) if member.children.size == 3
+      when .typed_local_declaration?
+        process_typed_local_declaration(member)
       when .method_def?, .enum_def?, .type_alias?, .include?, .instance_variable?, .class_variable?
         # These declaration targets and their method scopes are separately owned.
       when .assign?
@@ -175,7 +186,19 @@ module AdamasV2
         if node.children.size == 3
           walk_expression(node_for(node.children[2]), macro_names)
         end
-      when .method_def?, .method_body?, .parameter_default?, .typed_local_declaration?,
+      when .typed_local_declaration?
+        process_typed_local_declaration(node, macro_names)
+      when .if?, .unless?
+        children = node.children.map { |child| node_for(child) }
+        if SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
+          authenticate_postfix_control!(node)
+          walk_expression(children[1], macro_names)
+          walk_expression(children[0], macro_names)
+          walk_expression(children[2], macro_names)
+        else
+          node.children.each { |child| walk_expression(node_for(child), macro_names) }
+        end
+      when .method_def?, .method_body?, .parameter_default?,
            .proc_literal?, .proc_literal_body?, .call_with_block?, .block?
         # These forms have distinct scope or owner authorities.
       else
@@ -193,6 +216,8 @@ module AdamasV2
           end
         elsif argument.kind.type_declaration? && argument.children.size == 3
           walk_expression(node_for(argument.children[2]), macro_names)
+        elsif argument.kind.typed_local_declaration?
+          process_typed_local_declaration(argument, macro_names)
         end
       end
     end
@@ -233,6 +258,55 @@ module AdamasV2
       @bindings[name] = NominalBodyBindingState::Initializing if previous.nil?
       walk_expression(value, macro_names)
       @bindings[name] = NominalBodyBindingState::Bound
+    end
+
+    private def process_typed_local_declaration(
+      declaration : SyntaxNode,
+      macro_names : Bool = false,
+      top_level : Bool = false,
+    ) : Nil
+      unless declaration.children.size.in?(2, 3)
+        raise ArgumentError.new("TypedLocalDeclaration has an invalid child layout")
+      end
+
+      target = first_child(declaration)
+      name = local_name!(target)
+      previous = @bindings[name]?
+      if previous == NominalBodyBindingState::Initializing
+        raise ArgumentError.new("local #{name} is still initializing")
+      end
+
+      if declaration.children.size == 3
+        initializer = node_for(declaration.children[2])
+        if top_level
+          walk_top_level(initializer)
+        else
+          walk_expression(initializer, macro_names)
+        end
+      end
+
+      unless @argument_value_roots.includes_source_start?(target.span.start_byte) ||
+             declaration.children.size == 2 && previous == NominalBodyBindingState::Bound
+        @bindings[name] = NominalBodyBindingState::Bound
+      end
+    end
+
+    private def authenticate_postfix_control!(control : SyntaxNode) : Nil
+      unless @postfix_control_source_edges.valid?(control.ref.index.to_i32, @parent_index) ||
+             @postfix_control_source_edges.valid_after_consumed_body_delimiter?(control.ref.index.to_i32, @parent_index)
+        raise ArgumentError.new("nominal binding: postfix If/Unless is not source-authenticated")
+      end
+    end
+
+    private def build_parent_index : Array(Int32)
+      parents = Array(Int32).new(@nodes.size, -1)
+      @nodes.each_with_index do |node, parent_index|
+        node.children.each do |child|
+          child_index = child.index.to_i32
+          parents[child_index] = parent_index.to_i32 if child_index >= 0 && child_index < parents.size
+        end
+      end
+      parents
     end
 
     private def validate_local_read!(node : SyntaxNode) : Nil

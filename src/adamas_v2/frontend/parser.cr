@@ -43,7 +43,6 @@ module AdamasV2
     @function_definition_parser : FunctionDefinitionParser
     @prefix_conditionals : PrefixConditionalParser
     @prefix_loops : PrefixLoopParser
-    @typed_local_declaration_parser : TypedLocalDeclarationParser
     @control_flow : ControlFlowParser
     @case_parser : CaseParser
 
@@ -71,7 +70,6 @@ module AdamasV2
         @expressions,
         -> { parse_function_body }
       )
-      @typed_local_declaration_parser = TypedLocalDeclarationParser.new(@session, @expressions)
       @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
       @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
@@ -287,12 +285,6 @@ module AdamasV2
                                         allow_class_variable_op_assignments.not_nil!
                                       end
 
-      if typed_local_declaration_ahead?(token, context, slot)
-        return @typed_local_declaration_parser.parse(token, context) do |initializer_context|
-          parse_expression(initializer_context)
-        end
-      end
-
       instance_variable_assignments = if allow_instance_variable_assignments.nil?
                                         allow_specialized_assignments
                                       else
@@ -372,20 +364,6 @@ module AdamasV2
         source_span(keyword.span.start_byte, string.span.end_byte),
         value: string.value
       )
-    end
-
-    private def typed_local_declaration_ahead?(
-      target : ParseToken,
-      context : StatementContext,
-      slot : StatementSlot,
-    ) : Bool
-      return false unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
-      return false unless ContextualNameGrammar.typed_local_target?(target.kind, target.value)
-
-      @session.with_scan_decision(LexScanDecision::TypeColon) do
-        following = @session.peek_after_ignored(1)
-        following.is_a?(ParseToken) && following.kind.colon?
-      end
     end
 
     private def statement_assignment_rhs(

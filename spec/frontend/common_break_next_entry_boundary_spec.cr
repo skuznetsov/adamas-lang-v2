@@ -16,6 +16,40 @@ private def common_break_next_entry_boundary_text(
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def common_break_next_entry_boundary_retype_node(
+  node : AdamasV2::SyntaxNode,
+  kind : AdamasV2::SyntaxNodeKind,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    kind,
+    node.span,
+    node.name,
+    node.value,
+    node.children,
+    node.call_form,
+    node.name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span,
+    node.multi_assignment_layout,
+    node.external_parameter_name
+  )
+end
+
+private def common_break_next_entry_boundary_rebuild_tree(
+  tree : AdamasV2::SyntaxTree,
+  &mutate : AdamasV2::SyntaxNode -> AdamasV2::SyntaxNode
+) : AdamasV2::SyntaxTree
+  nodes = tree.nodes.map { |node| yield node }
+  AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
+end
+
 private def common_break_next_entry_boundary_rejected_at(
   source : String,
   label : String,
@@ -113,6 +147,31 @@ describe "common Break/Next entry boundaries" do
     common_break_next_entry_boundary_text(result, unless_body.span).should eq("next")
     common_break_next_entry_boundary_text(result, unless_node.span).should eq("next() unless done?")
     tree.resolve(unless_node.children[0]).name.should eq("done?")
+  end
+
+  it "authenticates a postfix transfer after its consumed close and rejects a forged keyword" do
+    source = "break(1) if ready?\n"
+    result = common_break_next_entry_boundary_parse(source, "consumed-close-postfix")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    body = tree.resolve(control.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Break)
+    common_break_next_entry_boundary_text(result, body.span).should eq("break(1")
+    source.byte_at(body.span.end_byte.to_i).should eq(')'.ord.to_u8)
+    common_break_next_entry_boundary_text(result, control.span).should eq("break(1) if ready?")
+
+    AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes).root.should eq(tree.root)
+    error = expect_raises(ArgumentError) do
+      common_break_next_entry_boundary_rebuild_tree(tree) do |node|
+        if node.ref == control.ref
+          common_break_next_entry_boundary_retype_node(node, AdamasV2::SyntaxNodeKind::Unless)
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("requires a validated postfix or legacy block layout")
   end
 
   it "rejects a transfer wrapped by postfix control inside a call argument" do

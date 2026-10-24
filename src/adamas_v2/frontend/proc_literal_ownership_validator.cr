@@ -7,6 +7,8 @@ module AdamasV2
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @assignment_rhs_if_members : Set(NodeRef)
     @brace_call_block_routes : Array(Bool)
+    @common_call_block_routes : Array(Bool)
+    @postfix_control_source_edges : PostfixControlSourceEdgeFact
     @owner_parent_index : Array(Int32)
     @owner_parent_slot : Array(Int32)
     @owner_named_call_shape_cache : Hash(Int32, Bool)
@@ -19,11 +21,14 @@ module AdamasV2
       assignment_rhs_if_members : Set(NodeRef) = Set(NodeRef).new,
       @brace_call_block_routes : Array(Bool) = [] of Bool,
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
+      common_call_block_routes : Array(Bool) = [] of Bool,
     )
       @assignment_rhs_if_members = assignment_rhs_if_members.dup
       @layout = SyntaxSourceLayout.new(@revision)
+      @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(@nodes, @layout)
       @call_block_source_shape_validator = call_block_source_shape_validator ||
                                            CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
+      @common_call_block_routes = common_call_block_routes.dup
       @owner_parent_index = [] of Int32
       @owner_parent_slot = [] of Int32
       @owner_named_call_shape_cache = {} of Int32 => Bool
@@ -183,6 +188,16 @@ module AdamasV2
         # through the single right-hand value child.
         if parent.kind.assign?
           return false unless parent.children.size == 2 && slot == 1
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
+        # A typed-local declaration has only one expression-valued edge: its
+        # optional initializer. The declaration validator authenticates the
+        # target, recursive type, source operator, and exact child spans.
+        if parent.kind.typed_local_declaration?
+          return false unless parent.children.size == 3 && slot == 2
           current_index = parent_index
           remaining -= 1
           next
@@ -481,16 +496,15 @@ module AdamasV2
         value.span.start_byte > key.end_byte)
     end
 
-    private def admitted_brace_call_block?(wrapper : SyntaxNode) : Bool
+    private def admitted_common_call_block?(wrapper : SyntaxNode) : Bool
       index = wrapper.ref.index.to_i32
-      return false unless index >= 0 && index < @brace_call_block_routes.size &&
-                          @brace_call_block_routes[index] && wrapper.kind.call_with_block? &&
+      return false unless index >= 0 && index < @common_call_block_routes.size &&
+                          @common_call_block_routes[index] && wrapper.kind.call_with_block? &&
                           wrapper.children.size == 2
       call = resolve_ref(wrapper.children[0])
       block = resolve_ref(wrapper.children[1])
       return false unless call && block && call.kind.call? && block.kind.block? &&
-                          call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true &&
-                          call.children.skip(1).none? { |argument| resolve_ref(argument).try(&.kind.named_argument?) == true } &&
+                          @call_block_source_shape_validator.brace_block?(block) &&
                           @call_block_source_shape_validator.valid_wrapper?(wrapper, call, block) &&
                           block.children.all? { |statement| valid_body_statement_tree?(statement) }
 
@@ -507,6 +521,21 @@ module AdamasV2
         case node.kind
         when .var?
           return false unless node.children.empty? && local_name_source_owned?(node, allow_suffix: false)
+        when .typed_local_declaration?
+          # Typed locals are expression atoms in the shared syntax grammar,
+          # but only their optional initializer is an expression edge. The
+          # declaration/type validators authenticate the target and recursive
+          # type slots before this owner walk is published.
+          refs = node.children
+          return false unless refs.size == 2 || refs.size == 3
+          target = resolve_ref(refs[0])
+          type = resolve_ref(refs[1])
+          return false unless target && target.kind.var? && target.children.empty? &&
+                              local_name_source_owned?(target, allow_suffix: false) && type &&
+                              type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
+                                SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType,
+                                SyntaxNodeKind::UnionType)
+          pending << refs[2] if refs.size == 3
         when .number_literal?, .bool_literal?, .nil_literal?, .char_literal?, .string_literal?, .instance_variable?, .class_variable?
           return false unless node.children.empty?
         when .path?
@@ -543,7 +572,7 @@ module AdamasV2
           return false if node.children.size > 1
           node.children.each { |child| pending << child }
         when .call_with_block?
-          return false unless admitted_brace_call_block?(node)
+          return false unless admitted_common_call_block?(node)
           call = resolve_ref(node.children[0])
           return false unless call
           # The shared owner check has already validated each Block child as a
@@ -560,8 +589,22 @@ module AdamasV2
         when .yield?, .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
           node.children.each { |child| pending << child }
         when .if?
-          return false unless @assignment_rhs_if_members.includes?(node.ref) && node.children.size == 3
-          node.children.each { |child| pending << child }
+          return false unless node.children.size == 3
+          if @assignment_rhs_if_members.includes?(node.ref)
+            # Preserve the existing assignment-RHS route and its full arm walk.
+            node.children.each { |child| pending << child }
+          else
+            return false unless @postfix_control_source_edges.valid?(node.ref.index.to_i32, @owner_parent_index)
+            # The source fact authenticates the exact postfix form and its empty
+            # else Nop. Only the condition and body are expression edges here.
+            pending << node.children[0]
+            pending << node.children[1]
+          end
+        when .unless?
+          return false unless node.children.size == 3 &&
+                              @postfix_control_source_edges.valid?(node.ref.index.to_i32, @owner_parent_index)
+          pending << node.children[0]
+          pending << node.children[1]
         when .cast?
           receiver = node.children.first?
           type_ref = node.children.last?

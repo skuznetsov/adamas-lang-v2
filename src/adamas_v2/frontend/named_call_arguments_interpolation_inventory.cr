@@ -813,9 +813,12 @@ module AdamasV2
       index : Int32,
     ) : Bool
       token = tokens[index]
-      return true if token.line_before
-      return false if index == 0
-      tokens[index - 1].text.in?(";", "then", "do", "else", "rescue", "ensure")
+      # A lexical scope start is a valid typed-local statement position too.
+      # This only lets the source inventory frame a non-symbol separator
+      # colon; parser and ownership validation remain responsible for syntax.
+      return true if index == 0 || token.line_before
+      previous = tokens[index - 1].text
+      previous.in?("(", "[", "{", ",", ";", "then", "do", "else", "rescue", "ensure")
     end
 
     private def code_frame(start : Int64) : NamedCallArgumentsInterpolationFrame

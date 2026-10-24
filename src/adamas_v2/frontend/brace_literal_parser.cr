@@ -76,6 +76,7 @@ module AdamasV2
 
     private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
       if token = @session.current_token
+        reject_adjacent_named_tuple_label!(token)
         if token.kind.right_brace?
           @session.unsupported(token.span, "empty ordinary braces are outside the nonempty brace-literal slice")
         end
@@ -85,6 +86,24 @@ module AdamasV2
       end
       @transfer_entry_guard.reject_leading_transfer!(context, "brace element")
       @parse_expression.call(context, expression_parse_context)
+    end
+
+    private def reject_adjacent_named_tuple_label!(key : ParseToken) : Nil
+      return unless key.kind.identifier? || key.kind.constant?
+
+      colon_start = key.span.end_byte
+      return if colon_start >= @session.revision.byte_size
+      return unless @session.revision.byte_at(colon_start) == ':'.ord.to_u8
+
+      colon_end = colon_start + 1
+      if colon_end < @session.revision.byte_size && @session.revision.byte_at(colon_end) == ':'.ord.to_u8
+        return
+      end
+
+      @session.unsupported(
+        @session.source_span(colon_start, colon_end),
+        "named tuples are outside the ordinary brace-literal slice"
+      )
     end
 
     private def skip_newlines! : Nil

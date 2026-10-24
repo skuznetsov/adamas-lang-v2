@@ -722,11 +722,35 @@ describe "brace call blocks in typed Proc bodies" do
     body_expression.name.should eq("item")
   end
 
-  it "keeps a receiver-free brace call block tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { identity(1) { |item| item } }",
-      "receiver-free-call-block"
-    )
+  it "admits a receiver-free parenthesized brace call block with exact source ownership" do
+    source = "->(seed : Int32) { identity(1) { |item| item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "receiver-free-call-block")
+    body.children.size.should eq(1)
+
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_body_call_block_text(result, wrapper.span).should eq("identity(1) { |item| item }")
+    wrapper.children.size.should eq(2)
+
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("identity")
+    call.children.size.should eq(1)
+    proc_body_call_block_text(result, call.span).should eq("identity(1)")
+    argument = tree.resolve(call.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    proc_body_call_block_text(result, argument.span).should eq("1")
+
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    proc_body_call_block_text(result, block.header_span.not_nil!).should eq("|item|")
+    proc_body_call_block_text(result, block.end_span.not_nil!).should eq("}")
+    block.children.size.should eq(1)
+    item = tree.resolve(block.children.first)
+    item.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item.name.should eq("item")
+    proc_body_call_block_text(result, item.span).should eq("item")
   end
 
   it "keeps a zero-parameter brace block tree-free Unsupported" do

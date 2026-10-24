@@ -311,7 +311,7 @@ module AdamasV2
       return false if colon_start < 0 || colon_start + 1 >= @revision.byte_size
       return false unless @revision.byte_at(colon_start) == ':'.ord.to_u8
 
-      @revision.byte_at(colon_start + 1).in?(0x20_u8, 0x09_u8)
+      ascii_whitespace?(@revision.byte_at(colon_start + 1))
     end
 
     def valid_typed_local_colon_gap?(left_end : Int64, right_start : Int64) : Bool
@@ -321,7 +321,45 @@ module AdamasV2
       return false unless colon && colon < right_start && @revision.byte_at(colon) == ':'.ord.to_u8
       return false unless valid_typed_local_post_colon_space?(colon)
 
-      skip_horizontal_only(colon + 1, right_start) == right_start
+      skip_ascii_whitespace_only(colon + 1, right_start) == right_start
+    end
+
+    def valid_typed_local_initializer_gap?(type_end : Int64, initializer_start : Int64) : Bool
+      return false if type_end < 0 || type_end >= initializer_start || initializer_start > @revision.byte_size
+
+      equals = skip_horizontal_only(type_end, initializer_start)
+      return false unless equals && equals < initializer_start && @revision.byte_at(equals) == '='.ord.to_u8
+      return false if equals + 1 < @revision.byte_size && @revision.byte_at(equals + 1).in?('='.ord.to_u8, '>'.ord.to_u8)
+
+      skip_ascii_whitespace_only(equals + 1, initializer_start) == initializer_start
+    end
+
+    def valid_typed_local_absent_initializer?(type_end : Int64) : Bool
+      return false if type_end < 0 || type_end > @revision.byte_size
+
+      candidate = skip_horizontal_only(type_end, @revision.byte_size)
+      return false unless candidate
+      return true if candidate == @revision.byte_size
+      return true unless @revision.byte_at(candidate) == '='.ord.to_u8
+
+      next_byte = candidate + 1
+      return true if next_byte < @revision.byte_size && @revision.byte_at(next_byte).in?('='.ord.to_u8, '>'.ord.to_u8, '~'.ord.to_u8)
+
+      false
+    end
+
+    private def ascii_whitespace?(byte : UInt8) : Bool
+      byte == 0x20_u8 || byte.in?(0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8)
+    end
+
+    private def skip_ascii_whitespace_only(start : Int64, finish : Int64) : Int64?
+      return nil if start > finish
+
+      cursor = start
+      while cursor < finish && ascii_whitespace?(@revision.byte_at(cursor))
+        cursor += 1
+      end
+      cursor
     end
 
     # Shared source geometry for Path nodes. The parser can use this before it

@@ -4,6 +4,7 @@ module AdamasV2
   private class NominalMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @postfix_controls : PostfixControlParser
     @type_aliases : TypeAliasParser
     @methods : MethodParser
     @properties : PropertyMemberParser
@@ -11,6 +12,7 @@ module AdamasV2
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
+      @postfix_controls = PostfixControlParser.new(@session)
       @type_aliases = TypeAliasParser.new(@session, @expressions)
       @methods = MethodParser.new(@session, @expressions)
       @properties = PropertyMemberParser.new(@session, proc_body_statements)
@@ -121,6 +123,15 @@ module AdamasV2
         allow_specialized_assignments: false,
         allow_call_block: false
       )
+      if @session.node_for(expression).kind.typed_local_declaration?
+        expression = @postfix_controls.parse(
+          expression,
+          StatementContext::NominalBody,
+          ->(condition_context : StatementContext) do
+            @expressions.parse_condition_with_call_block(condition_context, statements, false)
+          end
+        )
+      end
       ensure_admitted_nominal_expression!(expression, allow_root_proc_literal: true)
       expression
     end
@@ -141,6 +152,22 @@ module AdamasV2
       pending = [root]
       until pending.empty?
         node = @session.node_for(pending.pop)
+        if node.kind.typed_local_declaration?
+          unless node.children.size.in?(2, 3)
+            @session.unsupported(node.span, "nominal typed-local declaration has an invalid shape")
+          end
+          if initializer = node.children[2]?
+            pending << initializer
+          end
+          next
+        end
+
+        if nominal_typed_local_postfix_control?(node)
+          pending << node.children[0]
+          pending << node.children[1]
+          next
+        end
+
         accepted = if node.kind.call?
                      node.call_form.try do |form|
                        form.in?(
@@ -162,6 +189,19 @@ module AdamasV2
         end
         pending.concat(node.children) unless node.kind.path?
       end
+    end
+
+    private def nominal_typed_local_postfix_control?(node : SyntaxNode) : Bool
+      return false unless (node.kind.if? || node.kind.unless?) && node.end_span.nil? && node.children.size == 3
+
+      children = node.children.map { |child| @session.node_for(child) }
+      body = children[1]
+      empty_else = children[2]
+      SyntaxNodeExpressionValidator.postfix_control_node?(node, children) &&
+        body.kind.typed_local_declaration? &&
+        empty_else.kind.nop? && empty_else.children.empty? &&
+        empty_else.span.start_byte == children[0].span.end_byte &&
+        empty_else.span.end_byte == children[0].span.end_byte
     end
 
     private def admitted_root_path_receiver_call?(node : SyntaxNode) : Bool

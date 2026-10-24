@@ -1043,7 +1043,7 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { [value] }")
   end
 
-  it "refuses hash literals in a Proc body" do
+  it "refuses named-tuple literals in a Proc body" do
     proc_body_statement_expect_unsupported("->(value : Int32) { {value: value} }")
   end
 
@@ -1098,8 +1098,31 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { value += 1 }")
   end
 
-  it "refuses typed local declarations in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { local : Int32 = value }")
+  it "admits a typed local declaration in a Proc body and binds later reads" do
+    source = "->(value : Int32) { local : Int32 = value; local }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(2)
+
+    declaration = tree.resolve(body.children[0])
+    declaration.kind.typed_local_declaration?.should be_true
+    declaration.children.size.should eq(3)
+    target = tree.resolve(declaration.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("local")
+    type = tree.resolve(declaration.children[1])
+    type.kind.path?.should be_true
+    proc_body_statement_text(result, type.span).should eq("Int32")
+    initializer = tree.resolve(declaration.children[2])
+    initializer.kind.var?.should be_true
+    initializer.name.should eq("value")
+
+    later = tree.resolve(body.children[1])
+    later.kind.var?.should be_true
+    later.name.should eq("local")
   end
 
   it "admits an ordinary local assignment whose value is a prefix If" do

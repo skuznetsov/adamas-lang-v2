@@ -43,8 +43,15 @@ module AdamasV2
             if token && (token.kind.comma? || token.kind.right_paren?)
               @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a positional yield argument")
             end
+            if token && NamedCallArgumentParser.new(@session).named_argument_ahead?
+              @session.unsupported(token.span, "named Yield arguments are outside the positional Yield slice")
+            end
 
-            children << @parse_argument.call(context, expression_context.fresh_expression_boundary)
+            argument_context = expression_context.fresh_expression_boundary
+            if root = @session.current_item
+              argument_context = argument_context.with_argument_root_byte(root.span.start_byte)
+            end
+            children << @parse_argument.call(context, argument_context)
             skip_argument_layout
 
             if separator = @session.current_token

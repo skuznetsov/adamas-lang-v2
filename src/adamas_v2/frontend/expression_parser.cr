@@ -42,6 +42,7 @@ module AdamasV2
     @begin_rescue_parser : BeginRescueParser
     @macro_expressions : MacroExpressionParser
     @yield_expressions : YieldExpressionParser
+    @typed_local_declarations : TypedLocalDeclarationParser
 
     def initialize(
       @session : ParseSession,
@@ -56,6 +57,7 @@ module AdamasV2
       @statement_continuation = statement_continuation || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
       @types = TypeParser.new(@session, @paths)
+      @typed_local_declarations = TypedLocalDeclarationParser.new(@session, @types)
       @generic_applications = GenericApplicationParser.new(@session, @types)
       @is_a_predicates = IsAPredicateParser.new(@session, @types)
       @nil_predicates = NilPredicateParser.new(@session)
@@ -1065,7 +1067,11 @@ module AdamasV2
           end
         end
         access = @index_accesses.parse_after(expression_ref, true) do
-          parse_value_required(context, "index argument", expression_parse_context.fresh_expression_boundary)
+          parse_value_required(
+            context,
+            "index argument",
+            with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+          )
         end
         if access
           unless @session.floor_division_candidate_after?(access.span.end_byte)
@@ -1414,7 +1420,7 @@ module AdamasV2
         arguments << parse_value_required(
           context,
           "command-call argument",
-          expression_parse_context.defer_to_enclosing_call
+          with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
         )
         @session.skip_horizontal_and_comments
         delimiter = @session.current_token
@@ -1511,9 +1517,10 @@ module AdamasV2
           end
           if named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
+              value_context = with_argument_root(context, expression_parse_context.fresh_expression_boundary)
               parse(
                 context,
-                expression_parse_context: expression_parse_context.fresh_expression_boundary
+                expression_parse_context: value_context
               )
             end
           else
@@ -1523,7 +1530,7 @@ module AdamasV2
             positional_argument = parse_value_required(
               context,
               "call argument",
-              expression_parse_context.fresh_expression_boundary
+              with_argument_root(context, expression_parse_context.fresh_expression_boundary)
             )
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
@@ -1536,7 +1543,7 @@ module AdamasV2
             positional_argument = parse_value_required(
               context,
               "call argument",
-              expression_parse_context.fresh_expression_boundary
+              with_argument_root(context, expression_parse_context.fresh_expression_boundary)
             )
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
@@ -1677,10 +1684,35 @@ module AdamasV2
         parse_direct_call(token, context, expression_parse_context)
       elsif command_arguments_ahead?(token)
         parse_command_call(token, context, expression_parse_context)
+      elsif typed_local_declaration_ahead?(token, expression_parse_context)
+        @typed_local_declarations.parse(token, context, expression_parse_context) do |initializer_context, initializer_expression_context|
+          parse_value_required(initializer_context, "typed local initializer", initializer_expression_context)
+        end
       else
         @session.consume_item
         parse_name(token, expression_parse_context)
       end
+    end
+
+    private def typed_local_declaration_ahead?(
+      target : ParseToken,
+      expression_parse_context : ExpressionParseContext,
+    ) : Bool
+      return false if expression_parse_context.ternary_arm?
+      return false unless ContextualNameGrammar.typed_local_target?(target.kind, target.value)
+
+      @session.with_scan_decision(LexScanDecision::TypeColon) do
+        following = @session.peek_after_ignored(1)
+        following.is_a?(ParseToken) && following.kind.colon?
+      end
+    end
+
+    private def with_argument_root(
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : ExpressionParseContext
+      root = @session.expression_start_item(context)
+      root ? expression_parse_context.with_argument_root_byte(root.span.start_byte) : expression_parse_context
     end
 
     private def parse_integer(token : ParseToken) : NodeRef

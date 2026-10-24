@@ -14,7 +14,7 @@ module AdamasV2
 
     def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
       @layout = SyntaxSourceLayout.new(@revision)
-      @generic_type_validator = SyntaxNodeDeclarationValidator.new(@revision, @layout)
+      @generic_type_validator = SyntaxNodeDeclarationValidator.new(@revision, @layout, @nodes)
       @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(@revision)
     end
 

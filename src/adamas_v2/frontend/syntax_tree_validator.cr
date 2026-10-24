@@ -214,7 +214,7 @@ module AdamasV2
       )
       CaseWhenOwnershipValidator.new(@revision, @layout, @nodes).validate_ownership!(@nodes, parent_index)
       BreakNextSourceRoleValidator.new(@revision, @nodes, @layout).validate_ownership!(parent_index)
-      TypedLocalDeclarationOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
+      TypedLocalDeclarationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       AssignmentSourceAssociationValidator.new(@nodes, parent_index).validate!
       if_chain_members = IfChainOwnershipValidator.new(
@@ -247,7 +247,8 @@ module AdamasV2
         exception_handler_owner,
         proc_if_consumer_members,
         authenticated_brace_call_block_routes,
-        call_block_source_shape_validator
+        call_block_source_shape_validator,
+        authenticated_common_call_block_routes
       ).validate_ownership!(parent_index)
 
       if @nodes.any? { |node| node.kind.multi_assign? }
@@ -499,7 +500,7 @@ module AdamasV2
       when .type_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .typed_local_declaration?
-        children.size == 3 && slot == 1
+        (children.size == 2 || children.size == 3) && slot == 1
       when .type_alias?
         children.size == 2 && slot == 1
       when .include?

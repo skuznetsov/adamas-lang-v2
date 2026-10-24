@@ -633,7 +633,7 @@ describe AdamasV2::NativeSliceCompiler do
     )
   end
 
-  it "keeps receiver-qualified typed locals outside parser readiness" do
+  it "parses receiver-qualified typed locals while native compilation refuses them" do
     helper_source = "class Counter\n  def self.answer : Int32\n    value : Int32 = 41\n    value + 3\n  end\nend\n"
     workspace = ProjectNominalCrossUnitWorkspace.new(
       "require \"./lib/candidate\"\nCounter.answer()\n",
@@ -643,7 +643,7 @@ describe AdamasV2::NativeSliceCompiler do
     begin
       parsed = project_nominal_cross_unit_parse(workspace)
       parsed.sources.units.size.should eq(2)
-      parsed.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
 
       root_parse = parsed.parses[parsed.sources.root]
       root_parse.status.should eq(AdamasV2::ParseStatus::Complete)
@@ -651,14 +651,37 @@ describe AdamasV2::NativeSliceCompiler do
         String.new(unit.revision.bytes) == helper_source
       end.not_nil!
       helper_parse = parsed.parses[helper_unit.key]
-      helper_parse.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      helper_parse.tree.should be_nil
-      issue = helper_parse.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.range.should be_a(AdamasV2::SourceSpan)
-      span = issue.range.as(AdamasV2::SourceSpan)
+      helper_parse.status.should eq(AdamasV2::ParseStatus::Complete), helper_parse.issue.try(&.message)
+      helper_tree = helper_parse.tree.not_nil!
+      declaration = helper_tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+      declaration.children.size.should eq(3)
+      target, type, initializer = declaration.children.map { |reference| helper_tree.resolve(reference) }
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("value")
+      type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      initializer.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      initializer.value.should eq("41")
+      later_read = helper_tree.nodes.find do |node|
+        node.kind.var? && node.name == "value" && node.span.start_byte >= declaration.span.end_byte
+      end.not_nil!
+      project_nominal_cross_unit_text(helper_unit.revision, later_read.span).should eq("value")
+
+      result = AdamasV2::NativeSliceCompiler.new(PROJECT_NOMINAL_CROSS_UNIT_MANIFEST).compile(
+        parsed,
+        output,
+        PROJECT_NOMINAL_CROSS_UNIT_TARGET,
+        "debug",
+        true
+      )
+      result.success?.should be_false
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
       span.validate_for!(helper_unit.revision)
-      project_nominal_cross_unit_text(helper_unit.revision, span).should contain(":")
+      span.start_byte.should eq(declaration.span.start_byte)
+      span.end_byte.should eq(declaration.span.end_byte)
+      project_nominal_cross_unit_text(helper_unit.revision, span).should eq("value : Int32 = 41")
 
       project_nominal_cross_unit_no_artifacts(workspace, output)
     ensure

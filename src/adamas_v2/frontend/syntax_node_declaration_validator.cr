@@ -1,6 +1,6 @@
 module AdamasV2
   private class SyntaxNodeDeclarationValidator
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout)
+    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout, @nodes : Array(SyntaxNode))
     end
 
     def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
@@ -122,16 +122,17 @@ module AdamasV2
         initializer = children[2]?
         target_name = target.try(&.name)
         valid_type_root = type && type_node?(type.kind)
-        valid_layout = target && type && initializer &&
-                       node.span.start_byte == target.span.start_byte && node.span.end_byte == initializer.span.end_byte &&
-                       @layout.line_terminator_free?(node.span.start_byte, node.span.end_byte) &&
+        valid_layout = target && type &&
+                       node.span.start_byte == target.span.start_byte &&
+                       (initializer ? node.span.end_byte == initializer.span.end_byte : node.span.end_byte == type.span.end_byte) &&
                        @layout.valid_typed_local_colon_gap?(target.span.end_byte, type.span.start_byte) &&
-                       @layout.valid_horizontal_operator_gap?(type.span.end_byte, initializer.span.start_byte, '=')
-        unless children.size == 3 && target && target.kind.var? && target_name &&
+                       (initializer ? @layout.valid_typed_local_initializer_gap?(type.span.end_byte, initializer.span.start_byte) : @layout.valid_typed_local_absent_initializer?(type.span.end_byte))
+        valid_arity = children.size == 2 || children.size == 3
+        unless valid_arity && target && target.kind.var? && target_name &&
                @layout.valid_identifier_spelling?(target_name, allow_suffix: false) && @layout.span_matches?(target.span, target_name) &&
-               valid_type_root && initializer && typed_local_initializer_node?(initializer) && valid_layout &&
+               valid_type_root && (initializer.nil? || typed_local_initializer_node?(initializer)) && valid_layout &&
                no_payload && no_call_metadata
-          raise ArgumentError.new("TypedLocalDeclaration requires [Var, recursive type, initializer] and exact same-line source layout")
+          raise ArgumentError.new("TypedLocalDeclaration requires [Var, recursive type, optional initializer] and exact source layout")
         end
       when .type_alias?
         unless no_payload && no_call_metadata && children.size == 2 &&
@@ -228,16 +229,39 @@ module AdamasV2
           return false unless valid_target
           assignment_index += 1
         else
-          return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
-                                SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration,
-                                SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
-                                SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
-                                SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
-                                SyntaxNodeKind::ProcLiteral,
-                                SyntaxNodeKind::Not)
+          next if child.kind.typed_local_declaration?
+          if child.kind.if? || child.kind.unless?
+            return false unless valid_nominal_typed_local_postfix_control?(child)
+          else
+            return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
+                                  SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::TypeDeclaration,
+                                  SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
+                                  SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
+                                  SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
+                                  SyntaxNodeKind::ProcLiteral,
+                                  SyntaxNodeKind::Not)
+          end
         end
       end
       assignment_index == assignments.size
+    end
+
+    private def valid_nominal_typed_local_postfix_control?(node : SyntaxNode) : Bool
+      return false unless node.end_span.nil? && node.children.size == 3
+
+      children = [] of SyntaxNode
+      node.children.each do |ref|
+        child = @nodes[ref.index.to_i32]?
+        return false unless child && child.ref == ref
+        children << child
+      end
+      condition = children[0]
+      body = children[1]
+      empty_else = children[2]
+      SyntaxNodeExpressionValidator.postfix_control_node?(node, children) &&
+        body.kind.typed_local_declaration? && empty_else.kind.nop? && empty_else.children.empty? &&
+        empty_else.span.start_byte == condition.span.end_byte &&
+        empty_else.span.end_byte == condition.span.end_byte
     end
 
     private def valid_enum_body_members?(children : Array(SyntaxNode)) : Bool

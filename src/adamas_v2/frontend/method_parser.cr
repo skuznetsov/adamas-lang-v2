@@ -191,11 +191,6 @@ module AdamasV2
                              clauses.parse_implicit(body_sequence, statements, StatementContext::MethodBody)
                            end
         body_statements = implicit_handler ? [implicit_handler.not_nil!] : body_sequence.statements
-        if source_context.top_level?
-          if declaration = body_statements.find { |statement| @session.node_for(statement).kind.typed_local_declaration? }
-            @session.unsupported(@session.span_for(declaration), "typed local declarations require a nominal MethodBody owner")
-          end
-        end
         super_statement = body_sequence.statements.find do |statement|
           node = @session.node_for(statement)
           node.kind.call? && node.name == "super" && node.call_form.try(&.parenthesized_direct?) == true

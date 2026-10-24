@@ -141,6 +141,28 @@ describe "ordinary statements in nominal bodies" do
     end
   end
 
+  it "binds an initialized typed local before a later nominal-body read" do
+    source = "module Guarded\n  local : Int32 = 1\n  local\nend\n"
+    result = nominal_body_statement_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    declaration = tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    declaration.children.size.should eq(3)
+    target, type, initializer = declaration.children.map { |reference| tree.resolve(reference) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("local")
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    initializer.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    initializer.value.should eq("1")
+    nominal_body_statement_slice(declaration, tree).should eq("local : Int32 = 1")
+
+    local_reads = nominal_body_named_nodes(tree, "local", AdamasV2::SyntaxNodeKind::Var)
+    local_reads.size.should eq(2)
+    later_read = local_reads.find { |node| node.span.start_byte >= declaration.span.end_byte }.not_nil!
+    nominal_body_statement_slice(later_read, tree).should eq("local")
+  end
+
   it "isolates method defaults and locals from nominal-body bindings" do
     source = <<-CR
       module IsolatedLocals
@@ -432,7 +454,6 @@ describe "ordinary statements in nominal bodies" do
       "module Guarded\n  return 1\nend\n",
       "module Guarded\n  value += 1\nend\n",
       "module Guarded\n  value = 1\n  value += 1\nend\n",
-      "module Guarded\n  local : Int32 = 1\nend\n",
       "module Guarded\n  -> { 1 }\nend\n",
       "module Guarded\n  invoke do\n    1\n  end\nend\n",
       "module Guarded\n  _ = 1\nend\n",

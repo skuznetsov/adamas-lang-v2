@@ -301,7 +301,7 @@ describe "generic annotation owner guards" do
         false
       )
     end
-    error.message.not_nil!.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
+    error.message.not_nil!.should eq("typed getter declaration requires one source-owned getter Call")
   end
 
   it "rejects a receiver parenthesized getter Call as a generic owner" do
@@ -314,7 +314,7 @@ describe "generic annotation owner guards" do
         true
       )
     end
-    error.message.not_nil!.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
+    error.message.not_nil!.should eq("typed getter declaration requires one source-owned getter Call")
   end
 
   it "rejects a getter target name that does not own the TypeDeclaration source span" do

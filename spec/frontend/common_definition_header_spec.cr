@@ -567,19 +567,41 @@ describe "shared definition headers" do
     end
   end
 
-  it "refuses direct typed locals under both root callable projections" do
+  it "admits direct typed locals in root callable bodies" do
     sources = [
       {"legacy-function", "def typed() : Int32\n  local : Int32 = 1\n  local\nend\n"},
-      {"projected-method", "def typed(value : Int32)\n  local : Int32 = 1\n  value\nend\n"},
+      {"projected-method", "def typed(value : Int32)\n  local : Int32 = 1\n  local\nend\n"},
       {"visibility-method", "private def typed() : Int32\n  local : Int32 = 1\n  local\nend\n"},
     ]
 
     sources.each do |label, source|
       result = common_definition_header_parse(source, "root-typed-local-#{label}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      result.tree.should be_nil
-      result.root.should be_nil
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      callable = tree.resolve(tree.root)
+      callable = tree.resolve(callable.children.first) if callable.kind.visibility_modifier?
+      expected_kind = label == "legacy-function" ? AdamasV2::SyntaxNodeKind::FunctionDef : AdamasV2::SyntaxNodeKind::MethodDef
+      callable.kind.should eq(expected_kind)
+
+      body = tree.resolve(callable.children.last)
+      expected_body_kind = label == "legacy-function" ? AdamasV2::SyntaxNodeKind::FunctionBody : AdamasV2::SyntaxNodeKind::MethodBody
+      body.kind.should eq(expected_body_kind)
+      declaration = tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+      declaration.children.size.should eq(3)
+      target, type, initializer = declaration.children.map { |reference| tree.resolve(reference) }
+      target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      target.name.should eq("local")
+      type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      initializer.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      initializer.value.should eq("1")
+      later_read = tree.nodes.find do |node|
+        node.kind.var? && node.name == "local" && node.span.start_byte >= declaration.span.end_byte
+      end.not_nil!
+      later_read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      later_read.name.should eq("local")
+      common_definition_header_assert_span(
+        result, declaration.span, source.index("local : Int32 = 1").not_nil!.to_i64, "local : Int32 = 1"
+      )
     end
   end
 

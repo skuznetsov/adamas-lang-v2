@@ -153,11 +153,6 @@ module AdamasV2
           self_case_candidate: false
         ) do
           body_expression = @parse_body.call
-          if body_expression
-            if declaration = direct_typed_local_declaration(body_expression.not_nil!)
-              @session.unsupported(@session.span_for(declaration), "typed local declarations require a nominal MethodBody owner")
-            end
-          end
           ending = @definitions.consume_end!("def")
           body_span = body_expression.try { |ref| @session.span_for(ref) } || @session.source_span(ending.span.start_byte, ending.span.start_byte)
           body = @session.append(
@@ -190,14 +185,6 @@ module AdamasV2
     private def type_node?(ref : NodeRef) : Bool
       @session.node_for(ref).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
         SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
-    end
-
-    private def direct_typed_local_declaration(ref : NodeRef) : NodeRef?
-      node = @session.node_for(ref)
-      return ref if node.kind.typed_local_declaration?
-      return nil unless node.kind.expressions?
-
-      node.children.find { |child| @session.node_for(child).kind.typed_local_declaration? }
     end
   end
 end

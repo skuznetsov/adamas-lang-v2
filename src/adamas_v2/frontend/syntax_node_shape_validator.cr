@@ -57,7 +57,7 @@ module AdamasV2
         source_shape_validator,
         @prefix_loop_source_shape_validator
       )
-      @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout)
+      @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout, nodes)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout, nodes)
     end
 

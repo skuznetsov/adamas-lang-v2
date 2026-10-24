@@ -620,6 +620,7 @@ module AdamasV2
         unsupported(offender.span, CallBlockOwnerValidator::OWNER_REFUSAL)
       end
       authenticated_brace_call_block_routes = call_block_owner.admitted_route_mask
+      authenticated_common_call_block_routes = call_block_owner.common_owner_route_mask
 
       if @has_proc_literal_node
         if offender = ProcLiteralOwnershipValidator.new(
@@ -629,7 +630,8 @@ module AdamasV2
              exception_handler_owner,
              proc_if_consumer_preflight,
              authenticated_brace_call_block_routes,
-             call_block_source_shape_validator
+             call_block_source_shape_validator,
+             authenticated_common_call_block_routes
            ).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
         end

@@ -194,7 +194,7 @@ describe "contextual names through the public Parser" do
     reads.each { |node| contextual_name_text(result, node.span).should eq("type") }
   end
 
-  it "admits the seven measured names as typed locals only in a direct method-body slot" do
+  it "admits the seven measured names as typed locals in a method-body statement slot" do
     names = ["for", "of", "out", "type", "uninitialized", "union", "verbatim"]
     names.each_with_index do |name, index|
       source = <<-CRYSTAL
@@ -222,21 +222,46 @@ describe "contextual names through the public Parser" do
     end
   end
 
-  it "does not bypass typed-local ownership for contextual names at root or in a nested control body" do
-    root = contextual_name_refused!("type : Int32 = 1\n", "typed-local-root-owner")
-    root.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  it "admits contextual typed locals at root and in a nested control body" do
+    root = contextual_name_complete!("type : Int32 = 1\ntype\n", "typed-local-root-owner")
+    root_tree = root.tree.not_nil!
+    root_declaration = root_tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    root_target = root_tree.resolve(root_declaration.children.first)
+    root_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    root_target.name.should eq("type")
+    contextual_name_text(root, root_target.span).should eq("type")
+    root_reads = root_tree.nodes.select { |node| node.kind.var? && node.name == "type" }
+    root_reads.size.should eq(2)
+    root_reads.each { |node| contextual_name_text(root, node.span).should eq("type") }
+
+    for_source = "for : Int32 = 1\nfor\n"
+    for_result = contextual_name_complete!(for_source, "typed-local-root-for")
+    for_tree = for_result.tree.not_nil!
+    for_declaration = for_tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    for_target = for_tree.resolve(for_declaration.children.first)
+    for_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    for_target.name.should eq("for")
 
     nested = <<-CRYSTAL
       class ContextualTypedLocalGuard
         def value
           if true
             type : Int32 = 1
+            type
           end
         end
       end
       CRYSTAL
-    nested_result = contextual_name_refused!(nested, "typed-local-nested-owner")
-    nested_result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    nested_result = contextual_name_complete!(nested, "typed-local-nested-owner")
+    nested_tree = nested_result.tree.not_nil!
+    nested_declaration = nested_tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    nested_target = nested_tree.resolve(nested_declaration.children.first)
+    nested_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    nested_target.name.should eq("type")
+    contextual_name_text(nested_result, nested_target.span).should eq("type")
+    nested_reads = nested_tree.nodes.select { |node| node.kind.var? && node.name == "type" }
+    nested_reads.size.should eq(2)
+    nested_reads.each { |node| contextual_name_text(nested_result, node.span).should eq("type") }
   end
 
   it "admits type assignment and bound reads in existing Proc-literal and nominal-body owners" do

@@ -69,6 +69,7 @@ module AdamasV2
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
+        SyntaxNodeKind::TypedLocalDeclaration,
         SyntaxNodeKind::Yield)
     end
 
@@ -1077,7 +1078,8 @@ module AdamasV2
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
-        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::Yield) || call_block_expression?(node)
+        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::TypedLocalDeclaration,
+        SyntaxNodeKind::Yield) || call_block_expression?(node)
     end
 
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool

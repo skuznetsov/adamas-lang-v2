@@ -65,6 +65,7 @@ module AdamasV2
         SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ShorthandBlock,
         SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
+        SyntaxNodeKind::TypedLocalDeclaration,
         SyntaxNodeKind::OpAssign
       )
     end

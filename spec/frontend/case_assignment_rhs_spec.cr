@@ -334,10 +334,27 @@ describe "expression-valued Case on a local assignment RHS" do
     end
   end
 
-  it "keeps a Case assignment in a typed local initializer outside the common assignment slot" do
+  it "parses a Case as the typed local initializer value" do
     case_value = "case flag\nwhen true\n1\nelse\n2\nend"
     source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    item : Int32 = #{case_value.gsub("\n", "\n    ")}\n  end\nend\n"
-    case_assignment_rhs_not_complete(source, "typed-local-initializer")
+    result = case_assignment_rhs_parse(source, "typed-local-initializer")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    declaration = tree.nodes.find(&.kind.typed_local_declaration?).not_nil!
+    declaration.children.size.should eq(3)
+    target, type, initializer = declaration.children.map { |reference| tree.resolve(reference) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("item")
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    initializer.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_text = case_assignment_rhs_text(result.revision, initializer.span)
+    case_text.should start_with("case flag")
+    case_text.should end_with("end")
+    declaration_text = case_assignment_rhs_text(result.revision, declaration.span)
+    declaration_text.should start_with("item : Int32 = case flag")
+    declaration_text.should end_with("end")
   end
 
   it "keeps a Case assignment in a Proc body outside this method-expression fixture" do

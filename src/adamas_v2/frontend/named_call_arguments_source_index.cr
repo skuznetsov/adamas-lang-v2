@@ -881,7 +881,12 @@ module AdamasV2
       return if segment_start >= segment_end
       key = @tokens[segment_start]?
       colon = @tokens[segment_start + 1]?
-      return unless key && key.identifier && colon && colon.text == ":"
+      # A typed local can put a colon after an identifier inside a call
+      # argument (`consume(value : Int32 = 1)`). It is positional syntax, not
+      # a named label. Crystal's named-label spelling binds the colon directly
+      # to its identifier; keep that source distinction instead of treating
+      # every identifier-colon pair as a label.
+      return unless key && key.identifier && colon && colon.text == ":" && key.end_byte == colon.start_byte
 
       value_start_index = segment_start + 2
       value_start = value_start_index < segment_end ? @tokens[value_start_index].start_byte : colon.end_byte

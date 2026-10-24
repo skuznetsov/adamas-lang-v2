@@ -1176,6 +1176,94 @@ describe "conditional callable-body graph controls" do
     )
   end
 
+  it "refuses a root typed local after complete parsing with its exact source span" do
+    root_source = "result : ::Int32\nresult\n"
+    workspace = ProjectCallGraphWorkspace.new(root_source, "")
+    begin
+      parsed = project_call_graph_parse(workspace)
+      root_key = parsed.sources.root
+      root_parse = parsed.parses[root_key]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+      tree = root_parse.tree.not_nil!
+      declarations = tree.nodes.select(&.kind.typed_local_declaration?)
+      declarations.size.should eq(1)
+      declaration = declarations.first
+      declaration.children.size.should eq(2)
+      declaration_text = String.new(root_parse.revision.bytes[
+        declaration.span.start_byte.to_i...declaration.span.end_byte.to_i,
+      ])
+      declaration_text.should eq("result : ::Int32")
+
+      diagnostic = project_call_graph_refuse_parsed(
+        workspace,
+        parsed,
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+      )
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      refused_span = diagnostic.range.as(AdamasV2::SourceSpan)
+      refused_span.validate_for!(root_parse.revision)
+      refused_span.start_byte.should eq(declaration.span.start_byte)
+      refused_span.end_byte.should eq(declaration.span.end_byte)
+      String.new(root_parse.revision.bytes[
+        refused_span.start_byte.to_i...refused_span.end_byte.to_i,
+      ]).should eq(declaration_text)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses a selected helper typed local after both require units parse completely" do
+    workspace = ProjectCallGraphWorkspace.new(
+      <<-ROOT,
+        require "./lib/calls"
+        increment(41)
+        ROOT
+      <<-HELPER
+        def increment(value : ::Int32) : ::Int32
+          next_value : ::Int32 = value + 1
+          next_value
+        end
+        HELPER
+    )
+    begin
+      parsed = project_call_graph_parse(workspace)
+      units = parsed.sources.units
+      units.size.should eq(2)
+      root_key = parsed.sources.root
+      helper_key = units.keys.find { |key| key != root_key }.not_nil!
+      root_parse = parsed.parses[root_key]
+      helper_parse = parsed.parses[helper_key]
+      root_parse.status.should eq(AdamasV2::ParseStatus::Complete), root_parse.issue.try(&.message)
+      helper_parse.status.should eq(AdamasV2::ParseStatus::Complete), helper_parse.issue.try(&.message)
+
+      helper_tree = helper_parse.tree.not_nil!
+      declarations = helper_tree.nodes.select(&.kind.typed_local_declaration?)
+      declarations.size.should eq(1)
+      declaration = declarations.first
+      declaration.children.size.should eq(3)
+      declaration_text = String.new(helper_parse.revision.bytes[
+        declaration.span.start_byte.to_i...declaration.span.end_byte.to_i,
+      ])
+      declaration_text.should eq("next_value : ::Int32 = value + 1")
+
+      diagnostic = project_call_graph_refuse_parsed(
+        workspace,
+        parsed,
+        AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+      )
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      refused_span = diagnostic.range.as(AdamasV2::SourceSpan)
+      refused_span.validate_for!(helper_parse.revision)
+      refused_span.start_byte.should eq(declaration.span.start_byte)
+      refused_span.end_byte.should eq(declaration.span.end_byte)
+      String.new(helper_parse.revision.bytes[
+        refused_span.start_byte.to_i...refused_span.end_byte.to_i,
+      ]).should eq(declaration_text)
+    ensure
+      workspace.remove
+    end
+  end
+
   it "rejects an unresolved call in an untaken selected If arm" do
     project_call_graph_refuse(
       <<-ROOT,
