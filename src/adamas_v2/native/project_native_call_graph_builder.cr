@@ -48,6 +48,7 @@ module AdamasV2
     @session : ProjectCallableBatchSession
     @profile : ProjectNativeCallGraphShapeProbe
     @budget : ScalarCompileBudget
+    @macro_call_admission : ProjectNativeMacroCallAdmission?
     @function_owner : FunctionProgramOwner
     @method_owner : NominalStaticMethodTableOwner
     @callables_by_demand : Hash(ProjectNativeCallGraphDemandKey, ProjectNativeCallGraphCallable)
@@ -63,6 +64,7 @@ module AdamasV2
       @session : ProjectCallableBatchSession,
       @profile : ProjectNativeCallGraphShapeProbe,
       @budget : ScalarCompileBudget,
+      @macro_call_admission : ProjectNativeMacroCallAdmission?,
     )
       @function_owner = FunctionProgramOwner.issue
       @method_owner = NominalStaticMethodTableOwner.issue
@@ -81,6 +83,7 @@ module AdamasV2
       origins : ProjectSourceOrigins,
       source_budget : ProjectNominalIndexBudget,
       compile_budget : ScalarCompileBudget = ScalarCompileBudget.new,
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectNativeCallGraphBuildResult
       profile = ProjectNativeCallGraphShapeProbe.build(origins, compile_budget)
       return ProjectNativeCallGraphNotSelected.new unless profile.selected_for_root?(origins.root_origin)
@@ -101,7 +104,7 @@ module AdamasV2
       when ProjectHirNativeSourceBridge
         index = ProjectCallableIndex.from_snapshot(captured.hir_snapshot)
         session = ProjectCallableBatchSession.new(index)
-        builder = new(origins, captured, index, session, profile, compile_budget)
+        builder = new(origins, captured, index, session, profile, compile_budget, macro_call_admission)
         builder.execute
       else
         ProjectNativeCallGraphRefused.new(NativeDiagnostic.new(
@@ -127,7 +130,7 @@ module AdamasV2
       root_refs = expression_roots(main_origin)
       resolver = source_resolver(main_origin)
       root_span = sequence_span(main_origin, root_refs)
-      root_result = ScalarLowerer.new(main_origin.revision).lower_roots(
+      root_result = ScalarLowerer.new(main_origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
         main_origin.tree,
         root_refs,
         root_span,
@@ -192,7 +195,7 @@ module AdamasV2
       registration = ->(found : ProjectCallableLookupFound, site : ProjectDeclarationCallSite, argument_types : Array(ScalarValueType)) do
         register_target(found, site, argument_types)
       end
-      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration)
+      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission)
     end
 
     private def register_target(
@@ -327,7 +330,7 @@ module AdamasV2
       body_node = origin.tree.resolve(shape.body_ref)
       roots = body_expression_roots(origin, body_node)
       resolver = source_resolver(origin)
-      lowered = ScalarLowerer.new(origin.revision).lower_roots(
+      lowered = ScalarLowerer.new(origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
         origin.tree,
         roots,
         sequence_span(origin, roots, body_node.span),

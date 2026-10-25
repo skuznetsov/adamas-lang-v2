@@ -155,12 +155,14 @@ module AdamasV2
     @inventory : ProjectFunctionInventory
     @root_origin : ProjectSourceOrigin
     @nominal_method_inventory : ProjectNominalStaticMethodInventory?
+    @macro_call_admission : ProjectNativeMacroCallAdmission?
 
     def initialize(
       @source_origins : ProjectSourceOrigins,
       @inventory : ProjectFunctionInventory,
       @root_origin : ProjectSourceOrigin,
       @nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+      @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     )
       unless @inventory.source_origins.same?(@source_origins) &&
              @root_origin.same?(@source_origins.root_origin) &&
@@ -192,13 +194,13 @@ module AdamasV2
         @root_origin,
         budget
       )
-      root_result = ScalarLowerer.new(@root_origin.revision).lower_roots(
+      root_result = ScalarLowerer.new(@root_origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
         @root_origin.tree,
         root_statements,
         root_span,
         call_resolver: root_resolver,
         budget: budget,
-        project_nominal_method_resolver: project_method_resolver
+        project_nominal_method_resolver: project_method_resolver,
       )
       main = root_result.tree || raise_lowering_failure(root_result.diagnostic.not_nil!, @root_origin, root_resolver.failure)
 
@@ -528,13 +530,13 @@ module AdamasV2
       end
       body_span = sequence_span(origin, body_roots)
       resolver = ProjectScalarCallResolverAdapter.new(@source_origins, @inventory, origin, budget)
-      body_result = ScalarLowerer.new(origin.revision).lower_roots(
+      body_result = ScalarLowerer.new(origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
         origin.tree,
         body_roots,
         body_span,
         parameters,
         resolver,
-        budget
+        budget,
       )
       tree = body_result.tree || raise_lowering_failure(body_result.diagnostic.not_nil!, origin, resolver.failure)
       unless tree.result_type == result_type
@@ -653,6 +655,7 @@ module AdamasV2
       root_origin : ProjectSourceOrigin,
       budget : ScalarCompileBudget = ScalarCompileBudget.new,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectScalarProgramLoweringResult
       unless source_origins.class == ProjectSourceOrigins &&
              inventory.class == ProjectFunctionInventory &&
@@ -668,7 +671,13 @@ module AdamasV2
         end
       end
 
-      engine = ProjectScalarProgramLoweringEngine.new(source_origins, inventory, root_origin, nominal_method_inventory)
+      engine = ProjectScalarProgramLoweringEngine.new(
+        source_origins,
+        inventory,
+        root_origin,
+        nominal_method_inventory,
+        macro_call_admission,
+      )
       result = engine.lower_draft(budget)
       if unavailable = result.unavailable
         return ProjectScalarProgramLoweringResult.new(nil, unavailable)
@@ -771,12 +780,14 @@ module AdamasV2
     @inventory : ProjectFunctionInventory
     @root_origin : ProjectSourceOrigin
     @nominal_method_inventory : ProjectNominalStaticMethodInventory?
+    @macro_call_admission : ProjectNativeMacroCallAdmission?
 
     def initialize(
       @source_origins : ProjectSourceOrigins,
       @inventory : ProjectFunctionInventory,
       @root_origin : ProjectSourceOrigin,
       nominal_method_inventory : ProjectNominalStaticMethodInventory? = nil,
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     )
       unless @source_origins.class == ProjectSourceOrigins &&
              @inventory.class == ProjectFunctionInventory &&
@@ -795,10 +806,18 @@ module AdamasV2
         end
       end
       @nominal_method_inventory = nominal_method_inventory
+      @macro_call_admission = macro_call_admission
     end
 
     def lower(budget : ScalarCompileBudget = ScalarCompileBudget.new) : ProjectScalarProgramLoweringResult
-      ProjectScalarProgram.lower(@source_origins, @inventory, @root_origin, budget, @nominal_method_inventory)
+      ProjectScalarProgram.lower(
+        @source_origins,
+        @inventory,
+        @root_origin,
+        budget,
+        @nominal_method_inventory,
+        @macro_call_admission,
+      )
     end
   end
 end

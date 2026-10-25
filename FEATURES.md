@@ -318,6 +318,8 @@ The integrated unfiltered regression gate at `b6d46c3` passed 4,054 examples wit
 
 ## Executable native subset
 
+Native macro admission now checks the pinned default-prelude lookup and source declaration effects before ordinary call resolution in both public compile overloads. Applicable macros and unknown effects refuse; ordinary arity fallbacks, fresh-owner Def stops, required helpers, and lazy function bodies remain covered. The focused gate passed 119 examples and the unfiltered suite passed 4,080; macro expansion remains unsupported. [Contract and evidence](docs/NATIVE_MACRO_ADMISSION_SDD.md).
+
 Target-bound instance layout queries validate the manifest's macOS/AArch64 profile against pinned Clang and LLVM TargetData, then report header/field size, alignment, and offsets for ordered `Int32`/`Bool` carriers. The Pin 1.21.1 focused gate passed 12 examples and the full gate passed 3,935 with zero failures/errors/pending. Native object execution remains in progress. See [the target/layout SDD](docs/NATIVE_TARGET_LAYOUT_SDD.md).
 
 The manifest-bound BDWGC 8.2.12 scanned-allocation profile and registered-root policy metadata passed 13 focused examples and the 3,948-example Pin 1.21.1 full suite. This does not establish emitted roots or GC calls, object retention, staged deployment, or native object execution; these remain open, as does S1. See [the runtime facts SDD](docs/NATIVE_INSTANCE_RUNTIME_SDD.md).

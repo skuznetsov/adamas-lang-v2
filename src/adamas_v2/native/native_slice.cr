@@ -72,6 +72,16 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
       end
 
+      macro_call_admission = ProjectNativeMacroCallAdmission.capture_project(
+        origins,
+        project_source_budget,
+        target,
+        @pinned_environment,
+      )
+      if refusal = macro_call_admission.refusal_for_project_effects
+        return failure(NativeDiagnosticCode::UnsupportedSyntax, refusal)
+      end
+
       instance_staging_factory = Proc(String).new do
         parent = File.dirname(destination)
         FileUtils.mkdir_p(parent)
@@ -83,6 +93,7 @@ module AdamasV2
         target,
         mode,
         instance_staging_factory,
+        macro_call_admission,
       )
       when ProjectNativeInstanceSliceNotSelected
         # Existing graph and scalar routes remain eligible only when the
@@ -105,7 +116,11 @@ module AdamasV2
       # The explicit absolute ::Int32 source witness selects the graph lane.
       # Any selected refusal is terminal; only NotSelected reaches the legacy
       # inventory/lowering path below.
-      case graph = ProjectNativeCallGraphBuilder.build(origins, project_source_budget)
+      case graph = ProjectNativeCallGraphBuilder.build(
+        origins,
+        project_source_budget,
+        macro_call_admission: macro_call_admission,
+      )
       when ProjectNativeCallGraphNotSelected
         # Preserve the independent legacy entry point for programs outside the
         # common source-authenticated graph profile.
@@ -165,6 +180,7 @@ module AdamasV2
         inventory,
         origins.root_origin,
         nominal_method_inventory: nominal_methods,
+        macro_call_admission: macro_call_admission,
       ).lower(scalar_budget)
       unless program = lowering.program
         unavailable = lowering.unavailable || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project lowering returned no outcome")
@@ -230,7 +246,20 @@ module AdamasV2
       end
 
       syntax_tree = parse_result.tree.not_nil!
-      lowering = ScalarProgramLowerer.new(revision, syntax_tree, parse_result: parse_result).lower
+      macro_call_admission = ProjectNativeMacroCallAdmission.for_revision(target, @pinned_environment)
+      if refusal = macro_call_admission.refusal_for_revision_effects(revision, syntax_tree)
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          refusal,
+          syntax_tree.resolve(syntax_tree.root).span,
+        ))
+      end
+      lowering = ScalarProgramLowerer.new(
+        revision,
+        syntax_tree,
+        parse_result: parse_result,
+        macro_call_admission: macro_call_admission,
+      ).lower
       unless program = lowering.program
         return NativeCompileResult.new(nil, lowering.diagnostic)
       end

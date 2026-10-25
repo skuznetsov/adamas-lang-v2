@@ -22,6 +22,7 @@ module AdamasV2
     @index : ProjectCallableIndex
     @session : ProjectCallableBatchSession
     @target_registration : ProjectNativeCallGraphTargetRegistration
+    @macro_call_admission : ProjectNativeMacroCallAdmission?
 
     def initialize(
       @bridge : ProjectHirNativeSourceBridge,
@@ -29,6 +30,7 @@ module AdamasV2
       @session : ProjectCallableBatchSession,
       @origin : ProjectSourceOrigin,
       @target_registration : ProjectNativeCallGraphTargetRegistration,
+      @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     )
       unless @bridge.class == ProjectHirNativeSourceBridge &&
              @index.class == ProjectCallableIndex && @session.class == ProjectCallableBatchSession &&
@@ -49,6 +51,7 @@ module AdamasV2
       unless supported_call_site?(site, syntax_tree, call_ref, argument_refs)
         refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call shape is outside the graph profile", site.call_span)
       end
+      refuse_macro_selected!(syntax_tree, call_ref, site.call_span)
 
       demand = argument_types.map { |type| callable_type(type, site.call_span) }
       case selection = @session.select(site, demand)
@@ -94,6 +97,7 @@ module AdamasV2
       unless site.invocation_kind.call? && site.block.nil? && site.call_form.try(&.operator?)
         refuse(NativeDiagnosticCode::UnsupportedSyntax, "operator is not an admitted direct primitive site", site.call_span)
       end
+      refuse_macro_selected!(syntax_tree, operator_ref, site.call_span)
 
       expected_refs = site.call_children.map do |child|
         @bridge.to_native(child).node_ref
@@ -123,6 +127,18 @@ module AdamasV2
       site = @index.call_site_for_call(handle)
       refuse(NativeDiagnosticCode::InvalidScalarTree, "source call has no unique issued inventory site", nil) unless site
       site.not_nil!
+    end
+
+    private def refuse_macro_selected!(syntax_tree : SyntaxTree, call_ref : NodeRef, span : SourceSpan?) : Nil
+      return unless admission = @macro_call_admission
+
+      call = syntax_tree.resolve(call_ref)
+      refusal = admission.refusal_for_revision_call(@origin.revision, syntax_tree, call)
+      if refusal
+        refuse(NativeDiagnosticCode::UnsupportedSyntax, refusal.not_nil!, span)
+      end
+    rescue ArgumentError | IndexError
+      refuse(NativeDiagnosticCode::UnsupportedSyntax, "macro admission could not authenticate the exact source call", span)
     end
 
     private def hir_handle(syntax_tree : SyntaxTree, ref : NodeRef) : ProjectHirNodeHandle

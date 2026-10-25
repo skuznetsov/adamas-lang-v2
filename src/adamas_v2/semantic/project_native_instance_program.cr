@@ -434,9 +434,10 @@ module AdamasV2
     def self.build(
       inventory : ProjectNativeInstanceInventory,
       core_bindings : ProjectNativeCoreBindingSet,
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectNativeInstanceProgramBuildResult
       return ProjectNativeInstanceProgramRejected.new("InvalidProgramInputs", "instance program requires exact inventory and core binding set") unless inventory.class == ProjectNativeInstanceInventory && core_bindings.class == ProjectNativeCoreBindingSet
-      ProjectNativeInstanceProgramBuilt.new(ProjectNativeInstanceProgramLowering.new(inventory, core_bindings).build)
+      ProjectNativeInstanceProgramBuilt.new(ProjectNativeInstanceProgramLowering.new(inventory, core_bindings, macro_call_admission).build)
     rescue ex : ProjectNativeInstanceProgramRefusal
       ProjectNativeInstanceProgramRejected.new(ex.code, ex.message.not_nil!, ex.source)
     rescue ex : ArgumentError | IndexError | OverflowError
@@ -445,7 +446,11 @@ module AdamasV2
   end
 
   private class ProjectNativeInstanceProgramLowering
-    def initialize(@inventory : ProjectNativeInstanceInventory, @core_bindings : ProjectNativeCoreBindingSet)
+    def initialize(
+      @inventory : ProjectNativeInstanceInventory,
+      @core_bindings : ProjectNativeCoreBindingSet,
+      @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
+    )
       @instructions = [] of ProjectNativeInstanceProgramInstruction
       @locals = Hash(String, Int32).new
       @objects = [] of ProjectNativeInstanceClass
@@ -612,6 +617,7 @@ module AdamasV2
       unless value.kind.call? && value.name == "new" && value.call_form.try(&.receiver_parenthesized?) == true && value.children.size == 2
         raise refusal("UnsupportedConstructorDispatch", "object construction requires a source class .new(Int32) call", handle(origin, value.ref))
       end
+      refuse_if_macro_call!(origin, value)
       receiver = origin.tree.resolve(value.children.first)
       unless receiver.kind.path?
         raise refusal("UnresolvedConstructorOwner", "synthetic new receiver must be one exact qualified class path", handle(origin, receiver.ref))
@@ -641,6 +647,7 @@ module AdamasV2
     end
 
     private def lower_puts!(origin : ProjectSourceOrigin, call : SyntaxNode) : Nil
+      refuse_if_macro_call!(origin, call)
       unless call.call_form.try(&.parenthesized_direct?) == true && call.children.size == 1 &&
              !origin.tree.resolve(call.children.first).kind.named_argument?
         raise refusal("UnsupportedPutsCallShape", "puts requires one positional parenthesized source expression", handle(origin, call.ref))
@@ -668,6 +675,7 @@ module AdamasV2
         return result_id
       end
       if node.kind.call? && node.name == "+" && node.call_form.try(&.operator?) == true && node.children.size == 2
+        refuse_if_macro_call!(origin, node)
         left = lower_expression!(origin, origin.tree.resolve(node.children.first))
         right = lower_expression!(origin, origin.tree.resolve(node.children.last))
         binding = @core_bindings.checked_int32_add_for(@inventory) ||
@@ -678,12 +686,14 @@ module AdamasV2
         return result_id
       end
       if node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true && node.children.size == 2
+        refuse_if_macro_call!(origin, node)
         return lower_receiver_call!(origin, node)
       end
       raise refusal("UnsupportedInt32Expression", "output expressions admit only Int32 literals, checked addition, and resolved instance calls", handle(origin, node.ref))
     end
 
     private def lower_receiver_call!(origin : ProjectSourceOrigin, call : SyntaxNode) : Int32
+      refuse_if_macro_call!(origin, call)
       receiver = origin.tree.resolve(call.children.first)
       unless receiver.kind.var? && receiver.name
         raise refusal("UnsupportedReceiverExpression", "receiver call must use a local object binding", handle(origin, receiver.ref))
@@ -708,6 +718,16 @@ module AdamasV2
         handle(origin, call.ref),
       )
       result_id
+    end
+
+    private def refuse_if_macro_call!(origin : ProjectSourceOrigin, call : SyntaxNode) : Nil
+      admission = @macro_call_admission || return
+      refusal_message = admission.refusal_for_revision_call(origin.revision, origin.tree, call)
+      if refusal_message
+        raise refusal("MacroAdmissionRefused", refusal_message.not_nil!, handle(origin, call.ref))
+      end
+    rescue ArgumentError | IndexError
+      raise refusal("MacroAdmissionIncomplete", "macro lookup could not authenticate this exact instance call", handle(origin, call.ref))
     end
 
     private def initializer_for(klass : ProjectNativeInstanceClass) : ProjectNativeInstanceInitializerIR

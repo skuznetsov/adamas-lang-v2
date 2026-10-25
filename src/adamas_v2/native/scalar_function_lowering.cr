@@ -11,6 +11,7 @@ module AdamasV2
     @revision : SourceRevision
     @syntax_tree : SyntaxTree
     @parse_result : ParseResult?
+    @macro_call_admission : ProjectNativeMacroCallAdmission?
     @owner : FunctionProgramOwner
     @budget : ScalarCompileBudget
     @nominal_snapshot : NominalIndexSnapshot?
@@ -31,8 +32,10 @@ module AdamasV2
       @syntax_tree : SyntaxTree,
       @budget : ScalarCompileBudget = ScalarCompileBudget.new,
       parse_result : ParseResult? = nil,
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     )
       @parse_result = parse_result
+      @macro_call_admission = macro_call_admission
       @nominal_snapshot = nil
       @owner_context_certificate = nil
       @nominal_method_index = nil
@@ -95,7 +98,7 @@ module AdamasV2
         node.kind.function_def? || (node.kind.class_def? && nominal_owner_refs.includes?(ref))
       end
       main_span = sequence_span(main_refs)
-      main_result = ScalarLowerer.new(@revision).lower_roots(
+      main_result = ScalarLowerer.new(@revision, macro_call_admission: @macro_call_admission).lower_roots(
         @syntax_tree,
         main_refs,
         main_span,
@@ -215,7 +218,7 @@ module AdamasV2
         child.kind.expressions? ? child.children : [ref]
       end
       body_span = sequence_span(body_roots)
-      body_result = ScalarLowerer.new(@revision).lower_roots(
+      body_result = ScalarLowerer.new(@revision, macro_call_admission: @macro_call_admission).lower_roots(
         @syntax_tree,
         body_roots,
         body_span,

@@ -77,6 +77,7 @@ module AdamasV2
       requested_target : String,
       mode : String,
       staging_factory : Proc(String),
+      macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
     ) : ProjectNativeInstanceSliceCompileResult
       case selection = ProjectNativeInstanceSourceSelector.select(origins)
       when ProjectNativeInstanceSourceSelectionNotSelected
@@ -101,6 +102,21 @@ module AdamasV2
                     return refused(NativeDiagnosticCode::InvalidScalarTree, "selected instance inventory returned an unknown outcome")
                   end
 
+      effective_macro_admission = macro_call_admission
+      unless effective_macro_admission
+        index = ProjectCallableIndex.from_snapshot(inventory.bridge.hir_snapshot)
+        effective_macro_admission = ProjectNativeMacroCallAdmission.for_project(
+          origins,
+          inventory.bridge,
+          index,
+          requested_target,
+          environment,
+        )
+      end
+      if refusal = effective_macro_admission.not_nil!.refusal_for_project_effects
+        return refused(NativeDiagnosticCode::UnsupportedSyntax, refusal)
+      end
+
       bindings = case built = ProjectNativeCoreBindingSet.build(environment.not_nil!, inventory)
                  when ProjectNativeCoreBindingsBuilt
                    built.bindings
@@ -110,7 +126,7 @@ module AdamasV2
                    return refused(NativeDiagnosticCode::InvalidScalarTree, "selected instance core binding returned an unknown outcome")
                  end
 
-      program = case built = ProjectNativeInstanceProgramBuilder.build(inventory, bindings)
+      program = case built = ProjectNativeInstanceProgramBuilder.build(inventory, bindings, effective_macro_admission)
                 when ProjectNativeInstanceProgramBuilt
                   built.program
                 when ProjectNativeInstanceProgramRejected

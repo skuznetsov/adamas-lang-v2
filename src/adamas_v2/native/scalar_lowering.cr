@@ -43,8 +43,12 @@ module AdamasV2
     @nominal_method_index : NominalStaticMethodIndex?
     @project_nominal_method_resolver : ProjectNominalStaticMethodCallResolver?
     @nominal_method_reservation : NominalStaticMethodReservation?
+    @macro_call_admission : ProjectNativeMacroCallAdmission?
 
-    def initialize(@revision : SourceRevision)
+    def initialize(
+      @revision : SourceRevision,
+      @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
+    )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
       @local_slots = {} of String => Int32
@@ -331,6 +335,12 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if admission = @macro_call_admission
+        if reason = admission.refusal_for_revision_call(@revision, syntax_tree, syntax_node)
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, reason, syntax_node.span)
+        end
+      end
+
       if syntax_node.name == "super" && syntax_node.call_form.try(&.parenthesized_direct?) == true
         fail_lowering(
           NativeDiagnosticCode::UnsupportedSyntax,
