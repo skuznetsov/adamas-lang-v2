@@ -16,6 +16,7 @@ module AdamasV2
     @calls_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
+    @annotations_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
 
     def initialize(
       @revision : SourceRevision,
@@ -35,9 +36,14 @@ module AdamasV2
       @type_arguments_by_key = Hash(Int64, Array(SyntaxNode)).new do |nodes, start_byte|
         nodes[start_byte] = [] of SyntaxNode
       end
+      @annotations_by_span = Hash(Tuple(Int64, Int64), Array(SyntaxNode)).new do |nodes, span|
+        nodes[span] = [] of SyntaxNode
+      end
       @nodes.each do |node|
         if node.kind.call?
           @calls_by_span[{node.span.start_byte, node.span.end_byte}] << node
+        elsif node.kind.annotation?
+          @annotations_by_span[{node.span.start_byte, node.span.end_byte}] << node
         elsif node.kind.named_argument?
           key = node.name_span || raise ArgumentError.new(ERROR)
           @arguments_by_key[key.start_byte] << node
@@ -100,6 +106,7 @@ module AdamasV2
       sealed = Set(NodeRef).new
       covered_keys = Set(Int64).new
       covered_type_keys = Set(Int64).new
+      validate_annotation_named_arguments!(parent_index, covered_keys, sealed)
       source_occurrences.each do |occurrence|
         key_start = occurrence.name_span.start_byte
         if type_argument_for_occurrence?(occurrence, parent_index)
@@ -122,16 +129,89 @@ module AdamasV2
 
       # Reverse coverage prevents a forged, moved, retagged, or nested-key
       # wrapper from acquiring membership merely because its local shape fits.
+      annotation_key_starts = @source_index.annotation_named_arguments.map(&.name_span.start_byte).to_set
       @nodes.each do |node|
         next unless node.kind.named_argument?
         key = node.name_span || raise ArgumentError.new(ERROR)
         candidates = @source_index.occurrence_at(key.start_byte)
-        unless candidates && covered_keys.includes?(key.start_byte) && sealed.includes?(node.ref)
+        source_owned = candidates || annotation_key_starts.includes?(key.start_byte)
+        unless source_owned && covered_keys.includes?(key.start_byte) && sealed.includes?(node.ref)
           raise ArgumentError.new(ERROR)
         end
       end
 
       sealed
+    end
+
+    private def validate_annotation_named_arguments!(
+      parent_index : Array(Int32),
+      covered_keys : Set(Int64),
+      sealed : Set(NodeRef),
+    ) : Nil
+      slots_by_annotation = Hash(Tuple(Int64, Int64), Array(Tuple(Int32, String))).new do |slots, span|
+        slots[span] = [] of Tuple(Int32, String)
+      end
+
+      ordered_annotation_arguments = @source_index.annotation_named_arguments.sort_by(&.name_span.start_byte)
+      ordered_annotation_arguments.each do |occurrence|
+        annotation_span = occurrence.annotation_span
+        key_span = occurrence.name_span
+        colon_span = occurrence.colon_span
+        annotation_span.validate_for!(@revision)
+        key_span.validate_for!(@revision)
+        colon_span.validate_for!(@revision)
+        annotation_key = {annotation_span.start_byte, annotation_span.end_byte}
+        annotations = @annotations_by_span[annotation_key]?
+        arguments = @arguments_by_key[key_span.start_byte]?
+        unless annotations && annotations.size == 1 && arguments && arguments.size == 1 &&
+               !covered_keys.includes?(key_span.start_byte)
+          raise ArgumentError.new(ERROR)
+        end
+
+        annotation_node = annotations.first
+        argument = arguments.first
+        argument_index = argument.ref.index.to_i32
+        parent_index_value = parent_index[argument_index]?
+        slot = annotation_node.children.index(argument.ref)
+        value_ref = argument.children.first?
+        value = value_ref.try { |ref| resolve(ref) }
+        name_span = argument.name_span
+        fact = @source_index.annotation_at(annotation_node.span.start_byte, annotation_node.span.end_byte)
+        unless annotation_node.kind.annotation? &&
+               fact && fact.path_span.start_byte < key_span.start_byte && key_span.end_byte < fact.closing_span.start_byte &&
+               parent_index_value == annotation_node.ref.index.to_i32 && slot && slot > 0 &&
+               annotation_node.children[slot] == argument.ref && name_span &&
+               argument.name == occurrence.name && same_span?(name_span, key_span) &&
+               argument.span.start_byte == key_span.start_byte && value && argument.children.size == 1 &&
+               colon_span.start_byte == key_span.end_byte && colon_span.end_byte == colon_span.start_byte + 1 &&
+               @revision.byte_at(colon_span.start_byte) == ':'.ord.to_u8 &&
+               @layout.skip_complete_syntax_trivia(colon_span.end_byte, value.span.start_byte) == value.span.start_byte &&
+               argument.span.end_byte == value.span.end_byte
+          raise ArgumentError.new(ERROR)
+        end
+
+        validate_named_value_variables!(value.not_nil!)
+        slots_by_annotation[annotation_key] << {slot.not_nil!, occurrence.name}
+        covered_keys << key_span.start_byte
+        sealed << argument.ref
+      end
+
+      slots_by_annotation.each do |span, slots|
+        annotation_node = @annotations_by_span[span]?.try(&.first?) || raise ArgumentError.new(ERROR)
+        ordered = slots.sort_by do |slot_and_name|
+          slot_and_name[0]
+        end
+        names = ordered.map do |slot_and_name|
+          slot_and_name[1]
+        end
+        raise ArgumentError.new(ERROR) unless names.uniq.size == names.size
+        first_named_pair = ordered.first
+        first_named_slot = first_named_pair[0]
+        annotation_node.children.each_with_index do |ref, child_index|
+          next if child_index < first_named_slot
+          raise ArgumentError.new(ERROR) unless resolve(ref).kind.named_argument?
+        end
+      end
     end
 
     # The byte-only named-call index also sees the `(` in nested named

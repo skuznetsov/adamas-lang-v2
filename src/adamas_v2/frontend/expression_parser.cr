@@ -10,6 +10,7 @@ module AdamasV2
     @statement_start_byte : Int64?
     @statement_context : StatementContext
     @paths : PathParser
+    @annotations : AnnotationParser
     @types : TypeParser
     @generic_applications : GenericApplicationParser
     @is_a_predicates : IsAPredicateParser
@@ -57,6 +58,13 @@ module AdamasV2
       @statement_context = StatementContext::TopLevel
       @statement_continuation = statement_continuation || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
+      @annotations = AnnotationParser.new(
+        @session,
+        @paths,
+        ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
+          parse_annotation_arguments(opening, context, expression_context)
+        end
+      )
       @types = TypeParser.new(@session, @paths)
       @typed_local_declarations = TypedLocalDeclarationParser.new(@session, @types)
       @generic_applications = GenericApplicationParser.new(@session, @types)
@@ -635,6 +643,14 @@ module AdamasV2
       @paths.parse(description, stop_at_nominal_compound_assignment, yield_before_floor_division)
     end
 
+    private def parse_annotation_arguments(
+      opening : ParseToken,
+      context : StatementContext,
+      expression_context : ExpressionParseContext,
+    ) : Tuple(Array(NodeRef), ParseToken, Bool)
+      parse_arguments(opening, context, nil, expression_context, true)
+    end
+
     def parse_type(description : String) : NodeRef
       @types.parse(description)
     end
@@ -933,6 +949,8 @@ module AdamasV2
       end
 
       case token.kind
+      when .annotation_open?
+        @annotations.parse_application(token, context, expression_parse_context)
       when .macro_control_open?, .macro_output_open?
         @macro_expressions.parse(token, context, expression_parse_context)
       when .proc_arrow?
@@ -988,6 +1006,8 @@ module AdamasV2
         end
       when .keyword?
         case token.value
+        when "annotation"
+          @annotations.parse_definition(token)
         when "begin"
           @begin_rescue_parser.parse(
             token,
@@ -1547,6 +1567,7 @@ module AdamasV2
       context : StatementContext,
       shorthand_slot : ShorthandArgumentSlot? = nil,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+      allow_annotation_whitespace_separators : Bool = false,
     ) : Tuple(Array(NodeRef), ParseToken, Bool)
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
@@ -1556,7 +1577,14 @@ module AdamasV2
         arguments = [] of NodeRef
         shorthand = false
         unless @session.current_token.try(&.kind.right_paren?)
-          shorthand = parse_regular_arguments(arguments, context, named_argument_parser, shorthand_slot, expression_parse_context)
+          shorthand = parse_regular_arguments(
+            arguments,
+            context,
+            named_argument_parser,
+            shorthand_slot,
+            expression_parse_context,
+            allow_annotation_whitespace_separators
+          )
         end
 
         closing = @session.current_token
@@ -1573,6 +1601,7 @@ module AdamasV2
       named_argument_parser : NamedCallArgumentParser,
       shorthand_slot : ShorthandArgumentSlot?,
       expression_parse_context : ExpressionParseContext,
+      allow_annotation_whitespace_separators : Bool,
     ) : Bool
       shorthand = false
       loop do
@@ -1652,6 +1681,11 @@ module AdamasV2
             end
           elsif item.kind.right_paren?
             break
+          elsif annotation_argument_separator?(arguments, item, allow_annotation_whitespace_separators)
+            # Crystal annotations permit whitespace between direct arguments.
+            # Ordinary calls keep the existing comma-only policy.
+          elsif allow_annotation_whitespace_separators && @session.node_for(arguments.last).kind.named_argument?
+            @session.reject(item.span, ParseIssueCode::ExpectedRightParen, "expected ',' between named annotation arguments")
           else
             @session.unsupported(item.span, "call argument form is outside the SourceSpan slice")
           end
@@ -1661,6 +1695,9 @@ module AdamasV2
             closing = @session.current_item
             if closing.as?(ParseToken).try(&.kind.right_paren?)
               break
+            elsif annotation_argument_separator?(arguments, closing, allow_annotation_whitespace_separators)
+              # A newline is an annotation argument boundary after a complete
+              # expression; the following iteration parses the next argument.
             elsif closing
               @session.reject(closing.span, ParseIssueCode::ExpectedRightParen, "expected ')' after a multiline call argument")
             else
@@ -1677,6 +1714,20 @@ module AdamasV2
         break if @session.current_token.try(&.kind.right_paren?)
       end
       shorthand
+    end
+
+    private def annotation_argument_separator?(
+      arguments : Array(NodeRef),
+      following : ParseEvent?,
+      allow_annotation_whitespace_separators : Bool,
+    ) : Bool
+      return false unless allow_annotation_whitespace_separators
+      return false if arguments.empty?
+      return false if @session.node_for(arguments.last).kind.named_argument?
+      return false unless following.is_a?(ParseToken) || following.is_a?(ParseStringOpen)
+
+      previous_end = @session.span_for(arguments.last).end_byte
+      previous_end < following.span.start_byte
     end
 
     # Newlines are admitted only at the explicit argument-list boundaries.

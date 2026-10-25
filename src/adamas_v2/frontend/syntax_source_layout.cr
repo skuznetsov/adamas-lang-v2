@@ -3,11 +3,25 @@ module AdamasV2
     @prefix_not_source_index : PrefixNotSourceIndex?
     @range_lexical_facts : RevisionLexicalFacts?
     @macro_marker_source_index : MacroMarkerSourceIndex?
+    @named_call_arguments_source_index : NamedCallArgumentsSourceIndex?
 
     def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
       @prefix_not_source_index = nil
       @range_lexical_facts = nil
       @macro_marker_source_index = nil
+      @named_call_arguments_source_index = nil
+    end
+
+    def named_call_arguments_source_index : NamedCallArgumentsSourceIndex
+      @named_call_arguments_source_index ||= NamedCallArgumentsSourceIndex.new(@revision, @macro_nodes, self)
+    end
+
+    def annotation_node_matches?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      named_call_arguments_source_index.annotation_node_matches?(node, children)
+    end
+
+    def annotation_definition_node_matches?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      named_call_arguments_source_index.annotation_definition_node_matches?(node, children)
     end
 
     # The returned fact is revision-wide and scanner-authenticated. Incomplete

@@ -38,7 +38,7 @@ module AdamasV2
       end
 
       @session.with_nesting(keyword.span, "macro declaration") do
-        @session.with_definition_scope do
+        @session.with_definition_scope(callable: false) do
           @session.with_bindings(Set(String).new) do
             parse_in_scope(keyword)
           end

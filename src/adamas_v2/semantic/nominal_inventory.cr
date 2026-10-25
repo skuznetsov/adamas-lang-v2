@@ -397,7 +397,10 @@ module AdamasV2
             end
           when .macro_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
-            mark_opaque_macro_subtree_visited!(node.children, visited)
+            mark_opaque_subtree_visited!(node.children, visited)
+          when .annotation?, .annotation_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
@@ -441,7 +444,10 @@ module AdamasV2
           case node.kind
           when .macro_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
-            mark_opaque_macro_subtree_visited!(node.children, visited)
+            mark_opaque_subtree_visited!(node.children, visited)
+          when .annotation?, .annotation_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
@@ -498,7 +504,7 @@ module AdamasV2
       end
     end
 
-    private def mark_opaque_macro_subtree_visited!(children : Array(NodeRef), visited : Set(NodeRef)) : Nil
+    private def mark_opaque_subtree_visited!(children : Array(NodeRef), visited : Set(NodeRef)) : Nil
       pending = children.dup
       until pending.empty?
         ref = pending.pop
@@ -668,6 +674,8 @@ module AdamasV2
         SyntaxNodeKind::TypeAlias,
         SyntaxNodeKind::Include,
         SyntaxNodeKind::MacroDef,
+        SyntaxNodeKind::Annotation,
+        SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::Require,
         SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression,
@@ -808,6 +816,8 @@ module AdamasV2
         SyntaxNodeKind::MultiAssign,
         SyntaxNodeKind::PointerOf,
         SyntaxNodeKind::MacroDef,
+        SyntaxNodeKind::Annotation,
+        SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::MacroSignature,
         SyntaxNodeKind::MacroParameter,
         SyntaxNodeKind::MacroTemplateBody,

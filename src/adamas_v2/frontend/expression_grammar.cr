@@ -19,7 +19,12 @@ module AdamasV2
         SyntaxNodeKind::PointerOf, SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
-        SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::Yield)
+        SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::Yield,
+        SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef)
+    end
+
+    def self.call_argument_kind?(kind : SyntaxNodeKind) : Bool
+      ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? || kind.named_argument?
     end
   end
 

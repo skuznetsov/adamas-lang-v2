@@ -122,6 +122,10 @@ module AdamasV2
       when 0x40_u8
         if @position + 1 < @bytes.size && @bytes[@position + 1] == 0x40_u8
           scan_class_variable
+        elsif @use.parser_demand? && @position + 1 < @bytes.size && @bytes[@position + 1] == 0x5b_u8
+          start = @position
+          @position += 2
+          add_token(LexTokenKind::AnnotationOpen, "@[", start, @position)
         else
           scan_instance_variable
         end
@@ -512,6 +516,8 @@ module AdamasV2
       when .right_paren?
         @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Parenthesis, false)
       when .left_bracket?
+        @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Bracket, true)
+      when .annotation_open?
         @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Bracket, true)
       when .right_bracket?
         @macro_frames = @macro_frames.with_delimiter(LexMacroDelimiterKind::Bracket, false)

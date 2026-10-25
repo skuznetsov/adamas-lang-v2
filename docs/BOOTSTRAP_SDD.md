@@ -18,24 +18,30 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. On the working snapshot based
-at `7568056` with macro declaration/template syntax, the pinned Crystal 1.21.1
-unfiltered suite passed 4,253 examples with zero failures, errors, or pending
-examples (natural exit 0). The parse-only census completed as
-`Stable / Rejected / NotReady`: 272 units, 205 `Complete`, and 67 `Unsupported`;
-all 312 local and 37 pinned require edges resolved. All 204 prior `Complete`
-units remain `Complete`; the only additional `Complete` unit is
-`lex_macro_template_state.cr`. No previously `Unsupported` unit became
-`Complete`. All 272 captured identities match live files, and suite/capture
-source maps are identical (3,091 rows). The first remaining diagnostic is
-`@[AlwaysInline]` at `crystal/pointer_linked_list.cr` line 15, bytes [385,2680).
+at `85972ee` with annotation syntax, the pinned Crystal 1.21.1 unfiltered suite
+passed 4,271 examples with zero failures, errors, or pending examples (natural
+exit 0). The parse-only census completed as `Stable / Rejected / NotReady`:
+273 units, 206 `Complete`, and 67 `Unsupported`; all 313 local and 37 pinned
+require edges resolved. All 205 prior `Complete` units remain `Complete`; the
+only additional `Complete` unit is `annotation_parser.cr`. No previously
+`Unsupported` unit became `Complete`. All 273 captured identities match live
+files; the four suite/capture source maps are identical (3,096 rows), tool
+identities are unchanged, and all 67 diagnostics are untruncated. The pinned
+formatter check passed on 26 Crystal files. The first remaining diagnostic is
+`typeof(self)` at `crystal/pointer_linked_list.cr` line 43, bytes [1018,1024).
 This parse-only census did not invoke ProductCompiler or NativeSlice and does
 not establish full source closure, macro expansion, native compilation, or an
 `S1` artifact.
 
-Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/suite/logs/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/capture/logs/stdout.raw>),
-[capture source map](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/capture/sources-after.tsv>),
-and [tool input identities](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/capture/tools-after.json>).
+The shared syntax-frontier gate requires an unfiltered pinned suite and
+formatter pass, preservation of all prior `Complete` units, and unchanged
+suite/capture source maps and tool identities.
+
+Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/annotation-final-run-20261025-02/suite/logs/stdout.raw>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/annotation-final-run-20261025-02/capture/logs/stdout.raw>),
+[capture source map](</opt/mldata_ssd/adamas-v2/annotation-final-run-20261025-02/capture/sources-after.tsv>),
+[tool input identities](</opt/mldata_ssd/adamas-v2/annotation-final-run-20261025-02/capture/tools-after.json>),
+and formatter [command](</opt/mldata_ssd/adamas-v2/annotation-format-final-20261025-02/command.raw>) / [status](</opt/mldata_ssd/adamas-v2/annotation-format-final-20261025-02/status.raw>).
 
 ## Stage vocabulary and invariant inputs
 

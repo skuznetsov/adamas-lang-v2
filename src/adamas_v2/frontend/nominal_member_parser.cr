@@ -155,6 +155,12 @@ module AdamasV2
       pending = [root]
       until pending.empty?
         node = @session.node_for(pending.pop)
+        # Annotation applications are ordinary parsed expression atoms with
+        # their own shared argument grammar. Their argument assignments have
+        # already updated the parse-time bindings and are replayed by the
+        # complete NominalBody binding validator below this statement gate.
+        next if node.kind.annotation?
+
         if node.kind.typed_local_declaration?
           unless node.children.size.in?(2, 3)
             @session.unsupported(node.span, "nominal typed-local declaration has an invalid shape")
@@ -185,6 +191,7 @@ module AdamasV2
                    else
                      node.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral,
                        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
+                       SyntaxNodeKind::AnnotationDef,
                        SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::Not)
                    end
         unless accepted

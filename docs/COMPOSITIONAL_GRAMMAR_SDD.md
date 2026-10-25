@@ -2750,3 +2750,44 @@ refused in the [scalar-function contract](SCALAR_FUNCTIONS_SDD.md). Full
 Crystal compatibility and bootstrap remain open. Rollback removes the `&-`
 admission, exact-token guards, additive-continuation changes, and associated
 regressions as one feature, restoring the prior shared additive boundary.
+
+## Annotation syntax (bounded parser frontier)
+
+Status: **VERIFIED within the measured parser, source-ownership, and refusal
+scope.** `@[Path]` is an expression atom with relative, qualified, and global
+paths, optional parentheses, positional and named expression arguments, and
+measured multiline/trailing-comma forms and postfix composition. It is a
+sibling node before a following declaration; it does not attach implicitly to
+that method. Empty `annotation Path ... end` declarations admit the measured
+root, nominal, `if`-body, assignment-value, and macro-default/output positions.
+`@ivar` and `@@classvar` routing is unchanged.
+
+Pin accepts whitespace-separated positional arguments, including a positional
+argument followed by the first named argument. Once named arguments begin,
+commas are required between them; a trailing comma is admitted. The measured
+`true ? foo: 2` form is a positional ternary expression, not a named argument.
+Pin rejects nonempty annotation declaration bodies and declarations inside an
+actual callable `def`/`fun`, including the measured macro expression nested in
+a `def`; the candidate returns explicit `Unsupported` with no tree for these
+forms. `MacroDef` syntax alone does not create callable scope. Pin-valid formal
+annotations likewise remain explicit candidate `Unsupported` with no tree.
+
+`Annotation` is `[Path, positional expressions..., NamedArgument...]`;
+`AnnotationDef` is `[Path]` with its exact closing span. Shared lexical source
+facts authenticate the opener, closer, declaration pair, and argument roles.
+Argument expressions retain parser binding effects. Runtime inventories treat
+the whole annotation as opaque `UnsupportedDeclarationSyntax`; native
+consumers refuse unmodeled annotation effects. No annotation meaning, type
+effect, or native support is implied.
+
+Focused DoD: run
+`scripts/test.py --crystal "$PIN" --temp-root "$OWNED_SSD_RUN" -- spec/frontend/annotation_spec.cr spec/frontend/annotation_ownership_spec.cr spec/semantic/annotation_inventory_spec.cr spec/native/annotation_guard_spec.cr`;
+the pinned run passed 18 examples. The unfiltered suite, formatter, preservation,
+and input-identity requirements are defined in the shared [Current parser
+capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25) gate.
+The strongest falsifier rebases a bare annotation tree onto identical bytes in
+a comment/string or borrows a closing `]`/`end` across adjacent code; the
+source guard must reject it. Rollback removes annotation dispatch, nodes,
+source ownership, and focused specs together, restoring explicit
+`Unsupported`. Historical initial paired evidence: [Pin output](</opt/mldata_ssd/adamas-v2/annotation-frontier-20261025-61f3c8/pin.stdout>)
+and [candidate RED](</opt/mldata_ssd/adamas-v2/annotation-frontier-20261025-61f3c8/candidate.stdout>).

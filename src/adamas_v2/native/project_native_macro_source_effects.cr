@@ -374,6 +374,8 @@ module AdamasV2
           end
         when .include?
           return "native macro admission cannot model Include declaration effects"
+        when .annotation?, .annotation_def?
+          return "native macro admission cannot model unexpanded annotation effects"
         when .macro_def?, .macro_expression?, .macro_output_expression?
           return "native macro admission cannot model unexpanded macro effects"
         when .class_variable?, .type_alias?, .type_declaration?, .enum_member?, .abstract_method_def?
@@ -427,6 +429,8 @@ module AdamasV2
           end
         when .include?
           return "native macro admission cannot model Include declaration effects"
+        when .annotation?, .annotation_def?
+          return "native macro admission cannot model unexpanded annotation effects"
         when .macro_def?, .macro_expression?, .macro_output_expression?
           return "native macro admission cannot model unexpanded macro effects"
         when .class_variable?, .type_alias?, .type_declaration?, .enum_member?, .abstract_method_def?
@@ -508,7 +512,8 @@ module AdamasV2
 
     private def declaration_effect_node?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Include, SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroExpression,
-        SyntaxNodeKind::MacroOutputExpression, SyntaxNodeKind::TypeAlias,
+        SyntaxNodeKind::MacroOutputExpression, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef,
+        SyntaxNodeKind::TypeAlias,
         SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::ModuleDef,
         SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
         SyntaxNodeKind::FunctionDef, SyntaxNodeKind::MethodDef,

@@ -64,6 +64,42 @@ module AdamasV2
     end
   end
 
+  private struct NamedCallArgumentsAnnotationFact
+    getter span : SourceSpan
+    getter path_span : SourceSpan
+    getter opening_span : SourceSpan
+    getter closing_span : SourceSpan
+    getter argument_parens_span : SourceSpan?
+    getter argument_opening_span : SourceSpan?
+    getter argument_closing_span : SourceSpan?
+
+    def initialize(
+      @span : SourceSpan,
+      @path_span : SourceSpan,
+      @opening_span : SourceSpan,
+      @closing_span : SourceSpan,
+      @argument_parens_span : SourceSpan?,
+      @argument_opening_span : SourceSpan?,
+      @argument_closing_span : SourceSpan?,
+    )
+    end
+  end
+
+  private struct NamedCallArgumentsAnnotationNamedArgumentFact
+    getter annotation_span : SourceSpan
+    getter name : String
+    getter name_span : SourceSpan
+    getter colon_span : SourceSpan
+
+    def initialize(
+      @annotation_span : SourceSpan,
+      @name : String,
+      @name_span : SourceSpan,
+      @colon_span : SourceSpan,
+    )
+    end
+  end
+
   private struct NamedCallArgumentsToken
     getter text : String
     getter start_byte : Int64
@@ -163,8 +199,8 @@ module AdamasV2
       matching = {} of Int32 => Int32
       stack = [] of Tuple(String, Int32)
       tokens.each_with_index do |token, index|
-        if token.text.in?("(", "[", "{")
-          stack << {token.text, index.to_i32}
+        if token.text.in?("(", "[", "{", "@[")
+          stack << {token.text == "@[" ? "[" : token.text, index.to_i32}
         elsif expected_open = CLOSING[token.text]?
           opening = stack.pop?
           return false unless opening && opening[0] == expected_open
@@ -228,7 +264,7 @@ module AdamasV2
 
         while cursor < closing
           current = tokens[cursor]
-          if current.text.in?("(", "[", "{")
+          if current.text.in?("(", "[", "{", "@[")
             nested_close = matching[cursor]?
             return unless nested_close
             cursor = nested_close + 1
@@ -266,14 +302,14 @@ module AdamasV2
   private class NamedCallArgumentsSourceIndex
     KEYWORDS = {
       "abstract", "alias", "as", "asm", "begin", "break", "case", "class",
-      "def", "do", "else", "elsif", "end", "ensure", "enum", "extend",
+      "annotation", "def", "do", "else", "elsif", "end", "ensure", "enum", "extend",
       "false", "for", "fun", "if", "in", "include", "lib", "macro", "module",
       "next", "nil", "of", "out", "pointerof", "private", "protected", "public",
       "rescue", "return", "select", "self", "struct", "then", "true", "type",
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
-    OPENERS        = {"begin", "case", "class", "def", "enum", "if", "lib", "macro", "module", "select", "struct", "unless", "until", "while"}
-    ALWAYS_OPENERS = {"begin", "case", "class", "def", "enum", "lib", "macro", "module", "select", "struct"}
+    OPENERS        = {"annotation", "begin", "case", "class", "def", "enum", "if", "lib", "macro", "module", "select", "struct", "unless", "until", "while"}
+    ALWAYS_OPENERS = {"annotation", "begin", "case", "class", "def", "enum", "lib", "macro", "module", "select", "struct"}
     CLOSING        = {")" => "(", "]" => "[", "}" => "{",
     }
     PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
@@ -284,6 +320,10 @@ module AdamasV2
     @declaration_parameter_openings : Set(Int32)
     @calls : Array(NamedCallArgumentsCallFact)
     @occurrences : Array(NamedCallArgumentsOccurrenceFact)
+    @annotations : Array(NamedCallArgumentsAnnotationFact)
+    @annotation_named_arguments : Array(NamedCallArgumentsAnnotationNamedArgumentFact)
+    @annotation_by_argument_opening : Hash(Int32, NamedCallArgumentsAnnotationFact)
+    @annotation_definition_ends : Hash(Tuple(Int64, Int64), SourceSpan)
     @calls_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsCallFact)
     @occurrences_by_key : Hash(Int64, NamedCallArgumentsOccurrenceFact)
     @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
@@ -293,15 +333,24 @@ module AdamasV2
     @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @macro_marker_source_index : MacroMarkerSourceIndex?
+    @layout : SyntaxSourceLayout
     @keyword_inventory_complete : Bool
     @complete : Bool
 
-    def initialize(@revision : SourceRevision, candidate_nodes : Array(SyntaxNode)? = nil)
+    def initialize(
+      @revision : SourceRevision,
+      candidate_nodes : Array(SyntaxNode)? = nil,
+      layout : SyntaxSourceLayout? = nil,
+    )
       @tokens = [] of NamedCallArgumentsToken
       @matching_delimiter = {} of Int32 => Int32
       @declaration_parameter_openings = Set(Int32).new
       @calls = [] of NamedCallArgumentsCallFact
       @occurrences = [] of NamedCallArgumentsOccurrenceFact
+      @annotations = [] of NamedCallArgumentsAnnotationFact
+      @annotation_named_arguments = [] of NamedCallArgumentsAnnotationNamedArgumentFact
+      @annotation_by_argument_opening = {} of Int32 => NamedCallArgumentsAnnotationFact
+      @annotation_definition_ends = {} of Tuple(Int64, Int64) => SourceSpan
       @calls_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsCallFact
       @occurrences_by_key = {} of Int64 => NamedCallArgumentsOccurrenceFact
       @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
@@ -310,6 +359,7 @@ module AdamasV2
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
+      @layout = layout || SyntaxSourceLayout.new(@revision, candidate_nodes)
       @macro_marker_source_index = nil
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
@@ -366,6 +416,8 @@ module AdamasV2
         reset_scope_indexes
         pair_delimiters
         break unless @complete
+        discover_annotations
+        break unless @complete
         discover_declaration_parameter_openings
         discover_do_body_ranges
         break unless @complete
@@ -376,6 +428,10 @@ module AdamasV2
       unless @complete
         @calls.clear
         @occurrences.clear
+        @annotations.clear
+        @annotation_named_arguments.clear
+        @annotation_by_argument_opening.clear
+        @annotation_definition_ends.clear
         @calls_by_span.clear
         @occurrences_by_key.clear
         @do_body_ranges.clear
@@ -427,6 +483,120 @@ module AdamasV2
       @occurrences.dup
     end
 
+    def annotation_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsAnnotationFact?
+      @annotations.find do |fact|
+        fact.span.start_byte == start_byte && fact.span.end_byte == end_byte
+      end
+    end
+
+    def annotation_named_arguments : Array(NamedCallArgumentsAnnotationNamedArgumentFact)
+      @annotation_named_arguments.dup
+    end
+
+    def annotation_definition_end_at(start_byte : Int64, end_byte : Int64) : SourceSpan?
+      @annotation_definition_ends[{start_byte, end_byte}]?
+    end
+
+    def annotation_node_matches?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      return false unless node.kind.annotation? && node.name.nil? && node.value.nil? && node.name_span.nil? &&
+                          node.call_form.nil? && node.end_span.nil? && !node.path_is_absolute &&
+                          !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+                          node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty?
+
+      fact = annotation_at(node.span.start_byte, node.span.end_byte)
+      return false unless fact && children.size >= 1 && children.first.kind.path? &&
+                          same_source_span?(children.first.span, fact.path_span) &&
+                          annotation_trivia_only?(fact.opening_span.end_byte, fact.path_span.start_byte) &&
+                          fact.opening_span.start_byte == node.span.start_byte &&
+                          fact.closing_span.end_byte == node.span.end_byte
+
+      if opening = fact.argument_opening_span
+        closing = fact.argument_closing_span || return false
+        parens = fact.argument_parens_span || return false
+        argument_close = fact.argument_closing_span || return false
+        return false unless annotation_trivia_only?(fact.path_span.end_byte, parens.start_byte) &&
+                            annotation_trivia_only?(argument_close.end_byte, fact.closing_span.start_byte)
+        arguments = children[1...children.size]
+        return false unless annotation_argument_children_match?(arguments, opening, closing)
+      else
+        return false unless children.size == 1 && annotation_trivia_only?(fact.path_span.end_byte, fact.closing_span.start_byte)
+      end
+      true
+    end
+
+    def annotation_definition_node_matches?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      return false unless node.kind.annotation_def? && node.name.nil? && node.value.nil? && node.name_span.nil? &&
+                          node.call_form.nil? && node.end_span && !node.path_is_absolute &&
+                          !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+                          node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+                          children.size == 1 && children.first.kind.path?
+
+      ending = node.end_span.not_nil!
+      annotation_keywords = keyword_spans("annotation")
+      keyword = annotation_keywords.try do |spans|
+        spans.find { |span| span.start_byte == node.span.start_byte }
+      end
+      return false unless keyword && annotation_definition_end_at(keyword.start_byte, keyword.end_byte).try { |span| same_source_span?(span, ending) }
+      return false unless node.span.end_byte == ending.end_byte && ending.start_byte >= children.first.span.end_byte &&
+                          children.first.span.start_byte >= keyword.end_byte &&
+                          annotation_trivia_only?(keyword.end_byte, children.first.span.start_byte) &&
+                          @layout.complete_statement_separator_gap?(children.first.span.end_byte, ending.start_byte)
+      true
+    end
+
+    private def annotation_argument_children_match?(arguments : Array(SyntaxNode), opening : SourceSpan, closing : SourceSpan) : Bool
+      return false unless arguments.all? { |argument| ExpressionGrammar.call_argument_kind?(argument.kind) }
+      return annotation_trivia_only?(opening.end_byte, closing.start_byte) if arguments.empty?
+      cursor = opening.end_byte
+      arguments.each_with_index do |argument, index|
+        return false unless argument.span.start_byte >= cursor && argument.span.end_byte <= closing.start_byte
+        previous_is_named = index > 0 && arguments[index - 1].kind.named_argument?
+        return false unless annotation_argument_gap?(cursor, argument.span.start_byte, comma_allowed: index > 0,
+                              comma_required: previous_is_named, separator_required: index > 0)
+        cursor = argument.span.end_byte
+      end
+      annotation_argument_gap?(cursor, closing.start_byte, comma_allowed: true, comma_required: false)
+    end
+
+    private def annotation_argument_gap?(
+      start_byte : Int64,
+      end_byte : Int64,
+      comma_allowed : Bool,
+      comma_required : Bool,
+      separator_required : Bool = false,
+    ) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte
+      commas = 0
+      separator = false
+      while cursor < end_byte
+        byte = @revision.byte_at(cursor)
+        if byte.in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8, 0x0c_u8)
+          separator = true
+          cursor += 1
+        elsif byte == 0x23_u8
+          separator = true
+          cursor = skip_comment(@revision.bytes, cursor, end_byte)
+          return false if cursor > end_byte
+        elsif byte == 0x2c_u8 && comma_allowed && commas == 0
+          commas += 1
+          separator = true
+          cursor += 1
+        else
+          return false
+        end
+      end
+      (comma_required ? commas == 1 : commas <= 1) && (!separator_required || separator)
+    end
+
+    private def annotation_trivia_only?(start_byte : Int64, end_byte : Int64) : Bool
+      annotation_argument_gap?(start_byte, end_byte, comma_allowed: false, comma_required: false)
+    end
+
+    private def same_source_span?(left : SourceSpan, right : SourceSpan) : Bool
+      left.start_byte == right.start_byte && left.end_byte == right.end_byte
+    end
+
     def call_at(call_start_byte : Int64, call_end_byte : Int64) : NamedCallArgumentsCallFact?
       @calls_by_span[{call_start_byte, call_end_byte}]?
     end
@@ -456,6 +626,7 @@ module AdamasV2
       @matching_delimiter.clear
       @declaration_parameter_openings.clear
       @expression_start_cache.clear
+      @annotation_by_argument_opening.clear
     end
 
     private def lex_scope(scope : RevisionLexicalScope) : Bool
@@ -519,6 +690,9 @@ module AdamasV2
           else
             return false
           end
+        elsif byte == 0x40_u8 && cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x5b_u8
+          cursor += 2
+          text = "@["
         elsif byte == 0x40_u8 || byte == 0x24_u8
           cursor = skip_variable(bytes, cursor, scope.end_byte)
           return false if cursor > scope.end_byte
@@ -569,8 +743,8 @@ module AdamasV2
     private def pair_delimiters : Nil
       stack = [] of Tuple(String, Int32)
       @tokens.each_with_index do |token, index|
-        if token.text.in?("(", "[", "{")
-          stack << {token.text, index.to_i32}
+        if token.text.in?("(", "[", "{", "@[")
+          stack << {token.text == "@[" ? "[" : token.text, index.to_i32}
         elsif expected_open = CLOSING[token.text]?
           opening = stack.pop?
           unless opening && opening[0] == expected_open
@@ -584,6 +758,126 @@ module AdamasV2
       @complete = false unless stack.empty?
     end
 
+    private def discover_annotations : Nil
+      @tokens.each_with_index do |token, index|
+        next unless token.text == "@["
+        closing_index = @matching_delimiter[index.to_i32]?
+        unless closing_index
+          @complete = false
+          return
+        end
+
+        first_path_index = index + 1
+        if first_path_index >= closing_index.not_nil!
+          @complete = false
+          return
+        end
+
+        argument_opening_index = nil.as(Int32?)
+        cursor = first_path_index
+        while cursor < closing_index.not_nil!
+          if @tokens[cursor].text == "("
+            argument_opening_index = cursor.to_i32
+            break
+          end
+          cursor += 1
+        end
+
+        path_last_index = (argument_opening_index || closing_index.not_nil!) - 1
+        if path_last_index < first_path_index
+          @complete = false
+          return
+        end
+        path_span = SourceSpan.new(
+          @revision,
+          @tokens[first_path_index].start_byte,
+          @tokens[path_last_index].end_byte,
+        )
+        opening_span = SourceSpan.new(@revision, token.start_byte, token.end_byte)
+        closing_token = @tokens[closing_index.not_nil!]
+        closing_span = SourceSpan.new(@revision, closing_token.start_byte, closing_token.end_byte)
+        argument_parens = nil.as(SourceSpan?)
+        argument_opening = nil.as(SourceSpan?)
+        argument_closing = nil.as(SourceSpan?)
+
+        if argument_opening_index
+          inner_opening = argument_opening_index.not_nil!
+          inner_closing = @matching_delimiter[inner_opening]?
+          unless inner_closing && inner_closing.not_nil! < closing_index.not_nil! && inner_closing.not_nil! + 1 == closing_index.not_nil!
+            @complete = false
+            return
+          end
+          opening_token = @tokens[inner_opening]
+          closing_argument_token = @tokens[inner_closing.not_nil!]
+          argument_opening = SourceSpan.new(@revision, opening_token.start_byte, opening_token.end_byte)
+          argument_closing = SourceSpan.new(@revision, closing_argument_token.start_byte, closing_argument_token.end_byte)
+          argument_parens = SourceSpan.new(@revision, opening_token.start_byte, closing_argument_token.end_byte)
+        end
+
+        fact = NamedCallArgumentsAnnotationFact.new(
+          SourceSpan.new(@revision, token.start_byte, closing_token.end_byte),
+          path_span,
+          opening_span,
+          closing_span,
+          argument_parens,
+          argument_opening,
+          argument_closing,
+        )
+        @annotations << fact
+        @annotation_by_argument_opening[argument_opening_index.not_nil!] = fact if argument_opening_index
+        if inner_opening = argument_opening_index
+          discover_annotation_named_arguments(fact, inner_opening, @matching_delimiter[inner_opening])
+          return unless @complete
+        end
+      end
+    end
+
+    private def discover_annotation_named_arguments(
+      annotation_fact : NamedCallArgumentsAnnotationFact,
+      opening_index : Int32,
+      closing_index : Int32?,
+    ) : Nil
+      unless closing_index
+        @complete = false
+        return
+      end
+      cursor = opening_index + 1
+      ternary_depth = 0_i32
+      while cursor < closing_index.not_nil!
+        token = @tokens[cursor]
+        if token.text.in?("(", "[", "{", "@[")
+          nested_close = @matching_delimiter[cursor.to_i32]?
+          unless nested_close
+            @complete = false
+            return
+          end
+          cursor = nested_close.not_nil! + 1
+          next
+        end
+
+        if token.text == "?"
+          ternary_depth += 1
+          cursor += 1
+          next
+        elsif token.text == ":" && ternary_depth > 0
+          ternary_depth -= 1
+          cursor += 1
+          next
+        end
+
+        colon = @tokens[cursor + 1]?
+        if ternary_depth == 0 && token.identifier && colon && colon.text == ":" && token.end_byte == colon.start_byte
+          @annotation_named_arguments << NamedCallArgumentsAnnotationNamedArgumentFact.new(
+            annotation_fact.span,
+            token.text,
+            token_span(cursor.to_i32),
+            token_span(cursor.to_i32 + 1),
+          )
+        end
+        cursor += 1
+      end
+    end
+
     private def discover_do_body_ranges : Nil
       scopes = [] of Tuple(String, Int32)
       @tokens.each_with_index do |token, index|
@@ -595,6 +889,11 @@ module AdamasV2
           unless scope
             @complete = false
             return
+          end
+          if scope[0] == "annotation"
+            opening = @tokens[scope[1]]
+            @annotation_definition_ends[{opening.start_byte, opening.end_byte}] =
+              SourceSpan.new(@revision, token.start_byte, token.end_byte)
           end
           next unless scope[0] == "do"
 
@@ -687,6 +986,7 @@ module AdamasV2
       @tokens.each_with_index do |token, index|
         next unless token.text == "("
         next if @declaration_parameter_openings.includes?(index.to_i32)
+        next if @annotation_by_argument_opening.has_key?(index.to_i32)
         close_index = @matching_delimiter[index.to_i32]?
         next unless close_index
         name_index = index - 1
@@ -696,6 +996,7 @@ module AdamasV2
         receiver = nil.as(SourceSpan?)
         call_form = CallForm::ParenthesizedDirect
         call_start = @tokens[name_index].start_byte
+        name_span = token_span(name_index.to_i32)
         if receiver_dot_index >= 0 && @tokens[receiver_dot_index].text.in?(".", "&.")
           if @tokens[receiver_dot_index].text == "&." && !can_be_receiver_expression_end?(@tokens[receiver_dot_index - 1]?)
             dot_start = @tokens[receiver_dot_index].start_byte + 1
@@ -719,7 +1020,6 @@ module AdamasV2
         closing_span = token_span(close_index.not_nil!)
         call_end = closing_span.end_byte
         call_span = SourceSpan.new(@revision, call_start, call_end)
-        name_span = token_span(name_index.to_i32)
         trailing_comma = trailing_comma_before?(close_index.not_nil!, index.to_i32)
         argument_count = count_call_arguments(index.to_i32, close_index.not_nil!)
         next unless @complete
@@ -758,7 +1058,7 @@ module AdamasV2
       cursor = segment_start
       while cursor < closing_index
         token = @tokens[cursor]
-        if token.text.in?("(", "[", "{")
+        if token.text.in?("(", "[", "{", "@[")
           nested_close = @matching_delimiter[cursor.to_i32]?
           unless nested_close
             @complete = false
@@ -803,7 +1103,7 @@ module AdamasV2
       last_was_comma = false
       while cursor < closing_index
         token = @tokens[cursor]
-        if token.text.in?("(", "[", "{")
+        if token.text.in?("(", "[", "{", "@[")
           nested_close = @matching_delimiter[cursor.to_i32]?
           unless nested_close
             @complete = false
@@ -845,7 +1145,7 @@ module AdamasV2
       cursor = segment_start
       while cursor < closing_index
         token = @tokens[cursor]
-        if token.text.in?("(", "[", "{")
+        if token.text.in?("(", "[", "{", "@[")
           nested_close = @matching_delimiter[cursor.to_i32]?
           return nil unless nested_close
           cursor = nested_close.not_nil! + 1

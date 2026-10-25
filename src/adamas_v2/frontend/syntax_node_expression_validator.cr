@@ -81,6 +81,12 @@ module AdamasV2
       no_declaration_metadata = facts.no_declaration_metadata
       no_call_metadata = facts.no_call_metadata
       case node.kind
+      when .annotation?
+        unless facts.no_payload && facts.no_declaration_metadata && facts.no_call_metadata &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               @layout.annotation_node_matches?(node, children)
+          raise ArgumentError.new("Annotation requires an exact source-owned @[...] frame, one Path child, and ordered annotation arguments")
+        end
       when .pointer_of?
         operand = children.first?
         unless children.size == 1 && operand && no_payload && no_call_metadata &&

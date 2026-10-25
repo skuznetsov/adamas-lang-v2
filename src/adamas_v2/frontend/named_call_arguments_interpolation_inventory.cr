@@ -119,7 +119,7 @@ module AdamasV2
 
     KEYWORDS = {
       "abstract", "alias", "as", "asm", "begin", "break", "case", "class",
-      "def", "do", "else", "elsif", "end", "ensure", "enum", "extend",
+      "annotation", "def", "do", "else", "elsif", "end", "ensure", "enum", "extend",
       "false", "for", "fun", "if", "in", "include", "lib", "macro", "module",
       "next", "nil", "of", "out", "pointerof", "private", "protected", "public",
       "rescue", "return", "select", "self", "struct", "then", "true", "type",
@@ -437,6 +437,9 @@ module AdamasV2
               REGEX_FRAME, 0x2f_u8, 0x2f_u8, false, false, 0, -1_i64, false, true
             )
             cursor += 1
+          elsif byte == 0x40_u8 && cursor + 1 < scope_end && bytes[(cursor + 1).to_i32] == 0x5b_u8
+            cursor += 2
+            frame.last_can_end = false
           elsif byte == 0x40_u8 || byte == 0x24_u8
             cursor = skip_variable(bytes, cursor, scope_end)
             frame.last_can_end = true
@@ -564,6 +567,9 @@ module AdamasV2
           atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "regex", fact.interpolation_ranges)
           cursor = fact.finish_byte
           text = "<literal>"
+        elsif byte == 0x40_u8 && cursor + 1 < end_byte && bytes[(cursor + 1).to_i32] == 0x5b_u8
+          cursor += 2
+          text = "@["
         elsif byte == 0x40_u8 || byte == 0x24_u8
           cursor = skip_variable(bytes, cursor, end_byte)
           return {tokens, atoms, nested_ranges, false} if cursor > end_byte

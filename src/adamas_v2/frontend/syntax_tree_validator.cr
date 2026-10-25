@@ -139,7 +139,7 @@ module AdamasV2
 
       TypeAliasOwnershipValidator.new(@revision, @root, @nodes).validate_ownership!(parent_index)
 
-      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, @nodes)
+      named_call_source_index = @layout.named_call_arguments_source_index
       nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index)
       if @nodes.any? { |node| node.kind.include? }
         IncludeOwnershipValidator.new(@revision, @nodes, named_call_source_index, nominal_body_source_owner_fact)

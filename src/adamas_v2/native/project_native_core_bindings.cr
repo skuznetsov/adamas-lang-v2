@@ -258,10 +258,11 @@ module AdamasV2
     private def self.validate_user_closure!(inventory : ProjectNativeInstanceInventory) : Nil
       inventory.bridge.source_origins.origins.each do |origin|
         origin.tree.nodes.each do |node|
-          if node.kind.macro_def? || node.kind.macro_expression? || node.kind.macro_output_expression?
+          if node.kind.macro_def? || node.kind.macro_expression? || node.kind.macro_output_expression? ||
+             node.kind.annotation? || node.kind.annotation_def?
             raise ProjectNativeCoreBindingRefusal.new(
               "UnexpandedCompileTimeEffect",
-              "user-source macro nodes are outside the first native core-binding closure",
+              "user-source macro and annotation nodes are outside the first native core-binding closure",
             )
           end
         end

@@ -10,6 +10,13 @@ module AdamasV2
       no_declaration_metadata = facts.no_declaration_metadata
       no_call_metadata = facts.no_call_metadata
       case node.kind
+      when .annotation_def?
+        unless no_payload && node.name_span.nil? && node.call_form.nil? && node.end_span &&
+               !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               @layout.annotation_definition_node_matches?(node, children)
+          raise ArgumentError.new("AnnotationDef requires an exact source-owned annotation/end pair and one Path child")
+        end
       when .type_name?
         value = node.value
         unless children.empty? && node.name.nil? && no_call_metadata && value && !value.empty? && @layout.span_matches?(node.span, value)
@@ -263,7 +270,7 @@ module AdamasV2
                                   SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
                                   SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
                                   SyntaxNodeKind::ProcLiteral,
-                                  SyntaxNodeKind::Not)
+                                  SyntaxNodeKind::Not, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef)
           end
         end
       end

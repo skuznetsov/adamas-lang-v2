@@ -14,6 +14,7 @@ module AdamasV2
     @receiver_shorthand_body_depth : Int32
     @empty_typed_hash_preflight_depth : Int32
     @definition_scope_depth : Int32
+    @callable_definition_scope_depth : Int32
     @constant_assignment_rhs_scope_depth : Int32
     @multi_assignment_statement_routes : Array(Bool)
     @source_layout : SyntaxSourceLayout
@@ -39,6 +40,7 @@ module AdamasV2
       @receiver_shorthand_body_depth = 0
       @empty_typed_hash_preflight_depth = 0
       @definition_scope_depth = 0
+      @callable_definition_scope_depth = 0
       @constant_assignment_rhs_scope_depth = 0
       @multi_assignment_statement_routes = [] of Bool
       @source_layout = SyntaxSourceLayout.new(@revision)
@@ -276,12 +278,22 @@ module AdamasV2
       @definition_scope_depth > 0
     end
 
-    def with_definition_scope(&block : -> T) : T forall T
+    # Ordinary method/function definitions prohibit nested annotation
+    # declarations even while parsing a macro expression. MacroDef headers
+    # also need the broader definition scope for assignment grammar, but are
+    # not callable scopes and may contain AnnotationDef expressions.
+    def callable_definition_scope? : Bool
+      @callable_definition_scope_depth > 0
+    end
+
+    def with_definition_scope(callable : Bool = true, &block : -> T) : T forall T
       @definition_scope_depth += 1
+      @callable_definition_scope_depth += 1 if callable
       begin
         yield
       ensure
         @definition_scope_depth -= 1
+        @callable_definition_scope_depth -= 1 if callable
       end
     end
 
