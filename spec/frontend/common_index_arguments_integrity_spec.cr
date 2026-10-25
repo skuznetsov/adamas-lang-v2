@@ -225,7 +225,7 @@ describe "common index argument source integrity" do
     multiwrite.message.not_nil!.should contain("Call form or arity does not match the bounded grammar")
   end
 
-  it "allows a generic receiver across all read slots without granting generic argument slots" do
+  it "admits generic receiver and argument applications in ordered read slots" do
     receiver_source = <<-CR
       class IndexArgumentOwner
         def read(cursor : Int32, width : Int32)
@@ -250,8 +250,30 @@ describe "common index argument source integrity" do
       end
       CR
     argument_result = common_index_arguments_integrity_parse("generic-argument", argument_source)
-    argument_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    argument_result.tree.should be_nil
-    argument_result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    argument_result.status.should eq(AdamasV2::ParseStatus::Complete), argument_result.issue.try(&.message)
+    argument_tree = argument_result.tree.not_nil!
+    argument_tree.nodes.count(&.kind.generic_application?).should eq(1)
+    argument_read = argument_tree.nodes.find do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::IndexRead
+    end.not_nil!
+    argument_read.name.should eq("[]")
+    argument_read.children.size.should eq(3)
+
+    roles = argument_read.receiver_argument_children.not_nil!
+    receiver_ref, argument_refs = roles
+    receiver_ref.should eq(argument_read.children.first?)
+    argument_refs.size.should eq(2)
+    receiver = argument_tree.resolve(receiver_ref.not_nil!)
+    receiver.name.should eq("bytes")
+    first_argument = argument_tree.resolve(argument_refs[0])
+    first_argument.name.should eq("cursor")
+    generic = argument_tree.resolve(argument_refs[1])
+    generic.kind.generic_application?.should be_true
+    generic_source = "Array(Int32)"
+    generic_start = argument_source.index(generic_source).not_nil!.to_i64
+    generic.span.start_byte.should eq(generic_start)
+    generic.span.end_byte.should eq(generic_start + generic_source.bytesize.to_i64)
+    String.new(argument_result.revision.bytes[generic.span.start_byte.to_i...generic.span.end_byte.to_i])
+      .should eq(generic_source)
   end
 end

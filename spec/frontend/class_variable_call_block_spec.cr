@@ -758,19 +758,23 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_text(revision, receiver.span).should eq("Array(Int32)")
   end
 
-  it "rejects a class-variable generic initializer at the exact assignment edge" do
+  it "admits a generic initializer at the class-variable assignment value slot" do
     source = "class Owner\n  def run\n    @@items = Array(Int32).new(0)\n  end\nend\n"
     result = class_variable_call_block_parse(source)
 
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.range.start_byte.should eq(36_i64)
-    issue.range.end_byte.should eq(48_i64)
-    class_variable_call_block_text(result.revision, issue.range).should eq("Array(Int32)")
-    issue.message.should eq("GenericApplication Assign edge must be the exact RHS child of a local or instance-variable assignment")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find(&.kind.assign?).not_nil!
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::ClassVariable)
+    target.name.should eq("@@items")
+    constructor = tree.resolve(assignment.children.last)
+    constructor.kind.call?.should be_true
+    constructor.name.should eq("new")
+    constructor.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    receiver = tree.resolve(constructor.children.first)
+    receiver.kind.generic_application?.should be_true
+    class_variable_call_block_text(result.revision, receiver.span).should eq("Array(Int32)")
   end
 
   it "admits the source-authenticated receiver-free loop method after the earlier transfer guard" do

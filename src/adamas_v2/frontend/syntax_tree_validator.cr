@@ -195,13 +195,8 @@ module AdamasV2
       PropertyMemberOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       validate_type_declaration_owners!(parent_index, nominal_body_source_owner_fact)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
-      generic_applications = GenericApplicationOwnershipValidator.new(
-        @nodes,
-        authenticated_brace_call_block_routes,
-        exception_handler_owner
-      ).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
-      validate_recursive_type_child_ownership!(parent_index, generic_applications)
+      validate_recursive_type_child_ownership!(parent_index)
       validate_call_block_ownership!(
         parent_index,
         authenticated_common_call_block_routes
@@ -392,7 +387,6 @@ module AdamasV2
 
     private def validate_recursive_type_child_ownership!(
       parent_index : Array(Int32),
-      generic_applications : Set(Int32),
     ) : Nil
       @nodes.each_with_index do |node, index|
         next unless recursive_type_constructor?(node)
@@ -406,7 +400,7 @@ module AdamasV2
         end
         root_path_only_nilable = index == @root.index.to_i32 && node.kind.nilable_type? && path_through_nilable?(index)
         unless root_path_only_nilable || owner_index >= 0 &&
-               valid_recursive_type_child_edge?(index, owner_index, parent_index, generic_applications)
+               valid_recursive_type_child_edge?(index, owner_index, parent_index)
           raise ArgumentError.new("recursive type constructors must occupy a type child slot")
         end
       end
@@ -440,7 +434,6 @@ module AdamasV2
       child_index : Int32,
       owner_index : Int32,
       parent_index : Array(Int32),
-      generic_applications : Set(Int32),
     ) : Bool
       child = @nodes[child_index]
       owner = @nodes[owner_index]
@@ -461,7 +454,7 @@ module AdamasV2
         generic = @nodes[generic_index]
         generic.kind.generic_type? && generic.children.index(owner.ref).try { |generic_slot| generic_slot > 0 } == true
       else
-        valid_recursive_type_root_slot?(owner, slot, owner_index, parent_index, generic_applications)
+        valid_recursive_type_root_slot?(owner, slot, owner_index, parent_index)
       end
     end
 
@@ -470,12 +463,13 @@ module AdamasV2
       slot : Int32,
       owner_index : Int32,
       parent_index : Array(Int32),
-      generic_applications : Set(Int32),
     ) : Bool
       children = owner.children
       case owner.kind
       when .generic_application?
-        slot > 0 && generic_applications.includes?(owner_index)
+        # GenericApplicationShapeValidator has already authenticated that
+        # every child after the Path base is a source-owned type argument.
+        slot > 0
       when .is_a_predicate?
         children.size == 2 && slot == 1
       when .parameter?, .proc_literal_parameter?

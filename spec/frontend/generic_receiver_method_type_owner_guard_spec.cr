@@ -94,13 +94,6 @@ module AdamasV2
         nodes, SyntaxSourceLayout.new(tree.revision), method_index, parents
       ).nil?
     end
-
-    def self.value_application_owner_valid?(tree : SyntaxTree, application_ref : NodeRef) : Bool
-      nodes = tree.nodes
-      GenericApplicationOwnershipValidator.new(nodes)
-        .validate_ownership!(parents(nodes))
-        .includes?(application_ref.index.to_i32)
-    end
   end
 end
 
@@ -294,7 +287,9 @@ describe "direct self Generic owner guards" do
     constructor.call_form.should eq(AdamasV2::CallForm::Receiver)
     value_application = tree.resolve(constructor.children.first)
     value_application.kind.should eq(AdamasV2::SyntaxNodeKind::GenericApplication)
-    AdamasV2::ReceiverGenericOwnerGuardProbe.value_application_owner_valid?(tree, value_application.ref).should be_true
+    value_application.span.start_byte.should eq(source.index("Set(Int64).new").not_nil!.to_i64)
+    value_application.children.size.should eq(2)
+    tree.resolve(value_application.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
 
     signature = tree.resolve(application_method.children[1])
     result_type = tree.resolve(signature.children.last)

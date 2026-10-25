@@ -541,7 +541,7 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     end
   end
 
-  it "keeps GenericApplication in named values tree-free Unsupported" do
+  it "admits a source-owned GenericApplication in a named value inside Proc begin/rescue" do
     source = <<-CRYSTAL
       ->(seed : Int32) {
         result = begin
@@ -551,7 +551,40 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
         end
       }
       CRYSTAL
-    proc_body_begin_rescue_unsupported!(source, "generic-named-value")
+    result = proc_body_begin_rescue_parse(source, "generic-named-value")
+    tree = proc_body_begin_rescue_tree!(result, "generic-named-value")
+
+    proc_node = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_node.children.last)
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    handler = tree.resolve(assignment.children.last)
+    handler.kind.exception_handler?.should be_true
+    handler.children.size.should eq(2)
+
+    protected_call = tree.resolve(handler.children.first)
+    protected_call.kind.call?.should be_true
+    protected_call.name.should eq("new")
+    protected_call.children.size.should eq(4)
+    project_root = tree.resolve(protected_call.children[1])
+    project_root.kind.named_argument?.should be_true
+    project_root.name.should eq("project_root")
+    project_root.children.size.should eq(1)
+
+    generic = tree.resolve(project_root.children.first)
+    generic.kind.generic_application?.should be_true
+    generic_source = "Array(Int32)"
+    generic_start = source.index(generic_source).not_nil!.to_i64
+    generic.span.start_byte.should eq(generic_start)
+    generic.span.end_byte.should eq(generic_start + generic_source.bytesize.to_i64)
+    proc_body_begin_rescue_text(result, generic.span).should eq(generic_source)
+    proc_body_begin_rescue_text(result, project_root.span).should eq("project_root: #{generic_source}")
+
+    rescue_arm = tree.resolve(handler.children.last)
+    rescue_arm.kind.rescue_arm?.should be_true
   end
 
   it "admits a source-owned IsAPredicate in a named argument value" do

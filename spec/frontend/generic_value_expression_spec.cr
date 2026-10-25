@@ -206,30 +206,14 @@ describe "generic applications as value expressions" do
     tree.resolve(call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
-  it "returns tree-free Unsupported for applications outside the authenticated expression corridor" do
-    sources = {
-      {"return", "class Probe\n  def value\n    return Set(Int64).new\n  end\nend\n"},
-      {"arithmetic", "class Probe\n  def value\n    1 + Set(Int64).new\n  end\nend\n"},
-      {"tuple", "class Probe\n  def value\n    {Set(Int64), 1}\n  end\nend\n"},
-      {"top-level", "Set(Int64)\n"},
-    }
-
-    sources.each do |label, source|
-      result = generic_value_expression_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-      result.tree.should be_nil, label
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-      span = issue.range.as(AdamasV2::SourceSpan)
-      (span.start_byte >= 0 && span.end_byte <= source.bytesize.to_i64).should be_true, label
-      issue_text = String.new(source.to_slice[span.start_byte.to_i...span.end_byte.to_i])
-      if label == "top-level"
-        span.start_byte.should be <= source.index("Set(Int64)").not_nil!.to_i64
-        span.end_byte.should be > source.index("Set(Int64)").not_nil!.to_i64
-      else
-        issue_text.should eq("Set(Int64)"), label
-      end
-    end
+  it "admits a top-level generic application as an ordinary source expression" do
+    source = "Set(Int64)\n"
+    result = generic_value_expression_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    applications = tree.nodes.select(&.kind.generic_application?)
+    applications.size.should eq(1)
+    generic_value_expression_text(source, applications.first).should eq("Set(Int64)")
   end
 
   it "rejects type/value node-kind substitution and forged absolute generic bases" do

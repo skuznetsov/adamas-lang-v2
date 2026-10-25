@@ -137,12 +137,15 @@ describe "generic initializer expression roles" do
     result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
   end
 
-  it "keeps a value generic application without a method expression owner unsupported" do
-    result = generic_initializer_expression_parse("Atomic(UInt32)\n")
+  it "admits a root generic application as an ordinary value expression" do
+    source = "Atomic(UInt32)\n"
+    result = generic_initializer_expression_parse(source)
 
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    applications = tree.nodes.select(&.kind.generic_application?)
+    applications.size.should eq(1)
+    generic_initializer_expression_text(source, applications.first).should eq("Atomic(UInt32)")
   end
 
   it "rejects a forged assignment edge that reparents a generic receiver" do

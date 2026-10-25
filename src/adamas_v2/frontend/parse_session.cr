@@ -18,7 +18,6 @@ module AdamasV2
     @multi_assignment_statement_routes : Array(Bool)
     @source_layout : SyntaxSourceLayout
     @has_is_a_predicate : Bool
-    @has_generic_application_node : Bool
     @has_proc_literal_node : Bool
     @proc_literal_body_depth : Int32
     @loop_transfer_method_host : Bool
@@ -44,7 +43,6 @@ module AdamasV2
       @multi_assignment_statement_routes = [] of Bool
       @source_layout = SyntaxSourceLayout.new(@revision)
       @has_is_a_predicate = false
-      @has_generic_application_node = false
       @has_proc_literal_node = false
       @proc_literal_body_depth = 0
       @loop_transfer_method_host = false
@@ -309,7 +307,6 @@ module AdamasV2
     ) : NodeRef
       ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name, float_literal)
       @has_is_a_predicate = true if kind.is_a_predicate?
-      @has_generic_application_node = true if kind.generic_application?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)
       ref
@@ -641,17 +638,6 @@ module AdamasV2
         predicate_nodes = nodes_snapshot
         if offender = is_a_predicate_shape_validator.first_unshaped(predicate_nodes)
           unsupported(offender.span, "IsAPredicate receiver or type is outside the measured syntax shape")
-        end
-      end
-      if @has_generic_application_node
-        if failure = GenericApplicationOwnershipValidator.new(
-             nodes,
-             authenticated_brace_call_block_routes,
-             exception_handler_owner
-           )
-             .first_unadmitted_with_error(root)
-          offender, reason = failure
-          unsupported(offender.span, reason)
         end
       end
       if offender = ClassVariableOpAssignmentOwnershipValidator.first_unadmitted_for_parser(nodes, @source_layout)
