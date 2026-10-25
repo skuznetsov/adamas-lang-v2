@@ -224,7 +224,7 @@ describe "ProjectCallableCandidateCatalog source facts" do
     workspace = ProjectCallableCandidateCatalogSpecWorkspace.new
     foreign_workspace = ProjectCallableCandidateCatalogSpecWorkspace.new
     begin
-      source = project_callable_catalog_source
+      source = project_callable_catalog_source + "\nunless false\n  1\nend\n"
       workspace.write(source)
       foreign_workspace.write(source)
       parsed = project_callable_catalog_capture(workspace)
@@ -240,7 +240,22 @@ describe "ProjectCallableCandidateCatalog source facts" do
         index.inventory.unknowns.map { |entry| {entry.node.source_ref, entry.reason} }
       )
       catalog.unknown_barriers.any? { |entry| entry.reason.unexpanded_hook? }.should be_true
-      catalog.unknown_barriers.any? { |entry| entry.reason.conditional_declaration_scope? }.should be_true
+      conditional_barriers = catalog.unknown_barriers.select(&.reason.conditional_declaration_scope?)
+      conditional_barriers.size.should eq(1)
+      snapshot.resolve(conditional_barriers.first.node).kind.unless?.should be_true
+      conditional_barriers.first.lexical_owner.should be_nil
+
+      tree = snapshot.tree_for(catalog.call_sites.first.call.source_ref.unit_key)
+      root_if_ref = tree.resolve(tree.root).children.find { |ref| tree.resolve(ref).kind.if? }.not_nil!
+      root_if = tree.resolve(root_if_ref)
+      then_body = tree.resolve(root_if.children[1])
+      then_branch_refs = [then_body.ref] + then_body.children
+      root_runtime_if_call = catalog.call_sites.find do |site|
+        site.name == "echo" && site.lexical_owner.nil? && site.enclosing_callable.nil? &&
+          !site.scope.declaration_scope? && then_branch_refs.includes?(site.call.source_ref.node_ref)
+      end.not_nil!
+      index.owns_call_site?(root_runtime_if_call).should be_true
+      snapshot.resolve(root_runtime_if_call.call).kind.call?.should be_true
       selected = catalog.call_sites.find { |site| site.scope.declaration_scope? }.not_nil!
 
       foreign_result = foreign_catalog.query(selected)
@@ -342,6 +357,10 @@ describe "ProjectCallableCandidateCatalog source facts" do
         if true
           identity(2_i32)
         end
+
+        unless false
+          1
+        end
         CR
       parsed = project_callable_catalog_capture(workspace)
       snapshot = project_callable_catalog_snapshot(parsed)
@@ -379,6 +398,18 @@ describe "ProjectCallableCandidateCatalog source facts" do
       index.owns_call_site?(root_site).should be_true
       snapshot.resolve(root_site.call).kind.call?.should be_true
 
+      tree = snapshot.tree_for(inventory.call_sites.first.call.source_ref.unit_key)
+      root_if_ref = tree.resolve(tree.root).children.find { |ref| tree.resolve(ref).kind.if? }.not_nil!
+      root_if = tree.resolve(root_if_ref)
+      then_body = tree.resolve(root_if.children[1])
+      then_branch_refs = [then_body.ref] + then_body.children
+      root_runtime_if_site = inventory.call_sites.find do |site|
+        site.name == "identity" && site.lexical_owner.nil? && site.enclosing_callable.nil? &&
+          !site.scope.declaration_scope? && then_branch_refs.includes?(site.call.source_ref.node_ref)
+      end.not_nil!
+      index.owns_call_site?(root_runtime_if_site).should be_true
+      snapshot.resolve(root_runtime_if_site.call).kind.call?.should be_true
+
       query = catalog.query(root_site)
       query.should be_a(AdamasV2::ProjectCallableCandidateCatalogProvisional)
       provisional = query.as(AdamasV2::ProjectCallableCandidateCatalogProvisional)
@@ -403,10 +434,10 @@ describe "ProjectCallableCandidateCatalog source facts" do
         entry.reason.unexpanded_hook? && snapshot.resolve(entry.node).kind.include?
       end
       opaque_include_barrier.should_not be_nil
-      conditional_barrier = provisional.unknown_barriers.find do |entry|
-        entry.reason.conditional_declaration_scope?
-      end
-      conditional_barrier.should_not be_nil
+      conditional_barriers = provisional.unknown_barriers.select(&.reason.conditional_declaration_scope?)
+      conditional_barriers.size.should eq(1)
+      snapshot.resolve(conditional_barriers.first.node).kind.unless?.should be_true
+      conditional_barriers.first.lexical_owner.should be_nil
     ensure
       workspace.remove
     end

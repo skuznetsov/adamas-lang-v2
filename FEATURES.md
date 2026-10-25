@@ -334,13 +334,14 @@ refusal guards passed; the unfiltered regression suite passed 4,085 examples.
 [Literal contract](docs/SCALAR_FUNCTIONS_SDD.md).
 
 Root/free `forall` functions execute for a single supported candidate whose type
-variables are all bound to checked Int32/Bool arguments. The 9-example native
-focus passed, including debug/release execution; the integrated gate passed 134
-examples and the unfiltered suite passed 4,095 with zero failures/errors/pending.
-Distinct types use distinct local specializations. Applicable macros, competing
-signatures, repeated variable conflicts, primitive contributions, and result
-mismatches refuse. Top-level runtime `if` in this call-graph route remains blocked
-by `ConditionalDeclarationScope`; general inference and bootstrap remain open.
+variables are all bound to checked Int32/Bool arguments. Ordinary root runtime
+`if` also executes with generic calls and an inferred Bool predicate; both
+branches pass in debug/release. The latest unfiltered suite passed 4,098 examples
+with zero failures/errors/pending. Distinct types use distinct local
+specializations. Applicable macros, competing signatures, repeated variable
+conflicts, primitive contributions, and result mismatches refuse. Root
+assignments, declaration effects inside runtime conditions, and other conditional
+forms remain guarded; general inference and bootstrap remain open.
 [Typed-call contract](docs/COLD_TYPED_CALL_DEMAND_SDD.md).
 
 The admitted runtime slices also include bounded signed `Int32` arithmetic and

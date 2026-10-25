@@ -137,6 +137,26 @@ describe "NativeSlice generic free-function integration" do
     end
   end
 
+  it "executes generic calls in both arms of a root runtime If" do
+    definition = <<-CRYSTAL
+      def identity(value : T) : T forall T
+        value
+      end
+      CRYSTAL
+
+    { {"true", "VALUE 7\n"}, {"false", "VALUE 0\n"} }.each do |flag, expected|
+      source = <<-CRYSTAL
+        #{definition}
+        if identity(#{flag})
+          identity(7_i32)
+        else
+          identity(0_i32)
+        end
+        CRYSTAL
+      native_generic_free_expect_value(source, "generic-root-if-#{flag}", expected)
+    end
+  end
+
   it "binds multiple forall variables in formal order" do
     native_generic_free_expect_value(<<-CRYSTAL, "generic-bool-int32-formal-order", "VALUE 7\n")
       def choose(flag : T, value : U) : U forall T, U
@@ -182,6 +202,23 @@ describe "NativeSlice generic free-function integration" do
     native_generic_free_expect_refusal(
       source,
       "prelude-macro-before-generic",
+      AdamasV2::ProjectNativeMacroCallAdmission::REFUSAL_MACRO_SELECTED,
+    )
+
+    root_if_source = <<-CRYSTAL
+      def record(value : T) : T forall T
+        value
+      end
+
+      if true
+        record(7_i32)
+      else
+        0_i32
+      end
+      CRYSTAL
+    native_generic_free_expect_refusal(
+      root_if_source,
+      "prelude-macro-before-generic-root-if",
       AdamasV2::ProjectNativeMacroCallAdmission::REFUSAL_MACRO_SELECTED,
     )
   end

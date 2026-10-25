@@ -6,18 +6,28 @@
 unambiguous root/free `forall` declaration when every type variable is bound by
 checked Int32/Bool operands. Macro admission precedes selection; the actual
 source body is lowered under those bindings and its result is checked. The
-9-example native focus, 134-example integration gate, and unfiltered 4,095-example
-suite passed with zero failures/errors/pending on pinned Crystal 1.21.1.
-Memoization stays local to the captured
-graph; unsupported competitors and unresolved barriers refuse. Top-level
-runtime `if` in this graph route still encounters `ConditionalDeclarationScope`.
-General semantic
+specialization memo stays local to the captured graph; unsupported competitors
+and unresolved barriers refuse. General semantic
 `Ready`, primitive-authority composition, and bootstrap remain open.
+
+Ordinary three-child root runtime `If` is admitted in the existing
+single source walk. Executable descendants retain exact call-site ownership;
+declarations, macros, require/include hooks, root assignment families, and other
+conditional forms retain their barriers. Callable-body assignment behavior is
+preserved. Native tests execute both branches with generic calls and an inferred
+Bool predicate in debug/release. Assignment and hook controls guard against
+silently dropping declaration effects. Rollback reverts the collector and its
+tests together.
+
+The native-generic/inventory, call-graph, and candidate-catalog focuses passed
+23, 39, and 5 examples respectively. The unfiltered suite passed 4,098 examples
+with zero failures/errors/pending on pinned Crystal 1.21.1; the runner and five
+affected source/spec inputs were unchanged across that run.
 
 Reproduce with `python3 scripts/test.py --crystal <pinned Crystal 1.21.1> --temp-root <SSD scratch>`.
 [Native integration tests](../spec/native/native_generic_free_function_spec.cr)
 cover debug/release execution and terminal refusal controls;
-[full raw output](</opt/mldata_ssd/adamas-v2/full-native-macro-generic-20261025-xo2dcwqt/logs/full.stdout>) records the unfiltered gate.
+[full raw output](</opt/mldata_ssd/adamas-v2/root-runtime-if-full-final-20261025-itz1227w/logs/full.stdout>) records the unfiltered gate.
 
 ## Boundary
 

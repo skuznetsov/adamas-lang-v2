@@ -568,12 +568,14 @@ describe "ProjectDeclarationInventory source facts" do
     end
   end
 
-  it "keeps root If guarded while callable-body If remains source-bound" do
+  it "keeps root-If hooks guarded while callable-body If remains source-bound" do
     workspace = ProjectDeclarationInventorySpecWorkspace.new
     begin
+      workspace.write("child.cr", "def required_value\n  1\nend\n")
       workspace.write("root.cr", <<-CR)
         if true
           root_branch_call
+          require "./child"
         end
 
         def owner
@@ -598,11 +600,16 @@ describe "ProjectDeclarationInventory source facts" do
       unknowns.any? do |unknown|
         unknown.node.source_ref.node_ref == root_if.ref &&
           unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::ConditionalDeclarationScope
-      end.should be_true
+      end.should be_false
       unknowns.any? do |unknown|
         unknown.node.source_ref.node_ref == body_if.ref &&
           unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::ConditionalDeclarationScope
       end.should be_false
+      require_node = tree.nodes.find(&.kind.require?).not_nil!
+      unknowns.any? do |unknown|
+        unknown.node.source_ref.node_ref == require_node.ref &&
+          unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedHook
+      end.should be_true
       calls = inventory.call_sites
       calls.map { |site| site.name.not_nil! }.sort.should eq(["body_branch_call", "root_branch_call"])
       root_call = calls.find { |site| site.name == "root_branch_call" }.not_nil!
@@ -610,6 +617,76 @@ describe "ProjectDeclarationInventory source facts" do
       root_call.enclosing_callable.should be_nil
       owner = inventory.events.find { |event| event.name == "owner" }.not_nil!
       body_call.enclosing_callable.not_nil!.source_ref.should eq(owner.source_ref)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "captures a plain root runtime If as nondeclaration call sites" do
+    workspace = ProjectDeclarationInventorySpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        if true
+          root_true_call
+        else
+          root_false_call
+        end
+        CR
+      parsed = project_declaration_inventory_capture(workspace)
+      snapshot = project_declaration_inventory_snapshot(parsed)
+      inventory = project_declaration_inventory_for(snapshot)
+      tree = snapshot.tree_for(parsed.sources.root)
+      root_if = tree.nodes.find { |node| node.kind.if? && node.span.start_byte == 0 }.not_nil!
+
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Complete)
+      inventory.unknowns.should be_empty
+      calls = inventory.call_sites
+      calls.map { |site| site.name.not_nil! }.sort.should eq(["root_false_call", "root_true_call"])
+      calls.each do |site|
+        site.scope.should eq(AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan)
+        site.enclosing_callable.should be_nil
+      end
+      tree.resolve(root_if.ref).kind.if?.should be_true
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "keeps root-executable local assignments as unsupported through nested runtime Ifs" do
+    workspace = ProjectDeclarationInventorySpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        if true
+          root_value = 1
+          if false
+            nested_value = 2
+          else
+            3
+          end
+        else
+          0
+        end
+        CR
+      parsed = project_declaration_inventory_capture(workspace)
+      snapshot = project_declaration_inventory_snapshot(parsed)
+      inventory = project_declaration_inventory_for(snapshot)
+      tree = snapshot.tree_for(parsed.sources.root)
+      assignments = tree.nodes.select(&.kind.assign?).to_h { |node| {node.ref, node} }
+
+      parsed.parses.values.first.status.should eq(AdamasV2::ParseStatus::Complete)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      assignments.size.should eq(2)
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      inventory.unknowns.size.should eq(2)
+      assignments.each_key do |ref|
+        inventory.unknowns.any? do |unknown|
+          unknown.node.source_ref.node_ref == ref &&
+            unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
+        end.should be_true
+      end
+      inventory.unknowns.any? do |unknown|
+        unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::ConditionalDeclarationScope
+      end.should be_false
     ensure
       workspace.remove
     end

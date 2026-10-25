@@ -184,6 +184,7 @@ private def project_call_graph_exec(
   helper_source : String,
   expected_stdout : String,
   extra_sources : Hash(String, String) = {} of String => String,
+  profile : String = "debug",
 ) : Nil
   workspace = ProjectCallGraphWorkspace.new(root_source, helper_source, extra_sources)
   output = workspace.absolute("native-output")
@@ -192,7 +193,7 @@ private def project_call_graph_exec(
       project_call_graph_parse(workspace),
       output,
       PROJECT_CALL_GRAPH_TARGET,
-      "debug",
+      profile,
       true
     )
     unless result.success?
@@ -1012,23 +1013,28 @@ describe "shared inferred-result semantic bridge probe" do
     end
   end
 
-  it "refuses an inferred Bool condition while conditional declaration scope remains unknown" do
-    project_call_graph_refuse(
-      <<-ROOT,
-        require "./lib/calls"
-        if predicate(1)
-          42
-        else
-          0
-        end
-        ROOT
-      <<-HELPER,
-        def predicate(value : ::Int32)
-          value > 0
-        end
-        HELPER
-      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
-    )
+  it "executes a root runtime If controlled by a required Bool helper" do
+    {"debug", "release"}.each do |profile|
+      { {42, "VALUE 42\n"}, {0, "VALUE 0\n"} }.each do |value, expected_stdout|
+        project_call_graph_exec(
+          <<-ROOT,
+            require "./lib/calls"
+            if predicate(#{value})
+              42
+            else
+              0
+            end
+            ROOT
+          <<-HELPER,
+            def predicate(value : ::Int32)
+              value > 0
+            end
+            HELPER
+          expected_stdout,
+          profile: profile
+        )
+      end
+    end
   end
 
   it "rejects arithmetic on an inferred Bool result without an artifact" do
