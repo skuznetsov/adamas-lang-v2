@@ -41,19 +41,19 @@ module AdamasV2
     def validate_ownership!(parents : Array(Int32)) : Set(NodeRef)
       sealed = Set(NodeRef).new
 
-      @index.facts.each do |fact|
+      facts_by_condition = @index.facts.group_by do |fact|
+        {fact.keyword_start_byte, fact.condition_start_byte, fact.condition_end_byte, fact.keyword}
+      end
+      facts_by_condition.values.sort_by { |facts| facts.first.keyword_start_byte }.each do |facts|
+        fact = facts.first
         candidates = postfix_controls_for(fact)
         unless candidates.size == 1
           raise ArgumentError.new("source postfix receiver brace condition must identify one If/Unless node")
         end
         control = candidates.first
-        validate_control!(control, fact)
+        sealed.concat(validate_control!(control, facts))
         validate_admitted_owner!(control, parents)
         sealed << control.ref
-        wrapper = @nodes[control.children.first.index.to_i32]
-        block = @nodes[wrapper.children.last.index.to_i32]
-        sealed << wrapper.ref
-        sealed << block.ref
       end
 
       sealed
@@ -74,7 +74,7 @@ module AdamasV2
                     next
                   end
         condition = @nodes[node.children.first.index.to_i32]?
-        next unless condition && condition.kind.call_with_block?
+        next unless condition
         key = {condition.span.start_byte, condition.span.end_byte, keyword}
         candidates = @postfix_controls_by_condition[key]? || [] of SyntaxNode
         candidates << node
@@ -82,12 +82,16 @@ module AdamasV2
       end
     end
 
-    private def validate_control!(control : SyntaxNode, fact : ReceiverBracePostfixControlSourceFact) : Nil
+    private def validate_control!(
+      control : SyntaxNode,
+      facts : Array(ReceiverBracePostfixControlSourceFact),
+    ) : Array(NodeRef)
+      fact = facts.first? || raise ArgumentError.new(SHAPE_MESSAGE)
       children = resolved_children(control)
       condition = children[0]?
       then_body = children[1]?
       nop = children[2]?
-      unless condition && then_body && nop && condition.kind.call_with_block? && condition.children.size == 2 &&
+      unless condition && then_body && nop &&
              condition.span.start_byte == fact.condition_start_byte && condition.span.end_byte == fact.condition_end_byte &&
              control.span.start_byte == then_body.span.start_byte && control.span.end_byte == fact.condition_end_byte &&
              nop.kind.nop? && nop.children.empty? && nop.span.start_byte == fact.condition_end_byte &&
@@ -96,8 +100,34 @@ module AdamasV2
         raise ArgumentError.new(SHAPE_MESSAGE)
       end
 
-      call = @nodes[condition.children.first.index.to_i32]?
-      block = @nodes[condition.children.last.index.to_i32]?
+      wrappers = call_with_block_descendants(condition).sort_by(&.span.start_byte)
+      ordered_facts = facts.sort_by(&.brace_start_byte)
+      raise ArgumentError.new(SHAPE_MESSAGE) unless wrappers.size == ordered_facts.size
+
+      sealed = [] of NodeRef
+      wrappers.zip(ordered_facts).each do |wrapper, wrapper_fact|
+        validate_wrapper!(wrapper, wrapper_fact)
+        block = @nodes[wrapper.children.last.index.to_i32]
+        sealed << wrapper.ref
+        sealed << block.ref
+      end
+
+      unless then_body.span.end_byte <= fact.keyword_start_byte &&
+             @layout.skip_syntax_trivia(then_body.span.end_byte, fact.keyword_start_byte) == fact.keyword_start_byte
+        raise ArgumentError.new(SHAPE_MESSAGE)
+      end
+
+      sealed
+    end
+
+    private def validate_wrapper!(wrapper : SyntaxNode, fact : ReceiverBracePostfixControlSourceFact) : Nil
+      unless wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
+             wrapper.span.start_byte == fact.receiver_start_byte && wrapper.span.end_byte == fact.brace_end_byte
+        raise ArgumentError.new(SHAPE_MESSAGE)
+      end
+
+      call = @nodes[wrapper.children.first.index.to_i32]?
+      block = @nodes[wrapper.children.last.index.to_i32]?
       call_name_span = call.try(&.name_span)
       unless call && block && call.kind.call? && call.call_form == CallForm::Receiver && call.children.size == 1 &&
              call.span.start_byte == fact.receiver_start_byte && call.span.end_byte == fact.method_name_end_byte &&
@@ -106,7 +136,6 @@ module AdamasV2
              call_name_span.end_byte == fact.method_name_end_byte && @layout.span_matches?(call_name_span, call.name.not_nil!) &&
              @layout.skip_horizontal_only(call.span.end_byte, fact.brace_start_byte) == fact.brace_start_byte &&
              block.kind.block? && block.span.start_byte == fact.brace_start_byte && block.span.end_byte == fact.brace_end_byte &&
-             condition.span.start_byte == call.span.start_byte &&
              block.end_span.try { |ending| ending.start_byte == fact.brace_end_byte - 1 && ending.end_byte == fact.brace_end_byte } == true &&
              block.header_span.try { |header| header.start_byte == fact.header_start_byte && header.end_byte == fact.header_end_byte } == true &&
              block.block_parameters.size == 1 && block.children.size == 1
@@ -131,11 +160,28 @@ module AdamasV2
         raise ArgumentError.new(CALL_VAR_SOURCE_MESSAGE)
       end
       validate_body_source_binding!(body, fact)
+    end
 
-      unless then_body.span.end_byte <= fact.keyword_start_byte &&
-             @layout.skip_syntax_trivia(then_body.span.end_byte, fact.keyword_start_byte) == fact.keyword_start_byte
-        raise ArgumentError.new(SHAPE_MESSAGE)
+    private def call_with_block_descendants(root : SyntaxNode) : Array(SyntaxNode)
+      result = [] of SyntaxNode
+      pending = [root.ref]
+      inspected = 0
+      until pending.empty?
+        inspected += 1
+        raise ArgumentError.new(SHAPE_MESSAGE) if inspected > @nodes.size
+        ref = pending.pop
+        node = @nodes[ref.index.to_i32]?
+        raise ArgumentError.new(SHAPE_MESSAGE) unless node && node.ref == ref
+        if node.kind.call_with_block?
+          result << node
+          # A brace callback is an operand boundary. Its body is validated by
+          # validate_wrapper!, so nested callbacks must not be counted as
+          # sibling postfix-condition operands here.
+          next
+        end
+        node.children.each { |child| pending << child }
       end
+      result
     end
 
     private def validate_body_source_binding!(body : SyntaxNode, fact : ReceiverBracePostfixControlSourceFact) : Nil

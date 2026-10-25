@@ -47,6 +47,213 @@ private def receiver_brace_postfix_assert_shape(result : AdamasV2::ParseResult, 
 end
 
 describe "postfix receiver brace conditions" do
+  it "keeps specialized brace callbacks at the condition root or logical operands" do
+    invalid_conditions = {
+      {"comparison", "flag == items.ready? { |token| consume(token) }"},
+      {"arithmetic", "1 + items.ready? { |token| consume(token) }"},
+      {"unary", "!items.ready? { |token| consume(token) }"},
+    }
+    invalid_conditions.each do |label, condition|
+      source = "class BracePlacement\n  def check(flag : Bool, items : String)\n    fallback() if #{condition}\n  end\nend\n"
+      receiver_brace_postfix_refusal(source, "placement-#{label}")
+    end
+  end
+
+  it "seals a logical receiver brace operand after a unary condition prefix" do
+    source = <<-CRYSTAL
+      class PostfixBraceUnaryLogicalProbe
+        def check(items : String, flag : Bool)
+          fallback() if !flag || items.ready? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "unary-logical-seal")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find do |node|
+      node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref)
+    end.not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+    tree.resolve(condition.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Not)
+    wrapper = tree.resolve(condition.children.last)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+    block = tree.resolve(wrapper.children.last)
+    tree.receiver_brace_postfix_control_member?(block.ref).should be_true
+  end
+
+  it "attaches each postfix block to its call before logical condition folding" do
+    source = <<-CRYSTAL
+      class PostfixBraceLogicalProbe
+        def check(items : String, other : String, flag : Bool)
+          fallback() if flag || items.ready? { |token| consume(token) }
+          fallback() if items.ready? { |token| consume(token) } || flag
+          fallback() if items.ready? { |token| consume(token) } && other.valid? { |token| consume(token) }
+          fallback() if flag || items.ready? { |token| consume(token) } && other.valid? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "logical-attachment")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    controls = tree.nodes.select do |node|
+      (node.kind.if? || node.kind.unless?) && tree.receiver_brace_postfix_control_member?(node.ref)
+    end.sort_by(&.span.start_byte)
+    controls.size.should eq(4)
+    conditions = controls.map { |control| tree.resolve(control.children.first) }
+    conditions.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Or,
+      AdamasV2::SyntaxNodeKind::Or,
+      AdamasV2::SyntaxNodeKind::And,
+      AdamasV2::SyntaxNodeKind::Or,
+    ])
+
+    first_left = tree.resolve(conditions[0].children[0])
+    first_right = tree.resolve(conditions[0].children[1])
+    first_left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    first_left.name.should eq("flag")
+    first_right.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+
+    second_left = tree.resolve(conditions[1].children[0])
+    second_right = tree.resolve(conditions[1].children[1])
+    second_left.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    second_right.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    second_right.name.should eq("flag")
+
+    conditions[2].children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::CallWithBlock,
+      AdamasV2::SyntaxNodeKind::CallWithBlock,
+    ])
+
+    fourth_left = tree.resolve(conditions[3].children[0])
+    fourth_right = tree.resolve(conditions[3].children[1])
+    fourth_left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    fourth_left.name.should eq("flag")
+    fourth_right.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    fourth_right.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::CallWithBlock,
+      AdamasV2::SyntaxNodeKind::CallWithBlock,
+    ])
+
+    wrappers = [first_right, second_left] + conditions[2].children.map { |ref| tree.resolve(ref) } + fourth_right.children.map { |ref| tree.resolve(ref) }
+    wrappers.map { |wrapper| tree.resolve(wrapper.children.first).name }.should eq([
+      "ready?", "ready?", "ready?", "valid?", "ready?", "valid?",
+    ])
+    wrappers.each do |wrapper|
+      wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      wrapper.children.size.should eq(2)
+      tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+      call = tree.resolve(wrapper.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.call_form.should eq(AdamasV2::CallForm::Receiver)
+      block = tree.resolve(wrapper.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      block.block_parameters.map(&.name).should eq(["token"])
+      tree.receiver_brace_postfix_control_member?(block.ref).should be_true
+      receiver_brace_postfix_text(result.revision, wrapper.span)
+        .should eq("#{receiver_brace_postfix_text(result.revision, call.span)} { |token| consume(token) }")
+      receiver_brace_postfix_text(result.revision, block.span).should eq("{ |token| consume(token) }")
+    end
+  end
+
+  it "keeps parenthesized logical conditions outside this brace-attachment slice" do
+    source = <<-CRYSTAL
+      class ParenthesizedPostfixBraceProbe
+        def check(items : String, flag : Bool)
+          fallback() if flag || (items.ready? { |token| consume(token) })
+        end
+      end
+      CRYSTAL
+    result = receiver_brace_postfix_refusal(source, "parenthesized-logical")
+    result.issue.not_nil!.message.should eq("parenthesized expression form is outside the SourceSpan slice")
+  end
+
+  it "preserves chained receivers and trailing comments around postfix brace conditions" do
+    source = <<-CRYSTAL
+      class PostfixBraceReceiverChainProbe
+        def check(items : String, flag : Bool)
+          fallback() if items.bytes.any? { |byte| consume(byte) } # direct callback comment
+          fallback() if flag || items.bytes.any? { |byte| consume(byte) } # logical callback comment
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "receiver-chain-comments")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    controls = tree.nodes.select do |node|
+      (node.kind.if? || node.kind.unless?) && tree.receiver_brace_postfix_control_member?(node.ref)
+    end.sort_by(&.span.start_byte)
+    controls.size.should eq(2)
+
+    direct_condition = tree.resolve(controls[0].children.first)
+    direct_condition.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    logical_condition = tree.resolve(controls[1].children.first)
+    logical_condition.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+    logical_call = tree.resolve(logical_condition.children.last)
+    logical_call.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+
+    [direct_condition, logical_call].each do |wrapper|
+      call = tree.resolve(wrapper.children.first)
+      call.name.should eq("any?")
+      receiver_brace_postfix_text(result.revision, call.span).should eq("items.bytes.any?")
+      tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+    end
+  end
+
+  it "finds receiver operands with indexing, calls, and constant paths" do
+    source = <<-CRYSTAL
+      class PostfixBraceComplexReceiverProbe
+        def check(items, flag)
+          fallback() if items[0].ready? { |token| consume(token) }
+          fallback() if flag || items.values().ready? { |token| consume(token) }
+          fallback() if Holder::ITEMS.ready? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "complex-receivers")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    controls = tree.nodes.select do |node|
+      node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref)
+    end.sort_by(&.span.start_byte)
+    controls.size.should eq(3)
+
+    conditions = controls.map { |control| tree.resolve(control.children.first) }
+    conditions[0].kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    conditions[1].kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+    conditions[2].kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+
+    wrappers = [
+      conditions[0],
+      tree.resolve(conditions[1].children.last),
+      conditions[2],
+    ]
+    controls.each { |control| tree.receiver_brace_postfix_control_member?(control.ref).should be_true }
+    wrappers.each do |wrapper|
+      wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+      block = tree.resolve(wrapper.children.last)
+      tree.receiver_brace_postfix_control_member?(block.ref).should be_true
+    end
+
+    calls = [
+      tree.resolve(conditions[0].children.first),
+      tree.resolve(wrappers[1].children.first),
+      tree.resolve(conditions[2].children.first),
+    ]
+    calls.map(&.name).should eq(["ready?", "ready?", "ready?"])
+    calls.map { |call| receiver_brace_postfix_text(result.revision, call.span) }.should eq([
+      "items[0].ready?",
+      "items.values().ready?",
+      "Holder::ITEMS.ready?",
+    ])
+  end
+
   it "admits the retained postfix-unless and postfix-if Pin fixtures with exact callback shape" do
     fixture_root = File.join(__DIR__, "fixtures", "parser_source_span_full_file")
     unless_source = File.read(File.join(fixture_root, "receiver_brace_postfix_unless.cr"))

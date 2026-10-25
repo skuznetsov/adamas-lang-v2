@@ -2608,6 +2608,17 @@ but remains Unsupported at a later postfix-brace condition; this does not
 establish whole-file completion, semantic behavior, or native lowering.
 This result is bound to pinned Crystal 1.21.1 and the [full-run stdout](</opt/mldata_ssd/adamas-v2/receiver-equality-method-20261025-01/logs/full-01/stdout.raw>). Refresh affected focused tests after grammar changes and the full-suite claim at the next integrated gate.
 
+Postfix brace calls in conditions (measured focused slice): attach each brace
+block to its immediately preceding call in the ordinary postfix grammar,
+before `&&`/`||` folding. Source-owned wrappers are admitted only as the whole
+condition or direct logical operands; comparison, arithmetic, and unary
+placement returns `Unsupported` without a tree. Existing nominal-owner, body,
+span, and child-ownership checks remain in force; parenthesized condition
+admission remains separate. The two focused specs passed 27 examples with no
+failures or errors on pinned Crystal 1.21.1
+([stdout](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-20261025-01/condition-shape-03/logs/focus.stdout>)); this is not an integrated full-suite result. The retained parse-only probes found `lex_item.cr` `Unsupported` at callback-body shape and `project_native_instance_inventory.cr` `Unsupported` at the direct nominal method statement corridor
+([stdout](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-20261025-01/real-file-and-comparison-02/logs/stdout.raw>)).
+
 The pinned focused parser/native guard passed 15 examples; formatting checked
 the exact nine Crystal paths recorded in the full receipt; the integrated full
 gate passed 3,888 examples with zero failures, errors, or pending on 2,607

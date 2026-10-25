@@ -1,14 +1,33 @@
+require "set"
+
 module AdamasV2
-  # Owns only the brace callback used as the complete condition of a postfix
-  # If/Unless. General CallWithBlock parsing remains on the do/end path.
+  # Owns receiver brace callbacks admitted in postfix If/Unless conditions.
+  # Each callback attaches to its immediate Call operand before logical
+  # conditions are folded; general CallWithBlock parsing stays on do/end.
   private class ReceiverBracePostfixControlParser
+    CONDITION_SHAPE_MESSAGE = "postfix receiver brace callbacks must be the condition or logical operands"
+
     @session : ParseSession
     @parameters : BlockParameterParser
     @body_validator : ReceiverBracePostfixControlBodyValidator
+    @condition_wrappers : Array(Array(NodeRef))
 
     def initialize(@session : ParseSession)
       @parameters = BlockParameterParser.new(@session)
       @body_validator = ReceiverBracePostfixControlBodyValidator.new
+      @condition_wrappers = [] of Array(NodeRef)
+    end
+
+    def with_condition(&parse_condition : -> NodeRef) : NodeRef
+      wrappers = [] of NodeRef
+      @condition_wrappers << wrappers
+      begin
+        condition = parse_condition.call
+        validate_condition_shape!(condition, wrappers)
+        condition
+      ensure
+        @condition_wrappers.pop
+      end
     end
 
     def attach(
@@ -88,11 +107,50 @@ module AdamasV2
           block_parameters: parameter_metadata,
           header_span: header_span
         )
-        @session.append(
+        wrapper = @session.append(
           SyntaxNodeKind::CallWithBlock,
           @session.source_span(call_start_byte, ending.span.end_byte),
           children: [call_ref, block]
         )
+        condition_wrappers = @condition_wrappers.last?
+        unless condition_wrappers
+          @session.unsupported(opening.span, "postfix receiver brace callback is outside its condition parse")
+        end
+        condition_wrappers << wrapper
+        wrapper
+      end
+    end
+
+    private def validate_condition_shape!(condition : NodeRef, wrappers : Array(NodeRef)) : Nil
+      return if wrappers.empty?
+
+      wrapper_members = Set(NodeRef).new(wrappers)
+      visited = Set(NodeRef).new
+      pending = [{condition, true}] of Tuple(NodeRef, Bool)
+
+      until pending.empty?
+        reference, logical_path = pending.pop
+        next if visited.includes?(reference)
+        visited << reference
+
+        if wrapper_members.includes?(reference)
+          unless logical_path
+            @session.unsupported(@session.span_for(reference), CONDITION_SHAPE_MESSAGE)
+          end
+          next
+        end
+
+        node = @session.node_for(reference)
+        child_logical_path = logical_path && (node.kind.and? || node.kind.or?)
+        node.children.reverse_each do |child|
+          pending << {child, child_logical_path}
+        end
+      end
+
+      wrappers.each do |wrapper|
+        unless visited.includes?(wrapper)
+          @session.unsupported(@session.span_for(wrapper), CONDITION_SHAPE_MESSAGE)
+        end
       end
     end
 

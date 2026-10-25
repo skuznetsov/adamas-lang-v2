@@ -507,6 +507,22 @@ private def receiver_brace_owner_mutant(tree : AdamasV2::SyntaxTree, mutation : 
   receiver_brace_rehome_tree(tree, source_nodes, tree.root, mutation)
 end
 
+private def receiver_brace_logical_operand_swap_mutant(source : String) : AdamasV2::SyntaxTree
+  parsed = receiver_brace_ownership_parse(source, "logical-operand-swap")
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+  tree = parsed.tree.not_nil!
+  source_nodes = tree.nodes
+  control = source_nodes.find { |node| node.kind.if? && node.children.size == 3 }.not_nil!
+  condition = source_nodes[control.children.first.index.to_i32]
+  condition.kind.and?.should be_true
+  condition.children.size.should eq(2)
+  condition.children.each do |child|
+    source_nodes[child.index.to_i32].kind.call_with_block?.should be_true
+  end
+  source_nodes[condition.ref.index.to_i32] = receiver_brace_copy_node(condition, condition.children.reverse)
+  receiver_brace_rehome_tree(tree, source_nodes, tree.root, "logical-operand-swap")
+end
+
 describe "postfix receiver brace control ownership" do
   it "admits a source-authentic ParenthesizedDirect brace in a postfix condition" do
     source = "fallback() if predicate(nil) { |token| body() }"
@@ -563,6 +579,11 @@ describe "postfix receiver brace control ownership" do
 
     error = expect_raises(ArgumentError) { receiver_brace_nested_do_callback_mutant(source) }
     error.message.should eq("postfix receiver brace body cannot contain a nested callback")
+  end
+
+  it "rejects swapped source-owned brace-call operands in a postfix condition" do
+    source = "class SwappedOperands\n  def run(items : String, other : String)\n    fallback() if items.ready? { |token| consume(token) } && other.valid? { |token| consume(token) }\n  end\nend\n"
+    expect_raises(ArgumentError) { receiver_brace_logical_operand_swap_mutant(source) }
   end
 
   it "rejects immutable receiver, body, parameter, and child-slot mutations" do

@@ -44,19 +44,15 @@ module AdamasV2
 
   private class ReceiverBracePostfixControlSourceIndex
     @revision : SourceRevision
-    @facts_by_keyword : Hash(Int64, ReceiverBracePostfixControlSourceFact)
+    @facts : Array(ReceiverBracePostfixControlSourceFact)
 
     def initialize(@revision : SourceRevision)
-      @facts_by_keyword = {} of Int64 => ReceiverBracePostfixControlSourceFact
+      @facts = [] of ReceiverBracePostfixControlSourceFact
       scan if @revision.valid_utf8?
     end
 
     def facts : Array(ReceiverBracePostfixControlSourceFact)
-      @facts_by_keyword.values.sort_by(&.keyword_start_byte)
-    end
-
-    def fact_at(keyword_start_byte : Int64) : ReceiverBracePostfixControlSourceFact?
-      @facts_by_keyword[keyword_start_byte]?
+      @facts.sort_by { |fact| {fact.keyword_start_byte, fact.brace_start_byte} }
     end
 
     private def scan : Nil
@@ -104,9 +100,9 @@ module AdamasV2
             token = String.new(bytes[start.to_i32...cursor.to_i32])
             if token.in?("if", "unless") && line_has_token && postfix_predecessor?(previous_token) &&
                !receiver_or_suffix_context?(bytes, start, cursor)
-              if fact = source_fact_after_control(bytes, token, start, cursor)
-                @facts_by_keyword[fact.keyword_start_byte] = fact
-                cursor = fact.condition_end_byte
+              if facts = source_facts_after_control(bytes, token, start, cursor)
+                @facts.concat(facts)
+                cursor = facts.first.condition_end_byte
                 previous_token = "}"
                 line_has_token = true
                 next
@@ -127,64 +123,83 @@ module AdamasV2
       end
     end
 
-    private def source_fact_after_control(
+    private def source_facts_after_control(
       bytes : Bytes,
       keyword : String,
       keyword_start : Int64,
       keyword_end : Int64,
-    ) : ReceiverBracePostfixControlSourceFact?
+    ) : Array(ReceiverBracePostfixControlSourceFact)?
       condition_start_option = skip_horizontal(bytes, keyword_end)
-      return nil unless condition_start_option && condition_start_option < bytes.size.to_i64 && identifier_start?(bytes[condition_start_option.to_i32])
+      return nil unless condition_start_option && condition_start_option < bytes.size.to_i64
       condition_start = condition_start_option.to_i64
+      condition_end = source_condition_end(bytes, condition_start)
+      return nil unless condition_end && condition_end > condition_start
 
       cursor = condition_start
-      while cursor < bytes.size
+      facts = [] of ReceiverBracePostfixControlSourceFact
+      while cursor < condition_end
         byte = bytes[cursor.to_i32]
         case byte
-        when 0x0a_u8, 0x0d_u8, ';'.ord.to_u8
-          return nil
-        when '#'.ord.to_u8
-          return nil
         when '"'.ord.to_u8, '\''.ord.to_u8
           cursor = skip_quoted(bytes, cursor, byte)
         when '{'.ord.to_u8
-          if header = simple_parameter_header(bytes, cursor)
-            if call = receiver_call_before_brace(bytes, condition_start, cursor)
-              brace_end = matching_brace(bytes, cursor)
-              body_start = skip_horizontal(bytes, header[1])
-              body_end = brace_end ? skip_horizontal_backward(bytes, brace_end - 1, body_start || header[1]) : nil
-              if brace_end && brace_end > cursor && body_start && body_end && body_start < body_end &&
-                 line_terminator_free?(bytes, header[1], body_end)
-                return ReceiverBracePostfixControlSourceFact.new(
-                  keyword,
-                  keyword_start,
-                  keyword_end,
-                  condition_start,
-                  brace_end,
-                  condition_start,
-                  call[0],
-                  call[1],
-                  cursor,
-                  brace_end,
-                  header[0],
-                  header[1],
-                  String.new(bytes[header[2].to_i32...header[3].to_i32]),
-                  header[2],
-                  header[3],
-                  body_start,
-                  body_end
-                )
-              end
-            end
-            cursor = matching_brace(bytes, cursor) || bytes.size.to_i64
-          else
-            cursor = matching_brace(bytes, cursor) || bytes.size.to_i64
-          end
+          header = simple_parameter_header(bytes, cursor) || return nil
+          call = receiver_call_before_brace(bytes, condition_start, cursor) || return nil
+          brace_end = matching_brace(bytes, cursor) || return nil
+          body_start = skip_horizontal(bytes, header[1])
+          body_end = skip_horizontal_backward(bytes, brace_end - 1, body_start || header[1])
+          return nil unless brace_end > cursor && body_start && body_start < body_end &&
+                            line_terminator_free?(bytes, header[1], body_end)
+
+          facts << ReceiverBracePostfixControlSourceFact.new(
+            keyword,
+            keyword_start,
+            keyword_end,
+            condition_start,
+            condition_end,
+            call[0],
+            call[1],
+            call[2],
+            cursor,
+            brace_end,
+            header[0],
+            header[1],
+            String.new(bytes[header[2].to_i32...header[3].to_i32]),
+            header[2],
+            header[3],
+            body_start,
+            body_end
+          )
+          cursor = brace_end
         else
           cursor += 1
         end
       end
-      nil
+      facts.empty? ? nil : facts
+    end
+
+    private def source_condition_end(bytes : Bytes, start : Int64) : Int64?
+      cursor = start
+      last_significant = start
+      while cursor < bytes.size
+        byte = bytes[cursor.to_i32]
+        case byte
+        when 0x0a_u8, 0x0d_u8, ';'.ord.to_u8, '#'.ord.to_u8
+          break
+        when '"'.ord.to_u8, '\''.ord.to_u8
+          cursor = skip_quoted(bytes, cursor, byte)
+          last_significant = cursor
+        when '{'.ord.to_u8
+          cursor = matching_brace(bytes, cursor) || return nil
+          last_significant = cursor
+        when 0x20_u8, 0x09_u8
+          cursor += 1
+        else
+          cursor += 1
+          last_significant = cursor
+        end
+      end
+      last_significant
     end
 
     # Returns header start, header end, parameter start, and parameter end.
@@ -204,7 +219,7 @@ module AdamasV2
       {header_start, cursor + 1, parameter_start, parameter_end}
     end
 
-    private def receiver_call_before_brace(bytes : Bytes, condition_start : Int64, brace_start : Int64) : Tuple(Int64, Int64)?
+    private def receiver_call_before_brace(bytes : Bytes, condition_start : Int64, brace_start : Int64) : Tuple(Int64, Int64, Int64)?
       cursor = brace_start
       cursor = skip_horizontal_backward(bytes, cursor, condition_start)
       name_end = cursor
@@ -223,7 +238,60 @@ module AdamasV2
       receiver_end = skip_horizontal_backward(bytes, receiver_end, condition_start)
       return nil unless receiver_end > condition_start
 
-      {name_start, cursor}
+      receiver_start = source_logical_operand_start(bytes, condition_start, receiver_end) || return nil
+
+      {receiver_start, name_start, cursor}
+    end
+
+    private def source_logical_operand_start(bytes : Bytes, start : Int64, finish : Int64) : Int64?
+      cursor = start
+      operand_start = start
+      expected_closers = [] of UInt8
+
+      while cursor < finish
+        byte = bytes[cursor.to_i32]
+        case byte
+        when '"'.ord.to_u8, '\''.ord.to_u8
+          quoted_end = skip_quoted(bytes, cursor, byte)
+          return nil if quoted_end > finish
+          cursor = quoted_end
+        when '#'.ord.to_u8
+          return nil
+        when '('.ord.to_u8
+          expected_closers << ')'.ord.to_u8
+          cursor += 1
+        when '['.ord.to_u8
+          expected_closers << ']'.ord.to_u8
+          cursor += 1
+        when '{'.ord.to_u8
+          expected_closers << '}'.ord.to_u8
+          cursor += 1
+        when ')'.ord.to_u8, ']'.ord.to_u8, '}'.ord.to_u8
+          return nil if expected_closers.pop? != byte
+          cursor += 1
+        when '&'.ord.to_u8, '|'.ord.to_u8
+          if expected_closers.empty? && logical_operator_at?(bytes, cursor, finish, byte)
+            after_operator = cursor + 2
+            operand_start = skip_horizontal(bytes, after_operator) || return nil
+            return nil if operand_start >= finish
+            cursor = after_operator
+          else
+            cursor += 1
+          end
+        else
+          cursor += 1
+        end
+      end
+
+      expected_closers.empty? ? operand_start : nil
+    end
+
+    private def logical_operator_at?(bytes : Bytes, cursor : Int64, finish : Int64, operator : UInt8) : Bool
+      return false if cursor + 1 >= finish || bytes[(cursor + 1).to_i32] != operator
+      return false if cursor + 2 < finish && bytes[(cursor + 2).to_i32] == '='.ord.to_u8
+
+      previous = previous_nonhorizontal(bytes, cursor)
+      previous != '.'.ord.to_u8
     end
 
     private def line_terminator_free?(bytes : Bytes, start : Int64, finish : Int64) : Bool
