@@ -175,117 +175,15 @@ and existing method/block/proc adapters.
 
 ## Common assignment RHS and postfix precedence
 
-**Historical pre-refactor snapshot.** This section records the original
-local/instance-variable entry split and the Pin evidence that motivated the
-change. Its design statements describe the pre-refactor proposal, not the
-current parser contract; see [Shared scalar-assignment entry](#shared-scalar-assignment-entry)
-for the current implementation boundary and gate status.
-
-Pinned Crystal 1.21.1 accepts receiver and receiverless do-block calls on both
-RHS forms. For `target = value if condition`, including a do-block call value,
-the selected Pin shape is `If(condition, Assign(target, value), Nop)`. An
-explicit block-form RHS `target = if condition ... end` remains an Assign
-whose value is an If. The captured probe source and receipt are under
-`/opt/mldata_ssd/adamas-v2/common-assignment-rhs-20261019-01/case_legacy_expectations/pinned_probe_01/`;
-the receipt SHA-256 is
-`ee14fa2ee0d8128f8a026ec06e86e729863f870aa0f75022c988845dd5454c4d`
-and the pinned executable digest is
-`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`.
-Root inspected both the exact probe source and the reported AST output.
-
-The common production must parse the RHS and attach its call block, construct
-the Assign, then apply trailing postfix control to that complete statement.
-Local initialization tracking starts before RHS parsing and becomes a bound
-local only on success; IVar assignment does not alter local name state.
-Pinned Crystal rejects `x = x`, prevents fresh block parameters from leaking,
-and restores an outer local shadowed by a block parameter. Preserve those
-distinctions and the existing source-span, arena/revision, child ordering,
-delimiter, and block-scope checks. A receiverless call's syntactic eligibility
-must not depend on a direct-method-body capability grant. Remove that grant
-and the corresponding direct-owner capability gate rather than add an
-assignment-specific owner exception. Existing general structural and source
-checks remain authoritative.
-
-This is a CAUTION grammar change. Its strongest failure mode is attaching
-postfix control to the value instead of the complete assignment, or losing
-local initialization/block-scope state while merging the two routes. Before
-implementation, public-Parser tests must fail for the observed mismatch and
-cover both targets, receiver and implicit calls, postfix placement, explicit
-RHS If, missing `end`, self-read rejection, and parameter shadow/restoration.
-The DoD is the pinned launcher with the focused assignment/block/control and
-source-forgery specs, followed by `-- --error-trace` without a spec filter:
-zero failures/errors/pending, source-stable input hashes, and owned scratch
-cleanup. A selected upstream AST shape is not full AST or runtime parity.
-Rollback reverts the common assignment integration and grant removal together.
-
-The preimplementation root run of
-`spec/frontend/assignment_rhs_call_block_grammar_spec.cr` produced 13 examples,
-6 failures, and zero errors/pending. Five failures expose the assignment/block
-route differences; the sixth exposes local scalar postfix precedence. The
-instance-variable scalar postfix control, explicit RHS If, EOF-classified
-missing-end rejection, local self-initialization, parameter scopes, and public
-Call/block-span forgery controls passed. Source input digests were stable and
-owned scratch was empty afterward. Receipt:
-`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/assignment-common-red-02/result.json`.
-
-The first frozen integration passed the same 13 examples in a root-run check,
-with unchanged source digests and empty scratch (7.612 seconds; receipt
-`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/assignment-common-root-green-02/result.json`).
-Its shared RHS covers ordinary expressions and receiver/implicit do-block
-calls, followed by postfix control around the complete Assign. The duplicate
-ExpressionParser IVar assignment production is removed; its nested consumer
-delegates to the same ParserRun assignment callback. This is still partial
-grammar unification. Existing prefix Begin/rescue, Case, explicit RHS If, and
-brace-call RHS adapters remain selected for identifier targets by legacy
-dispatcher/grant rules. Their IVar forms remain unsupported in this slice;
-these residuals are not Crystal language restrictions and must not be described
-as a fully target-independent RHS grammar. They remain a subsequent frontier.
-
-The first compatibility batch has 182 examples, five failures, and one error.
-The observed conflicts are legacy Unsupported expectations for private IVar
-postfix assignment, nested IVar assignment, and an implicit do-block inside a
-receiver block; a retained unsupported explicit-call diagnostic changed; and
-an old test expects postfix If/Unless inside Assign. Each syntax admission
-requires a pinned control and concrete replacement AST assertions before the
-legacy expectation can be changed. Full integration closure remains open.
-
-The three newly admitted legacy forms were subsequently checked against the
-pin: private IVar postfix assignment wraps Assign in If/Unless, a local RHS
-may contain an IVar Assign, and a receiver block may contain an implicit
-`loop do` call. Root inspected the exact upstream probe and all three printed
-trees, then rechecked the six retained driver/input/output digests. Receipt:
-`/opt/mldata_ssd/adamas-v2/common-assignment-rhs-20261019-01/case_legacy_expectations/pinned-upstream-01/result.json`
-(SHA-256 `5cb1e37120b3028af5e7a38b9fbbb29e25e1945e4d8a54cefb2e4c5cd025112f`).
-Replacement legacy assertions check concrete control/assignment nesting,
-local binding, and nested CallWithBlock source/end ownership. The changed
-expectations still require the combined root-run full gate.
-
-Native support is a separate boundary: an otherwise valid assignment with an
-InstanceVariable, ClassVariable, or constant Path target is unsupported by the
-scalar profile, not an invalid syntax tree. Known nonlocal targets should
-return `UnsupportedSyntax`; malformed targets retain `InvalidScalarTree`.
-Focused lowering tests must establish that distinction while existing scalar
-publication validators remain strict. No field storage, constant execution,
-native callback invocation, or bootstrap capability is implied.
-
-The root-reproduced lowering RED has four examples: all three nonlocal targets
-incorrectly return `InvalidScalarTree`, while the foreign-arena root control
-correctly retains it. Its repair changes only that diagnostic classification.
-The focused DoD includes `spec/native/nonlocal_assignment_profile_spec.cr`,
-`spec/native/source_span_guard_spec.cr`, and the existing local OpAssign guards:
-zero failures/errors/pending and no newly published native artifacts. Rollback
-reverts that classification and its diagnostic expectations together. These
-tests lower selected Assign roots from validated nominal syntax trees; they
-do not claim that an entire nominal unit belongs to the native scalar profile.
-
-**Diagnostic repair VERIFIED within this focused scope:** root independently
-ran those three specs: 54 examples, zero failures/errors/pending, stable input
-digests, and empty owned scratch (28.106 seconds). Source-span guards retain
-their native executable/staging absence checks and the foreign-arena control
-remains `InvalidScalarTree`. Root's scoped adversary verdict is ROBUST; changing
-valid Assign target kinds, lowering root validation, or publication behavior
-requires rerunning this gate. The repair is committed as `de5a666`; receipt:
-`/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/nonlocal-assignment-green-01/result.json`.
+This historical Pin comparison established that trailing postfix control wraps
+the complete assignment (`If(condition, Assign(target, value), Nop)`), while
+an explicit RHS `if` remains the assignment value. Receiver and receiverless
+do-block calls attach to the RHS call. Pin also confirms local self-read
+rejection and block-parameter shadowing/restoration; assigning to an instance
+variable does not bind a local name. The original probe remains at
+`/opt/mldata_ssd/adamas-v2/common-assignment-rhs-20261019-01/case_legacy_expectations/pinned_probe_01/`.
+For the current shared parser contract and verification, see
+[Shared scalar-assignment entry](#shared-scalar-assignment-entry).
 
 ## Direct Block statement separator integrity
 
@@ -747,9 +645,10 @@ in force. `NilableCast` still accepts a Path optionally wrapped in
 
 Recursive `Self`, `typeof`, numeric, splat, tuple type atoms, and other
 unimplemented type forms remain unsupported; malformed measured forms are
-rejected. No new declaration/header form or standalone GenericType, GroupedType,
-or UnionType root was added. Nominal/property ownership, typed-local/default
-value roles, and exact source corridors remain independently validated. Typed
+rejected. No new declaration node kind or header production was added.
+Standalone `GenericType`, `GroupedType`, or `UnionType` roots remain unsupported.
+Nominal/property ownership, typed-local/default value roles, and exact source
+corridors remain independently validated. Typed
 `[] of T` and `{} of K => V` retain their literal-specific opener, separator,
 and delimiter geometry checks. Macro wrappers retain their existing owner
 rules; this does not establish a general public do-block binding contract.
@@ -770,6 +669,20 @@ to those inputs, the Crystal pin, or source snapshot stale their corresponding
 focused and capture evidence and require those checks again. This syntax
 contract does not establish type resolution, inference, specialization, macro
 expansion, native execution, or bootstrap.
+
+Typed nominal IVar initializers are **VERIFIED within the bounded parser,
+source/shape, and unfiltered regression scope**: a direct nominal member may
+extend `@field : T` with `= expression`, represented as
+`TypeDeclaration[InstanceVariable, type, initializer]`. The `=` stays on the
+type's line; complete comments/newlines may separate it from the RHS. The
+initializer reuses the existing type and `NominalBody` expression grammar and
+ambient local bindings; an assignment RHS may bind a following local, while
+the IVar target creates none. `Var` property defaults remain under
+`NominalProperty` ownership, and declaration-effect Unknowns remain intact.
+This admits syntax only; it makes no initializer-order, typechecking,
+field-layout, runtime, or native claim. See the
+[initializer shape/source spec](../spec/frontend/typed_instance_variable_initializer_spec.cr)
+and [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
 ## Nominal constant RHS expression reuse
 
@@ -2843,26 +2756,16 @@ and comments, foreign handles, and misplaced list children.
 
 ## Bare anonymous method block formal
 
-Status: focused parser and source-shape scope verified; full suite pending.
+The bounded syntax form is a final bare `&` formal in a receiver-free nominal
+method signature, with `)` immediately following it. Its
+`MethodBlockParameter` has no name, value, or children; formal and header spans
+cover only the ampersand. Trailing commas, later formals, root functions, and
+receiver-qualified methods remain outside this form. Existing typed named and
+anonymous Proc formals are unchanged.
 
-Admit a final bare `&` formal in the existing receiver-free nominal method
-signature route only when `)` follows it. Represent it as a
-`MethodBlockParameter` whose name, name span, value, and children are absent;
-both formal and header spans identify only the exact ampersand token. Trailing
-commas and later formals remain rejected, matching the pinned parser. The
-existing typed named and anonymous Proc forms remain unchanged. Existing
-final-formal and nominal-owner validation continue to apply; root functions and
-receiver-qualified methods do not gain this form.
-
-This is syntax and source-shape admission only. It does not bind a block name,
-invent a Proc type, add forwarding or callback behavior, or imply native
-lowering. The bounded focus passed 86 examples across the typed-block-parameter,
-delimiter, and method-header specs under pinned Crystal 1.21.1. It rejects
-same-line and multiline trailing-comma controls, and a forged typed formal with
-its Proc child removed is rejected while its annotated span remains. Parsing
-the pinned `source/src/sync/mu.cr` now advances past `def synchronize(&) : Nil`
-and stops at the later unsupported discard assignment at bytes 1770..1771. No
-full-suite result is claimed here. [Focused output](</opt/mldata_ssd/adamas-v2/anonymous-method-block-20261025-01/focus-05/stdout.bin>); pinned Crystal 1.21.1 SHA-256 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. Rollback removes this parser branch, its exact-shape validation and regressions. The evidence decays if formal parsing, ownership validation, or the pinned source changes.
+This is syntax/source-shape admission only; it does not create a Proc type,
+binding, forwarding behavior, or native lowering. Current parser-gate and
+capture status is recorded in the [bootstrap boundary](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
 ## Wrapping subtraction (`&-`)
 

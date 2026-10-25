@@ -331,11 +331,35 @@ module AdamasV2
       end
       path = @expressions.parse_type("instance-variable")
       target = @session.append(SyntaxNodeKind::InstanceVariable, variable.span, name: variable.value)
+      initializer = if assignment = @session.current_token
+                      if assignment.kind.assign?
+                        @session.consume_item
+                        skip_instance_variable_initializer_trivia
+                        item = @session.current_item
+                        if item.nil? || (token = item.as?(ParseToken)) && token.kind.keyword? && token.value == "end"
+                          @session.reject(assignment.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
+                        end
+                        @expressions.parse(StatementContext::NominalBody)
+                      end
+                    end
+      children = [target, path]
+      if value = initializer
+        children << value
+      end
+      end_byte = initializer ? @session.span_for(initializer).end_byte : @session.span_for(path).end_byte
       @session.append(
         SyntaxNodeKind::TypeDeclaration,
-        @session.source_span(variable.span.start_byte, @session.span_for(path).end_byte),
-        children: [target, path]
+        @session.source_span(variable.span.start_byte, end_byte),
+        children: children
       )
+    end
+
+    private def skip_instance_variable_initializer_trivia : Nil
+      loop do
+        item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        @session.consume_item
+      end
     end
 
     private def parse_class_variable_assignment(variable : ParseToken) : NodeRef

@@ -32,7 +32,9 @@ module AdamasV2
       direct_property_argument = call_index >= 0 && nominal_property_call?(@nodes[call_index])
 
       if declaration.children.size == 3
-        unless direct_property_argument
+        target_ref = declaration.children.first?
+        target = target_ref ? @nodes[target_ref.index.to_i32] : nil
+        if target && target.kind.var? && !direct_property_argument
           raise ArgumentError.new("three-child TypeDeclaration must be a direct NominalProperty argument")
         end
       end

@@ -475,7 +475,7 @@ describe "Property nominal ownership guards" do
         tree, tree.root, initializer.ref, "Array(Int32)", false, "generic-initializer-root"
       )
     end
-    error.message.not_nil!.should eq("TypeDeclaration requires a variable target, type slot, and exact optional Property initializer layout")
+    error.message.not_nil!.should eq("TypeDeclaration requires a variable target, recursive type slot, and exact optional initializer layout")
   end
 
   it "rejects GenericType hidden in a Call initializer under both direct and Nilable ancestry" do

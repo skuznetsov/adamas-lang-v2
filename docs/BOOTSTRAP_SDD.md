@@ -17,32 +17,26 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-25"></a>
 ### Current parser capture, 2026-10-25
 
-The `2026-10-24` anchor is retained as an alias for this current capture. On the
-verified working snapshot, the pinned Crystal 1.21.1 unfiltered suite passed
-4,188 examples with zero failures, errors, or pending examples (natural exit
-0). Its before/after maps matched across 1,394 present `.cr` inputs and one
-explicit marker for the deleted generic ancestor validator. The
-fresh parse-only census completed normally with `Stable / Rejected / NotReady`:
-269 units, 201 `Complete`, and 68 `Unsupported`; all 304 local and 35 pinned
-require edges resolved. All 188 surviving prior-capture `Complete` units remain
-`Complete`; the only removed unit is the intentionally deleted
-`GenericApplicationOwnershipValidator`. All 269 captured source-unit identities
-matched the live files, and production inputs were unchanged through the final
-suite. The first remaining diagnostic is `=` at `crystal/pointer_linked_list.cr`
-bytes [190,191), in `@head : Pointer(T) = Pointer(T).null`: typed stored-field
-initializers are not yet parsed. This census did not invoke
-ProductCompiler or NativeSlice; it does not establish full source closure,
-native compilation, or an `S1` artifact.
+The `2026-10-24` anchor is retained as an alias for this current capture. On
+the frozen working snapshot based at `34ebca7`, the pinned Crystal 1.21.1
+unfiltered suite passed 4,200 examples with zero failures, errors, or pending
+examples (natural exit 0). The parse-only census completed normally with
+`Stable / Rejected / NotReady`: 269 units, 201 `Complete`, and 68
+`Unsupported`; all 304 local and 35 pinned require edges resolved. All 201
+prior-capture `Complete` units remain `Complete`, and all 269 captured unit
+identities match the live files. The first remaining diagnostic is `macro` at
+`crystal/pointer_linked_list.cr` bytes [227,232), line 9, in `macro included`
+inside nested `module Node`. Macro expansion remains outside this capture.
+This census did not invoke ProductCompiler or NativeSlice and does not
+establish full source closure, native compilation, or an `S1` artifact.
 
-Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/generic-application-final-suite-rerun-_yyfelzx/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/generic-application-final-verify-_korj_g8/capture/stdout.json>),
-[source-after map](</opt/mldata_ssd/adamas-v2/generic-application-final-suite-rerun-_yyfelzx/sources-after.tsv>),
-and [tool input identities](</opt/mldata_ssd/adamas-v2/generic-application-final-suite-rerun-_yyfelzx/tools-after.json>).
-Adjacent files retain argv, cwd, explicit environment overrides, stderr, and
-natural exit status. The first full run's two obsolete refusal expectations
-were replaced with source/child-role assertions before the passing rerun.
-Earlier V50-V53 captures remain historical records in local Git history and
-their SSD packets.
+Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/typed-ivar-final-retry-20261025-ow2h__7w/suite/logs/stdout.raw>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/typed-ivar-final-retry-20261025-ow2h__7w/capture/logs/stdout.raw>),
+[capture source map](</opt/mldata_ssd/adamas-v2/typed-ivar-final-retry-20261025-ow2h__7w/capture/sources-after.tsv>),
+and [tool input identities](</opt/mldata_ssd/adamas-v2/typed-ivar-final-retry-20261025-ow2h__7w/capture/tools-after.json>).
+Adjacent logs retain commands, stderr, and natural exit statuses. Earlier
+V50-V53 captures remain historical records in local Git history and their SSD
+packets.
 
 ## Stage vocabulary and invariant inputs
 

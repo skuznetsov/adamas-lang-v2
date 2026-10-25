@@ -166,8 +166,16 @@ module AdamasV2
                                  node.span.end_byte == children.last.span.end_byte &&
                                  @layout.valid_colon_gap?(children.first.span, children[1].span) &&
                                  valid_property_initializer_layout?(children[1].span, children[2].span)
-        unless (valid_plain || valid_property_default) && no_payload && no_call_metadata
-          raise ArgumentError.new("TypeDeclaration requires a variable target, type slot, and exact optional Property initializer layout")
+        valid_instance_variable_initializer = children.size == 3 && children.first.kind.instance_variable? &&
+                                              type_node?(children[1].kind) &&
+                                              (SyntaxNodeExpressionValidator.ordinary_expression_kind?(children[2].kind) ||
+                                               children[2].kind.assign?) &&
+                                              node.span.start_byte == children.first.span.start_byte &&
+                                              node.span.end_byte == children.last.span.end_byte &&
+                                              @layout.valid_colon_gap?(children.first.span, children[1].span) &&
+                                              valid_instance_variable_initializer_layout?(children[1].span, children[2].span)
+        unless (valid_plain || valid_property_default || valid_instance_variable_initializer) && no_payload && no_call_metadata
+          raise ArgumentError.new("TypeDeclaration requires a variable target, recursive type slot, and exact optional initializer layout")
         end
       end
     end
@@ -219,6 +227,14 @@ module AdamasV2
       return false unless operator && operator < value.start_byte && @revision.byte_at(operator) == '='.ord.to_u8
 
       @layout.skip_syntax_trivia(operator + 1, value.start_byte) == value.start_byte
+    end
+
+    private def valid_instance_variable_initializer_layout?(type : SourceSpan, value : SourceSpan) : Bool
+      operator = @layout.skip_horizontal_only(type.end_byte, value.start_byte)
+      return false unless operator && operator < value.start_byte &&
+                           @layout.operator_token_at?(operator, operator + 1, "=")
+
+      @layout.skip_complete_syntax_trivia(operator + 1, value.start_byte) == value.start_byte
     end
 
     private def valid_nominal_body_members?(input : SyntaxNodeShapeInput, children : Array(SyntaxNode)) : Bool

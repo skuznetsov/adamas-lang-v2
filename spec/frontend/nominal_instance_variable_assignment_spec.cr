@@ -50,12 +50,38 @@ describe "direct nominal-body instance-variable assignment" do
     end
   end
 
+  it "publishes a typed instance-variable initializer in distinct target, type, and value slots" do
+    source = "class Counter\n  @value : Int32 = 1\nend\n"
+    result = nominal_instance_variable_assignment_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    declaration = tree.nodes.find(&.kind.type_declaration?).not_nil!
+    nominal_instance_variable_assignment_source_text(declaration.span, tree.revision).should eq("@value : Int32 = 1")
+    declaration.children.size.should eq(3)
+
+    target = tree.resolve(declaration.children[0])
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    target.name.should eq("@value")
+    nominal_instance_variable_assignment_source_text(target.span, tree.revision).should eq("@value")
+
+    type = tree.resolve(declaration.children[1])
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    nominal_instance_variable_assignment_source_text(type.span, tree.revision).should eq("Int32")
+
+    value = tree.resolve(declaration.children[2])
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_instance_variable_assignment_source_text(value.span, tree.revision).should eq("1")
+    nominal_body = tree.nodes.find(&.kind.nominal_body?).not_nil!
+    nominal_body.children.should contain(declaration.ref)
+  end
+
   it "keeps malformed and adjacent nominal-body instance-variable forms outside plain Assign" do
     {
       "class Counter\n  @value += 1\nend\n",
       "class Counter\n  @value, other = 1, 2\nend\n",
       "class Counter\n  @value == 1\nend\n",
-      "class Counter\n  @value : Int32 = 1\nend\n",
       "class Counter\n  @value\n  = 1\nend\n",
     }.each do |source|
       result = nominal_instance_variable_assignment_result(source)

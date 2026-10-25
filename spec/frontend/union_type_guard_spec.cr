@@ -1389,7 +1389,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       builder,
       root,
-      "TypeDeclaration requires a variable target, type slot, and exact optional Property initializer layout"
+      "TypeDeclaration requires a variable target, recursive type slot, and exact optional initializer layout"
     )
   end
 
