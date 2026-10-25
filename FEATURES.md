@@ -35,7 +35,7 @@ All entries in this section are syntax and source-ownership capabilities unless 
 | Comparisons and logical forms | Equality and relational folds, measured comparison chains, `&&`, `||`, and ranges (`..`, `...`) compose through shared expression positions. | This is grammar admission, not general operator overload resolution. |
 | Groups, casts, and type applications | Parenthesized expressions, measured `.as(Type)` postfix casts, recursive generic applications in shared expression positions, and source-owned type operands. | Value-position generic syntax is not generic inference or specialization. |
 | Common expression composition | `if`/`unless`, `case`, `begin`, assignment RHS conditionals, range and call expressions compose in the explicitly admitted owners. | Statement/value placement is owner-specific and validated; unsupported placement remains a refusal. See the [compositional grammar SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md). |
-| Macro expression wrappers | `{{ one-expression }}` and `{% expression-or-expression-sequence %}` retain source-owned syntax in measured contexts. | This is parsing only; macro expansion and evaluation are not implemented. See [macro expression SDD](docs/COMMON_MACRO_EXPRESSION_SDD.md). |
+| Macro syntax | Source-authenticated inline expressions and measured `MacroDef` declarations with parenthesized formals, template text/output/expressions, and `if`/`for`/`elsif`/`else` controls. | Parsing and source ownership only; declarations remain `UnexpandedMacro`. Expansion, evaluation, and native execution are not implemented. See [macro expression SDD](docs/COMMON_MACRO_EXPRESSION_SDD.md). |
 
 ### Calls, blocks, and control flow
 

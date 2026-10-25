@@ -340,7 +340,7 @@ module AdamasV2
     end
 
     private def lexical_facts : RevisionLexicalFacts
-      @lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      @lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @nodes)
     end
 
     private def block_parameter_validator : BlockParameterMetadataValidator

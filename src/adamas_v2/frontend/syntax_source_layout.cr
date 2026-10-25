@@ -4,7 +4,7 @@ module AdamasV2
     @range_lexical_facts : RevisionLexicalFacts?
     @macro_marker_source_index : MacroMarkerSourceIndex?
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
       @prefix_not_source_index = nil
       @range_lexical_facts = nil
       @macro_marker_source_index = nil
@@ -13,7 +13,7 @@ module AdamasV2
     # The returned fact is revision-wide and scanner-authenticated. Incomplete
     # scans authorize no marker lookup, even for an earlier valid-looking pair.
     def valid_macro_marker_token?(start_byte : Int64, end_byte : Int64, expected_kind : LexTokenKind) : Bool
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.complete? && index.token_at(start_byte, end_byte) == expected_kind
     end
 
@@ -25,22 +25,22 @@ module AdamasV2
       open_kind : LexTokenKind,
       close_kind : LexTokenKind,
     ) : Bool
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.matching_macro_pair?(open_start, open_end, close_start, close_end, open_kind, close_kind)
     end
 
     def contains_macro_marker?(start_byte : Int64, end_byte : Int64) : Bool
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.contains_marker?(start_byte, end_byte)
     end
 
     def macro_marker_scan_complete? : Bool
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.complete?
     end
 
     def enclosing_macro_marker_interval(start_byte : Int64, end_byte : Int64) : MacroMarkerSourceInterval?
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.enclosing_macro_interval(start_byte, end_byte)
     end
 
@@ -49,7 +49,7 @@ module AdamasV2
     # precedence. The byte index is created on first demand and reused for all
     # Not nodes validated against this layout instance.
     def valid_prefix_not_token?(bang_start : Int64) : Bool
-      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision)
+      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision, @macro_nodes)
       index.prefix_token_at?(bang_start)
     end
 
@@ -68,7 +68,7 @@ module AdamasV2
                       end
       return false unless end_byte > start_byte && end_byte - start_byte == expected_text.bytesize.to_i64
 
-      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       token = facts.code_token_at(start_byte, end_byte)
       token.try(&.text) == expected_text
     end
@@ -79,7 +79,7 @@ module AdamasV2
     def operator_token_at?(start_byte : Int64, end_byte : Int64, expected_text : String) : Bool
       return false unless end_byte > start_byte && end_byte - start_byte == expected_text.bytesize.to_i64
 
-      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       facts.code_token_at(start_byte, end_byte).try(&.text) == expected_text
     end
 
@@ -88,14 +88,14 @@ module AdamasV2
     def identifier_token_at?(start_byte : Int64, end_byte : Int64, expected_text : String) : Bool
       return false unless end_byte > start_byte && end_byte - start_byte == expected_text.bytesize.to_i64
 
-      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       facts.code_token_at(start_byte, end_byte).try { |token| token.identifier && token.text == expected_text } == true
     end
 
     def valid_discard_target_token?(span : SourceSpan) : Bool
       return false unless span_matches?(span, "_")
 
-      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       token = facts.code_token_at(span.start_byte, span.end_byte)
       token.try { |value| value.identifier && value.text == "_" } == true
     end
@@ -270,7 +270,7 @@ module AdamasV2
 
       return false unless numeric_head.span.start_byte == name_span.end_byte &&
                           span_matches_at?(numeric_head.span.start_byte, spelling)
-      lexical_facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      lexical_facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       sign_token = lexical_facts.code_token_at(name_span.start_byte, name_span.end_byte)
       return false unless sign_token && sign_token.text == name
       if float_payload

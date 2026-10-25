@@ -26,6 +26,106 @@ module AdamasV2
       end
     end
 
+    # Macro declarations use the same ordinary expression nodes as Crystal
+    # expressions. This shape pass checks only the immutable declaration
+    # projection; source framing and marker ownership are checked by the
+    # existing macro ownership pass after every node shape is known.
+    def validate_template!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
+      unless no_template_metadata?(node, allow_name: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateFor),
+               allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateFor),
+               allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateFor))
+        raise ArgumentError.new("macro syntax nodes cannot carry unrelated metadata")
+      end
+
+      case node.kind
+      when SyntaxNodeKind::MacroDef
+        unless children.size == 2 && children[0].kind.macro_signature? && children[1].kind.macro_template_body? &&
+               node.children.size == 2 && node.children[0] == children[0].ref && node.children[1] == children[1].ref &&
+               node.end_span && node.span.start_byte < node.span.end_byte &&
+               children[0].span.start_byte >= node.span.start_byte && children[0].span.end_byte <= children[1].span.start_byte &&
+               children[1].span.end_byte == node.end_span.not_nil!.start_byte && node.span.end_byte == node.end_span.not_nil!.end_byte
+          raise ArgumentError.new("MacroDef requires an ordered signature, template body, and closing end")
+        end
+      when SyntaxNodeKind::MacroSignature
+        name = node.name
+        name_span = node.name_span
+        unless name && !name.empty? && name_span && children.all?(&.kind.macro_parameter?) &&
+               node.children.size == children.size && node.span.start_byte == name_span.not_nil!.start_byte &&
+               node.span.end_byte >= name_span.not_nil!.end_byte &&
+               children.all? { |child| child.span.start_byte >= name_span.not_nil!.end_byte && child.span.end_byte <= node.span.end_byte }
+          # The framing pass authenticates the signature endpoint as either
+          # the name token or the actual matching parenthesis.
+          raise ArgumentError.new("MacroSignature requires a name and ordered named parameters")
+        end
+      when SyntaxNodeKind::MacroParameter
+        name = node.name
+        name_span = node.name_span
+        unless name && !name.empty? && name_span && children.size <= 1 && node.children.size == children.size &&
+               node.span.start_byte == name_span.not_nil!.start_byte &&
+               (children.empty? ? node.span.end_byte == name_span.not_nil!.end_byte : SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) &&
+               children.first.span.start_byte >= name_span.not_nil!.end_byte && children.first.span.end_byte == node.span.end_byte)
+          raise ArgumentError.new("MacroParameter requires a name and optional source-owned default expression")
+        end
+      when SyntaxNodeKind::MacroTemplateBody
+        template_children = children.all? do |child|
+          child.kind.in?(SyntaxNodeKind::MacroTemplateText, SyntaxNodeKind::MacroTemplateOutput,
+            SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
+            SyntaxNodeKind::MacroTemplateFor)
+        end
+        unless node.children.size == children.size && template_children
+          raise ArgumentError.new("MacroTemplateBody contains only ordered template pieces")
+        end
+        cursor = node.span.start_byte
+        children.each do |child|
+          unless child.span.start_byte == cursor && child.span.end_byte >= child.span.start_byte && child.span.end_byte <= node.span.end_byte
+            raise ArgumentError.new("MacroTemplateBody must preserve every source byte in order")
+          end
+          cursor = child.span.end_byte
+        end
+        raise ArgumentError.new("MacroTemplateBody must extend exactly to its closing boundary") unless cursor == node.span.end_byte
+      when SyntaxNodeKind::MacroTemplateText
+        unless children.empty? && node.children.empty? && node.span.start_byte <= node.span.end_byte
+          raise ArgumentError.new("MacroTemplateText is an exact source leaf")
+        end
+      when SyntaxNodeKind::MacroTemplateOutput
+        unless children.size == 1 && node.children.size == 1 && node.children.first == children.first.ref &&
+               (SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) ||
+               children.first.kind.assign? || children.first.kind.control_transfer?)
+          raise ArgumentError.new("MacroTemplateOutput requires one ordinary expression")
+        end
+      when SyntaxNodeKind::MacroTemplateExpression
+        unless children.size == 1 && node.children.size == 1 && node.children.first == children.first.ref &&
+               valid_template_expression_body?(children.first)
+          raise ArgumentError.new("MacroTemplateExpression requires one ordinary expression body")
+        end
+      when SyntaxNodeKind::MacroTemplateIf
+        unless children.size.in?(2..3) && node.children.size == children.size &&
+               SyntaxNodeExpressionValidator.ordinary_expression_kind?(children[0].kind) &&
+               children[1].kind.macro_template_body? &&
+               (children.size == 2 || children[2].kind.macro_template_else?) &&
+               (node.end_span.nil? || node.end_span.not_nil!.end_byte <= node.span.end_byte)
+          raise ArgumentError.new("MacroTemplateIf requires a condition, body, and optional else branch")
+        end
+      when SyntaxNodeKind::MacroTemplateFor
+        name = node.name
+        name_span = node.name_span
+        unless name && !name.empty? && name_span && node.end_span && children.size == 2 && node.children.size == 2 &&
+               SyntaxNodeExpressionValidator.ordinary_expression_kind?(children[0].kind) &&
+               children[1].kind.macro_template_body? && name_span.not_nil!.start_byte >= node.span.start_byte &&
+               name_span.not_nil!.end_byte <= children[0].span.start_byte && node.end_span.not_nil!.end_byte == node.span.end_byte
+          raise ArgumentError.new("MacroTemplateFor requires one variable, iterable expression, body, and closing end")
+        end
+      when SyntaxNodeKind::MacroTemplateElse
+        unless children.size == 1 && node.children.size == 1 && node.children.first == children.first.ref &&
+               (children.first.kind.macro_template_body? || children.first.kind.macro_template_if?) &&
+               children.first.span.end_byte == node.span.end_byte
+          raise ArgumentError.new("MacroTemplateElse requires one else body or nested elsif branch")
+        end
+      else
+        raise ArgumentError.new("unknown macro template syntax node kind")
+      end
+    end
+
     private def no_wrapper_metadata?(node : SyntaxNode) : Bool
       node.name.nil? && node.value.nil? && node.integer_literal.nil? && node.call_form.nil? &&
         node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
@@ -134,6 +234,27 @@ module AdamasV2
     private def node_for(ref : NodeRef) : SyntaxNode?
       node = @nodes[ref.index.to_i32]?
       node if node && node.ref == ref
+    end
+
+    private def no_template_metadata?(node : SyntaxNode, allow_name : Bool = false, allow_name_span : Bool = false, allow_end_span : Bool = false) : Bool
+      (allow_name || node.name.nil?) && node.value.nil? && node.integer_literal.nil? && node.float_literal.nil? &&
+        node.call_form.nil? && (allow_name_span || node.name_span.nil?) && !node.path_is_absolute &&
+        !node.is_struct && !node.is_abstract && node.visibility.nil? && (allow_end_span || node.end_span.nil?) &&
+        node.header_span.nil? && node.block_parameters.empty? && node.multi_assignment_layout.nil? &&
+        node.external_parameter_name.nil?
+    end
+
+    private def valid_template_expression_body?(body : SyntaxNode) : Bool
+      return true if body.kind.nop? && body.span.start_byte == body.span.end_byte
+      if body.kind.expressions?
+        return false if body.children.size < 2
+        valid_children = body.children.all? do |ref|
+          child = node_for(ref)
+          child && (SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind) || child.kind.assign? || child.kind.control_transfer?)
+        end
+        return valid_children
+      end
+      SyntaxNodeExpressionValidator.ordinary_expression_kind?(body.kind) || body.kind.assign? || body.kind.control_transfer?
     end
   end
 end

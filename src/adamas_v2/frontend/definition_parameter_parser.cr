@@ -1,4 +1,9 @@
 module AdamasV2
+  private enum DefinitionParameterPolicy
+    Method
+    Macro
+  end
+
   # Neutral result of one formal production. The adapters project these parsed
   # facts to FunctionSignature or MethodSignature only after the whole header
   # has been consumed.
@@ -44,6 +49,8 @@ module AdamasV2
   private class DefinitionParameterParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @policy : DefinitionParameterPolicy
+    @default_expression_context : ExpressionParseContext?
     @names : Set(String)
     @external_names : Set(String)
     @has_keyword_separator : Bool
@@ -53,7 +60,12 @@ module AdamasV2
     @has_instance_variable_parameter : Bool
     @positional_default_seen : Bool
 
-    def initialize(@session : ParseSession, @expressions : ExpressionParser)
+    def initialize(
+      @session : ParseSession,
+      @expressions : ExpressionParser,
+      @policy : DefinitionParameterPolicy = DefinitionParameterPolicy::Method,
+      @default_expression_context : ExpressionParseContext? = nil,
+    )
       @names = Set(String).new
       @external_names = Set(String).new
       @has_keyword_separator = false
@@ -156,6 +168,7 @@ module AdamasV2
 
     private def parse_parameter(token : ParseToken) : DefinitionParameterParts
       if token.kind.bitwise_and?
+        @session.unsupported(token.span, "macro block parameters are outside the macro signature slice") if @policy.macro?
         return parse_block_parameter(token)
       end
       if token.kind.star?
@@ -163,6 +176,7 @@ module AdamasV2
       end
 
       ivar = token.kind.instance_variable?
+      @session.unsupported(token.span, "macro parameters cannot bind instance variables") if @policy.macro? && ivar
       unless ivar || ContextualNameGrammar.parameter_name?(token.kind, token.value)
         @session.unsupported(token.span, "definition parameter form is outside the identifier production")
       end
@@ -170,6 +184,10 @@ module AdamasV2
       external_name_token : ParseToken? = nil
       internal = token
       following = @session.peek_after_ignored(1).as?(ParseToken)
+      if @policy.macro? && token.kind.identifier? && following && parameter_token?(following) &&
+         horizontal_gap?(token.span.end_byte, following.span.start_byte)
+        @session.unsupported(token.span, "external macro parameter names are outside the macro signature slice")
+      end
       if token.kind.identifier? && following && parameter_token?(following) && horizontal_gap?(token.span.end_byte, following.span.start_byte)
         @session.consume_item
         skip_signature_trivia
@@ -202,6 +220,9 @@ module AdamasV2
         current = @session.current_token
         current && current.kind.colon? ? @session.consume_item.as(ParseToken) : nil
       end
+      if colon && @policy.macro?
+        @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "macro parameters cannot have type restrictions")
+      end
       if colon && line_terminator_in?(parameter_name_end, colon.span.start_byte)
         @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "unexpected token: ':'")
       end
@@ -228,7 +249,7 @@ module AdamasV2
       if ivar && restriction && @session.node_for(restriction).kind.self_type?
         @session.unsupported(@session.span_for(restriction), "Self is not admitted for an instance-variable method parameter")
       end
-      if @has_keyword_separator && restriction.nil?
+      if @has_keyword_separator && restriction.nil? && !@policy.macro?
         @session.unsupported(internal.span, "keyword-only method parameters require a type restriction")
       end
       if ivar && restriction.nil?
@@ -289,8 +310,28 @@ module AdamasV2
       if following && following.kind.star? && star.span.end_byte == following.span.start_byte
         @session.unsupported(star.span, "double-splat definition parameters are outside the candidate AST projection")
       end
-      @session.unsupported(star.span, "keyword-only separator requires typed parameters") if @has_untyped_parameter
+      @session.unsupported(star.span, "keyword-only separator requires typed parameters") if @has_untyped_parameter && !@policy.macro?
       @session.unsupported(star.span, "method signature has more than one keyword-only separator") if @has_keyword_separator
+      if @policy.macro?
+        following = @session.peek_after_ignored(1).as?(ParseToken)
+        unless following && following.kind.comma? &&
+               SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(star.span.end_byte, following.span.start_byte) == following.span.start_byte
+          @session.unsupported(star.span, "macro keyword-only separator must be followed by ','")
+        end
+        @session.consume_item
+        comma = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' after macro keyword-only separator")
+        unless comma.same_occurrence?(following)
+          @session.reject(star.span, ParseIssueCode::UnexpectedToken, "expected ',' after macro keyword-only separator")
+        end
+        @session.consume_item
+        @has_keyword_separator = true
+        @positional_default_seen = false
+        return DefinitionParameterParts.new(
+          consumed_separator: comma,
+          requires_following_parameter: true
+        )
+      end
+
       separator, comma = BareMethodKeywordSeparatorParser.new(@session).parse!(star)
       @has_keyword_separator = true
       @positional_default_seen = false
@@ -346,14 +387,22 @@ module AdamasV2
         else
           @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected one expression after method parameter default '='")
         end
-        @expressions.parse(StatementContext::MethodBody)
+        @expressions.parse(
+          StatementContext::MethodBody,
+          expression_parse_context: @default_expression_context
+        )
       end
       expression_span = @session.span_for(expression)
       default_span = @session.source_span(equals.span.start_byte, expression_span.end_byte)
       unless SyntaxSourceLayout.new(@session.revision).valid_parameter_default_layout?(default_span, expression_span)
         @session.unsupported(default_span, "multiline or unsupported method parameter default layout")
       end
-      {@session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression]), equals}
+      default = if @policy.macro?
+                  expression
+                else
+                  @session.append(SyntaxNodeKind::ParameterDefault, default_span, children: [expression])
+                end
+      {default, equals}
     end
 
     private def bind_parameter_after_default(parameter : DefinitionParameterParts) : Nil

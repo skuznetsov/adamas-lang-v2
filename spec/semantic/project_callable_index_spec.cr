@@ -787,7 +787,7 @@ describe "ProjectCallableIndex exact typed selection" do
     end
   end
 
-  it "cannot manufacture an inventory after macro syntax prevents successful capture" do
+  it "retains an UnexpandedMacro barrier after macro syntax parses successfully" do
     workspace = ProjectCallableIndexSpecWorkspace.new
     begin
       workspace.write("root.cr", <<-CR)
@@ -797,9 +797,17 @@ describe "ProjectCallableIndex exact typed selection" do
         pick(41)
         CR
       parsed = project_callable_capture(workspace)
-      parsed.parses.values.any? { |result| !result.status.complete? }.should be_true
-      captured = AdamasV2::ProjectHirSourceSnapshot.capture(parsed, project_callable_budget)
-      captured.should be_a(AdamasV2::ProjectHirRejected)
+      project_callable_assert_ready(parsed)
+      snapshot = project_callable_snapshot(parsed)
+      tree = snapshot.tree_for(parsed.sources.root)
+      macro_node = tree.nodes.find(&.kind.macro_def?).not_nil!
+      inventory = AdamasV2::ProjectDeclarationInventory.from_snapshot(snapshot)
+
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      inventory.unknowns.any? do |unknown|
+        unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedMacro &&
+          unknown.node.source_ref.node_ref == macro_node.ref
+      end.should be_true
     ensure
       workspace.remove
     end

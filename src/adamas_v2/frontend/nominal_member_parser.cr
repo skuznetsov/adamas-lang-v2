@@ -4,6 +4,7 @@ module AdamasV2
   private class NominalMemberParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @macro_declarations : MacroDeclarationParser
     @postfix_controls : PostfixControlParser
     @type_aliases : TypeAliasParser
     @methods : MethodParser
@@ -12,6 +13,7 @@ module AdamasV2
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
+      @macro_declarations = MacroDeclarationParser.new(@session, @expressions, proc_body_statements)
       @postfix_controls = PostfixControlParser.new(@session)
       @type_aliases = TypeAliasParser.new(@session, @expressions)
       @methods = MethodParser.new(@session, @expressions)
@@ -26,6 +28,10 @@ module AdamasV2
     ) : NodeRef
       if token.kind.keyword? && token.value == "alias"
         return parse_type_alias(token)
+      end
+
+      if token.kind.keyword? && token.value == "macro"
+        return @macro_declarations.parse(token, StatementContext::NominalBody)
       end
 
       if token.kind.keyword? && token.value == "include"

@@ -1,4 +1,52 @@
+require "set"
+
 module AdamasV2
+  private enum MacroTemplateControlActionKind
+    PushIf
+    PushFor
+    NextIf
+    PopIf
+    PopFor
+  end
+
+  private struct MacroTemplateControlAction
+    getter word : String
+    getter kind : MacroTemplateControlActionKind
+
+    def initialize(@word : String, @kind : MacroTemplateControlActionKind)
+    end
+  end
+
+  private struct MacroTemplateMarkerRole
+    getter open_kind : LexTokenKind
+    getter close_finish : Int32?
+    getter action : MacroTemplateControlAction?
+
+    def initialize(@open_kind : LexTokenKind, @close_finish : Int32? = nil, @action : MacroTemplateControlAction? = nil)
+    end
+  end
+
+  private struct MacroTemplateMarkerFrame
+    getter open_start : Int32
+    getter open_kind : LexTokenKind
+    getter role : MacroTemplateMarkerRole
+    getter first_token_kind : LexTokenKind?
+    getter first_token_value : String?
+
+    def initialize(
+      @open_start : Int32,
+      @open_kind : LexTokenKind,
+      @role : MacroTemplateMarkerRole,
+      @first_token_kind : LexTokenKind? = nil,
+      @first_token_value : String? = nil,
+    )
+    end
+
+    def with_first_token(kind : LexTokenKind, value : String) : self
+      MacroTemplateMarkerFrame.new(@open_start, @open_kind, @role, kind, value)
+    end
+  end
+
   private struct MacroMarkerSourceInterval
     getter open_kind : LexTokenKind
     getter open_start : Int64
@@ -29,23 +77,34 @@ module AdamasV2
     @opening_spans : Array(Tuple(Int32, Int32))
     @opening_parent_indices : Array(Int32)
     @opening_ancestor_jumps : Array(Array(Int32))
+    @macro_definition_spans : Array(Tuple(Int64, Int64))
+    @macro_expression_spans : Array(Tuple(Int64, Int64))
     @complete : Bool
 
-    def initialize(revision : SourceRevision)
+    def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
       @marker_kinds = {} of Tuple(Int32, Int32) => LexTokenKind
       @matching_closes = {} of Tuple(Int32, Int32) => Tuple(Int32, Int32)
       @marker_spans = [] of Tuple(Int32, Int32)
       @opening_spans = [] of Tuple(Int32, Int32)
       @opening_parent_indices = [] of Int32
       @opening_ancestor_jumps = [] of Array(Int32)
+      @macro_definition_spans = [] of Tuple(Int64, Int64)
+      @macro_expression_spans = [] of Tuple(Int64, Int64)
       @complete = false
       return unless revision.valid_utf8?
-      if macro_opener_bytes_absent?(revision.bytes)
+      macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
+      macro_definitions = macro_definitions.sort_by(&.span.start_byte)
+      macro_definitions.each do |macro_node|
+        @macro_definition_spans << {macro_node.span.start_byte, macro_node.span.end_byte}
+        collect_macro_expression_spans(macro_node, macro_nodes.not_nil!) if macro_nodes
+      end
+      if macro_definitions.empty? && macro_opener_bytes_absent?(revision.bytes)
         @complete = true
         return
       end
 
       open_markers = [] of Int32
+      macro_index = 0
 
       cursor = LexScanCursor.new(revision, LexScanUse::ParserDemand)
       context = LexScanContext.new(
@@ -58,57 +117,409 @@ module AdamasV2
       )
 
       while candidate = cursor.consume(context)
+        if macro_node = macro_definitions[macro_index]?
+          if macro_node.span.start_byte < candidate.start_byte.to_i64 ||
+             (macro_node.span.start_byte > candidate.start_byte.to_i64 && macro_node.span.start_byte < candidate.finish_byte.to_i64)
+            clear_facts!
+            return
+          end
+          if macro_node.span.start_byte == candidate.start_byte.to_i64
+            unless scan_macro_definition!(revision, cursor, context, candidate, macro_node, macro_nodes.not_nil!, open_markers)
+              clear_facts!
+              return
+            end
+            macro_index += 1
+            next
+          end
+        end
+
         next unless candidate.event_kind.token?
         kind = candidate.token_kind
         next unless kind && macro_marker_kind?(kind)
         next unless candidate.finish_byte - candidate.start_byte == 2
-
-        key = {candidate.start_byte, candidate.finish_byte}
-        if previous = @marker_kinds[key]?
-          unless previous == kind
-            @marker_kinds.clear
-            @marker_spans.clear
-            @opening_spans.clear
-            @opening_parent_indices.clear
-            @matching_closes.clear
-            return
-          end
-        else
-          @marker_kinds[key] = kind
-          @marker_spans << key
-        end
-
-        case kind
-        when .macro_control_open?, .macro_output_open?
-          opening_index = @opening_spans.size.to_i32
-          @opening_spans << key
-          @opening_parent_indices << (open_markers.last? || -1)
-          open_markers << opening_index
-        when .macro_control_close?, .macro_output_close?
-          opening_index = open_markers.pop?
-          opening_span = opening_index.try { |index| @opening_spans[index]? }
-          opening_kind = opening_span.try { |span| @marker_kinds[span]? }
-          unless opening_index && opening_span && opening_kind && matching_macro_marker_kinds?(opening_kind, kind)
-            @marker_kinds.clear
-            @matching_closes.clear
-            @marker_spans.clear
-            @opening_spans.clear
-            @opening_parent_indices.clear
-            return
-          end
-          @matching_closes[opening_span] = key
-        end
+        return unless record_marker(candidate, kind, open_markers)
       end
 
       checkpoint = cursor.checkpoint
-      @complete = checkpoint.position == revision.byte_size && checkpoint.status.complete? &&
+      @complete = macro_index == macro_definitions.size && checkpoint.position == revision.byte_size && checkpoint.status.complete? &&
                   checkpoint.string_frames.empty? && checkpoint.macro_frames.empty? &&
                   !checkpoint.terminal_string_error? && open_markers.empty?
       build_opening_ancestor_jumps if @complete
     end
 
+    private def record_marker(candidate : LexScanCandidate, kind : LexTokenKind, open_markers : Array(Int32)) : Bool
+      key = {candidate.start_byte, candidate.finish_byte}
+      if previous = @marker_kinds[key]?
+        return false unless previous == kind
+      else
+        @marker_kinds[key] = kind
+        @marker_spans << key
+      end
+
+      case kind
+      when .macro_control_open?, .macro_output_open?
+        opening_index = @opening_spans.size.to_i32
+        @opening_spans << key
+        @opening_parent_indices << (open_markers.last? || -1)
+        open_markers << opening_index
+      when .macro_control_close?, .macro_output_close?
+        opening_index = open_markers.pop?
+        opening_span = opening_index.try { |index| @opening_spans[index]? }
+        opening_kind = opening_span.try { |span| @marker_kinds[span]? }
+        return false unless opening_index && opening_span && opening_kind && matching_macro_marker_kinds?(opening_kind, kind)
+        @matching_closes[opening_span] = key
+      end
+      true
+    end
+
+    private def clear_facts! : Nil
+      @marker_kinds.clear
+      @matching_closes.clear
+      @marker_spans.clear
+      @opening_spans.clear
+      @opening_parent_indices.clear
+      @opening_ancestor_jumps.clear
+      @macro_definition_spans.clear
+      @macro_expression_spans.clear
+      @complete = false
+    end
+
+    private def collect_macro_expression_spans(macro_node : SyntaxNode, nodes : Array(SyntaxNode)) : Nil
+      pending = [macro_node.ref.index.to_i32]
+      until pending.empty?
+        index = pending.pop
+        node = nodes[index]?
+        next unless node && node.ref.index == index.to_i64
+        node.children.each { |child| pending << child.index.to_i32 }
+
+        expression_ref = case node.kind
+                         when .macro_parameter?, .macro_template_output?, .macro_template_expression?,
+                              .macro_template_if?, .macro_template_for?
+                           node.children.first?
+                         else
+                           nil
+                         end
+        next unless expression_ref
+        expression = source_node(expression_ref.not_nil!, nodes)
+        next unless expression
+        range = {expression.span.start_byte, expression.span.end_byte}
+        @macro_expression_spans << range unless @macro_expression_spans.includes?(range)
+      end
+    end
+
+    private def scan_macro_definition!(
+      revision : SourceRevision,
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      keyword : LexScanCandidate,
+      macro_node : SyntaxNode,
+      nodes : Array(SyntaxNode),
+      open_markers : Array(Int32),
+    ) : Bool
+      return false unless keyword.event_kind.token? && keyword.token_kind.try(&.keyword?) == true &&
+                          keyword.token_value == "macro" && keyword.finish_byte - keyword.start_byte == 5
+      return false unless macro_node.span.start_byte == keyword.start_byte.to_i64 && macro_node.children.size == 2 && macro_node.end_span
+
+      signature = source_node(macro_node.children[0], nodes)
+      body = source_node(macro_node.children[1], nodes)
+      return false unless signature && signature.kind.macro_signature? && body && body.kind.macro_template_body?
+      return false unless signature.span.end_byte <= body.span.start_byte && macro_node.span.end_byte == macro_node.end_span.not_nil!.end_byte
+
+      name = signature.name
+      name_span = signature.name_span
+      return false unless name && !name.empty? && name_span && signature.span.start_byte == name_span.not_nil!.start_byte
+      name_token = consume_header_token(cursor, context)
+      return false unless name_token && name_token.event_kind.token? && name_token.token_value == name &&
+                          name_token.start_byte.to_i64 == name_span.not_nil!.start_byte &&
+                          name_token.finish_byte.to_i64 == name_span.not_nil!.end_byte
+
+      opening = consume_header_token(cursor, context)
+      actual_signature_end = name_token.finish_byte.to_i64
+      actual_body_start = actual_signature_end
+      if opening && opening.event_kind.token? && opening.token_kind.try(&.left_paren?) == true
+        actual_signature_end = matching_parenthesis_end(cursor, context, opening).try(&.to_i64) || return false
+        actual_body_start = actual_signature_end
+      elsif opening && opening.event_kind.token? && opening.token_kind.try(&.semicolon?) == true
+        actual_body_start = opening.finish_byte.to_i64
+      elsif opening
+        return false
+      else
+        separator = cursor.consume(context)
+        return false unless separator && separator.event_kind.trivia? && separator.trivia_kind.try(&.newline?) == true
+        actual_body_start = separator.finish_byte.to_i64
+      end
+      return false unless signature.span.end_byte == actual_signature_end && body.span.start_byte == actual_body_start
+
+      roles, closing_actions = macro_template_control_facts(macro_node, nodes)
+      return false unless roles && closing_actions
+
+      cursor.enter_macro_template
+      actual_end = scan_macro_template!(revision, cursor, context, body, macro_node, roles.not_nil!, closing_actions.not_nil!, open_markers)
+      return false unless actual_end
+
+      macro_end = macro_node.end_span.not_nil!
+      actual_end.not_nil! == {macro_end.start_byte, macro_end.end_byte} && body.span.end_byte == macro_end.start_byte
+    end
+
+    private def consume_header_token(cursor : LexScanCursor, context : LexScanContext) : LexScanCandidate?
+      loop do
+        before_candidate = cursor.checkpoint
+        candidate = cursor.consume(context)
+        return nil unless candidate
+        if candidate.event_kind.trivia?
+          if candidate.trivia_kind.try(&.newline?) == true
+            cursor.restore(before_candidate)
+            return nil
+          end
+          next
+        end
+        return candidate
+      end
+    end
+
+    private def matching_parenthesis_end(
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      opening : LexScanCandidate,
+    ) : Int32?
+      return nil unless opening.token_kind.try(&.left_paren?) == true
+      stack = [LexTokenKind::LeftParen]
+      while candidate = cursor.consume(context)
+        next if candidate.event_kind.trivia? || candidate.event_kind.string_open? || candidate.event_kind.string_text? ||
+                candidate.event_kind.string_close? || candidate.event_kind.interpolation_open? || candidate.event_kind.interpolation_close?
+        return nil unless candidate.event_kind.token?
+        kind = candidate.token_kind || return nil
+        return nil if macro_marker_kind?(kind)
+        if kind.left_paren? || kind.left_bracket? || kind.left_brace?
+          stack << kind
+        elsif kind.right_paren? || kind.right_bracket? || kind.right_brace?
+          expected = if kind.right_paren?
+                       LexTokenKind::LeftParen
+                     elsif kind.right_bracket?
+                       LexTokenKind::LeftBracket
+                     else
+                       LexTokenKind::LeftBrace
+                     end
+          return nil unless stack.last? == expected
+          stack.pop
+          return candidate.finish_byte if stack.empty?
+        end
+      end
+      nil
+    end
+
+    private def source_node(ref : NodeRef, nodes : Array(SyntaxNode)) : SyntaxNode?
+      node = nodes[ref.index.to_i32]?
+      node if node && node.ref == ref
+    end
+
+    private def macro_template_control_facts(
+      macro_node : SyntaxNode,
+      nodes : Array(SyntaxNode),
+    ) : Tuple(Hash(Int32, MacroTemplateMarkerRole)?, Hash(Int32, MacroTemplateControlAction)?)
+      body = source_node(macro_node.children[1], nodes)
+      return {nil, nil} unless body
+
+      parent_index = Array(Int32).new(nodes.size, -1)
+      nodes.each_with_index do |parent, parent_id|
+        parent.children.each do |child_ref|
+          child = nodes[child_ref.index.to_i32]?
+          return {nil, nil} unless child && child.ref == child_ref
+          parent_index[child_ref.index.to_i32] = parent_id.to_i32
+        end
+      end
+
+      roles = {} of Int32 => MacroTemplateMarkerRole
+      closing_actions = {} of Int32 => MacroTemplateControlAction
+      pending = [body.ref.index.to_i32]
+      until pending.empty?
+        index = pending.pop
+        node = nodes[index]?
+        return {nil, nil} unless node && node.ref.index == index.to_i64
+        node.children.each { |child| pending << child.index.to_i32 }
+
+        role : MacroTemplateMarkerRole?
+        close_action : MacroTemplateControlAction?
+        case node.kind
+        when SyntaxNodeKind::MacroTemplateOutput
+          return {nil, nil} unless node.span.end_byte >= node.span.start_byte + 4
+          role = MacroTemplateMarkerRole.new(LexTokenKind::MacroOutputOpen, node.span.end_byte.to_i32)
+          close_action = nil
+        when SyntaxNodeKind::MacroTemplateExpression
+          return {nil, nil} unless node.span.end_byte >= node.span.start_byte + 4
+          role = MacroTemplateMarkerRole.new(LexTokenKind::MacroControlOpen, node.span.end_byte.to_i32)
+          close_action = nil
+        when SyntaxNodeKind::MacroTemplateIf
+          parent = parent_index[index]
+          if parent >= 0 && nodes[parent].kind.macro_template_else?
+            return {nil, nil} if node.end_span
+            role = nil
+          else
+            ending = node.end_span
+            return {nil, nil} unless ending
+            role = MacroTemplateMarkerRole.new(
+              LexTokenKind::MacroControlOpen,
+              action: MacroTemplateControlAction.new("if", MacroTemplateControlActionKind::PushIf),
+            )
+            close_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopIf)
+            return {nil, nil} unless add_close_action(closing_actions, ending.not_nil!, close_action.not_nil!)
+          end
+        when SyntaxNodeKind::MacroTemplateFor
+          ending = node.end_span
+          return {nil, nil} unless ending
+          role = MacroTemplateMarkerRole.new(
+            LexTokenKind::MacroControlOpen,
+            action: MacroTemplateControlAction.new("for", MacroTemplateControlActionKind::PushFor),
+          )
+          close_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopFor)
+          return {nil, nil} unless add_close_action(closing_actions, ending.not_nil!, close_action.not_nil!)
+        when SyntaxNodeKind::MacroTemplateElse
+          alternate = node.children.first?.try { |ref| source_node(ref, nodes) }
+          return {nil, nil} unless alternate
+          word = alternate.not_nil!.kind.macro_template_if? ? "elsif" : "else"
+          role = MacroTemplateMarkerRole.new(
+            LexTokenKind::MacroControlOpen,
+            action: MacroTemplateControlAction.new(word, MacroTemplateControlActionKind::NextIf),
+          )
+          close_action = nil
+        else
+          role = nil
+          close_action = nil
+        end
+
+        if marker_role = role
+          start = node.span.start_byte
+          return {nil, nil} unless start >= 0 && start <= Int32::MAX && !roles.has_key?(start.to_i32)
+          roles[start.to_i32] = marker_role
+        end
+      end
+
+      {roles, closing_actions}
+    end
+
+    private def add_close_action(
+      actions : Hash(Int32, MacroTemplateControlAction),
+      span : SourceSpan,
+      action : MacroTemplateControlAction,
+    ) : Bool
+      return false unless span.start_byte >= 0 && span.end_byte == span.start_byte + 2 && span.start_byte <= Int32::MAX
+      return false if actions.has_key?(span.start_byte.to_i32)
+      actions[span.start_byte.to_i32] = action
+      true
+    end
+
+    private def scan_macro_template!(
+      revision : SourceRevision,
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      body : SyntaxNode,
+      macro_node : SyntaxNode,
+      roles : Hash(Int32, MacroTemplateMarkerRole),
+      closing_actions : Hash(Int32, MacroTemplateControlAction),
+      open_markers : Array(Int32),
+    ) : Tuple(Int64, Int64)?
+      frames = [] of MacroTemplateMarkerFrame
+      seen_roles = Set(Int32).new
+      seen_closes = Set(Int32).new
+
+      while candidate = cursor.consume(context)
+        case candidate.event_kind
+        when .macro_template_text?
+          return nil unless frames.empty?
+        when .macro_template_end?
+          state = cursor.checkpoint.macro_template_state
+          return nil unless frames.empty? && state && state.controls_empty? &&
+                            cursor.checkpoint.macro_frames.empty? && seen_roles.size == roles.size &&
+                            seen_closes.size == closing_actions.size && candidate.start_byte.to_i64 == body.span.end_byte &&
+                            candidate.finish_byte.to_i64 == macro_node.end_span.try(&.end_byte)
+          cursor.leave_macro_template
+          return {candidate.start_byte.to_i64, candidate.finish_byte.to_i64}
+        when .token?
+          kind = candidate.token_kind || return nil
+          if macro_marker_kind?(kind)
+            return nil unless record_marker(candidate, kind, open_markers)
+            if kind.macro_control_open? || kind.macro_output_open?
+              role = roles[candidate.start_byte]?
+              if role
+                return nil unless role.open_kind == kind && seen_roles.add?(candidate.start_byte)
+              elsif kind.macro_output_open?
+                return nil
+              else
+                # A control `end` has no dedicated AST node. Its closing
+                # marker is identified by the exact end_span on its owner.
+                role = MacroTemplateMarkerRole.new(kind)
+              end
+              frames << MacroTemplateMarkerFrame.new(candidate.start_byte, kind, role)
+            else
+              frame = frames.pop? || return nil
+              return nil unless matching_macro_marker_kinds?(frame.open_kind, kind)
+              if expected_finish = frame.role.close_finish
+                return nil unless candidate.finish_byte == expected_finish
+              end
+              if action = frame.role.action
+                return nil unless valid_control_word?(frame, action.word)
+                return nil unless apply_control_action(cursor, action)
+              elsif closing_actions.has_key?(candidate.start_byte)
+                action = closing_actions[candidate.start_byte]
+                return nil unless valid_control_word?(frame, action.word) && seen_closes.add?(candidate.start_byte)
+                return nil unless apply_control_action(cursor, action)
+              elsif frame.role.close_finish.nil?
+                return nil
+              end
+            end
+          elsif frame = frames.last?
+            if frame.open_kind.macro_control_open? && frame.first_token_kind.nil?
+              frames[-1] = frame.with_first_token(kind, candidate.token_value || "")
+            end
+          end
+        when .trivia?
+          nil
+        when .string_open?, .string_text?, .interpolation_open?, .interpolation_close?, .string_close?
+          return nil if frames.empty?
+        else
+          return nil
+        end
+      end
+      nil
+    end
+
+    private def valid_control_word?(frame : MacroTemplateMarkerFrame, word : String) : Bool
+      frame.first_token_kind.try(&.keyword?) == true && frame.first_token_value == word
+    end
+
+    private def apply_control_action(cursor : LexScanCursor, action : MacroTemplateControlAction) : Bool
+      case action.kind
+      when .push_if?
+        cursor.push_macro_template_control(LexMacroTemplateControlKind::If)
+      when .push_for?
+        cursor.push_macro_template_control(LexMacroTemplateControlKind::For)
+      when .next_if?
+        cursor.next_macro_template_arm(LexMacroTemplateControlKind::If)
+      when .pop_if?
+        cursor.pop_macro_template_control(LexMacroTemplateControlKind::If)
+      when .pop_for?
+        cursor.pop_macro_template_control(LexMacroTemplateControlKind::For)
+      end
+      true
+    rescue ArgumentError
+      false
+    end
+
     def complete? : Bool
       @complete
+    end
+
+    # Source ranges for the macro declarations authenticated by the ordinary
+    # source scan. Consumers use these only as opaque literal atoms; the
+    # scanner still owns macro header and template framing.
+    def macro_definition_ranges : Array(Tuple(Int64, Int64))
+      @complete ? @macro_definition_spans.dup : [] of Tuple(Int64, Int64)
+    end
+
+    # Ordinary expressions admitted by the macro wrapper nodes. These become
+    # child lexical scopes of the opaque macro declaration atom.
+    def macro_expression_ranges : Array(Tuple(Int64, Int64))
+      @complete ? @macro_expression_spans.dup : [] of Tuple(Int64, Int64)
     end
 
     def token_at(start_byte : Int64, end_byte : Int64) : LexTokenKind?

@@ -395,6 +395,9 @@ module AdamasV2
               record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
               push_children(stack, children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
             end
+          when .macro_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
+            mark_opaque_macro_subtree_visited!(node.children, visited)
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
@@ -436,6 +439,9 @@ module AdamasV2
           end
         else
           case node.kind
+          when .macro_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
+            mark_opaque_macro_subtree_visited!(node.children, visited)
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
@@ -487,8 +493,18 @@ module AdamasV2
       @nodes.each do |node|
         next if visited.includes?(node.ref)
         next unless declaration_bearing_or_hook?(node.kind) || !source_inventory_kind_classified?(node.kind)
-        reason = node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
+        reason = node.kind.macro_def? || node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
         record_unknown(node.ref, reason, nil)
+      end
+    end
+
+    private def mark_opaque_macro_subtree_visited!(children : Array(NodeRef), visited : Set(NodeRef)) : Nil
+      pending = children.dup
+      until pending.empty?
+        ref = pending.pop
+        next if visited.includes?(ref)
+        visited.add(ref)
+        pending.concat(@tree.resolve(ref).children)
       end
     end
 
@@ -651,6 +667,7 @@ module AdamasV2
         SyntaxNodeKind::AbstractMethodDef,
         SyntaxNodeKind::TypeAlias,
         SyntaxNodeKind::Include,
+        SyntaxNodeKind::MacroDef,
         SyntaxNodeKind::Require,
         SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression,
@@ -790,6 +807,16 @@ module AdamasV2
         SyntaxNodeKind::Until,
         SyntaxNodeKind::MultiAssign,
         SyntaxNodeKind::PointerOf,
+        SyntaxNodeKind::MacroDef,
+        SyntaxNodeKind::MacroSignature,
+        SyntaxNodeKind::MacroParameter,
+        SyntaxNodeKind::MacroTemplateBody,
+        SyntaxNodeKind::MacroTemplateText,
+        SyntaxNodeKind::MacroTemplateOutput,
+        SyntaxNodeKind::MacroTemplateExpression,
+        SyntaxNodeKind::MacroTemplateIf,
+        SyntaxNodeKind::MacroTemplateFor,
+        SyntaxNodeKind::MacroTemplateElse,
         SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression
       )

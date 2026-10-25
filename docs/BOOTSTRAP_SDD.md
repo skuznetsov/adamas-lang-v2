@@ -17,26 +17,25 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-25"></a>
 ### Current parser capture, 2026-10-25
 
-The `2026-10-24` anchor is retained as an alias for this current capture. On
-the working snapshot based at `be7f397` with the postfix-brace expression and
-authenticated owner changes, the pinned Crystal 1.21.1 unfiltered suite passed
-4,218 examples with zero failures, errors, or pending examples (natural exit
-0). The parse-only census completed as `Stable / Rejected / NotReady`: 269
-units, 204 `Complete`, and 65 `Unsupported`; all 309 local and 36 pinned
-require edges resolved. All 201 prior `Complete` units remain `Complete`; three
-additional units became `Complete` with unchanged bytes: `lex_item.cr`,
-`statement_source_routes.cr`, and `native/project_native_instance_slice_compiler.cr`.
-All 269 captured unit identities match live files, and suite/capture source
-maps are identical (3,083 rows). The first remaining diagnostic is `macro`
-at `crystal/pointer_linked_list.cr` bytes [227,232), line 9, inside nested
-`module Node`. This is a parse-only census: it did not invoke ProductCompiler
-or NativeSlice and does not establish full source closure, native compilation,
-or an `S1` artifact.
+The `2026-10-24` anchor is retained as an alias. On the working snapshot based
+at `7568056` with macro declaration/template syntax, the pinned Crystal 1.21.1
+unfiltered suite passed 4,253 examples with zero failures, errors, or pending
+examples (natural exit 0). The parse-only census completed as
+`Stable / Rejected / NotReady`: 272 units, 205 `Complete`, and 67 `Unsupported`;
+all 312 local and 37 pinned require edges resolved. All 204 prior `Complete`
+units remain `Complete`; the only additional `Complete` unit is
+`lex_macro_template_state.cr`. No previously `Unsupported` unit became
+`Complete`. All 272 captured identities match live files, and suite/capture
+source maps are identical (3,091 rows). The first remaining diagnostic is
+`@[AlwaysInline]` at `crystal/pointer_linked_list.cr` line 15, bytes [385,2680).
+This parse-only census did not invoke ProductCompiler or NativeSlice and does
+not establish full source closure, macro expansion, native compilation, or an
+`S1` artifact.
 
-Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/receiver-brace-common-final-run-20261025-exception-arms-7c42a1/suite/logs/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/receiver-brace-common-final-run-20261025-exception-arms-7c42a1/capture/logs/stdout.raw>),
-[capture source map](</opt/mldata_ssd/adamas-v2/receiver-brace-common-final-run-20261025-exception-arms-7c42a1/capture/sources-after.tsv>),
-and [tool input identities](</opt/mldata_ssd/adamas-v2/receiver-brace-common-final-run-20261025-exception-arms-7c42a1/capture/tools-after.json>).
+Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/suite/logs/stdout.raw>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/capture/logs/stdout.raw>),
+[capture source map](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/capture/sources-after.tsv>),
+and [tool input identities](</opt/mldata_ssd/adamas-v2/macro-declaration-final-run-20261025-header-boundary-03/capture/tools-after.json>).
 
 ## Stage vocabulary and invariant inputs
 

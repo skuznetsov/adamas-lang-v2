@@ -112,6 +112,16 @@ module AdamasV2
     AbstractMethodDef
     ForallTypeParameterList
     DiscardTarget
+    MacroDef
+    MacroSignature
+    MacroParameter
+    MacroTemplateBody
+    MacroTemplateText
+    MacroTemplateOutput
+    MacroTemplateExpression
+    MacroTemplateIf
+    MacroTemplateFor
+    MacroTemplateElse
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

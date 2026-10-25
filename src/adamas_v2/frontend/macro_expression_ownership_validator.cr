@@ -11,6 +11,7 @@ module AdamasV2
       end
 
       nearest_macro_ancestor = Array(Int32).new(@nodes.size, -1)
+      nearest_macro_definition = Array(Int32).new(@nodes.size, -1)
       (@nodes.size - 1).downto(0) do |index|
         parent = parent_index[index]
         if parent >= 0
@@ -19,9 +20,20 @@ module AdamasV2
                                           else
                                             nearest_macro_ancestor[parent]
                                           end
+          nearest_macro_definition[index] = if @nodes[parent].kind.macro_def?
+                                              parent
+                                            else
+                                              nearest_macro_definition[parent]
+                                            end
         end
 
         node = @nodes[index]
+        # Macro declarations have their own framed template source grammar.
+        # Their embedded expressions are still validated by the ordinary
+        # node-shape pass; the old expression-wrapper ancestry rule applies
+        # only to standalone MacroExpression nodes.
+        next if nearest_macro_definition[index] >= 0
+
         interval = @layout.enclosing_macro_marker_interval(node.span.start_byte, node.span.end_byte)
         next unless interval
 

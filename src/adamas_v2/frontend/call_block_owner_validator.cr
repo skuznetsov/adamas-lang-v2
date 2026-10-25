@@ -26,7 +26,7 @@ module AdamasV2
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
-                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision))
+                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision, @nodes))
       @validated_common_route_mask = nil.as(Array(Bool)?)
       @validated_brace_route_mask = nil.as(Array(Bool)?)
       @validated_method_route_mask = nil.as(Array(Bool)?)

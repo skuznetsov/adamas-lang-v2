@@ -1,0 +1,550 @@
+require "../spec_helper"
+
+private def macro_definition_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("macro-definition", "mem://macro-definition/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def macro_definition_complete!(source : String, label : String) : AdamasV2::SyntaxTree
+  result = macro_definition_parse(source, label)
+  detail = result.issue.try { |issue| "#{issue.code}: #{issue.message} at #{issue.range.inspect}" }
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{detail}"
+  result.issue.should be_nil, label
+  result.tree.not_nil!
+end
+
+private def macro_definition_rejected!(source : String, label : String) : Nil
+  result = macro_definition_parse(source, label)
+  detail = result.issue.try { |issue| "#{issue.code}: #{issue.message} at #{issue.range.inspect}" }
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{label}: #{detail}"
+  result.issue.should_not be_nil, label
+  result.tree.should be_nil, label
+end
+
+private def macro_definition_nodes(tree : AdamasV2::SyntaxTree, kind : AdamasV2::SyntaxNodeKind) : Array(AdamasV2::SyntaxNode)
+  tree.nodes.select { |node| node.kind == kind }
+end
+
+private def macro_definition_node_text(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  node.span.validate_for!(tree.revision)
+  String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+end
+
+private def macro_definition_parent_with_children!(
+  tree : AdamasV2::SyntaxTree,
+  child_refs : Array(AdamasV2::NodeRef),
+) : AdamasV2::SyntaxNode
+  tree.nodes.find do |node|
+    child_refs.all? { |child_ref| node.children.includes?(child_ref) }
+  end.not_nil!
+end
+
+describe "macro declarations" do
+  it "isolates root macro parameters and template variables from the following sibling" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "root-macro-scope")
+      macro root_scope(value = 7, derived = value)
+        {{value}}
+        {{derived}}
+        {{body_only}}
+      end
+
+      def after
+        value
+        derived
+        body_only
+      end
+    CRYSTAL
+
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    macro_node.child_count.should eq(2)
+    signature = tree.resolve(macro_node.children[0])
+    body = tree.resolve(macro_node.children[1])
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MacroSignature)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    signature.name.should eq("root_scope")
+
+    parameters = signature.children.map { |ref| tree.resolve(ref) }
+    parameters.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::MacroParameter,
+      AdamasV2::SyntaxNodeKind::MacroParameter,
+    ])
+    parameters.map { |parameter| parameter.name.not_nil! }.should eq(["value", "derived"])
+    parameters[0].child_count.should eq(1)
+    tree.resolve(parameters[0].children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    parameters[1].child_count.should eq(1)
+    default_derived = tree.resolve(parameters[1].children[0])
+    default_derived.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    default_derived.name.should eq("value")
+
+    outputs = body.children.map { |ref| tree.resolve(ref) }
+      .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }
+    outputs.size.should eq(3)
+    outputs.map do |output|
+      output.child_count.should eq(1)
+      expression = tree.resolve(output.children[0])
+      expression.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      expression.name.not_nil!
+    end.should eq(["value", "derived", "body_only"])
+
+    following = tree.nodes.find do |node|
+      node.name == "after" && node.kind.in?(AdamasV2::SyntaxNodeKind::FunctionDef, AdamasV2::SyntaxNodeKind::MethodDef)
+    end.not_nil!
+    parent = macro_definition_parent_with_children!(tree, [macro_node.ref, following.ref])
+    siblings = parent.children
+    (siblings.index(macro_node.ref).not_nil! + 1).should eq(siblings.index(following.ref).not_nil!)
+
+    following_calls = tree.nodes.select do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Implicit &&
+        ["value", "derived", "body_only"].includes?(node.name || "")
+    end
+    following_calls.map { |node| node.name.not_nil! }.should eq(["value", "derived", "body_only"])
+  end
+
+  it "keeps branch-local generated definitions and the following sibling inside their scopes" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "branch-local-generated-definitions")
+      module Probe
+        macro choose(flag)
+          {% if flag %}
+            def left
+          {% else %}
+            def right
+          {% end %}
+        end
+
+        def after
+          :after
+        end
+      end
+    CRYSTAL
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    signature = tree.resolve(macro_node.children[0])
+    body = tree.resolve(macro_node.children[1])
+    signature.name.should eq("choose")
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+
+    template_if = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateIf).first
+    template_if.child_count.should eq(3)
+    condition = tree.resolve(template_if.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    condition.name.should eq("flag")
+    then_body = tree.resolve(template_if.children[1])
+    alternate = tree.resolve(template_if.children[2])
+    then_body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    alternate.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateElse)
+    alternate.child_count.should eq(1)
+    else_body = tree.resolve(alternate.children[0])
+    else_body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+
+    literal_text = tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .sort_by(&.span.start_byte)
+    literal_text.should_not be_empty
+    literal_text.each do |text|
+      text.child_count.should eq(0)
+      text.name.should be_nil
+      text.value.should be_nil
+    end
+    literal_bytes = literal_text.map { |text| macro_definition_node_text(tree, text) }.join
+    literal_bytes.should contain("def left")
+    literal_bytes.should contain("def right")
+
+    following = tree.nodes.find do |node|
+      node.name == "after" && node.kind.in?(AdamasV2::SyntaxNodeKind::FunctionDef, AdamasV2::SyntaxNodeKind::MethodDef)
+    end.not_nil!
+    parent = macro_definition_parent_with_children!(tree, [macro_node.ref, following.ref])
+    siblings = parent.children
+    (siblings.index(macro_node.ref).not_nil! + 1).should eq(siblings.index(following.ref).not_nil!)
+  end
+
+  it "does not treat one plain end after a template branch as a shared generated-definition end" do
+    macro_definition_rejected!(<<-CRYSTAL, "branch-shared-generated-end")
+      module Probe
+        macro choose(flag)
+          {% if flag %}
+            def left
+          {% else %}
+            def right
+          {% end %}
+          end
+        end
+      end
+    CRYSTAL
+  end
+
+  it "accepts nested declarations with literal body text and following siblings" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "nested-included-and-sibling")
+      module Probe
+        module Node
+          macro included
+            property previous : ::Pointer(self) = ::Pointer(self).null
+            property next : ::Pointer(self) = ::Pointer(self).null
+          end
+        end
+
+        def after : Int32
+          1
+        end
+      end
+    CRYSTAL
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    signature = tree.resolve(macro_node.children[0])
+    signature.name.should eq("included")
+    body = tree.resolve(macro_node.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    body_text = body.children.map { |ref| tree.resolve(ref) }
+      .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(tree, node) }.join
+    body_text.should contain("property previous")
+    body_text.should contain("property next")
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef && node.name == "after" }.size.should eq(1)
+  end
+
+  it "accepts parenthesized parameters, defaults, and the keyword separator" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "header-parameters")
+      module Probe
+        macro header(value = 1, *, types, immutable = false)
+          {{value}}
+          {{types}}
+          {{immutable}}
+        end
+
+        def after
+          :after
+        end
+      end
+    CRYSTAL
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    signature = tree.resolve(macro_node.children[0])
+    signature.name.should eq("header")
+    parameters = signature.children.map { |ref| tree.resolve(ref) }
+    parameters.map { |parameter| parameter.name.not_nil! }.should eq(["value", "types", "immutable"])
+    parameters.map(&.child_count).should eq([1, 0, 1])
+    default_value = tree.resolve(parameters[0].children[0])
+    default_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    immutable_default = tree.resolve(parameters[2].children[0])
+    immutable_default.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef && node.name == "after" }.size.should eq(1)
+  end
+
+  it "requires a separator after an unparenthesized macro name" do
+    macro_definition_rejected!("macro pick value\nend\n", "unparenthesized-header-value")
+    macro_definition_rejected!("macro pick end\n", "unparenthesized-header-end")
+  end
+
+  it "keeps a following parenthesis in template text across a header separator" do
+    sources = [
+      {"macro pick\n(value)\nend\n", "newline-parenthesis-text", true},
+      {"macro pick # header comment\n(value)\nend\n", "comment-parenthesis-text", true},
+      {"macro pick() (value)\nend\n", "parenthesized-same-line-text", false},
+      {"macro pick; (value); end\n", "semicolon-boundary-text", true},
+    ]
+
+    sources.each do |source, label, header_gap|
+      tree = macro_definition_complete!(source, label)
+      macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+      signature = tree.resolve(macro_node.children[0])
+      body = tree.resolve(macro_node.children[1])
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MacroSignature)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+      (body.span.start_byte > signature.span.end_byte).should eq(header_gap)
+      body_text = body.children.map { |ref| tree.resolve(ref) }
+        .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+        .map { |node| macro_definition_node_text(tree, node) }.join
+      body_text.should contain("(value)")
+    end
+  end
+
+  it "distinguishes a no-parentheses header comment from comments inside template text" do
+    header_tree = macro_definition_complete!("macro pick # {{value}}\nend\n", "header-comment-marker")
+    header_definition = macro_definition_nodes(header_tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    header_signature = header_tree.resolve(header_definition.children[0])
+    header_body = header_tree.resolve(header_definition.children[1])
+    header_signature.span.end_byte.should eq(header_signature.name_span.not_nil!.end_byte)
+    header_body.span.start_byte.should be > header_signature.span.end_byte
+    macro_definition_nodes(header_tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput).should be_empty
+    macro_definition_node_text(header_tree, header_body).should eq("")
+
+    body_tree = macro_definition_complete!("macro pick\n# {{value}}\nend\n", "template-comment-marker")
+    body_definition = macro_definition_nodes(body_tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body_template = body_tree.resolve(body_definition.children[1])
+    macro_definition_node_text(body_tree, body_template).should contain("# ")
+    outputs = macro_definition_nodes(body_tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput)
+    outputs.size.should eq(1)
+    body_tree.resolve(outputs.first.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+
+    parenthesized_tree = macro_definition_complete!("macro pick() # {{value}}\nend\n", "parenthesized-header-comment-marker")
+    macro_definition_nodes(parenthesized_tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput).size.should eq(1)
+  end
+
+  it "treats same-line text after a parenthesized signature as template text" do
+    sources = [
+      {"macro pick() : Int32\nend\n", ": Int32"},
+      {"macro pick() forall T\nend\n", "forall T"},
+      {"macro pick() .call\nend\n", ".call"},
+    ]
+
+    sources.each do |source, template_text|
+      tree = macro_definition_complete!(source, "parenthesized-template-tail-#{template_text}")
+      macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+      signature = tree.resolve(macro_node.children[0])
+      body = tree.resolve(macro_node.children[1])
+      signature.span.end_byte.should eq(body.span.start_byte)
+      macro_definition_node_text(tree, body).should contain(template_text)
+    end
+  end
+
+  it "keeps nested definition and control end tokens inside the literal macro body" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "nested-definition-and-control")
+      module Probe
+        macro build
+          def nested
+            if ready
+              :yes
+            else
+              :no
+            end
+          end
+        end
+
+        def after
+          :after
+        end
+      end
+    CRYSTAL
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body = tree.resolve(macro_node.children[1])
+    literal = body.children.map { |ref| tree.resolve(ref) }
+      .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(tree, node) }.join
+    literal.should contain("def nested")
+    literal.should contain("if ready")
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef && node.name == "nested" }.should be_empty
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef && node.name == "after" }.size.should eq(1)
+  end
+
+  it "recognizes output markers in quoted and commented source and preserves literal end decoys" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "quoted-comment-and-end-decoys")
+      module Probe
+        macro fragments
+          "quoted {{ quoted_value }}" # inline comment {{ inline_comment_value }} end
+          # comment {{ comment_value }} end
+          %q(end)
+          <<-DOC
+          end
+          DOC
+        end
+
+        def after
+          :after
+        end
+      end
+    CRYSTAL
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body = tree.resolve(macro_node.children[1])
+    literal = body.children.map { |ref| tree.resolve(ref) }
+      .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(tree, node) }.join
+    literal.should contain("\"quoted ")
+    literal.should contain("# inline comment ")
+    literal.should contain("# comment ")
+    literal.should contain("%q(end)")
+    literal.should_not contain("quoted_value")
+    literal.should_not contain("inline_comment_value")
+    literal.should_not contain("comment_value")
+    outputs = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput)
+      .sort_by(&.span.start_byte)
+    outputs.size.should eq(3)
+    outputs.map do |output|
+      output.child_count.should eq(1)
+      expression = tree.resolve(output.children[0])
+      expression.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      expression.name.not_nil!
+    end.should eq(["quoted_value", "inline_comment_value", "comment_value"])
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef && node.name == "after" }.size.should eq(1)
+  end
+
+  it "keeps binary operators in template outputs inside generated strings and comments" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "binary-template-outputs-in-generated-text")
+      module Probe
+        macro expressions(value)
+          "quoted {{ value + 1 }}"
+          # comment {{ value + 1 }}
+        end
+      end
+    CRYSTAL
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body = tree.resolve(macro_node.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    body_nodes = body.children.map { |ref| tree.resolve(ref) }
+    outputs = body_nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }
+    outputs.size.should eq(2)
+
+    quoted_output = outputs[0]
+    quoted_index = body_nodes.index(quoted_output).not_nil!
+    quoted_text = body_nodes[quoted_index - 1]
+    quoted_text.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateText)
+    macro_definition_node_text(tree, quoted_text).should contain("\"quoted ")
+
+    comment_output = outputs[1]
+    comment_index = body_nodes.index(comment_output).not_nil!
+    comment_text = body_nodes[comment_index - 1]
+    comment_text.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateText)
+    macro_definition_node_text(tree, comment_text).should contain("# comment ")
+
+    outputs.each do |output|
+      output.child_count.should eq(1)
+      binary = tree.resolve(output.children[0])
+      binary.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      binary.call_form.should eq(AdamasV2::CallForm::Operator)
+      binary.name.should eq("+")
+      binary.children.size.should eq(2)
+      macro_definition_node_text(tree, binary).should eq("value + 1")
+
+      left = tree.resolve(binary.children[0])
+      left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      left.name.should eq("value")
+      right = tree.resolve(binary.children[1])
+      right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      macro_definition_node_text(tree, right).should eq("1")
+    end
+  end
+
+  it "keeps escaped and interpolated strings in template output expressions" do
+    marker = "#" + "{"
+    source = "macro strings(value)\n  {{ \"line\\n\" }}\n  {{ \"" + marker + "value}\" }}\nend\n"
+    tree = macro_definition_complete!(source, "template-output-strings")
+    outputs = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput)
+      .sort_by(&.span.start_byte)
+    outputs.size.should eq(2)
+
+    escaped = tree.resolve(outputs[0].children[0])
+    escaped.kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+    escaped.value.should eq("line\n")
+    macro_definition_node_text(tree, escaped).should eq("\"line\\n\"")
+
+    interpolated = tree.resolve(outputs[1].children[0])
+    interpolated.kind.should eq(AdamasV2::SyntaxNodeKind::InterpolatedString)
+    macro_definition_node_text(tree, interpolated).should eq("\"" + marker + "value}\"")
+    interpolated.children.size.should eq(1)
+    interpolation = tree.resolve(interpolated.children[0])
+    interpolation.kind.should eq(AdamasV2::SyntaxNodeKind::StringInterpolationExpression)
+    interpolation.children.size.should eq(1)
+    value = tree.resolve(interpolation.children[0])
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    value.name.should eq("value")
+  end
+
+  it "accepts nested template if/else and for controls" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "template-controls")
+      module Probe
+        macro branches(flag, values)
+          {% if flag %}
+            {{values}}
+          {% else %}
+            {% for value in values %}
+              {{value}}
+            {% end %}
+          {% end %}
+        end
+
+        def after
+          :after
+        end
+      end
+    CRYSTAL
+    template_if = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateIf).first
+    template_if.child_count.should eq(3)
+    template_for = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateFor).first
+    template_for.name.should eq("value")
+    template_for.child_count.should eq(2)
+    tree.resolve(template_for.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    tree.resolve(template_for.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput).size.should eq(2)
+  end
+
+  it "keeps a close marker inside an embedded line comment from ending the expression" do
+    source = <<-CRYSTAL
+      macro comment_marker
+        {% value = 1 # decoy %}
+        value %}
+      end
+    CRYSTAL
+    tree = macro_definition_complete!(source, "template-expression-comment-close")
+
+    wrappers = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateExpression)
+    wrappers.size.should eq(1)
+    wrapper = wrappers.first
+    wrapper.child_count.should eq(1)
+    expression_close = source.index("%}", source.index("value %}").not_nil!).not_nil! + 2
+    wrapper.span.end_byte.should eq(expression_close.to_i64)
+    macro_definition_node_text(tree, wrapper).should contain("# decoy %}")
+    macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput).size.should eq(0)
+  end
+
+  it "keeps escaped template control markers as literal body text" do
+    source = <<-CRYSTAL
+      module Probe
+        macro escaped
+          \\{% if flag %}
+            literal body
+          \\{% end %}
+        end
+
+        def after
+          :after
+        end
+      end
+    CRYSTAL
+    source.should contain("\\{% if flag %}")
+    source.should contain("\\{% end %}")
+    source.should_not contain("\\\\{%")
+    tree = macro_definition_complete!(source, "escaped-control-markers")
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body = tree.resolve(macro_node.children[1])
+    text = body.children.map { |ref| tree.resolve(ref) }
+      .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(tree, node) }.join
+    text.should contain("\\{% if flag %}")
+    text.should contain("\\{% end %}")
+    macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateIf).should be_empty
+    tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef && node.name == "after" }.size.should eq(1)
+  end
+
+  it "rejects a declaration whose macro end is missing" do
+    macro_definition_rejected!(<<-CRYSTAL, "missing-end")
+      module Probe
+        macro missing
+          property value
+      end
+    CRYSTAL
+  end
+
+  it "rejects typed restrictions in macro parameters" do
+    macro_definition_rejected!(<<-CRYSTAL, "typed-parameter-restriction")
+      module Probe
+        macro restricted(value : Int32)
+        end
+      end
+    CRYSTAL
+  end
+
+  it "rejects a result type in a macro header" do
+    macro_definition_rejected!(<<-CRYSTAL, "result-type")
+      module Probe
+        macro result : Int32
+        end
+      end
+    CRYSTAL
+  end
+
+  it "rejects a receiver in a macro header" do
+    macro_definition_rejected!(<<-CRYSTAL, "receiver-header")
+      module Probe
+        macro Probe.receiver
+        end
+      end
+    CRYSTAL
+  end
+end

@@ -90,18 +90,30 @@ module AdamasV2
     @scopes : Array(RevisionLexicalScope)
     @code_tokens_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsInterpolationToken)
     @prefix_code_scopes : Array(RevisionLexicalPrefixScope)
+    @macro_marker_source_index : MacroMarkerSourceIndex?
 
     def initialize(
       @revision : SourceRevision,
       include_code_tokens : Bool = false,
       include_prefix_code_tokens : Bool = false,
+      macro_nodes : Array(SyntaxNode)? = nil,
     )
       @scopes = [] of RevisionLexicalScope
       @code_tokens_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsInterpolationToken
       @prefix_code_scopes = [] of RevisionLexicalPrefixScope
+      @macro_marker_source_index = nil
       @complete = @revision.valid_utf8?
       @prefix_code_end_byte = @complete ? @revision.byte_size : 0_i64
       return unless @complete
+
+      if macro_nodes && macro_nodes.any?(&.kind.macro_def?)
+        macro_index = MacroMarkerSourceIndex.new(@revision, macro_nodes)
+        unless macro_index.complete?
+          invalidate_facts!
+          return
+        end
+        @macro_marker_source_index = macro_index
+      end
 
       inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
       pending = [{0_i64, @revision.byte_size, true, nil, nil, nil}] of Tuple(Int64, Int64, Bool, Int32?, Int64?, String?)
@@ -129,7 +141,7 @@ module AdamasV2
 
         scope_id = cursor.to_i32
         scan_code_tokens = include_code_tokens || include_prefix_code_tokens
-        scan = inventory.lexical_atoms(start_byte, end_byte, scan_code_tokens)
+        scan = lexical_atoms(inventory, start_byte, end_byte, scan_code_tokens)
 
         tokens = scan.tokens
         if scan_code_tokens
@@ -282,6 +294,68 @@ module AdamasV2
       @code_tokens_by_span.clear
       @prefix_code_scopes.clear
       @prefix_code_end_byte = 0_i64
+    end
+
+    # A macro declaration is one source-authenticated opaque atom in the
+    # surrounding scope. Its wrapper expressions are ordinary child scopes,
+    # so the existing lexical checks continue to see operators and calls in
+    # those expressions without reading template text as Crystal code.
+    private def lexical_atoms(
+      inventory : NamedCallArgumentsInterpolationInventory,
+      start_byte : Int64,
+      end_byte : Int64,
+      include_code_tokens : Bool,
+    ) : NamedCallArgumentsLexicalAtomScanFact
+      macro_index = @macro_marker_source_index
+      return inventory.lexical_atoms(start_byte, end_byte, include_code_tokens) unless macro_index
+
+      ranges = macro_index.macro_definition_ranges
+      expressions = macro_index.macro_expression_ranges
+      contained = ranges.select { |range| range[0] >= start_byte && range[1] <= end_byte }
+      if contained.empty? && expressions.any? do |expression|
+           start_byte >= expression[0] && end_byte <= expression[1]
+         end
+        return inventory.lexical_atoms(start_byte, end_byte, include_code_tokens)
+      end
+      if ranges.any? do |range|
+           range[0] < end_byte && range[1] > start_byte && !(range[0] >= start_byte && range[1] <= end_byte)
+         end
+        return incomplete_macro_scan
+      end
+      return inventory.lexical_atoms(start_byte, end_byte, include_code_tokens) if contained.empty?
+
+      tokens = [] of NamedCallArgumentsInterpolationToken
+      atoms = [] of NamedCallArgumentsLexicalAtomFact
+      cursor = start_byte
+      contained.each do |macro_range|
+        macro_start, macro_end = macro_range
+        return incomplete_macro_scan unless macro_start >= cursor && macro_end > macro_start
+
+        segment = inventory.lexical_atoms(cursor, macro_start, include_code_tokens)
+        return incomplete_macro_scan unless segment.complete
+        tokens.concat(segment.tokens)
+        atoms.concat(segment.atoms)
+
+        child_ranges = expressions.select do |expression|
+          expression[0] >= macro_start && expression[1] <= macro_end && expression[0] <= expression[1]
+        end.sort_by(&.[0])
+        atoms << NamedCallArgumentsLexicalAtomFact.new(macro_start, macro_end, "macro", child_ranges)
+        cursor = macro_end
+      end
+
+      tail = inventory.lexical_atoms(cursor, end_byte, include_code_tokens)
+      return incomplete_macro_scan unless tail.complete
+      tokens.concat(tail.tokens)
+      atoms.concat(tail.atoms)
+      NamedCallArgumentsLexicalAtomScanFact.new(tokens, atoms, true)
+    end
+
+    private def incomplete_macro_scan : NamedCallArgumentsLexicalAtomScanFact
+      NamedCallArgumentsLexicalAtomScanFact.new(
+        [] of NamedCallArgumentsInterpolationToken,
+        [] of NamedCallArgumentsLexicalAtomFact,
+        false,
+      )
     end
   end
 end

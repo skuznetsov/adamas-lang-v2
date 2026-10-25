@@ -212,14 +212,14 @@ module AdamasV2
     @prefix_loop_facts_complete : Bool
     @prefix_loop_fact_conflict : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
       @markers = [] of IfChainSourceMarker
       @controls = [] of IfChainSourceControl
       @members_by_start = {} of Int64 => IfChainSourceMember
       @controls_by_marker_start = {} of Int64 => IfChainSourceControl
       @prefix_loops = [] of PrefixLoopSourceFact
       @prefix_loops_by_start = {} of Int64 => PrefixLoopSourceFact
-      @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision)
+      @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, @macro_nodes)
       @prefix_loop_facts_complete = false
       @prefix_loop_fact_conflict = false
       scan if @revision.valid_utf8?
@@ -260,7 +260,7 @@ module AdamasV2
 
     private def scan : Nil
       return unless @declaration_parameter_names.complete?
-      facts = RevisionLexicalFacts.new(@revision)
+      facts = RevisionLexicalFacts.new(@revision, macro_nodes: @macro_nodes)
       return unless facts.complete
 
       facts.scopes.each do |scope|

@@ -131,12 +131,12 @@ module AdamasV2
     @spans : Set(Tuple(Int64, Int64))
     @complete : Bool
 
-    def initialize(revision : SourceRevision)
+    def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
       @spans = Set(Tuple(Int64, Int64)).new
       @complete = revision.valid_utf8?
       return unless @complete
 
-      facts = RevisionLexicalFacts.new(revision, include_code_tokens: true)
+      facts = RevisionLexicalFacts.new(revision, include_code_tokens: true, macro_nodes: macro_nodes)
       unless facts.complete
         @complete = false
         return
@@ -296,7 +296,7 @@ module AdamasV2
     @keyword_inventory_complete : Bool
     @complete : Bool
 
-    def initialize(@revision : SourceRevision, _candidate_nodes : Array(SyntaxNode)? = nil)
+    def initialize(@revision : SourceRevision, candidate_nodes : Array(SyntaxNode)? = nil)
       @tokens = [] of NamedCallArgumentsToken
       @matching_delimiter = {} of Int32 => Int32
       @declaration_parameter_openings = Set(Int32).new
@@ -309,7 +309,7 @@ module AdamasV2
       @root_tokens = [] of NamedCallArgumentsToken
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
-      @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision)
+      @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
       @macro_marker_source_index = nil
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
@@ -323,7 +323,7 @@ module AdamasV2
       # but continue building the separately framed keyword inventory so
       # consumers can still use complete lexical facts such as an earlier
       # `begin` token while call/ownership indexing reports incompleteness.
-      facts = RevisionLexicalFacts.new(@revision)
+      facts = RevisionLexicalFacts.new(@revision, macro_nodes: candidate_nodes)
       unless facts.complete
         @complete = false
         @keyword_inventory_complete = false

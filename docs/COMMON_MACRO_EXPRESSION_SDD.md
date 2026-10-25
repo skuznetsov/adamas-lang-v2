@@ -1,8 +1,8 @@
 # Common Macro Expression Grammar SDD
 
-Document status: **VERIFIED for the bounded inline macro-expression slice.** Parser, source-ownership, native-refusal, and regression checks passed within that scope. The wider compiler/bootstrap objective remains **IN PROGRESS**. Macro declarations/evaluation, native macro execution, full source closure, and S1/bootstrap are outside this slice.
+Document status: **VERIFIED for the bounded inline-wrapper and macro-declaration syntax slice.** Parser, source-ownership, semantic-barrier, native-refusal, and regression checks passed within that scope. The wider compiler/bootstrap objective remains **IN PROGRESS**. Macro expansion/evaluation, native macro execution, full source closure, and S1/bootstrap are outside this slice.
 
-The admitted forms are source-authenticated `{% ... %}` and `{{ ... }}` expression wrappers described below. Macro declarations and control forms such as `{% if ... %}` are not admitted. The current parse-only source-capture frontier is the first macro declaration; see [the current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
+The admitted forms include source-authenticated `{% ... %}` and `{{ ... }}` expression wrappers plus the measured `MacroDef` declaration/template forms described below. The current parse-only source-capture results are in [the current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
 Bounded context: syntax and immutable-tree behavior measured against pinned Crystal 1.21.1. This SDD does not claim normalized-AST parity, execution, macro expansion, native lowering, bootstrap readiness, or general Crystal compatibility.
 
@@ -26,7 +26,7 @@ The following Pin 1.21.1 observations define this syntax slice; they do not esta
 | `{% x.nil? %}` / `{{ x.nil? }}` | The macro body is a generic `Call(Var(x), "nil?")`; ordinary `x.nil?` outside remains Pin's `NilPredicate` form. |
 | Nested `{{ ... }}` | Pin rejects nested macro expressions with a syntax error. The candidate must return tree-free `Rejected`. |
 
-Pin also parses control macros such as `{% if true %}...{% end %}`; that distinct grammar remains outside this slice. A bare `@type` does not establish macro-definition state, and quoted `{{@type}}` remains string content. Use the [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25) for present source-capture status.
+Measured macro declaration templates include `if`/`elsif`/`else` and `for` controls. Other controls remain outside this slice. Outside declaration template mode, a bare `@type` does not establish macro-definition state, and quoted `{{@type}}` remains string content. Use the [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25) for present source-capture status.
 
 Historical evidence for this slice was collected against base HEAD `fb5b1b8c1bd55df7950bdd5b1d434c663dbd1661`: the [paired Pin audits](/opt/mldata_ssd/adamas-v2/common-macro-grammar-plan-20261023-01/root-paired02-audit.json) and [paired follow-up audit](/opt/mldata_ssd/adamas-v2/common-macro-grammar-plan-20261023-01/root-paired03-audit.json) support the syntax observations; the [Full-04 result](/opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/macro-expression-full-04/result.json) and [WholeAST/projection audit](/opt/mldata_ssd/adamas-v2/common-macro-root-close-20261023-01/root-wholeast-projection-audit-01.json) support parser regression, preservation, and refusal checks. These are historical pointers, not the current source state.
 
@@ -37,7 +37,13 @@ The first candidate slice targets only these bodies:
 - `{% expression-or-expression-sequence %}`: the ordinary control-macro expression body. Preserve the measured empty-body `Nop` and sequence behavior, including the measured assignment followed by a local read.
 - `{{ one-expression }}`: one ordinary expression body. Empty bodies and statement sequences remain rejected; leading splat/double-splat forms stay typed `Unsupported` until separately represented and measured in this frontend.
 
-Dedicated control macros (`if`, `for`, `verbatim`, and other macro control forms), interpolation of macro source as executable syntax, and macro evaluation remain outside scope. Nested macro wrappers are a measured syntax error and must be tree-free `Rejected`, not `Unsupported`. Direct actual `@type` handling is guard-only: Pin's enclosing macro-definition flag affects its meaning, and the current candidate tree has no representation for that macro-definition state. A string literal containing the bytes `{{@type}}` remains ordinary string content and must not activate macro parsing or macro-definition state.
+Control forms beyond the measured `if`/`elsif`/`else` and `for` templates, interpolation of macro source as executable syntax, and macro evaluation remain outside scope. Nested inline macro wrappers are a measured syntax error and must be tree-free `Rejected`, not `Unsupported`. Direct actual `@type` handling is guard-only: Pin's enclosing macro-definition flag affects its meaning, and the candidate has no admitted `@type` node or semantics. Outside declaration template mode, a string literal containing the bytes `{{@type}}` remains ordinary string content and must not activate macro parsing or macro-definition state.
+
+## Macro declaration syntax (VERIFIED)
+
+`MacroDef` owns `[MacroSignature, MacroTemplateBody]`. The ordered template tree uses exact-span `MacroTemplateText`, one-expression `MacroTemplateOutput` (`{{...}}`), shared-expression `MacroTemplateExpression` (`{%...%}`), and distinct `MacroTemplateIf`/`MacroTemplateFor` controls; `elsif` is nested through the alternate branch. The measured macro formals are parenthesized. A no-parentheses macro name requires a newline or semicolon separator; comments before that separator remain ordinary header trivia outside the template span. Parenthesized headers enter template mode immediately after `)`, so a following `:`, `forall`, `.call`, or comment-looking text belongs to the template. Header and template-body spans are authenticated independently.
+
+Checkpoint-owned scanning restores lexical snapshots at control-arm transitions and replays the same scanner over each bounded template body. Template markers remain active in generated quoted/comment text, while embedded expressions use the shared expression grammar, including measured escaped and interpolated strings. Other controls remain typed `Unsupported`. `MacroDef` is an `UnexpandedMacro` semantic barrier, and native consumers refuse the whole declaration; inventories do not treat template text as ordinary declarations or calls. This is syntax and source-ownership support, not expansion, evaluation, or execution. Current regression and source-capture results are summarized in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
 ## Design laws
 
@@ -80,10 +86,10 @@ The scoped regression set covers:
 
 Stop and retain typed `Unsupported` if a case needs macro expansion/evaluation, macro-definition `@type` state, or an AST node the current ordinary expression grammar cannot represent. Nested macro syntax is different: Pin measures it as invalid syntax, so the candidate must reject it without a tree. Do not catch a general parser exception to turn these cases into success. If a measured supported wrapper cannot be authenticated without a generic lexer/projection widening, stop and revise the representation before proceeding.
 
-The bounded inline-wrapper slice is verified; the wider compiler/bootstrap objective remains in progress. Macro expansion/evaluation, native macro execution/lowering, full Crystal compatibility, full source closure, and bootstrap readiness do not follow from these checks.
+The bounded inline-wrapper and macro-declaration syntax slice is verified; the wider compiler/bootstrap objective remains in progress. Macro expansion/evaluation, native macro execution/lowering, full Crystal compatibility, full source closure, and bootstrap readiness do not follow from these checks.
 
 ## Evidence decay and refresh
 
 Grammar or fixture changes require affected focused checks, the full regression suite, and formatting; changes to native or projection boundaries also require their affected guards. Docs-only edits need link review and `git diff --check`.
 
-Rollback the inline-wrapper parser, scanner, tree guards, and regressions together; preserve unrelated work and historical Pin evidence.
+Rollback the inline-wrapper and macro-declaration parser, scanner, tree guards, semantic/native barriers, and regressions together; preserve unrelated work and historical Pin evidence.

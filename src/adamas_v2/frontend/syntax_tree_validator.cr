@@ -14,7 +14,7 @@ module AdamasV2
       @if_chain_source_index = nil.as(IfChainSourceIndex?)
       @prefix_loop_source_shape_validator = nil.as(PrefixLoopSourceShapeValidator?)
       @root_callable_owner_validator = nil.as(ReturnWhileOwnershipValidator?)
-      @layout = SyntaxSourceLayout.new(@revision)
+      @layout = SyntaxSourceLayout.new(@revision, @nodes)
     end
 
     def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef))
@@ -102,7 +102,7 @@ module AdamasV2
       MultiAssignmentSourceValidator.new(@revision, @nodes).validate!
 
       raise ArgumentError.new("syntax tree arena belongs to another revision") unless @revision.valid_utf8?
-      @if_chain_source_index = IfChainSourceIndex.new(@revision)
+      @if_chain_source_index = IfChainSourceIndex.new(@revision, @nodes)
       @prefix_loop_source_shape_validator = PrefixLoopSourceShapeValidator.new(
         @revision,
         @layout,

@@ -231,6 +231,33 @@ module AdamasV2
       end
     end
 
+    def enter_macro_template(
+      expected_end_end_byte : Int32? = nil,
+      scan_limit_end_byte : Int32? = nil,
+    ) : Nil
+      @cursor.enter_macro_template(expected_end_end_byte, scan_limit_end_byte)
+    end
+
+    def push_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
+      @cursor.push_macro_template_control(kind)
+    end
+
+    def next_macro_template_arm(kind : LexMacroTemplateControlKind) : Nil
+      @cursor.next_macro_template_arm(kind)
+    end
+
+    def pop_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
+      @cursor.pop_macro_template_control(kind)
+    end
+
+    def leave_macro_template : Nil
+      @cursor.leave_macro_template
+    end
+
+    def abort_macro_template : Nil
+      @cursor.abort_macro_template
+    end
+
     def with_empty_typed_hash_preflight(&block : -> T) : T forall T
       previous = @cursor.context
       @empty_typed_hash_preflight_depth += 1
@@ -604,7 +631,7 @@ module AdamasV2
           @revision,
           nodes,
           root,
-          IfChainSourceIndex.new(@revision)
+          IfChainSourceIndex.new(@revision, nodes)
         ).preflight_members
       else
         proc_if_consumer_preflight = Set(NodeRef).new

@@ -232,7 +232,7 @@ module AdamasV2
     private def valid_instance_variable_initializer_layout?(type : SourceSpan, value : SourceSpan) : Bool
       operator = @layout.skip_horizontal_only(type.end_byte, value.start_byte)
       return false unless operator && operator < value.start_byte &&
-                           @layout.operator_token_at?(operator, operator + 1, "=")
+                          @layout.operator_token_at?(operator, operator + 1, "=")
 
       @layout.skip_complete_syntax_trivia(operator + 1, value.start_byte) == value.start_byte
     end
@@ -259,7 +259,7 @@ module AdamasV2
           else
             return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
                                   SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::AbstractMethodDef, SyntaxNodeKind::TypeDeclaration,
-                                  SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
+                                  SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include, SyntaxNodeKind::MacroDef, SyntaxNodeKind::Call, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::Var,
                                   SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
                                   SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
                                   SyntaxNodeKind::ProcLiteral,

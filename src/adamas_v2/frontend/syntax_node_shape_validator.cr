@@ -31,7 +31,7 @@ module AdamasV2
       source_shape_validator = call_block_source_shape_validator ||
                                CallBlockSourceShapeValidator.new(revision, layout, nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
-                                            PrefixLoopSourceShapeValidator.new(revision, layout, nodes, IfChainSourceIndex.new(revision))
+                                            PrefixLoopSourceShapeValidator.new(revision, layout, nodes, IfChainSourceIndex.new(revision, nodes))
       @macro_expression_source_shape_validator = MacroExpressionSourceShapeValidator.new(revision, layout, nodes)
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
@@ -127,6 +127,12 @@ module AdamasV2
         @yield_validator.validate!(input)
       when SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression
         @macro_expression_source_shape_validator.validate!(node, input.children)
+      when SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
+           SyntaxNodeKind::MacroTemplateBody, SyntaxNodeKind::MacroTemplateText,
+           SyntaxNodeKind::MacroTemplateOutput, SyntaxNodeKind::MacroTemplateExpression,
+           SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateFor,
+           SyntaxNodeKind::MacroTemplateElse
+        @macro_expression_source_shape_validator.validate_template!(node, input.children)
       when SyntaxNodeKind::MultiAssign
         # MultiAssign is a statement-only node. Its explicit layout, payload,
         # target/value split, and source ownership are validated by the

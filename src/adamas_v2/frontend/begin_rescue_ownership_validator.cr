@@ -29,7 +29,7 @@ module AdamasV2
       @root : NodeRef,
       @source_index : ExceptionHandlerSourceIndex,
     )
-      @layout = SyntaxSourceLayout.new(@revision)
+      @layout = SyntaxSourceLayout.new(@revision, @nodes)
       @parents = Array(Int32).new(@nodes.size, -1)
       @slots = Array(Int32).new(@nodes.size, -1)
       @family_indices = Set(Int32).new

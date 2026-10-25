@@ -11,14 +11,19 @@ module AdamasV2
     @cached_context : LexScanContext?
     @cached_base : LexScanCheckpoint?
 
-    def initialize(@revision : SourceRevision, @use : LexScanUse = LexScanUse::LegacyProjection)
+    def initialize(
+      @revision : SourceRevision,
+      @use : LexScanUse = LexScanUse::LegacyProjection,
+      start_byte : Int32 = 0,
+    )
       raise ArgumentError.new("invalid UTF-8 revisions cannot enter the source-span scanner") unless @revision.valid_utf8?
+      raise ArgumentError.new("scan cursor start is outside the source revision") unless start_byte.in?(0..@revision.byte_size)
       @engine = LexScanEngine.new(@revision, @use)
       @owner_token = LexScanOwner.new
       @checkpoint = LexScanCheckpoint.new(
         @owner_token,
         @revision.id,
-        0,
+        start_byte,
         LexStatus::Complete,
         nil
       )
@@ -34,6 +39,12 @@ module AdamasV2
     def peek(context : LexScanContext) : LexScanCandidate?
       return nil if @checkpoint.position > @revision.byte_size
       return nil if @checkpoint.terminal_string_error?
+      return nil if @checkpoint.status.unsupported_syntax?
+      if template = @checkpoint.macro_template_state
+        if limit = template.scan_limit_end_byte
+          return nil if @checkpoint.position >= limit
+        end
+      end
       return nil if @checkpoint.position == @revision.byte_size && @checkpoint.string_frames.empty?
       return @cached_step.not_nil!.candidate if cached_for?(context)
 
@@ -70,6 +81,68 @@ module AdamasV2
       # Validate both capabilities before mutating cursor state.
       checkpoint.validate_for!(@owner_token, @revision)
       @checkpoint = checkpoint
+      clear_cache
+    end
+
+    def enter_macro_template(
+      expected_end_end_byte : Int32? = nil,
+      scan_limit_end_byte : Int32? = nil,
+    ) : Nil
+      raise ArgumentError.new("macro template mode requires parser-demand scanning") unless @use.parser_demand?
+      raise ArgumentError.new("macro template mode is already active") if @checkpoint.macro_template_state
+      if finish = expected_end_end_byte
+        raise ArgumentError.new("macro template end bound is outside the source revision") unless finish.in?((@checkpoint.position + 3)..@revision.byte_size)
+      end
+      if limit = scan_limit_end_byte
+        raise ArgumentError.new("macro template scan limit is outside the source revision") unless limit.in?((@checkpoint.position + 3)..@revision.byte_size)
+        if expected = expected_end_end_byte
+          raise ArgumentError.new("macro template expected end exceeds its scan limit") if expected > limit
+        end
+      end
+      state = LexMacroTemplateState.enter(expected_end_end_byte, @checkpoint.string_frames, @checkpoint.macro_frames, scan_limit_end_byte)
+      @checkpoint = @checkpoint.with_macro_template_state(state)
+      clear_cache
+    end
+
+    def push_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
+      state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
+      updated = state.push(kind, @checkpoint.string_frames, @checkpoint.macro_frames)
+      @checkpoint = @checkpoint.with_macro_template_state(updated)
+      clear_cache
+    end
+
+    def next_macro_template_arm(kind : LexMacroTemplateControlKind) : Nil
+      state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
+      frame = state.active_control(kind)
+      updated = state.next_arm(kind)
+      @checkpoint = @checkpoint.with_macro_template_state(updated, frame.string_seed, frame.macro_seed)
+      clear_cache
+    end
+
+    def pop_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
+      state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
+      frame = state.active_control(kind)
+      updated = state.pop(kind)
+      @checkpoint = @checkpoint.with_macro_template_state(updated, frame.string_seed, frame.macro_seed)
+      clear_cache
+    end
+
+    def leave_macro_template : Nil
+      state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
+      raise ArgumentError.new("macro template end has not been consumed") unless state.end_seen
+      raise ArgumentError.new("macro template control stack is not empty") unless state.controls_empty?
+      raise ArgumentError.new("macro wrapper stack is not empty at macro template end") unless @checkpoint.macro_frames.empty?
+      raise ArgumentError.new("macro template end does not match the authenticated source boundary") unless state.end_matches_expected?
+      @checkpoint = @checkpoint.with_macro_template_state(nil, state.entry_string_frames, state.entry_macro_frames)
+      clear_cache
+    end
+
+    # Error recovery must preserve the original parser failure. This operation
+    # is deliberately total and cannot raise while unwinding a typed abort.
+    def abort_macro_template : Nil
+      state = @checkpoint.macro_template_state
+      return unless state
+      @checkpoint = @checkpoint.with_macro_template_state(nil, state.entry_string_frames, state.entry_macro_frames)
       clear_cache
     end
 

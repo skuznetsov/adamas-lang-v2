@@ -39,6 +39,7 @@ module AdamasV2
     @statement_body_parser : StatementBodyParser
     @nominal_parser : NominalDeclarationParser
     @expressions : ExpressionParser
+    @macro_declarations : MacroDeclarationParser
     @method_parser : MethodParser
     @function_definition_parser : FunctionDefinitionParser
     @prefix_conditionals : PrefixConditionalParser
@@ -64,6 +65,7 @@ module AdamasV2
         end
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
+      @macro_declarations = MacroDeclarationParser.new(@session, @expressions, proc_body_statements)
       @method_parser = MethodParser.new(@session, @expressions)
       @function_definition_parser = FunctionDefinitionParser.new(
         @session,
@@ -256,6 +258,13 @@ module AdamasV2
 
       if token.kind.keyword? && token.value == "alias"
         return @nominal_parser.parse_type_alias(token, context)
+      end
+
+      if token.kind.keyword? && token.value == "macro"
+        if context.top_level? || context.nominal_body?
+          return @macro_declarations.parse(token, context)
+        end
+        unsupported(token.span, "macro declarations are admitted only at the root or in nominal bodies")
       end
 
       if token.kind.keyword? && token.value == "def"

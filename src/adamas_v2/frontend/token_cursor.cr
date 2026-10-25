@@ -90,9 +90,24 @@ module AdamasV2
     end
   end
 
+  private class ParseMacroTemplateText
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseMacroTemplateEnd
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
   private alias ParseEvent = ParseToken | ParseTrivia | ParseUnsupported | ParseLexError |
                              ParseStringOpen | ParseStringText | ParseInterpolationOpen |
-                             ParseInterpolationClose | ParseStringClose
+                             ParseInterpolationClose | ParseStringClose |
+                             ParseMacroTemplateText | ParseMacroTemplateEnd
 
   private struct ParseBufferedEvent
     getter event : ParseEvent
@@ -170,6 +185,52 @@ module AdamasV2
     def with_common_brace_fat_arrow_tokens(&block : -> T) : T forall T
       with_context(@context.with_common_brace_fat_arrow_tokens) do
         yield
+      end
+    end
+
+    def enter_macro_template(
+      expected_end_end_byte : Int32? = nil,
+      scan_limit_end_byte : Int32? = nil,
+    ) : Nil
+      prepare_checkpoint_transition
+      @scan.enter_macro_template(expected_end_end_byte, scan_limit_end_byte)
+      @committed = @scan.checkpoint
+    end
+
+    def push_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
+      prepare_checkpoint_transition
+      @scan.push_macro_template_control(kind)
+      @committed = @scan.checkpoint
+    end
+
+    def next_macro_template_arm(kind : LexMacroTemplateControlKind) : Nil
+      prepare_checkpoint_transition
+      @scan.next_macro_template_arm(kind)
+      @committed = @scan.checkpoint
+    end
+
+    def pop_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
+      prepare_checkpoint_transition
+      @scan.pop_macro_template_control(kind)
+      @committed = @scan.checkpoint
+    end
+
+    def leave_macro_template : Nil
+      prepare_checkpoint_transition
+      @scan.leave_macro_template
+      @committed = @scan.checkpoint
+    end
+
+    # Keep typed parser failures intact even if an internal cursor invariant is
+    # already damaged while unwinding.
+    def abort_macro_template : Nil
+      begin
+        @scan.restore(@committed)
+        @buffer = @buffer[0...@head]
+        @scan.abort_macro_template
+        @committed = @scan.checkpoint
+      rescue Exception
+        nil
       end
     end
 
@@ -278,6 +339,10 @@ module AdamasV2
         ParseInterpolationClose.new(span)
       when .string_close?
         ParseStringClose.new(span)
+      when .macro_template_text?
+        ParseMacroTemplateText.new(span)
+      when .macro_template_end?
+        ParseMacroTemplateEnd.new(span)
       else
         raise ArgumentError.new("unknown private scan candidate kind")
       end
@@ -295,6 +360,10 @@ module AdamasV2
       end
       @scan.restore(@committed)
       @context = context
+    end
+
+    private def prepare_checkpoint_transition : Nil
+      switch_context(@context)
     end
 
     private def ignored_trivia?(item : ParseEvent) : Bool

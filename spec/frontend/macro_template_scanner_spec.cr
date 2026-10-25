@@ -1,0 +1,181 @@
+require "../spec_helper"
+
+module AdamasV2
+  private module MacroTemplateScannerSpecHelpers
+    def self.open(
+      source : String,
+      label : String,
+      expected_end_end_byte : Int32? = nil,
+    ) : Tuple(SourceRevision, LexScanCursor, LexScanContext)
+      revision = SourceRevision.capture(
+        SourceUnitKey.new("macro-template-scanner", "mem://macro-template-scanner/#{label}", "root"),
+        source.to_slice
+      )
+      cursor = LexScanCursor.new(revision, LexScanUse::ParserDemand)
+      context = LexScanContext.new(LexScanDecision::Legacy)
+      cursor.enter_macro_template(expected_end_end_byte)
+      {revision, cursor, context}
+    end
+
+    def self.last_end_start(source : String) : Int32
+      source.rindex("end\n").not_nil!
+    end
+  end
+
+  describe "macro template scanner" do
+    it "keeps nested ends and raw keyword decoys distinct across newlines" do
+      cases = {
+        "do-body"          => "receiver do\n  value\nend\nend\n",
+        "assigned-if-body" => "result = if ready?\n  value\nend\nend\n",
+        "keyword-decoys"   => "receiver.end\n:end\nend: value\nend\n",
+        "abstract-def"     => "abstract def foo\nend\n",
+      }
+
+      cases.each do |label, source|
+        closing_start = MacroTemplateScannerSpecHelpers.last_end_start(source)
+        revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+          source, label, closing_start + 3
+        )
+
+        text = cursor.peek(context).not_nil!
+        text.event_kind.macro_template_text?.should be_true
+        text.start_byte.should eq(0)
+        text.finish_byte.should eq(closing_start)
+        cursor.checkpoint.position.should eq(0)
+        cursor.consume(context).not_nil!.event_kind.macro_template_text?.should be_true
+
+        ending = cursor.peek(context).not_nil!
+        ending.event_kind.macro_template_end?.should be_true
+        ending.start_byte.should eq(closing_start)
+        ending.finish_byte.should eq(closing_start + 3)
+        cursor.consume(context).not_nil!.finish_byte.should eq(closing_start + 3)
+        cursor.leave_macro_template
+        cursor.checkpoint.macro_template_state.should be_nil
+        revision.byte_size.should eq(source.bytesize)
+      end
+    end
+
+    it "restores an immutable peek checkpoint and leaves after the same end span" do
+      source = "prefix\nend\n"
+      closing_start = MacroTemplateScannerSpecHelpers.last_end_start(source)
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+        source, "checkpoint-replay", closing_start + 3
+      )
+
+      initial = cursor.checkpoint
+      text = cursor.peek(context).not_nil!
+      text.event_kind.macro_template_text?.should be_true
+      cursor.checkpoint.same?(initial).should be_true
+      cursor.consume(context).not_nil!.finish_byte.should eq(closing_start)
+
+      before_end = cursor.checkpoint
+      ending = cursor.peek(context).not_nil!
+      ending.event_kind.macro_template_end?.should be_true
+      cursor.checkpoint.same?(before_end).should be_true
+      cursor.restore(before_end)
+      replay = cursor.peek(context).not_nil!
+      replay.start_byte.should eq(ending.start_byte)
+      replay.finish_byte.should eq(ending.finish_byte)
+      replay.event_kind.should eq(ending.event_kind)
+      cursor.consume(context).not_nil!.finish_byte.should eq(closing_start + 3)
+      cursor.leave_macro_template
+      cursor.checkpoint.macro_template_state.should be_nil
+    end
+
+    it "reports the earliest real end even when the authenticated boundary is later" do
+      source = "end\nend\n"
+      later_end_start = MacroTemplateScannerSpecHelpers.last_end_start(source)
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+        source, "earliest-end-mismatch", later_end_start + 3
+      )
+
+      earliest = cursor.consume(context).not_nil!
+      earliest.event_kind.macro_template_end?.should be_true
+      earliest.start_byte.should eq(0)
+      earliest.finish_byte.should eq(3)
+      expect_raises(ArgumentError) { cursor.leave_macro_template }
+    end
+
+    it "returns nil at EOF when raw text has no macro end" do
+      source = "raw text only"
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(source, "missing-end")
+
+      text = cursor.consume(context).not_nil!
+      text.event_kind.macro_template_text?.should be_true
+      text.finish_byte.should eq(source.bytesize)
+      cursor.peek(context).should be_nil
+      cursor.checkpoint.position.should eq(source.bytesize)
+      cursor.checkpoint.status.should eq(LexStatus::Complete)
+      cursor.checkpoint.macro_template_state.not_nil!.end_seen.should be_false
+    end
+
+    it "leaves non-heredoc shift operators eligible to close the macro" do
+      source = "bits << count end\n"
+      closing_start = source.index("end").not_nil!.to_i32
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+        source, "shift-before-end", closing_start + 3
+      )
+
+      text = cursor.consume(context).not_nil!
+      text.event_kind.macro_template_text?.should be_true
+      text.finish_byte.should eq(closing_start)
+
+      ending = cursor.consume(context).not_nil!
+      ending.event_kind.macro_template_end?.should be_true
+      ending.start_byte.should eq(closing_start)
+      ending.finish_byte.should eq(closing_start + 3)
+      cursor.leave_macro_template
+    end
+
+    it "scans output markers after the heredoc delimiter on its opening line" do
+      source = "call(<<-DOC, {{value}})\nbody\nDOC\nend\n"
+      marker_start = source.index("{{value}}").not_nil!.to_i32
+      closing_start = MacroTemplateScannerSpecHelpers.last_end_start(source)
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+        source, "heredoc-opener-output", closing_start + 3
+      )
+
+      text = cursor.consume(context).not_nil!
+      text.event_kind.macro_template_text?.should be_true
+      text.finish_byte.should eq(marker_start)
+
+      output_open = cursor.peek(context).not_nil!
+      output_open.token_kind.should eq(LexTokenKind::MacroOutputOpen)
+      output_open.start_byte.should eq(marker_start)
+      output_open.finish_byte.should eq(marker_start + 2)
+    end
+
+    it "does not carry an unclosed quoted heredoc header across a line break" do
+      source = "call(<<-'DOC\nend\nDOC'\nend\n"
+      closing_start = MacroTemplateScannerSpecHelpers.last_end_start(source)
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+        source, "unterminated-heredoc-header", closing_start + 3
+      )
+
+      text = cursor.consume(context).not_nil!
+      text.event_kind.macro_template_text?.should be_true
+      text.finish_byte.should eq(closing_start)
+
+      ending = cursor.consume(context).not_nil!
+      ending.event_kind.macro_template_end?.should be_true
+      ending.start_byte.should eq(closing_start)
+      cursor.leave_macro_template
+    end
+
+    it "fails closed on raw interpolation and multiple queued heredocs" do
+      interpolation = "\"" + "#" + "{value}\"\nend\n"
+      heredocs = "call(<<-FIRST, <<-SECOND)\nfirst\nFIRST\nsecond\nSECOND\nend\n"
+
+      {"raw-interpolation" => interpolation, "multiple-heredocs" => heredocs}.each do |label, source|
+        _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(source, label)
+        first = cursor.consume(context).not_nil!
+        first.event_kind.macro_template_text?.should be_true
+
+        unsupported = cursor.consume(context).not_nil!
+        unsupported.event_kind.unsupported?.should be_true
+        unsupported.unsupported_kind.should eq(LexUnsupportedKind::Syntax)
+        cursor.checkpoint.status.should eq(LexStatus::UnsupportedSyntax)
+      end
+    end
+  end
+end

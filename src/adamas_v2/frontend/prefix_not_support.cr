@@ -24,7 +24,7 @@ module AdamasV2
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
       @prefix_bang_offsets = Set(Int64).new
       index_framed_prefix_tokens
     end
@@ -34,7 +34,7 @@ module AdamasV2
     end
 
     private def index_framed_prefix_tokens : Nil
-      facts = RevisionLexicalFacts.new(@revision, include_prefix_code_tokens: true)
+      facts = RevisionLexicalFacts.new(@revision, include_prefix_code_tokens: true, macro_nodes: @macro_nodes)
       source_end = facts.prefix_code_end_byte
       candidates = [] of Int64
       admitted_scopes = Set(Int32).new

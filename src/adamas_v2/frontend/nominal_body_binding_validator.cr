@@ -67,6 +67,9 @@ module AdamasV2
         end
       when .method_def?, .method_body?, .parameter_default?, .proc_literal?, .proc_literal_body?, .block?
         # Root-local declarations and callback scopes do not export bindings.
+      when .macro_def?
+        # Macro bodies are compile-time templates and do not participate in
+        # the surrounding nominal body's local-binding environment.
       when .type_declaration?
         if node.children.size == 3
           target = first_child(node)
@@ -152,6 +155,9 @@ module AdamasV2
         process_typed_local_declaration(member)
       when .method_def?, .enum_def?, .type_alias?, .include?, .instance_variable?, .class_variable?
         # These declaration targets and their method scopes are separately owned.
+      when .macro_def?
+        # Macro parameters and template expressions have their own source
+        # ownership and do not bind runtime locals in this nominal body.
       when .assign?
         target = first_child(member)
         process_assignment(member, target)

@@ -381,6 +381,8 @@ module AdamasV2
     InterpolationOpen
     InterpolationClose
     StringClose
+    MacroTemplateText
+    MacroTemplateEnd
   end
 
   # Macro delimiters are part of parser-demand scanning only. The stack is
@@ -553,6 +555,14 @@ module AdamasV2
     def self.string_close(start_byte : Int32, finish_byte : Int32) : self
       new(LexScanCandidateKind::StringClose, start_byte, finish_byte)
     end
+
+    def self.macro_template_text(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::MacroTemplateText, start_byte, finish_byte)
+    end
+
+    def self.macro_template_end(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::MacroTemplateEnd, start_byte, finish_byte)
+    end
   end
 
   # Persistent reverse history makes a scan checkpoint cheap to retain and
@@ -570,6 +580,116 @@ module AdamasV2
     end
   end
 
+  private class LexMacroTemplateControlFrame
+    getter kind : LexMacroTemplateControlKind
+    getter lexical_seed : LexMacroTemplateLexicalState
+    getter string_seed : LexStringFrameStack
+    getter macro_seed : LexMacroFrameStack
+    getter previous : LexMacroTemplateControlFrame?
+
+    def initialize(
+      @kind : LexMacroTemplateControlKind,
+      @lexical_seed : LexMacroTemplateLexicalState,
+      @string_seed : LexStringFrameStack,
+      @macro_seed : LexMacroFrameStack,
+      @previous : LexMacroTemplateControlFrame?,
+    )
+    end
+
+    def same?(other : LexMacroTemplateControlFrame) : Bool
+      @kind == other.kind && @lexical_seed.same?(other.lexical_seed) &&
+        @string_seed.same?(other.string_seed) && @macro_seed.same?(other.macro_seed) &&
+        ((@previous.nil? && other.previous.nil?) ||
+          (!@previous.nil? && !other.previous.nil? && @previous.not_nil!.same?(other.previous.not_nil!)))
+    end
+  end
+
+  private class LexMacroTemplateState
+    getter expected_end_end_byte : Int32?
+    getter lexical : LexMacroTemplateLexicalState
+    getter controls : LexMacroTemplateControlFrame?
+    getter end_seen : Bool
+    getter end_finish_byte : Int32?
+    getter scan_limit_end_byte : Int32?
+    getter entry_string_frames : LexStringFrameStack
+    getter entry_macro_frames : LexMacroFrameStack
+
+    def initialize(
+      @expected_end_end_byte : Int32?,
+      @lexical : LexMacroTemplateLexicalState = LexMacroTemplateLexicalState.new,
+      @controls : LexMacroTemplateControlFrame? = nil,
+      @end_seen : Bool = false,
+      @end_finish_byte : Int32? = nil,
+      @entry_string_frames : LexStringFrameStack = LexStringFrameStack.new,
+      @entry_macro_frames : LexMacroFrameStack = LexMacroFrameStack.new,
+      @scan_limit_end_byte : Int32? = nil,
+    )
+    end
+
+    def self.enter(
+      expected_end_end_byte : Int32?,
+      string_frames : LexStringFrameStack,
+      macro_frames : LexMacroFrameStack,
+      scan_limit_end_byte : Int32? = nil,
+    ) : self
+      new(expected_end_end_byte, entry_string_frames: string_frames, entry_macro_frames: macro_frames,
+        scan_limit_end_byte: scan_limit_end_byte)
+    end
+
+    def push(kind : LexMacroTemplateControlKind, string_frames : LexStringFrameStack, macro_frames : LexMacroFrameStack) : self
+      frame = LexMacroTemplateControlFrame.new(kind, @lexical, string_frames, macro_frames, @controls)
+      LexMacroTemplateState.new(@expected_end_end_byte, @lexical, frame, @end_seen, @end_finish_byte, @entry_string_frames, @entry_macro_frames, @scan_limit_end_byte)
+    end
+
+    def next_arm(kind : LexMacroTemplateControlKind) : self
+      frame = matching_control!(kind)
+      LexMacroTemplateState.new(@expected_end_end_byte, frame.lexical_seed, @controls, @end_seen, @end_finish_byte, @entry_string_frames, @entry_macro_frames, @scan_limit_end_byte)
+    end
+
+    def pop(kind : LexMacroTemplateControlKind) : self
+      frame = matching_control!(kind)
+      LexMacroTemplateState.new(@expected_end_end_byte, frame.lexical_seed, frame.previous, @end_seen, @end_finish_byte, @entry_string_frames, @entry_macro_frames, @scan_limit_end_byte)
+    end
+
+    def with_lexical(lexical : LexMacroTemplateLexicalState) : self
+      LexMacroTemplateState.new(@expected_end_end_byte, lexical, @controls, @end_seen, @end_finish_byte, @entry_string_frames, @entry_macro_frames, @scan_limit_end_byte)
+    end
+
+    def mark_end_seen(finish_byte : Int32) : self
+      LexMacroTemplateState.new(@expected_end_end_byte, @lexical, @controls, true, finish_byte, @entry_string_frames, @entry_macro_frames, @scan_limit_end_byte)
+    end
+
+    def end_matches_expected? : Bool
+      expected = @expected_end_end_byte
+      expected.nil? || @end_finish_byte == expected
+    end
+
+    def controls_empty? : Bool
+      @controls.nil?
+    end
+
+    def active_control(kind : LexMacroTemplateControlKind) : LexMacroTemplateControlFrame
+      matching_control!(kind)
+    end
+
+    def same?(other : LexMacroTemplateState) : Bool
+      @expected_end_end_byte == other.expected_end_end_byte &&
+        @lexical.same?(other.lexical) && @end_seen == other.end_seen &&
+        @end_finish_byte == other.end_finish_byte &&
+        @scan_limit_end_byte == other.scan_limit_end_byte &&
+        @entry_string_frames.same?(other.entry_string_frames) &&
+        @entry_macro_frames.same?(other.entry_macro_frames) &&
+        ((@controls.nil? && other.controls.nil?) ||
+          (!@controls.nil? && !other.controls.nil? && @controls.not_nil!.same?(other.controls.not_nil!)))
+    end
+
+    private def matching_control!(kind : LexMacroTemplateControlKind) : LexMacroTemplateControlFrame
+      frame = @controls || raise ArgumentError.new("macro template control stack is empty")
+      raise ArgumentError.new("macro template control kind does not match active frame") unless frame.kind == kind
+      frame
+    end
+  end
+
   private class LexScanOwner
   end
 
@@ -579,6 +699,7 @@ module AdamasV2
     getter history : LexScanHistory?
     getter string_frames : LexStringFrameStack
     getter macro_frames : LexMacroFrameStack
+    getter macro_template_state : LexMacroTemplateState?
     getter revision_id : SourceRevisionId
     @terminal_string_error : Bool
 
@@ -593,6 +714,7 @@ module AdamasV2
       @string_frames : LexStringFrameStack = LexStringFrameStack.new,
       @terminal_string_error : Bool = false,
       @macro_frames : LexMacroFrameStack = LexMacroFrameStack.new,
+      @macro_template_state : LexMacroTemplateState? = nil,
     )
     end
 
@@ -610,6 +732,7 @@ module AdamasV2
         @position == other.position && @status == other.status &&
         @history == other.history && @string_frames.same?(other.string_frames) &&
         @macro_frames.same?(other.macro_frames) &&
+        same_macro_template_state?(@macro_template_state, other.macro_template_state) &&
         @terminal_string_error == other.terminal_string_error?
     end
 
@@ -620,8 +743,26 @@ module AdamasV2
       string_frames : LexStringFrameStack,
       terminal_string_error : Bool = false,
       macro_frames : LexMacroFrameStack = @macro_frames,
+      macro_template_state : LexMacroTemplateState? = @macro_template_state,
     ) : LexScanCheckpoint
-      LexScanCheckpoint.new(@owner_token, @revision_id, position, status, history, string_frames, terminal_string_error, macro_frames)
+      LexScanCheckpoint.new(@owner_token, @revision_id, position, status, history, string_frames, terminal_string_error, macro_frames, macro_template_state)
+    end
+
+    def with_macro_template_state(
+      state : LexMacroTemplateState?,
+      string_frames : LexStringFrameStack = @string_frames,
+      macro_frames : LexMacroFrameStack = @macro_frames,
+    ) : LexScanCheckpoint
+      LexScanCheckpoint.new(@owner_token, @revision_id, @position, @status, @history, string_frames,
+        @terminal_string_error, macro_frames, state)
+    end
+
+    private def same_macro_template_state?(left : LexMacroTemplateState?, right : LexMacroTemplateState?) : Bool
+      if left && right
+        left.same?(right)
+      else
+        left.nil? && right.nil?
+      end
     end
   end
 

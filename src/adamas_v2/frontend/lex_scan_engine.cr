@@ -10,6 +10,7 @@ module AdamasV2
     @legacy_policy : LexerLegacyPolicy
     @string_frames : LexStringFrameStack
     @macro_frames : LexMacroFrameStack
+    @macro_template_state : LexMacroTemplateState?
     @terminal_string_error : Bool
 
     def initialize(@revision : SourceRevision, @use : LexScanUse = LexScanUse::LegacyProjection)
@@ -23,6 +24,7 @@ module AdamasV2
       @legacy_policy = LexerLegacyPolicy.new(@bytes)
       @string_frames = LexStringFrameStack.new
       @macro_frames = LexMacroFrameStack.new
+      @macro_template_state = nil
       @terminal_string_error = false
     end
 
@@ -36,12 +38,19 @@ module AdamasV2
       @context = context
       @string_frames = checkpoint.string_frames
       @macro_frames = checkpoint.macro_frames
+      @macro_template_state = checkpoint.macro_template_state
       @terminal_string_error = false
       scan_next
+      if template = checkpoint.macro_template_state
+        if limit = template.scan_limit_end_byte
+          replace_bounded_overrun(checkpoint, limit) if @position > limit
+        end
+      end
       candidate = @emitted || raise ArgumentError.new("scan step did not emit a candidate")
       observe_emitted_code_brace(candidate)
       observe_emitted_macro_delimiter(candidate)
-      LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history, @string_frames, @terminal_string_error, @macro_frames))
+      LexScanStep.new(candidate, checkpoint.advance(@position, @status, @history, @string_frames,
+        @terminal_string_error, @macro_frames, @macro_template_state))
     end
 
     def scan_step(checkpoint : LexScanCheckpoint, decision : LexScanDecision) : LexScanStep
@@ -49,16 +58,23 @@ module AdamasV2
     end
 
     private def scan_next : Nil
+      if @position >= @bytes.size
+        add_unterminated_open_string_error
+        return
+      end
+
+      if template = @macro_template_state
+        if @macro_frames.empty?
+          scan_macro_template_text(template)
+          return
+        end
+      end
+
       if frame = @string_frames.top?
         if frame.mode.string_text?
           scan_string_text
           return
         end
-      end
-
-      if @position >= @bytes.size
-        add_unterminated_open_string_error
-        return
       end
 
       byte = @bytes[@position]
@@ -427,6 +443,48 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def scan_macro_template_text(template : LexMacroTemplateState) : Nil
+      limit = template.scan_limit_end_byte
+      marker_fits = limit.nil? || @position + 2 <= limit.not_nil!
+      if marker_fits && scan_macro_wrapper_marker
+        return
+      end
+
+      result = LexMacroTemplateScanner.scan(@revision, @position, template)
+      result = result || raise ArgumentError.new("macro template scanner found no source boundary")
+
+      @macro_template_state = template.with_lexical(result.lexical)
+      case result.kind
+      when .text?
+        start = @position
+        @position = result.finish_byte
+        append_candidate(LexScanCandidate.macro_template_text(start, @position))
+      when .end?
+        start = @position
+        @position = result.finish_byte
+        @macro_template_state = @macro_template_state.not_nil!.mark_end_seen(@position)
+        append_candidate(LexScanCandidate.macro_template_end(start, @position))
+      when .unsupported?
+        start = @position
+        @position = result.finish_byte
+        @status = LexStatus::UnsupportedSyntax
+        append_candidate(LexScanCandidate.unsupported(LexUnsupportedKind::Syntax, start, @position))
+      end
+    end
+
+    private def replace_bounded_overrun(checkpoint : LexScanCheckpoint, limit_byte : Int32) : Nil
+      start = checkpoint.position
+      @position = limit_byte
+      @status = LexStatus::UnsupportedSyntax
+      @history = checkpoint.history
+      @string_frames = checkpoint.string_frames
+      @macro_frames = checkpoint.macro_frames
+      @macro_template_state = checkpoint.macro_template_state
+      @terminal_string_error = false
+      @emitted = nil
+      append_candidate(LexScanCandidate.unsupported(LexUnsupportedKind::Syntax, start, limit_byte))
     end
 
     private def current_interpolation_opening_byte : Int32?

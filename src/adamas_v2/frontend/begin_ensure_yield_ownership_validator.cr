@@ -16,7 +16,7 @@ module AdamasV2
       root : NodeRef,
       @source_index : ExceptionHandlerSourceIndex,
     )
-      @layout = SyntaxSourceLayout.new(revision)
+      @layout = SyntaxSourceLayout.new(revision, @nodes)
       @first_unadmitted_span = nil
       pair_source_occurrences(root)
     end
@@ -37,11 +37,12 @@ module AdamasV2
         return
       end
 
-      source = @source_index.keyword_spans("yield")
-      unless source
+      source_spans = @source_index.keyword_spans("yield")
+      unless source_spans
         mark_unadmitted(@nodes[root.index.to_i32]?.try(&.span))
         return
       end
+      source = source_spans
 
       yield_nodes = @nodes.select(&.kind.yield?)
       source_counts = counts(source)
