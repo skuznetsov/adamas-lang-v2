@@ -7,40 +7,37 @@
 
 ## Current boundary
 
-The v2 repository contains the source-revision/span/node-owner foundation ([packet](../.landmark/evidence/source-foundation.json)), bounded lexer/parser slices ([lexer packet](../.landmark/evidence/lexer-slice.json), [parser packet](../.landmark/evidence/parser-slice.json), [source-unit packet](../.landmark/evidence/source-unit.json), [nominal syntax packet](../.landmark/evidence/nominal-declarations.json)), a bounded one-unit nominal inventory and exact direct-namespace query ([index packet](../.landmark/evidence/nominal-index.json)), a verified parser ownership extraction ([parser-modularity packet](../.landmark/evidence/parser-modularity.json)), a locally built pinned `S0` source oracle ([oracle packet](../.landmark/evidence/oracle-slice.json)), and a bounded target-native scalar slice ([native packet](../.landmark/evidence/native-slice.json)). Scalar control-flow increment 1, checked signed arithmetic increment 2, and primitive comparison-chain increment 3 are admitted only at their separate bounded scopes ([control-flow packet](../.landmark/evidence/scalar-control.json), [signed-arithmetic packet](../.landmark/evidence/signed-arithmetic.json), [comparison-chain packet](../.landmark/evidence/comparison-normalization.json)). The candidate parser and native CLI are subset adapters, not a general compiler. There is no general semantic resolver, full Crystal code generator/runtime closure, or Adamas-produced stage artifact. The nominal index inventories exactly one complete captured parse tree; ordinary `TypeContext`, unresolved parents, ambient generic baselines, and project/required-unit closure remain `Unknown`. Whole-unit `SourceSpan` syntax in `src/adamas_v2/frontend/source_span.cr` is a bounded verified parser slice ([evidence](../.landmark/evidence/source-span-syntax.json)). A separate bounded syntax slice now admits and projects simple relative top-level `Path.member(...)` calls ([evidence](../.landmark/evidence/top-level-path-receiver-call-syntax.json)); semantic owner lookup, method binding, native execution, and bootstrap remain open. Its candidate capture is bound to a precommit source manifest, so refresh and validate current source qualification after the atomic commit without relabeling the historical AST evidence. The separate `source_revision.cr` eager-lexer full-file probe remains `Unsupported` with no tree. The other design contracts remain proposed: [frontend](FRONTEND_SDD.md), [semantic kernel](SEMANTIC_SDD.md), [layout/ABI](LAYOUT_ABI_SDD.md), [hybrid memory](MEMORY_SDD.md), and [optimization](OPTIMIZATION_SDD.md).
+The repository has bounded parser/source-ownership, Project HIR, and native slices, including selected `Int32`/`Bool` execution, checked arithmetic, and a limited forall path. Their subsystem SDDs define the admitted scopes; they do not amount to a general semantic resolver, full Crystal runtime/code generator, or Adamas-produced stage. The parser census of the captured source graph below is parse-only; it does not establish source closure or invoke ProductCompiler or NativeSlice. No Adamas-produced `S1`, `S2`, or `S3` exists. See the [frontend](FRONTEND_SDD.md), [semantic kernel](SEMANTIC_SDD.md), and [native scalar evidence](../.landmark/evidence/native-slice.json) for their separate boundaries.
 
 The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler identity and provenance are indexed in the [oracle packet](../.landmark/evidence/oracle-slice.json). The native slice also records one manifested macOS arm64 target profile ([manifest](../tools/native/toolchain-manifest.json)). These observations establish an available oracle/profile for bounded differentials, not an Adamas stage, publisher-signed toolchain, full platform closure, or bootstrap result. Refresh those identities before starting a stage build.
 
-At source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`, the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). That historical observation established local source discovery but did not establish pinned-source authority or external require resolution. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
+Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`: the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). That observation established local source discovery but did not establish pinned-source authority or external require resolution. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
 
-### Current parser capture, 2026-10-24
+<a id="current-parser-capture-2026-10-24"></a>
+### Current parser capture, 2026-10-25
 
-V53 is the current bounded parser observation at source revision
-`621627adc8df1b85c91d50e29d4c3289998c2fff`: 230 units, 143 `Complete`, 87
-`Unsupported`, and zero `Rejected`; capture is `Stable`, closure is `Rejected`,
-and readiness is `NotReady`. It preserves all 132 V50 `Complete` units and all
-140 V51 `Complete` units. The sole retired prior URI is the separately
-authenticated historical `Unsupported` unit
-`is_a_predicate_ownership_validator.cr`; one new source unit,
-`argument_value_root_index.cr`, is observed. The first remaining diagnostic is
-in `sync/mu.cr` at byte 1168. This V53 capture predates the unary-tilde
-patch, so byte 1168 is a historical observation at revision
-`621627adc8df1b85c91d50e29d4c3289998c2fff`, not a refreshed current diagnostic.
-This is source observation, not closure or bootstrap readiness.
+At committed source HEAD `085618f7f8c95ea8ce78d172da979fb652d59c06`, the
+pinned Crystal 1.21.1 unfiltered suite passed 4,115 examples with zero
+failures, errors, or pending examples. The fresh CompileSession observation
+at the same HEAD is `Stable / Rejected / NotReady`: 260 units, 181
+`Complete`, 79 `Unsupported`, and zero `Rejected`. It resolved 271 local
+and 24 pinned require edges. All 179 `Complete` URIs from attempt04 survived.
+The new required unit `method_definition_name_grammar.cr` is `Complete`;
+`syntax_node_callable_validator.cr` changed from `Unsupported` to `Complete`. The first
+remaining diagnostic is `sync/mu.cr` bytes [1770,1771), where discard
+assignment is outside the parser slice. All 260 captured unit byte identities
+were checked against their source files. The capture did not invoke
+ProductCompiler or NativeSlice; it is not source-closure, native-compilation,
+or `S1` evidence.
 
-V50 remains the accepted prior-status anchor (230 units: 132 `Complete`, 98
-`Unsupported`, zero `Rejected`). V51 and V52 are preserved RED history: both
-reported 231 units and 140/91/0, but lost a prior V50 `Complete` in the changed
-`yield_statement_parser.cr`; V52 advanced past the first IsA diagnostic and
-still failed V50 preservation. See the [V50 receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/receipt.json>), [report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/capture-01/probe-report.json>), and [root audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v50-20261024-01/root-post-execution-audit.json>); [V51 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v51-20261024-01/capture-01/probe-report.json>) and [receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v51-20261024-01/capture-01/receipt.json>); [V52 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/capture-01/probe-report.json>), [receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/capture-01/receipt.json>), and [identity audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v52-20261024-01/root-v52-identity-audit.json>).
-
-The original V53 capture wrapper returned 1 because its final cleanup guard
-hardcodes `capture-01` while this run used `capture-02`; its five capture stages
-exited naturally and root recomputed the preservation guards. Keep that wrapper
-result unchanged. A separate root-executed cleanup recovery removed the owned
-runtime, confirmed all five stage groups absent, and rehashed 28 retained files.
-The parser observation and cleanup recovery are documented separately in the
-[V53 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/probe-report.json>) (SHA-256 `9a8183102847ac726c702a4b37b6992a01b61d44268dbe73b49afb080701ad46`), [original receipt](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/receipt.json>) (SHA-256 `b40f0297f6b69dca4b1a5d5b85b7c067724e1ec689770be914bed94c43e9aa80`), [root parser audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/root-capture02-parser-audit.json>) (SHA-256 `e63d07c599f8f8e342c3bfc46268ec7cf3bc8e378cabc7df06ffae70d118ae26`), and [root cleanup audit](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/v53-cleanup-recovery/root-post-cleanup-audit.json>) (SHA-256 `1a3fde1462421ad68ea9ff2920a3863f37d2a7691c19f7be48b9f7ffa21ec141`). Neither observation nor recovery establishes source closure, native compilation, or `S1`/`S2`/`S3`.
+Current evidence: [suite command](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/full-suite-01/command.json>),
+[suite result](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/full-suite-01/run-result.json>),
+[suite stdout](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/full-suite-01/stdout.bin>);
+[capture summary](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/capture-result.json>),
+[capture stdout](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/stdout.json>),
+[capture stderr](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/stderr.bin>).
+The comparison baseline is [attempt04](</opt/mldata_ssd/adamas-v2/current-source-capture-20261025-Jda2a7/logs/attempt04.stdout>).
+V50-V53 remain historical snapshots in the local Git history and SSD packets; see the [V53 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/probe-report.json>).
 
 ## Stage vocabulary and invariant inputs
 
