@@ -661,7 +661,7 @@ describe "postfix receiver brace control ownership" do
     error.message.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
-  it "keeps the postfix-control body guard within a source-authentic nominal method" do
+  it "admits a source-authentic block-parameter Var in a postfix condition" do
     ordinary_source = "class OrdinaryBraceBody\n  def run(items : Items) : Items\n    items.each { |item| item }\n  end\nend\n"
     ordinary = receiver_brace_ownership_parse(ordinary_source, "ordinary-var-body-control")
     ordinary.status.should eq(AdamasV2::ParseStatus::Complete), ordinary.issue.try(&.message)
@@ -672,7 +672,7 @@ describe "postfix receiver brace control ownership" do
     ordinary_body.kind.var?.should be_true
     ordinary_body.name.should eq("item")
 
-    source = "class ReceiverBracePostfixSeal\n  def run(items : Items) : Items\n    fallback() if items.ready? { |token| token() }\n  end\nend\n"
+    source = "class ReceiverBracePostfixSeal\n  def run(items : Items) : Items\n    fallback() if items.ready? { |token| token  }\n  end\nend\n"
     parsed = receiver_brace_ownership_parse(source, "nominal-postfix-call-body")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!
@@ -683,43 +683,114 @@ describe "postfix receiver brace control ownership" do
     condition = tree.resolve(control.children.first)
     condition.kind.call_with_block?.should be_true
     block = tree.resolve(condition.children.last)
-    call_body = tree.resolve(block.children.first)
-    call_body.kind.call?.should be_true
-    call_body.name.should eq("token")
+    body_var = tree.resolve(block.children.first)
+    body_var.kind.var?.should be_true
+    body_var.name.should eq("token")
     published_control = AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes)
     published_control.receiver_brace_postfix_control_member?(control.ref).should be_true
+  end
 
-    forged_source = source.sub("token()", "token  ")
-    forged_source.bytesize.should eq(source.bytesize)
-    target_revision = AdamasV2::SourceRevision.capture(tree.revision.unit, forged_source.to_slice)
-    changed_nodes = tree.nodes
-    var_span = AdamasV2::SourceSpan.new(
-      target_revision,
-      call_body.span.start_byte,
-      call_body.span.start_byte + "token".bytesize.to_i64
-    )
-    changed_nodes[call_body.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
-      call_body.ref,
-      AdamasV2::SyntaxNodeKind::Var,
-      var_span,
-      "token",
-      nil,
-      ([] of AdamasV2::NodeRef),
-      nil,
-      nil,
-      false,
-      false,
-      false,
-      nil,
-      nil,
-      nil,
-      ([] of AdamasV2::BlockParameterMetadata),
-      nil
+  it "rejects an implicit Call forged from a bound Var in protected and handler arms" do
+    rescue_arm_source = <<-CRYSTAL
+      class ReceiverBracePostfixBindingRescueArm
+        def run(items : Items) : Items
+          work
+        rescue problem : Fault
+          fallback() if items.ready? { |token| consume(problem) }
+        end
+      end
+      CRYSTAL
+    else_arm_source = <<-CRYSTAL
+      class ReceiverBracePostfixBindingElseArm
+        def run(items : Items) : Items
+          work
+        rescue Fault
+          recover
+        else
+          fallback() if items.ready? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+    ensure_arm_source = <<-CRYSTAL
+      class ReceiverBracePostfixBindingEnsureArm
+        def run(items : Items) : Items
+          work
+        ensure
+          fallback() if items.ready? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+    cases = {
+      "plain"            => {"class ReceiverBracePostfixBinding\n  def run(items : Items) : Items\n    fallback() if items.ready? { |token| consume(token) }\n  end\nend\n", "token"},
+      "protected-rescue" => {"class ReceiverBracePostfixBindingRescue\n  def run(items : Items) : Items\n    fallback() if items.ready? { |token| consume(token) }\n  rescue ArgumentError\n    items\n  end\nend\n", "token"},
+      "rescue-arm"       => {rescue_arm_source, "problem"},
+      "else-arm"         => {else_arm_source, "token"},
+      "ensure-arm"       => {ensure_arm_source, "token"},
+    }
+
+    cases.each do |label, details|
+      source = details[0]
+      bound_name = details[1]
+      parsed = receiver_brace_ownership_parse(source, "postfix-body-var-call-forgery-#{label}")
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      control = tree.nodes.find { |node| node.kind.if? && node.children.size == 3 }.not_nil!
+      condition = tree.resolve(control.children.first)
+      block = tree.resolve(condition.children.last)
+      body_call = tree.resolve(block.children.first)
+      body_call.kind.call?.should be_true
+      body_call.name.should eq("consume")
+      body_var = tree.resolve(body_call.children.first)
+      body_var.kind.var?.should be_true
+      body_var.name.should eq(bound_name)
+
+      changed_nodes = tree.nodes
+      changed_nodes[body_var.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
+        body_var.ref,
+        AdamasV2::SyntaxNodeKind::Call,
+        body_var.span,
+        bound_name,
+        nil,
+        ([] of AdamasV2::NodeRef),
+        AdamasV2::CallForm::Implicit,
+        body_var.span,
+        false,
+        false,
+        false,
+        nil,
+        nil,
+        nil,
+        ([] of AdamasV2::BlockParameterMetadata),
+        nil
+      )
+      error = expect_raises(ArgumentError) do
+        receiver_brace_rehome_tree(tree, changed_nodes, tree.root, "condition-body-var-call-#{label}")
+      end
+      error.message.should eq("MethodBody brace CallWithBlock binding: implicit Call for bound local #{bound_name} must be a Var")
+    end
+  end
+
+  it "keeps the ordinary Not prefix source-authenticated in a callback body" do
+    source = "class ReceiverBraceNotShape\n  def run(items : Items) : Items\n    fallback() if items.ready? { |byte| !predicate(byte.to_i32) }\n  end\nend\n"
+    parsed = receiver_brace_ownership_parse(source, "postfix-not-prefix-shape")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && node.children.size == 3 }.not_nil!
+    tree.receiver_brace_postfix_control_member?(control.ref).should be_true
+    block = tree.resolve(tree.resolve(control.children.first).children.last)
+    tree.resolve(block.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Not)
+    not_node = tree.nodes.find(&.kind.not?).not_nil!
+    operand = tree.resolve(not_node.children.first)
+    source_nodes = tree.nodes
+    source_nodes[not_node.ref.index.to_i32] = receiver_brace_copy_node(
+      not_node,
+      not_node.children,
+      span: operand.span
     )
 
     error = expect_raises(ArgumentError) do
-      receiver_brace_rehome_tree(tree, changed_nodes, tree.root, "condition-body-var", target_revision)
+      receiver_brace_rehome_tree(tree, source_nodes, tree.root, "postfix-not-prefix-omitted")
     end
-    error.message.should eq("postfix receiver brace body must be source-bound to its one simple block parameter")
+    error.message.should eq("Not requires one source-owned prefix token and one admitted operand without metadata")
   end
 end

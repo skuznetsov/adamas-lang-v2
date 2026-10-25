@@ -220,6 +220,7 @@ module AdamasV2
         @if_chain_source_index.not_nil!,
         if_chain_members,
         visibility_receiver_method_owner_facts,
+        exception_handler_owner,
         @prefix_loop_source_shape_validator.not_nil!,
       ).validate_ownership!(parent_index)
 

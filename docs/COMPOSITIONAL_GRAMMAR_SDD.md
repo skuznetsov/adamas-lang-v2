@@ -2494,35 +2494,30 @@ in the same way as ordinary receiver calls. Binary `~` remains closed;
 `=~`/`!~` stay opaque, source-forged named/binary Calls are refused, and
 transfer operands remain outside this slice. Existing unary `+`/`-` behavior
 is unchanged. Native lowering for complement is not implemented; the native
-slice refuses `~1` without producing an artifact.
+slice refuses `~1` without producing an artifact. Current integrated parser
+verification is summarized in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24).
 
-Receiver equality selector (2026-10-25; bounded syntax verified): **VERIFIED**
-within the focused parser/source-shape and unfiltered-suite scope. The shared
-receiver postfix parser admits only the exact `EqualEqual` token spelled `==`
-as a member selector, preserving the existing receiver `Call`, span, ownership,
-and validator checks; infix equality remains `CallForm::Operator`. The focused
-gate passed 9 examples and the full suite passed 4,099 with zero failures,
-errors, or pending. The captured inventory file now parses past this selector
-but remains Unsupported at a later postfix-brace condition; this does not
-establish whole-file completion, semantic behavior, or native lowering.
-This result is bound to pinned Crystal 1.21.1 and the [full-run stdout](</opt/mldata_ssd/adamas-v2/receiver-equality-method-20261025-01/logs/full-01/stdout.raw>). Refresh affected focused tests after grammar changes and the full-suite claim at the next integrated gate.
+Receiver equality selector: **VERIFIED** within the focused grammar and
+integrated source-preservation scope. The shared receiver postfix parser
+admits only the exact `EqualEqual` token spelled `==` as a member selector,
+preserving the receiver `Call`, span, and ownership checks; infix equality
+remains `CallForm::Operator`. Current integrated verification is summarized
+in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24).
 
-Postfix brace calls in conditions (measured focused slice): attach each brace
-block to its immediately preceding call in the ordinary postfix grammar,
-before `&&`/`||` folding. Source-owned wrappers are admitted only as the whole
-condition or direct logical operands; comparison, arithmetic, and unary
-placement returns `Unsupported` without a tree. Existing nominal-owner, body,
-span, and child-ownership checks remain in force; parenthesized condition
-admission remains separate. The two focused specs passed 27 examples with no
-failures or errors on pinned Crystal 1.21.1
-([stdout](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-20261025-01/condition-shape-03/logs/focus.stdout>)); this is not an integrated full-suite result. The retained parse-only probes found `lex_item.cr` `Unsupported` at callback-body shape and `project_native_instance_inventory.cr` `Unsupported` at the direct nominal method statement corridor
-([stdout](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-20261025-01/real-file-and-comparison-02/logs/stdout.raw>)).
-
-The pinned focused parser/native guard passed 15 examples; formatting checked
-the exact nine Crystal paths recorded in the full receipt; the integrated full
-gate passed 3,888 examples with zero failures, errors, or pending on 2,607
-unchanged inputs. This selected AST-shape coverage is not whole-source AST
-parity. See the [focused output](</opt/mldata_ssd/adamas-v2/unary-tilde-v53-private-trial-20261024-01/workspace/focus-tilde-receiver-05/stdout.log>), [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `e916b2f1b085827bf6a4b03bbe2375a6b0aa4e253b02553c1b70de7cf2b3d8dd`), [root audit](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/root-post-execution-audit.json>) (SHA-256 `97bcf0f9719c42b89e5ac901d0dcf4e44ade4ac88bce31c6aaf13a56d4f27a35`), and [effective input manifest](</Volumes/Nata's Data/MLData/adamas-v2/common-unary-tilde-full-validation-20261024-01/effective-input-manifest.json>) (SHA-256 `d0d13fa81db307da79c96e48940fa109b0276db07aef15ff11eb21fc1f5ac8cf`). The bounded V53 parser-capture observation is recorded in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24); it does not establish full Crystal compatibility, source closure, or an Adamas compiler stage. Refresh after relevant parser, lexer, validator, test, pinned-tool, or input-map changes.
+Postfix receiver-brace callback bodies: **VERIFIED within syntax and
+source-ownership scope**. Postfix receiver `if`/`unless` conditions admit one
+source-owned ordinary-expression body with the existing single-line and
+simple-parameter constraints. The callback itself remains at the condition
+root or a logical operand. Strict lexical binding and nominal method-host
+checks remain; the owner walk crosses only authenticated `ExceptionHandler`
+protected-body and `RescueArm`/`ExceptionElseArm`/`ExceptionEnsureArm` body
+edges. Arbitrary handler descendants, sequences, and nested blocks/callbacks
+remain refused. This is not native lowering support. See the focused
+[`receiver_brace_postfix_control_spec.cr`](../spec/frontend/receiver_brace_postfix_control_spec.cr),
+[`receiver_brace_postfix_control_ownership_spec.cr`](../spec/frontend/receiver_brace_postfix_control_ownership_spec.cr),
+and [current integrated verification](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24).
+Refresh these claims after parser, owner, or pinned-tool changes; revert the
+grammar, owner checks, and regressions together if a guard fails.
 
 ## Shared delimited expression values (2026-10-24)
 

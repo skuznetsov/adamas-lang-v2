@@ -82,8 +82,11 @@ module AdamasV2
 
           parsed_body = parse_body.call(context)
           body_node = @session.node_for(parsed_body)
-          unless @body_validator.valid?(body_node, parameter_metadata.first.name, @session.nodes_snapshot)
-            @session.unsupported(@session.span_for(parsed_body), "postfix brace condition body must be one Call or the bounded UInt8 range And expression")
+          if @body_validator.contains_nested_block_or_callback?(body_node, @session.nodes_snapshot)
+            @session.unsupported(@session.span_for(parsed_body), "postfix brace condition body cannot contain a nested callback")
+          end
+          unless @body_validator.valid?(body_node)
+            @session.unsupported(@session.span_for(parsed_body), "postfix brace condition body must be one ordinary expression")
           end
 
           @session.skip_horizontal_and_comments

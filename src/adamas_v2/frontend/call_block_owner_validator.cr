@@ -99,10 +99,6 @@ module AdamasV2
           next
         end
 
-        if is_brace && deferred_receiver_control_condition?(index.to_i32, wrapper, parents, slots)
-          next
-        end
-
         if is_brace && call.call_form == CallForm::ParenthesizedDirect
           # This is the preserved direct callback-assignment lane. It is
           # source-authenticated, but it is not a general binding projection.
@@ -473,17 +469,6 @@ module AdamasV2
       call = node_for(wrapper.children[0])
       block = node_for(wrapper.children[1])
       @source_shape_validator.valid_wrapper?(wrapper, call, block)
-    end
-
-    private def deferred_receiver_control_condition?(index : Int32, wrapper : SyntaxNode, parents : Array(Int32), slots : Array(Int32)) : Bool
-      parent_index = parents[index]?
-      slot = slots[index]?
-      return false unless parent_index && parent_index >= 0 && slot == 0
-      control = @nodes[parent_index]?
-      return false unless control && (control.kind.if? || control.kind.unless?) && control.end_span.nil? &&
-                          control.children.size == 3 && control.children.first? == wrapper.ref
-      call = node_for(wrapper.children.first)
-      call.kind.call? && call.call_form == CallForm::Receiver && call.children.size == 1
     end
 
     private def valid_local_assignment_target?(target : SyntaxNode) : Bool

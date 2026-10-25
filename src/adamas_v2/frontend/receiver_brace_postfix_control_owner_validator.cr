@@ -17,6 +17,7 @@ module AdamasV2
     @if_chain_members : Set(NodeRef)
     @layout : SyntaxSourceLayout
     @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?)
+    @exception_handler_owner : ExceptionHandlerOwnershipValidator
     @body_validator : ReceiverBracePostfixControlBodyValidator
     @postfix_controls_by_condition : Hash(Tuple(Int64, Int64, String), Array(SyntaxNode))
 
@@ -28,6 +29,7 @@ module AdamasV2
       @if_chain_index : IfChainSourceIndex,
       @if_chain_members : Set(NodeRef),
       @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?),
+      @exception_handler_owner : ExceptionHandlerOwnershipValidator,
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
     )
       @layout = SyntaxSourceLayout.new(@revision)
@@ -153,13 +155,12 @@ module AdamasV2
         raise ArgumentError.new("postfix receiver brace body cannot contain a nested callback")
       end
       unless body && body.span.start_byte == fact.body_start_byte && body.span.end_byte == fact.body_end_byte &&
-             @body_validator.valid?(body, fact.parameter_name, @nodes)
-        raise ArgumentError.new("postfix receiver brace body must be source-bound to its one simple block parameter")
+             @body_validator.valid?(body)
+        raise ArgumentError.new("postfix receiver brace body must match one source-owned ordinary expression")
       end
       unless source_bound_var_subtree?(call) && source_bound_var_subtree?(body)
         raise ArgumentError.new(CALL_VAR_SOURCE_MESSAGE)
       end
-      validate_body_source_binding!(body, fact)
     end
 
     private def call_with_block_descendants(root : SyntaxNode) : Array(SyntaxNode)
@@ -182,16 +183,6 @@ module AdamasV2
         node.children.each { |child| pending << child }
       end
       result
-    end
-
-    private def validate_body_source_binding!(body : SyntaxNode, fact : ReceiverBracePostfixControlSourceFact) : Nil
-      return if body.kind.call?
-
-      operands = body.children
-      unless operands.size == 2 && comparison_source_bound?(operands[0], ">=", fact.parameter_name) &&
-             comparison_source_bound?(operands[1], "<=", fact.parameter_name)
-        raise ArgumentError.new("postfix receiver brace And body requires ordered >= and <= comparisons bound to its parameter")
-      end
     end
 
     private def source_bound_var_subtree?(root : SyntaxNode) : Bool
@@ -223,26 +214,6 @@ module AdamasV2
           pending << child
         end
       end
-
-      true
-    end
-
-    private def comparison_source_bound?(ref : NodeRef, operator : String, parameter_name : String) : Bool
-      node = @nodes[ref.index.to_i32]?
-      return false unless node && node.kind.call? && node.name == operator && node.call_form == CallForm::Operator && node.children.size == 2
-      left = @nodes[node.children[0].index.to_i32]?
-      right = @nodes[node.children[1].index.to_i32]?
-      operator_span = node.name_span
-      return false unless left && right && operator_span && left.kind.var? && left.name == parameter_name &&
-                          @layout.span_matches?(left.span, parameter_name)
-      return false unless @layout.span_matches?(operator_span, operator) &&
-                          @layout.skip_syntax_trivia(left.span.end_byte, operator_span.start_byte) == operator_span.start_byte &&
-                          operator_span.end_byte <= right.span.start_byte &&
-                          @layout.skip_syntax_trivia(operator_span.end_byte, right.span.start_byte) == right.span.start_byte
-      return false unless right.kind.number_literal?
-
-      payload = right.integer_literal
-      return false unless payload && payload.kind.hex_u_int8? && @layout.span_matches?(right.span, payload.raw_spelling)
 
       true
     end
@@ -297,6 +268,24 @@ module AdamasV2
           return owner_refusal unless child_slot > 0
           reached_case_arm = true
           current_index = parent_index
+          next
+        end
+
+        if parent.kind.exception_handler? || parent.kind.rescue_arm? ||
+           parent.kind.exception_else_arm? || parent.kind.exception_ensure_arm?
+          unless @exception_handler_owner.handler_body_expression_edge?(parent_index, child_slot)
+            return owner_refusal
+          end
+
+          handler_index = if parent.kind.exception_handler?
+                            parent_index
+                          else
+                            parents[parent_index]?
+                          end
+          return owner_refusal unless handler_index && handler_index >= 0
+          handler = @nodes[handler_index]?
+          return owner_refusal unless handler && handler.kind.exception_handler?
+          current_index = handler_index
           next
         end
 

@@ -84,6 +84,182 @@ describe "postfix receiver brace conditions" do
     tree.receiver_brace_postfix_control_member?(block.ref).should be_true
   end
 
+  it "admits a negated ordinary call in a postfix-if callback body" do
+    source = <<-CRYSTAL
+      class PostfixBraceNotBody
+        def check(items : String)
+          fallback() if items.bytes.any? { |byte| !predicate(byte.to_i32) }
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "not-body")
+    control = receiver_brace_postfix_assert_shape(result, "if", AdamasV2::SyntaxNodeKind::Not)
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(control.children.first)
+    block = tree.resolve(wrapper.children.last)
+    body = tree.resolve(block.children.first)
+    body.children.size.should eq(1)
+    predicate = tree.resolve(body.children.first)
+    predicate.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    predicate.name.should eq("predicate")
+    predicate.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    argument = tree.resolve(predicate.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    argument.name.should eq("to_i32")
+    receiver = tree.resolve(argument.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("byte")
+    receiver_brace_postfix_text(result.revision, body.span).should eq("!predicate(byte.to_i32)")
+  end
+
+  it "admits a boolean literal in a postfix-unless callback body" do
+    source = <<-CRYSTAL
+      class PostfixBraceBoolBody
+        def check(items : String)
+          fallback() unless items.bytes.any? { |byte| true }
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "bool-body")
+    control = receiver_brace_postfix_assert_shape(result, "unless", AdamasV2::SyntaxNodeKind::BoolLiteral)
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(control.children.first)
+    block = tree.resolve(wrapper.children.last)
+    body = tree.resolve(block.children.first)
+    receiver_brace_postfix_text(result.revision, body.span).should eq("true")
+  end
+
+  it "admits postfix receiver brace controls in rescue, else, and ensure bodies" do
+    rescue_source = <<-CRYSTAL
+      class PostfixBraceRescueBody
+        def check(items : Items)
+          work
+        rescue problem : Fault
+          fallback() if items.ready? { |token| consume(problem) }
+        end
+      end
+      CRYSTAL
+    else_source = <<-CRYSTAL
+      class PostfixBraceElseBody
+        def check(items : Items)
+          work
+        rescue Fault
+          recover
+        else
+          fallback() unless items.ready? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+    ensure_source = <<-CRYSTAL
+      class PostfixBraceEnsureBody
+        def check(items : Items)
+          work
+        ensure
+          fallback() if items.ready? { |token| consume(token) }
+        end
+      end
+      CRYSTAL
+    cases = {
+      "rescue" => {rescue_source, "RescueArm", "if", "problem"},
+      "else"   => {else_source, "ExceptionElseArm", "unless", "token"},
+      "ensure" => {ensure_source, "ExceptionEnsureArm", "if", "token"},
+    }
+
+    cases.each do |label, details|
+      source = details[0]
+      expected_arm_kind = details[1]
+      expected_keyword = details[2]
+      expected_binding = details[3]
+      result = receiver_brace_postfix_parse(source, "handler-arm-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      handler = tree.nodes.find { |node| node.kind.to_s == "ExceptionHandler" }.not_nil!
+      arm = handler.children[1..].map { |ref| tree.resolve(ref) }
+        .find { |node| node.kind.to_s == expected_arm_kind }.not_nil!
+      body_ref = if expected_arm_kind == "RescueArm"
+                   arm.children.last
+                 else
+                   arm.children.first
+                 end
+      arm_body = tree.resolve(body_ref)
+      control = tree.nodes.find do |node|
+        node.kind.if? || node.kind.unless?
+      end.not_nil!
+      control.span.start_byte.should be >= arm_body.span.start_byte
+      control.span.end_byte.should be <= arm_body.span.end_byte
+      tree.receiver_brace_postfix_control_member?(control.ref).should be_true
+      condition = tree.resolve(control.children.first)
+      condition.kind.call_with_block?.should be_true
+      receiver_brace_postfix_text(result.revision, control.span).should contain("#{expected_keyword} ")
+
+      block = tree.resolve(condition.children.last)
+      body_call = tree.resolve(block.children.first)
+      body_call.kind.call?.should be_true
+      body_call.name.should eq("consume")
+      binding = tree.resolve(body_call.children.first)
+      binding.kind.var?.should be_true
+      binding.name.should eq(expected_binding)
+    end
+  end
+
+  it "admits a source-bound block parameter as an ordinary callback body" do
+    source = <<-CRYSTAL
+      class PostfixBraceVarBody
+        def check(items : String)
+          fallback() if items.bytes.any? { |byte| byte }
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "var-body")
+    control = receiver_brace_postfix_assert_shape(result, "if", AdamasV2::SyntaxNodeKind::Var)
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(control.children.first)
+    block = tree.resolve(wrapper.children.last)
+    body = tree.resolve(block.children.first)
+    body.name.should eq("byte")
+    receiver_brace_postfix_text(result.revision, body.span).should eq("byte")
+  end
+
+  it "admits grouped and logical ordinary callback bodies" do
+    grouped_source = <<-CRYSTAL
+      class PostfixBraceGroupedBody
+        def check(items : String)
+          fallback() unless items.bytes.any? { |byte| (predicate(byte.to_i32)) }
+        end
+      end
+      CRYSTAL
+    grouped = receiver_brace_postfix_parse(grouped_source, "grouped-body")
+    grouped_control = receiver_brace_postfix_assert_shape(grouped, "unless", AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_tree = grouped.tree.not_nil!
+    grouped_wrapper = grouped_tree.resolve(grouped_control.children.first)
+    grouped_block = grouped_tree.resolve(grouped_wrapper.children.last)
+    grouped_body = grouped_tree.resolve(grouped_block.children.first)
+    receiver_brace_postfix_text(grouped.revision, grouped_body.span).should eq("(predicate(byte.to_i32))")
+
+    logical_source = <<-CRYSTAL
+      class PostfixBraceLogicalBody
+        def check(items : String, flag : Bool)
+          fallback() if items.bytes.any? { |byte| flag || predicate(byte.to_i32) }
+        end
+      end
+      CRYSTAL
+    logical = receiver_brace_postfix_parse(logical_source, "logical-body")
+    logical_control = receiver_brace_postfix_assert_shape(logical, "if", AdamasV2::SyntaxNodeKind::Or)
+    logical_tree = logical.tree.not_nil!
+    logical_wrapper = logical_tree.resolve(logical_control.children.first)
+    logical_block = logical_tree.resolve(logical_wrapper.children.last)
+    logical_body = logical_tree.resolve(logical_block.children.first)
+    logical_body.children.map { |ref| logical_tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Var,
+      AdamasV2::SyntaxNodeKind::Call,
+    ])
+    receiver_brace_postfix_text(logical.revision, logical_body.span)
+      .should eq("flag || predicate(byte.to_i32)")
+  end
+
   it "attaches each postfix block to its call before logical condition folding" do
     source = <<-CRYSTAL
       class PostfixBraceLogicalProbe
@@ -366,17 +542,35 @@ describe "postfix receiver brace conditions" do
     result.revision.bytes.includes?('}'.ord.to_u8).should be_true
   end
 
-  it "rejects an unbound And body, wrong operators, and non-UInt8 bounds" do
+  it "admits common And expressions without requiring the retained UInt8 projection" do
     sources = {
-      {"wrong-binding", "token >= 0x30_u8 && other <= 0x39_u8"},
-      {"wrong-operators", "token > 0x30_u8 && token < 0x39_u8"},
-      {"wrong-literal-kind", "token >= 0x30 && token <= 0x39"},
+      {"implicit-call-operand", "token >= 0x30_u8 && other <= 0x39_u8"},
+      {"comparison-operands", "token > 0x30_u8 && token < 0x39_u8"},
+      {"unsuffixed-hex-operands", "token >= 0x30 && token <= 0x39"},
       {"extra-and-arm", "token >= 0x30_u8 && token <= 0x39_u8 && token <= 0x7f_u8"},
     }
     sources.each do |label, body|
       source = "class ReceiverBraceNegative\n  def check(items : String)\n    fallback() if items.ready? { |token| #{body} }\n  end\nend\n"
-      receiver_brace_postfix_refusal(source, label)
+      result = receiver_brace_postfix_parse(source, label)
+      control = receiver_brace_postfix_assert_shape(result, "if", AdamasV2::SyntaxNodeKind::And)
+      tree = result.tree.not_nil!
+      wrapper = tree.resolve(control.children.first)
+      block = tree.resolve(wrapper.children.last)
+      receiver_brace_postfix_text(result.revision, tree.resolve(block.children.first).span).should eq(body)
     end
+
+    other_result = receiver_brace_postfix_parse(
+      "class ReceiverBraceNegative\n  def check(items : String)\n    fallback() if items.ready? { |token| token >= 0x30_u8 && other <= 0x39_u8 }\n  end\nend\n",
+      "unbound-block-name-is-call"
+    )
+    other_control = receiver_brace_postfix_assert_shape(other_result, "if", AdamasV2::SyntaxNodeKind::And)
+    other_tree = other_result.tree.not_nil!
+    other_block = other_tree.resolve(other_tree.resolve(other_control.children.first).children.last)
+    second_comparison = other_tree.resolve(other_tree.resolve(other_block.children.first).children.last)
+    implicit_other = other_tree.resolve(second_comparison.children.first)
+    implicit_other.kind.call?.should be_true
+    implicit_other.call_form.should eq(AdamasV2::CallForm::Implicit)
+    implicit_other.name.should eq("other")
   end
 
   it "admits a brace CallWithBlock on an assignment inside an ordinary do body" do
@@ -475,6 +669,30 @@ describe "postfix receiver brace conditions" do
     source = "fallback() if items.ready? { |token| consume(token) }\n"
     result = receiver_brace_postfix_refusal(source, "top-level")
     result.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
+  end
+
+  it "admits a postfix receiver brace in the protected body of a nominal method with rescue" do
+    source = <<-CRYSTAL
+      module AdamasV2
+        private class PostfixBracePrivateRoute
+          private def compute_root_members(members : String)
+            return nil unless members.all? { |ref| !node_for(ref).nil? }
+          rescue ArgumentError
+            nil
+          end
+        end
+      end
+      CRYSTAL
+
+    result = receiver_brace_postfix_parse(source, "nominal-method-rescue-route")
+    control = receiver_brace_postfix_assert_shape(result, "unless", AdamasV2::SyntaxNodeKind::Not)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find do |node|
+      node.kind.method_def? && node.name == "compute_root_members"
+    end.not_nil!
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    tree.receiver_brace_postfix_control_member?(control.ref).should be_true
   end
 
   it "keeps grouped postfix receiver-brace conditions outside assignment and argument owners" do
