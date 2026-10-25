@@ -186,14 +186,22 @@ describe "bounded binary left-shift syntax" do
     result.tree.should be_nil
   end
 
-  it "keeps operator method declarations outside the expression token slice" do
-    source = "class LeftShiftCallProbe\n  def <<(right)\n    right\n  end\nend\n"
+  it "admits the tokenized shift operator as a method name with its exact span" do
+    source = "class LeftShiftCallProbe\n  def <<(right : Int32) : Int32\n    right\n  end\nend\n"
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("left-shift-definition-spec", "mem://left-shift-call/definition", "root"),
       source.to_slice,
     )
     result = AdamasV2::Parser.new(revision).parse
-    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    definition = tree.nodes.find(&.kind.method_def?).not_nil!
+    definition.name.should eq("<<")
+    name_span = definition.name_span.not_nil!
+    name_span.validate_for!(revision)
+    name_start = source.index("<<").not_nil!.to_i64
+    name_span.start_byte.should eq(name_start)
+    name_span.end_byte.should eq(name_start + 2_i64)
+    String.new(revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq("<<")
   end
 end

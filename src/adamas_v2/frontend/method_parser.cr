@@ -269,8 +269,7 @@ module AdamasV2
 
     private def method_name_token?(token : ParseToken) : Bool
       token.kind.identifier? || ContextualNameGrammar.definition_keyword_name?(token.kind, token.value) ||
-        token.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
-          LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+        MethodDefinitionNameGrammar.matches_token?(token.kind, token.value)
     end
 
     private def type_node?(ref : NodeRef) : Bool

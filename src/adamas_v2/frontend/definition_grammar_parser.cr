@@ -46,9 +46,12 @@ module AdamasV2
     end
 
     def parse_header(keyword : ParseToken, name_description : String) : DefinitionHeaderParts
-      prefix = parse_prefix(keyword, name_description)
+      prefix = @session.with_floor_division_tokens do
+        parsed_prefix = parse_prefix(keyword, name_description)
+        @session.consume_item
+        parsed_prefix
+      end
       name = prefix.name
-      @session.consume_item
       @session.skip_horizontal_and_comments
 
       opening = consume_optional_opening_paren

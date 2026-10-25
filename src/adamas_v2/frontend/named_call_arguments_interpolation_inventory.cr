@@ -126,7 +126,7 @@ module AdamasV2
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
     EXPRESSION_VALUE_KEYWORDS = {"false", "nil", "self", "true"}
-    PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
+    PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&+", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
 
     @revision : SourceRevision
     @macro_marker_source_index : MacroMarkerSourceIndex?
@@ -690,15 +690,15 @@ module AdamasV2
       index = tokens.size - 1
       return false if index < 0
       token = tokens[index]
+      # Operator method names are valid declaration names even though their
+      # tokens are punctuation rather than identifiers. Keep this exception
+      # tied to the same `def name` / `def self.name` prefix as the parser.
+      return true if method_operator_definition_name?(tokens, index)
       # An anonymous typed block formal has no identifier before its type
       # restriction. Admit only the ampersand in a declaration parameter slot;
       # ordinary `&` expressions still need their own expression-ending rule.
       return declaration_parameter_slot?(tokens, index) if token.text == "&"
 
-      # Operator method names are valid declaration names even though their
-      # tokens are punctuation rather than identifiers. Keep this exception
-      # tied to the same `def name` / `def self.name` prefix as the parser.
-      return true if method_operator_definition_name?(tokens, index)
       return false unless token.identifier
 
       if ContextualNameGrammar.definition_keyword_spelling?(token.text)
@@ -719,7 +719,7 @@ module AdamasV2
       tokens : Array(NamedCallArgumentsInterpolationToken),
       index : Int32,
     ) : Bool
-      return false unless ContextualNameGrammar.method_operator_name?(tokens[index].text)
+      return false unless MethodDefinitionNameGrammar.valid_operator_spelling?(tokens[index].text)
       directly_follows_definition_keyword?(tokens, index) || self_receiver_definition_name?(tokens, index)
     end
 
@@ -801,7 +801,7 @@ module AdamasV2
         return name_index >= 3 && tokens[name_index - 1].text == "." &&
           tokens[name_index - 2].text == "self" && tokens[name_index - 3].text == "def"
       end
-      return false unless ContextualNameGrammar.method_operator_name?(method_name.text)
+      return false unless MethodDefinitionNameGrammar.valid_operator_spelling?(method_name.text)
 
       tokens[name_index - 1].text == "def" ||
         name_index >= 3 && tokens[name_index - 1].text == "." &&

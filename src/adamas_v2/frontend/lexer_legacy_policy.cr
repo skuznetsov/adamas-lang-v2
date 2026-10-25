@@ -174,8 +174,7 @@ module AdamasV2
     end
 
     private def method_operator_name_token?(kind : LexTokenKind) : Bool
-      kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual,
-        LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+      MethodDefinitionNameGrammar.operator_token?(kind)
     end
 
     private def previous_header_token(start : LexScanHistory?) : LexScanHistory?

@@ -159,7 +159,7 @@ module AdamasV2
     end
 
     private def valid_method_definition_name?(name : String) : Bool
-      name.in?("==", "!=", "<", "<=", ">", ">=") || @layout.valid_identifier_spelling?(name)
+      MethodDefinitionNameGrammar.valid_operator_spelling?(name) || @layout.valid_identifier_spelling?(name)
     end
 
     private def valid_abstract_method_definition_layout?(

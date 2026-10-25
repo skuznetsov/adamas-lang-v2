@@ -1,0 +1,150 @@
+require "../spec_helper"
+
+private def method_definition_name_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("method-definition-name-spec", "mem://method-definition-name/#{label}", "root"),
+    source.to_slice,
+  )
+  begin
+    AdamasV2::Parser.new(revision).parse
+  rescue ex
+    raise ArgumentError.new("#{label}: #{ex.message}")
+  end
+end
+
+private def method_definition_name_source(name : String) : String
+  if name == "~"
+    "class OperatorMethodNameProbe\n  def ~ : Int32\n    1\n  end\nend\n"
+  else
+    "class OperatorMethodNameProbe\n  def #{name}(other : Int32) : Int32\n    other\n  end\nend\n"
+  end
+end
+
+private def bare_method_definition_name_source(name : String) : String
+  "class OperatorMethodNameProbe\n  def #{name} : Int32\n    1\n  end\nend\n"
+end
+
+private def method_definition_name_tree_with_forgery(
+  result : AdamasV2::ParseResult,
+  name_span : AdamasV2::SourceSpan,
+  name : String? = nil,
+) : AdamasV2::SyntaxTree
+  tree = result.tree.not_nil!
+  nodes = tree.nodes.map do |node|
+    if node.kind.method_def?
+      AdamasV2::SyntaxNode.new(
+        node.ref,
+        node.kind,
+        node.span,
+        name || node.name,
+        node.value,
+        node.children,
+        call_form: node.call_form,
+        name_span: name_span,
+        path_is_absolute: node.path_is_absolute,
+        is_struct: node.is_struct,
+        is_abstract: node.is_abstract,
+        visibility: node.visibility,
+        end_span: node.end_span,
+        integer_literal: node.integer_literal,
+        block_parameters: node.block_parameters,
+        header_span: node.header_span,
+        multi_assignment_layout: node.multi_assignment_layout,
+        external_parameter_name: node.external_parameter_name,
+        float_literal: node.float_literal,
+      )
+    else
+      node
+    end
+  end
+  AdamasV2::SyntaxTree.new(result.revision, tree.arena_id, tree.root, nodes)
+end
+
+describe "method definition operator-name grammar" do
+  it "rejects mismatched token pairs and names outside the bounded token rule" do
+    AdamasV2::MethodDefinitionNameGrammar.matches_token?(AdamasV2::LexTokenKind::ShiftRight, "<<").should be_false
+    AdamasV2::MethodDefinitionNameGrammar.matches_token?(AdamasV2::LexTokenKind::Plus, "-").should be_false
+    AdamasV2::MethodDefinitionNameGrammar.token_kind_for("/").should be_nil
+    ["!", "+=", "=", "?", "**", "[]", "[]?", "[]="].each do |spelling|
+      AdamasV2::MethodDefinitionNameGrammar.valid_operator_spelling?(spelling).should be_false
+    end
+    [AdamasV2::LexTokenKind::Bang, AdamasV2::LexTokenKind::PlusAssign, AdamasV2::LexTokenKind::Assign].each do |kind|
+      AdamasV2::MethodDefinitionNameGrammar.operator_token?(kind).should be_false
+    end
+  end
+
+  it "admits the measured names with exact complete name spans" do
+    operators = ["==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~", "//", "&+"]
+    operators.each_with_index do |name, index|
+      source = method_definition_name_source(name)
+      result = method_definition_name_parse(source, "operator-#{index}-#{name}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{name}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      definition = tree.nodes.find(&.kind.method_def?).not_nil!
+      definition.name.should eq(name)
+      span = definition.name_span.not_nil!
+      span.validate_for!(result.revision)
+      String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(name)
+      span.end_byte.should eq(span.start_byte + name.bytesize.to_i64)
+    end
+  end
+
+  it "frames bare ampersand and wrapping-plus result types as operator method headers" do
+    ["&", "&+"].each do |name|
+      result = method_definition_name_parse(bare_method_definition_name_source(name), "bare-#{name}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      definition = result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
+      definition.name.should eq(name)
+      span = definition.name_span.not_nil!
+      span.validate_for!(result.revision)
+      String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(name)
+    end
+  end
+
+  it "keeps the full operator-name source span authoritative" do
+    source = method_definition_name_source("<<")
+    result = method_definition_name_parse(source, "forged-span")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    definition = result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
+    span = definition.name_span.not_nil!
+
+    shortened = AdamasV2::SourceSpan.new(result.revision, span.start_byte, span.end_byte - 1)
+    expect_raises(ArgumentError) do
+      method_definition_name_tree_with_forgery(result, shortened)
+    end
+
+    expect_raises(ArgumentError) do
+      method_definition_name_tree_with_forgery(result, span, ">>")
+    end
+  end
+
+  it "keeps Pin-accepted but unrepresented slash and pseudo or compound names outside the parser slice" do
+    ["/", "!", "+="].each do |name|
+      result = method_definition_name_parse(method_definition_name_source(name), "unsupported-#{name.bytesize}-#{name.hash}")
+      result.status.complete?.should be_false, name
+      result.tree.should be_nil, name
+      result.root.should be_nil, name
+    end
+  end
+
+  it "keeps receiver-header colons distinct from ordinary shift calls and named-argument colons" do
+    receiver_source = "class OperatorMethodNameProbe\n  def self.<<(right : Int32) : self\n    self\n  end\nend\n"
+    receiver_result = method_definition_name_parse(receiver_source, "receiver-header-colons")
+    receiver_result.status.should eq(AdamasV2::ParseStatus::Complete), receiver_result.issue.try(&.message)
+    receiver_tree = receiver_result.tree.not_nil!
+    receiver_method = receiver_tree.nodes.find(&.kind.method_def?).not_nil!
+    receiver_tree.resolve(receiver_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    receiver_span = receiver_method.name_span.not_nil!
+    String.new(receiver_result.revision.bytes[receiver_span.start_byte.to_i...receiver_span.end_byte.to_i]).should eq("<<")
+
+    call_source = "class OperatorMethodNameProbe\n  def use\n    consume(value: left << right)\n  end\nend\n"
+    call_result = method_definition_name_parse(call_source, "call-colon")
+    call_result.status.should eq(AdamasV2::ParseStatus::Complete), call_result.issue.try(&.message)
+    call_tree = call_result.tree.not_nil!
+    shift = call_tree.nodes.find { |node| node.kind.call? && node.name == "<<" }.not_nil!
+    shift.call_form.should eq(AdamasV2::CallForm::Operator)
+    named_call = call_tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    named_argument = call_tree.resolve(named_call.children.first)
+    named_argument.kind.should eq(AdamasV2::SyntaxNodeKind::NamedArgument)
+  end
+end
