@@ -362,6 +362,8 @@ module AdamasV2
         elsif context.method_body?
           if value.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
             loop_transfer_direct_root?
+          elsif value == StatementSlot::DirectReceiverMethodBody
+            loop_transfer_method_host?
           else
             value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)
           end
@@ -371,10 +373,9 @@ module AdamasV2
       end || false
     end
 
-    # Preserve whether recursive expression parsing is still inside an
-    # admitted root or receiver-free method lexical route. Only statement
-    # slots can create a MultiAssign; expression-only calls/conditions inherit
-    # the route without becoming statement members themselves.
+    # Preserve the active statement route independently of loop-transfer
+    # authority. Direct receiver methods can admit MultiAssign while retaining
+    # their existing narrower transfer permissions.
     def with_multi_assignment_statement_route(
       context : StatementContext,
       slot : StatementSlot?,
@@ -385,10 +386,14 @@ module AdamasV2
       direct_method = context.method_body? &&
                       slot.try(&.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)) == true &&
                       loop_transfer_direct_root?
+      direct_receiver_method = context.method_body? &&
+                               slot == StatementSlot::DirectReceiverMethodBody &&
+                               loop_transfer_method_host?
       nested_route = inherited &&
                      (context.top_level? || context.method_body? || context.control_body?) &&
                      slot.try(&.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)) == true
-      route = (direct_root || direct_method || nested_route) && !in_call_block_scope? && @proc_literal_body_depth == 0
+      route = (direct_root || direct_method || direct_receiver_method || nested_route) &&
+              !in_call_block_scope? && @proc_literal_body_depth == 0
       @multi_assignment_statement_routes << route
       begin
         yield

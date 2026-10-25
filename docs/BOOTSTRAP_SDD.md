@@ -18,32 +18,34 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. The pinned Crystal 1.21.1
-unfiltered suite passed 4,291 examples with zero failures, errors, or pending
-examples (natural exit 0; 328.677 seconds). The parse-only census completed as
-`Stable / Rejected / NotReady`: 275 units, 213 `Complete`, and 62
-`Unsupported` (natural exit 0); all 315 local and 37 pinned require edges
-resolved. All 208 prior `Complete` units remain `Complete` (204 with identical
-source and 4 with changed source); no units were added. Five prior
-`Unsupported` units became `Complete`: `expression_value.cr`,
-`multi_assignment_parser.cr`, `shorthand_block_parser.cr`,
-`typed_local_declaration_parser.cr`, and pinned `pointer_linked_list.cr`. All
-275 captured identities match live files; suite, capture, and live source maps
-are identical (3,102 rows), tool identities are unchanged, and all 62
-diagnostics are untruncated. The pinned formatter check passed on all 7
-changed or new Crystal files. The first remaining diagnostic points at the comma in
-`lex_macro_template_scanner.cr`, bytes [4311,4312). The census did not invoke
-ProductCompiler or NativeSlice and does not establish full source closure,
-native compilation, or an `S1` artifact.
+unfiltered suite passed 4,295 examples with zero failures, errors, or pending
+examples (natural exit 0; 320.618 seconds). The parse-only census completed as
+`Stable / Rejected / NotReady`: 277 units, 216 `Complete`, and 61
+`Unsupported` (natural exit 0; 22.522 seconds); all 319 local and 39 pinned
+require edges resolved. All 213 prior `Complete` units remain `Complete` (210
+with identical source and 3 with changed source). Three prior `Unsupported`
+units became `Complete`: `native/native_target_facts.cr`,
+`native/project_function_inventory.cr`, and
+`semantic/project_nominal_input_validator.cr`. Two units were added as
+`Unsupported`: `native/native_llvm_target_data.cr` and pinned `src/json.cr`; no
+units were removed. Suite, capture, and root live source maps match (3,102
+rows), tool identities are unchanged, all 277 live unit hashes were verified,
+and all 61 diagnostics are untruncated. The pinned formatter check passed on
+all 10 changed Crystal files, whose final hashes still match. The first
+remaining diagnostic points at `lex_macro_template_scanner.cr`, bytes
+[13936,13937) (tuple assignment inside a nested `if` under a `case` arm).
+The census did not invoke ProductCompiler or NativeSlice and does not
+establish full source closure, native compilation, or an `S1` artifact.
 
 The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/suite/logs/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/capture/logs/stdout.raw>),
-[capture source map](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/capture/sources-after.tsv>),
-[tool identities](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/capture/tools-after.json>),
-and the seven-path formatter [argv](</opt/mldata_ssd/adamas-v2/yield-pointerof-format-check-20261025-01/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/yield-pointerof-format-check-20261025-01/status.txt>).
+Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/receiver-multiassign-final-run-20261025-01/suite/logs/stdout.raw>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/receiver-multiassign-final-run-20261025-01/capture/logs/stdout.raw>),
+[capture source map](</opt/mldata_ssd/adamas-v2/receiver-multiassign-final-run-20261025-01/capture/sources-after.tsv>),
+[tool identities](</opt/mldata_ssd/adamas-v2/receiver-multiassign-final-run-20261025-01/capture/tools-after.json>),
+and formatter [argv](</opt/mldata_ssd/adamas-v2/receiver-multiassign-final-format-20261025-02/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/receiver-multiassign-final-format-20261025-02/status.txt>).
 
 ## Stage vocabulary and invariant inputs
 

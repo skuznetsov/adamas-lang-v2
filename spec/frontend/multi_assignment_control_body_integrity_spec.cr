@@ -22,6 +22,13 @@ module AdamasV2
         tree.nodes,
         source_index,
       )
+      exception_handler_owner = ExceptionHandlerOwnershipValidator.new(
+        tree.revision,
+        tree.nodes,
+        tree.root,
+        ExceptionHandlerSourceIndex.new(tree.revision),
+      )
+      exception_handler_owner.validate_ownership!(parent_index)
       membership = StatementMembershipIndex.new(
         tree.revision,
         tree.nodes,
@@ -29,6 +36,7 @@ module AdamasV2
         parent_index,
         sealed_if_members,
         prefix_loop_validator,
+        exception_handler_owner,
       )
       membership.direct_statement?(statement.ref)
     end
@@ -104,6 +112,16 @@ private def multi_assignment_control_body_assert_assignment!(
   target_nodes = statement.children[0...layout.target_count].map { |ref| tree.resolve(ref) }
   target_nodes.map(&.kind).should eq(Array.new(targets.size, AdamasV2::SyntaxNodeKind::Var))
   target_nodes.map(&.name).should eq(targets)
+  previous_target_end = statement.span.start_byte
+  target_nodes.each_with_index do |target, index|
+    target.span.validate_for!(tree.revision)
+    target.span.start_byte.should be >= previous_target_end
+    target.span.start_byte.should be > previous_target_end if index > 0
+    target.span.end_byte.should be <= layout.assignment_span.start_byte
+    source_target = String.new(tree.revision.bytes[target.span.start_byte.to_i...target.span.end_byte.to_i])
+    source_target.should eq(targets[index])
+    previous_target_end = target.span.end_byte
+  end
   statement
 end
 
@@ -254,14 +272,122 @@ describe "local multi-assignment in root control bodies" do
     multi_assignment_control_body_assert_assignment!(tree, statements.first, "left, right = 11, 12", ["left", "right"])
   end
 
-  it "does not grant local control-body membership to a receiver-bearing method" do
-    scalar_source = "class ControlBodyReceiverMethodProbe\n  def self.run : Int32\n    if true\n      1\n    end\n    0\n  end\nend\n"
-    scalar_result = multi_assignment_control_body_parse(scalar_source, "receiver-method-if-scalar-donor")
-    scalar_result.status.should eq(AdamasV2::ParseStatus::Complete), scalar_result.issue.try(&.message)
-    scalar_result.issue.should be_nil
+  it "admits a scanner-shaped tuple assignment in an explicit-receiver While body" do
+    source = "class ControlBodyReceiverMethodProbe\n  def self.scan(position, limit_byte, start_byte, lexical, template)\n    position, limit_byte = limit_byte, position\n    while position < limit_byte\n      lexical, word_finish = observe_byte(1)\n      if word_finish > position\n        position = word_finish\n      else\n        position += 1\n      end\n    end\n  end\nend\n"
+    tree = multi_assignment_control_body_complete!(source, "receiver-method-scanner-while")
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.method_body?.should be_true
+    direct_body = tree.resolve(method_body.children.first)
+    direct_statements = direct_body.kind.expressions? ? direct_body.children.map { |ref| tree.resolve(ref) } : [direct_body]
+    direct_assignment = direct_statements.find(&.kind.multi_assign?).not_nil!
+    multi_assignment_control_body_assert_assignment!(
+      tree,
+      direct_assignment,
+      "position, limit_byte = limit_byte, position",
+      ["position", "limit_byte"]
+    )
 
-    source = "class ControlBodyReceiverMethodProbe\n  def self.run : Int32\n    if true\n      left, right = 1, 2\n    end\n    0\n  end\nend\n"
-    multi_assignment_control_body_unsupported!(source, "receiver-method-if-local-multi-assignment")
+    control = tree.nodes.find do |node|
+      node.kind.while? && multi_assignment_control_body_text(tree, node).starts_with?("while position < limit_byte")
+    end.not_nil!
+    multi_assignment_control_body_direct_member?(tree, control).should be_true
+    statements = multi_assignment_control_body_statements(tree, control)
+    assignment = statements.find(&.kind.multi_assign?).not_nil!
+    multi_assignment_control_body_assert_assignment!(
+      tree,
+      assignment,
+      "lexical, word_finish = observe_byte(1)",
+      ["lexical", "word_finish"]
+    )
+    rhs = assignment.children[2..].map { |ref| tree.resolve(ref) }
+    rhs.size.should eq(1)
+    rhs.first.kind.call?.should be_true
+    multi_assignment_control_body_text(tree, rhs.first).should eq("observe_byte(1)")
+  end
+
+  it "admits a direct tuple assignment in method-tail rescue bodies" do
+    { {"def self.load", true}, {"def run", false} }.each do |header, has_receiver|
+      source = <<-CRYSTAL
+        class ReceiverMethodTailRescueProbe
+          #{header}
+            left, right = consume(
+              1,
+              2,
+            )
+          rescue error : Exception
+            0
+          end
+        end
+        CRYSTAL
+      label = has_receiver ? "self" : "receiver-free"
+      tree = multi_assignment_control_body_complete!(source, "method-tail-rescue-multiline-rhs-#{label}")
+      method = tree.nodes.find(&.kind.method_def?).not_nil!
+      if has_receiver
+        method.children.size.should eq(3)
+        tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      else
+        method.children.size.should eq(2)
+      end
+      assignment = tree.nodes.find(&.kind.multi_assign?).not_nil!
+      multi_assignment_control_body_direct_member?(tree, assignment).should be_true
+    end
+  end
+
+  it "uses the same target and binding rules for direct and nested controls in a private self method" do
+    source = "class ControlBodyReceiverMethodProbe\n  private def self.run(flag : Bool)\n    left = 1\n    right = 2\n    left, fresh = flag, fresh\n    fresh\n    if flag\n      left, right = right, left\n    end\n    unless flag\n      left, right = right, left\n    end\n    while flag\n      left, right, extra = right, left, flag\n      if flag\n        left, right = right, left\n        extra\n      end\n      flag = false\n    end\n    until flag\n      left, right = right, left\n    end\n    left\n  end\nend\n"
+    tree = multi_assignment_control_body_complete!(source, "receiver-method-control-matrix")
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    body = tree.resolve(method.children.last)
+    body.kind.method_body?.should be_true
+    content = tree.resolve(body.children.first)
+    method_statements = content.kind.expressions? ? content.children.map { |ref| tree.resolve(ref) } : [content]
+
+    direct_assignment = method_statements.find(&.kind.multi_assign?).not_nil!
+    multi_assignment_control_body_assert_assignment!(tree, direct_assignment, "left, fresh = flag, fresh", ["left", "fresh"])
+    direct_rhs = direct_assignment.children[2..].map { |ref| tree.resolve(ref) }
+    direct_rhs.map(&.kind).should eq([AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::Var])
+    direct_rhs.map(&.name).should eq(["flag", "fresh"])
+    following_fresh_read = method_statements.find do |statement|
+      statement.kind.var? && statement.name == "fresh"
+    end.not_nil!
+    following_fresh_read.name.should eq("fresh")
+
+    {
+      {AdamasV2::SyntaxNodeKind::If, "if flag", "left, right = right, left", ["left", "right"]},
+      {AdamasV2::SyntaxNodeKind::Unless, "unless flag", "left, right = right, left", ["left", "right"]},
+      {AdamasV2::SyntaxNodeKind::While, "while flag", "left, right, extra = right, left, flag", ["left", "right", "extra"]},
+      {AdamasV2::SyntaxNodeKind::Until, "until flag", "left, right = right, left", ["left", "right"]},
+    }.each do |kind, header, assignment_source, target_names|
+      control = method_statements.find do |statement|
+        statement.kind == kind && multi_assignment_control_body_text(tree, statement).starts_with?(header)
+      end.not_nil!
+      multi_assignment_control_body_direct_member?(tree, control).should be_true
+      statements = multi_assignment_control_body_statements(tree, control)
+      assignments = statements.select(&.kind.multi_assign?)
+      assignments.size.should eq(1)
+      assignment = multi_assignment_control_body_assert_assignment!(tree, assignments.first, assignment_source, target_names)
+      rhs = assignment.children[assignment.multi_assignment_layout.not_nil!.target_count..].map { |ref| tree.resolve(ref) }
+      rhs.map(&.kind).should eq(Array.new(target_names.size, AdamasV2::SyntaxNodeKind::Var))
+      expected_rhs = kind.while? ? ["right", "left", "flag"] : ["right", "left"]
+      rhs.map(&.name).should eq(expected_rhs)
+    end
+
+    while_node = method_statements.find(&.kind.while?).not_nil!
+    while_statements = multi_assignment_control_body_statements(tree, while_node)
+    nested_if = while_statements.find(&.kind.if?).not_nil!
+    multi_assignment_control_body_direct_member?(tree, nested_if).should be_true
+    nested_statements = multi_assignment_control_body_statements(tree, nested_if)
+    nested_assignment = nested_statements.find(&.kind.multi_assign?).not_nil!
+    multi_assignment_control_body_assert_assignment!(tree, nested_assignment, "left, right = right, left", ["left", "right"])
+    nested_rhs = nested_assignment.children[2..].map { |ref| tree.resolve(ref) }
+    nested_rhs.map(&.name).should eq(["right", "left"])
+    extra_read = nested_statements.find(&.kind.var?).not_nil!
+    extra_read.name.should eq("extra")
   end
 
   it "admits direct If, Unless, While, and Until members in a method body" do

@@ -229,8 +229,16 @@ module AdamasV2
       nodes.each_with_index do |node, parent|
         node.children.each { |child| parent_index[child.index.to_i32] = parent.to_i32 }
       end
-      detached_parent_indices.each { |index| parent_index[index] = -1 }
       source_index = IfChainSourceIndex.new(revision)
+      owner_root = nodes.last?.try(&.ref) || root
+      exception_handler_owner = ExceptionHandlerOwnershipValidator.new(
+        revision,
+        nodes,
+        owner_root,
+        ExceptionHandlerSourceIndex.new(revision),
+      )
+      exception_handler_owner.validate_ownership!(parent_index)
+      detached_parent_indices.each { |index| parent_index[index] = -1 }
       sealed_if_chain_members = IfChainOwnershipValidator.new(revision, nodes, source_index).validate_ownership!
       prefix_loop_source_shape_validator = PrefixLoopSourceShapeValidator.new(
         revision,
@@ -245,6 +253,7 @@ module AdamasV2
         parent_index,
         sealed_if_chain_members,
         prefix_loop_source_shape_validator,
+        exception_handler_owner,
       )
       MultiAssignmentOwnershipValidator.new(nodes, membership).validate_ownership!
     end

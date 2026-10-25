@@ -249,6 +249,7 @@ module AdamasV2
           parent_index,
           if_chain_members,
           @prefix_loop_source_shape_validator.not_nil!,
+          exception_handler_owner,
         )
         MultiAssignmentOwnershipValidator.new(@nodes, statement_membership).validate_ownership!
       end

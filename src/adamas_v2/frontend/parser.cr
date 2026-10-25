@@ -84,8 +84,13 @@ module AdamasV2
                             end
           parse_statement(context, visibility_slot, false, true)
         end,
-        ->(context : StatementContext, _slot : StatementSlot) do
-          parse_statement(context, StatementSlot::Disabled, false, true, true)
+        ->(context : StatementContext, slot : StatementSlot) do
+          receiver_slot = if slot == StatementSlot::DirectReceiverMethodBody
+                            StatementSlot::DirectReceiverMethodBody
+                          else
+                            StatementSlot::Disabled
+                          end
+          parse_statement(context, receiver_slot, false, true, true)
         end,
         proc_body_statements
       )

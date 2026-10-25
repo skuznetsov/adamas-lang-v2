@@ -27,6 +27,7 @@ module AdamasV2
     ProcLiteralBody
     BeginEnsureBody
     ExceptionBody
+    DirectReceiverMethodBody
   end
 
   private struct StatementSequence

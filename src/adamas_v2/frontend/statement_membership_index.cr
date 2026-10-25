@@ -1,7 +1,7 @@
 require "set"
 
 module AdamasV2
-  # Derives direct statement membership for validated root and receiver-free
+  # Derives direct statement membership for validated root and
   # method routes, then follows only source-owned local control bodies.
   # Callers must run syntax topology and expression source-shape validation
   # first; this index is not an independent authenticator for arbitrary graphs.
@@ -20,6 +20,7 @@ module AdamasV2
       @parent_index : Array(Int32),
       @sealed_if_chain_members : Set(NodeRef),
       @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator,
+      @exception_handler_owner : ExceptionHandlerOwnershipValidator,
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @sequence = StatementSequenceSource.new(@revision, @nodes, @layout)
@@ -107,9 +108,31 @@ module AdamasV2
         # a lexical callback boundary and is not traversed here.
         discover_child(node, 0)
         return
+      elsif node.kind.exception_handler?
+        admit_implicit_method_tail_handler_body(node) if @members.includes?(node.ref)
+        # Handler clauses remain outside statement membership. Only the
+        # authenticated protected body can extend this direct method route.
+        return
       end
 
       node.children.each_with_index { |_child, index| discover_child(node, index) }
+    end
+
+    private def admit_implicit_method_tail_handler_body(handler : SyntaxNode) : Nil
+      return unless handler.header_span.nil? && handler.end_span.nil?
+
+      handler_index = handler.ref.index.to_i32
+      method_body_index = @parent_index[handler_index]?
+      return unless method_body_index && method_body_index >= 0
+      method_body = @nodes[method_body_index]?
+      return unless method_body && method_body.kind.method_body? &&
+                    method_body.children.size == 1 && method_body.children.first == handler.ref
+
+      return unless @exception_handler_owner.authenticated_handler?(handler_index) &&
+                    @exception_handler_owner.handler_body_expression_edge?(handler_index, 0)
+
+      protected_body_ref = handler.children.first? || return
+      admit_body(handler, protected_body_ref)
     end
 
     private def admit_postfix_multi_assignment_body(node : SyntaxNode) : Nil

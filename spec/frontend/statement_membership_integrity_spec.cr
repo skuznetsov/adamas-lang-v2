@@ -84,6 +84,71 @@ private def statement_membership_method_root(
   )
 end
 
+private def statement_membership_receiver_method_fixture(
+  source : String,
+  label : String,
+  receiver_text : String,
+) : Tuple(AdamasV2::SourceRevision, Array(AdamasV2::SyntaxNode), AdamasV2::NodeRef, AdamasV2::NodeRef)
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("statement-membership-integrity", "mem://statement-membership/#{label}", "root"),
+    source.to_slice
+  )
+  builder = AdamasV2::SyntaxArenaBuilder.new(revision, AdamasV2::ParseBudget.new)
+  assignment = statement_membership_assignment(builder, revision, source)
+  receiver_start = source.index(receiver_text).not_nil!.to_i64
+  method_start = source.index("def ").not_nil!.to_i64
+  name_start = source.index("run").not_nil!.to_i64
+  name_end = name_start + "run".bytesize.to_i64
+  method_end_start = source.rindex("  end\n").not_nil!.to_i64 + 2
+  method_end_end = method_end_start + "end".bytesize.to_i64
+  class_name_start = source.index("class ").not_nil!.to_i64 + "class ".bytesize.to_i64
+  class_name_end = source.index('\n', class_name_start).not_nil!.to_i64
+  class_end_start = source.rindex("end\n").not_nil!.to_i64
+  class_end_end = class_end_start + "end".bytesize.to_i64
+  body_content = builder.node_for(assignment)
+
+  receiver = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
+    statement_membership_span(revision, receiver_start, receiver_start + "self".bytesize.to_i64),
+    value: "self"
+  )
+  signature = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodSignature,
+    statement_membership_span(revision, name_end, name_end)
+  )
+  body = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodBody,
+    body_content.span,
+    children: [assignment]
+  )
+  method = builder.append(
+    AdamasV2::SyntaxNodeKind::MethodDef,
+    statement_membership_span(revision, method_start, method_end_end),
+    name: "run",
+    children: [receiver, signature, body],
+    name_span: statement_membership_span(revision, name_start, name_end),
+    end_span: statement_membership_span(revision, method_end_start, method_end_end)
+  )
+  header = builder.append(
+    AdamasV2::SyntaxNodeKind::Path,
+    statement_membership_span(revision, class_name_start, class_name_end),
+    name: "ReceiverMethodMembershipProbe"
+  )
+  nominal_body = builder.append(
+    AdamasV2::SyntaxNodeKind::NominalBody,
+    builder.node_for(method).span,
+    children: [method]
+  )
+  root = builder.append(
+    AdamasV2::SyntaxNodeKind::ClassDef,
+    statement_membership_span(revision, 0_i64, class_end_end),
+    name: "ReceiverMethodMembershipProbe",
+    children: [header, nominal_body],
+    end_span: statement_membership_span(revision, class_end_start, class_end_end)
+  )
+  {revision, builder.nodes_snapshot, root, assignment}
+end
+
 private def statement_membership_if(
   builder : AdamasV2::SyntaxArenaBuilder,
   revision : AdamasV2::SourceRevision,
@@ -328,13 +393,21 @@ module AdamasV2
         nodes,
         source_index
       )
+      exception_handler_owner = ExceptionHandlerOwnershipValidator.new(
+        revision,
+        nodes,
+        root,
+        ExceptionHandlerSourceIndex.new(revision)
+      )
+      exception_handler_owner.validate_ownership!(parent_index)
       StatementMembershipIndex.new(
         revision,
         nodes,
         root,
         parent_index,
         sealed_if_members,
-        prefix_loop_validator
+        prefix_loop_validator,
+        exception_handler_owner
       ).direct_statement?(target)
     end
   end
@@ -381,5 +454,47 @@ describe "multi-assignment direct statement membership" do
     source = "def run\n  consume(if true\n    a, b = 1, 2\n  end)\nend\n"
     revision, nodes, root, assignment = statement_membership_fixture(source, "call-plain-if-body", "call-plain-if-body")
     AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, nodes, root, assignment).should be_true
+  end
+
+  it "admits source-owned MethodSelfReceiver bodies without admitting forged receiver corridors" do
+    source = "class ReceiverMethodMembershipProbe\n  def self.run\n    a, b = 1, 2\n  end\nend\n"
+    revision, nodes, root, assignment = statement_membership_receiver_method_fixture(source, "receiver-method", "self")
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, nodes, root, assignment).should be_true
+
+    wrong_receiver = "class ReceiverMethodMembershipProbe\n  def nope.run\n    a, b = 1, 2\n  end\nend\n"
+    revision, nodes, root, assignment = statement_membership_receiver_method_fixture(wrong_receiver, "receiver-spelling-graft", "nope")
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, nodes, root, assignment).should be_false
+
+    wrong_separator = "class ReceiverMethodMembershipProbe\n  def self:run\n    a, b = 1, 2\n  end\nend\n"
+    revision, nodes, root, assignment = statement_membership_receiver_method_fixture(wrong_separator, "receiver-separator-graft", "self")
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, nodes, root, assignment).should be_false
+  end
+
+  it "admits direct and nested statements through a private self-method declaration route" do
+    source = "class ReceiverMethodMembershipProbe\n  private def self.run(flag : Bool)\n    left, right = 1, 2\n    if flag\n      nested_left, nested_right = 3, 4\n    end\n    0\n  end\nend\n"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("statement-membership-integrity", "mem://statement-membership/private-receiver-method", "root"),
+      source.to_slice
+    )
+    result = AdamasV2::Parser.new(revision).parse
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.children.size.should eq(3)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    tree.nodes.any? do |node|
+      node.kind.visibility_modifier? && node.children == [method.ref] && node.visibility.try(&.private?) == true
+    end.should be_true
+
+    assignments = tree.nodes.select(&.kind.multi_assign?)
+    assignments.size.should eq(2)
+    assignments.each do |assignment|
+      AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(
+        revision,
+        tree.nodes,
+        tree.root,
+        assignment.ref
+      ).should be_true
+    end
   end
 end

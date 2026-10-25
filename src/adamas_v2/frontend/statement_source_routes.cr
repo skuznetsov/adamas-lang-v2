@@ -51,19 +51,27 @@ module AdamasV2
       nil
     end
 
-    # Returns direct source-ordered statements from a receiver-free method's
-    # MethodBody only when the method and every declaration owner up to the
-    # file root are source-authentic. NominalBody traversal here proves the
-    # enclosing route; it does not admit arbitrary nominal-body members.
+    # Returns direct source-ordered statements from a method's MethodBody only
+    # when its receiver shape and every declaration owner up to the file root
+    # are source-authentic. NominalBody traversal proves the enclosing route;
+    # it does not admit arbitrary nominal-body members.
     def method_body_members(method_index : Int32, parent_index : Array(Int32)) : Array(NodeRef)?
       return nil unless valid_parent_index?(parent_index)
       method = node_at(method_index)
-      return nil unless method && method.kind.method_def? && method.children.size == 2
+      return nil unless method && method.kind.method_def? && (method.children.size == 2 || method.children.size == 3)
 
-      signature = child_of(method, 0, method_index, parent_index)
-      body = child_of(method, 1, method_index, parent_index)
+      receiver = nil.as(SyntaxNode?)
+      signature_slot = 0
+      if method.children.size == 3
+        receiver = child_of(method, 0, method_index, parent_index)
+        return nil unless receiver && receiver.kind.method_self_receiver?
+        signature_slot = 1
+      end
+
+      signature = child_of(method, signature_slot, method_index, parent_index)
+      body = child_of(method, signature_slot + 1, method_index, parent_index)
       return nil unless signature && signature.kind.method_signature? && body && body.kind.method_body?
-      return nil unless valid_receiver_free_method_source?(method, signature, body)
+      return nil unless valid_method_body_source?(method, receiver, signature, body)
 
       members = method_body_content_members(body, parent_index)
       return nil unless members
@@ -105,7 +113,12 @@ module AdamasV2
       nil
     end
 
-    private def valid_receiver_free_method_source?(method : SyntaxNode, signature : SyntaxNode, body : SyntaxNode) : Bool
+    private def valid_method_body_source?(
+      method : SyntaxNode,
+      receiver : SyntaxNode?,
+      signature : SyntaxNode,
+      body : SyntaxNode,
+    ) : Bool
       name = method.name
       name_span = method.name_span
       ending = method.end_span
@@ -114,6 +127,7 @@ module AdamasV2
       method.span.validate_for!(@revision)
       signature.span.validate_for!(@revision)
       body.span.validate_for!(@revision)
+      receiver.try(&.span.validate_for!(@revision))
       name_span.validate_for!(@revision)
       ending.validate_for!(@revision)
       return false unless @layout.span_matches_at?(method.span.start_byte, "def") &&
@@ -122,7 +136,18 @@ module AdamasV2
                           method.span.end_byte == ending.end_byte &&
                           @layout.span_matches_at?(method.span.end_byte - 3, "end")
 
-      name_start = @layout.skip_syntax_trivia(method.span.start_byte + 3, name_span.start_byte)
+      name_start = if receiver
+                     return false unless receiver.kind.method_self_receiver? &&
+                                         @layout.span_matches?(receiver.span, "self")
+                     receiver_start = @layout.skip_syntax_trivia(method.span.start_byte + 3, receiver.span.start_byte)
+                     return false unless receiver_start == receiver.span.start_byte
+                     dot = @layout.skip_syntax_trivia(receiver.span.end_byte, name_span.start_byte)
+                     return false unless dot && dot < name_span.start_byte &&
+                                         @revision.byte_at(dot) == '.'.ord.to_u8
+                     @layout.skip_syntax_trivia(dot + 1, name_span.start_byte)
+                   else
+                     @layout.skip_syntax_trivia(method.span.start_byte + 3, name_span.start_byte)
+                   end
       return false unless name_start == name_span.start_byte &&
                           name_span.start_byte < name_span.end_byte &&
                           name_span.end_byte <= signature.span.start_byte &&

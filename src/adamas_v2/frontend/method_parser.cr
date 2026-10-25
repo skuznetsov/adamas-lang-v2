@@ -70,7 +70,7 @@ module AdamasV2
                               else
                                 false
                               end
-        statement_slot = receiver_ref ? StatementSlot::Disabled : StatementSlot::DirectMethodBody
+        statement_slot = receiver_ref ? StatementSlot::DirectReceiverMethodBody : StatementSlot::DirectMethodBody
         parse_method_definition(keyword, name, receiver_ref, signature, statements, statement_slot, self_case_candidate, context)
       end
     end
