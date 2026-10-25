@@ -59,6 +59,9 @@ module AdamasV2
       authenticated
     end
 
+    # This walk composes structural expression edges only. ParseSession uses it
+    # to pre-admit parser-built nodes; SyntaxTree validation separately checks
+    # source spans, control shape, and branch/loop ownership before publication.
     private def root_route_error?(application_index : Int32, parent_index : Array(Int32)) : String?
       current_index = application_index
       loop do
@@ -108,6 +111,21 @@ module AdamasV2
         when .expressions?
           unless slot >= 0
             return "GenericApplication Expressions edge must be a statement slot"
+          end
+          current_index = owner_index
+        when .expressions_paren?
+          unless owner.children.size == 1 && slot == 0
+            return "GenericApplication ExpressionsParen edge must be its exact expression child"
+          end
+          current_index = owner_index
+        when .if?, .unless?
+          unless owner.children.size == 3 && slot >= 0 && slot < 3
+            return "GenericApplication If/Unless edge must be its exact condition, then, or else slot"
+          end
+          current_index = owner_index
+        when .while?, .until?
+          unless owner.children.size == 2 && slot >= 0 && slot < 2
+            return "GenericApplication While/Until edge must be its exact condition or body slot"
           end
           current_index = owner_index
         when .exception_handler?, .rescue_arm?, .exception_else_arm?, .exception_ensure_arm?

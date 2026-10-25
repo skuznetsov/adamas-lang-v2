@@ -747,6 +747,15 @@ numeric/splat/tuple atoms and other unimplemented type forms remain
 Unsupported; malformed measured common forms are Rejected. No declaration,
 header, owner, or standalone Generic/Grouped/Union root form was added.
 
+GenericApplication ownership may cross source-shaped If/Unless condition, then,
+and else children; While/Until condition and body children; and the single child
+of a parenthesized Expressions node. `elsif` remains an If nested in the prior
+If's else child. This ancestry walk is structural only: existing source-layout,
+parentage, and IfChain validation authenticate those edges. See the [focused
+ownership regressions](../spec/frontend/generic_application_control_owner_spec.cr)
+and [current parse-only census](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
+Other control and owner forms remain outside this boundary.
+
 The duplicate generic/composition owner-permission passes were removed. Common
 type children are checked against actual syntactic slots using the existing
 parent index; declaration owner proofs, defaults, source geometry and exact

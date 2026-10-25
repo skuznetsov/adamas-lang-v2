@@ -19,22 +19,23 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 
 The `2026-10-24` anchor is retained as an alias for this current capture. On the
 verified working snapshot, the pinned Crystal 1.21.1 unfiltered suite passed
-4,178 examples with zero failures, errors, or pending examples (natural exit
-0). Its before/after maps matched across 1,393 allowed `.cr` inputs (SHA-256
-`1f0dd5775c19ff2e0188fdb216eb764062a96f18217eadfe90df579a40d4b37c`). The
+4,183 examples with zero failures, errors, or pending examples (natural exit
+0). Its before/after maps matched across 1,394 allowed `.cr` inputs (SHA-256
+`6c54d65bb0b87a48b753b7048e6c9d8af5789111d4f185f4b4303db8bd5f713f`). The
 fresh parse-only census completed normally with `Stable / Rejected / NotReady`:
-263 units, 188 `Complete`, and 75 `Unsupported`; all 279 local and 27 pinned
-require edges resolved. All 181 baseline and 182 prior-capture `Complete`
-units remain `Complete`, and all 263 captured source-unit identities matched
-the live files. The first remaining diagnostic is `sync/mu.cr` bytes
-[8004,8038): `GenericApplication is outside the admitted expression owner
-corridor`. This census did not invoke ProductCompiler or NativeSlice; it does
-not establish full source closure, native compilation, or an `S1` artifact.
+263 units, 189 `Complete`, and 74 `Unsupported`; all 279 local and 27 pinned
+require edges resolved. All 188 prior-capture `Complete` units remain
+`Complete`, and all 263 captured source-unit identities matched the live files.
+The first remaining diagnostic is the `Pointer(MU)` `GenericApplication` in a
+`PropertyWrite` RHS at `sync/mu.cr` bytes [12526,12537): the call edge is outside
+the measured receiver or positional argument slots. This census did not invoke
+ProductCompiler or NativeSlice; it does not establish full source closure,
+native compilation, or an `S1` artifact.
 
-Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/receiver-property-assignment-final-verification-20261025-02/full-suite-final-02/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/receiver-property-assignment-final-verification-20261025-02/source-capture-final-02/stdout.json>),
-[source-after map](</opt/mldata_ssd/adamas-v2/receiver-property-assignment-final-verification-20261025-02/source-after.tsv>),
-and [input identities](</opt/mldata_ssd/adamas-v2/receiver-property-assignment-final-verification-20261025-02/inputs-before.tsv>).
+Evidence: [full-suite stdout](</opt/mldata_ssd/adamas-v2/generic-application-control-final-verification-20261025-01/full-suite/stdout.raw>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/generic-application-control-final-verification-20261025-01/source-capture/stdout.json>),
+[source-after map](</opt/mldata_ssd/adamas-v2/generic-application-control-final-verification-20261025-01/inputs-after.tsv>),
+and [tool input identities](</opt/mldata_ssd/adamas-v2/generic-application-control-final-verification-20261025-01/tool-inputs-after.tsv>).
 Adjacent run files retain argv, cwd, explicit environment overrides, stderr,
 and natural exit status.
 Earlier V50-V53 captures remain historical records in local Git history and
