@@ -2029,64 +2029,32 @@ scalar-entry work is described below.
 
 ## Shared scalar-assignment entry
 
-Status: **VERIFIED within characterized assignment-entry preservation and
-selected AST-comparison scope.** The shared scalar `=` production is in
-`PlainAssignmentParser`. Migrated `ParserRun` statement, `if`, `while`, and
-`case` paths enter through `ExpressionParser.parse_inner`; the thin
-`ExpressionParser.parse_plain_assignment` facade remains for nominal-member
-local and CVar initializer consumers and delegates to the same production.
-Target ownership and caller-specific RHS policy remain with those consumers.
+Status: **VERIFIED within the shared parser and source-binding regression scope**.
+Scalar `=` uses `PlainAssignmentParser`; target ownership and RHS policy remain
+with their existing callers. Outside a `def`, ordinary `@field = rhs` hides
+ambient `Bound` locals while retaining active `Initializing` entries, restores
+the outer bindings, and creates no local for the target. Methods/functions keep
+their existing behavior. Typed `@field : T = rhs` remains on its separate
+ambient `TypeDeclaration` path, including its existing RHS local binding.
+The root-local RHS adapter applies only to its current parse invocation;
+grouped and MultiAssign RHS do not inherit it. Compound, ClassVariable, and
+Path scope rules retain their existing behavior.
 
-In the current implementation, the root-local RHS adapter is selected for
-that parse invocation and is not passed into recursive parsing. The legacy
-method IVar callback is independently selected per invocation where its
-existing caller permits it. Grouped and MultiAssign RHS do not inherit the
-root-local adapter. These callback choices, the Begin/rescue typed-local and
-owner/slot guards, and the CVar/index refusals describe this implementation;
-they are not Crystal language restrictions or permanent grammar policy.
-Broader value contexts belong in separately tested changes.
-
-The current characterization admits direct Proc and method CallBlock Begin
-assignments while nested/grouped and other method statement forms remain
-Unsupported. Plain `case item = value if enabled` has an Assign subject whose
-RHS is an If; grouped `case (item = value) if enabled` has an If subject
-containing the grouped Assign. This refactor preserves those measured outcomes
-and shape distinctions; they are not permanent grammar limits.
-
-Format-04 checked four exact Crystal paths without changes. The focused
-public-Parser characterization passed 10 examples and the unfiltered
-`scripts/test.py` suite passed 3,162 examples, both with zero failures, errors,
-or pending examples. The [full result](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T163207Z-3772448c/result.json>)
-and [root audit](</Volumes/Nata's Data/MLData/adamas-v2/common-assignment-entry-20261022-01/runs/20261022T163207Z-3772448c/root-audit.json>)
-record that run. The bounded [WholeAST runner](../scripts/run_whole_ast_differential.py)
-returned controlled exit 1: 161 normalized matches, 24 distinct both-refused
-rows, 16 incomparable rows, one `unsupported_gap`, and no AST mismatch. All
-202 complete Pin/candidate records (including diagnostics) and comparator
-outcomes match the preceding corpus, and its 74 self-tests passed; see
-the [receipt](</opt/mldata_ssd/adamas-v2/whole-ast-diff-hxesj0q4/receipt.json>)
-and [root audit](</opt/mldata_ssd/adamas-v2/whole-ast-diff-hxesj0q4/root-audit.json>).
-Root adversary review was ROBUST within this preservation scope. The strongest
-falsifier is an adapter leaking into a nested/foreign host, changing a
-wrapper's AST, or moving local initialization after RHS parsing. Roll back
-the three-source parser integration as a unit; retain the characterization as
-a preservation requirement. Refresh this evidence when parser/validator, source,
-spec/fixtures, runner/normalizer/manifest, or pinned compiler inputs change.
-This does not claim new source coverage, complete Pin AST parity, native
-execution, or S1/bootstrap progress. The earlier 197-unit source capture
-(64 Complete / 133 Unsupported) predates these inputs and is historical.
-
-Re-run the DoD with the pinned Python 3.12 launcher, replacing these path
-placeholders with fresh owned locations:
+The key falsifier is `seed = @field = seed`: completed locals must be hidden
+without erasing the active initialization barrier. **DoD:** the pinned focused
+binding spec (10 examples) and unfiltered suite (4,210 examples) both passed
+with natural rc 0: [focused output](</opt/mldata_ssd/adamas-v2/ivar-assignment-rhs-focus-20261025-Oah6Hu/logs/stdout.raw>),
+[full-suite output](</opt/mldata_ssd/adamas-v2/ivar-rhs-scope-final-run-20261025-01/suite/logs/stdout.raw>).
+Re-run with the pinned Crystal using:
 
 ```sh
-env -u SPEC_SPLIT /opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/test.py --crystal PINNED_CRYSTAL --temp-root PATH_TO_OWNED_SCRATCH -- --error-trace
-/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/run_whole_ast_differential.py --crystal PINNED_CRYSTAL --temp-root PATH_TO_OWNED_SSD_DIR
+python3.12 -I -B -S scripts/test.py --crystal PIN --temp-root SSD -- spec/frontend/instance_variable_assignment_binding_spec.cr
 ```
 
-The suite must report 3,162 examples with zero failures/errors/pending; the
-WholeAST run must preserve the 202 row outcomes and report no AST mismatch.
-Both receipts must show unchanged declared inputs and completed owned-runtime
-cleanup.
+Omit the spec path for the unfiltered suite.
+Refresh after changes to parser/binding validators, specs, source inputs, or
+the pinned compiler. Roll back parser scope and nominal/proc binding replay
+together. No runtime or native-execution claim is implied.
 
 ### Discard assignment target
 

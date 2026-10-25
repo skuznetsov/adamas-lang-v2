@@ -747,6 +747,23 @@ module AdamasV2
       end
     end
 
+    # An ordinary instance-variable assignment outside a def evaluates its
+    # RHS without ambient locals, but an enclosing local assignment remains
+    # initializing until its RHS completes. Keep only those barriers while
+    # parsing the nested RHS, then restore the complete outer scope.
+    def with_isolated_instance_variable_assignment_rhs(&block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = {} of String => ParseBindingState
+      outer_bindings.each do |name, state|
+        @bindings[name] = state if state == ParseBindingState::Initializing
+      end
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
     def with_proc_literal_binding_scope(parameter_names : Array(String), &block : -> T) : T forall T
       outer_bindings = @bindings
       @bindings = @bindings.dup

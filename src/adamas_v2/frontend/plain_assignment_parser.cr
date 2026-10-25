@@ -74,7 +74,13 @@ module AdamasV2
       @transfer_entry_guard.reject_leading_transfer!(context, "assignment RHS")
 
       value = @session.with_nesting(assignment.span, "assignment RHS") do
-        yield target, assignment, context
+        if target.kind.instance_variable? && !@session.definition_scope?
+          @session.with_isolated_instance_variable_assignment_rhs do
+            yield target, assignment, context
+          end
+        else
+          yield target, assignment, context
+        end
       end
       bind_local!(target)
 

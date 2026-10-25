@@ -242,6 +242,12 @@ module AdamasV2
         else
           walk_source(value)
         end
+      when .instance_variable?
+        if @method_depth == 0 && @function_depth == 0
+          with_isolated_instance_variable_assignment_bindings { walk_source(value) }
+        else
+          walk_source(value)
+        end
       else
         walk_source(value)
       end
@@ -822,6 +828,19 @@ module AdamasV2
     private def with_empty_bindings(&block : -> T) : T forall T
       outer = @bindings
       @bindings = {} of String => ProcLiteralBindingState
+      begin
+        yield
+      ensure
+        @bindings = outer
+      end
+    end
+
+    private def with_isolated_instance_variable_assignment_bindings(&block : -> T) : T forall T
+      outer = @bindings
+      @bindings = {} of String => ProcLiteralBindingState
+      outer.each do |name, state|
+        @bindings[name] = state if state == ProcLiteralBindingState::Initializing
+      end
       begin
         yield
       ensure

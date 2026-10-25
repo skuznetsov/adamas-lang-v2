@@ -46,6 +46,8 @@ module AdamasV2
             walk_top_level(value)
           elsif target.kind.class_variable? || target.kind.path?
             with_empty_bindings { walk_top_level(value) }
+          elsif target.kind.instance_variable?
+            with_isolated_instance_variable_assignment_bindings { walk_top_level(value) }
           end
         end
       when .op_assign?
@@ -237,6 +239,8 @@ module AdamasV2
         process_local_assignment(target, value, macro_names)
       when .class_variable?, .path?
         with_empty_bindings { walk_expression(value, macro_names) }
+      when .instance_variable?
+        with_isolated_instance_variable_assignment_bindings { walk_expression(value, macro_names) }
       else
         # Declaration-owned targets are not local reads; the RHS still shares
         # the surrounding lexical context unless its owner clears that scope.
@@ -372,6 +376,19 @@ module AdamasV2
     private def with_empty_bindings(&block : -> T) : T forall T
       outer_bindings = @bindings
       @bindings = {} of String => NominalBodyBindingState
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
+    private def with_isolated_instance_variable_assignment_bindings(&block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = {} of String => NominalBodyBindingState
+      outer_bindings.each do |name, state|
+        @bindings[name] = state if state == NominalBodyBindingState::Initializing
+      end
       begin
         yield
       ensure
