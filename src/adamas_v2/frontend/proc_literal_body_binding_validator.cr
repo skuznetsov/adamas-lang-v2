@@ -102,6 +102,10 @@ module AdamasV2
         walk_typed_local_declaration(node)
       when .type_declaration?
         walk_type_declaration_initializer(node)
+      when .type_alias?
+        walk_proc_type_syntax(last_child(node), "TypeAlias binding: ")
+      when .type_of?
+        walk_proc_expression(node)
       when .call_with_block?
         if method_body_brace_route?(node)
           walk_method_body_brace_call_block(node)
@@ -213,13 +217,15 @@ module AdamasV2
         when CallForm::NominalProperty
           walk_property_arguments(member)
         when CallForm::ImplicitArguments
-          # Getter command arguments are declaration targets, not local reads.
+          walk_implicit_argument_type_slots(member)
         else
           walk_source(member)
         end
       when .type_declaration?
         walk_type_declaration_initializer(member)
-      when .class_variable?, .instance_variable?, .enum_def?, .type_alias?
+      when .type_alias?
+        walk_proc_type_syntax(last_child(member), "TypeAlias binding: ")
+      when .class_variable?, .instance_variable?, .enum_def?
         # Declaration-owned names/types are not lexical value reads.
       else
         walk_source(member)
@@ -277,6 +283,8 @@ module AdamasV2
       previous = @bindings[name]?
       raise ArgumentError.new("Typed local binding: local #{name} is still initializing") if previous == ProcLiteralBindingState::Initializing
 
+      walk_proc_type_syntax(node_for(declaration.children[1]), "Typed local binding: ")
+
       if declaration.children.size == 3
         # The initializer is evaluated before a fresh binding is installed.
         # An earlier binding remains visible while a same-name declaration is
@@ -290,11 +298,33 @@ module AdamasV2
     end
 
     private def walk_type_declaration_initializer(declaration : SyntaxNode) : Nil
-      return unless declaration.children.size == 3
+      return unless declaration.children.size.in?(2, 3)
 
-      # The target and type are declaration slots. Only the optional default
-      # initializer can contain lexical value reads.
-      walk_source(node_for(declaration.children.last))
+      walk_proc_type_syntax(node_for(declaration.children[1]), "TypeDeclaration binding: ")
+      walk_source(node_for(declaration.children[2])) if declaration.children.size == 3
+    end
+
+    private def walk_implicit_argument_type_slots(call : SyntaxNode) : Nil
+      call.children.each do |argument_ref|
+        argument = node_for(argument_ref)
+        if argument.kind.type_declaration? && argument.children.size >= 2
+          walk_proc_type_syntax(node_for(argument.children[1]), "Implicit argument type binding: ")
+        end
+      end
+    end
+
+    private def walk_proc_type_syntax(
+      node : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
+      case node.kind
+      when .type_of?
+        walk_proc_expression(node, diagnostic_prefix)
+      when .nilable_type?, .union_type?, .grouped_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+        node.children.each { |child| walk_proc_type_syntax(node_for(child), diagnostic_prefix) }
+      when .generic_type?
+        node.children.skip(1).each { |child| walk_proc_type_syntax(node_for(child), diagnostic_prefix) }
+      end
     end
 
     private def walk_property_arguments(call : SyntaxNode) : Nil
@@ -319,16 +349,30 @@ module AdamasV2
       begin
         signature = method.children.find { |ref| node_for(ref).kind.method_signature? }
         if signature
-          node_for(signature.not_nil!).children.each do |parameter_ref|
+          signature_node = node_for(signature.not_nil!)
+          signature_node.children.each do |parameter_ref|
             parameter = node_for(parameter_ref)
             case parameter.kind
             when .method_parameter?, .instance_variable_parameter?, .method_block_parameter?
+              restriction = parameter.children.find do |child|
+                !node_for(child).kind.parameter_default?
+              end
+              if restriction
+                restriction_node = node_for(restriction.not_nil!)
+                if type_syntax_kind?(restriction_node.kind)
+                  walk_proc_type_syntax(restriction_node, "Method signature binding: ")
+                end
+              end
               default = parameter.children.find { |child| node_for(child).kind.parameter_default? }
               walk_source(node_for(node_for(default.not_nil!).children.first)) if default
               bind_parameter(parameter.name)
-            else
-              # Parameter types, return types, and keyword separators carry no
-              # value bindings.
+            end
+          end
+          signature_node.children.each do |child_ref|
+            child = node_for(child_ref)
+            if !child.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
+                 SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::MethodKeywordSeparator) && type_syntax_kind?(child.kind)
+              walk_proc_type_syntax(child, "Method signature binding: ")
             end
           end
         end
@@ -355,9 +399,19 @@ module AdamasV2
       begin
         signature = function.children.first?
         if signature
-          node_for(signature).children.each do |parameter_ref|
+          signature_node = node_for(signature)
+          signature_node.children.each do |parameter_ref|
             parameter = node_for(parameter_ref)
-            bind_parameter(parameter.name) if parameter.kind.parameter?
+            if parameter.kind.parameter?
+              if type = parameter.children.first?
+                walk_proc_type_syntax(node_for(type), "Function signature binding: ")
+              end
+              bind_parameter(parameter.name)
+            end
+          end
+          if result_type = signature_node.children.last?
+            result = node_for(result_type)
+            walk_proc_type_syntax(result, "Function signature binding: ") if type_syntax_kind?(result.kind)
           end
         end
         body_ref = function.children.last?
@@ -475,11 +529,14 @@ module AdamasV2
 
       outer = @bindings
       @bindings = @bindings.dup
-      proc_literal.children[1...-1].each do |parameter_ref|
-        parameter = node_for(parameter_ref)
-        @bindings[parameter.name.not_nil!] = ProcLiteralBindingState::Bound if parameter.kind.proc_literal_parameter?
-      end
       begin
+        proc_literal.children[1...-1].each do |parameter_ref|
+          parameter = node_for(parameter_ref)
+          if parameter.kind.proc_literal_parameter?
+            walk_proc_type_syntax(node_for(parameter.children.first), "Proc parameter binding: ")
+            @bindings[parameter.name.not_nil!] = ProcLiteralBindingState::Bound
+          end
+        end
         body.children.each { |statement_ref| walk_proc_statement(node_for(statement_ref)) }
       ensure
         @bindings = outer
@@ -605,17 +662,29 @@ module AdamasV2
         else
           node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
         end
+      when .assign?
+        walk_proc_statement(node, diagnostic_prefix)
       when .call_with_block?
         walk_proc_call_with_block(node, diagnostic_prefix)
+      when .type_of?
+        with_copied_bindings do
+          node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
+        end
+      when .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+        walk_proc_type_syntax(node, diagnostic_prefix)
       when .if?, .unless?
         walk_proc_if_control(node, diagnostic_prefix)
       when .typed_local_declaration?
         walk_proc_typed_local_declaration(node, diagnostic_prefix)
+      when .type_declaration?
+        walk_type_declaration_initializer(node)
+      when .type_alias?
+        walk_proc_type_syntax(last_child(node), diagnostic_prefix)
       when .exception_handler?
         walk_proc_exception_handler(node, diagnostic_prefix)
       when .begin_expression?
         walk_proc_begin_expression(node, diagnostic_prefix)
-      when .path?, .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .type_parameter?, .type_parameter_list?, .forall_type_parameter_list?
+      when .path?, .type_parameter?, .type_parameter_list?, .forall_type_parameter_list?
         # Type operands are not lexical value reads.
       else
         node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
@@ -658,6 +727,8 @@ module AdamasV2
         raise ArgumentError.new("#{diagnostic_prefix}local #{name} is still initializing")
       end
 
+      walk_proc_type_syntax(node_for(declaration.children[1]), diagnostic_prefix)
+
       if declaration.children.size == 3
         walk_proc_expression(node_for(declaration.children[2]), diagnostic_prefix)
       end
@@ -676,6 +747,12 @@ module AdamasV2
 
     private def direct_argument_value_root?(target : SyntaxNode) : Bool
       @argument_value_roots.includes_source_start?(target.span.start_byte)
+    end
+
+    private def type_syntax_kind?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::ProcType,
+        SyntaxNodeKind::ProcTypeInputs, SyntaxNodeKind::TypeOf)
     end
 
     private def build_parent_index : Array(Int32)
@@ -736,6 +813,8 @@ module AdamasV2
     end
 
     private def validate_local_read!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : Nil
+      return if node.name == "self" && @layout.span_matches?(node.span, "self")
+
       name = local_name!(node, diagnostic_prefix)
       case @bindings[name]?
       when ProcLiteralBindingState::Bound

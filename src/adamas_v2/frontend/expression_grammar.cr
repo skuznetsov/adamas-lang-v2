@@ -20,7 +20,7 @@ module AdamasV2
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
         SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::Yield,
-        SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef)
+        SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef, SyntaxNodeKind::TypeOf)
     end
 
     def self.call_argument_kind?(kind : SyntaxNodeKind) : Bool

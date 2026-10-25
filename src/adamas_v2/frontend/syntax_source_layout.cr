@@ -458,7 +458,7 @@ module AdamasV2
                           keyword_matches_at?(node.span.start_byte, "alias")
       return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1
       return false unless value.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-                            SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+                            SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
 
       keyword_end = node.span.start_byte + "alias".bytesize
       name_start = skip_horizontal_only(keyword_end, name.span.start_byte)

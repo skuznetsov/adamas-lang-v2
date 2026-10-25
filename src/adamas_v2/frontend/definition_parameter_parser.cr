@@ -353,7 +353,7 @@ module AdamasV2
         end
         result
       else
-        @expressions.parse_type("method parameter")
+        @expressions.parse_type("method parameter", StatementContext::MethodBody)
       end
     end
 

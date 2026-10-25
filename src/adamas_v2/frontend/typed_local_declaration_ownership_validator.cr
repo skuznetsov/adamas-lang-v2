@@ -20,7 +20,7 @@ module AdamasV2
       end
       type = @nodes[refs[1].index.to_i32]
       valid = type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
       unless valid
         raise ArgumentError.new("TypedLocalDeclaration type must be a recursive type")
       end

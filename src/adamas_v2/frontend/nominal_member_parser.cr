@@ -27,7 +27,7 @@ module AdamasV2
       owner_kind : NominalBodyOwnerKind,
     ) : NodeRef
       if token.kind.keyword? && token.value == "alias"
-        return parse_type_alias(token)
+        return parse_type_alias(token, StatementContext::NominalBody)
       end
 
       if token.kind.keyword? && token.value == "macro"
@@ -233,7 +233,7 @@ module AdamasV2
         unless context.top_level? || context.nominal_body?
           @session.unsupported(keyword.span, "visible type aliases are supported only at the root or in nominal bodies")
         end
-        alias_node = parse_type_alias(declaration)
+        alias_node = parse_type_alias(declaration, context)
         return @session.append(
           SyntaxNodeKind::VisibilityModifier,
           @session.source_span(keyword.span.start_byte, @session.span_for(alias_node).end_byte),
@@ -315,14 +315,14 @@ module AdamasV2
       end
     end
 
-    def parse_type_alias(keyword : ParseToken) : NodeRef
-      @type_aliases.parse(keyword)
+    def parse_type_alias(keyword : ParseToken, context : StatementContext = StatementContext::TopLevel) : NodeRef
+      @type_aliases.parse(keyword, context)
     end
 
     private def parse_include(keyword : ParseToken) : NodeRef
       @session.consume_item
       @session.skip_horizontal_space
-      target = @expressions.parse_path_or_generic_target("include target")
+      target = @expressions.parse_path_or_generic_target("include target", StatementContext::NominalBody)
       target_node = @session.node_for(target)
       @session.append(
         SyntaxNodeKind::Include,
@@ -342,7 +342,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      path = @expressions.parse_type("instance-variable")
+      path = @expressions.parse_type("instance-variable", StatementContext::NominalBody)
       target = @session.append(SyntaxNodeKind::InstanceVariable, variable.span, name: variable.value)
       initializer = if assignment = @session.current_token
                       if assignment.kind.assign?
@@ -451,7 +451,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      type = @expressions.parse_type("getter")
+      type = @expressions.parse_type("getter", StatementContext::NominalBody)
       type_span = @session.span_for(type)
       target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
       declaration = @session.append(

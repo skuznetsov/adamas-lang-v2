@@ -225,7 +225,7 @@ module AdamasV2
 
     private def valid_proc_parameter_type?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
     end
 
     private def valid_parameter_type_gap?(name_span : SourceSpan, restriction_span : SourceSpan) : Bool

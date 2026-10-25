@@ -357,6 +357,9 @@ module AdamasV2
 
     def aggregate_revision_refusal : String?
       @tree.nodes.each do |node|
+        if node.kind.type_of?
+          return "native macro admission cannot model compile-time TypeOf operands"
+        end
         next if callable_ancestor?(node.ref)
         if node.kind.call? || node.kind.call_with_block?
           if nominal_owner_for_call(node.ref)
@@ -414,6 +417,9 @@ module AdamasV2
     # effects that may not have emitted an inventory Unknown.
     def aggregate_project_tree_refusal : String?
       @tree.nodes.each do |node|
+        if node.kind.type_of?
+          return "native macro admission cannot model compile-time TypeOf operands"
+        end
         next if callable_ancestor?(node.ref)
         if node.kind.call? || node.kind.call_with_block?
           if nominal_owner_for_call(node.ref)
@@ -513,6 +519,7 @@ module AdamasV2
     private def declaration_effect_node?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Include, SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef,
+        SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::TypeAlias,
         SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::ModuleDef,
         SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,

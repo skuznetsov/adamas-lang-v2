@@ -5,15 +5,34 @@ module AdamasV2
   private class TypeParser
     @session : ParseSession
     @paths : PathParser
+    @type_of : TypeOfParser
+    @statement_context_provider : Proc(StatementContext)
+    @expression_context_provider : Proc(ExpressionParseContext)
+    @active_statement_context : StatementContext?
+    @active_expression_parse_context : ExpressionParseContext?
     @layout : SyntaxSourceLayout
 
-    def initialize(@session : ParseSession, @paths : PathParser)
+    def initialize(
+      @session : ParseSession,
+      @paths : PathParser,
+      @type_of : TypeOfParser,
+      @statement_context_provider : Proc(StatementContext),
+      @expression_context_provider : Proc(ExpressionParseContext),
+    )
+      @active_statement_context = nil
+      @active_expression_parse_context = nil
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
-    def parse(description : String) : NodeRef
-      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        parse_scoped(description)
+    def parse(
+      description : String,
+      context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
+    ) : NodeRef
+      with_typeof_context(context, expression_parse_context) do
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          parse_scoped(description)
+        end
       end
     end
 
@@ -21,55 +40,65 @@ module AdamasV2
     # the enclosing expression has a live ternary delimiter, at its colon.
     # Nested and annotation types continue to use the strict parse entry above.
     def parse_expression_owned_type(description : String) : NodeRef
-      @session.with_scan_decision(LexScanDecision::ExpressionTypeSyntax) do
-        parse_scoped(description, allow_expression_or: true)
+      with_typeof_context(nil, nil) do
+        @session.with_scan_decision(LexScanDecision::ExpressionTypeSyntax) do
+          parse_scoped(description, allow_expression_or: true)
+        end
       end
     end
 
     # Include accepts one Path or adjacent generic application as its root
     # target. Keep this narrower than annotation parsing: no grouped,
     # nullable, or union root can enter through this shared atom production.
-    def parse_path_or_generic_target(description : String) : NodeRef
-      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        item = @session.current_item
-        token = item.as?(ParseToken)
-        unless token && (token.kind.constant? || token.kind.double_colon?)
-          @session.unsupported(item ? item.span : @session.eof_span,
-            "#{description} must begin with a constant path")
-        end
+    def parse_path_or_generic_target(
+      description : String,
+      context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
+    ) : NodeRef
+      with_typeof_context(context, expression_parse_context) do
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          item = @session.current_item
+          token = item.as?(ParseToken)
+          unless token && (token.kind.constant? || token.kind.double_colon?)
+            @session.unsupported(item ? item.span : @session.eof_span,
+              "#{description} must begin with a constant path")
+          end
 
-        target = parse_atom(description)
-        unless @session.node_for(target).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType)
-          @session.unsupported(@session.span_for(target), "#{description} must be a Path or GenericType")
+          target = parse_atom(description)
+          unless @session.node_for(target).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType)
+            @session.unsupported(@session.span_for(target), "#{description} must be a Path or GenericType")
+          end
+          target
         end
-        target
       end
     end
 
     # Value expressions retain a distinct root kind while sharing recursive
     # type-argument syntax.
     def parse_value_application(base : NodeRef) : NodeRef
-      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        base_node = @session.node_for(base)
-        unless base_node.kind.path? && !base_node.path_is_absolute
-          @session.unsupported(base_node.span, "generic value applications require a relative constant Path base")
-        end
+      with_typeof_context(nil, nil) do
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          base_node = @session.node_for(base)
+          unless base_node.kind.path? && !base_node.path_is_absolute
+            @session.unsupported(base_node.span, "generic value applications require a relative constant Path base")
+          end
 
-        opener = @session.current_token
-        unless opener && opener.kind.left_paren?
-          return base
-        end
+          opener = @session.current_token
+          unless opener && opener.kind.left_paren?
+            return base
+          end
 
-        base_span = @session.span_for(base)
-        unless base_span.end_byte == opener.span.start_byte
-          @session.reject(
-            opener.span,
-            ParseIssueCode::UnexpectedToken,
-            "generic value opener must be adjacent to its path"
-          )
-        end
+          base_span = @session.span_for(base)
+          unless base_span.end_byte == opener.span.start_byte
+            @session.reject(
+              opener.span,
+              ParseIssueCode::UnexpectedToken,
+              "generic value opener must be adjacent to its path"
+            )
+          end
 
-        parse_generic(base, opener, SyntaxNodeKind::GenericApplication)
+          parse_generic(base, opener, SyntaxNodeKind::GenericApplication)
+        end
       end
     end
 
@@ -78,23 +107,25 @@ module AdamasV2
     # grouped or generic type opens its own delimiter, that delimiter owns
     # whitespace inside it in either call form.
     def parse_is_a_target(parenthesized : Bool = false) : NodeRef
-      @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        skip_scoped_type_trivia(parenthesized)
-        first = @session.current_item
-        token = first.as?(ParseToken)
-        unless token && (token.kind.constant? || token.kind.double_colon? || token.kind.left_paren?)
-          if first
-            @session.unsupported(first.span, "IsA target must begin with a measured constant type")
+      with_typeof_context(nil, nil) do
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          skip_scoped_type_trivia(parenthesized)
+          first = @session.current_item
+          token = first.as?(ParseToken)
+          unless token && (token.kind.constant? || token.kind.double_colon? || token.kind.left_paren?)
+            if first
+              @session.unsupported(first.span, "IsA target must begin with a measured constant type")
+            end
+            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA target type")
           end
-          @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected an IsA target type")
-        end
 
-        target = parse_scoped("IsA target", is_a_parenthesized: parenthesized)
-        unless IsAPredicateTypeTreeValidator.new(@session.revision, [] of SyntaxNode)
-                 .valid?(target) { |ref| @session.node_for(ref) }
-          @session.unsupported(@session.span_for(target), "IsA target is outside the recursive constant-type profile")
+          target = parse_scoped("IsA target", is_a_parenthesized: parenthesized)
+          unless IsAPredicateTypeTreeValidator.new(@session.revision, [] of SyntaxNode)
+                   .valid?(target) { |ref| @session.node_for(ref) }
+            @session.unsupported(@session.span_for(target), "IsA target is outside the recursive constant-type profile")
+          end
+          target
         end
-        target
       end
     end
 
@@ -169,6 +200,12 @@ module AdamasV2
     end
 
     private def parse_atom(description : String, is_a_parenthesized : Bool? = nil) : NodeRef
+      if atom = @session.current_token
+        if typeof_keyword?(atom)
+          return @type_of.parse(atom, typeof_statement_context, typeof_expression_context)
+        end
+      end
+
       reject_special_type_atom!
       atom = @session.current_token
       if atom && atom.kind.left_paren?
@@ -208,14 +245,37 @@ module AdamasV2
       if first.kind.keyword? && first.value == "self"
         @session.unsupported(first.span, "self type syntax is governed by its existing caller policy")
       end
-      if first.kind.keyword? && first.value == "typeof"
-        following = @session.peek_after_ignored(1).as?(ParseToken)
-        if following && following.kind.left_paren?
-          @session.unsupported(first.span, "typeof type syntax is outside the parser slice")
-        end
-      end
       if first.kind.underscore?
         @session.unsupported(first.span, "underscore type syntax is outside the parser slice")
+      end
+    end
+
+    private def typeof_keyword?(token : ParseToken) : Bool
+      token.kind.keyword? && token.value == "typeof"
+    end
+
+    private def typeof_statement_context : StatementContext
+      @active_statement_context || @statement_context_provider.call
+    end
+
+    private def typeof_expression_context : ExpressionParseContext
+      @active_expression_parse_context || @expression_context_provider.call
+    end
+
+    private def with_typeof_context(
+      context : StatementContext?,
+      expression_parse_context : ExpressionParseContext?,
+      &block : -> T
+    ) : T forall T
+      previous_statement_context = @active_statement_context
+      previous_expression_parse_context = @active_expression_parse_context
+      @active_statement_context = context || previous_statement_context || @statement_context_provider.call
+      @active_expression_parse_context = expression_parse_context || previous_expression_parse_context || @expression_context_provider.call
+      begin
+        yield
+      ensure
+        @active_statement_context = previous_statement_context
+        @active_expression_parse_context = previous_expression_parse_context
       end
     end
 

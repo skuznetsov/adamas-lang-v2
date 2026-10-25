@@ -18,7 +18,8 @@ module AdamasV2
              !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
              base && base.kind.path? && !base.path_is_absolute && children.size >= 2 &&
              arguments.all? { |argument| argument.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-               SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType) } &&
+               SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+               SyntaxNodeKind::TypeOf) } &&
              @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
         raise ArgumentError.new("GenericApplication requires one relative Path base, ordered type arguments, and exact generic delimiters")
       end

@@ -643,9 +643,9 @@ logical-expression grammar includes `IsA`; its operand and source guards remain
 in force. `NilableCast` still accepts a Path optionally wrapped in
 `NilableType`. Standalone method `self` remains limited to its measured slot.
 
-Recursive `Self`, `typeof`, numeric, splat, tuple type atoms, and other
-unimplemented type forms remain unsupported; malformed measured forms are
-rejected. No new declaration node kind or header production was added.
+Recursive `Self`, numeric, splat, tuple type atoms, and other unimplemented
+type forms remain unsupported; malformed measured forms are rejected. `typeof`
+has a separate shared-grammar contract below.
 Standalone `GenericType`, `GroupedType`, or `UnionType` roots remain unsupported.
 Nominal/property ownership, typed-local/default value roles, and exact source
 corridors remain independently validated. Typed
@@ -669,6 +669,32 @@ to those inputs, the Crystal pin, or source snapshot stale their corresponding
 focused and capture evidence and require those checks again. This syntax
 contract does not establish type resolution, inference, specialization, macro
 expansion, native execution, or bootstrap.
+
+## Shared `typeof` grammar
+
+Status: **VERIFIED within the focused syntax, source-ownership, binding, and
+consumer-guard scope**. `typeof(expr, ...)` is one source-authenticated atom in
+value and recursive type positions, not an ordinary `Call`. `TypeOfParser`
+owns its keyword, delimiters, and nonempty comma-separated operands, and
+delegates each operand through the caller's statement/expression context to the
+shared `ExpressionParser`; no second expression grammar is introduced.
+
+Operand parsing copies active local bindings: prior locals remain Vars,
+assignments affect later operands, and no binding escapes `typeof`.
+Source-owned delimiters, operands, and ordering are validated. Runtime
+inventories do not turn operand calls into demands, and native consumers refuse
+the TypeOf form. Existing bounded type-slot restrictions remain unchanged.
+This does not add inference, operand execution, code generation, or bootstrap.
+
+The four focused checks are [parser](../spec/frontend/typeof_spec.cr),
+[ownership](../spec/frontend/typeof_ownership_spec.cr),
+[inventory](../spec/semantic/typeof_inventory_spec.cr), and
+[native guard](../spec/native/typeof_guard_spec.cr). The [current parser
+census](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25) confirms the helper
+files parse in the captured source graph.
+
+Rollback removes the TypeOf parser, shared value/type wiring, source/binding
+guards, consumer refusals, and focused tests as one change.
 
 Typed nominal IVar initializers are **VERIFIED within the bounded parser,
 source/shape, and unfiltered regression scope**: a direct nominal member may

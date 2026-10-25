@@ -71,6 +71,7 @@ module AdamasV2
         # Macro bodies are compile-time templates and do not participate in
         # the surrounding nominal body's local-binding environment.
       when .type_declaration?
+        walk_type_syntax(node_for(node.children[1])) if node.children.size >= 2
         if node.children.size == 3
           target = first_child(node)
           if target.kind.var?
@@ -80,6 +81,10 @@ module AdamasV2
         end
       when .typed_local_declaration?
         process_typed_local_declaration(node, top_level: true)
+      when .type_alias?
+        walk_type_syntax(last_child(node))
+      when .type_of?
+        walk_type_syntax(node)
       else
         node.children.each { |child| walk_top_level(node_for(child)) }
       end
@@ -150,10 +155,13 @@ module AdamasV2
       when .visibility_modifier?
         member.children.each { |child| walk_nominal_member(node_for(child)) }
       when .type_declaration?
-        walk_expression(member) if member.children.size == 3
+        walk_type_syntax(node_for(member.children[1])) if member.children.size >= 2
+        walk_expression(node_for(member.children[2])) if member.children.size == 3
       when .typed_local_declaration?
         process_typed_local_declaration(member)
-      when .method_def?, .enum_def?, .type_alias?, .include?, .instance_variable?, .class_variable?
+      when .type_alias?
+        walk_type_syntax(last_child(member))
+      when .method_def?, .enum_def?, .include?, .instance_variable?, .class_variable?
         # These declaration targets and their method scopes are separately owned.
       when .macro_def?
         # Macro parameters and template expressions have their own source
@@ -168,7 +176,7 @@ module AdamasV2
         when CallForm::NominalProperty
           walk_property_arguments(member)
         when CallForm::ImplicitArguments
-          # The getter command's typed target is not an ordinary local read.
+          walk_implicit_argument_type_slots(member)
         else
           walk_expression(member)
         end
@@ -192,11 +200,16 @@ module AdamasV2
         end
       when .macro_expression?, .macro_output_expression?
         node.children.each { |child| walk_expression(node_for(child), true) }
+      when .type_of?
+        with_copied_bindings do
+          node.children.each { |child| walk_expression(node_for(child), macro_names) }
+        end
       when .assign?
         process_assignment(node, first_child(node), macro_names)
       when .op_assign?
         process_op_assignment(node, macro_names)
       when .type_declaration?
+        walk_type_syntax(node_for(node.children[1]), macro_names) if node.children.size >= 2
         if node.children.size == 3
           walk_expression(node_for(node.children[2]), macro_names)
         end
@@ -228,10 +241,20 @@ module AdamasV2
           if target.kind.var? || target.kind.discard_target?
             process_assignment(argument, target, macro_names)
           end
-        elsif argument.kind.type_declaration? && argument.children.size == 3
-          walk_expression(node_for(argument.children[2]), macro_names)
+        elsif argument.kind.type_declaration? && argument.children.size.in?(2, 3)
+          walk_type_syntax(node_for(argument.children[1]), macro_names)
+          walk_expression(node_for(argument.children[2]), macro_names) if argument.children.size == 3
         elsif argument.kind.typed_local_declaration?
           process_typed_local_declaration(argument, macro_names)
+        end
+      end
+    end
+
+    private def walk_implicit_argument_type_slots(call : SyntaxNode) : Nil
+      call.children.each do |argument_ref|
+        argument = node_for(argument_ref)
+        if argument.kind.type_declaration? && argument.children.size >= 2
+          walk_type_syntax(node_for(argument.children[1]))
         end
       end
     end
@@ -292,6 +315,8 @@ module AdamasV2
         raise ArgumentError.new("local #{name} is still initializing")
       end
 
+      walk_type_syntax(node_for(declaration.children[1]), macro_names)
+
       if declaration.children.size == 3
         initializer = node_for(declaration.children[2])
         if top_level
@@ -314,6 +339,19 @@ module AdamasV2
       end
     end
 
+    private def walk_type_syntax(node : SyntaxNode, macro_names : Bool = false) : Nil
+      case node.kind
+      when .type_of?
+        walk_expression(node, macro_names)
+      when .nilable_type?, .grouped_type?, .union_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+        node.children.each { |child| walk_type_syntax(node_for(child), macro_names) }
+      when .generic_type?
+        node.children[1..]?.try do |arguments|
+          arguments.each { |child| walk_type_syntax(node_for(child), macro_names) }
+        end
+      end
+    end
+
     private def build_parent_index : Array(Int32)
       parents = Array(Int32).new(@nodes.size, -1)
       @nodes.each_with_index do |node, parent_index|
@@ -326,6 +364,8 @@ module AdamasV2
     end
 
     private def validate_local_read!(node : SyntaxNode) : Nil
+      return if node.name == "self" && @layout.span_matches?(node.span, "self")
+
       name = local_name!(node)
       case @bindings[name]?
       when NominalBodyBindingState::Bound
@@ -382,6 +422,16 @@ module AdamasV2
     private def with_empty_bindings(&block : -> T) : T forall T
       outer_bindings = @bindings
       @bindings = {} of String => NominalBodyBindingState
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
+    private def with_copied_bindings(&block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = @bindings.dup
       begin
         yield
       ensure

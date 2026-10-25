@@ -588,7 +588,8 @@ module AdamasV2
       return nil if candidate < 0
       kind = @nodes[signature.children[candidate].index.to_i32].kind
       kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::SelfType) ? candidate : nil
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::SelfType,
+        SyntaxNodeKind::TypeOf) ? candidate : nil
     end
 
     private def validate_forall_type_parameter_ownership!(parent_index : Array(Int32)) : Nil
@@ -749,10 +750,11 @@ module AdamasV2
       restriction = @nodes[children.first.index.to_i32]
       allowed = if allow_self_type
                   restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
-                    SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+                    SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+                    SyntaxNodeKind::TypeOf)
                 else
                   restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-                    SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+                    SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
                 end
       allowed
     end
@@ -946,7 +948,8 @@ module AdamasV2
       if result_index = method_signature_result_index(signature)
         result = @nodes[signature.children[result_index].index.to_i32]
         unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
-                 SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+                 SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+                 SyntaxNodeKind::TypeOf)
           raise ArgumentError.new("receiver-bearing MethodDef result must be a recursive type or SelfType")
         end
       end

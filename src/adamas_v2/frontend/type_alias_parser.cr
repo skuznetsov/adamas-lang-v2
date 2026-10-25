@@ -9,7 +9,7 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse(keyword : ParseToken) : NodeRef
+    def parse(keyword : ParseToken, context : StatementContext = StatementContext::TopLevel) : NodeRef
       @session.consume_item
       @session.skip_horizontal_space
       name = @expressions.parse_path("type alias name")
@@ -26,7 +26,7 @@ module AdamasV2
       end
       @session.consume_item
       @session.skip_horizontal_space
-      value = @expressions.parse_type("type alias RHS")
+      value = @expressions.parse_type("type alias RHS", context)
       value_node = @session.node_for(value)
 
       @session.append(

@@ -27,6 +27,20 @@ module AdamasV2
       valid_delimiter_pair?(open_byte, close_byte, LexTokenKind::LeftBracket, LexTokenKind::RightBracket)
     end
 
+    def valid_parenthesis_pair?(open_byte : Int64, close_byte : Int64) : Bool
+      valid_delimiter_pair?(open_byte, close_byte, LexTokenKind::LeftParen, LexTokenKind::RightParen)
+    end
+
+    def matching_parenthesis_close_before?(open_byte : Int64, limit_byte : Int64) : Int64?
+      return nil if open_byte < 0 || limit_byte <= open_byte
+      index_through(limit_byte)
+      close_byte = @matching_delimiters[open_byte]?
+      return nil unless close_byte && close_byte < limit_byte
+      closing = @events_by_start[close_byte]?
+      return nil unless closing && closing.event_kind.token? && closing.token_kind.try(&.right_paren?)
+      close_byte
+    end
+
     def matching_bracket_close_before?(open_byte : Int64, limit_byte : Int64) : Int64?
       return nil if open_byte < 0 || limit_byte <= open_byte
       index_through(limit_byte)
@@ -154,8 +168,9 @@ module AdamasV2
         @events_by_start[candidate.start_byte.to_i64] = candidate
         if candidate.event_kind.token?
           if token_kind = candidate.token_kind
-            if token_kind.left_brace? || token_kind.left_bracket? || token_kind.left_paren?
-              @delimiter_stack << {candidate.start_byte.to_i64, token_kind}
+            if token_kind.left_brace? || token_kind.left_bracket? || token_kind.left_paren? || token_kind.annotation_open?
+              opening_kind = token_kind.annotation_open? ? LexTokenKind::LeftBracket : token_kind
+              @delimiter_stack << {candidate.start_byte.to_i64, opening_kind}
             elsif token_kind.right_brace? || token_kind.right_bracket? || token_kind.right_paren?
               expected_opening = if token_kind.right_brace?
                                    LexTokenKind::LeftBrace

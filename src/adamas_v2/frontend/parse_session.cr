@@ -814,6 +814,18 @@ module AdamasV2
       end
     end
 
+    # typeof operands share a copied local scope: assignments in one operand
+    # affect later operands, while no binding escapes the typeof expression.
+    def with_typeof_binding_scope(&block : -> T) : T forall T
+      outer_bindings = @bindings
+      @bindings = @bindings.dup
+      begin
+        yield
+      ensure
+        @bindings = outer_bindings
+      end
+    end
+
     def with_call_block_binding_scope(
       parameters : Array(BlockParameterMetadata) = [] of BlockParameterMetadata,
       body_opening_start_byte : Int64? = nil,

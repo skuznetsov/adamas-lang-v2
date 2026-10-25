@@ -124,6 +124,7 @@ module AdamasV2
     MacroTemplateElse
     Annotation
     AnnotationDef
+    TypeOf
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

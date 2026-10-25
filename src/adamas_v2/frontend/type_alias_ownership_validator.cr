@@ -135,7 +135,7 @@ module AdamasV2
     private def valid_alias_value?(node : SyntaxNode) : Bool
       return valid_path_node?(node) if node.kind.path?
       neutral_type_node?(node) && node.kind.in?(SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
     end
 
     private def valid_path_node?(node : SyntaxNode) : Bool

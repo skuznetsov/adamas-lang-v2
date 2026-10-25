@@ -545,7 +545,7 @@ module AdamasV2
                               local_name_source_owned?(target, allow_suffix: false) && type &&
                               type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
                                 SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType,
-                                SyntaxNodeKind::UnionType)
+                                SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
           pending << refs[2] if refs.size == 3
         when .number_literal?, .bool_literal?, .nil_literal?, .char_literal?, .string_literal?, .instance_variable?, .class_variable?
           return false unless node.children.empty?
@@ -622,7 +622,8 @@ module AdamasV2
           return false unless receiver && type_ref
           type = resolve_ref(type_ref)
           return false unless type && type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
-                                SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+                                SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+                                SyntaxNodeKind::TypeOf)
           pending << receiver
         when .nilable_cast?
           receiver = node.children.first?

@@ -760,9 +760,21 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "keeps valid but unadmitted typeof, self?, and underscore types tree-free" do
+  it "represents typeof types while keeping self? and underscore types tree-free" do
+    typeof_result = parser_slice_result("def deferred(value : typeof(1)) : Int32\n  value\nend\n")
+    typeof_result.status.should eq(AdamasV2::ParseStatus::Complete), typeof_result.issue.try(&.message)
+    typeof_result.issue.should be_nil
+    typeof_tree = typeof_result.tree.not_nil!
+    function = typeof_tree.resolve(typeof_tree.root)
+    function.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    signature = typeof_tree.resolve(function.children.first)
+    parameter = typeof_tree.resolve(signature.children.first)
+    parameter_type = typeof_tree.resolve(parameter.children.first)
+    parameter_type.kind.should eq(AdamasV2::SyntaxNodeKind::TypeOf)
+    parameter_type.children.size.should eq(1)
+    typeof_tree.resolve(parameter_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
     sources = {
-      "def deferred(value : typeof(1)) : Int32\n  value\nend\n",
       "def deferred(value : self?) : Int32\n  value\nend\n",
       "def deferred(value : _) : Int32\n  value\nend\n",
     }

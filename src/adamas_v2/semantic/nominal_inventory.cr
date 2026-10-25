@@ -401,6 +401,9 @@ module AdamasV2
           when .annotation?, .annotation_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
+          when .type_of?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
           when .macro_expression?, .macro_output_expression?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
@@ -446,6 +449,9 @@ module AdamasV2
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
+          when .type_of?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
           when .macro_expression?, .macro_output_expression?
@@ -679,6 +685,7 @@ module AdamasV2
         SyntaxNodeKind::Require,
         SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression,
+        SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::Call,
         SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::If,
@@ -728,6 +735,7 @@ module AdamasV2
         SyntaxNodeKind::FunctionBody,
         SyntaxNodeKind::StringLiteral,
         SyntaxNodeKind::Require,
+        SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::Path,
         SyntaxNodeKind::PathSegment,
         SyntaxNodeKind::TypeParameterList,

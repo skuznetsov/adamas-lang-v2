@@ -266,7 +266,8 @@ module AdamasV2
     private def self.common_type_child?(nodes : Array(SyntaxNode), ref : NodeRef) : Bool
       type = resolve(nodes, ref)
       !!(type && type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType))
+        SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+        SyntaxNodeKind::TypeOf))
     end
 
     private def self.span_contains?(parent : SyntaxNode, child : SyntaxNode) : Bool

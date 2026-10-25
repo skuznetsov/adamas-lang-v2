@@ -9,8 +9,10 @@ module AdamasV2
     @statement_slot : StatementSlot?
     @statement_start_byte : Int64?
     @statement_context : StatementContext
+    @active_expression_parse_context : ExpressionParseContext?
     @paths : PathParser
     @annotations : AnnotationParser
+    @type_of : TypeOfParser
     @types : TypeParser
     @generic_applications : GenericApplicationParser
     @is_a_predicates : IsAPredicateParser
@@ -56,6 +58,7 @@ module AdamasV2
       @statement_slot = nil
       @statement_start_byte = nil
       @statement_context = StatementContext::TopLevel
+      @active_expression_parse_context = nil
       @statement_continuation = statement_continuation || ->(context : StatementContext, slot : StatementSlot) { parse(context) }
       @paths = PathParser.new(@session)
       @annotations = AnnotationParser.new(
@@ -65,7 +68,19 @@ module AdamasV2
           parse_annotation_arguments(opening, context, expression_context)
         end
       )
-      @types = TypeParser.new(@session, @paths)
+      @type_of = TypeOfParser.new(
+        @session,
+        ->(context : StatementContext, expression_context : ExpressionParseContext) do
+          parse(context, expression_parse_context: expression_context)
+        end
+      )
+      @types = TypeParser.new(
+        @session,
+        @paths,
+        @type_of,
+        -> { @statement_context },
+        -> { @active_expression_parse_context || ExpressionParseContext.new }
+      )
       @typed_local_declarations = TypedLocalDeclarationParser.new(@session, @types)
       @generic_applications = GenericApplicationParser.new(@session, @types)
       @is_a_predicates = IsAPredicateParser.new(@session, @types)
@@ -148,12 +163,15 @@ module AdamasV2
       previous_statement_slot = @statement_slot
       previous_statement_start = @statement_start_byte
       previous_statement_context = @statement_context
+      previous_expression_parse_context = @active_expression_parse_context
       previous_postfix_condition_brace_call_allowed = @postfix_condition_brace_call_allowed
+      active_expression_parse_context = expression_parse_context || ExpressionParseContext.new
       root_token = @session.expression_start_item(context).as?(ParseToken)
       invocation_start_byte = root_token.try(&.span.start_byte)
       @statement_slot = statement_slot
       @statement_start_byte = invocation_start_byte
       @statement_context = context
+      @active_expression_parse_context = active_expression_parse_context
       @postfix_condition_brace_call_allowed = postfix_condition_brace_call_allowed
       if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
         @prefix_statement_slot = statement_slot
@@ -165,7 +183,7 @@ module AdamasV2
       begin
         parse_inner(
           context,
-          expression_parse_context || ExpressionParseContext.new,
+          active_expression_parse_context,
           not_operand_finisher,
           invocation_start_byte,
           root_local_assignment_rhs,
@@ -177,6 +195,7 @@ module AdamasV2
         @statement_slot = previous_statement_slot
         @statement_start_byte = previous_statement_start
         @statement_context = previous_statement_context
+        @active_expression_parse_context = previous_expression_parse_context
         @postfix_condition_brace_call_allowed = previous_postfix_condition_brace_call_allowed
       end
     end
@@ -651,12 +670,28 @@ module AdamasV2
       parse_arguments(opening, context, nil, expression_context, true)
     end
 
-    def parse_type(description : String) : NodeRef
-      @types.parse(description)
+    def parse_type(
+      description : String,
+      context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
+    ) : NodeRef
+      @types.parse(
+        description,
+        context || @statement_context,
+        expression_parse_context || @active_expression_parse_context || ExpressionParseContext.new
+      )
     end
 
-    def parse_path_or_generic_target(description : String) : NodeRef
-      @types.parse_path_or_generic_target(description)
+    def parse_path_or_generic_target(
+      description : String,
+      context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
+    ) : NodeRef
+      @types.parse_path_or_generic_target(
+        description,
+        context || @statement_context,
+        expression_parse_context || @active_expression_parse_context || ExpressionParseContext.new
+      )
     end
 
     # Property arguments use the same parse-time local binding classification
@@ -1008,6 +1043,8 @@ module AdamasV2
         case token.value
         when "annotation"
           @annotations.parse_definition(token)
+        when "typeof"
+          @type_of.parse(token, context, expression_parse_context)
         when "begin"
           @begin_rescue_parser.parse(
             token,

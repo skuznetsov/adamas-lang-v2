@@ -18,6 +18,7 @@ module AdamasV2
     @nonempty_hash_validator : NonemptyHashLiteralValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @macro_expression_source_shape_validator : MacroExpressionSourceShapeValidator
+    @typeof_source_validator : TypeOfSourceValidator
 
     def initialize(
       revision : SourceRevision,
@@ -49,6 +50,7 @@ module AdamasV2
       @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
       delimited_list_source_index = DelimitedListSourceIndex.new(revision)
+      @typeof_source_validator = TypeOfSourceValidator.new(revision, delimited_list_source_index, layout, nodes)
       @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @typed_array_validator = TypedArrayLiteralValidator.new(
@@ -129,6 +131,8 @@ module AdamasV2
         @macro_expression_source_shape_validator.validate!(node, input.children)
       when SyntaxNodeKind::Annotation
         @expression_validator.validate!(input, facts)
+      when SyntaxNodeKind::TypeOf
+        @typeof_source_validator.validate!(node, input.children, facts)
       when SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
            SyntaxNodeKind::MacroTemplateBody, SyntaxNodeKind::MacroTemplateText,
            SyntaxNodeKind::MacroTemplateOutput, SyntaxNodeKind::MacroTemplateExpression,

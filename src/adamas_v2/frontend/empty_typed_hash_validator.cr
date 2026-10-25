@@ -38,7 +38,7 @@ module AdamasV2
 
     private def valid_type_child?(node : SyntaxNode) : Bool
       case node.kind.to_s
-      when "Path", "GenericType", "NilableType", "GroupedType", "UnionType"
+      when "Path", "GenericType", "NilableType", "GroupedType", "UnionType", "TypeOf"
         true
       else
         false

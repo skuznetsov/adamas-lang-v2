@@ -259,10 +259,10 @@ module AdamasV2
       inventory.bridge.source_origins.origins.each do |origin|
         origin.tree.nodes.each do |node|
           if node.kind.macro_def? || node.kind.macro_expression? || node.kind.macro_output_expression? ||
-             node.kind.annotation? || node.kind.annotation_def?
+             node.kind.annotation? || node.kind.annotation_def? || node.kind.type_of?
             raise ProjectNativeCoreBindingRefusal.new(
               "UnexpandedCompileTimeEffect",
-              "user-source macro and annotation nodes are outside the first native core-binding closure",
+              "user-source macro, annotation, and TypeOf nodes are outside the first native core-binding closure",
             )
           end
         end

@@ -261,6 +261,23 @@ describe "context-independent recursive type grammar" do
     nullable_argument.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
     compositional_type_grammar_text(revision, nullable_argument.span).should eq("Int32?")
     tree.resolve(nullable_argument.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+    typeof_source = "def typed(value : Array(typeof(value))) : Int32\n  1\nend\n"
+    typeof_revision, typeof_tree = compositional_type_grammar_expect_complete(
+      typeof_source,
+      "generic-typeof-atom"
+    )
+    typeof_node = typeof_tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::TypeOf }.not_nil!
+    generic_type = typeof_tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::GenericType && node.children.includes?(typeof_node.ref)
+    end.not_nil!
+    compositional_type_grammar_text(typeof_revision, generic_type.span).should eq("Array(typeof(value))")
+    generic_type.children.size.should eq(2)
+    compositional_type_grammar_text(typeof_revision, typeof_tree.resolve(generic_type.children.first).span)
+      .should eq("Array")
+    typeof_operand = typeof_tree.resolve(typeof_node.children.first)
+    typeof_operand.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    typeof_operand.name.should eq("value")
   end
 
   it "keeps malformed and non-type generic arguments tree-free" do
@@ -273,7 +290,6 @@ describe "context-independent recursive type grammar" do
 
     {
       {"self", "Array(self)"},
-      {"typeof", "Array(typeof(value))"},
       {"numeric", "Array(1)"},
       {"splat", "Array(*Item)"},
     }.each do |label, type_source|

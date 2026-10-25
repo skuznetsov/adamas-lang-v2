@@ -86,7 +86,7 @@ module AdamasV2
             @session.unsupported(following.span, "Self cannot be composed in this type slot") if following.kind.pipe?
           end
         else
-          result_type = @expressions.parse_type("definition result")
+          result_type = @expressions.parse_type("definition result", StatementContext::MethodBody)
         end
         @session.skip_horizontal_and_comments
       end
