@@ -19,7 +19,7 @@ module AdamasV2
       StatementBoundary
     end
 
-    PREFIX_KEYWORDS = {"if", "unless", "while", "return", "when", "elsif"}
+    PREFIX_KEYWORDS = {"if", "unless", "while", "return", "when", "elsif", "yield"}
 
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
@@ -54,15 +54,38 @@ module AdamasV2
         scope_candidates = [] of Int64
         scope_context_end = source_end
         atoms_by_span = {} of Tuple(Int64, Int64) => RevisionLexicalPrefixAtom
+        macro_atoms = [] of RevisionLexicalPrefixAtom
         scope.atoms.each do |atom|
           atoms_by_span[{atom.start_byte, atom.finish_byte}] = atom
+          macro_atoms << atom if atom.kind == "macro"
         end
 
         previous = PreviousToken::Start
         previous_finish = scope.start_byte
+        macro_atom_index = 0
         tokens = scope.tokens
         tokens.each_with_index do |token, index|
           break if token.end_byte > source_end
+
+          # Authenticated MacroDef ranges are opaque atoms without ordinary
+          # tokens. Advance over them explicitly so their bytes do not look
+          # like an unsupported gap that truncates later prefix facts.
+          macro_atom_valid = true
+          while macro_atom = macro_atoms[macro_atom_index]?
+            break if macro_atom.start_byte >= token.start_byte
+            unless macro_atom.start_byte >= previous_finish &&
+                   macro_atom.finish_byte > macro_atom.start_byte &&
+                   macro_atom.finish_byte <= token.start_byte &&
+                   safe_trivia_gap?(previous_finish, macro_atom.start_byte)
+              scope_context_end = Math.min(scope_context_end, previous_finish)
+              macro_atom_valid = false
+              break
+            end
+            previous = PreviousToken::Other
+            previous_finish = macro_atom.finish_byte
+            macro_atom_index += 1
+          end
+          break unless macro_atom_valid
 
           unless safe_trivia_gap?(previous_finish, token.start_byte)
             scope_context_end = Math.min(scope_context_end, previous_finish)
@@ -137,7 +160,7 @@ module AdamasV2
         PreviousToken::StatementBoundary
       when ","
         PreviousToken::Comma
-      when "(", "[", "{"
+      when "(", "[", "@[", "{"
         PreviousToken::OpeningDelimiter
       when ")", "]", "}"
         PreviousToken::Other

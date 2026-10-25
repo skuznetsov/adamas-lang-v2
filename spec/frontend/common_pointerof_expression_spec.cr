@@ -418,7 +418,7 @@ describe "PointerOf as a shared expression" do
     pointer_operand_tree.resolve(pointer_operand.children.first).name.should eq("value")
   end
 
-  it "admits Return as a PointerOf operand while keeping Yield guarded" do
+  it "admits Return and positional Yield as PointerOf operands" do
     return_inside_source = "class PointerProbe\n  def value\n    pointerof(return value)\n  end\nend\n"
     return_inside_tree = common_pointerof_complete(return_inside_source, "return-inside-pointerof")
     return_pointer = common_pointerof_node(return_inside_tree)
@@ -446,11 +446,70 @@ describe "PointerOf as a shared expression" do
     return_value_call.span.end_byte.should eq(call_start + "value".bytesize.to_i64)
 
     yield_inside_source = "class PointerProbe\n  def value\n    pointerof(yield value)\n  end\nend\n"
-    common_pointerof_expect_unsupported(yield_inside_source, "yield-inside-pointerof")
+    yield_inside_tree = common_pointerof_complete(yield_inside_source, "yield-inside-pointerof")
+    yield_pointer = common_pointerof_node(yield_inside_tree)
+    yield_node = common_pointerof_assert_one_operand(
+      yield_inside_tree,
+      yield_pointer,
+      "pointerof(yield value)",
+      "yield value"
+    )
+    yield_node.kind.yield?.should be_true
+    yield_header = yield_node.header_span.not_nil!
+    yield_header_text = String.new(
+      yield_inside_tree.revision.bytes[yield_header.start_byte.to_i...yield_header.end_byte.to_i]
+    )
+    yield_header_text.should eq("yield")
+    yield_node.end_span.should be_nil
+    yield_node.children.size.should eq(1)
+    yield_value = yield_inside_tree.resolve(yield_node.children.first)
+    yield_value.kind.call?.should be_true
+    yield_value.name.should eq("value")
+    yield_inside_tree.nodes.count(&.kind.yield?).should eq(1)
+    common_pointerof_text(yield_inside_tree, yield_node).should eq("yield value")
+    common_pointerof_text(yield_inside_tree, yield_value).should eq("value")
+
     nonadjacent_parentheses_source = "class PointerProbe\n  def value\n    pointerof(yield (value))\n  end\nend\n"
-    common_pointerof_expect_unsupported(nonadjacent_parentheses_source, "nonadjacent-yield-parentheses-inside-pointerof")
+    nonadjacent_parentheses_tree = common_pointerof_complete(
+      nonadjacent_parentheses_source,
+      "nonadjacent-yield-parentheses-inside-pointerof"
+    )
+    nonadjacent_pointer = common_pointerof_node(nonadjacent_parentheses_tree)
+    grouped_yield = common_pointerof_assert_one_operand(
+      nonadjacent_parentheses_tree,
+      nonadjacent_pointer,
+      "pointerof(yield (value))",
+      "yield (value)"
+    )
+    grouped_yield.kind.yield?.should be_true
+    grouped_yield.children.size.should eq(1)
+    grouped_value = nonadjacent_parentheses_tree.resolve(grouped_yield.children.first)
+    grouped_value.kind.expressions_paren?.should be_true
+    common_pointerof_text(nonadjacent_parentheses_tree, grouped_value).should eq("(value)")
+    grouped_value.children.size.should eq(1)
+    nonadjacent_parentheses_tree.resolve(grouped_value.children.first).name.should eq("value")
+
     nested_command_source = "class PointerProbe\n  def value\n    pointerof(yield pointerof(value))\n  end\nend\n"
-    common_pointerof_expect_unsupported(nested_command_source, "nested-command-yield-inside-pointerof")
+    nested_command_tree = common_pointerof_complete(
+      nested_command_source,
+      "nested-command-yield-inside-pointerof"
+    )
+    nested_pointers = nested_command_tree.nodes.select { |node| node.kind.to_s == "PointerOf" }
+    nested_pointers.size.should eq(2)
+    outer_pointer = nested_pointers.find do |node|
+      common_pointerof_text(nested_command_tree, node) == "pointerof(yield pointerof(value))"
+    end.not_nil!
+    outer_pointer.children.size.should eq(1)
+    nested_yield = nested_command_tree.resolve(outer_pointer.children.first)
+    nested_yield.kind.yield?.should be_true
+    nested_yield.children.size.should eq(1)
+    inner_pointer = nested_command_tree.resolve(nested_yield.children.first)
+    inner_pointer.kind.to_s.should eq("PointerOf")
+    common_pointerof_text(nested_command_tree, inner_pointer).should eq("pointerof(value)")
+    inner_pointer.children.size.should eq(1)
+    nested_value = nested_command_tree.resolve(inner_pointer.children.first)
+    nested_value.kind.call?.should be_true
+    nested_value.name.should eq("value")
 
     return_payload_source = "class PointerProbe\n  def value\n    return pointerof(value)\n  end\nend\n"
     return_payload_tree = common_pointerof_complete(return_payload_source, "pointerof-in-return-payload")
@@ -459,7 +518,16 @@ describe "PointerOf as a shared expression" do
     return_payload_tree.resolve(return_node.children.first).kind.to_s.should eq("PointerOf")
 
     yield_payload_source = "class PointerProbe\n  def value\n    yield pointerof(value)\n  end\nend\n"
-    common_pointerof_expect_unsupported(yield_payload_source, "pointerof-in-yield-payload")
+    yield_payload_tree = common_pointerof_complete(yield_payload_source, "pointerof-in-yield-payload")
+    yield_payload = yield_payload_tree.nodes.find(&.kind.yield?).not_nil!
+    yield_payload.children.size.should eq(1)
+    payload_pointer = yield_payload_tree.resolve(yield_payload.children.first)
+    payload_pointer.kind.to_s.should eq("PointerOf")
+    common_pointerof_text(yield_payload_tree, payload_pointer).should eq("pointerof(value)")
+    payload_pointer.children.size.should eq(1)
+    payload_value = yield_payload_tree.resolve(payload_pointer.children.first)
+    payload_value.kind.call?.should be_true
+    payload_value.name.should eq("value")
   end
 
   it "rejects immediate self and accepts grouped self values" do

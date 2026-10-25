@@ -62,11 +62,13 @@ The operand callback must be the ordinary expression continuation so existing
 expression parsing and its transfer handling remain authoritative. Do not
 route it through `parse_value_required` or the command-argument callback that
 rejects leading control transfers. The current ordinary expression parser
-handles `break` and `next`; Pin-positive `return` and `yield` remain guard-only
-in this slice because they are owned by separate frontend entry paths. Do not
-add bespoke Return/Yield grammar to `PointerOfParser`. Their candidate rows
-should have tree-free typed refusal tests until transfer parsing is migrated
-through a common expression route.
+handles `break`, `next`, `return`, and positional command-form `yield` through
+the shared expression route. Pin-positive composition includes
+`pointerof(yield value)`, `pointerof(yield (value))`,
+`pointerof(yield pointerof(value))`, and `yield pointerof(value)`; their ASTs
+retain distinct Yield and PointerOf nodes with source-owned children. Do not
+add bespoke Return/Yield grammar to `PointerOfParser`, or infer support for
+named, splat, or with-scoped Yield arguments from these positional forms.
 
 The shared command-argument lookahead recognizes the exact `pointerof` keyword
 only when its `(` follows on the same line (horizontal space is allowed). It
@@ -175,11 +177,12 @@ Immediate `pointerof(self)` remains typed Rejected. Grouped
 `pointerof((self))` is Pin-positive but remains typed tree-free Unsupported in
 the candidate until a separate Self-expression feature admits its operand.
 Multiple operands, missing delimiters, missing parentheses, and a newline
-before `(` remain parser rejections. Return/Yield are guard-only for the
-candidate parser. Semantic addressability, native execution, general Proc or
-callback expansion, additional block forms, and unmeasured host slots are
-outside this proposal. Scalar lowering must continue to reject the whole
-PointerOf node as `UnsupportedSyntax`, with no partial operand artifact.
+before `(` remain parser rejections. Named, splat, and with-scoped Yield
+arguments remain outside the represented positional slice. Semantic
+addressability, native execution, general Proc or callback expansion,
+additional block forms, and unmeasured host slots are outside this proposal.
+Scalar lowering must continue to reject the whole PointerOf node as
+`UnsupportedSyntax`, with no partial operand artifact.
 
 ## Falsifiers and verification
 
@@ -194,10 +197,11 @@ delimiter, zero or multiple children, a child outside the delimiters, extra
 payload, or a parent span that omits `)` or hides trailing source. At least one
 forgery must pass ordinary topology and source-expression validation before
 failing PointerOf source-shape validation. Transfer tests must show that the
-ordinary operand continuation remains in use while Return/Yield stay typed
-tree-free refusals. A block forgery must fail if it moves the brace block away
-from its nested call. The native guard must identify the whole PointerOf span,
-return no lowered tree, and expose no partially lowered child.
+ordinary operand continuation represents Return and the four measured
+positional Yield compositions with exact ordered children. A block forgery
+must fail if it moves the brace block away from its nested call. The native
+guard must identify the whole PointerOf span, return no lowered tree, and
+expose no partially lowered child.
 
 The final focused selectors and unfiltered suite passed: 29 focused examples
 and 3,454 full-suite examples, with zero failures, errors, or pending examples.

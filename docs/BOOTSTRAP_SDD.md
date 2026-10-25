@@ -18,19 +18,20 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. The pinned Crystal 1.21.1
-unfiltered suite passed 4,285 examples with zero failures, errors, or pending
-examples (natural exit 0; 304.831 seconds). The parse-only census completed as
-`Stable / Rejected / NotReady`: 275 units, 208 `Complete`, and 67
+unfiltered suite passed 4,291 examples with zero failures, errors, or pending
+examples (natural exit 0; 328.677 seconds). The parse-only census completed as
+`Stable / Rejected / NotReady`: 275 units, 213 `Complete`, and 62
 `Unsupported` (natural exit 0); all 315 local and 37 pinned require edges
-resolved. All 206 prior `Complete` units remain `Complete` (183 with identical
-source and 23 with changed source). The two new `Complete` units are
-`type_of_parser.cr` and `typeof_source_validator.cr`. No previously
-`Unsupported` unit became `Complete`. All 275 captured identities match live
-files; the four run maps and live source map are identical (3,102 rows), tool
-identities are unchanged, and all 67 diagnostics are untruncated. The pinned
-formatter check passed on all 40 changed or new Crystal files. The first
-remaining diagnostic is command-form `Yield` at
-`crystal/pointer_linked_list.cr`, bytes [2502,2506). The census did not invoke
+resolved. All 208 prior `Complete` units remain `Complete` (204 with identical
+source and 4 with changed source); no units were added. Five prior
+`Unsupported` units became `Complete`: `expression_value.cr`,
+`multi_assignment_parser.cr`, `shorthand_block_parser.cr`,
+`typed_local_declaration_parser.cr`, and pinned `pointer_linked_list.cr`. All
+275 captured identities match live files; suite, capture, and live source maps
+are identical (3,102 rows), tool identities are unchanged, and all 62
+diagnostics are untruncated. The pinned formatter check passed on all 7
+changed or new Crystal files. The first remaining diagnostic points at the comma in
+`lex_macro_template_scanner.cr`, bytes [4311,4312). The census did not invoke
 ProductCompiler or NativeSlice and does not establish full source closure,
 native compilation, or an `S1` artifact.
 
@@ -38,11 +39,11 @@ The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/typeof-final-run-20261025-02/suite/logs/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/typeof-final-run-20261025-02/capture/logs/stdout.raw>),
-[capture source map](</opt/mldata_ssd/adamas-v2/typeof-final-run-20261025-02/capture/sources-after.tsv>),
-[tool identities](</opt/mldata_ssd/adamas-v2/typeof-final-run-20261025-02/capture/tools-after.json>),
-and the 40-path formatter [argv](</opt/mldata_ssd/adamas-v2/typeof-format-final-qipxrqfy/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/typeof-format-final-qipxrqfy/status>).
+Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/suite/logs/stdout.raw>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/capture/logs/stdout.raw>),
+[capture source map](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/capture/sources-after.tsv>),
+[tool identities](</opt/mldata_ssd/adamas-v2/yield-final-run-20261025-02/capture/tools-after.json>),
+and the seven-path formatter [argv](</opt/mldata_ssd/adamas-v2/yield-pointerof-format-check-20261025-01/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/yield-pointerof-format-check-20261025-01/status.txt>).
 
 ## Stage vocabulary and invariant inputs
 

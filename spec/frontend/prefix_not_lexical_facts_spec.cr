@@ -74,6 +74,29 @@ module AdamasV2
       index.prefix_token_at?(source.index("!after").not_nil!.to_i64).should be_false
     end
 
+    it "continues prefix framing after an annotation attribute opener" do
+      source = "@[AlwaysInline]\ndef run\n  if !true\n    0\n  end\nend\n"
+      revision = AdamasV2.prefix_not_lexical_facts_revision(source, "annotation-before-prefix-bang")
+      index = PrefixNotSourceIndex.new(revision)
+
+      index.prefix_token_at?(source.index("!true").not_nil!.to_i64).should be_true
+    end
+
+    it "continues prefix framing after an opaque macro declaration and annotation" do
+      source = "module PrefixAfterMacro\n  macro included\n    property previous : Pointer(self)\n  end\n  @[AlwaysInline]\n  def run\n    if true\n      0\n    end\n  end\nend\n"
+      original_revision = AdamasV2.prefix_not_lexical_facts_revision(source, "macro-prefix-baseline")
+      result = Parser.new(original_revision).parse
+      result.status.should eq(ParseStatus::Complete), result.issue.try(&.message)
+
+      insertion = source.index("if true").not_nil!.to_i + "if ".bytesize
+      with_prefix_bang = source[0...insertion] + "!" + source[insertion..]
+      revision = AdamasV2.prefix_not_lexical_facts_revision(with_prefix_bang, "macro-annotation-prefix-bang")
+      index = PrefixNotSourceIndex.new(revision, result.tree.not_nil!.nodes)
+
+      index.prefix_token_at?(with_prefix_bang.index("!true").not_nil!.to_i64).should be_true
+      AdamasV2.prefix_not_lexical_facts_assert_one_not(with_prefix_bang, "parsed-macro-annotation-prefix-bang")
+    end
+
     it "parses prefix not after a closed interpolated string in the same method" do
       marker = AdamasV2.prefix_not_lexical_facts_marker
       source = "class BangBoundary\n  def run\n    \"" + marker + "1}\"\n    !true\n  end\nend\n"

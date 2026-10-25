@@ -1,6 +1,6 @@
 module AdamasV2
-  # Parses Yield as an ordinary expression atom. This slice admits a bare
-  # keyword or adjacent parenthesized positional arguments; call-label and
+  # Parses Yield as an ordinary expression atom. Positional arguments may be
+  # parenthesized or use Crystal's same-line command form; labels and
   # block-argument syntax remain outside the represented Yield shape.
   private class YieldExpressionParser
     @session : ParseSession
@@ -25,10 +25,7 @@ module AdamasV2
       opening = @session.current_item.as?(ParseToken)
       unless opening && opening.kind.left_paren? && opening.span.start_byte == keyword.span.end_byte
         if command_argument = command_argument_after?(keyword)
-          @session.unsupported(
-            command_argument.span,
-            "command-form Yield arguments are outside the positional Yield slice"
-          )
+          return parse_command_arguments(keyword, context, expression_context, command_argument)
         end
         return @session.append(SyntaxNodeKind::Yield, keyword.span)
       end
@@ -91,6 +88,79 @@ module AdamasV2
       )
     end
 
+    private def parse_command_arguments(
+      keyword : ParseToken,
+      context : StatementContext,
+      expression_context : ExpressionParseContext,
+      first : ParseEvent,
+    ) : NodeRef
+      layout = SyntaxSourceLayout.new(@session.revision)
+      children = [] of NodeRef
+
+      loop do
+        @session.skip_horizontal_space
+        item = @session.current_item
+        unless item
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected a command Yield argument")
+        end
+
+        token = item.as?(ParseToken)
+        if token && (token.kind.comma? || token.kind.semicolon?)
+          @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a positional command Yield argument")
+        end
+        if token && NamedCallArgumentParser.new(@session).named_argument_ahead?
+          @session.unsupported(token.span, "named command Yield arguments are outside the positional Yield slice")
+        end
+        if token && token.value.in?("*", "**", "&")
+          @session.unsupported(token.span, "splat and block command Yield arguments are outside the positional Yield slice")
+        end
+
+        argument_context = expression_context.fresh_expression_boundary
+        if root = @session.expression_start_item(context)
+          argument_context = argument_context.with_argument_root_byte(root.span.start_byte)
+        end
+        argument = @parse_argument.call(context, argument_context)
+        children << argument
+
+        # A newline before a comma ends the command form. A comma itself may
+        # continue the argument list across lines, matching the ordinary
+        # positional argument layout.
+        @session.skip_horizontal_space
+        separator = @session.current_item
+        if separator.as?(ParseToken).try(&.kind.comma?)
+          @session.consume_item
+          skip_argument_layout
+          next_item = @session.current_item
+          unless next_item
+            @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected a command Yield argument after ','")
+          end
+          if next_token = next_item.as?(ParseToken)
+            if next_token.kind.comma? || next_token.kind.semicolon?
+              @session.reject(next_token.span, ParseIssueCode::ExpectedExpression, "expected a command Yield argument after ','")
+            end
+          end
+          next
+        end
+        break
+      end
+
+      last = children.last || @session.unsupported(first.span, "command Yield requires a positional argument")
+      final_node = @session.node_for(last)
+      consumed_end = layout.expression_consumed_end(final_node) do |ref|
+        @session.node_for(ref)
+      end
+      unless consumed_end && consumed_end >= final_node.span.end_byte
+        @session.unsupported(final_node.span, "command Yield argument extent is outside the source slice")
+      end
+
+      @session.append(
+        SyntaxNodeKind::Yield,
+        @session.source_span(keyword.span.start_byte, consumed_end),
+        children: children,
+        header_span: keyword.span,
+      )
+    end
+
     private def skip_argument_layout : Nil
       loop do
         @session.skip_horizontal_and_comments
@@ -119,11 +189,10 @@ module AdamasV2
       return nil unless token
       return nil if token.kind.keyword? && token.value.in?("if", "unless", "while", "until")
 
-      # Operators touching their operand are parsed by Crystal as command
-      # arguments here (for example `yield *values` or `yield -1`). Keep those
-      # forms outside the positional Yield representation. With a gap after
-      # the operator, the shared expression parser owns the infix continuation
-      # (`yield * values`, `yield - 1`).
+      # Tight unary + and - are command arguments (for example `yield -1`),
+      # while tight splat and block forms remain outside this representation.
+      # With a gap after an operator, the shared expression parser owns the
+      # infix continuation (`yield - 1`).
       if token.value.in?("+", "-", "*", "**", "&")
         operand = @session.peek_after_ignored(1)
         return token if operand && token.span.end_byte == operand.span.start_byte

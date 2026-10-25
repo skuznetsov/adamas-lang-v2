@@ -2575,6 +2575,29 @@ validator, source layout, or ownership guard changes.
 
 The five-spec focus passed 49 examples; pinned Crystal formatting passed on the six changed Crystal paths; and the frozen full validation at `7f3fa68c1d0ca78c9a785d063eaec205e976f5d9+delimited-expression-grammar-overlay-01` returned 0 with 3,923 examples, zero failures/errors/pending, across 2,612 effective inputs. All input hashes matched before and after (both maps SHA-256 `eebbd20fe2c620b75693d6f1bbf4e816f0d7dc771b4bffb3e5073f8046d1c725`). The [full receipt](</Volumes/Nata's Data/MLData/adamas-v2/delimited-expression-full-validation-20261024-01/runs/full-01/receipt.json>) (SHA-256 `d70e1de414de6d743b5c5629356c3533ee053f4757f4440760fc513dbc108b41`) and [root audit](</Volumes/Nata's Data/MLData/adamas-v2/delimited-expression-full-validation-20261024-01/root-post-execution-audit.json>) (SHA-256 `a3cb00d55994456ff0ce13e343707824586781ce277069eb556dcfcd18fb7b00`) bind the gate. Full-suite stderr records an `ld64.lld` warning for the missing pinned Crystal `lib/crystal` search path; the suite still returned 0. This result adds no Pin-wide AST parity, native execution, source-closure, or S0–S3/bootstrap evidence.
 
+## Command-form Yield
+
+**Contract:** `yield` remains bare when its next expression begins on a later
+line. On the same line, a horizontal gap may introduce a nonempty positional
+argument list parsed by the shared expression callback; commas, including a
+newline after a comma, separate arguments. Tight unary `+node`, `-node`, and
+`!ready`, nested calls/type applications, grouping, and represented postfix or
+assignment composition use their ordinary expression productions. Preserve
+infix `yield - node` / `yield + node`; they are not command arguments. Named,
+splat, and with-scope forms remain tree-free `Unsupported` until represented.
+The existing `Yield` node keeps the exact keyword in `header_span`, has no
+`end_span` for command form, and spans through the final argument's consumed
+extent. Source ownership must authenticate the same-line first gap and ordered
+comma corridors, so a following-line sibling cannot be grafted as an argument.
+
+The strongest regression is a newline or spaced operator being consumed as a
+command argument, or an argument's shared expression tree losing its source
+ownership. The focused parser and source-ownership cases are in
+[`begin_ensure_yield_spec.cr`](../spec/frontend/begin_ensure_yield_spec.cr).
+That focus and the unfiltered pinned suite are the DoD; rollback the
+command-argument branch and its focused cases together. This syntax contract
+makes no native/runtime support claim.
+
 
 ## Direct nominal-body instance-variable assignment syntax
 

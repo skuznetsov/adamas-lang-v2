@@ -1,13 +1,19 @@
 module AdamasV2
-  # Authenticates the source-owned keyword and optional parenthesized
-  # positional arguments carried by a Yield expression.
+  # Authenticates the source-owned keyword and positional arguments carried
+  # by a Yield expression.
   private class YieldShapeValidator
     @revision : SourceRevision
     @layout : SyntaxSourceLayout
+    @nodes : Array(SyntaxNode)
 
-    def initialize(revision : SourceRevision, source_layout : SyntaxSourceLayout? = nil)
+    def initialize(
+      revision : SourceRevision,
+      source_layout : SyntaxSourceLayout? = nil,
+      nodes : Array(SyntaxNode) = [] of SyntaxNode,
+    )
       @revision = revision
       @layout = source_layout || SyntaxSourceLayout.new(revision)
+      @nodes = nodes
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
@@ -22,6 +28,8 @@ module AdamasV2
         validate_bare!(node, input.children)
       elsif header && ending
         validate_parenthesized!(node, input.children, header, ending)
+      elsif header && ending.nil?
+        validate_command!(node, input.children, header)
       else
         raise ArgumentError.new("Yield requires both its keyword and closing delimiter spans")
       end
@@ -81,6 +89,54 @@ module AdamasV2
           raise ArgumentError.new("Yield contains unrepresented source after its final argument")
         end
       end
+    end
+
+    private def validate_command!(node : SyntaxNode, children : Array(SyntaxNode), header : SourceSpan) : Nil
+      refusal = "command Yield requires an exact source-owned keyword and ordered same-line positional arguments"
+      argument_kinds_valid = children.all? do |child|
+        child.kind.assign? || SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind)
+      end
+      unless !children.empty? && @layout.keyword_span_matches?(header, "yield") &&
+             node.span.start_byte == header.start_byte && argument_kinds_valid
+        raise ArgumentError.new(refusal)
+      end
+
+      first = children.first
+      first_gap_end = @layout.skip_horizontal_only(header.end_byte, first.span.start_byte)
+      unless first.span.start_byte > header.end_byte && first_gap_end == first.span.start_byte
+        raise ArgumentError.new(refusal)
+      end
+
+      cursor = header.end_byte
+      last_consumed_end = header.end_byte
+      children.each_with_index do |child, index|
+        unless child.span.start_byte >= cursor &&
+               @layout.skip_complete_syntax_trivia(cursor, child.span.start_byte) == child.span.start_byte
+          raise ArgumentError.new(refusal)
+        end
+
+        consumed_end = @layout.expression_consumed_end(child, @nodes)
+        unless consumed_end && consumed_end >= child.span.end_byte && consumed_end <= node.span.end_byte
+          raise ArgumentError.new(refusal)
+        end
+        last_consumed_end = consumed_end
+
+        if index + 1 < children.size
+          cursor = require_command_comma!(consumed_end, node.span.end_byte, refusal)
+        end
+      end
+
+      unless node.span.end_byte == last_consumed_end
+        raise ArgumentError.new(refusal)
+      end
+    end
+
+    private def require_command_comma!(start : Int64, close : Int64, refusal : String) : Int64
+      comma = @layout.skip_horizontal_only(start, close)
+      unless comma && comma < close && @revision.byte_at(comma) == ','.ord.to_u8
+        raise ArgumentError.new(refusal)
+      end
+      comma + 1
     end
 
     private def require_comma!(start : Int64, close : Int64) : Int64

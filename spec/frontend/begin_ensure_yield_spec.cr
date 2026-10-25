@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def begin_ensure_yield_parse(source : String, label : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -31,6 +32,72 @@ private def begin_ensure_yield_complete(source : String, label : String) : Adama
   result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
   result.tree.should_not be_nil
   result
+end
+
+private def begin_ensure_yield_copy_node(
+  node : AdamasV2::SyntaxNode,
+  span : AdamasV2::SourceSpan,
+  children : Array(AdamasV2::NodeRef),
+  name_span : AdamasV2::SourceSpan?,
+  header_span : AdamasV2::SourceSpan?,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    node.kind,
+    span,
+    node.name,
+    node.value,
+    children,
+    node.call_form,
+    name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    header_span,
+    node.multi_assignment_layout,
+    node.external_parameter_name,
+    node.float_literal
+  )
+end
+
+private def begin_ensure_yield_rebuild_reachable(
+  tree : AdamasV2::SyntaxTree,
+  label : String,
+  children : Array(AdamasV2::NodeRef)? = nil,
+  span_end_byte : Int64? = nil,
+) : AdamasV2::SyntaxTree
+  target = tree.nodes.find(&.kind.yield?).not_nil!
+  SyntaxTreeMutationHelpers.rebase_reachable(tree, target.ref, label) do |node|
+    if node.ref == target.ref
+      span = if ending = span_end_byte
+               AdamasV2::SourceSpan.new(tree.revision, node.span.start_byte, ending)
+             else
+               node.span
+             end
+      begin_ensure_yield_copy_node(node, span, children || node.children, node.name_span, node.header_span)
+    else
+      node
+    end
+  end
+end
+
+private def begin_ensure_yield_shifted_node(
+  node : AdamasV2::SyntaxNode,
+  revision : AdamasV2::SourceRevision,
+  delta : Int64,
+) : AdamasV2::SyntaxNode
+  shifted_span = AdamasV2::SourceSpan.new(revision, node.span.start_byte + delta, node.span.end_byte + delta)
+  shifted_name_span = node.name_span.try do |span|
+    AdamasV2::SourceSpan.new(revision, span.start_byte + delta, span.end_byte + delta)
+  end
+  shifted_header_span = node.header_span.try do |span|
+    AdamasV2::SourceSpan.new(revision, span.start_byte + delta, span.end_byte + delta)
+  end
+  begin_ensure_yield_copy_node(node, shifted_span, node.children, shifted_name_span, shifted_header_span)
 end
 
 private def begin_ensure_yield_not_complete(source : String, label : String) : AdamasV2::ParseResult
@@ -140,6 +207,23 @@ private def begin_ensure_yield_assert_arguments(
   begin_ensure_yield_slice(source, ending).should eq(")")
   node.span.end_byte.should eq(ending.end_byte)
   node.children.map { |reference| begin_ensure_yield_slice(source, tree.resolve(reference).span) }.should eq(expected_arguments)
+end
+
+private def begin_ensure_yield_assert_command_arguments(
+  source : String,
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+  spelling : String,
+  expected_arguments : Array(String),
+) : Nil
+  node.kind.should eq(AdamasV2::SyntaxNodeKind::Yield)
+  begin_ensure_yield_slice(source, node.span).should eq(spelling)
+  keyword = node.header_span.not_nil!
+  begin_ensure_yield_slice(source, keyword).should eq("yield")
+  node.span.start_byte.should eq(keyword.start_byte)
+  node.end_span.should be_nil
+  node.children.map { |reference| begin_ensure_yield_slice(source, tree.resolve(reference).span) }.should eq(expected_arguments)
+  node.span.end_byte.should eq(tree.resolve(node.children.last).span.end_byte)
 end
 
 private def begin_ensure_yield_assert_begin_ensure(
@@ -679,6 +763,142 @@ describe "bare yield and explicit begin/ensure" do
     begin_ensure_yield_assert_arguments(source, tree, inner_yield, "yield(3)", ["3"])
   end
 
+  it "parses same-line command Yield arguments with the shared expression grammar" do
+    source = "class YieldCommandGrammar\n" +
+             "  def run(node, ready, first, second)\n" +
+             "    yield first, second\n" +
+             "    yield -node\n" +
+             "    yield +node\n" +
+             "    yield !ready\n" +
+             "    yield consume(Array(Int32).new, node.value(1))\n" +
+             "    yield first,\n" +
+             "      second\n" +
+             "    yield (node)\n" +
+             "    yield -1\n" +
+             "    yield +1\n" +
+             "    yield +\"value\"\n" +
+             "    yield not ready\n" +
+             "    yield [0]\n" +
+             "    yield node = 1\n" +
+             "    yield node if ready\n" +
+             "    yield node + second\n" +
+             "  end\n" +
+             "end\n"
+
+    result = begin_ensure_yield_complete(source, "command-yield-expression-grammar")
+    tree = result.tree.not_nil!
+    yields = tree.nodes.select(&.kind.yield?).sort_by(&.span.start_byte)
+    yields.size.should eq(15)
+
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[0], "yield first, second", ["first", "second"])
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[1], "yield -node", ["-node"])
+    minus = tree.resolve(yields[1].children.first)
+    minus.kind.call?.should be_true
+    minus.call_form.should eq(AdamasV2::CallForm::Operator)
+    minus.name.should eq("-")
+    minus.children.size.should eq(1)
+    tree.resolve(minus.children.first).name.should eq("node")
+
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[2], "yield +node", ["+node"])
+    plus = tree.resolve(yields[2].children.first)
+    plus.kind.call?.should be_true
+    plus.call_form.should eq(AdamasV2::CallForm::Operator)
+    plus.name.should eq("+")
+    tree.resolve(plus.children.first).name.should eq("node")
+
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[3], "yield !ready", ["!ready"])
+    bang = tree.resolve(yields[3].children.first)
+    bang.kind.should eq(AdamasV2::SyntaxNodeKind::Not)
+    tree.resolve(bang.children.first).name.should eq("ready")
+
+    begin_ensure_yield_assert_command_arguments(
+      source,
+      tree,
+      yields[4],
+      "yield consume(Array(Int32).new, node.value(1))",
+      ["consume(Array(Int32).new, node.value(1))"]
+    )
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[5], "yield first,\n      second", ["first", "second"])
+
+    grouped = yields[6]
+    begin_ensure_yield_slice(source, grouped.span).should eq("yield (node)")
+    begin_ensure_yield_slice(source, grouped.header_span.not_nil!).should eq("yield")
+    grouped.end_span.should be_nil
+    grouped.children.size.should eq(1)
+
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[7], "yield -1", ["-1"])
+    tree.resolve(yields[7].children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[8], "yield +1", ["+1"])
+    tree.resolve(yields[8].children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[9], "yield +\"value\"", ["+\"value\""])
+    signed_string = tree.resolve(yields[9].children.first)
+    signed_string.kind.call?.should be_true
+    signed_string.call_form.should eq(AdamasV2::CallForm::Operator)
+    signed_string.name.should eq("+")
+    tree.resolve(signed_string.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[10], "yield not ready", ["not ready"])
+    not_call = tree.resolve(yields[10].children.first)
+    not_call.kind.call?.should be_true
+    not_call.name.should eq("not")
+    not_call.children.size.should eq(1)
+    tree.resolve(not_call.children.first).name.should eq("ready")
+    begin_ensure_yield_assert_command_arguments(source, tree, yields[11], "yield [0]", ["[0]"])
+    array = tree.resolve(yields[11].children.first)
+    array.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyArrayLiteral)
+    array.children.size.should eq(1)
+    tree.resolve(array.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    assignment = yields[12]
+    begin_ensure_yield_slice(source, assignment.span).should eq("yield node = 1")
+    assignment.children.size.should eq(1)
+    tree.resolve(assignment.children.first).kind.assign?.should be_true
+    begin_ensure_yield_slice(source, assignment.header_span.not_nil!).should eq("yield")
+    assignment.end_span.should be_nil
+
+    postfix = yields[13]
+    begin_ensure_yield_slice(source, postfix.span).should eq("yield node")
+    postfix.end_span.should be_nil
+    begin_ensure_yield_ancestors(tree, postfix).any?(&.kind.if?).should be_true
+
+    binary = yields[14]
+    begin_ensure_yield_assert_command_arguments(source, tree, binary, "yield node + second", ["node + second"])
+    addition = tree.resolve(binary.children.first)
+    addition.kind.call?.should be_true
+    addition.call_form.should eq(AdamasV2::CallForm::Operator)
+    addition.name.should eq("+")
+    addition.children.size.should eq(2)
+    tree.resolve(addition.children[0]).name.should eq("node")
+    tree.resolve(addition.children[1]).name.should eq("second")
+  end
+
+  it "keeps a later-line command candidate separate and preserves spaced infix operators" do
+    source = "class YieldCommandBoundaries\n" +
+             "  def run(node)\n" +
+             "    yield\n" +
+             "    node\n" +
+             "    yield - node\n" +
+             "    yield + node\n" +
+             "  end\n" +
+             "end\n"
+    tree = begin_ensure_yield_complete(source, "command-yield-line-and-operator-boundaries").tree.not_nil!
+    body = tree.nodes.find(&.kind.method_body?).not_nil!
+    statements = begin_ensure_yield_body_statements(tree, body)
+    statements.size.should eq(4)
+    begin_ensure_yield_assert_leaf(source, statements[0], "yield")
+    begin_ensure_yield_slice(source, statements[1].span).should eq("node")
+
+    ["-", "+"].each do |operator_name|
+      operator = tree.nodes.find do |node|
+        node.kind.call? && node.call_form == AdamasV2::CallForm::Operator && node.name == operator_name
+      end.not_nil!
+      begin_ensure_yield_slice(source, operator.span).should eq("yield #{operator_name} node")
+      operator.children.size.should eq(2)
+      tree.resolve(operator.children.first).kind.yield?.should be_true
+      tree.resolve(operator.children.first).children.should be_empty
+      begin_ensure_yield_slice(source, tree.resolve(operator.children.last).span).should eq("node")
+    end
+  end
+
   it "admits positional Yield syntax at root, in a free method, and inside a typed Proc" do
     root_source = "yield(1, 2)\n"
     root_tree = begin_ensure_yield_complete(root_source, "root-yield-arguments").tree.not_nil!
@@ -780,22 +1000,10 @@ describe "bare yield and explicit begin/ensure" do
     end
   end
 
-  it "keeps command-form and with-scoped yield forms outside this slice" do
+  it "keeps named, block, splat, and with-scoped command Yield forms unsupported" do
     sources = {
-      "yield-one-argument" => <<-CRYSTAL,
-        class YieldForwarder
-          def forward(value)
-            yield value
-          end
-        end
-        CRYSTAL
-      "yield-nonadjacent-parentheses" => <<-CRYSTAL,
-        class YieldForwarder
-          def forward(value)
-            yield (value)
-          end
-        end
-        CRYSTAL
+      "named-command"     => "class UnsupportedYieldArgs\n  def run\n    yield key: value\n  end\nend\n",
+      "block-command"     => "class UnsupportedYieldArgs\n  def run\n    yield &callback\n  end\nend\n",
       "with-scoped-yield" => <<-CRYSTAL,
         class YieldForwarder
           def forward(value)
@@ -803,17 +1011,107 @@ describe "bare yield and explicit begin/ensure" do
           end
         end
         CRYSTAL
-      "splat-command"         => "class UnsupportedYieldArgs\n  def run\n    yield *values\n  end\nend\n",
-      "signed-minus-command"  => "class UnsupportedYieldArgs\n  def run\n    yield -1\n  end\nend\n",
-      "signed-plus-command"   => "class UnsupportedYieldArgs\n  def run\n    yield +1\n  end\nend\n",
-      "bang-command"          => "class UnsupportedYieldArgs\n  def run\n    yield !ready\n  end\nend\n",
-      "signed-string-command" => "class UnsupportedYieldArgs\n  def run\n    yield +\"value\"\n  end\nend\n",
-      "not-command"           => "class UnsupportedYieldArgs\n  def run\n    yield not ready\n  end\nend\n",
-      "array-command"         => "class UnsupportedYieldArgs\n  def run\n    yield [0]\n  end\nend\n",
+      "splat-command" => "class UnsupportedYieldArgs\n  def run\n    yield *values\n  end\nend\n",
     }
 
     sources.each do |label, source|
       begin_ensure_yield_unsupported(source, label)
+    end
+  end
+
+  it "authenticates command Yield arguments, separators, and consumed extent" do
+    source = "class YieldCommandOwnership\n" +
+             "  def run\n" +
+             "    yield first, second, third\n" +
+             "    following\n" +
+             "  end\n" +
+             "end\n"
+    tree = begin_ensure_yield_complete(source, "command-yield-source-ownership").tree.not_nil!
+    yielded = tree.nodes.find(&.kind.yield?).not_nil!
+    argument_indexes = yielded.children.map(&.index.to_i32)
+    argument_indexes.size.should eq(3)
+
+    {
+      "drop"    => argument_indexes.first(2),
+      "reorder" => argument_indexes.reverse,
+    }.each do |label, children|
+      error = expect_raises(ArgumentError) do
+        child_refs = children.map { |index| tree.nodes[index].ref }
+        begin_ensure_yield_rebuild_reachable(tree, "command-yield-#{label}-reachable", child_refs)
+      end
+      if label == "drop"
+        error.message.not_nil!.should contain("command Yield requires an exact source-owned keyword")
+      else
+        error.message.not_nil!.should contain("syntax child spans must be ordered and non-overlapping")
+      end
+    end
+
+    missing_comma_source = begin_ensure_yield_replace_equal(source, "first, second", "first  second")
+    missing_comma_error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_tree(tree, missing_comma_source, "command-yield-missing-comma")
+    end
+    missing_comma_error.message.not_nil!.should contain("command Yield requires an exact source-owned keyword")
+
+    first_gap_source = begin_ensure_yield_replace_equal(source, "yield first", "yield\nfirst")
+    first_gap_error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_tree(tree, first_gap_source, "command-yield-newline-before-first-argument")
+    end
+    first_gap_error.message.not_nil!.should contain("command Yield requires an exact source-owned keyword")
+
+    newline_comma_source = begin_ensure_yield_replace_equal(source, "first, second", "first\n,second")
+    newline_comma_error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebase_tree(tree, newline_comma_source, "command-yield-newline-before-comma")
+    end
+    newline_comma_error.message.not_nil!.should contain("command Yield requires an exact source-owned keyword")
+
+    sibling = tree.nodes.find { |node| node.kind.call? && node.name == "following" }.not_nil!
+    error = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_reachable(
+        tree,
+        "command-yield-following-line-graft",
+        span_end_byte: sibling.span.end_byte
+      )
+    end
+    error.message.not_nil!.should contain("command Yield requires an exact source-owned keyword")
+
+    extended = expect_raises(ArgumentError) do
+      begin_ensure_yield_rebuild_reachable(
+        tree,
+        "command-yield-extent-spill-reachable",
+        span_end_byte: yielded.span.end_byte + 1_i64
+      )
+    end
+    extended.message.not_nil!.should contain("command Yield requires an exact source-owned keyword")
+  end
+
+  it "rejects a command Yield keyword transplanted into comment or string text" do
+    source = "class YieldCommandDonation\n" +
+             "  def run\n" +
+             "    # yield item\n" +
+             "    \"yield item\"\n" +
+             "    yield item\n" +
+             "  end\n" +
+             "end\n"
+    tree = begin_ensure_yield_complete(source, "command-yield-donation-source").tree.not_nil!
+    yielded = tree.nodes.find(&.kind.yield?).not_nil!
+    child = tree.resolve(yielded.children.first)
+    target_starts = {
+      "comment" => source.index("# yield item").not_nil!.to_i64 + 2_i64,
+      "string"  => source.index("\"yield item\"").not_nil!.to_i64 + 1_i64,
+    }
+
+    target_starts.each do |label, target_start|
+      delta = target_start - yielded.span.start_byte
+      error = expect_raises(ArgumentError) do
+        SyntaxTreeMutationHelpers.rebase_reachable(tree, yielded.ref, "command-yield-#{label}-donation") do |node|
+          if node.ref == yielded.ref || node.ref == child.ref
+            begin_ensure_yield_shifted_node(node, tree.revision, delta)
+          else
+            node
+          end
+        end
+      end
+      error.message.not_nil!.should contain("Yield source occurrence is outside the represented syntax slice")
     end
   end
 
