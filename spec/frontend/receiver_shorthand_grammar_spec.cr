@@ -116,6 +116,37 @@ describe "receiver shorthand in ordinary expression grammar" do
     tree.resolve(block.children.first).kind.call?.should be_true
   end
 
+  it "admits exact equality member calls in ordinary and shorthand receiver chains" do
+    explicit_source = "class ReceiverEqualityProbe\n  def run(value : Int32, other : Int32)\n    value.==(other)\n  end\nend\n"
+    explicit_tree = receiver_shorthand_grammar_complete(explicit_source, "explicit-equality-member")
+    explicit = explicit_tree.nodes.find { |node| node.kind.call? && node.name == "==" }.not_nil!
+    explicit.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    explicit.children.size.should eq(2)
+    explicit_tree.resolve(explicit.children[0]).name.should eq("value")
+    explicit_tree.resolve(explicit.children[1]).name.should eq("other")
+    explicit_name_span = explicit.name_span.not_nil!
+    String.new(explicit_tree.revision.bytes[explicit_name_span.start_byte.to_i...explicit_name_span.end_byte.to_i]).should eq("==")
+
+    shorthand_source = receiver_shorthand_grammar_method_source("values.find(&.name.==(fallback))")
+    shorthand_tree = receiver_shorthand_grammar_complete(shorthand_source, "shorthand-equality-member")
+    equality = shorthand_tree.nodes.find { |node| node.kind.call? && node.name == "==" }.not_nil!
+    equality.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    equality.children.size.should eq(2)
+    name_call = shorthand_tree.resolve(equality.children[0])
+    name_call.kind.call?.should be_true
+    name_call.name.should eq("name")
+    name_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    shorthand_tree.resolve(name_call.children.first).kind.implicit_block_receiver?.should be_true
+    shorthand_tree.resolve(equality.children[1]).name.should eq("fallback")
+    equality_name_span = equality.name_span.not_nil!
+    String.new(shorthand_tree.revision.bytes[equality_name_span.start_byte.to_i...equality_name_span.end_byte.to_i]).should eq("==")
+
+    infix_source = receiver_shorthand_grammar_method_source("values == fallback")
+    infix_tree = receiver_shorthand_grammar_complete(infix_source, "infix-equality")
+    infix = infix_tree.nodes.find { |node| node.kind.call? && node.name == "==" }.not_nil!
+    infix.call_form.should eq(AdamasV2::CallForm::Operator)
+  end
+
   it "binds nested shorthand bodies to distinct source placeholders" do
     expression = "values.map(&.map(&.upcase))"
     source = receiver_shorthand_grammar_method_source(expression)

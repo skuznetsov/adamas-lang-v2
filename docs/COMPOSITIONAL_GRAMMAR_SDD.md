@@ -2597,6 +2597,17 @@ transfer operands remain outside this slice. Existing unary `+`/`-` behavior
 is unchanged. Native lowering for complement is not implemented; the native
 slice refuses `~1` without producing an artifact.
 
+Receiver equality selector (2026-10-25; bounded syntax verified): **VERIFIED**
+within the focused parser/source-shape and unfiltered-suite scope. The shared
+receiver postfix parser admits only the exact `EqualEqual` token spelled `==`
+as a member selector, preserving the existing receiver `Call`, span, ownership,
+and validator checks; infix equality remains `CallForm::Operator`. The focused
+gate passed 9 examples and the full suite passed 4,099 with zero failures,
+errors, or pending. The captured inventory file now parses past this selector
+but remains Unsupported at a later postfix-brace condition; this does not
+establish whole-file completion, semantic behavior, or native lowering.
+This result is bound to pinned Crystal 1.21.1 and the [full-run stdout](</opt/mldata_ssd/adamas-v2/receiver-equality-method-20261025-01/logs/full-01/stdout.raw>). Refresh affected focused tests after grammar changes and the full-suite claim at the next integrated gate.
+
 The pinned focused parser/native guard passed 15 examples; formatting checked
 the exact nine Crystal paths recorded in the full receipt; the integrated full
 gate passed 3,888 examples with zero failures, errors, or pending on 2,607

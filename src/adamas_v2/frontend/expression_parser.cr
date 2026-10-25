@@ -1403,6 +1403,7 @@ module AdamasV2
 
     private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
       token.kind.identifier? || token.kind == LexTokenKind::Tilde ||
+        (token.kind == LexTokenKind::EqualEqual && token.value == "==") ||
         (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))) ||
         (token.kind.in?(LexTokenKind::BitwiseAnd, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
           LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight) && token.value.in?("&", "|", "^", "<<", ">>"))
