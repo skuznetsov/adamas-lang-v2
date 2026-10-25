@@ -309,6 +309,8 @@ The internal `ProjectHirTypeUnifier.match_formals` supports positional bindings 
 
 The internal `ProjectHirPrimitiveAuthority` authenticates captured `::Int32`/`::Bool` annotations and supported `_i32`/Bool literals against one exact source snapshot and the locked core-source profile. It refuses primitive-name collisions and incomplete declaration/call coverage; unsuffixed integers stay `Unknown`. Formatting and 10 focused examples passed over 2,691 unchanged safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#primitive-authority-leaf)). This establishes a bounded evidence issuer; source-derived call inference, macro closure, native admission, and bootstrap remain open.
 
+The internal `ProjectHirTypedBodyChecker` validates a source-owned body under a revalidated supplied instantiation, with primitive facts, a linear body and a final expression or `return`; nested direct calls remain `Pending` at their exact inventory-issued site. Formatting and one focused example with multiple controls passed on 2,693 stable safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#provisional-source-owned-body-checking)). Actual call-argument inference, overload selection, pending-call resumption, `Ready` publication, native execution, and bootstrap remain open.
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 
