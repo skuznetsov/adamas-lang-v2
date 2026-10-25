@@ -28,16 +28,17 @@ module AdamasV2
         if token && unsupported_target_continuation?(token)
           @session.unsupported(token.span, "multi-assignment target form is outside the parser slice")
         end
-        unless token && (ContextualNameGrammar.local_assignment_target?(token.kind, token.value) || token.kind.instance_variable?) &&
-               !token.kind.underscore?
+        unless token && (token.kind.underscore? || ContextualNameGrammar.local_assignment_target?(token.kind, token.value) || token.kind.instance_variable?)
           item = @session.current_item
           @session.reject(
             item ? item.span : @session.eof_span,
             ParseIssueCode::InvalidAssignmentTarget,
-            "multi-assignment requires plain local or instance-variable targets after ','"
+            "multi-assignment requires plain local, discard, or instance-variable targets after ','"
           )
         end
-        target = if token.not_nil!.kind.instance_variable?
+        target = if token.not_nil!.kind.underscore?
+                   PlainAssignmentTarget.discard(token.not_nil!, prefix_consumed: true)
+                 elsif token.not_nil!.kind.instance_variable?
                    PlainAssignmentTarget.instance_variable(token.not_nil!, prefix_consumed: true)
                  else
                    PlainAssignmentTarget.local(token.not_nil!, prefix_consumed: true)
@@ -122,7 +123,6 @@ module AdamasV2
 
     private def unsupported_target_continuation?(token : ParseToken) : Bool
       return true if token.kind.in?(
-                       LexTokenKind::Underscore,
                        LexTokenKind::ClassVariable,
                        LexTokenKind::Constant,
                        LexTokenKind::DoubleColon,

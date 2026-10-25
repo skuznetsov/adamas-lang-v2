@@ -14,29 +14,28 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`: the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). That observation established local source discovery but did not establish pinned-source authority or external require resolution. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
 
 <a id="current-parser-capture-2026-10-24"></a>
+<a id="current-parser-capture-2026-10-25"></a>
 ### Current parser capture, 2026-10-25
 
-At committed source HEAD `085618f7f8c95ea8ce78d172da979fb652d59c06`, the
-pinned Crystal 1.21.1 unfiltered suite passed 4,115 examples with zero
-failures, errors, or pending examples. The fresh CompileSession observation
-at the same HEAD is `Stable / Rejected / NotReady`: 260 units, 181
-`Complete`, 79 `Unsupported`, and zero `Rejected`. It resolved 271 local
-and 24 pinned require edges. All 179 `Complete` URIs from attempt04 survived.
-The new required unit `method_definition_name_grammar.cr` is `Complete`;
-`syntax_node_callable_validator.cr` changed from `Unsupported` to `Complete`. The first
-remaining diagnostic is `sync/mu.cr` bytes [1770,1771), where discard
-assignment is outside the parser slice. All 260 captured unit byte identities
-were checked against their source files. The capture did not invoke
-ProductCompiler or NativeSlice; it is not source-closure, native-compilation,
-or `S1` evidence.
+On the working source snapshot based at HEAD `b19fb4370df0df9b5cdf8cc57163e68515c14916`,
+the pinned Crystal 1.21.1 unfiltered suite passed 4,145 examples with zero
+failures, errors, or pending examples. The fresh parse-only CompileSession
+capture is `Stable / Rejected / NotReady`: 260 units, 182 `Complete`, and 78
+`Unsupported`; all 271 local and 25 pinned require edges resolved. Diagnostics
+are complete (78 of 78, not truncated). All 181 previously Complete units and
+all 182 Complete units from the prior capture remain Complete. The first
+remaining diagnostic is pinned `sync/mu.cr` bytes [6108,12561), where the
+parser refuses the `&-` operator. The capture did not invoke ProductCompiler
+or NativeSlice; it is not full-source-closure, native-compilation, or `S1`
+evidence.
 
-Current evidence: [suite command](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/full-suite-01/command.json>),
-[suite result](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/full-suite-01/run-result.json>),
-[suite stdout](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/full-suite-01/stdout.bin>);
-[capture summary](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/capture-result.json>),
-[capture stdout](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/stdout.json>),
-[capture stderr](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/stderr.bin>).
-The comparison baseline is [attempt04](</opt/mldata_ssd/adamas-v2/current-source-capture-20261025-Jda2a7/logs/attempt04.stdout>).
+Current evidence: [full-suite command](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/argv.txt>),
+[full-suite stdout](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/stdout.log>),
+[full-suite status](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/status>);
+[capture command](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-02/command.json>),
+[capture stdout](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-02/stdout.json>),
+[capture status](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-02/exit-code.txt>).
+The comparison baselines are the [earlier capture](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/stdout.json>) and [prior discard capture](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-01/stdout.json>). All 260 current captured byte identities matched live files. The full-suite before/after source maps were unchanged; the [after-map snapshot](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/source-after.sha256>) records that input state.
 V50-V53 remain historical snapshots in the local Git history and SSD packets; see the [V53 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/probe-report.json>).
 
 ## Stage vocabulary and invariant inputs
@@ -112,7 +111,7 @@ The foundation, lexer/parser/native slice packets, and the other subsystem/desig
 
 ## Resource limits, stop rules, and unresolved local inputs
 
-Before each build/test run record wall-time cap, memory cap, worker count, output/disk cap, cache state, and exact command. For the first run, choose explicit conservative caps from the available host capacity and report that basis; once measurements exist, revise caps only with observed peak/time and a stated justification. Sampled RSS threshold monitoring is a guard whose coverage depends on its sampling interval and mechanism, not proof of instantaneous peak RSS. If an exact peak measure is unavailable, record it as unknown while retaining the declared stop limits. A budget exit is `BudgetExceeded`, not success or proof of a compiler defect. Preserve the failure artifact/log, identify whether the signal is timeout, memory, toolchain, source drift, or semantic mismatch, and change a cap only when evidence justifies that change. Do not retry indefinitely with larger limits.
+For each bootstrap stage build or full-stage verification gate, record wall-time cap, memory cap, worker count, output/disk cap, cache state, and exact command. For the first such run, choose explicit conservative caps from the available host capacity and report that basis; once measurements exist, revise caps only with observed peak/time and a stated justification. Sampled RSS threshold monitoring is a guard whose coverage depends on its sampling interval and mechanism, not proof of instantaneous peak RSS. If an exact peak measure is unavailable, record it as unknown while retaining the declared stop limits. A budget exit is `BudgetExceeded`, not success or proof of a compiler defect. Preserve the failure artifact/log, identify whether the signal is timeout, memory, toolchain, source drift, or semantic mismatch, and change a cap only when evidence justifies that change. Do not retry indefinitely with larger limits.
 
 Stop the chain on any source/stdlib/target/options mismatch, unavailable pinned oracle, stage delegation to a Crystal executable, unexpected diagnostic or observable-output change, missing full-source build, foreign-owner/layout falsifier, or budget cap. Do not continue to the next generation or weaken the corpus to make a stage green. Preserve the last passing stage separately; it is not a later-stage pass.
 

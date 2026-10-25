@@ -20,9 +20,28 @@ module AdamasV2
       end
 
       @nodes.each_with_index do |node, index|
+        if node.kind == SyntaxNodeKind::DiscardTarget
+          validate_discard_target_association!(index.to_i32, child_slots)
+        end
         next unless assignment_form?(node)
 
         validate_direct_association!(index.to_i32, child_slots)
+      end
+    end
+
+    private def validate_discard_target_association!(target_index : Int32, child_slots : Array(Int32)) : Nil
+      parent_index = @parent_index[target_index]?
+      reject!("DiscardTarget must be owned by an assignment target slot") unless parent_index && parent_index >= 0
+
+      parent = @nodes[parent_index]
+      slot = child_slots[target_index]
+      if parent.kind.assign?
+        reject!("DiscardTarget may occupy only the scalar Assign target slot") unless slot == 0 && parent.children.size == 2
+      elsif parent.kind.multi_assign?
+        layout = parent.multi_assignment_layout
+        reject!("DiscardTarget may occupy only a declared MultiAssign target slot") unless layout && slot >= 0 && slot < layout.target_count
+      else
+        reject!("DiscardTarget cannot occur outside an assignment target slot")
       end
     end
 

@@ -263,7 +263,6 @@ describe "nominal block-if assignment conditions" do
 
   it "rejects valid but out-of-slice assignment forms without publishing a tree" do
     cases = [
-      {"discard target", "_ = image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
       {"compound target", "other += image", AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax},
     ]
 
@@ -280,6 +279,7 @@ describe "nominal block-if assignment conditions" do
 
   it "publishes measured assignment forms in block-if condition slots" do
     cases = [
+      {"discard target", "_ = image", "plain", "_ = image", "_", "image", "DiscardTarget"},
       {"instance-variable target", "@selected = image", "plain", "@selected = image", "@selected", "image", "InstanceVariable"},
       {"class-variable target", "@@selected = image", "plain", "@@selected = image", "@@selected", "image", "ClassVariable"},
       {"indexed target", "items[0] = image", "index", "items[0] = image", "items[0]", "image", "Call"},
@@ -348,6 +348,9 @@ describe "nominal block-if assignment conditions" do
         assignment.children.size.should eq(2)
         target, value = assignment.children.map { |ref| tree.resolve(ref) }
         target.kind.to_s.should eq(target_kind)
+        if target_kind == "DiscardTarget"
+          target.name.should be_nil
+        end
         nominal_if_assignment_source_text(result.revision, target.span).should eq(target_source)
         nominal_if_assignment_source_text(result.revision, value.span).should eq(value_source)
 

@@ -295,7 +295,9 @@ module AdamasV2
       context : StatementContext,
       &parse_rhs : PlainAssignmentTarget, ParseToken, StatementContext -> NodeRef
     ) : NodeRef
-      assignment_target = if ContextualNameGrammar.local_assignment_target?(target.kind, target.value)
+      assignment_target = if target.kind.underscore?
+                            PlainAssignmentTarget.discard(target)
+                          elsif ContextualNameGrammar.local_assignment_target?(target.kind, target.value)
                             PlainAssignmentTarget.local(target)
                           elsif target.kind.instance_variable?
                             PlainAssignmentTarget.instance_variable(target)
@@ -1294,7 +1296,9 @@ module AdamasV2
       token = @session.expression_start_token(context)
       return nil unless token
       kind = token.kind
-      target = if ContextualNameGrammar.local_assignment_target?(kind, token.value)
+      target = if kind.underscore?
+                 PlainAssignmentTarget.discard(token, prefix_consumed: true)
+               elsif ContextualNameGrammar.local_assignment_target?(kind, token.value)
                  PlainAssignmentTarget.local(token, prefix_consumed: true)
                elsif kind.instance_variable?
                  PlainAssignmentTarget.instance_variable(token, prefix_consumed: true)
@@ -1334,6 +1338,9 @@ module AdamasV2
         when .local?
           token = target.token || raise ArgumentError.new("local expression target is missing its token")
           parse_name(token, expression_parse_context)
+        when .discard?
+          token = target.token || raise ArgumentError.new("discard expression target is missing its token")
+          @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "discard target is not readable as an expression")
         when .instance_variable?
           token = target.token || raise ArgumentError.new("instance-variable expression target is missing its token")
           @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
@@ -1731,6 +1738,9 @@ module AdamasV2
       token : ParseToken,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
+      if token.kind.underscore?
+        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "discard target is not readable as an expression")
+      end
       if expression_parse_context.macro_names?
         return @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
       end

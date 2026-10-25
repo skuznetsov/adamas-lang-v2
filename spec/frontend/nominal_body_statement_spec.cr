@@ -456,14 +456,21 @@ describe "ordinary statements in nominal bodies" do
       "module Guarded\n  value = 1\n  value += 1\nend\n",
       "module Guarded\n  -> { 1 }\nend\n",
       "module Guarded\n  invoke do\n    1\n  end\nend\n",
-      "module Guarded\n  _ = 1\nend\n",
-      "module Guarded\n  _\nend\n",
     ].each do |source|
       result = nominal_body_statement_parse(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
       result.tree.should be_nil, source
       result.root.should be_nil, source
     end
+  end
+
+  it "rejects a bare discard read without publishing a tree" do
+    result = nominal_body_statement_parse("module Guarded\n  _\nend\n")
+
+    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    result.tree.should be_nil
+    result.root.should be_nil
   end
 
   it "preserves the nominal require pre-handler as Rejected" do

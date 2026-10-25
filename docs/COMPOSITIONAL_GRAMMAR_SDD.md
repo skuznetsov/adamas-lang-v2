@@ -2215,6 +2215,29 @@ WholeAST run must preserve the 202 row outcomes and report no AST mismatch.
 Both receipts must show unchanged declared inputs and completed owned-runtime
 cleanup.
 
+### Discard assignment target
+
+Status: **VERIFIED within the measured shared-parser, source-shape, binding,
+and selected native-regression scope.** A payload-free `DiscardTarget` admits
+the exact standalone `_` code token in scalar and flat multi-target `=` slots.
+The RHS is parsed and retained as the assignment value, while discard creates
+no local binding. Source validation requires the target slot and authenticates
+the exact underscore token and span; forged or misplaced leaves, including an
+underscore inside `@_`, are rejected.
+
+Bare `_` reads, RHS reads, and compound discard assignments remain tree-free
+semantic refusals. Crystal may parse these forms before rejecting their
+semantics, so this frontend behavior is not parser-phase parity. The focused
+discard/assignment/binding/native gate passed 95 examples; the unfiltered
+pinned suite passed 4,145 with zero failures, errors, or pending examples on
+the tested source overlay based on `b19fb43` ([focused output](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-focus-01/stdout.log>),
+[full output](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/stdout.log>)).
+This does not establish general assignment evaluation, type inference, full
+Crystal compatibility, or S0–S3 bootstrap. Roll back the leaf, parser branches,
+validators, and expectations together.
+The bounded native scalar contract and its limits are documented in
+[Scalar Functions](SCALAR_FUNCTIONS_SDD.md).
+
 ## Receiver command positional arguments
 
 Status: **VERIFIED within the measured parser, source-ownership, binding,

@@ -26,6 +26,7 @@ module AdamasV2
     If
     While
     LocalOpAssignChecked
+    DiscardAssign
   end
 
   enum CompareMiddlePolicy
@@ -147,6 +148,8 @@ module AdamasV2
     @local_types : Array(ScalarValueType)
     @local_names : Array(String)
     @node_types : Array(ScalarValueType)
+    @discard_assignment_lexical_facts : RevisionLexicalFacts?
+    @discard_assignment_source_layout : SyntaxSourceLayout?
 
     def initialize(
       @revision : SourceRevision,
@@ -161,6 +164,8 @@ module AdamasV2
       @local_types = local_types ? local_types.dup : Array(ScalarValueType).new(@local_count, ScalarValueType::Int32)
       @local_names = local_names ? local_names.map(&.dup) : [] of String
       @node_types = [] of ScalarValueType
+      @discard_assignment_lexical_facts = nil
+      @discard_assignment_source_layout = nil
       validate!
     end
 
@@ -198,8 +203,8 @@ module AdamasV2
       unless @local_names.empty? || @local_names.size == @local_count
         raise ArgumentError.new("scalar local name count must match local count")
       end
-      unless @local_names.all? { |name| !name.empty? } && @local_names.uniq.size == @local_names.size
-        raise ArgumentError.new("scalar local names must be nonempty and unique")
+      unless @local_names.all? { |name| !name.empty? && name != "_" } && @local_names.uniq.size == @local_names.size
+        raise ArgumentError.new("scalar local names must be nonempty, non-discard, and unique")
       end
       if @local_types.any? { |type| type.no_value? }
         raise ArgumentError.new("scalar locals must have a value type")
@@ -310,7 +315,7 @@ module AdamasV2
       when .local_read?
         slot = node.local_slot
         name = node.name
-        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && children.empty?
+        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && name != "_" && children.empty?
           raise ArgumentError.new("LocalRead requires a valid slot and name, with no children/value")
         end
         unless bytes_equal?(source, node.span.start_byte, node.span.end_byte, name)
@@ -322,7 +327,7 @@ module AdamasV2
       when .assign?
         slot = node.local_slot
         name = node.name
-        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? &&
+        unless node.value.nil? && node.bool_value.nil? && slot && slot >= 0 && slot < @local_count && name && !name.empty? && name != "_" &&
                children.size == 1 && !type_for(children.first).no_value? && type_for(children.first) == @local_types[slot]
           raise ArgumentError.new("Assign requires a valid slot/name and one exactly typed value child")
         end
@@ -336,6 +341,14 @@ module AdamasV2
         end
         if !@local_names.empty? && @local_names[slot] != name
           raise ArgumentError.new("assignment name does not match its slot")
+        end
+      when .discard_assign?
+        unless no_payload?(node) && children.size == 1 && !type_for(children.first).no_value? &&
+               node.span.start_byte < children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
+          raise ArgumentError.new("DiscardAssign requires one value child and no local or other payload")
+        end
+        unless plain_discard_assignment_source?(node.span.start_byte, children.first.span.start_byte)
+          raise ArgumentError.new("DiscardAssign source span must begin with `_` and contain the exact plain `=` token")
         end
       when .local_op_assign_checked?
         slot = node.local_slot
@@ -531,6 +544,8 @@ module AdamasV2
         @local_types[node.local_slot.not_nil!]
       when .assign?
         type_for_ref(node.children.first)
+      when .discard_assign?
+        type_for_ref(node.children.first)
       when .if?
         type_for_ref(node.children[1])
       when .while?
@@ -596,6 +611,20 @@ module AdamasV2
         index += 1_i64
       end
       false
+    end
+
+    private def plain_discard_assignment_source?(start_byte : Int64, value_start_byte : Int64) : Bool
+      return false if start_byte < 0 || value_start_byte <= start_byte + 1 || value_start_byte > @revision.byte_size
+
+      facts = @discard_assignment_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      return false unless facts.code_token_at(start_byte, start_byte + 1).try(&.text) == "_"
+
+      layout = @discard_assignment_source_layout ||= SyntaxSourceLayout.new(@revision)
+      operator_start = layout.skip_syntax_trivia(start_byte + 1, value_start_byte)
+      return false unless operator_start && operator_start < value_start_byte
+      return false unless facts.code_token_at(operator_start, operator_start + 1).try(&.text) == "="
+
+      layout.skip_syntax_trivia(operator_start + 1, value_start_byte) == value_start_byte
     end
 
     private def contains_spelling?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool

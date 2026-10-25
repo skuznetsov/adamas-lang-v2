@@ -111,6 +111,7 @@ module AdamasV2
     BeginExpression
     AbstractMethodDef
     ForallTypeParameterList
+    DiscardTarget
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

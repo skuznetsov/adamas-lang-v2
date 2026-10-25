@@ -265,7 +265,6 @@ describe "common multi-assignment grammar" do
       "ivar-receiver-property"    => "def f\n  local, @object.value = 1, 2\nend\n",
       "ivar-receiver-index"       => "def f\n  local, @items[0] = 1, 2\nend\n",
       "contextual-indexed-target" => "def f\n  local, for[0] = 1, 2\nend\n",
-      "discard-target"            => "def f\n  _, local = 1, 2\nend\n",
       "splat-target"              => "def f\n  local, *rest = 1, 2\nend\n",
     }
     sources.each do |label, source|

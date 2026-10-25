@@ -42,6 +42,8 @@ module AdamasV2
           if target.kind.var?
             walk_top_level(value)
             seed_root_local(target)
+          elsif target.kind.discard_target?
+            walk_top_level(value)
           elsif target.kind.class_variable? || target.kind.path?
             with_empty_bindings { walk_top_level(value) }
           end
@@ -91,10 +93,12 @@ module AdamasV2
         raise ArgumentError.new("root MultiAssign has an unsupported RHS count")
       end
 
-      target_names = Array(String?).new(target_count) do |index|
-        multi_assignment_local_name!(node_for(assignment.children[index]))
+      targets = assignment.children[0...target_count].map { |ref| node_for(ref) }
+      target_names = targets.map do |target|
+        multi_assignment_local_name!(target)
       end
       last_name = target_names.last
+      last_target = targets.last
       first_value = node_for(assignment.children[target_count])
       if last_name
         previous = @bindings[last_name]?
@@ -105,6 +109,8 @@ module AdamasV2
       end
 
       if last_name
+        walk_top_level(first_value)
+      elsif last_target.kind.discard_target?
         walk_top_level(first_value)
       else
         with_empty_bindings { walk_top_level(first_value) }
@@ -211,7 +217,7 @@ module AdamasV2
         argument = node_for(argument_ref)
         if argument.kind.assign?
           target = first_child(argument)
-          if target.kind.var?
+          if target.kind.var? || target.kind.discard_target?
             process_assignment(argument, target, macro_names)
           end
         elsif argument.kind.type_declaration? && argument.children.size == 3
@@ -355,6 +361,8 @@ module AdamasV2
       when .var?
         local_name!(node)
       when .instance_variable?
+        nil
+      when .discard_target?
         nil
       else
         raise ArgumentError.new("MultiAssign target must be a local Var or InstanceVariable")

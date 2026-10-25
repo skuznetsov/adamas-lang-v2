@@ -36,19 +36,12 @@ module AdamasV2
         return parse_method_definition(token, statements)
       end
 
-      if token.kind.underscore? && plain_assignment_ahead?
-        @session.unsupported(token.span, "underscore assignment is outside the ordinary local-statement slice")
-      end
-      if token.kind.underscore?
-        @session.unsupported(token.span, "underscore expressions are outside the ordinary local-statement slice")
-      end
-
       if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) &&
          @expressions.compound_assignment_operator_after(token)
         @session.unsupported(token.span, "local OpAssign is outside the ordinary local-statement slice")
       end
 
-      if (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) && plain_assignment_ahead?
+      if ContextualNameGrammar.local_assignment_target?(token.kind, token.value) && plain_assignment_ahead?
         return parse_nominal_plain_assignment(token)
       end
 

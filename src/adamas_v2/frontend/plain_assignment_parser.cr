@@ -112,6 +112,11 @@ module AdamasV2
       case target.kind
       when .local?
         validate_local_target!(target)
+      when .discard?
+        token = target.token || raise ArgumentError.new("discard assignment target has no source token")
+        unless token.kind.underscore? && token.value == "_"
+          @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "invalid discard assignment target")
+        end
       when .instance_variable?
         token = target.token || raise ArgumentError.new("instance-variable assignment target has no source token")
         unless token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
@@ -144,6 +149,8 @@ module AdamasV2
         else
           @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an existing local variable")
         end
+      when .discard?
+        @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "discard targets cannot be used with compound assignment")
       when .instance_variable?
         unless token && token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
           @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "invalid instance-variable compound assignment target")
@@ -180,6 +187,10 @@ module AdamasV2
           @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "local assignment target is missing")
         end
         validate_local_name!(token, assignment.span)
+      when .discard?
+        unless token && token.kind.underscore? && token.value == "_"
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid discard assignment target")
+        end
       when .instance_variable?
         unless token && token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)
           @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid instance-variable assignment target")
@@ -198,7 +209,7 @@ module AdamasV2
 
     private def validate_local_name!(token : ParseToken, failure_span : SourceSpan) : Nil
       if token.kind.underscore?
-        @session.unsupported(token.span, "discard assignment is outside the parser slice")
+        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "discard target is not a local binding")
       end
       unless ContextualNameGrammar.local_binding_name?(token.value) &&
              (token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)) &&
@@ -244,6 +255,8 @@ module AdamasV2
       case target.kind
       when .local?
         @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
+      when .discard?
+        @session.append(SyntaxNodeKind::DiscardTarget, token.span)
       when .instance_variable?
         @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
       when .class_variable?

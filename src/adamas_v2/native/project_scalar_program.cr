@@ -370,11 +370,15 @@ module AdamasV2
       when .expressions_paren?
         raise ArgumentError.new("parenthesized scalar source requires exactly one expression") unless children.size == 1
         validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
-      when .number_literal?, .bool_literal?, .var?
+      when .number_literal?, .bool_literal?, .var?, .discard_target?
         raise ArgumentError.new("scalar source literal/local cannot have children") unless children.empty?
       when .assign?
-        unless children.size == 2 && origin.tree.resolve(children.first).kind.var?
-          raise ArgumentError.new("scalar assignment requires a local target and one value")
+        unless children.size == 2
+          raise ArgumentError.new("scalar assignment requires a target and one value")
+        end
+        target = origin.tree.resolve(children.first)
+        unless target.kind.var? || target.kind.discard_target?
+          raise ArgumentError.new("scalar assignment requires a local or discard target and one value")
         end
         validate_scalar_source_node!(origin, children.first, budget, nominal_method_inventory)
         validate_scalar_source_node!(origin, children.last, budget, nominal_method_inventory)

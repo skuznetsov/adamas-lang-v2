@@ -222,7 +222,7 @@ module AdamasV2
         end
       when .var?
         name = node.name
-        unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? &&
+        unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? && name != "_" &&
                @layout.span_matches?(node.span, name)
           raise ArgumentError.new("Var nodes require a nonempty source-matching name and no children/value")
         end
@@ -272,7 +272,8 @@ module AdamasV2
           raise ArgumentError.new("Assign value must be one expression, not a statement list")
         end
         nominal_constant = target.try(&.kind.path?) == true
-        valid_target = target && (target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ClassVariable) || nominal_constant)
+        valid_target = target && (target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable,
+          SyntaxNodeKind::ClassVariable, SyntaxNodeKind::DiscardTarget) || nominal_constant)
         valid_layout = if target && value && nominal_constant
                          @layout.valid_horizontal_assignment_layout?(node.span, target.span, value.span)
                        elsif target && value

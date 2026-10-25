@@ -155,6 +155,7 @@ module AdamasV2
         multi_assignment_local_name!(node_for(assignment.children[index]))
       end
       last_name = target_names.last
+      last_target = node_for(assignment.children[target_count - 1])
       first_value = node_for(assignment.children[target_count])
       if last_name
         previous = @bindings[last_name]?
@@ -164,7 +165,7 @@ module AdamasV2
         @bindings[last_name] = ProcLiteralBindingState::Initializing if previous.nil?
       end
 
-      if last_name.nil? && file_root_scope?
+      if last_target.kind.instance_variable? && file_root_scope?
         with_empty_bindings { walk_multi_assignment_rhs(first_value) }
       else
         walk_multi_assignment_rhs(first_value)
@@ -773,6 +774,8 @@ module AdamasV2
       when .var?
         local_name!(node, "Multi-assignment binding: ")
       when .instance_variable?
+        nil
+      when .discard_target?
         nil
       else
         raise ArgumentError.new("Multi-assignment binding: target must be a local Var or InstanceVariable")

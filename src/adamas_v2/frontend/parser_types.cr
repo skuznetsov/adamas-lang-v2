@@ -332,7 +332,15 @@ module AdamasV2
     def empty_typed_hash_case_subject?(ref : NodeRef) : Bool
       node = validated_node(ref)
       if node.kind.assign? && node.children.size == 2
-        ref = node.children[1]
+        target = validated_node(node.children[0])
+        name = target.name
+        layout = SyntaxSourceLayout.new(@revision)
+        if target.kind.var? && target.children.empty? && name && name != "_" &&
+           ContextualNameGrammar.local_binding_name?(name) &&
+           layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+           layout.span_matches?(target.span, name)
+          ref = node.children[1]
+        end
       end
       empty_typed_hash_expression?(ref)
     end

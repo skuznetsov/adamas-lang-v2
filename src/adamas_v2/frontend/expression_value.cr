@@ -58,6 +58,7 @@ module AdamasV2
 
   private enum PlainAssignmentTargetKind
     Local
+    Discard
     InstanceVariable
     ClassVariable
     Index
@@ -81,6 +82,10 @@ module AdamasV2
 
     def self.local(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
       new(PlainAssignmentTargetKind::Local, token, nil, prefix_consumed)
+    end
+
+    def self.discard(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
+      new(PlainAssignmentTargetKind::Discard, token, nil, prefix_consumed)
     end
 
     def self.instance_variable(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget

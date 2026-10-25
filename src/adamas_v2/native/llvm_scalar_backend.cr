@@ -401,6 +401,8 @@ module AdamasV2
           raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "Assign has no supported storage type")
         end
         value
+      when .discard_assign?
+        emit_value(node.children.first).not_nil!
       when .local_op_assign_checked?
         # The first child loads the old slot before any RHS effects. The
         # checked helper returns only on its non-overflow continuation, so the

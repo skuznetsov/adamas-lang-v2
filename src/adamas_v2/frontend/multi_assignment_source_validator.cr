@@ -79,6 +79,13 @@ module AdamasV2
       end
 
       targets.each do |target|
+        if target.kind == SyntaxNodeKind::DiscardTarget
+          unless target.name.nil? && @layout.span_matches?(target.span, "_")
+            reject_source!("DiscardTarget must be a nameless source-owned underscore target")
+          end
+          next
+        end
+
         name = target.name
         unless name
           reject_source!("target leaf must carry an exact source-owned name")
@@ -132,6 +139,14 @@ module AdamasV2
     end
 
     private def valid_target_leaf?(node : SyntaxNode) : Bool
+      if node.kind == SyntaxNodeKind::DiscardTarget
+        return node.name.nil? && node.children.empty? && node.value.nil? && node.call_form.nil? &&
+          node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
+          node.visibility.nil? && node.end_span.nil? && node.integer_literal.nil? && node.float_literal.nil? &&
+          node.block_parameters.empty? && node.header_span.nil? && node.multi_assignment_layout.nil? &&
+          @layout.span_matches?(node.span, "_")
+      end
+
       name = node.name
       return false unless name && node.children.empty?
       return false unless node.kind.var? || node.kind.instance_variable?

@@ -245,7 +245,17 @@ module AdamasV2
 
     private def lower_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
       syntax_children = syntax_node.children
+      unless syntax_children.size == 2
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Assign requires target and value children", syntax_node.span)
+      end
       target = syntax_tree.resolve(syntax_children.first)
+      if target.kind.discard_target?
+        value = lower_node(syntax_tree, syntax_children.last)
+        if type_of(value).no_value?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "assigning a NoValue expression is outside this slice", syntax_node.span)
+        end
+        return append(ScalarNodeKind::DiscardAssign, syntax_node.span, nil, nil, nil, [value])
+      end
       unless target.kind.var?
         if target.kind.instance_variable? || target.kind.class_variable? || target.kind.path?
           fail_lowering(
@@ -802,6 +812,8 @@ module AdamasV2
                   when .local_read?
                     @local_types[local_slot.not_nil!]
                   when .assign?
+                    type_of(children.first)
+                  when .discard_assign?
                     type_of(children.first)
                   when .if?
                     type_of(children[1])

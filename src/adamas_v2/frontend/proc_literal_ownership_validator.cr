@@ -357,8 +357,7 @@ module AdamasV2
         value_ref = node.children[1]?
         return false unless node.children.size == 2 && target_ref && value_ref
         target = resolve_ref(target_ref)
-        return false unless target && target.kind.var? && target.children.empty? &&
-                            local_name_source_owned?(target, allow_suffix: false)
+        return false unless target && valid_proc_assignment_target?(target)
         value = resolve_ref(value_ref)
         return false unless value
         return valid_proc_exception_handler_tree?(value) if value.kind.exception_handler?
@@ -366,6 +365,18 @@ module AdamasV2
       else
         valid_proc_body_expression_tree?(root_ref)
       end
+    end
+
+    private def valid_proc_assignment_target?(target : SyntaxNode) : Bool
+      if target.kind.var?
+        return target.children.empty? && local_name_source_owned?(target, allow_suffix: false)
+      end
+
+      target.kind.discard_target? && target.children.empty? && target.name.nil? && target.value.nil? &&
+        target.call_form.nil? && target.name_span.nil? && !target.path_is_absolute && !target.is_struct &&
+        !target.is_abstract && target.visibility.nil? && target.end_span.nil? && target.integer_literal.nil? &&
+        target.block_parameters.empty? && target.header_span.nil? && target.multi_assignment_layout.nil? &&
+        target.external_parameter_name.nil? && target.float_literal.nil? && @layout.span_matches?(target.span, "_")
     end
 
     private def valid_proc_body_expression_tree?(root_ref : NodeRef) : Bool

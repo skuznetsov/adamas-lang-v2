@@ -73,6 +73,14 @@ module AdamasV2
       token.try(&.text) == expected_text
     end
 
+    def valid_discard_target_token?(span : SourceSpan) : Bool
+      return false unless span_matches?(span, "_")
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      token = facts.code_token_at(span.start_byte, span.end_byte)
+      token.try { |value| value.identifier && value.text == "_" } == true
+    end
+
     def valid_instance_variable_spelling?(name : String) : Bool
       return false unless name.starts_with?('@') && name.bytesize > 1
       valid_identifier_spelling?(name.byte_slice(1, name.bytesize - 1), allow_suffix: false)

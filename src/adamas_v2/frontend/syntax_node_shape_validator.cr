@@ -1,5 +1,6 @@
 module AdamasV2
   private class SyntaxNodeShapeValidator
+    @layout : SyntaxSourceLayout
     @is_a_predicate_validator : IsAPredicateShapeValidator
     @ternary_validator : TernaryShapeValidator
     @character_literal_validator : CharacterLiteralShapeValidator
@@ -26,6 +27,7 @@ module AdamasV2
       source_layout : SyntaxSourceLayout? = nil,
     )
       layout = source_layout || SyntaxSourceLayout.new(revision)
+      @layout = layout
       source_shape_validator = call_block_source_shape_validator ||
                                CallBlockSourceShapeValidator.new(revision, layout, nodes)
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
@@ -131,6 +133,12 @@ module AdamasV2
         # dedicated pre-shape validators; it is intentionally not an ordinary
         # expression kind.
         nil
+      when SyntaxNodeKind::DiscardTarget
+        unless input.children.empty? && facts.no_payload && facts.no_call_metadata &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               @layout.valid_discard_target_token?(node.span)
+          raise ArgumentError.new("DiscardTarget must be a payload-free exact underscore source leaf")
+        end
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
         raise ArgumentError.new("legacy exception syntax nodes do not carry common handler authority")
       when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::PointerOf, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
