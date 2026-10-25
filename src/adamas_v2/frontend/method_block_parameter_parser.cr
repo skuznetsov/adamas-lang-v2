@@ -9,7 +9,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
-    def parse!(ampersand : ParseToken) : Tuple(NodeRef, String?, NodeRef)
+    def parse!(ampersand : ParseToken) : Tuple(NodeRef, String?, NodeRef?)
       unless ampersand.kind.bitwise_and?
         @session.reject(ampersand.span, ParseIssueCode::UnexpectedToken, "expected '&' before a method block parameter")
       end
@@ -19,7 +19,7 @@ module AdamasV2
       # distinguished from malformed missing-name forms in ambient mode.
       first = @session.with_scan_decision(LexScanDecision::TypeColon) do
         candidate = token_after_gap!(ampersand.span.end_byte, "expected a named method block parameter after '&'", ParseIssueCode::ExpectedExpression)
-        if candidate.kind.in?(LexTokenKind::ProcArrow, LexTokenKind::Comma)
+        if candidate.kind.proc_arrow?
           @session.reject(candidate.span, ParseIssueCode::ExpectedExpression, "expected a method block parameter name after '&'")
         end
         # An anonymous `& :` needs the colon token to be consumed while the
@@ -27,6 +27,17 @@ module AdamasV2
         # ambient decision can rescan it as an unsupported suffix.
         @session.consume_item if candidate.kind.colon?
         candidate
+      end
+      if first.kind.right_paren?
+        formal = @session.append(
+          SyntaxNodeKind::MethodBlockParameter,
+          ampersand.span,
+          header_span: ampersand.span
+        )
+        return {formal, nil, nil}
+      end
+      if first.kind.comma?
+        @session.reject(first.span, ParseIssueCode::UnexpectedToken, "a bare anonymous method block parameter must be final")
       end
       name : ParseToken? = nil
       colon : ParseToken? = nil

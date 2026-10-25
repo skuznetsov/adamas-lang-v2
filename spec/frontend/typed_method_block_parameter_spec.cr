@@ -289,6 +289,33 @@ describe "typed method block parameters" do
     tree.nodes.count { |node| node.kind.var? && node.name == "callback" }.should eq(0)
   end
 
+  it "admits a bare anonymous method block formal without type metadata or body binding" do
+    source = "class Synchronizer\n def synchronize(&) : Nil\n  callback\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "bare-anonymous-method-block-formal")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "synchronize" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    formal = signature.children.map { |ref| tree.resolve(ref) }.find(&.kind.method_block_parameter?).not_nil!
+    marker = source.index('&').not_nil!.to_i64
+
+    formal.name.should be_nil
+    formal.name_span.should be_nil
+    formal.value.should be_nil
+    formal.children.should be_empty
+    header_span = formal.header_span.not_nil!
+    header_span.validate_for!(tree.revision)
+    header_span.start_byte.should eq(marker)
+    header_span.end_byte.should eq(marker + 1)
+    formal.span.start_byte.should eq(marker)
+    formal.span.end_byte.should eq(marker + 1)
+    signature.children.first.should eq(formal.ref)
+
+    callback_offset = source.rindex("callback").not_nil!.to_i64
+    body_reference = tree.nodes.find { |node| node.span.start_byte == callback_offset }.not_nil!
+    body_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body_reference.call_form.should eq(AdamasV2::CallForm::Implicit)
+    tree.nodes.count { |node| node.kind.var? && node.name == "callback" }.should eq(0)
+  end
+
   it "preserves typed Proc inputs on an anonymous formal and keeps named bindings unchanged" do
     source = "class CallbackHost\n def invoke(& : Int32 -> Bool) : Int32\n  callback\n end\nend\n"
     tree = typed_method_block_parameter_tree(source, "anonymous-typed-input-formal")
@@ -358,6 +385,71 @@ describe "typed method block parameters" do
     end
   end
 
+  it "rejects forged bare-formal marker, span, name, Proc child, and revision" do
+    source = "class Lockable\n def bare(&)\n end\n def typed(& : -> Int32)\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "bare-formal-forgeries")
+    marker_offset = source.index('&').not_nil!.to_i64
+    formal = tree.nodes.find { |node| node.kind.method_block_parameter? && node.header_span.try(&.start_byte) == marker_offset }.not_nil!
+    typed_formal = tree.nodes.find { |node| node.kind.method_block_parameter? && !node.children.empty? }.not_nil!
+    marker = formal.header_span.not_nil!
+    foreign_revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("bare-formal-foreign", "mem://bare-formal/foreign", "root"),
+      source.to_slice
+    )
+
+    forgeries = [
+      {"shifted-marker", typed_method_block_parameter_copy(formal, header_span: AdamasV2::SourceSpan.new(tree.revision, marker.end_byte, marker.end_byte + 1))},
+      {"widened-formal-span", typed_method_block_parameter_copy(formal, span: AdamasV2::SourceSpan.new(tree.revision, marker.start_byte, marker.end_byte + 1))},
+      {"invented-name", typed_method_block_parameter_copy(formal, name: "callback", name_span: marker)},
+      {"Proc-child", typed_method_block_parameter_copy(formal, children: [typed_formal.children.first])},
+      {"foreign-marker-revision", typed_method_block_parameter_copy(formal, header_span: AdamasV2::SourceSpan.new(foreign_revision, marker.start_byte, marker.end_byte))},
+    ]
+
+    forgeries.each do |label, forged_formal|
+      expect_raises(ArgumentError) do
+        forged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "bare-formal-#{label}") do |node|
+          node.ref == formal.ref ? forged_formal : node
+        end
+        forged.node_count.should be > 0
+      end
+    end
+
+    typed_marker = typed_formal.header_span.not_nil!
+    typed_forgeries = [
+      {"typed-proc-child-removed", typed_method_block_parameter_copy(typed_formal, children: [] of AdamasV2::NodeRef)},
+      {"typed-proc-child-removed-and-span-shrunk", typed_method_block_parameter_copy(
+        typed_formal,
+        span: AdamasV2::SourceSpan.new(tree.revision, typed_marker.start_byte, typed_marker.end_byte),
+        children: [] of AdamasV2::NodeRef,
+      )},
+    ]
+    typed_forgeries.each do |label, forged_formal|
+      expect_raises(ArgumentError) do
+        forged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "bare-formal-#{label}") do |node|
+          node.ref == typed_formal.ref ? forged_formal : node
+        end
+        forged.node_count.should be > 0
+      end
+    end
+  end
+
+  it "keeps a bare block formal in a receiver-free nominal method owner" do
+    tree = typed_method_block_parameter_tree("class Lockable\n def synchronize(&)\n end\nend\n", "bare-formal-owner")
+    nodes = tree.nodes
+    formal = nodes.find(&.kind.method_block_parameter?).not_nil!
+    method_signature = nodes.find(&.kind.method_signature?).not_nil!
+    parent_index = typed_method_block_parameter_parent_index(tree)
+
+    AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(tree.revision, nodes, parent_index)
+
+    parent_index[method_signature.ref.index.to_i32] = -1
+    error = expect_raises(ArgumentError) do
+      AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(tree.revision, nodes, parent_index)
+    end
+    error.message.should eq("MethodBlockParameter requires a receiver-free nominal MethodDef owner")
+    method_signature.children.should contain(formal.ref)
+  end
+
   it "rejects a wildcard attached to a named formal owner" do
     source = "class Lockable\n def synchronize(& : -> _)\n end\nend\n"
     tree = typed_method_block_parameter_tree(source, "wildcard-named-owner")
@@ -382,6 +474,9 @@ describe "typed method block parameters" do
       {"duplicate-block", "class CallbackHost\n def run(&callback : -> NodeRef, &another : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"ordinary-name-collision", "class CallbackHost\n def run(callback : Int32, &callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"non-final", "class CallbackHost\n def run(&callback : -> NodeRef, value : Int32) : Int32\n  1\n end\nend\n"},
+      {"bare-non-final", "class CallbackHost\n def run(&, value : Int32) : Int32\n  value\n end\nend\n"},
+      {"bare-trailing-comma", "class CallbackHost\n def run(&,) : Int32\n  1\n end\nend\n"},
+      {"bare-multiline-trailing-comma", "class CallbackHost\n def run(\n  &,\n ) : Int32\n  1\n end\nend\n"},
     ]
 
     sources.each do |label, source|

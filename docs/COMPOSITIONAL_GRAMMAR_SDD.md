@@ -2811,3 +2811,26 @@ a newline before `forall` is not asserted to be a parser rejection: the pinned
 probe only established an undefined-`T` typing failure for that arrangement.
 The focused source-fact tests cover missing/empty variables, list line breaks
 and comments, foreign handles, and misplaced list children.
+
+## Bare anonymous method block formal
+
+Status: focused parser and source-shape scope verified; full suite pending.
+
+Admit a final bare `&` formal in the existing receiver-free nominal method
+signature route only when `)` follows it. Represent it as a
+`MethodBlockParameter` whose name, name span, value, and children are absent;
+both formal and header spans identify only the exact ampersand token. Trailing
+commas and later formals remain rejected, matching the pinned parser. The
+existing typed named and anonymous Proc forms remain unchanged. Existing
+final-formal and nominal-owner validation continue to apply; root functions and
+receiver-qualified methods do not gain this form.
+
+This is syntax and source-shape admission only. It does not bind a block name,
+invent a Proc type, add forwarding or callback behavior, or imply native
+lowering. The bounded focus passed 86 examples across the typed-block-parameter,
+delimiter, and method-header specs under pinned Crystal 1.21.1. It rejects
+same-line and multiline trailing-comma controls, and a forged typed formal with
+its Proc child removed is rejected while its annotated span remains. Parsing
+the pinned `source/src/sync/mu.cr` now advances past `def synchronize(&) : Nil`
+and stops at the later unsupported discard assignment at bytes 1770..1771. No
+full-suite result is claimed here. [Focused output](</opt/mldata_ssd/adamas-v2/anonymous-method-block-20261025-01/focus-05/stdout.bin>); pinned Crystal 1.21.1 SHA-256 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. Rollback removes this parser branch, its exact-shape validation and regressions. The evidence decays if formal parsing, ownership validation, or the pinned source changes.

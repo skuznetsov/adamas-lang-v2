@@ -35,8 +35,16 @@ module AdamasV2
       name_span = node.name_span
       marker = node.header_span
       proc_type = children.first?
-      formal_layout_valid = false
-      if marker && proc_type && children.size == 1 && proc_type.kind.proc_type?
+      exact_marker = false
+      if marker
+        marker.validate_for!(@revision)
+        exact_marker = marker.end_byte == marker.start_byte + 1 && @layout.span_matches?(marker, "&") &&
+                       marker.start_byte == node.span.start_byte
+      end
+      bare_formal_valid = exact_marker && children.empty? && name.nil? && name_span.nil? && marker &&
+                          marker.start_byte == node.span.start_byte && marker.end_byte == node.span.end_byte
+      typed_formal_valid = false
+      if exact_marker && marker && proc_type && children.size == 1 && proc_type.kind.proc_type?
         name_shape_valid = false
         colon_gap_start = marker.end_byte
         if name && name_span
@@ -46,15 +54,18 @@ module AdamasV2
         elsif name.nil? && name_span.nil?
           name_shape_valid = true
         end
-        formal_layout_valid = name_shape_valid &&
-                              valid_colon_gap?(colon_gap_start, proc_type.span.start_byte, require_gap: name.nil?)
+        typed_formal_valid = name_shape_valid &&
+                             valid_colon_gap?(colon_gap_start, proc_type.span.start_byte, require_gap: name.nil?) &&
+                             node.span.end_byte == proc_type.span.end_byte
       end
       unless clean_metadata?(node, keep_name: true, keep_name_span: true, keep_header: true) &&
-             formal_layout_valid &&
-             marker && proc_type && marker.end_byte == marker.start_byte + 1 &&
-             @layout.span_matches?(marker, "&") && marker.start_byte == node.span.start_byte &&
-             node.span.end_byte == proc_type.span.end_byte
-        raise ArgumentError.new("MethodBlockParameter requires an exact named or anonymous typed Proc source shape")
+             (bare_formal_valid || typed_formal_valid)
+        message = if children.empty?
+                    "Bare MethodBlockParameter requires an exact '&' source shape"
+                  else
+                    "MethodBlockParameter requires an exact named or anonymous typed Proc source shape"
+                  end
+        raise ArgumentError.new(message)
       end
     end
 
