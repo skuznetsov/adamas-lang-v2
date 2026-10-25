@@ -327,7 +327,13 @@ The native backend executes a bounded scalar program on the manifested
 function ABI is private to that target; this is not a stable or public C ABI
 and does not claim cross-platform support.
 
-The admitted runtime slices include bounded signed `Int32` arithmetic and
+The admitted runtime slices include signed `Int32` decimal literals, explicit
+`_i32` literals, and hexadecimal forms whose validated kind is `Int32`, including
+separators and signed endpoints. Debug/release execution and source-span/width
+refusal guards passed; the unfiltered regression suite passed 4,085 examples.
+[Literal contract](docs/SCALAR_FUNCTIONS_SDD.md).
+
+The admitted runtime slices also include bounded signed `Int32` arithmetic and
 checked overflow; `Bool` and `Int32` comparisons; selected `if`/`else` and
 `while` behavior; mutation of prebound locals; and top-level explicitly typed
 `Int32`/`Bool` functions with direct parenthesized calls. Comparison chains are

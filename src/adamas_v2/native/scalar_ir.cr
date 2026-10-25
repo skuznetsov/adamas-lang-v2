@@ -575,8 +575,17 @@ module AdamasV2
       spelling = String.new(source[start_byte.to_i32...end_byte.to_i32])
       return false unless SyntaxSourceLayout.new(@revision).bare_decimal_span_matches?(span, spelling)
 
-      decoded = DecimalBareInt64Literal.inspect(spelling)
-      decoded.status.valid? && decoded.value == expected.to_i64
+      decimal = DecimalBareInt64Literal.inspect(spelling)
+      if decimal.status.valid? && decimal.value
+        value = decimal.value.not_nil!
+        return value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) && value == expected.to_i64
+      end
+
+      typed = BaseAwareIntegerLiteral.inspect(spelling)
+      return false unless typed.status.valid? && typed.kind.try(&.in?(IntegerLiteralKind::DecimalInt32, IntegerLiteralKind::HexInt32))
+
+      value = typed.value
+      value.is_a?(Int64) && value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64) && value == expected.to_i64
     end
 
     private def contains_byte?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : UInt8) : Bool

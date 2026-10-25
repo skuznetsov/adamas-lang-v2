@@ -188,18 +188,19 @@ module AdamasV2
           end
           integer_literal = syntax_node.integer_literal ||
                             fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
-          if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
+          kind = integer_literal.kind
+          raw_spelling = integer_literal.raw_spelling
+          if kind.decimal? && raw_spelling.ends_with?("_i64")
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
           end
-          unless integer_literal.kind.decimal?
+          unless kind.decimal? || kind.decimal_int32? || kind.hex_int32?
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
           end
-          spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no spelling", syntax_node.span)
-          value = spelling.to_i32?
-          unless value
+          value = integer_literal.value
+          unless value.is_a?(Int64) && value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64)
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
           end
-          append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
+          append(ScalarNodeKind::Int32Literal, syntax_node.span, value.to_i32, nil, nil, [] of NodeRef)
         when .bool_literal?
           spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal has no spelling", syntax_node.span)
           bool_value = case spelling

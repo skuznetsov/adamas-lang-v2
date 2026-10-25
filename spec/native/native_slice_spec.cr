@@ -18,7 +18,7 @@ private def native_revision(source : String, label : String) : AdamasV2::SourceR
   )
 end
 
-private def native_bare_decimal_scalar_tree_for_span(
+private def native_scalar_tree_for_span(
   source : String,
   label : String,
   start_byte : Int64,
@@ -394,6 +394,43 @@ describe AdamasV2::NativeSliceCompiler do
       cases.each do |label, source, expected|
         assert_harness_outcome(source, "signed-#{label}-#{mode}", mode, expected)
       end
+    end
+  end
+
+  it "lowers source-validated signed Int32 suffix and hexadecimal literals" do
+    cases = {
+      {"typed-positive", "7_i32", "VALUE 7\n"},
+      {"typed-separated-maximum", "2_147_483_647_i32", "VALUE 2147483647\n"},
+      {"typed-separated-minimum", "-2_147_483_648_i32", "VALUE -2147483648\n"},
+      {"hexadecimal-maximum", "0x7fff_ffff", "VALUE 2147483647\n"},
+      {"hexadecimal-minimum", "-0x8000_0000", "VALUE -2147483648\n"},
+      {"typed-hexadecimal-maximum", "0x7fff_ffff_i32", "VALUE 2147483647\n"},
+      {"typed-hexadecimal-minimum", "-0x8000_0000_i32", "VALUE -2147483648\n"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source, expected|
+        assert_harness_outcome(source, "int32-form-#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "passes a typed Int32 literal through an ordinary scalar function call" do
+    source = "def identity(value : Int32) : Int32\n  value\nend\nidentity(7_i32)\n"
+    {"debug", "release"}.each do |mode|
+      assert_harness_outcome(source, "typed-int32-identity-#{mode}", mode, "VALUE 7\n")
+    end
+  end
+
+  it "keeps other integer widths and values outside Int32 fail-closed" do
+    {
+      {"explicit-int64", "7_i64"},
+      {"explicit-uint32", "7_u32"},
+      {"explicit-uint8", "7_u8"},
+      {"unsigned-hex", "0x7fff_ffff_u32"},
+      {"positive-int32-overflow", "2147483648"},
+      {"positive-hex-int32-overflow", "0x8000_0000"},
+    }.each do |label, source|
+      assert_native_diagnostic(source, "int32-refusal-#{label}", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
     end
   end
 
@@ -966,7 +1003,23 @@ describe AdamasV2::NativeSliceCompiler do
       {"12_345.to_s", 0_i64, 6_i64, 12_345_i32},
       {"1..12_345", 3_i64, 9_i64, 12_345_i32},
     }.each_with_index do |(source, start_byte, end_byte, value), index|
-      tree = native_bare_decimal_scalar_tree_for_span(source, "bare-scalar-authentic-#{index}", start_byte, end_byte, value)
+      tree = native_scalar_tree_for_span(source, "bare-scalar-authentic-#{index}", start_byte, end_byte, value)
+      tree.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+    end
+  end
+
+  it "authenticates source-validated decimal and hexadecimal Int32 spellings in scalar IR" do
+    {
+      {"7_i32", 0_i64, 5_i64, 7_i32},
+      {"2_147_483_647_i32", 0_i64, 17_i64, Int32::MAX},
+      {"-2_147_483_648_i32", 0_i64, 18_i64, Int32::MIN},
+      {"0x7fff_ffff", 0_i64, 11_i64, Int32::MAX},
+      {"-0x8000_0000", 0_i64, 12_i64, Int32::MIN},
+      {"0x7fff_ffff_i32", 0_i64, 15_i64, Int32::MAX},
+      {"-0x8000_0000_i32", 0_i64, 16_i64, Int32::MIN},
+      {"1-2_i32", 2_i64, 7_i64, 2_i32},
+    }.each_with_index do |(source, start_byte, end_byte, value), index|
+      tree = native_scalar_tree_for_span(source, "typed-scalar-authentic-#{index}", start_byte, end_byte, value)
       tree.result_type.should eq(AdamasV2::ScalarValueType::Int32)
     end
   end
@@ -982,7 +1035,26 @@ describe AdamasV2::NativeSliceCompiler do
       {"20_000", 0_i64, 6_i64, 19_999_i32},
     }.each_with_index do |(source, start_byte, end_byte, value), index|
       expect_raises(ArgumentError) do
-        native_bare_decimal_scalar_tree_for_span(source, "bare-scalar-forgery-#{index}", start_byte, end_byte, value)
+        native_scalar_tree_for_span(source, "bare-scalar-forgery-#{index}", start_byte, end_byte, value)
+      end
+    end
+  end
+
+  it "rejects typed and radix literal prefixes, unsupported widths, and forged ranges in scalar IR" do
+    {
+      {"7_i32x", 0_i64, 5_i64, 7_i32},
+      {"x7_i32", 1_i64, 6_i64, 7_i32},
+      {"a0x7_i32", 1_i64, 8_i64, 7_i32},
+      {"-7_i32", 1_i64, 6_i64, 7_i32},
+      {"0x7fff_ffff_i32tail", 0_i64, 15_i64, Int32::MAX},
+      {"1_i64", 0_i64, 5_i64, 1_i32},
+      {"1_u32", 0_i64, 5_i64, 1_i32},
+      {"1_u8", 0_i64, 4_i64, 1_i32},
+      {"0x8000_0000_i32", 0_i64, 15_i64, Int32::MIN},
+      {"2_147_483_647_i32", 0_i64, 17_i64, Int32::MAX - 1},
+    }.each_with_index do |(source, start_byte, end_byte, value), index|
+      expect_raises(ArgumentError) do
+        native_scalar_tree_for_span(source, "typed-scalar-forgery-#{index}", start_byte, end_byte, value)
       end
     end
   end
