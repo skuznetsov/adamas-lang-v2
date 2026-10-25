@@ -12,6 +12,66 @@ private def binary_operator_tier_text(result : AdamasV2::ParseResult, span : Ada
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def binary_operator_tier_rebased_operator_tree(
+  original_source : String,
+  operator : String,
+  source : String,
+  left_start : Int64,
+  operator_start : Int64,
+  operator_end : Int64,
+  right_start : Int64,
+) : AdamasV2::SyntaxTree
+  parsed = binary_operator_tier_parse(original_source)
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+  original_tree = parsed.tree.not_nil!
+  original_call = original_tree.resolve(parsed.root.not_nil!)
+  original_left = original_tree.resolve(original_call.children.first)
+  original_right = original_tree.resolve(original_call.children.last)
+
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("binary-operator-tier-forgery", "mem://binary-operator-tier-forgery", "root"),
+    source.to_slice,
+  )
+  arena = AdamasV2::ArenaId.create(revision, "binary-operator-tier-forgery")
+  left_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  call_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  right_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  left_span = AdamasV2::SourceSpan.new(revision, left_start, left_start + 1)
+  operator_span = AdamasV2::SourceSpan.new(revision, operator_start, operator_end)
+  right_span = AdamasV2::SourceSpan.new(revision, right_start, right_start + 1)
+  call_span = AdamasV2::SourceSpan.new(revision, left_start, right_start + 1)
+
+  left = AdamasV2::SyntaxNode.new(
+    left_ref,
+    original_left.kind,
+    left_span,
+    original_left.name,
+    original_left.value,
+    [] of AdamasV2::NodeRef,
+    integer_literal: original_left.integer_literal,
+  )
+  call = AdamasV2::SyntaxNode.new(
+    call_ref,
+    AdamasV2::SyntaxNodeKind::Call,
+    call_span,
+    operator,
+    nil,
+    [left_ref, right_ref],
+    call_form: AdamasV2::CallForm::Operator,
+    name_span: operator_span,
+  )
+  right = AdamasV2::SyntaxNode.new(
+    right_ref,
+    original_right.kind,
+    right_span,
+    original_right.name,
+    original_right.value,
+    [] of AdamasV2::NodeRef,
+    integer_literal: original_right.integer_literal,
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, call_ref, [left, call, right])
+end
+
 private def binary_operator_tier_function_expression(result : AdamasV2::ParseResult) : AdamasV2::SyntaxNode
   tree = result.tree.not_nil!
   function = tree.nodes.find(&.kind.function_def?).not_nil!
@@ -324,13 +384,122 @@ describe "shared binary operator tiers" do
     method_tree.resolve(method_call.children.last).name.should eq("delta")
 
     newline = binary_operator_tier_parse("class Counter\n  def add\n    1 &+\n      2\n  end\nend\n")
-    newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    newline.status.should eq(AdamasV2::ParseStatus::Complete), newline.issue.try(&.message)
+    newline_call = binary_operator_tier_method_expression(newline)
+    newline_call.name.should eq("&+")
+    binary_operator_tier_text(newline, newline_call.span).should eq("1 &+\n      2")
 
     comment_newline = binary_operator_tier_parse("class Counter\n  def add\n    1 &+ # continuation\n      2\n  end\nend\n")
-    comment_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    comment_newline.status.should eq(AdamasV2::ParseStatus::Complete), comment_newline.issue.try(&.message)
+    comment_call = binary_operator_tier_method_expression(comment_newline)
+    comment_call.name.should eq("&+")
+    binary_operator_tier_text(comment_newline, comment_call.span).should eq("1 &+ # continuation\n      2")
 
     malformed = binary_operator_tier_parse("1 &+* 2")
     malformed.status.should eq(AdamasV2::ParseStatus::Unsupported)
     malformed.tree.should be_nil
+  end
+
+  it "places wrapping subtraction on the shared additive tier and preserves source spans" do
+    cases = {
+      {"1 &- 2 + 3", "+", "&-", "3"},
+      {"1 + 2 &- 3", "&-", "+", "3"},
+      {"1 &- 2 &- 3", "&-", "&-", "3"},
+    }
+    cases.each do |source, outer_name, left_name, right_value|
+      result = binary_operator_tier_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      outer = tree.resolve(result.root.not_nil!)
+      outer.name.should eq(outer_name)
+      outer.call_form.should eq(AdamasV2::CallForm::Operator)
+      binary_operator_tier_text(result, outer.name_span.not_nil!).should eq(outer_name)
+      left = tree.resolve(outer.children.first)
+      left.name.should eq(left_name)
+      tree.resolve(outer.children.last).value.should eq(right_value)
+    end
+
+    product = binary_operator_tier_parse("1 &- 2 * 3")
+    product.status.should eq(AdamasV2::ParseStatus::Complete), product.issue.try(&.message)
+    product_tree = product.tree.not_nil!
+    product_root = product_tree.resolve(product.root.not_nil!)
+    product_root.name.should eq("&-")
+    product_tree.resolve(product_root.children.last).name.should eq("*")
+
+    {"1 &-2", "1 &+2"}.each do |source|
+      adjacent = binary_operator_tier_parse(source)
+      adjacent.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{adjacent.issue.try(&.message)}"
+      adjacent_root = adjacent.tree.not_nil!.resolve(adjacent.root.not_nil!)
+      adjacent_root.name.should eq(source.includes?("&-") ? "&-" : "&+")
+    end
+  end
+
+  it "admits prefix wrapping subtraction and operator continuation trivia consistently" do
+    {"&-1", "&- 1", "&-\n  1"}.each do |source|
+      result = begin
+        binary_operator_tier_parse(source)
+      rescue error : ArgumentError
+        raise ArgumentError.new("#{source.inspect}: #{error.message}")
+      end
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      root = result.tree.not_nil!.resolve(result.root.not_nil!)
+      root.name.should eq("&-")
+      root.call_form.should eq(AdamasV2::CallForm::Operator)
+      root.children.size.should eq(1)
+    end
+
+    {"+", "-", "&+", "&-"}.each do |operator|
+      ["1 #{operator}\n  2", "1 #{operator} # continuation\n  2"].each do |source|
+        result = binary_operator_tier_parse(source)
+        result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+        root = result.tree.not_nil!.resolve(result.root.not_nil!)
+        root.name.should eq(operator)
+      end
+
+      separated = binary_operator_tier_parse("1 #{operator}; 2")
+      separated.status.complete?.should be_false, operator
+      separated.tree.should be_nil
+    end
+  end
+
+  it "requires wrapping-minus operators to be exact executable code tokens" do
+    {
+      {"\"1 &- 2\"", 1_i64, 3_i64, 5_i64, 6_i64},
+      {"# 1 &- 2\n", 2_i64, 4_i64, 6_i64, 7_i64},
+    }.each do |source, left_start, operator_start, operator_end, right_start|
+      expect_raises(ArgumentError) do
+        binary_operator_tier_rebased_operator_tree(
+          "1 &- 2",
+          "&-",
+          source, left_start, operator_start, operator_end, right_start
+        )
+      end
+    end
+
+    {
+      {"1 &-= 2", 2_i64, 4_i64, 6_i64},
+      {"1 &-> 2", 2_i64, 4_i64, 6_i64},
+      {"1 &&- 2", 3_i64, 5_i64, 6_i64},
+    }.each do |source, operator_start, operator_end, right_start|
+      expect_raises(ArgumentError) do
+        binary_operator_tier_rebased_operator_tree(
+          "1 &- 2",
+          "&-",
+          source, 0_i64, operator_start, operator_end, right_start
+        )
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      binary_operator_tier_rebased_operator_tree(
+        "1 * 2",
+        "*",
+        "1 *\n2",
+        0_i64,
+        2_i64,
+        3_i64,
+        4_i64,
+      )
+    end
   end
 end

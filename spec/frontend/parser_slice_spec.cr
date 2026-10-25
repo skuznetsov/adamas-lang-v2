@@ -903,9 +903,10 @@ describe AdamasV2::Parser do
     malformed_body_at_eof.status.should eq(AdamasV2::ParseStatus::Rejected)
     malformed_body_at_eof.tree.should be_nil
 
-    excluded_line_continuation = parser_slice_result("def broken() : Int32\n 1 +\n")
-    excluded_line_continuation.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    excluded_line_continuation.tree.should be_nil
+    incomplete_line_continuation = parser_slice_result("def broken() : Int32\n 1 +\n")
+    incomplete_line_continuation.status.should eq(AdamasV2::ParseStatus::Rejected)
+    incomplete_line_continuation.tree.should be_nil
+    incomplete_line_continuation.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
   end
 
   it "admits a bounded explicit if expression as a complete syntax tree" do
@@ -1769,8 +1770,20 @@ describe AdamasV2::Parser do
       parser_span_text(literal.span, result.revision).should eq(source)
     end
 
+    continued_addition = parser_slice_result("1 +\n2")
+    continued_addition.status.should eq(AdamasV2::ParseStatus::Complete), continued_addition.issue.try(&.message)
+    addition_tree = continued_addition.tree.not_nil!
+    addition = addition_tree.resolve(addition_tree.root)
+    addition.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    addition.call_form.should eq(AdamasV2::CallForm::Operator)
+    addition.name.should eq("+")
+    addition.children.size.should eq(2)
+    addition_tree.resolve(addition.children.first).value.should eq("1")
+    addition_tree.resolve(addition.children.last).value.should eq("2")
+    parser_span_text(addition.name_span.not_nil!, continued_addition.revision).should eq("+")
+
     {
-      "(1; 2)", "(1\n2)", "1 +\n2", "1 *\n2",
+      "(1; 2)", "(1\n2)", "1 *\n2",
       "2 ** 3", "1 === 1",
     }.each do |source|
       result = parser_slice_result(source)

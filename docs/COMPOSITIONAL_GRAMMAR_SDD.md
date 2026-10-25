@@ -2868,3 +2868,24 @@ its Proc child removed is rejected while its annotated span remains. Parsing
 the pinned `source/src/sync/mu.cr` now advances past `def synchronize(&) : Nil`
 and stops at the later unsupported discard assignment at bytes 1770..1771. No
 full-suite result is claimed here. [Focused output](</opt/mldata_ssd/adamas-v2/anonymous-method-block-20261025-01/focus-05/stdout.bin>); pinned Crystal 1.21.1 SHA-256 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. Rollback removes this parser branch, its exact-shape validation and regressions. The evidence decays if formal parsing, ownership validation, or the pinned source changes.
+
+## Wrapping subtraction (`&-`)
+
+Status: **VERIFIED within the shared grammar, source-shape, and full-regression
+scope.** The frontend admits binary `&-` at the shared additive tier, prefix
+unary `&-`, and `def &-` in existing operator-name positions. Validation uses
+shared revision lexical facts for the exact code token and source span. It
+preserves `&-=`, `&->`, `&&-`, ordinary unary minus, and spaced bitwise
+controls. After an explicit additive operator, the parser accepts
+newline/comment continuation for `+`, `-`, `&+`, and `&-`; semicolons remain
+statement boundaries. The pinned unfiltered suite passed 4,152 examples with
+zero failures, errors, or pending examples on the tested source snapshot.
+
+Syntax admission does not imply evaluation: pinned Crystal refuses signed
+`Int32` unary `&-` semantically, while unsigned/custom overloads are distinct
+cases. Native support is binary-only in the bounded scalar and nominal-instance
+lanes; graph primitive resolution and signed `Int32` unary lowering remain
+refused in the [scalar-function contract](SCALAR_FUNCTIONS_SDD.md). Full
+Crystal compatibility and bootstrap remain open. Rollback removes the `&-`
+admission, exact-token guards, additive-continuation changes, and associated
+regressions as one feature, restoring the prior shared additive boundary.

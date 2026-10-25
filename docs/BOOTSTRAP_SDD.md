@@ -17,26 +17,30 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-25"></a>
 ### Current parser capture, 2026-10-25
 
-On the working source snapshot based at HEAD `b19fb4370df0df9b5cdf8cc57163e68515c14916`,
-the pinned Crystal 1.21.1 unfiltered suite passed 4,145 examples with zero
-failures, errors, or pending examples. The fresh parse-only CompileSession
-capture is `Stable / Rejected / NotReady`: 260 units, 182 `Complete`, and 78
-`Unsupported`; all 271 local and 25 pinned require edges resolved. Diagnostics
-are complete (78 of 78, not truncated). All 181 previously Complete units and
-all 182 Complete units from the prior capture remain Complete. The first
-remaining diagnostic is pinned `sync/mu.cr` bytes [6108,12561), where the
-parser refuses the `&-` operator. The capture did not invoke ProductCompiler
-or NativeSlice; it is not full-source-closure, native-compilation, or `S1`
-evidence.
+On the working source snapshot based at HEAD `397882e1648ed90ed95be31bd1950e10f9b93ac1`,
+the pinned Crystal 1.21.1 unfiltered suite passed 4,152 examples with zero
+failures, errors, or pending examples (natural exit 0). Its before/after maps matched
+across all 1,389 allowed `.cr` inputs. The fresh parse-only CompileSession
+capture remains `Stable / Rejected / NotReady`: 260 units, 182 `Complete`, and
+78 `Unsupported`; all 271 local and 25 pinned require edges resolved. All 181
+earlier-baseline and 182 prior-capture Complete units remain Complete. The
+first remaining diagnostic is pinned `sync/mu.cr` bytes [12524,12525):
+`receiver property assignment is outside the parser slice`. The capture did
+not invoke ProductCompiler or NativeSlice; it is not full-source-closure,
+native-compilation, or `S1` evidence.
 
-Current evidence: [full-suite command](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/argv.txt>),
-[full-suite stdout](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/stdout.log>),
-[full-suite status](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/status>);
-[capture command](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-02/command.json>),
-[capture stdout](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-02/stdout.json>),
-[capture status](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-02/exit-code.txt>).
-The comparison baselines are the [earlier capture](</opt/mldata_ssd/adamas-v2/integrated-verification-085618f-20261025-01/source-capture-01/stdout.json>) and [prior discard capture](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-01/stdout.json>). All 260 current captured byte identities matched live files. The full-suite before/after source maps were unchanged; the [after-map snapshot](</opt/mldata_ssd/adamas-v2/discard-assignment-20261025-01/token-auth-full-suite-02/source-after.sha256>) records that input state.
-V50-V53 remain historical snapshots in the local Git history and SSD packets; see the [V53 report](</opt/mldata_ssd/adamas-v2/external-parameter-source-capture-v53-20261024-01/capture-02/probe-report.json>).
+Full-suite evidence: [command](</opt/mldata_ssd/adamas-v2/wrapping-minus-test-corrections-full-02/command.json>),
+[stdout](</opt/mldata_ssd/adamas-v2/wrapping-minus-test-corrections-full-02/stdout.raw>),
+[stderr](</opt/mldata_ssd/adamas-v2/wrapping-minus-test-corrections-full-02/stderr.raw>),
+[status](</opt/mldata_ssd/adamas-v2/wrapping-minus-test-corrections-full-02/exit-status>),
+[before map](</opt/mldata_ssd/adamas-v2/wrapping-minus-test-corrections-full-02/cr-input-map-before.json>),
+and [after map](</opt/mldata_ssd/adamas-v2/wrapping-minus-test-corrections-full-02/cr-input-map-after.json>).
+Current capture evidence: [command](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-03/command.json>),
+[stdout](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-03/stdout.json>),
+[stderr](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-03/stderr.bin>),
+and [status](</opt/mldata_ssd/adamas-v2/discard-assignment-capture-20261025-01/source-capture-03/status>).
+The capture remains parse-only; earlier V50-V53 captures are historical records
+in local Git history and their SSD packets.
 
 ## Stage vocabulary and invariant inputs
 

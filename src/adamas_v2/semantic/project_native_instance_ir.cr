@@ -7,6 +7,7 @@ module AdamasV2
     CheckedAddInt32
     WrappingAddInt32
     ReturnValue
+    WrappingSubtractInt32
   end
 
   # Formal IDs are stable within one method IR: receiver is ID 0, then
@@ -50,8 +51,17 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::FieldRead, result_id, 0, nil, nil, field, nil, source)
     end
 
-    protected def self.add_int32(result_id : Int32, left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
-      kind = binding.operation.int32_checked_add? ? ProjectNativeInstanceIROperationKind::CheckedAddInt32 : ProjectNativeInstanceIROperationKind::WrappingAddInt32
+    protected def self.binary_int32(result_id : Int32, left_id : Int32, right_id : Int32, binding : ProjectNativeCoreBinding, source : ProjectHirNodeHandle) : ProjectNativeInstanceIROperation
+      kind = case binding.operation
+             when .int32_checked_add?
+               ProjectNativeInstanceIROperationKind::CheckedAddInt32
+             when .int32_wrapping_add?
+               ProjectNativeInstanceIROperationKind::WrappingAddInt32
+             when .int32_wrapping_subtract?
+               ProjectNativeInstanceIROperationKind::WrappingSubtractInt32
+             else
+               raise ArgumentError.new("integer operation has no supported native instance binding")
+             end
       new(kind, result_id, nil, left_id, right_id, nil, binding, source)
     end
 
@@ -150,6 +160,9 @@ module AdamasV2
                       when .int32_wrapping_add?
                         binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd) &&
                           addition.kind.wrapping_add_int32? && addition_node.name == "&+"
+                      when .int32_wrapping_subtract?
+                        binding.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract) &&
+                          addition.kind.wrapping_subtract_int32? && addition_node.name == "&-"
                       else
                         false
                       end
@@ -195,9 +208,9 @@ module AdamasV2
       if expression.kind.expressions? && expression.children.size == 1
         expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(expression.children.first)))
       end
-      unless expression.kind.call? && {"+", "&+"}.includes?(expression.name) &&
+      unless expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) &&
              expression.call_form.try(&.operator?) == true && expression.children.size == 2
-        raise ArgumentError.new("method body is not one exact binary addition")
+        raise ArgumentError.new("method body is not one exact supported binary Int32 operator")
       end
       left = origin.tree.resolve(expression.children.first)
       right = origin.tree.resolve(expression.children.last)
@@ -314,24 +327,24 @@ module AdamasV2
       if expression.kind.expressions? && expression.children.size == 1
         expression = snapshot.resolve(@inventory.bridge.to_hir(origin.ref(expression.children.first)))
       end
-      unless expression.kind.call? && {"+", "&+"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
-        raise refusal("UnsupportedInstanceMethodExpression", "method expression must be exact binary Int32 addition", @inventory.bridge.to_hir(origin.ref(expression.ref)))
+      unless expression.kind.call? && {"+", "&+", "&-"}.includes?(expression.name) && expression.call_form.try(&.operator?) == true && expression.children.size == 2
+        raise refusal("UnsupportedInstanceMethodExpression", "method expression must be an exact supported binary Int32 operator", @inventory.bridge.to_hir(origin.ref(expression.ref)))
       end
 
       left = origin.tree.resolve(expression.children.first)
       right = origin.tree.resolve(expression.children.last)
       field_name = left.name
       unless left.kind.instance_variable? && left.children.empty? && field_name && field_name.starts_with?('@')
-        raise refusal("UnsupportedInstanceFieldRead", "addition left operand must be one direct instance-field read", @inventory.bridge.to_hir(origin.ref(left.ref)))
+        raise refusal("UnsupportedInstanceFieldRead", "operator left operand must be one direct instance-field read", @inventory.bridge.to_hir(origin.ref(left.ref)))
       end
       field = @inventory.resolve_field(@method.owner, field_name.not_nil![1..]) ||
               raise refusal("UnknownInstanceField", "instance field read does not resolve on the exact receiver type", @inventory.bridge.to_hir(origin.ref(left.ref)))
       unless field.value_type.kind.int32?
-        raise refusal("InvalidInstanceFieldReadType", "first addition profile requires an Int32 field", @inventory.bridge.to_hir(origin.ref(left.ref)))
+        raise refusal("InvalidInstanceFieldReadType", "first arithmetic profile requires an Int32 field", @inventory.bridge.to_hir(origin.ref(left.ref)))
       end
       parameter = @method.parameters.first
       unless right.kind.var? && right.name == parameter.name
-        raise refusal("UnresolvedInstanceMethodParameter", "addition right operand must name the sole explicit parameter", @inventory.bridge.to_hir(origin.ref(right.ref)))
+        raise refusal("UnresolvedInstanceMethodParameter", "operator right operand must name the sole explicit parameter", @inventory.bridge.to_hir(origin.ref(right.ref)))
       end
 
       core_binding = case expression.name
@@ -339,6 +352,8 @@ module AdamasV2
                        @core_bindings.try(&.checked_int32_add_for(@inventory))
                      when "&+"
                        @core_bindings.try(&.wrapping_int32_add_for(@inventory))
+                     when "&-"
+                       @core_bindings.try(&.wrapping_int32_subtract_for(@inventory))
                      else
                        nil
                      end
@@ -359,7 +374,7 @@ module AdamasV2
       body_handle = @method.body
       operations = [
         ProjectNativeInstanceIROperation.field_read(2, field, left_handle),
-        ProjectNativeInstanceIROperation.add_int32(3, 2, 1, core_binding, expression_handle),
+        ProjectNativeInstanceIROperation.binary_int32(3, 2, 1, core_binding, expression_handle),
         ProjectNativeInstanceIROperation.return_value(3, body_handle),
       ]
       ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)

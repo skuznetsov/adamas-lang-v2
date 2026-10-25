@@ -66,6 +66,7 @@ module AdamasV2
     ShiftRight
     FloatLiteral
     WrappingPlus
+    WrappingMinus
 
     def compound_assignment? : Bool
       self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)

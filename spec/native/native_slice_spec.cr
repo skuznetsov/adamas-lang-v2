@@ -397,6 +397,225 @@ describe AdamasV2::NativeSliceCompiler do
     end
   end
 
+  it "wraps binary Int32 subtraction with left-to-right single evaluation" do
+    cases = {
+      {"minimum-minus-one", "(-2147483648_i32) &- 1_i32", "VALUE 2147483647\n"},
+      {"maximum-minus-negative-one", "2147483647_i32 &- (-1_i32)", "VALUE -2147483648\n"},
+      {"left-to-right-single-evaluation", "counter = 0\nresult = (counter = counter + 1) &- (counter = counter + 1)\nresult + counter", "VALUE 1\n"},
+    }
+    {"debug", "release"}.each do |mode|
+      cases.each do |label, source, expected|
+        assert_harness_outcome(source, "wrapping-subtraction-#{label}-#{mode}", mode, expected)
+      end
+    end
+  end
+
+  it "authenticates wrapping subtraction from one exact code token" do
+    revision = native_revision("1 &- 2", "wrapping-subtraction-source-token")
+    owner = AdamasV2::ArenaId.create(revision, "wrapping-subtraction")
+    left_ref = AdamasV2::NodeRef.new(owner, 0_i64)
+    right_ref = AdamasV2::NodeRef.new(owner, 1_i64)
+    subtract_ref = AdamasV2::NodeRef.new(owner, 2_i64)
+    root_ref = AdamasV2::NodeRef.new(owner, 3_i64)
+    left = AdamasV2::ScalarNode.new(
+      left_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 1_i64),
+      1_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    right = AdamasV2::ScalarNode.new(
+      right_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(revision, 5_i64, 6_i64),
+      2_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    subtract = AdamasV2::ScalarNode.new(
+      subtract_ref,
+      AdamasV2::ScalarNodeKind::SubtractWrapping,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 6_i64),
+      nil,
+      nil,
+      nil,
+      [left_ref, right_ref],
+      operator_span: AdamasV2::SourceSpan.new(revision, 2_i64, 4_i64),
+    )
+    root = AdamasV2::ScalarNode.new(
+      root_ref,
+      AdamasV2::ScalarNodeKind::Sequence,
+      AdamasV2::SourceSpan.new(revision, 0_i64, 6_i64),
+      nil,
+      nil,
+      nil,
+      [subtract_ref],
+    )
+    AdamasV2::ScalarTree.new(revision, owner, root_ref, 0_i32, [left, right, subtract, root])
+
+    forged_revision = native_revision("1 # &-\n2", "wrapping-subtraction-comment-forgery")
+    forged_owner = AdamasV2::ArenaId.create(forged_revision, "wrapping-subtraction-forgery")
+    forged_left_ref = AdamasV2::NodeRef.new(forged_owner, 0_i64)
+    forged_right_ref = AdamasV2::NodeRef.new(forged_owner, 1_i64)
+    forged_subtract_ref = AdamasV2::NodeRef.new(forged_owner, 2_i64)
+    forged_root_ref = AdamasV2::NodeRef.new(forged_owner, 3_i64)
+    forged_left = AdamasV2::ScalarNode.new(
+      forged_left_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(forged_revision, 0_i64, 1_i64),
+      1_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    forged_right = AdamasV2::ScalarNode.new(
+      forged_right_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(forged_revision, 7_i64, 8_i64),
+      2_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    forged_subtract = AdamasV2::ScalarNode.new(
+      forged_subtract_ref,
+      AdamasV2::ScalarNodeKind::SubtractWrapping,
+      AdamasV2::SourceSpan.new(forged_revision, 0_i64, 8_i64),
+      nil,
+      nil,
+      nil,
+      [forged_left_ref, forged_right_ref],
+      operator_span: AdamasV2::SourceSpan.new(forged_revision, 4_i64, 6_i64),
+    )
+    forged_root = AdamasV2::ScalarNode.new(
+      forged_root_ref,
+      AdamasV2::ScalarNodeKind::Sequence,
+      AdamasV2::SourceSpan.new(forged_revision, 0_i64, 8_i64),
+      nil,
+      nil,
+      nil,
+      [forged_subtract_ref],
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(
+        forged_revision,
+        forged_owner,
+        forged_root_ref,
+        0_i32,
+        [forged_left, forged_right, forged_subtract, forged_root],
+      )
+    end
+
+    dropped_token_revision = native_revision("1 +2 &- 3", "wrapping-subtraction-dropped-token-forgery")
+    dropped_token_owner = AdamasV2::ArenaId.create(dropped_token_revision, "wrapping-subtraction-dropped-token")
+    dropped_token_left_ref = AdamasV2::NodeRef.new(dropped_token_owner, 0_i64)
+    dropped_token_right_ref = AdamasV2::NodeRef.new(dropped_token_owner, 1_i64)
+    dropped_token_subtract_ref = AdamasV2::NodeRef.new(dropped_token_owner, 2_i64)
+    dropped_token_root_ref = AdamasV2::NodeRef.new(dropped_token_owner, 3_i64)
+    dropped_token_left = AdamasV2::ScalarNode.new(
+      dropped_token_left_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(dropped_token_revision, 0_i64, 1_i64),
+      1_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    dropped_token_right = AdamasV2::ScalarNode.new(
+      dropped_token_right_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(dropped_token_revision, 8_i64, 9_i64),
+      3_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    dropped_token_subtract = AdamasV2::ScalarNode.new(
+      dropped_token_subtract_ref,
+      AdamasV2::ScalarNodeKind::SubtractWrapping,
+      AdamasV2::SourceSpan.new(dropped_token_revision, 0_i64, 9_i64),
+      nil,
+      nil,
+      nil,
+      [dropped_token_left_ref, dropped_token_right_ref],
+      operator_span: AdamasV2::SourceSpan.new(dropped_token_revision, 5_i64, 7_i64),
+    )
+    dropped_token_root = AdamasV2::ScalarNode.new(
+      dropped_token_root_ref,
+      AdamasV2::ScalarNodeKind::Sequence,
+      AdamasV2::SourceSpan.new(dropped_token_revision, 0_i64, 9_i64),
+      nil,
+      nil,
+      nil,
+      [dropped_token_subtract_ref],
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(
+        dropped_token_revision,
+        dropped_token_owner,
+        dropped_token_root_ref,
+        0_i32,
+        [dropped_token_left, dropped_token_right, dropped_token_subtract, dropped_token_root],
+      )
+    end
+
+    newline_operator_revision = native_revision("1\n&-2", "wrapping-subtraction-newline-before-operator-forgery")
+    newline_operator_owner = AdamasV2::ArenaId.create(newline_operator_revision, "wrapping-subtraction-newline-operator")
+    newline_left_ref = AdamasV2::NodeRef.new(newline_operator_owner, 0_i64)
+    newline_right_ref = AdamasV2::NodeRef.new(newline_operator_owner, 1_i64)
+    newline_subtract_ref = AdamasV2::NodeRef.new(newline_operator_owner, 2_i64)
+    newline_root_ref = AdamasV2::NodeRef.new(newline_operator_owner, 3_i64)
+    newline_left = AdamasV2::ScalarNode.new(
+      newline_left_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(newline_operator_revision, 0_i64, 1_i64),
+      1_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    newline_right = AdamasV2::ScalarNode.new(
+      newline_right_ref,
+      AdamasV2::ScalarNodeKind::Int32Literal,
+      AdamasV2::SourceSpan.new(newline_operator_revision, 4_i64, 5_i64),
+      2_i32,
+      nil,
+      nil,
+      [] of AdamasV2::NodeRef,
+    )
+    newline_subtract = AdamasV2::ScalarNode.new(
+      newline_subtract_ref,
+      AdamasV2::ScalarNodeKind::SubtractWrapping,
+      AdamasV2::SourceSpan.new(newline_operator_revision, 0_i64, 5_i64),
+      nil,
+      nil,
+      nil,
+      [newline_left_ref, newline_right_ref],
+      operator_span: AdamasV2::SourceSpan.new(newline_operator_revision, 2_i64, 4_i64),
+    )
+    newline_root = AdamasV2::ScalarNode.new(
+      newline_root_ref,
+      AdamasV2::ScalarNodeKind::Sequence,
+      AdamasV2::SourceSpan.new(newline_operator_revision, 0_i64, 5_i64),
+      nil,
+      nil,
+      nil,
+      [newline_subtract_ref],
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::ScalarTree.new(
+        newline_operator_revision,
+        newline_operator_owner,
+        newline_root_ref,
+        0_i32,
+        [newline_left, newline_right, newline_subtract, newline_root],
+      )
+    end
+  end
+
   it "lowers source-validated signed Int32 suffix and hexadecimal literals" do
     cases = {
       {"typed-positive", "7_i32", "VALUE 7\n"},
@@ -455,6 +674,7 @@ describe AdamasV2::NativeSliceCompiler do
   it "keeps signed arithmetic type failures and out-of-range literals fail-closed" do
     assert_native_diagnostic("+true", "unary-positive-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic("-false", "unary-negative-bool", AdamasV2::NativeDiagnosticCode::InvalidType)
+    assert_native_diagnostic("&-1", "unary-wrapping-negative-int32", AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
     assert_native_diagnostic("true - false", "bool-subtraction", AdamasV2::NativeDiagnosticCode::InvalidType)
     assert_native_diagnostic(
       "1 < 2 == true",

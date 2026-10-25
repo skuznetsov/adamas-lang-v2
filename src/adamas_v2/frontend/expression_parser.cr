@@ -740,7 +740,8 @@ module AdamasV2
           end
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
-               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
+               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus,
+               LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
                LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
@@ -1900,7 +1901,8 @@ module AdamasV2
         if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
-               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
+               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus,
+               LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end

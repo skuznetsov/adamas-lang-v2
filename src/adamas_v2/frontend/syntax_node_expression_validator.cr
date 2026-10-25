@@ -655,29 +655,35 @@ module AdamasV2
         end
       end
 
-      wrapping_add_operator = name == "&+"
+      wrapping_operator = name.in?("&+", "&-")
       operator = name.in?("+", "-", "*", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "<<", ">>") ||
-                 name.in?("~", "&+")
+                 name.in?("~", "&+", "&-")
       operator_form = operator && form.operator?
       tilde_receiver_shorthand_form = name == "~" &&
                                       (form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?)
-      receiver_operator_form = operator && !wrapping_add_operator &&
+      receiver_operator_form = operator && !wrapping_operator &&
                                (form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments? ||
                                 tilde_receiver_shorthand_form)
       ordinary_call_form = !operator || receiver_operator_form
-      unary = name.in?("+", "-", "~") && children.size == 1
-      valid_binary = operator_form && !name.in?("<<", ">>", "&", "|", "^", "~", "&+") && children.size == 2 &&
+      unary = name.in?("+", "-", "~", "&-") && children.size == 1
+      valid_binary = operator_form && !name.in?("<<", ">>", "&", "|", "^", "~", "&+", "&-") && children.size == 2 &&
                      (valid_operator_span?(name, name_span, children.first, children.last) &&
                       node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
                       valid_binary_call_layout?(name, children.first, children.last) ||
                       @layout.valid_signed_transfer_binary_call?(node, children, @nodes))
       valid_wrapping_add = operator_form && valid_wrapping_add_call?(node, children)
+      valid_wrapping_minus = operator_form && valid_wrapping_minus_call?(node, children)
       valid_bitwise = valid_bitwise_call?(node, children)
       valid_shift = valid_shift_call?(node, children)
       valid_floor_division = valid_floor_division_call?(node, children)
+      valid_unary_token = if name == "&-"
+                            @layout.operator_token_at?(node.span.start_byte, node.span.start_byte + 2, "&-")
+                          else
+                            @layout.span_matches_at?(node.span.start_byte, name)
+                          end
       valid_unary = unary && form.operator? && name_span.nil? && node.span.start_byte < children.first.span.start_byte &&
-                    node.span.end_byte == children.first.span.end_byte && @layout.span_matches_at?(node.span.start_byte, name) &&
-                    @layout.skip_syntax_trivia(node.span.start_byte + name.bytesize, children.first.span.start_byte) == children.first.span.start_byte
+                    node.span.end_byte == children.first.span.end_byte && valid_unary_token &&
+                    @layout.skip_complete_syntax_trivia(node.span.start_byte + name.bytesize, children.first.span.start_byte) == children.first.span.start_byte
       valid_named = if name_span
                       name_span.validate_for!(@revision)
                       @layout.span_matches?(name_span, name)
@@ -766,13 +772,21 @@ module AdamasV2
                           else
                             false
                           end
-      unless valid_binary || valid_wrapping_add || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write
+      unless valid_binary || valid_wrapping_add || valid_wrapping_minus || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end
 
     private def valid_wrapping_add_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
-      return false unless node.name == "&+" && node.call_form == CallForm::Operator && children.size == 2
+      valid_wrapping_binary_call?(node, children, "&+")
+    end
+
+    private def valid_wrapping_minus_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      valid_wrapping_binary_call?(node, children, "&-")
+    end
+
+    private def valid_wrapping_binary_call?(node : SyntaxNode, children : Array(SyntaxNode), operator : String) : Bool
+      return false unless node.name == operator && node.call_form == CallForm::Operator && children.size == 2
       return false unless node.value.nil? && node.integer_literal.nil? && node.header_span.nil? && node.block_parameters.empty? &&
                           node.receiver_argument_children.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract &&
                           node.visibility.nil? && node.end_span.nil?
@@ -785,13 +799,13 @@ module AdamasV2
                           node.span.start_byte == left.span.start_byte && node.span.end_byte == right.span.end_byte
 
       name_span.validate_for!(@revision)
-      return false unless name_span.end_byte == name_span.start_byte + 2 &&
+      return false unless name_span.end_byte == name_span.start_byte + operator.bytesize.to_i64 &&
                           name_span.start_byte >= left_end && name_span.end_byte <= right.span.start_byte &&
-                          @layout.span_matches?(name_span, "&+")
+                          @layout.operator_token_at?(name_span.start_byte, name_span.end_byte, operator)
       return false unless @layout.skip_horizontal_only(left_end, name_span.start_byte) == name_span.start_byte &&
-                          @layout.skip_horizontal_only(name_span.end_byte, right.span.start_byte) == right.span.start_byte
+                          @layout.skip_complete_syntax_trivia(name_span.end_byte, right.span.start_byte) == right.span.start_byte
 
-      valid_operator_token_boundary?("&+", name_span)
+      valid_operator_token_boundary?(operator, name_span)
     end
 
     private def valid_bitwise_call?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
@@ -854,6 +868,9 @@ module AdamasV2
           (after.nil? || !after.not_nil!.in?('&'.ord.to_u8, '='.ord.to_u8, '.'.ord.to_u8, '+'.ord.to_u8, '-'.ord.to_u8, '*'.ord.to_u8))
       when "&+"
         (before.nil? || before.not_nil! != '&'.ord.to_u8) && (after.nil? || after.not_nil! != '='.ord.to_u8)
+      when "&-"
+        (before.nil? || before.not_nil! != '&'.ord.to_u8) &&
+          (after.nil? || !after.not_nil!.in?('='.ord.to_u8, '>'.ord.to_u8))
       when "<<"
         (before.nil? || before.not_nil! != '<'.ord.to_u8) && (after.nil? || !after.not_nil!.in?('<'.ord.to_u8, '='.ord.to_u8, '-'.ord.to_u8))
       when ">>"
@@ -1111,10 +1128,17 @@ module AdamasV2
       left_end = @layout.expression_consumed_end(left, @nodes)
       return false unless left_end
       operator_start = @layout.skip_horizontal_only(left_end, right.span.start_byte)
-      return false unless operator_start && operator_start + operator.bytesize.to_i64 <= right.span.start_byte
-      return false unless @layout.span_matches_at?(operator_start, operator)
+      return false unless operator_start
+      operator_end = operator_start + operator.bytesize.to_i64
+      return false unless operator_end <= right.span.start_byte
+      return false unless @layout.operator_token_at?(operator_start, operator_end, operator)
 
-      @layout.skip_horizontal_only(operator_start + operator.bytesize.to_i64, right.span.start_byte) == right.span.start_byte
+      right_start = if operator.in?("+", "-")
+                      @layout.skip_complete_syntax_trivia(operator_end, right.span.start_byte)
+                    else
+                      @layout.skip_horizontal_only(operator_end, right.span.start_byte)
+                    end
+      right_start == right.span.start_byte
     end
 
     private def valid_logical_layout?(operator : String, left : SyntaxNode, right : SyntaxNode) : Bool

@@ -126,7 +126,7 @@ module AdamasV2
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
     EXPRESSION_VALUE_KEYWORDS = {"false", "nil", "self", "true"}
-    PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&+", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
+    PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&-=", "&-", "&+", "=>", "->", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
 
     @revision : SourceRevision
     @macro_marker_source_index : MacroMarkerSourceIndex?
@@ -901,6 +901,10 @@ module AdamasV2
     end
 
     private def pair_token(bytes : Bytes, start : Int64, limit : Int64 = bytes.size.to_i64) : String?
+      # Crystal tokenizes `&->` as the bitwise-and token followed by `->`;
+      # do not let the wrapping-minus prefix steal the start of the arrow.
+      return "&" if pair_at?(bytes, start, "&->", limit)
+
       PAIRS.each do |candidate|
         return candidate if pair_at?(bytes, start, candidate, limit)
       end

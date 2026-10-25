@@ -21,6 +21,7 @@ module AdamasV2
       {"~", LexTokenKind::Tilde},
       {"//", LexTokenKind::FloorDivision},
       {"&+", LexTokenKind::WrappingPlus},
+      {"&-", LexTokenKind::WrappingMinus},
     ] of Tuple(String, LexTokenKind)
 
     def self.token_kind_for(spelling : String) : LexTokenKind?

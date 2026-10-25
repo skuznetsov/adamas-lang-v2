@@ -27,6 +27,7 @@ module AdamasV2
     While
     LocalOpAssignChecked
     DiscardAssign
+    SubtractWrapping
   end
 
   enum CompareMiddlePolicy
@@ -225,8 +226,8 @@ module AdamasV2
         unless node.kind.function_call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
           raise ArgumentError.new("function-call metadata is only valid on FunctionCall nodes")
         end
-        unless node.kind.local_op_assign_checked? || (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
-          raise ArgumentError.new("local operator-assignment metadata is only valid on LocalOpAssignChecked nodes")
+        unless node.kind.local_op_assign_checked? || node.kind.subtract_wrapping? || (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
+          raise ArgumentError.new("operator metadata is only valid on LocalOpAssignChecked or SubtractWrapping nodes")
         end
 
         children = [] of ScalarNode
@@ -396,6 +397,17 @@ module AdamasV2
         unless contains_byte?(source, children.first.span.end_byte, children.last.span.start_byte, operator)
           raise ArgumentError.new("checked arithmetic operator is absent from the operand source gap")
         end
+      when .subtract_wrapping?
+        operator_span = node.operator_span || raise ArgumentError.new("wrapping subtraction has no operator source span")
+        unless wrapping_subtract_no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
+          raise ArgumentError.new("wrapping subtraction requires two ordered Int32 children and an exact operator span")
+        end
+        facts = @discard_assignment_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+        operator_span.validate_for!(@revision)
+        unless wrapping_subtract_source_corridor_matches?(facts, node, children.first, children.last, operator_span)
+          raise ArgumentError.new("wrapping subtraction must authenticate its exact operator and complete operand corridor")
+        end
       when .positive?, .negate_checked?
         unless no_payload?(node) && children.size == 1 && type_for(children.first).int32? &&
                node.span.start_byte < children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
@@ -534,7 +546,7 @@ module AdamasV2
         node.children.empty? ? ScalarValueType::NoValue : type_for_ref(node.children.last)
       when .group?
         type_for_ref(node.children.first)
-      when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .positive?, .negate_checked?
+      when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
         ScalarValueType::Int32
       when .local_op_assign_checked?
         ScalarValueType::Int32
@@ -570,6 +582,49 @@ module AdamasV2
         node.comparison_metadata_empty? && node.call_target.nil? && node.call_result_type.nil? &&
         node.function_name_span.nil? && node.function_syntax_ref.nil? &&
         node.local_op_assignment_operator.nil? && node.operator_span.nil?
+    end
+
+    private def wrapping_subtract_no_payload?(node : ScalarNode) : Bool
+      node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? &&
+        node.comparison_metadata_empty? && node.call_target.nil? && node.call_result_type.nil? &&
+        node.function_name_span.nil? && node.function_syntax_ref.nil? &&
+        node.local_op_assignment_operator.nil? && !node.operator_span.nil?
+    end
+
+    private def wrapping_subtract_source_corridor_matches?(
+      facts : RevisionLexicalFacts,
+      node : ScalarNode,
+      left : ScalarNode,
+      right : ScalarNode,
+      operator_span : SourceSpan,
+    ) : Bool
+      return false unless facts.complete
+      return false unless operator_span.start_byte >= left.span.end_byte && operator_span.end_byte <= right.span.start_byte
+
+      scope : RevisionLexicalScope? = nil
+      facts.scopes.each do |candidate|
+        next unless candidate.start_byte <= node.span.start_byte && node.span.end_byte <= candidate.end_byte
+        if current = scope
+          scope = candidate if candidate.end_byte - candidate.start_byte < current.end_byte - current.start_byte
+        else
+          scope = candidate
+        end
+      end
+      selected_scope = scope
+      return false unless selected_scope
+
+      gap_start = left.span.end_byte
+      gap_end = right.span.start_byte
+      return false if selected_scope.atoms.any? { |atom| atom.start_byte < gap_end && atom.finish_byte > gap_start }
+
+      operator_seen = false
+      selected_scope.tokens.each do |token|
+        next if token.end_byte <= gap_start || token.start_byte >= gap_end
+        return false if operator_seen || token.line_before || token.start_byte != operator_span.start_byte ||
+                        token.end_byte != operator_span.end_byte || token.text != "&-"
+        operator_seen = true
+      end
+      operator_seen
     end
 
     private def bytes_equal?(source : Bytes, start_byte : Int64, end_byte : Int64, expected : String) : Bool

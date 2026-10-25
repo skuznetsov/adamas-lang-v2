@@ -83,6 +83,18 @@ describe "pinned native core bindings" do
     wrapping.semantic_signature.should eq("::Int32#&+(other : ::Int32) : ::Int32")
     wrapping.should_not be(checked)
 
+    wrapping_subtract = bindings.wrapping_int32_subtract_for(inventory).not_nil!
+    wrapping_subtract.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+    wrapping_subtract.effect.should eq(AdamasV2::ProjectNativeCoreEffect::Pure)
+    wrapping_subtract.overflow_lowering.should eq(AdamasV2::ProjectNativeCoreOverflowLowering::NotApplicable)
+    wrapping_subtract.semantic_signature.should eq("::Int32#&-(other : ::Int32) : ::Int32")
+    wrapping_subtract.source_sha256s.should eq([
+      "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf",
+      "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10",
+    ])
+    wrapping_subtract.should_not be(checked)
+    wrapping_subtract.should_not be(wrapping)
+
     puts_definition = bindings.root_puts_definition_for(inventory).not_nil!
     puts_definition.operation.should eq(AdamasV2::ProjectNativeCoreBindingOperation::RootFreePutsDefinition)
     puts_definition.effect.should eq(AdamasV2::ProjectNativeCoreEffect::WritesStdout)
@@ -102,6 +114,7 @@ describe "pinned native core bindings" do
 
     other_inventory = core_inventory(origins)
     bindings.checked_int32_add_for(other_inventory).should be_nil
+    bindings.wrapping_int32_subtract_for(other_inventory).should be_nil
   end
 
   it "refuses a user root-scope puts definition before binding the pinned free definition" do

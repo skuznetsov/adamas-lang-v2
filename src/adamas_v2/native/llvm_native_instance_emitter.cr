@@ -112,6 +112,17 @@ module AdamasV2
               @lines << "  #{result} = add i32 #{left}, #{right}"
             end
             values[result_id] = value_name(result_id)
+          when .wrapping_subtract_int32?
+            left = value(values, operation.left_id)
+            right = value(values, operation.right_id)
+            result_id = operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "wrapping subtraction has no SSA result")
+            binding = operation.core_binding || raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction has no authenticated primitive binding")
+            unless binding.authorized_for?(ir.inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract)
+              raise NativeInstanceEmissionError.new("MissingCoreBinding", "wrapping subtraction lacks source-authenticated Int32#&- authority")
+            end
+            result = value_name(result_id)
+            @lines << "  #{result} = sub i32 #{left}, #{right}"
+            values[result_id] = result
           when .return_value?
             returned = value(values, operation.left_id)
             @lines << "  ret i32 #{returned}"

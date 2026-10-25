@@ -156,7 +156,7 @@ describe "Return with postfix If/Unless inside While" do
     comment_error = expect_raises(ArgumentError) do
       postfix_return_while_rebase(result, "comment-mask", "if index", "if#index")
     end
-    comment_error.message.not_nil!.should eq("if requires a validated postfix or legacy block layout")
+    comment_error.message.not_nil!.should eq("Call form or arity does not match the bounded grammar")
 
     newline_error = expect_raises(ArgumentError) do
       postfix_return_while_rebase(result, "newline-separator", "return 7 if index", "return 7\nif index")

@@ -36,9 +36,9 @@ module AdamasV2
         operator = @session.current_token
         break unless operator
 
-        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::WrappingPlus)
+        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus)
           @session.consume_item
-          @session.skip_horizontal_and_comments
+          skip_operator_continuation_trivia!
           ensure_operand_after!(operator)
           left = @materialize.call(expression, expression_context)
           @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
@@ -145,7 +145,7 @@ module AdamasV2
         if operator.kind.bang?
           return parse_not(operator, context, expression_context, not_operand_finisher)
         end
-        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::Tilde)
+        if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::Tilde, LexTokenKind::WrappingMinus)
           return parse_unary(operator, context, expression_context)
         end
       end
@@ -198,7 +198,8 @@ module AdamasV2
         if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
-               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
+               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus,
+               LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
                LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
                LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
@@ -209,12 +210,9 @@ module AdamasV2
       end
     end
 
-    private def skip_unary_operand_gap(operator : ParseToken) : Nil
-      unless operator.kind == LexTokenKind::Tilde
-        @session.skip_horizontal_and_comments
-        return
-      end
-
+    # Pin permits continuation trivia after an explicit operator.
+    # Semicolons remain statement separators and are deliberately not consumed.
+    private def skip_operator_continuation_trivia! : Nil
       loop do
         item = @session.current_item
         break unless item
@@ -231,7 +229,7 @@ module AdamasV2
     private def parse_unary(operator : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) : ExpressionValue
       @session.with_nesting(operator.span, "unary") do
         @session.consume_item
-        skip_unary_operand_gap(operator)
+        skip_operator_continuation_trivia!
         ensure_operand_after!(operator)
         @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
@@ -322,7 +320,8 @@ module AdamasV2
         if token = item.as?(ParseToken)
           if token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen, LexTokenKind::Semicolon,
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
-               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight, LexTokenKind::EqualEqual,
+               LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus,
+               LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight, LexTokenKind::EqualEqual,
                LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual,
                LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")

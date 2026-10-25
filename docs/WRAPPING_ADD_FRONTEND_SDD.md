@@ -12,8 +12,8 @@ This slice admits binary `&+` in the shared additive expression tier. It adds no
 
 - The lexer appends `LexTokenKind::WrappingPlus`, preserving existing enum ordinals. It recognizes the exact `&+` spelling after the existing compound-assignment table, so `&+=` remains one compound-assignment token and `&-` / `&*` remain outside this slice.
 - `NominalArithmeticParser#parse_sum` folds `&+` with `+` and `-`, left to right; multiplication remains tighter. The signed-command-call ambiguity guard remains limited to ordinary `+` and `-`.
-- The source validator admits `&+` only as `CallForm::Operator` with exactly two children, an exact same-revision two-byte `name_span`, valid parent and child extents, horizontal-only operator gaps, and operator token boundaries. It rejects forged `&&+` substrings, `&+=`, missing or truncated spans, foreign revisions, and direct-call, receiver, or unary forms. An immediately following `+` is permitted because Pin tokenizes `1&++2` as binary `&+` followed by unary `+`.
-- The shared operand checks classify the new token as an operator where a new operand is required. Existing newline/comment continuation behavior remains closed.
+- The source validator admits `&+` only as `CallForm::Operator` with exactly two children, an exact same-revision two-byte `name_span`, valid parent and child extents, and operator token boundaries. It rejects forged `&&+` substrings, `&+=`, missing or truncated spans, foreign revisions, and direct-call, receiver, or unary forms. An immediately following `+` is permitted because Pin tokenizes `1&++2` as binary `&+` followed by unary `+`.
+- The original `&+` focused slice recorded horizontal-only operator gaps. The shared additive grammar now permits newline or comment continuation after `+`, `-`, `&+`, and `&-`; a newline before the binary operator and semicolons remain statement boundaries. See the current [shared wrapping-subtraction contract](COMPOSITIONAL_GRAMMAR_SDD.md#wrapping-subtraction--). The run receipts below remain historical evidence for the source snapshots they identify.
 
 ## Downstream boundary
 

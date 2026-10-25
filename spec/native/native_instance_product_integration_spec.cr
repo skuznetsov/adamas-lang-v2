@@ -229,6 +229,65 @@ describe "ProductCompiler native instance integration" do
     end
   end
 
+  it "matches Pin for binary Int32 wrapping subtraction in debug and release" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-wrapping-subtraction") do |scratch|
+      project = File.join(scratch, "project")
+      FileUtils.mkdir_p(project)
+      File.write(File.join(project, "main.cr"), <<-CRYSTAL)
+        class Counter
+          def initialize(@value : ::Int32)
+          end
+
+          def subtract(delta : ::Int32) : ::Int32
+            @value &- delta
+          end
+        end
+
+        low = Counter.new(-2147483648)
+        high = Counter.new(2147483647)
+        puts(low.subtract(1))
+        puts(high.subtract(-1))
+        CRYSTAL
+
+      oracle = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
+      oracle[:success].should be_true
+      oracle[:exit_code].should eq(0)
+      oracle[:stdout].should eq("2147483647\n-2147483648\n")
+
+      {"debug", "release"}.each do |mode|
+        output = File.join(scratch, "output-#{mode}")
+        result = native_instance_product_compiler(project).compile(
+          root_path: File.join(project, "main.cr"),
+          output_directory: output,
+          target: NATIVE_INSTANCE_PRODUCT_TARGET,
+          mode: mode,
+        )
+        unless result.compiled?
+          diagnostic = result.native_result.try(&.diagnostic).try(&.message) ||
+                       result.snapshot.diagnostics.map { |entry| "#{entry.phase}/#{entry.code}: #{entry.message}" }.join("; ")
+          raise "ProductCompiler refused binary wrapping subtraction in #{mode}: #{diagnostic}"
+        end
+
+        executable = result.native_result.not_nil!.executable_path.not_nil!
+        collector = File.join(output, "bundle", "lib", "libgc.1.dylib")
+        File.file?(executable).should be_true
+        File.file?(collector).should be_true
+        AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(executable)[:success].should be_true
+        AdamasV2::SpecSupport::NativeInstanceBridge.verify_strict_signature(collector)[:success].should be_true
+
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(executable, [] of String, output: stdout, error: stderr)
+        status.success?.should be_true
+        status.exit_code.should eq(oracle[:exit_code])
+        stdout.to_s.should eq(oracle[:stdout])
+        stderr.to_s.should eq("")
+        Dir.glob(File.join(output, "**", "*.bc")).should be_empty
+        Dir.glob(File.join(output, "**", "*.o")).should be_empty
+      end
+    end
+  end
+
   it "runs the actual CLI with the pinned profile and publishes its nested executable" do
     pin_src, pin_lib = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_roots
     pin_source_root = File.realpath(File.expand_path("..", pin_src))

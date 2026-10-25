@@ -73,6 +73,16 @@ module AdamasV2
       token.try(&.text) == expected_text
     end
 
+    # Authenticates one exact operator token in executable source. This keeps
+    # operator source-shape checks on the shared lexical facts path, so text in
+    # comments/strings and prefixes of longer operators cannot mint authority.
+    def operator_token_at?(start_byte : Int64, end_byte : Int64, expected_text : String) : Bool
+      return false unless end_byte > start_byte && end_byte - start_byte == expected_text.bytesize.to_i64
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      facts.code_token_at(start_byte, end_byte).try(&.text) == expected_text
+    end
+
     def valid_discard_target_token?(span : SourceSpan) : Bool
       return false unless span_matches?(span, "_")
 
@@ -925,7 +935,10 @@ module AdamasV2
         elsif before.in?(0x2b_u8, 0x2d_u8)
           # A signed token owns its sign inside the literal span. Only inspect
           # the preceding operator when the span begins at unsigned digits.
-          return false unless signed_spelling || expression_ending_before_sign?(start - 1)
+          wrapping_operator = start >= 2 &&
+                              (operator_token_at?(start - 2, start, "&+") ||
+                               operator_token_at?(start - 2, start, "&-"))
+          return false unless signed_spelling || wrapping_operator || expression_ending_before_sign?(start - 1)
         end
       end
 

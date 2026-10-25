@@ -334,7 +334,19 @@ describe "nominal arithmetic expressions" do
       end
     end
 
-    ["1 / 2", "1 % 2", "1 +\n2", "1."].each do |expression|
+    continued_addition = nominal_arithmetic_result("class Arithmetic\n  def value\n    1 +\n2\n  end\nend\n")
+    continued_addition.status.should eq(AdamasV2::ParseStatus::Complete), continued_addition.issue.try(&.message)
+    continued_tree = continued_addition.tree.not_nil!
+    continued_root = nominal_arithmetic_method_expression(continued_addition)
+    continued_root.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    continued_root.call_form.should eq(AdamasV2::CallForm::Operator)
+    continued_root.name.should eq("+")
+    continued_root.children.size.should eq(2)
+    continued_tree.resolve(continued_root.children.first).value.should eq("1")
+    continued_tree.resolve(continued_root.children.last).value.should eq("2")
+    nominal_arithmetic_source_text(continued_addition, continued_root.name_span.not_nil!).should eq("+")
+
+    ["1 / 2", "1 % 2", "1 *\n2", "1."].each do |expression|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression

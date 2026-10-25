@@ -424,6 +424,12 @@ module AdamasV2
                     else                         "smul"
                     end
         emit_checked_arithmetic(intrinsic, left, right)
+      when .subtract_wrapping?
+        left = emit_value(node.children.first).not_nil!
+        right = emit_value(node.children.last).not_nil!
+        result = temp
+        @lines << "  #{result} = sub i32 #{left}, #{right}"
+        result
       when .positive?
         emit_value(node.children.first)
       when .negate_checked?

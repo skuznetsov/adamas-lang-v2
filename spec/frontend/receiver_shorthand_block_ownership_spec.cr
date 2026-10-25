@@ -613,11 +613,21 @@ describe "independent receiver shorthand owner validation" do
     end
   end
 
-  it "rejects same-length rebound line breaks inside ordinary operator gaps" do
+  it "authenticates additive newline continuations and keeps non-additive gaps horizontal" do
     plus_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) + 0)\n  end\nend\n"
 
     receiver_shorthand_rejects_rebound_gap(plus_source, "+", -1, "plus-before")
-    receiver_shorthand_rejects_rebound_gap(plus_source, "+", 1, "plus-after")
+
+    plus_tree = receiver_shorthand_complete_tree(plus_source, "plus-after-original")
+    plus_changed = receiver_shorthand_line_break_gap(plus_source, "+", 1)
+    plus_changed_tree = receiver_shorthand_complete_tree(plus_changed, "plus-after-parsed")
+    plus_changed_tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    plus_rebound = receiver_shorthand_rebound_tree(plus_tree, plus_changed)
+    String.new(plus_rebound.revision.bytes).should eq(plus_changed)
+    plus_rebound.nodes.count(&.kind.shorthand_block?).should eq(1)
+
+    multiply_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) * 0)\n  end\nend\n"
+    receiver_shorthand_rejects_rebound_gap(multiply_source, "*", 1, "multiply-after")
   end
 
   it "keeps && horizontal before its token and permits the existing newline continuation after it" do

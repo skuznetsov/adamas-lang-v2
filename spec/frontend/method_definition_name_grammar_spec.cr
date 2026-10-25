@@ -65,7 +65,7 @@ describe "method definition operator-name grammar" do
     AdamasV2::MethodDefinitionNameGrammar.matches_token?(AdamasV2::LexTokenKind::ShiftRight, "<<").should be_false
     AdamasV2::MethodDefinitionNameGrammar.matches_token?(AdamasV2::LexTokenKind::Plus, "-").should be_false
     AdamasV2::MethodDefinitionNameGrammar.token_kind_for("/").should be_nil
-    ["!", "+=", "=", "?", "**", "[]", "[]?", "[]="].each do |spelling|
+    ["!", "+=", "=", "?", "**", "[]", "[]?", "[]=", "&-=", "&->", "&&-"].each do |spelling|
       AdamasV2::MethodDefinitionNameGrammar.valid_operator_spelling?(spelling).should be_false
     end
     [AdamasV2::LexTokenKind::Bang, AdamasV2::LexTokenKind::PlusAssign, AdamasV2::LexTokenKind::Assign].each do |kind|
@@ -74,7 +74,7 @@ describe "method definition operator-name grammar" do
   end
 
   it "admits the measured names with exact complete name spans" do
-    operators = ["==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~", "//", "&+"]
+    operators = ["==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~", "//", "&+", "&-"]
     operators.each_with_index do |name, index|
       source = method_definition_name_source(name)
       result = method_definition_name_parse(source, "operator-#{index}-#{name}")
@@ -89,8 +89,8 @@ describe "method definition operator-name grammar" do
     end
   end
 
-  it "frames bare ampersand and wrapping-plus result types as operator method headers" do
-    ["&", "&+"].each do |name|
+  it "frames bare ampersand and wrapping arithmetic result types as operator method headers" do
+    ["&", "&+", "&-"].each do |name|
       result = method_definition_name_parse(bare_method_definition_name_source(name), "bare-#{name}")
       result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
       definition = result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!

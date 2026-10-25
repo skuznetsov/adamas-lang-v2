@@ -7,6 +7,7 @@ module AdamasV2
     Int32CheckedAdd
     Int32WrappingAdd
     RootFreePutsDefinition
+    Int32WrappingSubtract
   end
 
   enum ProjectNativeCoreEffect
@@ -118,6 +119,7 @@ module AdamasV2
     @inventory : ProjectNativeInstanceInventory
     @checked_int32_add : ProjectNativeCoreBinding
     @wrapping_int32_add : ProjectNativeCoreBinding
+    @wrapping_int32_subtract : ProjectNativeCoreBinding
     @root_puts_definition : ProjectNativeCoreBinding
 
     private def initialize(
@@ -125,6 +127,7 @@ module AdamasV2
       @inventory : ProjectNativeInstanceInventory,
       @checked_int32_add : ProjectNativeCoreBinding,
       @wrapping_int32_add : ProjectNativeCoreBinding,
+      @wrapping_int32_subtract : ProjectNativeCoreBinding,
       @root_puts_definition : ProjectNativeCoreBinding,
     )
       validate_publication!
@@ -167,6 +170,15 @@ module AdamasV2
           inventory,
           arithmetic_sources,
         )
+        wrapping_subtract = ProjectNativeCoreBinding.issue(
+          ProjectNativeCoreBindingOperation::Int32WrappingSubtract,
+          ProjectNativeCoreEffect::Pure,
+          ProjectNativeCoreOverflowLowering::NotApplicable,
+          "::Int32#&-(other : ::Int32) : ::Int32",
+          environment,
+          inventory,
+          arithmetic_sources,
+        )
         puts_definition = ProjectNativeCoreBinding.issue(
           ProjectNativeCoreBindingOperation::RootFreePutsDefinition,
           ProjectNativeCoreEffect::WritesStdout,
@@ -176,7 +188,7 @@ module AdamasV2
           inventory,
           [kernel],
         )
-        ProjectNativeCoreBindingsBuilt.new(new(environment, inventory, checked, wrapping, puts_definition))
+        ProjectNativeCoreBindingsBuilt.new(new(environment, inventory, checked, wrapping, wrapping_subtract, puts_definition))
       rescue ex : ProjectNativeCoreBindingRefusal
         ProjectNativeCoreBindingsRejected.new(ex.code, ex.message.not_nil!)
       rescue ex : ArgumentError | IndexError | OverflowError | File::Error | IO::Error
@@ -192,6 +204,11 @@ module AdamasV2
     def wrapping_int32_add_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
       return nil unless @inventory.same?(inventory)
       @wrapping_int32_add.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32WrappingAdd) ? @wrapping_int32_add : nil
+    end
+
+    def wrapping_int32_subtract_for(inventory : ProjectNativeInstanceInventory) : ProjectNativeCoreBinding?
+      return nil unless @inventory.same?(inventory)
+      @wrapping_int32_subtract.authorized_for?(inventory, ProjectNativeCoreBindingOperation::Int32WrappingSubtract) ? @wrapping_int32_subtract : nil
     end
 
     # This authenticates the pinned free definition only. A future call-site
@@ -214,6 +231,14 @@ module AdamasV2
       raise ArgumentError.new("wrapping Int32 add must remain distinct from checked add") unless @wrapping_int32_add.operation.int32_wrapping_add? &&
                                                                                                  @wrapping_int32_add.effect.pure? &&
                                                                                                  @wrapping_int32_add.overflow_lowering.not_applicable?
+      raise ArgumentError.new("wrapping Int32 subtraction is missing codegen source provenance") unless @wrapping_int32_subtract.source_sha256s == [
+                                                                                                          "62fe263764198ee4be5ca4a3f5f723686fb233ce2201212927aa911093de80cf",
+                                                                                                          "a55cda18887f1354fc5279f0310fc3de63f6b64b07ecda456f822b4403d81c10",
+                                                                                                        ]
+      raise ArgumentError.new("wrapping Int32 subtraction must be pure and non-overflowing") unless @wrapping_int32_subtract.operation.int32_wrapping_subtract? &&
+                                                                                                    @wrapping_int32_subtract.effect.pure? &&
+                                                                                                    @wrapping_int32_subtract.overflow_lowering.not_applicable? &&
+                                                                                                    @wrapping_int32_subtract.semantic_signature == "::Int32#&-(other : ::Int32) : ::Int32"
       raise ArgumentError.new("puts binding must retain the pinned free definition") unless @root_puts_definition.operation.root_free_puts_definition? &&
                                                                                             @root_puts_definition.effect.writes_stdout? &&
                                                                                             @root_puts_definition.semantic_signature.includes?("call-site specialization is unresolved")

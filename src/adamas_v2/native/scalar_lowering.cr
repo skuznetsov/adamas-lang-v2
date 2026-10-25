@@ -377,6 +377,30 @@ module AdamasV2
       end
       name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
       form = syntax_node.call_form || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no call form", syntax_node.span)
+      if form.operator? && name == "&-"
+        if @source_call_resolver
+          fail_lowering(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "graph primitives do not yet authorize wrapping Int32 subtraction",
+            syntax_node.span,
+          )
+        end
+        syntax_children = syntax_node.children
+        unless syntax_children.size == 2
+          fail_lowering(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "wrapping Int32 subtraction requires exactly two operands",
+            syntax_node.span,
+          )
+        end
+        children = syntax_children.map { |child| lower_node(syntax_tree, child) }
+        unless children.all? { |child| type_of(child).int32? }
+          fail_lowering(NativeDiagnosticCode::InvalidType, "wrapping subtraction requires Int32 operands", syntax_node.span)
+        end
+        operator_span = syntax_node.name_span ||
+                        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "wrapping subtraction has no operator source span", syntax_node.span)
+        return append(ScalarNodeKind::SubtractWrapping, syntax_node.span, nil, nil, nil, children, operator_span: operator_span)
+      end
       if form.operator? && name.in?("+", "-", "*")
         syntax_children = syntax_node.children
         valid_arity = case name
@@ -803,7 +827,7 @@ module AdamasV2
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
                   when .group?
                     type_of(children.first)
-                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .local_op_assign_checked?, .positive?, .negate_checked?
+                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
                   when .bool?, .compare?, .compare_chain?
                     ScalarValueType::Bool

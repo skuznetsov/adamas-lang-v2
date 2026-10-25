@@ -646,13 +646,14 @@ describe AdamasV2::Lexer do
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
-      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&=", "&+"}.includes?(operator)
+      if {"+=", "-=", "*=", "/=", "<<=", ">>=", "|=", "^=", "&=", "&+", "&-"}.includes?(operator)
         result.status.should eq(AdamasV2::LexStatus::Complete)
         token_kind = case operator
                      when "+=" then "PlusAssign"
                      when "-=" then "MinusAssign"
                      when "*=" then "StarAssign"
                      when "&+" then "WrappingPlus"
+                     when "&-" then "WrappingMinus"
                      else           "CompoundAssign"
                      end
         operator_end = 1_i64 + operator.bytesize.to_i64
@@ -670,6 +671,57 @@ describe AdamasV2::Lexer do
         String.new(tail.raw_bytes(revision)).should eq(source.byte_slice(1, source.bytesize - 1))
         result.items.select(AdamasV2::LexToken).map(&.value).should eq(["1"])
       end
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+  end
+
+  it "keeps wrapping subtraction distinct from neighboring ampersand spellings" do
+    cases = [
+      {"left &- right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"WrappingMinus", "&-", 5_i64, 7_i64},
+        {"Identifier", "right", 8_i64, 13_i64},
+      ]},
+      {"&-left", [
+        {"WrappingMinus", "&-", 0_i64, 2_i64},
+        {"Identifier", "left", 2_i64, 6_i64},
+      ]},
+      {"left &-= right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"CompoundAssign", "&-=", 5_i64, 8_i64},
+        {"Identifier", "right", 9_i64, 14_i64},
+      ]},
+      {"left &-> right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"BitwiseAnd", "&", 5_i64, 6_i64},
+        {"ProcArrow", "->", 6_i64, 8_i64},
+        {"Identifier", "right", 9_i64, 14_i64},
+      ]},
+      {"left && right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"And", "&&", 5_i64, 7_i64},
+        {"Identifier", "right", 8_i64, 13_i64},
+      ]},
+      {"left &&= right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"CompoundAssign", "&&=", 5_i64, 8_i64},
+        {"Identifier", "right", 9_i64, 14_i64},
+      ]},
+      {"left &+ right", [
+        {"Identifier", "left", 0_i64, 4_i64},
+        {"WrappingPlus", "&+", 5_i64, 7_i64},
+        {"Identifier", "right", 8_i64, 13_i64},
+      ]},
+    ]
+
+    cases.each do |source, expected|
+      unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://wrapping-minus-boundary", "root")
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      tokens = result.items.map(&.as?(AdamasV2::LexToken)).compact
+      tokens.map { |token| {token.kind.to_s, token.value, token.span.start_byte, token.span.end_byte} }.should eq(expected)
       result.reconstruct(revision).should eq(source.to_slice)
     end
   end
