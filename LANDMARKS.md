@@ -4,6 +4,14 @@
 
 Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
+## Typed-call continuation, 2026-10-25
+
+The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).
+
+Return pointer: compose source-derived actual types and the existing internal leaves into a cold demand owner only after macro lookup authority is established. The legacy `record(7)` false acceptance is reproduced and unresolved. Next falsifier: prove complete lookup facts for the bounded default-prelude root-call context, refuse `record` and a second registry-derived collision before every scalar fallback, and retain an ordinary-call positive control. Do not bypass a macro barrier because an ordinary same-name method exists, infer actual types from caller-supplied keys, publish an unfinished recursive demand, or treat a whole body traversal as one bounded work unit. All bootstrap stages remain open.
+
+Standing authority remains local implementation, tests, and atomic commits, with heavy work delegated to Luna Max and root reviewing evidence. Keep temporary builds/caches on `/opt/mldata_ssd/`; delete released owned runtime and source copies after guards, retaining compact evidence. Preserve the four protected user paths without content access. Revalidate on source/profile/input changes; no push or legacy-checkout edits are authorized.
+
 ## Current parser-capture and IsA status, 2026-10-24
 
 V50 remains the accepted CompileSession preservation baseline. The newer V51 and V52 comparisons are RED against V50: both retain prior URI order but lose the changed `yield_statement_parser.cr` Complete status. V52 preserves every V51 Complete status and reaches the second IsA predicate in the same whole file. Rerun preservation after resolving that regression; neither parser tests nor capture counts establish source closure or S1. Refresh capture evidence on source, runner, comparison-policy, or Pin changes.

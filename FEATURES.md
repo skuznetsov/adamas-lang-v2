@@ -311,6 +311,8 @@ The internal `ProjectHirPrimitiveAuthority` authenticates captured `::Int32`/`::
 
 The internal `ProjectHirTypedBodyChecker` validates a source-owned body under a revalidated supplied instantiation, with primitive facts, a linear body and a final expression or `return`; nested direct calls remain `Pending` at their exact inventory-issued site. Formatting and one focused example with multiple controls passed on 2,693 stable safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#provisional-source-owned-body-checking)). Actual call-argument inference, overload selection, pending-call resumption, `Ready` publication, native execution, and bootstrap remain open.
 
+The integrated unfiltered regression gate at `b6d46c3` passed 4,054 examples with zero failures/errors/pending; root checked all 2,693 committed inputs and the raw result. A separate `record(7)` probe still exposes legacy native false acceptance where default-prelude Crystal macro expansion rejects. Macro lookup must be authenticated before ordinary-call fallback; this suite does not close compatibility or bootstrap ([gate, falsifier, and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25)).
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 
