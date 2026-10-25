@@ -1236,6 +1236,21 @@ module AdamasV2
           respect_binding: false,
           allow_parenthesized_argument: false)
         @session.consume_item
+        if assignment = @session.peek_after_ignored(0).as?(ParseToken)
+          if assignment.kind.assign?
+            receiver_span = @session.span_for(expression_ref)
+            target = PlainAssignmentTarget.property_write(
+              expression_ref,
+              name,
+              @session.source_span(receiver_span.start_byte, name.span.end_byte)
+            )
+            expression = ExpressionValue.node(@plain_assignments.parse(target, context) do |selected_target, selected_assignment, rhs_context|
+              parse(rhs_context, expression_parse_context: expression_parse_context)
+            end)
+            next
+          end
+        end
+
         unless @session.floor_division_candidate_after?(name.span.end_byte)
           if opening = @session.current_token
             if opening.kind.left_paren?

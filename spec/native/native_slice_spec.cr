@@ -205,6 +205,14 @@ private def scalar_chain_components(
 end
 
 describe AdamasV2::NativeSliceCompiler do
+  it "keeps parsed receiver property writes outside native lowering" do
+    assert_native_diagnostic(
+      "x = 1_i32\nx.value = 2_i32",
+      "receiver-property-write-native-refusal",
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax
+    )
+  end
+
   it "keeps direct-self Generic parameter methods outside native lowering after a complete syntax parse" do
     source = "class GenericParameterNativeGuard\n  def self.answer(value : Array(Int32)) : Int32\n    42\n  end\nend\nGenericParameterNativeGuard.answer(1)\n"
     assert_receiver_generic_native_refusal(

@@ -25,7 +25,11 @@ module AdamasV2
         end
         next unless assignment_form?(node)
 
-        validate_direct_association!(index.to_i32, child_slots)
+        if property_write_form?(node)
+          validate_property_write_association!(index.to_i32, child_slots)
+        else
+          validate_direct_association!(index.to_i32, child_slots)
+        end
       end
     end
 
@@ -65,6 +69,11 @@ module AdamasV2
         reject!("assignment cannot occupy another assignment target")
       end
 
+      if property_write_form?(parent)
+        return if slot == 1
+        reject!("assignment cannot be a property-write receiver without grouping")
+      end
+
       if parent.kind.call?
         form = parent.call_form
         reject!("assignment cannot be a tighter operator operand") if form.try(&.operator?) == true
@@ -97,9 +106,89 @@ module AdamasV2
       return
     end
 
+    private def validate_property_write_association!(write_index : Int32, child_slots : Array(Int32)) : Nil
+      parent_index = @parent_index[write_index]?
+      return unless parent_index && parent_index >= 0
+
+      slot = child_slots[write_index]
+      reject!("property write is missing from its indexed parent") if slot < 0
+      validate_property_write_ancestry!(parent_index, slot, child_slots)
+    end
+
+    # Property setters are parsed at receiver-postfix precedence and consume
+    # their complete RHS. A setter may therefore be the right operand of a
+    # surrounding operator, but a later left-associated operator cannot
+    # consume that setter-containing subtree as its left operand. Follow only
+    # ungrouped operator/logical/property-write parents; delimiters terminate
+    # the association corridor.
+    private def validate_property_write_ancestry!(
+      first_parent_index : Int32,
+      first_slot : Int32,
+      child_slots : Array(Int32),
+    ) : Nil
+      parent_index = first_parent_index
+      slot = first_slot
+
+      loop do
+        parent = @nodes[parent_index]
+
+        if parent.kind.expressions_paren?
+          return if slot == 0
+          reject!("grouped property write is not in the expression slot")
+        end
+
+        if dedicated_postfix_kind?(parent.kind) && slot == 0
+          reject!("property write cannot be a dedicated postfix receiver without grouping")
+        end
+
+        if parent.kind.call? && parent.call_form.try(&.property_write?) == true
+          reject!("property write cannot be another setter's receiver without grouping") unless slot == 1
+        elsif parent.kind.call? && parent.call_form.try(&.operator?) == true
+          child_count = parent.children.size
+          if child_count == 1
+            reject!("property write cannot occupy a unary operator's operand slot") unless slot == 0
+          elsif child_count == 2
+            reject!("property write must remain the right operand of a following binary operator") unless slot == 1
+          else
+            reject!("property write cannot occupy an unsupported operator shape")
+          end
+        elsif parent.kind.and? || parent.kind.or?
+          reject!("property write must remain the right operand of a following logical operator") unless slot == 1
+        elsif parent.kind.not?
+          reject!("property write is missing from the logical negation operand") unless slot == 0
+        elsif parent.kind.ternary?
+          return if slot == 1 || slot == 2
+          reject!("property write cannot be a ternary condition without grouping")
+        elsif parent.kind.assign? || parent.kind.op_assign?
+          return if slot == 1
+          reject!("property write cannot occupy another assignment target")
+        elsif parent.kind.call? && parent.receiver_argument_child_role?(slot)
+          if slot == 0
+            reject!("property write cannot be a postfix receiver without grouping")
+          end
+          return
+        else
+          # Calls with delimited arguments, control/value owners, and statement
+          # boundaries end the ungrouped operator-association corridor.
+          return
+        end
+
+        next_parent_index = @parent_index[parent_index]?
+        return unless next_parent_index && next_parent_index >= 0
+        next_slot = child_slots[parent_index]?
+        reject!("property-write ancestry is missing from its indexed parent") unless next_slot && next_slot >= 0
+        parent_index = next_parent_index
+        slot = next_slot
+      end
+    end
+
     private def assignment_form?(node : SyntaxNode) : Bool
       node.kind.assign? || node.kind.op_assign? ||
-        (node.kind.call? && node.call_form.try(&.index_write?) == true)
+        (node.kind.call? && (node.call_form.try(&.index_write?) == true || property_write_form?(node)))
+    end
+
+    private def property_write_form?(node : SyntaxNode) : Bool
+      node.kind.call? && node.call_form.try(&.property_write?) == true
     end
 
     private def dedicated_postfix_kind?(kind : SyntaxNodeKind) : Bool

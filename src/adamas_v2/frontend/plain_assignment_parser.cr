@@ -19,11 +19,13 @@ module AdamasV2
   private class PlainAssignmentParser
     @session : ParseSession
     @index_writes : IndexWriteParser
+    @property_writes : PropertyWriteParser
     @index_reads : IndexReadParser
     @transfer_entry_guard : CommonTransferEntryGuard
 
     def initialize(@session : ParseSession)
       @index_writes = IndexWriteParser.new(@session)
+      @property_writes = PropertyWriteParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
@@ -83,7 +85,9 @@ module AdamasV2
       target = parts.target
       assignment = parts.assignment
       value = parts.value
-      if access = target.index_access
+      if property = target.property_write
+        @property_writes.publish(property, assignment, value)
+      elsif access = target.index_access
         @index_writes.publish(access, assignment, value)
       else
         target_ref = publish_target(target)
@@ -164,6 +168,8 @@ module AdamasV2
         if access.safe?
           @session.unsupported(operator.span, "safe index access cannot be a compound assignment target")
         end
+      when .property_write?
+        @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "property writes cannot be used with compound assignment")
       end
     end
 
@@ -171,7 +177,6 @@ module AdamasV2
       if access = target.index_access
         return @index_reads.publish(access)
       end
-
       publish_target(target)
     end
 
@@ -203,6 +208,12 @@ module AdamasV2
         access = target.index_access || raise ArgumentError.new("indexed assignment target is missing access metadata")
         if access.safe?
           @session.unsupported(assignment.span, "safe index access cannot be an assignment target")
+        end
+      when .property_write?
+        property = target.property_write || @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "property assignment target is missing source metadata")
+        token = target.token
+        unless token && token.same_occurrence?(property.name) && assignment.kind.assign?
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "property assignment target is not source-owned")
         end
       end
     end
@@ -262,7 +273,7 @@ module AdamasV2
       when .class_variable?
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: token.value)
       else
-        raise ArgumentError.new("indexed assignment target must use IndexWrite publication")
+        raise ArgumentError.new("non-token assignment target must use its dedicated publisher")
       end
     end
   end

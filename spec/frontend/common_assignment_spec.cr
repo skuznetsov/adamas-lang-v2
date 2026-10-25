@@ -256,18 +256,18 @@ describe "common assignment grammar corrected RED candidates" do
     common_assignment_probe_rejected!("grouped_binary_assignment_target")
   end
 
-  it "classifies receiver property assignment as unsupported at the operator" do
+  it "publishes receiver property assignment through the common assignment path" do
     exact = "class C\n  def run\n    @case_control_states.each { |state| state.contains_case = true }\n  end\nend\n"
     minimal = "class Probe\n  def run(state)\n    state.contains_case = true\n  end\nend\n"
 
     [exact, minimal].each_with_index do |source, index|
       result = common_assignment_inline_result(source, "receiver-property-#{index}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.root.should be_nil
-      result.tree.should be_nil
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      common_assignment_equals_span(result, source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.root.should_not be_nil
+      tree = result.tree.not_nil!
+      writes = tree.nodes.select { |node| node.call_form == AdamasV2::CallForm::PropertyWrite }
+      writes.size.should eq(1)
+      writes.first.name.should eq("contains_case=")
     end
   end
 

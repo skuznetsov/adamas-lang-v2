@@ -38,18 +38,10 @@ module AdamasV2
     end
 
     private def valid_expression_child?(node : SyntaxNode, allow_transfer : Bool = false) : Bool
-      node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen,
-        SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
-        SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var,
-        SyntaxNodeKind::Path, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock,
-        SyntaxNodeKind::Block, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign,
-        SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While,
-        SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable,
-        SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or,
-        SyntaxNodeKind::Return, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
-        SyntaxNodeKind::Not, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral,
-        SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver) ||
+      ExpressionGrammar.ordinary_expression_kind?(node.kind) ||
+        node.kind.in?(SyntaxNodeKind::Expressions, SyntaxNodeKind::Block, SyntaxNodeKind::Assign,
+          SyntaxNodeKind::Require, SyntaxNodeKind::Return, SyntaxNodeKind::ShorthandBlock,
+          SyntaxNodeKind::ImplicitBlockReceiver) ||
         (allow_transfer && node.kind.in?(SyntaxNodeKind::Break, SyntaxNodeKind::Next))
     end
   end

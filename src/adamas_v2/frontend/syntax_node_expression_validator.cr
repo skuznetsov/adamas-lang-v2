@@ -32,6 +32,7 @@ module AdamasV2
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @not_validator : NotNodeShapeValidator
+    @property_write_source_layout_validator : PropertyWriteSourceLayoutValidator
 
     def initialize(
       @revision : SourceRevision,
@@ -45,6 +46,7 @@ module AdamasV2
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
                                             PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision))
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
+      @property_write_source_layout_validator = PropertyWriteSourceLayoutValidator.new(@revision, @layout, @nodes)
     end
 
     def self.postfix_control_node?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
@@ -772,7 +774,15 @@ module AdamasV2
                           else
                             false
                           end
-      unless valid_binary || valid_wrapping_add || valid_wrapping_minus || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write
+      valid_property_write = if form.property_write? && children.size == 2
+                               receiver = children[0]
+                               value = children[1]
+                               postfix_receiver_operand?(receiver) && assignment_value_operand?(value) &&
+                                 @property_write_source_layout_validator.valid?(node, receiver, value)
+                             else
+                               false
+                             end
+      unless valid_binary || valid_wrapping_add || valid_wrapping_minus || valid_bitwise || valid_shift || valid_floor_division || valid_unary || valid_implicit || valid_direct || valid_direct_shorthand || valid_implicit_arguments || valid_nominal_property || valid_receiver || valid_receiver_parenthesized || valid_receiver_parenthesized_shorthand || valid_receiver_parenthesized_shorthand_with_arguments || valid_receiver_command_arguments || valid_index_read || valid_index_write || valid_property_write
         raise ArgumentError.new("Call form or arity does not match the bounded grammar")
       end
     end

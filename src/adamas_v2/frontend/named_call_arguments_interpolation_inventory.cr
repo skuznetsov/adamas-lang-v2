@@ -881,7 +881,7 @@ module AdamasV2
         cursor += codepoint_width(bytes, cursor.to_i32)
       end
       if cursor < limit && bytes[cursor.to_i32].in?(0x3f_u8, 0x21_u8) &&
-         !(bytes[cursor.to_i32] == 0x21_u8 && cursor + 1 < limit && bytes[(cursor + 1).to_i32] == 0x3d_u8)
+         !(cursor + 1 < limit && bytes[(cursor + 1).to_i32] == 0x3d_u8)
         cursor += 1
       end
       cursor

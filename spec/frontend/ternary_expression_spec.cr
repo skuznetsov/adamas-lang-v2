@@ -217,4 +217,26 @@ describe "Ternary expression parser RED" do
       .map { |node| {ternary_red_slice(source, node.span), node.value} }
       .should eq([{"1..2", ".."}, {"3...4", "..."}, {"5..6", ".."}, {"7...8", "..."}])
   end
+
+  it "admits interpolated strings in ternary conditions and arms" do
+    arm_source = "root.ends_with?(\"/\") ? root : \"#" + "{root}/\"\n"
+    arm_result = parse_ternary_red_source(arm_source, "interpolated-false-arm")
+    arm_result.status.should eq(AdamasV2::ParseStatus::Complete), arm_result.issue.try(&.message)
+    arm_tree = arm_result.tree.not_nil!
+    arm = expect_ternary_red_node(
+      arm_tree, arm_source, arm_source.strip,
+      ["root.ends_with?(\"/\")", "root", "\"" + "#" + "{root}/\""]
+    )
+    arm_tree.resolve(arm.children[2]).kind.should eq(AdamasV2::SyntaxNodeKind::InterpolatedString)
+
+    condition_source = "\"#" + "{root}\" ? true : false\n"
+    condition_result = parse_ternary_red_source(condition_source, "interpolated-condition")
+    condition_result.status.should eq(AdamasV2::ParseStatus::Complete), condition_result.issue.try(&.message)
+    condition_tree = condition_result.tree.not_nil!
+    condition = expect_ternary_red_node(
+      condition_tree, condition_source, condition_source.strip,
+      ["\"" + "#" + "{root}\"", "true", "false"]
+    )
+    condition_tree.resolve(condition.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::InterpolatedString)
+  end
 end

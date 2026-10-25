@@ -1,6 +1,6 @@
 module AdamasV2
-  # A value that has not necessarily been published yet. An indexed access is
-  # kept as ParsedIndexAccess until its caller either selects assignment or
+  # A value that has not necessarily been published yet. Indexed accesses and
+  # receiver properties stay pending until their caller selects assignment or
   # needs an ordinary expression node.
   private class ExpressionValue
     getter node_ref : NodeRef?
@@ -62,6 +62,16 @@ module AdamasV2
     InstanceVariable
     ClassVariable
     Index
+    PropertyWrite
+  end
+
+  private struct ParsedPropertyWriteTarget
+    getter receiver : NodeRef
+    getter name : ParseToken
+    getter span : SourceSpan
+
+    def initialize(@receiver : NodeRef, @name : ParseToken, @span : SourceSpan)
+    end
   end
 
   # The source-owned target is provisional until a shared assignment parser
@@ -70,34 +80,41 @@ module AdamasV2
     getter kind : PlainAssignmentTargetKind
     getter token : ParseToken?
     getter index_access : ParsedIndexAccess?
+    getter property_write : ParsedPropertyWriteTarget?
     getter prefix_consumed : Bool
 
     private def initialize(
       @kind : PlainAssignmentTargetKind,
       @token : ParseToken?,
       @index_access : ParsedIndexAccess?,
+      @property_write : ParsedPropertyWriteTarget?,
       @prefix_consumed : Bool,
     )
     end
 
     def self.local(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
-      new(PlainAssignmentTargetKind::Local, token, nil, prefix_consumed)
+      new(PlainAssignmentTargetKind::Local, token, nil, nil, prefix_consumed)
     end
 
     def self.discard(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
-      new(PlainAssignmentTargetKind::Discard, token, nil, prefix_consumed)
+      new(PlainAssignmentTargetKind::Discard, token, nil, nil, prefix_consumed)
     end
 
     def self.instance_variable(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
-      new(PlainAssignmentTargetKind::InstanceVariable, token, nil, prefix_consumed)
+      new(PlainAssignmentTargetKind::InstanceVariable, token, nil, nil, prefix_consumed)
     end
 
     def self.class_variable(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
-      new(PlainAssignmentTargetKind::ClassVariable, token, nil, prefix_consumed)
+      new(PlainAssignmentTargetKind::ClassVariable, token, nil, nil, prefix_consumed)
     end
 
     def self.index(access : ParsedIndexAccess, prefix_consumed : Bool = true) : PlainAssignmentTarget
-      new(PlainAssignmentTargetKind::Index, nil, access, prefix_consumed)
+      new(PlainAssignmentTargetKind::Index, nil, access, nil, prefix_consumed)
+    end
+
+    def self.property_write(receiver : NodeRef, name : ParseToken, span : SourceSpan) : PlainAssignmentTarget
+      property = ParsedPropertyWriteTarget.new(receiver, name, span)
+      new(PlainAssignmentTargetKind::PropertyWrite, name, nil, property, true)
     end
 
     def indexed? : Bool
@@ -107,6 +124,8 @@ module AdamasV2
     def span : SourceSpan
       if access = @index_access
         access.span
+      elsif property = @property_write
+        property.span
       elsif token = @token
         token.span
       else

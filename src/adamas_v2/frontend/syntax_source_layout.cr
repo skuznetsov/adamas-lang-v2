@@ -83,6 +83,15 @@ module AdamasV2
       facts.code_token_at(start_byte, end_byte).try(&.text) == expected_text
     end
 
+    # Authenticates a complete identifier token in executable source. This is
+    # used by syntax forms whose AST name is not itself the token spelling.
+    def identifier_token_at?(start_byte : Int64, end_byte : Int64, expected_text : String) : Bool
+      return false unless end_byte > start_byte && end_byte - start_byte == expected_text.bytesize.to_i64
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true)
+      facts.code_token_at(start_byte, end_byte).try { |token| token.identifier && token.text == expected_text } == true
+    end
+
     def valid_discard_target_token?(span : SourceSpan) : Bool
       return false unless span_matches?(span, "_")
 

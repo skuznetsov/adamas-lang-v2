@@ -140,6 +140,7 @@ module AdamasV2
     ParenthesizedDirectShorthand
     ReceiverParenthesizedShorthandWithArguments
     ReceiverCommandArguments
+    PropertyWrite
   end
 
   enum DeclarationVisibility

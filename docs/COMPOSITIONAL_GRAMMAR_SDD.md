@@ -2238,6 +2238,41 @@ validators, and expectations together.
 The bounded native scalar contract and its limits are documented in
 [Scalar Functions](SCALAR_FUNCTIONS_SDD.md).
 
+### Receiver property assignment
+
+Status: **VERIFIED within the measured parser, source-ownership, focused,
+unfiltered-regression, and parse-only census scope.** A plain receiver property
+assignment is captured as `CallForm::PropertyWrite`, with the selector stem in
+`name_span` and ordered children `[receiver, rhs]`. The parser keeps a possible
+final member pending until plain `=` is established, then reuses the shared
+receiver and RHS grammar.
+This preserves right association (`a + f.x = b + c` parses as
+`a + (f.x = (b + c))`) and assigns a RHS `do` or brace block to the RHS call.
+Ternary conditions and arms reuse the existing common expression category;
+this did not add a new ownership category.
+
+The focused coverage admits chained, indexed, call-result, and grouped
+receivers; nested/chained writes; RHS blocks; and the measured operator and
+postfix-control placements. Spaced `?`/`!` suffix setters are admitted;
+adjacent `!=` remains inequality, and adjacent `?=` refuses. Keyword/Unicode
+selectors and runtime setter semantics are not claimed. NativeSlice explicitly
+refuses this setter form. A final empty getter call (`obj.x() = rhs`), grouped
+whole target (`(obj.x) = rhs`), and newline before `=` remain rejected.
+Compound and multi-assignment retain their existing paths; only plain `=` is
+added here.
+
+The pinned Crystal 1.21.1 unfiltered suite passed 4,178 examples with no
+failures, errors, or pending examples. The normally completed parse-only census
+preserved all earlier `Complete` units, but remains `Stable / Rejected / NotReady`
+with 75 `Unsupported` units; it is not source-closure or `S1` evidence. See the
+[current bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25)
+for the first remaining diagnostic and raw gate links. The Pin runtime setter
+control returned 77 after storing RHS 9; this is language evidence only and
+does not establish Adamas runtime setter evaluation.
+
+Rollback the parser, validators, and tests together if focused ownership or
+unfiltered regression checks fail.
+
 ## Receiver command positional arguments
 
 Status: **VERIFIED within the measured parser, source-ownership, binding,
