@@ -307,6 +307,8 @@ The additive `ProjectCallableBatchSession` selects exact typed declarations for 
 
 The internal `ProjectHirTypeUnifier.match_formals` supports positional bindings for method-owned `forall` parameters. It validates source ownership, retains unsupported candidates as `Unknown`, and reports supported arity or repeated-variable conflicts as `NotApplicable`. The formatter and five-example focus passed on 2,689 stable safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#bounded-source-owned-formal-matcher)). Actual types are explicit internal inputs; source-derived inference, overload selection, body/result checking, native generic execution, and bootstrap remain open.
 
+The internal `ProjectHirPrimitiveAuthority` authenticates captured `::Int32`/`::Bool` annotations and supported `_i32`/Bool literals against one exact source snapshot and the locked core-source profile. It refuses primitive-name collisions and incomplete declaration/call coverage; unsuffixed integers stay `Unknown`. Formatting and 10 focused examples passed over 2,691 unchanged safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#primitive-authority-leaf)). This establishes a bounded evidence issuer; source-derived call inference, macro closure, native admission, and bootstrap remain open.
+
 [One-unit nominal-index evidence](.landmark/evidence/nominal-index.json) ·
 [Project nominal-index evidence](.landmark/evidence/project-nominal-index.json)
 
