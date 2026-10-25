@@ -120,11 +120,11 @@ describe "ordinary nominal-body receiver expressions" do
     cases = [
       {
         "variable-receiver-named-proc-owner",
-        "module VariableReceiverNamedProcGuard\n  receiver = obtain_receiver()\n  result = receiver.build(callback: ->(item : Int32) { item })\nend\n",
+        "module VariableReceiverNamedProcGuard\n  receiver = obtain_receiver()\n  receiver.build(callback: ->(item : Int32) { item })\nend\n",
       },
       {
         "variable-receiver-attached-block",
-        "module VariableReceiverAttachedBlockGuard\n  receiver = obtain_receiver()\n  result = receiver.build() { 1 }\nend\n",
+        "module VariableReceiverAttachedBlockGuard\n  receiver = obtain_receiver()\n  receiver.build() { 1 }\nend\n",
       },
     ]
     cases.each do |label, source|

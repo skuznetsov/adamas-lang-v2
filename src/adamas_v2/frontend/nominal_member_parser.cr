@@ -120,9 +120,7 @@ module AdamasV2
 
     private def parse_nominal_plain_assignment(target : ParseToken) : NodeRef
       @expressions.parse_plain_assignment(target, StatementContext::NominalBody) do |_assignment_target, _assignment, rhs_context|
-        value = @expressions.parse(rhs_context)
-        ensure_admitted_nominal_expression!(value, allow_root_path_receiver_call: true)
-        value
+        @expressions.parse(rhs_context)
       end
     end
 
@@ -149,13 +147,9 @@ module AdamasV2
     private def ensure_admitted_nominal_expression!(
       root : NodeRef,
       allow_root_proc_literal : Bool = false,
-      allow_root_path_receiver_call : Bool = false,
     ) : Nil
       root_node = @session.node_for(root)
       if allow_root_proc_literal && root_node.kind.proc_literal?
-        return
-      end
-      if allow_root_path_receiver_call && admitted_root_path_receiver_call?(root_node)
         return
       end
 
@@ -212,14 +206,6 @@ module AdamasV2
         empty_else.kind.nop? && empty_else.children.empty? &&
         empty_else.span.start_byte == children[0].span.end_byte &&
         empty_else.span.end_byte == children[0].span.end_byte
-    end
-
-    private def admitted_root_path_receiver_call?(node : SyntaxNode) : Bool
-      return false unless node.kind.call? && node.call_form.try(&.receiver_parenthesized?) == true
-      receiver_ref = node.children.first?
-      return false unless receiver_ref
-      receiver = @session.node_for(receiver_ref)
-      receiver.kind.path? && !receiver.path_is_absolute && !receiver.children.empty?
     end
 
     def parse_visibility_modifier(

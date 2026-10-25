@@ -207,11 +207,10 @@ describe "nonempty typed array literal grammar" do
     end
   end
 
-  it "keeps untyped Property and class-level assignment initializers outside this expression slice" do
+  it "keeps untyped Property and class-variable initializers outside the nominal plain-assignment RHS slice" do
     sources = {
       {"class TypedArrayPropertyProbe\n  property values = [1, 2] of Int32\nend\n", "property-initializer"},
       {"class TypedArrayClassVariableProbe\n  @@values = [1, 2] of Int32\nend\n", "class-variable-initializer"},
-      {"class TypedArrayInstanceVariableProbe\n  @values = [1, 2] of Int32\nend\n", "class-body-ivar-assignment"},
     }
     sources.each do |source, label|
       _revision, result = typed_array_literal_parse(source, label)

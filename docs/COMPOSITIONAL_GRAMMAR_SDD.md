@@ -1602,12 +1602,16 @@ bytes inside string text and an unclosed interpolation cannot supply the
 literal's source evidence. Recursive generic types, a trailing comma, and
 multiline element lists are covered. Splat elements, missing/doubled
 separators, missing close/type, and direct postfix continuation remain
-refused. The measured nominal-body refusals are typed-array RHS expressions in an
-untyped Property initializer (`property values = [1, 2] of Int32`), a
-class-variable initializer (`@@values = ...`), and a direct class-body
-instance-variable assignment (`@values = ...`). A separate shared-assignment
-slice admits direct `@ivar = expression` only when its RHS passes the existing
-nominal expression policy; typed `ArrayLiteral` remains outside that policy.
+refused. The measured nominal-body refusals at the typed-suffix gate included typed-array
+RHS expressions in an untyped Property initializer (`property values = [1, 2]
+of Int32`), a class-variable initializer (`@@values = ...`), and a direct
+class-body instance-variable assignment (`@values = ...`). The later shared
+nominal plain-assignment RHS extension supersedes only that last case: local
+and direct `@ivar = expression` assignments now parse the whole RHS through the
+shared expression grammar, including typed arrays and nested calls, without a
+nominal post-parse kind whitelist. A naked array expression statement remains
+outside the ordinary nominal statement profile. Untyped Property and class-
+variable initializer routes retain their separate guards.
 The explicit typed Property form
 `property values : Array(Int32) = [1, 2] of Int32` is admitted: pinned
 Crystal's AST and this parser both represent it as a Property `TypeDeclaration`
@@ -2632,10 +2636,7 @@ The five-spec focus passed 49 examples; pinned Crystal formatting passed on the 
 
 ## Direct nominal-body instance-variable assignment syntax
 
-Status: **VERIFIED on this private candidate within parser, source-shape,
-inventory-barrier, focused, formatting, and full-suite scope.** This slice admits direct
-nominal-body `@ivar = expression` syntax through the shared plain-assignment
-production. It does not add a scanner or a specialized initializer grammar.
+Status: **VERIFIED on this frozen candidate within shared-assignment parser, source-shape, inventory-barrier, focused, and unfiltered regression scope.** This slice admits direct nominal-body `@ivar = expression` through the shared plain-assignment production. The shared-RHS composition passed the 169-example focused gate and the 4,027-example unfiltered suite recorded below. No scanner or specialized initializer grammar is added.
 
 ### Problem and source anchor
 
@@ -2647,7 +2648,11 @@ authenticated instance-variable token to
 member dispatch plus the nominal-body shape allowance. The generic Assign
 validator, assignment source association, revision-bound child spans, and
 ordered `NominalBodyAssignmentFact` remain the authority for target/operator/
-value geometry.
+value geometry. `NominalMemberParser.parse_nominal_plain_assignment` is shared by
+local and instance-variable targets. It now returns the `PlainAssignmentParser`
+result directly after the shared `ExpressionParser` consumes the RHS; the
+post-parse `ensure_admitted_nominal_expression!` profile is still applied to
+ordinary expression statements, not assignment RHSs.
 
 The Pin 1.21.1 controls recorded in
 `/opt/mldata_ssd/adamas-v2/class-body-ivar-gap-research-20261024-01/pin-controls/`
@@ -2659,9 +2664,14 @@ not establish Adamas type inference or runtime initialization.
 
 Admit a direct `NominalBody` member with an instance-variable target, the
 ordinary `=` token, and an RHS parsed by the shared plain-assignment path.
-Preserve source revision, target/operator/value spans, member order, and the
-existing assignment source-shape checks. Parse the RHS under the existing
-nominal-body expression limits.
+Local-name assignments use the same path. Preserve source revision,
+target/operator/value spans, member order, and the existing assignment
+source-shape checks. RHS composition uses the existing shared expression
+grammar, including ordinary and typed arrays and nested calls; the assignment
+parser still requires a complete RHS and retains target, transfer, nesting, and
+source-consumption guards. A bare array expression statement remains outside
+the ordinary nominal statement profile. Property and class-variable initializer
+parsers are unchanged.
 
 Keep the existing `@ivar : Type` declaration path unchanged. Typed defaults
 (`@ivar : Type = expression`), `@ivar += expression`, multi-assignment,
@@ -2683,6 +2693,8 @@ Assign and does not synthesize an initializer, declaration, or callable fact.
 Child-level Unknowns emitted by the existing walker remain allowed.
 
 ### Verification and rollback
+
+The next three paragraphs record the earlier direct scalar-assignment slice only; its full-suite run predates the shared-RHS extension.
 
 The filtered private candidate's earlier focus-03 ran the pinned Crystal 1.21.1
 launcher on
@@ -2712,9 +2724,9 @@ owned Crystal paths and exited 0. Full-suite-02 then passed 4,010 examples,
 final documentation edits postdate this run; the six tested Crystal paths are
 byte-identical to the full-suite input map.
 
-The focus and format runs used Crystal SHA-256
+For the earlier direct scalar-assignment slice, the focus and format runs used Crystal SHA-256
 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8` and
-the full run used the same pinned executable and SSD-owned scratch. Evidence:
+the full run used the same pinned executable and SSD-owned scratch. Historical evidence:
 [full-suite-01 red receipt](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-01/full-suite-receipt.json>)
 (SHA-256 `aa3b3cc3a32dda73bc65b4461276f037dd6e45b2b71c2a2e3d5acc38992b4ebc`),
 [correction focus receipt](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/correction-focus-01/focus-receipt.json>)
@@ -2727,12 +2739,42 @@ the full run used the same pinned executable and SSD-owned scratch. Evidence:
 [stderr](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-02/full-suite.stderr.bin>), and
 [stable input map](</opt/mldata_ssd/adamas-v2/class-body-ivar-assignment-compose-typed-array-20261024-01/requalify-2cc-01/full-suite-02/source-map-before-full.json>).
 
-No source-capture, semantic-default, native execution, or bootstrap claim
-follows. Rollback removes this dispatch and shape admission together
-with the directly scoped regressions and ledger entry, while preserving the
-inventory Unknown guard. Evidence decays if nominal dispatch, shared assignment
-parsing, source-shape validation, inventory handling, pinned Crystal, or the
-tested source inputs change.
+The shared-RHS full-suite-01 run returned 1 after 4,026 examples, with one
+failure and no errors or pending examples. The failing assertion was a stale
+refusal expectation in `nominal_receiver_expression_spec.cr`: assignment-RHS
+receiver forms were still in the ordinary expression-statement refusal table.
+The correction keeps the refusal controls as bare expression statements and
+checks the assigned named-Proc and attached-block RHS forms positively in the
+shared-assignment spec. The production parser change was unchanged.
+
+The corrected pinned 1.21.1 focus covered 14 specs, including nominal receiver,
+Proc-owner, named-call ownership, inventory-Unknown, and assignment-source-shape
+controls: 169 examples, zero failures/errors/pending, natural exit 0, no timeout.
+Its before/after safe input maps match at SHA-256
+`028a9234b8804a2ee1948233ba3a5c22a97af3d1074a0168a5afbcbcbeaf7379`. The
+[focus receipt](</opt/mldata_ssd/adamas-v2/nominal-assignment-shared-rhs-forall-8417-20261024-01/focus-03-assignment-ownership/receipt.json>)
+(SHA-256 `a74bcbd207f0769b2b90e47649795b6ddabe0b74d089f49ab1b78c79343938e6`)
+records the roster, Pin, and raw stream digests.
+
+The unfiltered pinned 1.21.1 full-suite-02 run passed 4,027 examples with zero
+failures, errors, or pending in 290.594 seconds, natural exit 0, and no timeout.
+The runner recorded zero source mismatches against its frozen 2,681-file input
+map. The [full-suite-01 red receipt](</opt/mldata_ssd/adamas-v2/nominal-assignment-shared-rhs-forall-8417-20261024-01/full-suite-01/launch-receipt.json>)
+(SHA-256 `c982b596e12460ca09e62d7c38addf307d90182a2743a75194a2c8fda03b405d`),
+[full-suite-02 receipt](</opt/mldata_ssd/adamas-v2/nominal-assignment-shared-rhs-forall-8417-20261024-01/full-suite-02/launch-receipt.json>)
+(SHA-256 `054e80596321f9fcc896c0adde03bea9568cd8b6da81b0fc584ff82d1cb8ee76`),
+[full-suite-02 stdout](</opt/mldata_ssd/adamas-v2/nominal-assignment-shared-rhs-forall-8417-20261024-01/full-suite-02/full-suite.stdout.bin>)
+(SHA-256 `4dc73b7fccef3a605f9035f4cdd1a771dd0cc953ded3a0ee06737c79214864e3`),
+and [full-suite-02 stderr](</opt/mldata_ssd/adamas-v2/nominal-assignment-shared-rhs-forall-8417-20261024-01/full-suite-02/full-suite.stderr.bin>)
+(SHA-256 `8c156e4085d56da8334e1f95bc4ba7d53650ece370aa00017056e1f5b7d735ba`)
+bind these results. This remains parser/source-shape and regression evidence:
+the inventory reports the exact nominal Assign as `UnsupportedDeclarationSyntax`
+with `Unknown` coverage. No field/default inference, native execution, source
+capture, or bootstrap claim follows. Rollback removes this assignment RHS
+dispatch change and its directly scoped regressions/ledger updates, while
+preserving the inventory Unknown guard. Evidence decays if nominal dispatch,
+shared assignment parsing, source-shape validation, inventory handling, pinned
+Crystal, or tested source inputs change.
 
 ## Method-level `forall` source facts (bounded syntax only)
 
