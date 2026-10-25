@@ -305,7 +305,7 @@ The bounded `ProjectCallableIndex` query is **IMPLEMENTED; verified only for dec
 
 The additive `ProjectCallableBatchSession` selects exact typed declarations for inventory-issued root `FunctionDef` and eligible direct-root `self` method call sites, records exact source-child witnesses for `+`, `*`, and `>`, and reconciles those dispositions with raw declaration-hook coverage in one session. Its full-03 gate passed 3,701 examples with zero failures/errors/pending over 2,586 unchanged inputs on pinned Crystal 1.21.1; source state is `cdb1d55b4a91878f596d977ed9ca8af8fee5d48c+typed-call-batch-overlay-06-require-order-01` ([receipt](</opt/mldata_ssd/adamas-v2/typed-call-batch-20261023-02/runs/full-03/receipt.json>), SHA-256 `b5a3978ce066d2e00a881e0df2f335989aaeeef7208d917691735554b21850d0`; [stdout](</opt/mldata_ssd/adamas-v2/typed-call-batch-20261023-02/runs/full-03/stdout.log>), SHA-256 `8689c1469f4f793bbcf4dbdb22db61d58bc322331af13541bc757abfe45fb7b1`; [exact six-path format result](</opt/mldata_ssd/adamas-v2/typed-call-batch-20261023-02/typed-call-batch-format-check-03/result.json>), SHA-256 `5c07a7b7729437eb80eae803fc094998b78f2521c4042c338eaecbf304eefdda`). The successful fixtures still report raw coverage `Partial`. This session does not check selected callable bodies, infer call argument types, construct or execute a native graph, establish source closure, or prove S1/bootstrap ([batch contract](docs/SEMANTIC_SDD.md#source-call-site-batch-selection-and-reconciliation-implemented-bounded-evidence-only)).
 
-The internal `ProjectHirTypeUnifier.match_formals` supports positional bindings for method-owned `forall` parameters. It validates source ownership, retains unsupported candidates as `Unknown`, and reports supported arity or repeated-variable conflicts as `NotApplicable`. The formatter and five-example focus passed on 2,689 stable safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#bounded-source-owned-formal-matcher)). Actual types are explicit internal inputs; source-derived inference, overload selection, body/result checking, native generic execution, and bootstrap remain open.
+The internal `ProjectHirTypeUnifier.match_formals` supports positional bindings for method-owned `forall` parameters. It validates source ownership, retains unsupported candidates as `Unknown`, and reports supported arity or repeated-variable conflicts as `NotApplicable`. Actual types are explicit internal inputs; the native integration below supplies checked scalar operands and lowers the selected body. General inference and overload resolution remain open. See the [typed-call contract](docs/COLD_TYPED_CALL_DEMAND_SDD.md#bounded-source-owned-formal-matcher).
 
 The internal `ProjectHirPrimitiveAuthority` authenticates captured `::Int32`/`::Bool` annotations and supported `_i32`/Bool literals against one exact source snapshot and the locked core-source profile. It refuses primitive-name collisions and incomplete declaration/call coverage; unsuffixed integers stay `Unknown`. Formatting and 10 focused examples passed over 2,691 unchanged safe inputs ([contract and evidence](docs/COLD_TYPED_CALL_DEMAND_SDD.md#primitive-authority-leaf)). This establishes a bounded evidence issuer; source-derived call inference, macro closure, native admission, and bootstrap remain open.
 
@@ -332,6 +332,16 @@ The admitted runtime slices include signed `Int32` decimal literals, explicit
 separators and signed endpoints. Debug/release execution and source-span/width
 refusal guards passed; the unfiltered regression suite passed 4,085 examples.
 [Literal contract](docs/SCALAR_FUNCTIONS_SDD.md).
+
+Root/free `forall` functions execute for a single supported candidate whose type
+variables are all bound to checked Int32/Bool arguments. The 9-example native
+focus passed, including debug/release execution; the integrated gate passed 134
+examples and the unfiltered suite passed 4,095 with zero failures/errors/pending.
+Distinct types use distinct local specializations. Applicable macros, competing
+signatures, repeated variable conflicts, primitive contributions, and result
+mismatches refuse. Top-level runtime `if` in this call-graph route remains blocked
+by `ConditionalDeclarationScope`; general inference and bootstrap remain open.
+[Typed-call contract](docs/COLD_TYPED_CALL_DEMAND_SDD.md).
 
 The admitted runtime slices also include bounded signed `Int32` arithmetic and
 checked overflow; `Bool` and `Int32` comparisons; selected `if`/`else` and
@@ -456,7 +466,7 @@ Bounded native instance compilation is **VERIFIED within the measured source-to-
   `Unsupported`. The earlier “17” heuristic is invalid and unrecovered. See
   the [SDD](docs/GENERIC_VALUE_EXPRESSION_SDD.md) and [evidence
   packet](.landmark/evidence/generic-value-expression-syntax.json).
-- The bounded named-call projection/route-authority slice is **VERIFIED** under the commit-2 scope in the [SDD](docs/NAMED_CALL_ARGUMENTS_SDD.md), [plan](docs/NAMED_CALL_ARGUMENTS_IMPLEMENTATION_PLAN.md), and [projection packet](.landmark/evidence/named-call-arguments-projection.json): active/legacy selector and authority refusals, portable held direct/receiver full-root Pin comparisons, and a fresh Pin comparison of the member-97 candidate emitted by census-runner package v4 through the current-v5 VerifiedView/CaptureRunner path. The historical 141-member packet records publication and parse/projection status for that earlier source epoch; the separate postmodule packet records the 150-member capture at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`. A separate historical member-6 probe found `decimal_uint64_literal.cr` parse/projection Complete but normalization Unsupported at `EnumDef`, so Pin comparison was NotAttempted ([member-6 packet](.landmark/evidence/named-call-member6-pin-probe.json)); its producer HEAD `1bf1b5756c856e49a1f6de9eeb2bb924284879db` and probe tooling HEAD `c2ac9a66b9414a7930d55049a16857d89244b44f` are distinct epochs, not current-after-later-edits coverage. Pin comparison of available complete trees and parser/grammar gaps remain **IN_PROGRESS**. Native named-call lowering still refuses; runtime semantics, full Crystal compatibility, and S1/bootstrap remain open.
+- Named-call projection and route-authority guards are implemented within the [SDD](docs/NAMED_CALL_ARGUMENTS_SDD.md). Full-tree Pin coverage remains in progress; native named-call lowering remains unsupported.
 - Indexed assignment is **VERIFIED only within the bounded syntax, owner, full-AST, preservation, native-refusal, and suite scope** in the indexed-write packet above. It adds no write semantics or runtime behavior.
 - General contextual symbol-versus-colon classification remains open beyond
   the verified bare ASCII `SymbolLiteral` slice and caller-scoped private
@@ -480,11 +490,9 @@ Bounded native instance compilation is **VERIFIED within the measured source-to-
 
 - Method-level `forall` headers now retain an ordered source-owned type-variable
   list across root, nominal, and abstract method syntax. Snapshot-qualified
-  declaration handles keep it distinct from owner generics. Calls remain behind
-  the existing `UnexpandedHook` unknown barrier; callable selection and the
-  legacy native instance lane continue to refuse generic methods. This is a
-  syntax/source-fact increment only: it adds no type-variable inference, body
-  checking, generic native execution, or S1/bootstrap support. See the
+  declaration handles keep it distinct from owner generics. The native root/free
+  specialization above uses these facts; generic nominal methods and the legacy
+  instance lane remain unsupported. See the
   [compositional grammar SDD](docs/COMPOSITIONAL_GRAMMAR_SDD.md#method-level-forall-source-facts-bounded-syntax-only)
   and [semantic SDD](docs/SEMANTIC_SDD.md#method-level-forall-is-a-declaration-fact-not-an-inference-rule).
 

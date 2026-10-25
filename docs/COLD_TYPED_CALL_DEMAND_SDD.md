@@ -1,6 +1,23 @@
 # Cold Typed-Call Candidate Catalog SDD
 
-**Status:** The provisional catalog, passive data algebra, internal formal matcher, primitive authority, and conditional body checker are implemented within the bounded profiles below. Their integrated regression gate passed. Source-derived actual-argument inference, candidate selection, pending-call resumption, and semantic-instance publication remain open.
+**Status:** The provisional catalog, passive data algebra, internal formal matcher, primitive authority, and conditional body checker are implemented within the bounded profiles below. General semantic argument inference, overload selection, pending-call resumption, and semantic-instance publication remain open.
+
+**Native scope (2026-10-25):** `NativeSliceCompiler` executes one
+unambiguous root/free `forall` declaration when every type variable is bound by
+checked Int32/Bool operands. Macro admission precedes selection; the actual
+source body is lowered under those bindings and its result is checked. The
+9-example native focus, 134-example integration gate, and unfiltered 4,095-example
+suite passed with zero failures/errors/pending on pinned Crystal 1.21.1.
+Memoization stays local to the captured
+graph; unsupported competitors and unresolved barriers refuse. Top-level
+runtime `if` in this graph route still encounters `ConditionalDeclarationScope`.
+General semantic
+`Ready`, primitive-authority composition, and bootstrap remain open.
+
+Reproduce with `python3 scripts/test.py --crystal <pinned Crystal 1.21.1> --temp-root <SSD scratch>`.
+[Native integration tests](../spec/native/native_generic_free_function_spec.cr)
+cover debug/release execution and terminal refusal controls;
+[full raw output](</opt/mldata_ssd/adamas-v2/full-native-macro-generic-20261025-xo2dcwqt/logs/full.stdout>) records the unfiltered gate.
 
 ## Boundary
 

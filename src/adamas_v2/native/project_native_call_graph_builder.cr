@@ -45,6 +45,7 @@ module AdamasV2
     @origins : ProjectSourceOrigins
     @bridge : ProjectHirNativeSourceBridge
     @index : ProjectCallableIndex
+    @candidate_catalog : ProjectCallableCandidateCatalog
     @session : ProjectCallableBatchSession
     @profile : ProjectNativeCallGraphShapeProbe
     @budget : ScalarCompileBudget
@@ -68,6 +69,7 @@ module AdamasV2
     )
       @function_owner = FunctionProgramOwner.issue
       @method_owner = NominalStaticMethodTableOwner.issue
+      @candidate_catalog = ProjectCallableCandidateCatalog.from_index(@index)
       @callables_by_demand = {} of ProjectNativeCallGraphDemandKey => ProjectNativeCallGraphCallable
       @active_demands = Set(ProjectNativeCallGraphDemandKey).new
       @entries = [] of ProjectNativeCallGraphCallable
@@ -214,7 +216,7 @@ module AdamasV2
         abort!(NativeDiagnosticCode::InvalidType, "ambiguous graph callable declaration family", site.call_span)
       end
 
-      parameters, parameter_types, declared_result_type = checked_signature(shape, found, site)
+      parameters, parameter_types, declared_result_type = checked_signature(shape, found, site, actual_types)
       unless actual_types == parameter_types
         abort!(NativeDiagnosticCode::InvalidType, "checked actual types differ from graph callable formals", site.call_span)
       end
@@ -271,8 +273,47 @@ module AdamasV2
       shape : ProjectNativeCallGraphSourceShape,
       found : ProjectCallableLookupFound,
       site : ProjectDeclarationCallSite,
+      actual_types : Array(ScalarValueType),
     ) : Tuple(Array(ScalarParameter), Array(ScalarValueType), ScalarValueType?)
       tree = shape.origin.tree
+      if shape.forall_ref
+        bindings = generic_binding_types(shape, found, site, actual_types)
+        unless shape.parameter_refs.size == found.argument_types.size && actual_types == found.argument_types.map { |type| scalar_type(type, site.call_span) }
+          abort!(NativeDiagnosticCode::InvalidType, "generic graph formals differ from checked scalar actuals", site.call_span)
+        end
+
+        parameters = [] of ScalarParameter
+        scalar_types = [] of ScalarValueType
+        shape.parameter_refs.each_with_index do |parameter_ref, index|
+          parameter = tree.resolve(parameter_ref)
+          unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
+            abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph formals must be ordinary positional parameters", parameter.span)
+          end
+          name = type_variable_name(tree, tree.resolve(parameter.children.first)) ||
+                 abort!(NativeDiagnosticCode::InvalidType, "generic graph formal type is not a method-owned forall variable", parameter.span)
+          position = shape.forall_names.index(name) || abort!(NativeDiagnosticCode::InvalidType, "generic graph formal names an unbound forall variable", parameter.span)
+          type = bindings[position.to_i32]? || abort!(NativeDiagnosticCode::InvalidType, "generic graph formal has no checked type binding", parameter.span)
+          unless actual_types[index]? == type && found.argument_types[index]? == callable_type(type, site.call_span)
+            abort!(NativeDiagnosticCode::InvalidType, "generic graph formal differs from its checked actual type", site.call_span)
+          end
+          formal_name = parameter.name || abort!(NativeDiagnosticCode::InvalidScalarTree, "graph formal has no source name", parameter.span)
+          name_span = parameter.name_span || abort!(NativeDiagnosticCode::InvalidScalarTree, "graph formal has no source name span", parameter.span)
+          parameters << ScalarParameter.new(formal_name, type, name_span, parameter.ref)
+          scalar_types << type
+        end
+
+        declared_result_type = shape.result_ref.try do |result_ref|
+          result_node = tree.resolve(result_ref)
+          result_name = type_variable_name(tree, result_node) ||
+                        abort!(NativeDiagnosticCode::InvalidType, "generic graph result is not a method-owned forall variable", result_node.span)
+          position = shape.forall_names.index(result_name) ||
+                     abort!(NativeDiagnosticCode::InvalidType, "generic graph result names an unbound forall variable", result_node.span)
+          bindings[position.to_i32]? || abort!(NativeDiagnosticCode::InvalidType, "generic graph result has no checked type binding", result_node.span)
+        end
+        abort!(NativeDiagnosticCode::InvalidType, "generic graph selection cannot carry an unverified semantic result type", site.call_span) if found.result_type
+        return {parameters, scalar_types, declared_result_type}
+      end
+
       signature = tree.resolve(shape.signature_ref)
       declared_result_type = shape.result_ref.try do |result_ref|
         result_node = tree.resolve(result_ref)
@@ -315,6 +356,79 @@ module AdamasV2
       {parameters, scalar_types, declared_result_type}
     rescue ArgumentError | IndexError
       abort!(NativeDiagnosticCode::InvalidScalarTree, "graph callable signature is not owned by its exact source origin", site.call_span)
+    end
+
+    private def generic_binding_types(
+      shape : ProjectNativeCallGraphSourceShape,
+      found : ProjectCallableLookupFound,
+      site : ProjectDeclarationCallSite,
+      actual_types : Array(ScalarValueType),
+    ) : Hash(Int32, ScalarValueType)
+      query = @candidate_catalog.query(site)
+      unless query.is_a?(ProjectCallableCandidateCatalogProvisional)
+        abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph candidate query is not source-authenticated", site.call_span)
+      end
+      candidates = query.candidate_templates
+      candidate = candidates.first? || abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph candidate is absent", site.call_span)
+      event = candidate.event
+      unless candidates.size == 1 && event.source_ref == found.declaration.source_ref &&
+             event.signature.try(&.same?(found.signature)) && event.callable_forall_list &&
+             @index.sources.same?(@bridge.hir_snapshot)
+        abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph selection differs from its exact root candidate", site.call_span)
+      end
+
+      actual_keys = actual_types.map do |type|
+        primitive = case type
+                    when ScalarValueType::Int32
+                      ProjectHirPrimitiveType::Int32
+                    when ScalarValueType::Bool
+                      ProjectHirPrimitiveType::Bool
+                    else
+                      abort!(NativeDiagnosticCode::InvalidType, "generic graph actual type is outside the primitive profile", site.call_span)
+                    end
+        ProjectHirPrimitiveTypeKey.new(primitive)
+      end
+      applicability = ProjectHirTypeUnifier.match_formals(@index, site, candidate, actual_keys, @index.sources)
+      unless applicability.is_a?(ProjectHirFormalApplicable) &&
+             applicability.call_site.same?(site) && applicability.candidate_declaration_ref == event.source_ref
+        abort!(NativeDiagnosticCode::InvalidType, "generic graph formals do not have one supported substitution", site.call_span)
+      end
+
+      bindings = {} of Int32 => ScalarValueType
+      applicability.type_bindings.each do |binding|
+        unless binding.parameter.declaration_ref == event.source_ref && binding.argument.is_a?(ProjectHirPrimitiveTypeKey)
+          abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph binding is not a method-owned primitive substitution", site.call_span)
+        end
+        position = binding.parameter.position
+        primitive = binding.argument.as(ProjectHirPrimitiveTypeKey).kind
+        type = primitive.int32? ? ScalarValueType::Int32 : ScalarValueType::Bool
+        abort!(NativeDiagnosticCode::InvalidType, "generic graph substitution has a duplicate forall binding", site.call_span) if bindings.has_key?(position)
+        bindings[position] = type
+      end
+      unless bindings.size == shape.forall_names.size
+        abort!(NativeDiagnosticCode::InvalidType, "generic graph substitution does not bind every method forall variable", site.call_span)
+      end
+      bindings
+    end
+
+    private def type_variable_name(tree : SyntaxTree, node : SyntaxNode) : String?
+      return nil unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+      segment = tree.resolve(node.children.first)
+      return nil unless segment.kind.path_segment? && segment.children.empty?
+      segment.name
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def callable_type(type : ScalarValueType, span : SourceSpan) : ProjectCallableScalarType
+      case type
+      when ScalarValueType::Int32
+        ProjectCallableScalarType::Int32
+      when ScalarValueType::Bool
+        ProjectCallableScalarType::Bool
+      else
+        abort!(NativeDiagnosticCode::InvalidType, "generic graph actual type is outside the primitive profile", span)
+      end
     end
 
     private def lower_callable!(

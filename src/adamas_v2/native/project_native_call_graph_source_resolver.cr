@@ -51,7 +51,25 @@ module AdamasV2
       unless supported_call_site?(site, syntax_tree, call_ref, argument_refs)
         refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call shape is outside the graph profile", site.call_span)
       end
-      refuse_macro_selected!(syntax_tree, call_ref, site.call_span)
+      if @session.has_forall_candidate?(site)
+        admission = @macro_call_admission || refuse(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "generic graph selection requires authenticated macro admission",
+          site.call_span,
+        )
+        unless admission.authenticates_project_origins?(@bridge.source_origins)
+          refuse(NativeDiagnosticCode::UnsupportedSyntax, "generic graph selection requires admission for this exact project source closure", site.call_span)
+        end
+        if refusal = admission.refusal_for_project_effects
+          refuse(NativeDiagnosticCode::UnsupportedSyntax, refusal.not_nil!, site.call_span)
+        end
+        call = syntax_tree.resolve(call_ref)
+        if refusal = admission.refusal_for_revision_call(@origin.revision, syntax_tree, call)
+          refuse(NativeDiagnosticCode::UnsupportedSyntax, refusal.not_nil!, site.call_span)
+        end
+      else
+        refuse_macro_selected!(syntax_tree, call_ref, site.call_span)
+      end
 
       demand = argument_types.map { |type| callable_type(type, site.call_span) }
       case selection = @session.select(site, demand)

@@ -129,6 +129,89 @@ private def project_native_call_graph_program_refuse(
 end
 
 describe "project native call-graph admission boundary" do
+  it "authenticates FunctionDef checked formal and result types against its source signature" do
+    source = <<-CRYSTAL
+      def identity(value : ::Int32) : ::Int32
+        1
+      end
+      CRYSTAL
+
+    workspace = ProjectNativeCallGraphProgramSpecWorkspace.new(source)
+    begin
+      parsed = project_native_call_graph_program_parse(workspace)
+      budget = AdamasV2::ProjectNominalIndexBudget.new(
+        max_units: 2,
+        max_nodes: 1_024_i64,
+        max_require_edges: 1_i64,
+        max_events: 2_048_i64,
+        max_unit_depth: 1,
+        max_ast_depth: 64,
+        max_total_source_bytes: 16_384_i64,
+      )
+      sealed = AdamasV2::ProjectSourceOrigins.seal(parsed, budget).as(AdamasV2::ProjectSourceOriginsSealed)
+      origins = sealed.origins
+      bridge = AdamasV2::ProjectHirNativeSourceBridge.capture(origins, budget).as(AdamasV2::ProjectHirNativeSourceBridge)
+      origin = origins.root_origin
+      tree = origin.tree
+      definition = tree.nodes.find(&.kind.function_def?).not_nil!
+      body = tree.resolve(definition.children.last)
+      roots = body.children.flat_map do |ref|
+        child = tree.resolve(ref)
+        child.kind.expressions? ? child.children : [ref]
+      end
+      span = AdamasV2::SourceSpan.new(
+        origin.revision,
+        tree.resolve(roots.first).span.start_byte,
+        tree.resolve(roots.last).span.end_byte,
+      )
+      lowered = AdamasV2::ScalarLowerer.new(origin.revision).lower_roots(tree, roots, span)
+      lowered.success?.should be_true, lowered.diagnostic.try(&.message)
+      declaration = bridge.to_hir(origin.ref(definition.ref))
+      body_handle = bridge.to_hir(origin.ref(body.ref))
+      reference = AdamasV2::FunctionRef.new(AdamasV2::FunctionProgramOwner.issue, 0_i64)
+      parents = AdamasV2::ProjectNativeCallGraphSourceValidator.parent_indexes(
+        origins,
+        AdamasV2::ScalarCompileBudget.new,
+      )[origin.unit_key]
+
+      entry_for = ->(parameter_types : Array(AdamasV2::ScalarValueType), result_type : AdamasV2::ScalarValueType) {
+        AdamasV2::ProjectNativeCallGraphCallable.issue(
+          reference,
+          declaration,
+          origin,
+          declaration,
+          body_handle,
+          lowered.tree.not_nil!,
+          parameter_types,
+          result_type,
+        )
+      }
+      error_for = ->(entry : AdamasV2::ProjectNativeCallGraphCallable) {
+        begin
+          AdamasV2::ProjectNativeCallGraphSourceValidator.validate_entry_shape!(bridge, entry, definition, body, parents)
+          nil
+        rescue error : ArgumentError
+          error.message
+        end
+      }
+
+      error_for.call(entry_for.call(
+        [AdamasV2::ScalarValueType::Int32],
+        AdamasV2::ScalarValueType::Int32,
+      )).should be_nil
+      error_for.call(entry_for.call(
+        [AdamasV2::ScalarValueType::Bool],
+        AdamasV2::ScalarValueType::Int32,
+      )).should eq("graph callable formal type differs from checked signature")
+      error_for.call(entry_for.call(
+        [AdamasV2::ScalarValueType::Int32],
+        AdamasV2::ScalarValueType::Bool,
+      )).should eq("graph root callable declared result differs from checked body result")
+    ensure
+      workspace.remove
+    end
+  end
+
   it "refuses a reachable direct recursive callable without artifacts" do
     project_native_call_graph_program_refuse(
       <<-ROOT,

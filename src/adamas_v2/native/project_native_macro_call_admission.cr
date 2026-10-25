@@ -102,6 +102,16 @@ module AdamasV2
       REFUSAL_INCOMPLETE_CONTEXT
     end
 
+    # A graph-local admission must cover the exact sealed source closure used
+    # by its resolver. Re-capturing an equivalent tree is not the same proof.
+    def authenticates_project_origins?(origins : ProjectSourceOrigins) : Bool
+      return false unless @project_mode
+      captured = @project_origins
+      captured.try(&.same?(origins)) == true
+    rescue ArgumentError | IndexError
+      false
+    end
+
     # Checks aggregate effects for a single source revision. This must run
     # before lowering, even when the executable root contains no calls.
     def refusal_for_revision_effects(

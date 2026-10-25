@@ -23,6 +23,8 @@ module AdamasV2
     getter parameter_refs : Array(NodeRef)
     getter result_ref : NodeRef?
     getter root_method : Bool
+    getter forall_ref : NodeRef?
+    getter forall_names : Array(String)
 
     def initialize(
       @origin : ProjectSourceOrigin,
@@ -37,10 +39,13 @@ module AdamasV2
       @result_ref : NodeRef?,
       @owner_header_supported : Bool = true,
       @root_method : Bool = false,
+      @forall_ref : NodeRef? = nil,
+      forall_names : Array(String) = [] of String,
     )
       @name = String.new(name.to_slice)
       @owner_path_names = owner_path_names.map { |value| String.new(value.to_slice) }
       @parameter_refs = parameter_refs.dup
+      @forall_names = forall_names.map { |value| String.new(value.to_slice) }
     end
 
     def key : Tuple(SourceUnitKey, NodeRef)
@@ -203,6 +208,13 @@ module AdamasV2
       body = tree.resolve(definition.children.last)
       return nil unless signature.kind.method_signature? && body.kind.method_body?
       signature_children = signature.children.dup
+      forall_ref = if signature_children.last?.try { |ref| tree.resolve(ref).kind.forall_type_parameter_list? }
+                     signature_children.pop
+                   else
+                     nil
+                   end
+      forall_names = forall_ref.try { |ref| forall_names_for(tree, ref) }
+      return nil if forall_ref && forall_names.nil?
       parameter_refs = [] of NodeRef
       signature_children.each do |ref|
         break unless tree.resolve(ref).kind.method_parameter?
@@ -227,6 +239,8 @@ module AdamasV2
         result_ref,
         true,
         true,
+        forall_ref,
+        forall_names || [] of String,
       )
     rescue ArgumentError | IndexError
       nil
@@ -376,6 +390,19 @@ module AdamasV2
 
     private def typed_graph_signature?(shape : ProjectNativeCallGraphSourceShape) : Bool
       tree = shape.origin.tree
+      unless shape.forall_names.empty?
+        return false unless shape.forall_ref && shape.forall_names.uniq.size == shape.forall_names.size
+        return false unless shape.parameter_refs.all? do |ref|
+                              parameter = tree.resolve(ref)
+                              parameter.kind.method_parameter? && parameter.children.size == 1 &&
+                              shape.forall_names.includes?(type_variable_name(tree, tree.resolve(parameter.children.first)) || "")
+                            end
+        if result_ref = shape.result_ref
+          return shape.forall_names.includes?(type_variable_name(tree, tree.resolve(result_ref)) || "")
+        end
+        return true
+      end
+
       return false unless shape.parameter_refs.all? do |ref|
                             parameter = tree.resolve(ref)
                             parameter_type = parameter.children.first?.try { |type_ref| tree.resolve(type_ref) }
@@ -393,6 +420,28 @@ module AdamasV2
         tree.resolve(node.children.first).kind.path_segment? && tree.resolve(node.children.first).name == name
     rescue ArgumentError | IndexError
       false
+    end
+
+    private def self.forall_names_for(tree : SyntaxTree, forall_ref : NodeRef) : Array(String)?
+      list = tree.resolve(forall_ref)
+      return nil unless list.kind.forall_type_parameter_list? && !list.children.empty?
+      names = list.children.map do |ref|
+        parameter = tree.resolve(ref)
+        return nil unless parameter.kind.type_parameter? && parameter.children.empty? && parameter.name
+        String.new(parameter.name.not_nil!.to_slice)
+      end
+      names.uniq.size == names.size ? names : nil
+    rescue ArgumentError | IndexError
+      nil
+    end
+
+    private def type_variable_name(tree : SyntaxTree, node : SyntaxNode) : String?
+      return nil unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
+      segment = tree.resolve(node.children.first)
+      return nil unless segment.kind.path_segment? && segment.children.empty?
+      segment.name
+    rescue ArgumentError | IndexError
+      nil
     end
 
     private def root_declarations(origin : ProjectSourceOrigin) : Array(NodeRef)

@@ -1,9 +1,13 @@
+require "./project_callable_candidate_catalog"
+require "./project_hir/project_hir_type_unifier"
+
 module AdamasV2
   # A short-lived declaration-selection session for one immutable callable
   # index. It does not typecheck bodies or publish a native call graph.
   class ProjectCallableBatchSession
     getter index : ProjectCallableIndex
 
+    @candidate_catalog : ProjectCallableCandidateCatalog
     @sites : Array(ProjectDeclarationCallSite)
     @sites_by_invocation_ref : Hash(ProjectNominalNodeRef, Array(ProjectDeclarationCallSite))
     @declaration_sites_by_invocation_ref : Hash(ProjectNominalNodeRef, Array(ProjectDeclarationCallSite))
@@ -16,6 +20,7 @@ module AdamasV2
 
     def initialize(@index : ProjectCallableIndex)
       raise ArgumentError.new("callable batch requires an exact callable index") unless @index.class == ProjectCallableIndex
+      @candidate_catalog = ProjectCallableCandidateCatalog.from_index(@index)
       @sites = @index.inventory.call_sites
       @sites_by_invocation_ref = {} of ProjectNominalNodeRef => Array(ProjectDeclarationCallSite)
       @declaration_sites_by_invocation_ref = {} of ProjectNominalNodeRef => Array(ProjectDeclarationCallSite)
@@ -73,7 +78,7 @@ module AdamasV2
         return unknown_selection
       end
 
-      result = @index.lookup_for_batch(site, argument_types)
+      result = generic_forall_selection(site, argument_types) || @index.lookup_for_batch(site, argument_types)
       selection = ProjectCallableBatchSiteSelection.new(site, result, argument_types)
       @selections << selection
       @selection_by_invocation_ref[site.invocation.source_ref] = selection
@@ -85,6 +90,22 @@ module AdamasV2
       return nil unless issued_site?(site)
       selection = @selection_by_invocation_ref[site.invocation.source_ref]?
       selection if selection.try(&.call_site.same?(site))
+    end
+
+    # Reports only source-authenticated generic candidates. Native callers use
+    # this fact to choose the guarded route; other states remain subject to the
+    # ordinary lookup refusal and admission checks.
+    def has_forall_candidate?(site : ProjectDeclarationCallSite) : Bool
+      return false unless issued_site?(site)
+
+      case query = @candidate_catalog.query(site)
+      when ProjectCallableCandidateCatalogProvisional
+        query.candidate_templates.any? { |candidate| !candidate.event.callable_forall_list.nil? }
+      else
+        false
+      end
+    rescue ArgumentError | IndexError
+      false
     end
 
     # Records a bounded primitive result only when it is tied to this exact
@@ -197,6 +218,95 @@ module AdamasV2
 
     private def issued_site?(site : ProjectDeclarationCallSite) : Bool
       @index.owns_call_site?(site)
+    end
+
+    # The native graph's bounded forall path still records its result through
+    # this batch session, so finish reconciles the exact declaration hook in
+    # the same way as an ordinary Found selection. The unifier only supplies
+    # formal applicability; the native consumer remains responsible for
+    # checking the substituted body and result.
+    private def generic_forall_selection(
+      site : ProjectDeclarationCallSite,
+      argument_types : Array(ProjectCallableScalarType),
+    ) : ProjectCallableLookupResult?
+      query = @candidate_catalog.query(site)
+      return nil unless query.is_a?(ProjectCallableCandidateCatalogProvisional)
+
+      candidates = query.candidate_templates
+      generic_candidates = candidates.select { |candidate| !candidate.event.callable_forall_list.nil? }
+      return nil if generic_candidates.empty?
+
+      # This slice admits one same-name declaration only. An unsupported
+      # overload cannot be hidden by a generic formal match.
+      return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate) unless candidates.size == 1 && generic_candidates.size == 1
+      return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedTypeIdentity) unless primitive_source_profile_clear?
+
+      candidate = generic_candidates.first
+      event = candidate.event
+      actual_keys = argument_types.map do |type|
+        primitive = case type
+                    when ProjectCallableScalarType::Int32
+                      ProjectHirPrimitiveType::Int32
+                    when ProjectCallableScalarType::Bool
+                      ProjectHirPrimitiveType::Bool
+                    else
+                      return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedTypeIdentity)
+                    end
+        ProjectHirPrimitiveTypeKey.new(primitive)
+      end
+      applicability = ProjectHirTypeUnifier.match_formals(@index, site, candidate, actual_keys, @index.sources)
+      case applicability
+      when ProjectHirFormalApplicable
+        return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate) unless applicability.call_site.same?(site) && applicability.candidate_declaration_ref == event.source_ref &&
+                                                                                                           applicability.type_bindings.all? do |binding|
+                                                                                                             binding.parameter.declaration_ref == event.source_ref &&
+                                                                                                             binding.argument.class == ProjectHirPrimitiveTypeKey
+                                                                                                           end
+
+        signature = event.signature
+        return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate) unless signature
+        ProjectCallableLookupFound.new(
+          event.declaration,
+          signature.not_nil!,
+          event.lexical_owner_namespace,
+          argument_types,
+          nil,
+          event.source_capture_event_ordinal,
+          event.project_source_capture_event_ordinal,
+        )
+      when ProjectHirFormalNotApplicable
+        return ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate) unless applicability.call_site.same?(site) && applicability.candidate_declaration_ref == event.source_ref
+        ProjectCallableLookupAbsent.new(event.lexical_owner_namespace, event.name, candidates.size.to_i32)
+      else
+        ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate)
+      end
+    rescue ArgumentError | IndexError
+      ProjectCallableLookupUnknown.new(ProjectCallableUnknownReason::UnsupportedCandidate)
+    end
+
+    private def primitive_source_profile_clear? : Bool
+      nominal = @index.sources.nominal_index
+      root = nominal.root_namespace_ref
+      return false if nominal.footprints.any? do |footprint|
+                        footprint.could_affect?(root.id, "Int32") || footprint.could_affect?(root.id, "Bool")
+                      end
+
+      nominal.source_declaration_events.each do |event|
+        next unless event.declaration_kind.in?(
+                      ProjectDeclarationKind::Class,
+                      ProjectDeclarationKind::Struct,
+                      ProjectDeclarationKind::Module,
+                      ProjectDeclarationKind::Enum,
+                    )
+        slot = nominal.slot_for_declaration(event.source_ref)
+        return false unless slot
+        parent = nominal.parent_slot(slot.not_nil!)
+        return false unless parent
+        return false if nominal.root_namespace?(parent.not_nil!.namespace_ref) && slot.not_nil!.name.in?("Int32", "Bool")
+      end
+      true
+    rescue ArgumentError | IndexError | TypeCastError
+      false
     end
 
     private def invalid_site : ProjectCallableLookupInvalidReference

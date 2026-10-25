@@ -166,7 +166,7 @@ module AdamasV2
       method_indexes = {} of NominalStaticMethodRef => Int32
       function_slots = [] of Int64
       method_slots = [] of Int64
-      declarations = Set(Tuple(SourceUnitKey, Int64)).new
+      declaration_specializations = {} of Tuple(SourceUnitKey, Int64) => Array(Array(ScalarValueType))
       parent_indexes = ProjectNativeCallGraphSourceValidator.parent_indexes(origins, budget)
 
       entries.each_with_index do |entry, entry_index|
@@ -186,7 +186,13 @@ module AdamasV2
 
         native_declaration = bridge.to_native(entry.declaration)
         key = {native_declaration.unit_key, native_declaration.node_ref.index}
-        raise ArgumentError.new("graph contains a duplicate source declaration") unless declarations.add?(key)
+        specialization = entry.parameter_types
+        if specializations = declaration_specializations[key]?
+          raise ArgumentError.new("graph contains a duplicate source specialization") if specializations.includes?(specialization)
+          specializations << specialization
+        else
+          declaration_specializations[key] = [specialization]
+        end
         validate_tree_source!(bridge, entry.origin, entry.body, body.node)
         validate_callable_payload!(budget, entry, body.node.span)
 
@@ -248,7 +254,7 @@ module AdamasV2
       body = entry.body
       body.validate!
       raise ArgumentError.new("graph callable body result differs from checked result type") unless body.result_type == entry.result_type
-      raise ArgumentError.new("graph callable formals must be ordinary Int32") unless entry.parameter_types.all?(&.int32?)
+      raise ArgumentError.new("graph callable formals must be checked Int32 or Bool") unless entry.parameter_types.all? { |type| type.int32? || type.bool? }
       raise ArgumentError.new("graph callable result must be Int32 or Bool") unless entry.result_type.int32? || entry.result_type.bool?
       local_types = body.local_types
       raise ArgumentError.new("graph callable body has fewer locals than parameters") if local_types.size < entry.parameter_count
