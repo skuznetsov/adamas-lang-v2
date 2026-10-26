@@ -255,6 +255,46 @@ describe "subject-bound When implicit receiver syntax" do
     error.message.should eq("When implicit receiver Call must be a direct WhenHeader condition")
   end
 
+  it "continues a leading-dot call on a When condition before the body boundary" do
+    source = "class C\n  def f(value : Int32)\n    case value\n    when 1\n      .ready?\n    end\n  end\nend\n"
+    tree = expect_when_implicit_complete(source, "condition-leading-dot-continuation")
+    tree.nodes.count { |node| node.kind.to_s == "WhenImplicitReceiver" }.should eq(0)
+
+    case_node = tree.nodes.find(&.kind.case?).not_nil!
+    case_node.children.size.should eq(2)
+    subject = tree.resolve(case_node.children.first)
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    subject.name.should eq("value")
+
+    arm = tree.resolve(case_node.children.last)
+    arm.kind.should eq(AdamasV2::SyntaxNodeKind::WhenArm)
+    header, body = arm.children.map { |ref| tree.resolve(ref) }
+    header.kind.should eq(AdamasV2::SyntaxNodeKind::WhenHeader)
+    header.children.size.should eq(1)
+    condition = tree.resolve(header.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    condition.call_form.should eq(AdamasV2::CallForm::Receiver)
+    condition.name.should eq("ready?")
+    condition.children.size.should eq(1)
+    receiver = tree.resolve(condition.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    receiver.value.should eq("1")
+
+    receiver_start = source.index("1\n      .ready?").not_nil!.to_i64
+    name_start = source.index("ready?").not_nil!.to_i64
+    condition.span.start_byte.should eq(receiver_start)
+    condition.span.end_byte.should eq(name_start + "ready?".bytesize.to_i64)
+    condition.name_span.not_nil!.start_byte.should eq(name_start)
+    condition.name_span.not_nil!.end_byte.should eq(name_start + "ready?".bytesize.to_i64)
+    when_implicit_text(source, condition.span).should eq("1\n      .ready?")
+    header.span.end_byte.should eq(condition.span.end_byte)
+
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::WhenBody)
+    body.children.should be_empty
+    body.span.start_byte.should eq(body.span.end_byte)
+    body.span.start_byte.should eq(case_node.end_span.not_nil!.start_byte)
+  end
+
   it "keeps selected marker and receiver roots outside scalar native lowering" do
     source = "class C\n  def f(value : Int32)\n    case value\n    when .ready?\n      1\n    end\n  end\nend\n"
     tree = expect_when_implicit_complete(source, "native-fail-closed")
@@ -276,7 +316,7 @@ describe "subject-bound When implicit receiver syntax" do
   it "refuses leading-dot forms outside a subject-bearing When condition" do
     sources = {
       {"standalone", "class C\n  def f\n    .ready?\n  end\nend\n"},
-      {"body", "class C\n  def f(value : Int32)\n    case value\n    when 1\n      .ready?\n    end\n  end\nend\n"},
+      {"body-after-then", "class C\n  def f(value : Int32)\n    case value\n    when 1 then\n      .ready?\n    end\n  end\nend\n"},
       {"condition-argument", "class C\n  def f(value : Int32)\n    case value\n    when .accepts?(.ready?)\n      1\n    end\n  end\nend\n"},
       {"ordinary-call-argument", "class C\n  def f\n    consume(.ready?)\n  end\nend\n"},
       {"case-subject", "class C\n  def f\n    case .ready?\n    when 1\n      1\n    end\n  end\nend\n"},

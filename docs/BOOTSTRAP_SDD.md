@@ -11,35 +11,26 @@ The repository has bounded parser/source-ownership, Project HIR, and native slic
 
 The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler identity and provenance are indexed in the [oracle packet](../.landmark/evidence/oracle-slice.json). The native slice also records one manifested macOS arm64 target profile ([manifest](../tools/native/toolchain-manifest.json)). These observations establish an available oracle/profile for bounded differentials, not an Adamas stage, publisher-signed toolchain, full platform closure, or bootstrap result. Refresh those identities before starting a stage build.
 
-Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`: the S0-built product CLI refused its self-source request during Discovery (two `sync/mutex` external-dependency diagnostics and eight budget diagnostics; no product artifact). A separate official V5 full-roster capture published all 150 member artifacts, with 22 parse/projection Complete and 128 Unsupported/NotAttempted; both official child receipts passed and root independently validated the manifest/view/run, while the surrounding adapter remains failed with exit 2 ([scoped evidence](../.landmark/evidence/postmodule-self-source-corpus-v5.json)). That observation established local source discovery but did not establish pinned-source authority or external require resolution. These observations do not establish a `BootstrapManifest` or an Adamas-produced `S1` artifact.
-
 <a id="current-parser-capture-2026-10-24"></a>
 <a id="current-parser-capture-2026-10-25"></a>
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,427 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,435 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
-is `Stable / Rejected / NotReady` with 281 units: 270 Adamas units (239
-`Complete`, 31 `Unsupported`) and 11 directly captured Pin units (8
-`Complete`, 3 `Unsupported`), with no `Rejected` units. All 246 prior
-`Complete` units remain `Complete`; 245 retain their exact baseline source
-bytes, and changed-source `parser_types.cr` remains `Complete`.
-`call_block_owner_validator.cr` moved from `Unsupported` to `Complete`; the
-unit roster is unchanged. All 343 local and 50 pinned require edges resolved,
-and all 34 diagnostics are untruncated.
+also completed naturally (exit 0) with `Stable / Rejected / NotReady`: 281
+units, comprising 270 Adamas units (244 `Complete`, 26 `Unsupported`) and 11
+directly captured Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected`
+units. All 247 prior `Complete` units remain `Complete` with identical source
+bytes. All 343 local and 52 pinned require edges resolved; all 29 diagnostics
+are untruncated. Suite and capture source maps match (3,104 rows), all six
+tool identities are unchanged, and all 281 captured unit hashes match.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/proc_literal_ownership_validator.cr`, bytes
-`[13768,13769)`: `method expression token is outside the SourceSpan slice`.
-Suite and capture source maps match (3,104 rows); all six tool identities and
-all 281 captured unit hashes match. ProductCompiler and NativeSlice were not
-invoked, and no `S1` exists. Evidence: [suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-06/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-06/suite/logs/completion.json>),
-[capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-06/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-06/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-06/capture/sources-after.tsv>),
-and [tool identities](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-06/tools-after.json>).
+`src/adamas_v2/frontend/parse_session.cr`, bytes `[19922,19923)`, reporting
+“same-line exception clause body syntax is outside the SourceSpan slice.”
+ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
+[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-08/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-08/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

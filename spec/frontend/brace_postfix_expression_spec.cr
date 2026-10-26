@@ -162,6 +162,167 @@ describe "shared brace call-block postfix expressions" do
     brace_postfix_expression_text(revision, receiver.span).should eq("value.try { |v| v }")
   end
 
+  it "continues a bound receiver chain when the method selector starts on the next line" do
+    control = "class ReceiverDotBreak\n  def identity(receiver : String) : String\n    receiver.to_s\n  end\nend\n"
+    control_revision, control_tree = brace_postfix_expression_complete(control, "receiver-dot-same-line")
+    control_call = brace_postfix_expression_node(control_revision, control_tree, "Call", "receiver.to_s")
+    control_call.name.should eq("to_s")
+    control_receiver = control_tree.resolve(control_call.children.first)
+    control_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    control_receiver.name.should eq("receiver")
+
+    line_broken = "class ReceiverDotBreak\n  def identity(receiver : String) : String\n    receiver\n      .to_s\n  end\nend\n"
+    revision, tree = brace_postfix_expression_complete(line_broken, "receiver-dot-next-line")
+    call = brace_postfix_expression_node(revision, tree, "Call", "receiver\n      .to_s")
+    call.name.should eq("to_s")
+    call.children.size.should eq(1)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("receiver")
+    brace_postfix_expression_text(revision, call.name_span.not_nil!).should eq("to_s")
+  end
+
+  it "preserves receiver and member spans across line-break trivia before the dot" do
+    cases = {
+      {
+        "crlf",
+        "receiver\r\n      .to_s",
+        "receiver\r\n      .to_s",
+        "to_s",
+        "receiver",
+      },
+      {
+        "inline-comment",
+        "receiver # receiver comment\n      .to_s",
+        "receiver # receiver comment\n      .to_s",
+        "to_s",
+        "receiver",
+      },
+      {
+        "blank-comment",
+        "receiver\n\n      # comment before the selector\n      .to_s",
+        "receiver\n\n      # comment before the selector\n      .to_s",
+        "to_s",
+        "receiver",
+      },
+    }
+
+    cases.each do |label, expression, expected_call_text, expected_name, expected_receiver_text|
+      source = "class ReceiverDotTrivia\n  def identity(receiver : String) : String\n    #{expression}\n  end\nend\n"
+      revision, tree = brace_postfix_expression_complete(source, "receiver-dot-#{label}")
+      call = brace_postfix_expression_node(revision, tree, "Call", expected_call_text)
+      call.name.should eq(expected_name)
+      call.children.size.should eq(1)
+      name_span = call.name_span.not_nil!
+      brace_postfix_expression_text(revision, name_span).should eq(expected_name)
+      receiver = tree.resolve(call.children.first)
+      receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      receiver.name.should eq("receiver")
+      brace_postfix_expression_text(revision, receiver.span).should eq(expected_receiver_text)
+      call.span.start_byte.should eq(receiver.span.start_byte)
+      call.span.end_byte.should eq(name_span.end_byte)
+    end
+  end
+
+  it "keeps each method name and receiver edge in a multiline receiver chain" do
+    source = "class ReceiverDotChain\n  def identity(receiver : String) : String\n    receiver\n      .first\n      .second\n      .third\n  end\nend\n"
+    revision, tree = brace_postfix_expression_complete(source, "receiver-dot-chain")
+
+    third_text = "receiver\n      .first\n      .second\n      .third"
+    third = brace_postfix_expression_node(revision, tree, "Call", third_text)
+    third.name.should eq("third")
+    brace_postfix_expression_text(revision, third.name_span.not_nil!).should eq("third")
+
+    second_text = "receiver\n      .first\n      .second"
+    second = tree.resolve(third.children.first)
+    second.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    second.name.should eq("second")
+    brace_postfix_expression_text(revision, second.span).should eq(second_text)
+    brace_postfix_expression_text(revision, second.name_span.not_nil!).should eq("second")
+
+    first_text = "receiver\n      .first"
+    first = tree.resolve(second.children.first)
+    first.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    first.name.should eq("first")
+    brace_postfix_expression_text(revision, first.span).should eq(first_text)
+    brace_postfix_expression_text(revision, first.name_span.not_nil!).should eq("first")
+
+    receiver = tree.resolve(first.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("receiver")
+    brace_postfix_expression_text(revision, receiver.span).should eq("receiver")
+  end
+
+  it "keeps a real validator call chain and postfix-if owner across the line break" do
+    call_text = "ReturnWhileOwnershipValidator.new(@revision, @nodes, @root)\n                       .valid_root_callable_owner?(method_index, parents)"
+    source = "class LeadingDotProbe\n  def authenticated_method_owner?(method_index, parents)\n    return true if #{call_text}\n\n    false\n  end\nend\n"
+    revision, tree = brace_postfix_expression_complete(source, "validator-leading-dot")
+    call = brace_postfix_expression_node(revision, tree, "Call", call_text)
+    call.name.should eq("valid_root_callable_owner?")
+    call.children.size.should eq(3)
+    brace_postfix_expression_text(revision, call.name_span.not_nil!).should eq("valid_root_callable_owner?")
+
+    receiver_call = tree.resolve(call.children.first)
+    receiver_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver_call.name.should eq("new")
+    brace_postfix_expression_text(revision, receiver_call.span).should eq(
+      "ReturnWhileOwnershipValidator.new(@revision, @nodes, @root)"
+    )
+    brace_postfix_expression_text(revision, receiver_call.name_span.not_nil!).should eq("new")
+    tree.resolve(receiver_call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(call.children[1]).name.should eq("method_index")
+    tree.resolve(call.children[2]).name.should eq("parents")
+    tree.nodes.any? do |node|
+      node.kind.to_s == "If" && node.children.first? == call.ref
+    end.should be_true
+  end
+
+  it "keeps line breaks before indexes and ordinary newlines as separate expressions" do
+    source = "class ReceiverDotBoundaries\n  def separate(receiver : String)\n    receiver.first\n      [0]\n  end\nend\n"
+    revision, tree = brace_postfix_expression_complete(source, "receiver-index-after-newline")
+    call = brace_postfix_expression_node(revision, tree, "Call", "receiver.first")
+    call.name.should eq("first")
+    array = brace_postfix_expression_node(revision, tree, "NonemptyArrayLiteral", "[0]")
+    array.children.size.should eq(1)
+    brace_postfix_expression_text(revision, tree.resolve(array.children.first).span).should eq("0")
+    expressions = tree.nodes.find do |node|
+      node.kind.to_s == "Expressions" && node.children.size == 2 &&
+        node.children[0] == call.ref && node.children[1] == array.ref
+    end
+    expressions.should_not be_nil
+
+    separate_source = "class ReceiverDotBoundaries\n  def separate(receiver : String)\n    receiver\n      fallback.to_s\n  end\nend\n"
+    separate_revision, separate_tree = brace_postfix_expression_complete(separate_source, "receiver-newline-separate")
+    receiver = brace_postfix_expression_node(separate_revision, separate_tree, "Var", "receiver")
+    fallback = brace_postfix_expression_node(separate_revision, separate_tree, "Call", "fallback.to_s")
+    body = separate_tree.nodes.find do |node|
+      node.kind.to_s == "Expressions" && node.children.size == 2 &&
+        node.children[0] == receiver.ref && node.children[1] == fallback.ref
+    end
+    body.should_not be_nil
+  end
+
+  it "keeps typed literal and shorthand suffix guards when a dot starts a later line" do
+    {
+      {"typed-hash", "{} of Int32 => String\n      .to_s"},
+      {"typed-array", "[] of Int32\n      .to_s"},
+      {"shorthand-is-a-suffix", "values.map(&.is_a?(Int32)\n      .to_s)"},
+    }.each do |label, expression|
+      source = "class ReceiverDotGuard\n  def guarded(values : Array(Int32))\n    #{expression}\n  end\nend\n"
+      brace_postfix_expression_not_published(source, "receiver-dot-guard-#{label}")
+    end
+  end
+
+  it "does not publish a leading, semicolon-separated, or nameless dot" do
+    {
+      {"no-receiver", "class ReceiverDotMalformed\n  def malformed\n    .second\n  end\nend\n"},
+      {"semicolon-boundary", "class ReceiverDotMalformed\n  def malformed(receiver : String)\n    receiver; .to_s\n  end\nend\n"},
+      {"missing-name", "class ReceiverDotMalformed\n  def malformed(receiver : String)\n    receiver\n      .\n  end\nend\n"},
+    }.each do |label, source|
+      brace_postfix_expression_not_published(source, "receiver-dot-malformed-#{label}")
+    end
+  end
+
   it "continues a binary operator from the attached call-block" do
     source = "class BracePostfixReceiver\n  def add_offset(value : Value, offset : Int32) : Int32\n    value.try { |v| v.span.end_byte } + offset\n  end\nend\n"
     revision, tree = brace_postfix_expression_complete(source, "postfix-add")

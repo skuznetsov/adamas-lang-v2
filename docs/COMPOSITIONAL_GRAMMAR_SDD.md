@@ -280,6 +280,15 @@ not a missing-RHS negative. See the [Pin continuation matrix](</opt/mldata_ssd/a
 This establishes syntax/source ownership only, not overload resolution or
 native execution.
 
+**Leading-dot member continuation — VERIFIED for parser/source shape.** LF/CRLF
+and comments before a leading dot continue the preceding expression through
+the shared postfix-call grammar, preserving Call nesting, receiver/name spans,
+and the full continued-call span. A dot without a receiver, missing member, or
+semicolon before the dot remains refused; a newline before non-dot postfix
+tokens remains a separator. In a `when` arm, a leading dot after `when 1`
+continues the condition (`1.ready?`), not an implicit body receiver. Existing
+block attachment and consumer rules still apply. See the [Pin AST matrix](</opt/mldata_ssd/adamas-v2/call-chain-leading-dot-pin-20261026-01/stdout.raw>) and [When ownership spec](../spec/frontend/when_implicit_receiver_spec.cr).
+
 The first public-Parser discriminator compares matched bound-name setups in
 top-level, free-function, and nominal-method wrappers for relational/equality
 precedence, arithmetic in an index, and symbol arms of a ternary. The production

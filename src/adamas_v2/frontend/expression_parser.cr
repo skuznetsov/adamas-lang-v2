@@ -1127,6 +1127,8 @@ module AdamasV2
       expression = initial
       shorthand_is_a_body = false
       loop do
+        return expression if @session.floor_division_candidate_after?(expression.span(@session).end_byte)
+        consume_receiver_postfix_line_break_before_dot!
         if shorthand_is_a_body
           if token = @session.current_token
             if token.kind.dot? || token.kind.left_bracket? || token.kind.left_paren? || token.kind.left_brace?
@@ -1134,7 +1136,6 @@ module AdamasV2
             end
           end
         end
-        return expression if @session.floor_division_candidate_after?(expression.span(@session).end_byte)
 
         expression_ref = expression.materialized_ref
         unless expression_ref
@@ -1474,6 +1475,32 @@ module AdamasV2
         else
           raise ArgumentError.new("unknown expression assignment target kind")
         end
+      end
+    end
+
+    private def consume_receiver_postfix_line_break_before_dot! : Nil
+      item = @session.current_item
+      return unless item.is_a?(ParseTrivia) && item.kind.newline?
+
+      offset = 0
+      found_dot = false
+      while item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          return unless trivia.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+          offset += 1
+          next
+        end
+
+        token = item.as?(ParseToken)
+        return unless token && token.kind.dot?
+        found_dot = true
+        break
+      end
+      return unless found_dot
+
+      while item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        @session.consume_item
       end
     end
 
