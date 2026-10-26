@@ -318,13 +318,70 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_text(brace_result, brace_outer_one.span).should eq("1")
   end
 
-  it "preserves the direct If refusal under both Proc delimiters" do
+  it "admits a prefix If as a direct Proc body statement under both delimiters" do
+    simple = proc_body_statement_parse("->(flag : Bool, value : Int32) { value }")
+    simple.status.should eq(AdamasV2::ParseStatus::Complete), simple.issue.try(&.message)
+
     sources = [
-      "->(value : Int32) do\n  if true\n    value\n  end\nend\n",
-      "->(value : Int32) {\n  if true\n    value\n  end\n}\n",
+      "->(flag : Bool, value : Int32) do\n  if flag\n    value\n  else\n    0\n  end\nend\n",
+      "->(flag : Bool, value : Int32) {\n  if flag\n    value\n  else\n    0\n  end\n}\n",
     ]
-    results = sources.map { |source| proc_body_statement_expect_unsupported(source) }
-    results.map(&.issue.not_nil!.message).uniq.size.should eq(1)
+    sources.each do |source|
+      result = proc_body_statement_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      body = proc_body_statement_body(tree)
+      body.children.size.should eq(1)
+      conditional = tree.resolve(body.children.first)
+      conditional.kind.if?.should be_true
+      conditional.children.size.should eq(3)
+      condition = tree.resolve(conditional.children[0])
+      condition.kind.var?.should be_true
+      condition.name.should eq("flag")
+      proc_body_statement_text(result, condition.span).should eq("flag")
+      value = tree.resolve(conditional.children[1])
+      value.kind.var?.should be_true
+      value.name.should eq("value")
+      proc_body_statement_text(result, conditional.span).should contain("if flag")
+      proc_body_statement_text(result, conditional.span).should contain("end")
+    end
+  end
+
+  it "admits a prefix Unless as a direct Proc body statement" do
+    source = "->(flag : Bool, value : Int32) { unless flag\n  value\nelse\n  0\nend }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    conditional = tree.resolve(body.children.first)
+    conditional.kind.unless?.should be_true
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.var?.should be_true
+    condition.name.should eq("flag")
+    proc_body_statement_text(result, conditional.span).should eq("unless flag\n  value\nelse\n  0\nend")
+  end
+
+  it "admits empty and sequence branches in a Proc-body prefix If" do
+    source = "->(flag : Bool, value : Int32) { if flag\n value\n 0\nelse\nend }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    conditional = tree.resolve(proc_body_statement_body(tree).children.first)
+    conditional.kind.if?.should be_true
+    true_branch = tree.resolve(conditional.children[1])
+    true_branch.kind.expressions?.should be_true
+    true_branch.children.size.should eq(2)
+    first = tree.resolve(true_branch.children[0])
+    first.kind.var?.should be_true
+    first.name.should eq("value")
+    proc_body_statement_text(result, first.span).should eq("value")
+    second = tree.resolve(true_branch.children[1])
+    second.kind.number_literal?.should be_true
+    proc_body_statement_text(result, second.span).should eq("0")
+    false_branch = tree.resolve(conditional.children[2])
+    false_branch.kind.nop?.should be_true
+    proc_body_statement_text(result, false_branch.span).should eq("")
   end
 
   it "keeps implicit Proc rescue syntax unsupported" do
@@ -1573,9 +1630,23 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_text(result, nested.span).should eq("if inner\n 1\n else\n 2\n end")
   end
 
-  it "does not project a source-linked elsif as a whole-arm Proc consumer" do
+  it "admits source-linked elsif syntax without widening the Proc consumer projection" do
     source = "->(first : Bool, second : Bool) { local = if first\n 1\nelsif second\n 2\nelse\n 3\nend }"
-    proc_body_statement_expect_unsupported(source)
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    conditional = tree.resolve(assignment.children.last)
+    conditional.kind.if?.should be_true
+    conditional.children.size.should eq(3)
+    nested_elsif = tree.resolve(conditional.children[2])
+    nested_elsif.kind.if?.should be_true
+    tree.assignment_rhs_if_member?(conditional.ref).should be_false
+    proc_body_statement_text(result, conditional.span).should contain("elsif second")
   end
 
   it "rejects assignment hidden in a Call arm of a Proc assignment If" do
@@ -1592,26 +1663,85 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported(source)
   end
 
-  it "refuses an indexed write seeded by a prefix If" do
-    source = "->(values : Array, flag : Bool) { values[0] = if flag\n 1\nelse\n 0\nend }"
-    proc_body_statement_expect_unsupported(source)
-  end
-
-  it "refuses assignment and nested control nodes in a Proc assignment If arm" do
+  it "composes direct assignment and existing IndexWrite roles through prefix If" do
     sources = [
       "->(flag : Bool) { local = if flag\n selected = 1\nelse\n 0\nend }",
-      "->(flag : Bool) { local = if flag\n unless flag\n 1\n else\n 0\n end\nelse\n 0\nend }",
-      "->(flag : Bool) { local = if flag\n while flag\n 1\n end\nelse\n 0\nend }",
-      "->(values : Array, flag : Bool) { local = if flag\n values[0] = 1\nelse\n 0\nend }",
-      "->(values : Array) { local = if values[0] = 1\n 1\nelse\n 0\nend }",
+      "->(values : Array(Int32), flag : Bool) { values[0] = if flag\n 1\nelse\n 0\nend }",
+      "->(values : Array(Int32), flag : Bool) { local = if flag\n values[0] = 1\nelse\n 0\nend }",
+      "->(values : Array(Int32)) { local = if values[0] = 1\n 1\nelse\n 0\nend }",
     ]
     sources.each do |source|
-      proc_body_statement_expect_unsupported(source)
+      result = proc_body_statement_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      body = proc_body_statement_body(tree)
+      body.children.size.should eq(1)
     end
   end
 
-  it "refuses conditional statements in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { if true\n  value\nend }")
+  it "refuses a loop nested in a Proc assignment If arm" do
+    source = "->(flag : Bool) { local = if flag\n while flag\n 1\n end\nelse\n 0\nend }"
+    proc_body_statement_expect_unsupported(source)
+  end
+
+  it "composes a nested prefix Unless arm without widening assignment projection" do
+    source = "->(flag : Bool) { local = if flag\n unless flag\n 1\n else\n 0\n end\nelse\n 0\nend }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignment = tree.resolve(proc_body_statement_body(tree).children.first)
+    conditional = tree.resolve(assignment.children.last)
+    conditional.kind.if?.should be_true
+    nested_unless = tree.resolve(conditional.children[1])
+    nested_unless.kind.unless?.should be_true
+    tree.assignment_rhs_if_member?(conditional.ref).should be_false
+    proc_body_statement_text(result, nested_unless.span).should eq("unless flag\n 1\n else\n 0\n end")
+  end
+
+  it "admits prefix If in a Proc-body call argument and preserves bound reads" do
+    source = "->(flag : Bool, value : Int32) { consume(if flag\n value\nelse\n 0\nend) }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.children.size.should eq(1)
+    conditional = tree.resolve(call.children.first)
+    conditional.kind.if?.should be_true
+    condition = tree.resolve(conditional.children[0])
+    value = tree.resolve(conditional.children[1])
+    condition.kind.var?.should be_true
+    condition.name.should eq("flag")
+    value.kind.var?.should be_true
+    value.name.should eq("value")
+    proc_body_statement_text(result, conditional.span).should eq("if flag\n value\nelse\n 0\nend")
+
+    renamed_condition = source.sub("if flag", "if flog")
+    renamed_condition.bytesize.should eq(source.bytesize)
+    error = expect_raises(ArgumentError) do
+      proc_body_statement_rebind_tree(tree, renamed_condition, "forged-proc-if-unbound-condition")
+    end
+    error.message.not_nil!.should_not be_empty
+
+    error = expect_raises(ArgumentError) do
+      proc_body_statement_rebuild_tree(tree, "forged-proc-if-bound-condition") { |node|
+        if node.ref.index == condition.ref.index
+          proc_body_statement_replace_node(
+            node,
+            AdamasV2::SyntaxNodeKind::Call,
+            ([] of AdamasV2::NodeRef),
+            AdamasV2::CallForm::Implicit,
+            node.span
+          )
+        else
+          node
+        end
+      }
+    end
+    error.message.not_nil!.should contain("implicit Call for bound local flag must be a Var")
   end
 
   it "refuses loop statements in a Proc body" do

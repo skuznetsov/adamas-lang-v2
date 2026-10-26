@@ -940,11 +940,40 @@ describe "brace call blocks in typed Proc bodies" do
     result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::SelfInitialization)
   end
 
-  it "keeps control expressions inside a brace block tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| if item; item; end } }",
-      "control-call-block-body"
-    )
+  it "admits prefix If in a Proc-body brace callback with its local binding" do
+    source = "->(seed : Int32) { receiver.try { |item| if item; item; end } }"
+    result, tree, body = proc_body_call_block_complete!(source, "prefix-if-call-block-body")
+    body.children.size.should eq(1)
+
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    wrapper.children.size.should eq(2)
+    proc_body_call_block_text(result, wrapper.span).should eq("receiver.try { |item| if item; item; end }")
+
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("try")
+    proc_body_call_block_text(result, call.span).should eq("receiver.try")
+
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    conditional = tree.resolve(block.children.first)
+    conditional.kind.if?.should be_true
+    conditional.children.size.should eq(3)
+
+    condition = tree.resolve(conditional.children[0])
+    condition.kind.var?.should be_true
+    condition.name.should eq("item")
+    proc_body_call_block_text(result, condition.span).should eq("item")
+    body_read = tree.resolve(conditional.children[1])
+    body_read.kind.var?.should be_true
+    body_read.name.should eq("item")
+    proc_body_call_block_text(result, body_read.span).should eq("item")
+
+    empty_else = tree.resolve(conditional.children[2])
+    empty_else.kind.nop?.should be_true
+    proc_body_call_block_text(result, empty_else.span).should eq("")
   end
 
   it "admits a nested typed Proc in a brace block and restores the callback parameter" do

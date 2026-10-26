@@ -227,7 +227,6 @@ module AdamasV2
         @nodes,
         @root,
         exception_handler_owner,
-        proc_if_consumer_members,
         authenticated_brace_call_block_routes,
         call_block_source_shape_validator,
         authenticated_common_call_block_routes

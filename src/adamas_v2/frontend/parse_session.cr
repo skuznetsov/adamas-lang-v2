@@ -643,17 +643,6 @@ module AdamasV2
         )
       end
 
-      if @has_proc_literal_node
-        proc_if_consumer_preflight = IfProcConsumerProjection.new(
-          @revision,
-          nodes,
-          root,
-          IfChainSourceIndex.new(@revision, nodes)
-        ).preflight_members
-      else
-        proc_if_consumer_preflight = Set(NodeRef).new
-      end
-
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @source_layout, nodes)
       call_block_owner = CallBlockOwnerValidator.new(
         @revision, nodes, root, call_block_source_shape_validator
@@ -670,7 +659,6 @@ module AdamasV2
              nodes,
              root,
              exception_handler_owner,
-             proc_if_consumer_preflight,
              authenticated_brace_call_block_routes,
              call_block_source_shape_validator,
              authenticated_common_call_block_routes

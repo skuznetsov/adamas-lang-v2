@@ -16,23 +16,25 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,479 examples with zero
-failures, errors, or pending examples (natural exit 0). The parse-only capture
-completed naturally with `Stable / Rejected / NotReady`: 282 units, comprising
-271 Adamas units (253 `Complete`, 18 `Unsupported`) and 11 directly captured
-Pin units (8 `Complete`, 3 `Unsupported`). All 260 `Complete` units from the
-previous committed snapshot remain `Complete`;
-`src/adamas_v2/frontend/control_flow_parser.cr` is newly `Complete`.
-All 344 local and 52 pinned require edges resolved; all 21 diagnostics are
-untruncated. Suite and capture source maps match (3,105 rows); all six tool
-identities are unchanged, and all 282 captured unit hashes match.
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,482 examples with
+zero failures, errors, or pending examples (natural exit 0). Its final test
+expectation repair followed the parse-only capture; production source bytes
+were unchanged between them, so the suite and capture are reported as separate
+runs rather than as one matching source-map snapshot.
+
+The run23 parse-only capture completed naturally with `Stable / Rejected /
+NotReady`: 282 units, comprising 271 Adamas units (253 `Complete`, 18
+`Unsupported`) and 11 directly captured Pin units (8 `Complete`, 3
+`Unsupported`). All 261 units marked `Complete` in the previous capture remain
+`Complete`; no additional unit became `Complete`. All 344 local and 52 pinned require edges resolved;
+all 21 diagnostics are untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/parser.cr`, line 55, bytes `[2145,2147)`:
+`src/adamas_v2/frontend/parser.cr`, line 390, bytes `[15633,15635)`:
 `ProcLiteral is outside an admitted expression owner`. ProductCompiler and
-NativeSlice were not invoked, and no `S1` exists. Evidence: [suite
-output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-22/suite/logs/stdout.raw>) and [capture
-output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-22/capture/logs/stdout.raw>).
+NativeSlice were not invoked, and no `S1` exists. Evidence: [final suite
+output](</opt/mldata_ssd/adamas-v2/proc-prefix-if-final-suite-20261026-01/suite/logs/stdout.raw>) and [run23 capture
+output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-23/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

@@ -22,25 +22,6 @@ module AdamasV2
       @proc_if_consumer_members = Set(NodeRef).new
     end
 
-    # ParseSession uses this only as an untrusted ProcLiteral preflight. The
-    # immutable SyntaxTree path rebuilds and validates the parent map separately.
-    def preflight_members : Set(NodeRef)
-      parents = Array(Int32).new(@nodes.size, -1)
-      @nodes.each_with_index do |node, parent_index|
-        node.children.each do |child|
-          child_index = child.index.to_i32
-          unless child.owner == @root.owner && child_index >= 0 && child_index < @nodes.size
-            raise ArgumentError.new("If consumer preflight child ref is outside the syntax arena")
-          end
-          unless parents[child_index] == -1
-            raise ArgumentError.new("If consumer preflight child has multiple parents")
-          end
-          parents[child_index] = parent_index.to_i32
-        end
-      end
-      validate_ownership!(parents)
-    end
-
     def validate_ownership!(parents : Array(Int32)) : Set(NodeRef)
       raise ArgumentError.new("If consumer parent map must match the syntax arena") unless parents.size == @nodes.size
       members = Set(NodeRef).new

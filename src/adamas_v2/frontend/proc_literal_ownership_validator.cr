@@ -5,7 +5,6 @@ module AdamasV2
     @layout : SyntaxSourceLayout
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
-    @assignment_rhs_if_members : Set(NodeRef)
     @brace_call_block_routes : Array(Bool)
     @common_call_block_routes : Array(Bool)
     @postfix_control_source_edges : PostfixControlSourceEdgeFact
@@ -18,12 +17,10 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @root : NodeRef,
       @exception_handler_owner : ExceptionHandlerOwnershipValidator? = nil,
-      assignment_rhs_if_members : Set(NodeRef) = Set(NodeRef).new,
       @brace_call_block_routes : Array(Bool) = [] of Bool,
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
       common_call_block_routes : Array(Bool) = [] of Bool,
     )
-      @assignment_rhs_if_members = assignment_rhs_if_members.dup
       @layout = SyntaxSourceLayout.new(@revision)
       @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(@nodes, @layout)
       @call_block_source_shape_validator = call_block_source_shape_validator ||
@@ -713,11 +710,17 @@ module AdamasV2
           return false unless valid_proc_exception_handler_tree?(node)
         when .yield?, .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
           node.children.each { |child| pending << child }
-        when .if?
+        when .if?, .unless?
           return false unless node.children.size == 3
-          if @assignment_rhs_if_members.includes?(node.ref)
-            # Preserve the existing assignment-RHS route and its full arm walk.
-            node.children.each { |child| pending << child }
+          if node.end_span
+            # Prefix controls own statement/value branches. Their source and
+            # chain membership is authenticated by the final tree seal.
+            pending << node.children[0]
+            true_branch = resolve_ref(node.children[1])
+            false_branch = resolve_ref(node.children[2])
+            return false unless true_branch && false_branch &&
+                                valid_proc_handler_body_tree?(true_branch, protected_region: false) &&
+                                valid_proc_handler_body_tree?(false_branch, protected_region: false)
           else
             return false unless @postfix_control_source_edges.valid?(node.ref.index.to_i32, @owner_parent_index)
             # The source fact authenticates the exact postfix form and its empty
@@ -725,11 +728,6 @@ module AdamasV2
             pending << node.children[0]
             pending << node.children[1]
           end
-        when .unless?
-          return false unless node.children.size == 3 &&
-                              @postfix_control_source_edges.valid?(node.ref.index.to_i32, @owner_parent_index)
-          pending << node.children[0]
-          pending << node.children[1]
         when .cast?
           receiver = node.children.first?
           type_ref = node.children.last?
