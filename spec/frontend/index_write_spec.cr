@@ -53,7 +53,11 @@ private def index_write_node(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
 end
 
 private def index_write_text(revision : AdamasV2::SourceRevision, node : AdamasV2::SyntaxNode) : String
-  String.new(revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+  index_write_span_text(revision, node.span)
+end
+
+private def index_write_span_text(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : String
+  String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
 private def index_write_copy_node(
@@ -379,9 +383,38 @@ describe "source-owned indexed writes" do
     index_write_expect_unsupported(source, "call block attached to indexed-write result")
   end
 
-  it "does not admit a write inside a call block wrapped by a postfix modifier" do
+  it "keeps an indexed write inside its callback when the call block has a postfix modifier" do
     source = "class IndexWriteWrappedBlockSpec\n  def write(items : Array(Int32), value : Int32) : Int32\n    items.each do |index|\n      items[0] = index\n    end if true\n    value\n  end\nend\n"
-    index_write_expect_unsupported(source, "call-block write under a postfix modifier")
+    result = index_write_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && node.end_span.nil? }.not_nil!
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    index_write_text(result.revision, condition).should eq("true")
+
+    callback = tree.resolve(control.children[1])
+    callback.kind.call_with_block?.should be_true
+    call = tree.resolve(callback.children[0])
+    call.name.should eq("each")
+    block = tree.resolve(callback.children[1])
+    block.block_parameters.map(&.name).should eq(["index"])
+    block.header_span.should_not be_nil
+    index_write_span_text(result.revision, block.header_span.not_nil!).should eq("|index|")
+    block.end_span.should_not be_nil
+    index_write_span_text(result.revision, block.end_span.not_nil!).should eq("end")
+
+    write = index_write_node(tree)
+    block.children.should contain(write.ref)
+    index_write_text(result.revision, write).should eq("items[0] = index")
+    write.children.size.should eq(3)
+    tree.resolve(write.children[0]).name.should eq("items")
+    tree.resolve(write.children[1]).value.should eq("0")
+    rhs = tree.resolve(write.children[2])
+    rhs.kind.var?.should be_true
+    rhs.name.should eq("index")
+    tree.resolve(control.children[2]).kind.nop?.should be_true
   end
 
   it "uses the shared assignment production in measured expression and body positions" do

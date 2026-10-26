@@ -238,7 +238,26 @@ describe "method statement Break and Next syntax" do
         end
       end
       CRYSTAL
-    break_next_assert_unsupported(after_block, "if", "postfix-after-callback-block")
+    result = break_next_parse(after_block, "postfix-after-callback-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && node.end_span.nil? }.not_nil!
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    break_next_text(result, condition.span).should eq("true")
+    callback = tree.resolve(control.children[1])
+    callback.kind.call_with_block?.should be_true
+    block = tree.resolve(callback.children.last)
+    block.kind.block?.should be_true
+    block.header_span.should be_nil
+    block.end_span.should_not be_nil
+    break_next_text(result, block.end_span.not_nil!).should eq("end")
+    block.children.size.should eq(1)
+    next_node = tree.resolve(block.children.first)
+    next_node.kind.next?.should be_true
+    break_next_text(result, next_node.span).should eq("next")
+    tree.resolve(control.children[2]).kind.nop?.should be_true
   end
 
   it "admits a transfer in the first method when a later method follows" do

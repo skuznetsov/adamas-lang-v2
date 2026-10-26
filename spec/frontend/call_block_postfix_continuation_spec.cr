@@ -23,7 +23,129 @@ private def call_block_postfix_complete!(source : String, label : String) : Adam
   result.tree.not_nil!
 end
 
-describe "postfix calls after a do/end CallWithBlock" do
+describe "postfix controls and calls after CallWithBlock" do
+  it "keeps postfix controls outside authenticated do/end and brace callback bodies" do
+    loop_source = <<-CRYSTAL
+      class PostfixControlProbe
+        def self.consume(value : Int32) : Nil
+        end
+
+        def self.run(children : Array(Int32)) : Nil
+          (children.size - 1).downto(0) do |index|
+            consume(children[index])
+          end unless children.empty?
+        end
+      end
+      CRYSTAL
+    loop_tree = call_block_postfix_complete!(loop_source, "downto-unless")
+    loop_body = loop_tree.nodes.find { |node| node.kind.method_body? && !node.children.empty? }.not_nil!
+    loop_control = loop_tree.resolve(loop_body.children.first)
+    loop_control.kind.should eq(AdamasV2::SyntaxNodeKind::Unless)
+    loop_control.children.size.should eq(3)
+    loop_condition = loop_tree.resolve(loop_control.children[0])
+    loop_condition.kind.call?.should be_true
+    loop_condition.name.should eq("empty?")
+    loop_condition.call_form.should eq(AdamasV2::CallForm::Receiver)
+    loop_body_expression = loop_tree.resolve(loop_control.children[1])
+    loop_body_expression.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    loop_call = loop_tree.resolve(loop_body_expression.children[0])
+    loop_call.name.should eq("downto")
+    loop_block = loop_tree.resolve(loop_body_expression.children[1])
+    loop_block.kind.block?.should be_true
+    loop_block.block_parameters.map(&.name).should eq(["index"])
+    loop_block.header_span.should_not be_nil
+    call_block_postfix_text(loop_tree.revision, loop_block.header_span.not_nil!).should eq("|index|")
+    loop_block.end_span.should_not be_nil
+    call_block_postfix_text(loop_tree.revision, loop_block.end_span.not_nil!).should eq("end")
+    loop_block.span.end_byte.should eq(loop_block.end_span.not_nil!.end_byte)
+    index_reads = loop_tree.nodes.select do |node|
+      node.kind.var? && node.name == "index" &&
+        loop_block.span.start_byte <= node.span.start_byte && node.span.end_byte <= loop_block.end_span.not_nil!.start_byte
+    end
+    index_reads.size.should eq(1)
+    call_block_postfix_text(loop_tree.revision, index_reads.first.span).should eq("index")
+    loop_else = loop_tree.resolve(loop_control.children[2])
+    loop_else.kind.nop?.should be_true
+    loop_else.span.start_byte.should eq(loop_condition.span.end_byte)
+    loop_else.span.end_byte.should eq(loop_condition.span.end_byte)
+    loop_control.span.start_byte.should eq(loop_body_expression.span.start_byte)
+    loop_control.span.end_byte.should eq(loop_condition.span.end_byte)
+    loop_control.end_span.should be_nil
+
+    do_if_source = <<-CRYSTAL
+      class PostfixControlProbe
+        def self.run(children : Array(Int32), ready : Bool) : Nil
+          children.each do |item|
+            consume(item)
+          end if ready
+        end
+      end
+      CRYSTAL
+    do_if_tree = call_block_postfix_complete!(do_if_source, "do-if")
+    do_if_body = do_if_tree.nodes.find { |node| node.kind.method_body? && !node.children.empty? }.not_nil!
+    do_if = do_if_tree.resolve(do_if_body.children.first)
+    do_if.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    do_if.children.size.should eq(3)
+    do_if_condition = do_if_tree.resolve(do_if.children[0])
+    do_if_condition.kind.var?.should be_true
+    do_if_condition.name.should eq("ready")
+    do_if_wrapper = do_if_tree.resolve(do_if.children[1])
+    do_if_wrapper.kind.call_with_block?.should be_true
+    do_if_block = do_if_tree.resolve(do_if_wrapper.children[1])
+    do_if_block.block_parameters.map(&.name).should eq(["item"])
+    call_block_postfix_text(do_if_tree.revision, do_if_block.header_span.not_nil!).should eq("|item|")
+    call_block_postfix_text(do_if_tree.revision, do_if_block.end_span.not_nil!).should eq("end")
+    do_if_nop = do_if_tree.resolve(do_if.children[2])
+    do_if_nop.kind.nop?.should be_true
+    do_if_nop.span.start_byte.should eq(do_if_condition.span.end_byte)
+    do_if_nop.span.end_byte.should eq(do_if_condition.span.end_byte)
+
+    [
+      {label: "brace-unless", control_kind: AdamasV2::SyntaxNodeKind::Unless, condition: "children.empty?"},
+      {label: "brace-if", control_kind: AdamasV2::SyntaxNodeKind::If, condition: "ready"},
+    ].each do |row|
+      condition = row[:condition]
+      source = <<-CRYSTAL
+        class PostfixControlProbe
+          def self.run(children : Array(Int32), ready : Bool) : Nil
+            children.each { |item| consume(item) } #{row[:label] == "brace-if" ? "if ready" : "unless children.empty?"}
+          end
+        end
+        CRYSTAL
+      tree = call_block_postfix_complete!(source, row[:label])
+      body = tree.nodes.find { |node| node.kind.method_body? && !node.children.empty? }.not_nil!
+      control = tree.resolve(body.children.first)
+      control.kind.should eq(row[:control_kind])
+      control.children.size.should eq(3)
+      condition_node = tree.resolve(control.children[0])
+      if condition == "ready"
+        condition_node.kind.var?.should be_true
+        condition_node.name.should eq("ready")
+      else
+        condition_node.kind.call?.should be_true
+        condition_node.name.should eq("empty?")
+      end
+
+      wrapper = tree.resolve(control.children[1])
+      wrapper.kind.call_with_block?.should be_true
+      call = tree.resolve(wrapper.children[0])
+      call.name.should eq("each")
+      block = tree.resolve(wrapper.children[1])
+      block.block_parameters.map(&.name).should eq(["item"])
+      call_block_postfix_text(tree.revision, block.header_span.not_nil!).should eq("|item|")
+      call_block_postfix_text(tree.revision, block.end_span.not_nil!).should eq("}")
+      block.span.end_byte.should eq(block.end_span.not_nil!.end_byte)
+
+      nop = tree.resolve(control.children[2])
+      nop.kind.nop?.should be_true
+      nop.span.start_byte.should eq(condition_node.span.end_byte)
+      nop.span.end_byte.should eq(condition_node.span.end_byte)
+      control.span.start_byte.should eq(wrapper.span.start_byte)
+      control.span.end_byte.should eq(condition_node.span.end_byte)
+      control.end_span.should be_nil
+    end
+  end
+
   it "parses a receiver suffix outside the completed block owner" do
     source = <<-CRYSTAL
       class PostfixProbe

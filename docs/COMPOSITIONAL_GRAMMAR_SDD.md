@@ -1179,14 +1179,19 @@ are historical evidence, not a readiness certificate for later revisions.
 native-refusal scope.** The existing shared brace `CallWithBlock` grammar now
 composes inside postfix `if`/`unless` conditions in the measured expression
 contexts, including grouped, logical, binary, assignment, and loop positions,
-with nested callback bodies and scalar or multi-statement block sequences.
-The control keeps its authored outer slot; its condition remains in the
-condition slot and callback statements remain in their own `Block`. Focused
-tests exercise the existing owner, binding, separator, and source/parent
-forgery guards; this is not a claim that every malformed public tree is
-covered. Full-file admission remains `Parser.parse`; structurally authentic
-fragments used as `SyntaxTree` roots in focused tests do not establish whole-
-file language acceptance.
+with nested callback bodies and scalar or multi-statement block sequences. A
+completed brace or `do/end` `CallWithBlock` also composes as the body of a
+postfix control. The control keeps its authored outer slot; its condition
+remains in the condition slot and callback statements remain in their own
+`Block`. Focused [regressions](../spec/frontend/call_block_postfix_continuation_spec.cr)
+exercise the existing owner, binding, separator, and source/parent forgery
+guards; this is not a claim that every malformed public tree is covered.
+Full-file admission remains `Parser.parse`; structurally authentic fragments
+used as `SyntaxTree` roots in focused tests do not establish whole-file
+language acceptance. General MethodBody `Var` versus implicit-`Call`
+authentication during public tree construction remains incomplete, including
+for [ordinary postfix controls](</opt/mldata_ssd/adamas-v2/postfix-do-scope-fence-20261026-01/run02/ordinary_if_control.stdout.raw>);
+this is not specific to `CallWithBlock`.
 
 This reuses the shared block grammar and source-authenticated attachment path;
 it adds no condition-specific subset or feature-by-owner allowlist. The outer
