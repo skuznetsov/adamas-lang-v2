@@ -95,7 +95,7 @@ describe "receiver-free visibility multiline signatures" do
         methods = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef)
         methods.size.should eq(1), id
         method = methods.first
-        method.name.should eq("build") if id.in?("multiline_generic_ordinary_private", "singleline_generic_ivar_private", "multiline_ivar_top_union_private", "multiline_generic_ivar_nested_union_private", "generic_result_private", "generic_ivar_default_private")
+        method.name.should eq("build") if id.in?("multiline_generic_ordinary_private", "singleline_generic_ivar_private", "multiline_ivar_top_union_private", "multiline_generic_ivar_nested_union_private", "generic_result_private", "generic_ivar_default_private", "self_parameter_private")
         method.name.should eq("initialize") if id.in?("mixed_direct_multiline_int_ivar_int", "mixed_private_multiline_int_ivar_int", "protected_unqualified_multiline_ivar_guard") || id.starts_with?("nominal_") || id == "scalar_emission_plan_initialize" || id == "project_nominal_snapshot_initialize"
         method.name.should eq("fetch") if id == "private_unqualified_multiline_default_guard"
         method.children.size.should eq(2), id
@@ -151,6 +151,17 @@ describe "receiver-free visibility multiline signatures" do
       parameter = visibility_multiline_signature_nodes(tree, parameter_kind).first
       tree.resolve(parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType), id
     end
+
+    self_row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == "self_parameter_private" }.not_nil!
+    self_source = visibility_multiline_signature_source(self_row)
+    self_result = visibility_multiline_signature_parse(self_source, "self_parameter_private")
+    self_tree = self_result.tree.not_nil!
+    self_parameter = visibility_multiline_signature_nodes(self_tree, AdamasV2::SyntaxNodeKind::MethodParameter).first
+    self_type = self_tree.resolve(self_parameter.children.first)
+    self_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    self_type.span.validate_for!(self_result.revision)
+    visibility_multiline_signature_span_text(self_source, self_type.span).should eq("self")
+    self_tree.nodes.any? { |node| node.kind.visibility_modifier? && node.visibility == AdamasV2::DeclarationVisibility::Private }.should be_true
 
     row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == "multiline_ivar_top_union_private" }.not_nil!
     parsed = visibility_multiline_signature_parse(visibility_multiline_signature_source(row), "multiline_ivar_top_union_private")
@@ -249,9 +260,8 @@ describe "receiver-free visibility multiline signatures" do
     end
   end
 
-  it "keeps self parameters, unsupported layouts, and root self-receiver wrappers refused" do
+  it "keeps untyped layouts and root self-receiver wrappers refused" do
     {
-      "self_parameter_private",
       "untyped_multiline_private",
       "default_rhs_linebreak_private",
     }.each do |id|

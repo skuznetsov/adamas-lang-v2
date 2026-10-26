@@ -134,7 +134,7 @@ module AdamasV2
 
     private def valid_alias_value?(node : SyntaxNode) : Bool
       return valid_path_node?(node) if node.kind.path?
-      neutral_type_node?(node) && node.kind.common_type_root?
+      node.kind.common_type_root?
     end
 
     private def valid_path_node?(node : SyntaxNode) : Bool
@@ -152,12 +152,6 @@ module AdamasV2
     end
 
     private def neutral_type_alias_node?(node : SyntaxNode) : Bool
-      node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
-        !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
-        node.end_span.nil? && node.integer_literal.nil? && node.block_parameters.empty? && node.header_span.nil?
-    end
-
-    private def neutral_type_node?(node : SyntaxNode) : Bool
       node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
         !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
         node.end_span.nil? && node.integer_literal.nil? && node.block_parameters.empty? && node.header_span.nil?

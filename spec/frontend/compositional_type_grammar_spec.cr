@@ -289,7 +289,6 @@ describe "context-independent recursive type grammar" do
     malformed_result.issue.should_not be_nil
 
     {
-      {"self", "Array(self)"},
       {"numeric", "Array(1)"},
       {"splat", "Array(*Item)"},
     }.each do |label, type_source|

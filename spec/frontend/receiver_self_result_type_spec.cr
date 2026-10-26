@@ -59,7 +59,16 @@ private def receiver_self_result_assert_signature(
     receiver_self_result_text(tree, name_span).should eq(name)
 
     restriction = tree.resolve(parameter.children.first)
-    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    case restriction_text
+    when "self"
+      restriction.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    when "Array(self)"
+      restriction.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      tree.resolve(restriction.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      tree.resolve(restriction.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    else
+      restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    end
     restriction_start = parameter_start + name.bytesize + 3
     restriction.span.start_byte.should eq(restriction_start)
     restriction.span.end_byte.should eq(restriction_start + restriction_text.bytesize)
@@ -67,14 +76,25 @@ private def receiver_self_result_assert_signature(
   end
 
   result_type = tree.resolve(signature.children.last)
-  result_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
-  result_type.value.should eq("self")
-  result_type.children.should be_empty
-  result_start = source.index(": self").not_nil!.to_i64 + 2
+  expected_result = signature_text.split(": ").last
+  result_type_text = expected_result.not_nil!
+  case result_type_text
+  when "self"
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    result_type.value.should eq("self")
+    result_type.children.should be_empty
+  when "Array(self)"
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(result_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(result_type.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+  else
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+  end
+  result_start = signature_start + signature_text.bytesize - result_type_text.bytesize
   result_type.span.start_byte.should eq(result_start)
-  result_type.span.end_byte.should eq(result_start + "self".bytesize)
+  result_type.span.end_byte.should eq(result_start + result_type_text.bytesize)
   result_type.span.validate_for!(result.revision)
-  receiver_self_result_text(tree, result_type.span).should eq("self")
+  receiver_self_result_text(tree, result_type.span).should eq(result_type_text)
 
   body = tree.resolve(method.children.last)
   body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
@@ -231,21 +251,31 @@ describe "receiver-qualified Self result with parameters" do
     end
   end
 
-  it "retains instance-variable and nested Self composition refusals" do
-    denied = [
-      {"instance-variable", "class Box\n  def self.build(@value : Int32) : self\n    nil\n  end\nend\n"},
-      {"Self parameter", "class Box\n  def self.build(value : self) : self\n    nil\n  end\nend\n"},
-      {"nested Self parameter", "class Box\n  def self.build(value : Array(self)) : self\n    nil\n  end\nend\n"},
-      {"nested Self result", "class Box\n  def self.build(value : Int32) : Array(self)\n    nil\n  end\nend\n"},
-    ]
+  it "admits Self as a direct or nested receiver-method parameter and result type" do
+    admitted = [
+      {"direct-parameter", "class Box\n  def self.build(value : self) : self\n    nil\n  end\nend\n", "(value : self) : self", [{"value", "self"}], "self"},
+      {"nested-parameter", "class Box\n  def self.build(value : Array(self)) : self\n    nil\n  end\nend\n", "(value : Array(self)) : self", [{"value", "Array(self)"}], "self"},
+      {"nested-result", "class Box\n  def self.build(value : Int32) : Array(self)\n    nil\n  end\nend\n", "(value : Int32) : Array(self)", [{"value", "Int32"}], "Array(self)"},
+    ] of Tuple(String, String, String, Array(Tuple(String, String)), String)
 
-    denied.each do |label, source|
-      result = receiver_self_result_parse(source, label)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-      result.tree.should be_nil, label
-      result.root.should be_nil, label
+    admitted.each do |label, source, signature_text, parameters, result_type|
+      tree = receiver_self_result_assert_signature(
+        receiver_self_result_parse(source, label), "build", signature_text, parameters
+      )
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "build" }.not_nil!
+      signature = tree.resolve(method.children[1])
+      result = tree.resolve(signature.children.last)
+      expected_kind = result_type == "self" ? AdamasV2::SyntaxNodeKind::SelfType : AdamasV2::SyntaxNodeKind::GenericType
+      result.kind.should eq(expected_kind)
+      receiver_self_result_text(tree, result.span).should eq(result_type)
     end
+
+    source = "class Box\n  def self.build(@value : Int32) : self\n    nil\n  end\nend\n"
+    result = receiver_self_result_parse(source, "instance-variable")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.tree.should be_nil
+    result.root.should be_nil
   end
 
   it "rejects a Self result reordered before its parameter by source-span validation" do

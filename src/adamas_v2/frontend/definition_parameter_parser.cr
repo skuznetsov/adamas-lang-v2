@@ -246,9 +246,6 @@ module AdamasV2
       if external_name_token && restriction.nil?
         @session.unsupported(external_name_token.span, "untyped external parameter aliases are outside the measured slice")
       end
-      if ivar && restriction && @session.node_for(restriction).kind.self_type?
-        @session.unsupported(@session.span_for(restriction), "Self is not admitted for an instance-variable method parameter")
-      end
       if @has_keyword_separator && restriction.nil? && !@policy.macro?
         @session.unsupported(internal.span, "keyword-only method parameters require a type restriction")
       end
@@ -344,17 +341,7 @@ module AdamasV2
 
     private def parse_parameter_type(colon : ParseToken) : NodeRef
       skip_signature_trivia
-      token = @session.current_token
-      if token && token.kind.keyword? && token.value == "self"
-        @session.consume_item
-        result = @session.append(SyntaxNodeKind::SelfType, token.span, value: "self")
-        if following = @session.current_token
-          @session.unsupported(following.span, "Self cannot be composed in this type slot") if following.kind.pipe?
-        end
-        result
-      else
-        @expressions.parse_type("method parameter", StatementContext::MethodBody)
-      end
+      @expressions.parse_type("method parameter", StatementContext::MethodBody)
     end
 
     private def parse_default_value(

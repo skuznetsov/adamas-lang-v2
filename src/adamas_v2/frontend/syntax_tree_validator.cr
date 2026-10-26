@@ -316,8 +316,8 @@ module AdamasV2
         parameter = @nodes[parent_index_for_default]
         children = parameter.children
         untyped_method_default = parameter.kind.method_parameter? && children.size == 1 && children.first == node.ref
-        typed_method_default = parameter.kind.method_parameter? && typed_parameter_default_slot?(children, node.ref, allow_self_type: true)
-        typed_instance_variable_default = parameter.kind.instance_variable_parameter? && typed_parameter_default_slot?(children, node.ref, allow_self_type: false)
+        typed_method_default = parameter.kind.method_parameter? && typed_parameter_default_slot?(children, node.ref)
+        typed_instance_variable_default = parameter.kind.instance_variable_parameter? && typed_parameter_default_slot?(children, node.ref)
         unless untyped_method_default || typed_method_default || typed_instance_variable_default
           raise ArgumentError.new("ParameterDefault must occupy the optional source-owned default slot of a valid method parameter")
         end
@@ -370,6 +370,12 @@ module AdamasV2
       parent_index : Array(Int32),
     ) : Nil
       @nodes.each_with_index do |node, index|
+        if node.kind.self_type?
+          unless valid_common_type_root_chain?(index, parent_index)
+            raise ArgumentError.new("SelfType must occupy an authenticated common type child slot")
+          end
+          next
+        end
         next unless recursive_type_constructor?(node)
 
         owner_index = parent_index[index]
@@ -383,6 +389,31 @@ module AdamasV2
         unless root_path_only_nilable || owner_index >= 0 &&
                valid_recursive_type_child_edge?(index, owner_index, parent_index)
           raise ArgumentError.new("recursive type constructors must occupy a type child slot")
+        end
+      end
+    end
+
+    # SelfType is a leaf of the shared recursive type grammar. Authenticate
+    # each transparent type wrapper on the path to the already-owned type
+    # slot, so a forged SelfType cannot escape into an expression child or a
+    # generic path head.
+    private def valid_common_type_root_chain?(type_index : Int32, parent_index : Array(Int32)) : Bool
+      current_index = type_index
+      loop do
+        owner_index = parent_index[current_index]?
+        return false unless owner_index && owner_index >= 0
+        current = @nodes[current_index]?
+        owner = @nodes[owner_index]?
+        return false unless current && owner
+        slot = owner.children.index(current.ref)
+        return false unless slot
+
+        if recursive_type_constructor?(owner) || owner.kind.named_type_argument?
+          return false unless valid_recursive_type_child_edge?(current_index, owner_index, parent_index)
+          current_index = owner_index
+        else
+          return false unless current.kind.common_type_root?
+          return valid_recursive_type_root_slot?(owner, slot, owner_index, parent_index)
         end
       end
     end
@@ -429,7 +460,7 @@ module AdamasV2
       when .tuple_type?
         common_type_root_child?(owner.children, slot)
       when .custom_collection_literal?
-        owner.children.size == 2 && slot == 0 && common_type_root_child?(owner.children, slot)
+        owner.children.size == 2 && slot == 0 && custom_collection_type_head?(owner.children, slot)
       when .generic_type?
         slot > 0
       when .named_type_argument?
@@ -508,6 +539,14 @@ module AdamasV2
       return false unless child_ref
       child = @nodes[child_ref.index.to_i32]?
       child ? child.kind.common_type_root? : false
+    end
+
+    private def custom_collection_type_head?(children : Array(NodeRef), slot : Int32) : Bool
+      return false if slot != 0
+      child_ref = children[slot]?
+      return false unless child_ref
+      child = @nodes[child_ref.index.to_i32]?
+      child ? child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType) : false
     end
 
     # MethodBlockParameterOwnershipValidator runs before this recursive-type
@@ -639,7 +678,7 @@ module AdamasV2
       candidate = content_limit - 1
       return nil if candidate < 0
       kind = @nodes[signature.children[candidate].index.to_i32].kind
-      (kind.common_type_root? || kind.self_type?) ? candidate : nil
+      kind.common_type_root? ? candidate : nil
     end
 
     private def validate_forall_type_parameter_ownership!(parent_index : Array(Int32)) : Nil
@@ -794,11 +833,11 @@ module AdamasV2
       end
     end
 
-    private def typed_parameter_default_slot?(children : Array(NodeRef), default_ref : NodeRef, allow_self_type : Bool) : Bool
+    private def typed_parameter_default_slot?(children : Array(NodeRef), default_ref : NodeRef) : Bool
       return false unless children.size == 2 && children[1] == default_ref
 
       restriction = @nodes[children.first.index.to_i32]
-      restriction.kind.common_type_root? || (allow_self_type && restriction.kind.self_type?)
+      restriction.kind.common_type_root?
     end
 
     private def nominal_body_members(node : SyntaxNode, children : Array(SyntaxNode)) : Array(SyntaxNode)
@@ -890,42 +929,6 @@ module AdamasV2
                  @nodes[method_index].children.first? == node.ref)
             raise ArgumentError.new("MethodSelfReceiver must be the first child of its MethodDef")
           end
-        elsif node.kind.self_type?
-          owner_index = parent_index[index]
-          owner_kind = owner_index >= 0 ? @nodes[owner_index].kind : nil
-          if owner_kind.try(&.method_parameter?)
-            validate_self_parameter_owner!(index, owner_index, parent_index)
-          else
-            signature_index = owner_index
-            signature = signature_index >= 0 ? @nodes[signature_index] : nil
-            unless signature && signature.kind.method_signature? &&
-                   method_signature_result_index(signature) == signature.children.index(node.ref)
-              raise ArgumentError.new("SelfType must be a MethodParameter restriction or final MethodSignature result")
-            end
-            method_index = parent_index[signature_index]
-            receiver_ref = method_index >= 0 ? @nodes[method_index].children.first? : nil
-            abstract_owner = method_index >= 0 && @nodes[method_index].kind.abstract_method_def? &&
-                             valid_abstract_method_owner?(method_index, parent_index, require_nominal: true)
-            unless abstract_owner || (method_index >= 0 && @nodes[method_index].kind.method_def?)
-              raise ArgumentError.new("SelfType result requires a nominal MethodDef owner")
-            end
-            method = @nodes[method_index]
-            if abstract_owner
-              signature_slot = receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver? ? 1 : 0
-              unless method.children[signature_slot]? == @nodes[signature_index].ref
-                raise ArgumentError.new("SelfType result requires its exact AbstractMethodDef signature owner")
-              end
-              next
-            end
-            if receiver_ref && @nodes[receiver_ref.index.to_i32].kind.method_self_receiver?
-              unless method.children[1]? == @nodes[signature_index].ref
-                raise ArgumentError.new("SelfType result requires a receiver-bearing MethodDef signature owner")
-              end
-            elsif method.children.first? != @nodes[signature_index].ref ||
-                  !receiver_free_owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
-              raise ArgumentError.new("SelfType result requires a receiver-free nominal MethodDef owner")
-            end
-          end
         elsif node.kind.method_def? && receiver_bearing_method?(node)
           validate_receiver_method_signature!(node)
           member_index = parent_index[index]
@@ -989,8 +992,8 @@ module AdamasV2
 
       if result_index = method_signature_result_index(signature)
         result = @nodes[signature.children[result_index].index.to_i32]
-        unless result.kind.common_type_root? || result.kind.self_type?
-          raise ArgumentError.new("receiver-bearing MethodDef result must be a recursive type or SelfType")
+        unless result.kind.common_type_root?
+          raise ArgumentError.new("receiver-bearing MethodDef result must be a recursive common type")
         end
       end
 
@@ -1012,54 +1015,6 @@ module AdamasV2
         unless parameter.kind.method_parameter?
           raise ArgumentError.new("receiver-bearing MethodDef parameters must use ordinary MethodParameter nodes")
         end
-        restriction = parameter.children.first?
-        next unless restriction && !@nodes[restriction.index.to_i32].kind.parameter_default?
-        if @nodes[restriction.index.to_i32].kind.self_type?
-          raise ArgumentError.new("SelfType parameters require a receiver-free MethodDef owner")
-        end
-      end
-    end
-
-    private def validate_self_parameter_owner!(self_index : Int32, parameter_index : Int32, parent_index : Array(Int32)) : Nil
-      parameter = @nodes[parameter_index]
-      has_optional_default = parameter.children.size == 2 && @nodes[parameter.children[1].index.to_i32].kind.parameter_default?
-      unless parameter.kind.method_parameter? && (parameter.children.size == 1 || has_optional_default) && parameter.children.first == @nodes[self_index].ref
-        raise ArgumentError.new("SelfType parameter must be the restriction child of MethodParameter, optionally followed by a default")
-      end
-
-      signature_index = parent_index[parameter_index]
-      unless signature_index >= 0 && @nodes[signature_index].kind.method_signature?
-        raise ArgumentError.new("SelfType parameter requires a MethodSignature owner")
-      end
-      method_index = parent_index[signature_index]
-      unless method_index >= 0
-        raise ArgumentError.new("SelfType parameter requires a receiver-free MethodDef owner")
-      end
-      method = @nodes[method_index]
-      if method.kind.abstract_method_def?
-        unless method.children.size == 1 && method.children.first == @nodes[signature_index].ref &&
-               valid_abstract_method_owner?(method_index, parent_index, require_nominal: true)
-          raise ArgumentError.new("SelfType parameter requires a receiver-free nominal AbstractMethodDef owner")
-        end
-        return
-      end
-      body_ref = method.children.last?
-      unless method.kind.method_def? && method.children.size == 2 &&
-             method.children.first == @nodes[signature_index].ref && body_ref &&
-             @nodes[body_ref.index.to_i32].kind.method_body?
-        raise ArgumentError.new("SelfType parameter requires a receiver-free MethodDef owner")
-      end
-
-      body_index = parent_index[method_index]
-      unless body_index >= 0 && @nodes[body_index].kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
-        raise ArgumentError.new("SelfType parameter MethodDef must be a direct NominalBody member")
-      end
-      unless ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout).valid?(
-               method_index,
-               parent_index,
-               allow_visibility_wrapper: false
-             )
-        raise ArgumentError.new("SelfType parameter requires a final receiver-free nominal method owner")
       end
     end
 

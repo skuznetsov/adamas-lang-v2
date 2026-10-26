@@ -245,7 +245,7 @@ describe "typed method parameter defaults" do
     default_value.call_form.should eq(AdamasV2::CallForm::Implicit)
   end
 
-  it "admits ordinary self-typed defaults and keeps instance-variable self defaults outside the gate" do
+  it "admits self-typed defaults on named and instance-variable parameters" do
     source = <<-CRYSTAL
       class SelfProbe
         def value(item : self = nil)
@@ -261,16 +261,29 @@ describe "typed method parameter defaults" do
     tree.resolve(parameter.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
     tree.resolve(parameter.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
 
-    excluded = <<-CRYSTAL
+    instance_variable = <<-CRYSTAL
       class SelfProbe
         def value(@item : self = nil)
           @item
         end
       end
       CRYSTAL
-    excluded_result = typed_parameter_default_result(excluded)
-    excluded_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    excluded_result.tree.should be_nil
+    instance_result = typed_parameter_default_result(instance_variable)
+    instance_result.status.should eq(AdamasV2::ParseStatus::Complete), instance_result.issue.try(&.message)
+    instance_tree = instance_result.tree.not_nil!
+    instance_parameter = instance_tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    instance_parameter.children.size.should eq(2)
+    typed_parameter_default_text(instance_result, instance_parameter.span).should eq("@item : self = nil")
+    instance_type = instance_tree.resolve(instance_parameter.children.first)
+    instance_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    instance_type.span.validate_for!(instance_result.revision)
+    typed_parameter_default_text(instance_result, instance_type.span).should eq("self")
+    instance_default = instance_tree.resolve(instance_parameter.children.last)
+    instance_default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault)
+    typed_parameter_default_text(instance_result, instance_default.span).should eq("= nil")
+    instance_nil = instance_tree.resolve(instance_default.children.first)
+    instance_nil.kind.should eq(AdamasV2::SyntaxNodeKind::NilLiteral)
+    typed_parameter_default_text(instance_result, instance_nil.span).should eq("nil")
   end
 
   it "admits LF before the first parameter with a source-owned single-line nil default" do

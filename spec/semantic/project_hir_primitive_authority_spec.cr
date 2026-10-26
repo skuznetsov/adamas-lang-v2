@@ -28,7 +28,8 @@ private def primitive_authority_snapshot(source : String) : AdamasV2::ProjectHir
       budget: budget
     ).run(root_path: path)
     unless parsed.readiness.ready_for_semantic_phase?
-      raise "fixture did not reach semantic phase: #{source}"
+      diagnostics = parsed.diagnostics.map { |diagnostic| "#{diagnostic.code}: #{diagnostic.message}" }.join("; ")
+      raise "fixture did not reach semantic phase: #{source} (#{diagnostics})"
     end
     parsed.diagnostic_count.should eq(0)
     parsed.parses.values.each { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
@@ -268,6 +269,40 @@ describe "ProjectHirPrimitiveAuthority" do
       authority,
       authority.resolve_type_annotation(primitive_authority_named_path_handle(snapshot, ["Int32"], true))
     ).primitive_type.should eq(AdamasV2::ProjectHirPrimitiveType::Int32)
+  end
+
+  it "keeps a source-authenticated SelfType outside primitive type authority" do
+    snapshot = primitive_authority_snapshot(<<-CR)
+      class SelfPrimitiveAuthorityGuard
+        def digest(&callback : self -> self?) : Bytes
+          callback
+        end
+      end
+      CR
+
+    result = AdamasV2::ProjectHirPrimitiveAuthority.bind(
+      snapshot,
+      AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
+    )
+    result.should be_a(AdamasV2::ProjectHirPrimitiveAuthority)
+    authority = result.as(AdamasV2::ProjectHirPrimitiveAuthority)
+
+    unit = primitive_authority_unit(snapshot)
+    tree = snapshot.tree_for(unit)
+    method = tree.nodes.find { |candidate| candidate.kind.method_def? && candidate.name == "digest" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    block_parameter = signature.children.map { |ref| tree.resolve(ref) }
+      .find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(block_parameter.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+    self_type = tree.resolve(inputs.children.first)
+    self_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+
+    resolution = authority.resolve_type_annotation(snapshot.handle(unit, tree, self_type.ref))
+    resolution.should be_a(AdamasV2::ProjectHirPrimitiveUnknown)
+    resolution.as(AdamasV2::ProjectHirPrimitiveUnknown).reason.should eq(
+      AdamasV2::ProjectHirPrimitiveUnknownReason::UnsupportedTypeSyntax
+    )
   end
 
   it "binds each authority to one exact snapshot and environment object" do

@@ -25,6 +25,8 @@ module AdamasV2
       {"&-", LexTokenKind::WrappingMinus},
     ] of Tuple(String, LexTokenKind)
 
+    COMPOSITE_SPELLINGS = {"[]", "[]=", "[]?"}
+
     def self.token_kind_for(spelling : String) : LexTokenKind?
       OPERATOR_TOKENS.each do |entry|
         return entry[1] if entry[0] == spelling
@@ -49,6 +51,10 @@ module AdamasV2
 
     def self.valid_operator_spelling?(spelling : String) : Bool
       !token_kind_for(spelling).nil?
+    end
+
+    def self.valid_composite_spelling?(spelling : String) : Bool
+      COMPOSITE_SPELLINGS.includes?(spelling)
     end
   end
 end

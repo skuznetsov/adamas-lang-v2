@@ -212,6 +212,10 @@ module AdamasV2
         if typeof_keyword?(atom)
           return @type_of.parse(atom, typeof_statement_context, typeof_expression_context)
         end
+        if atom.kind.keyword? && atom.value == "self"
+          @session.consume_item
+          return @session.append(SyntaxNodeKind::SelfType, atom.span, value: "self")
+        end
         if atom.kind.left_brace?
           return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
             parse_tuple_type(atom)
@@ -249,12 +253,6 @@ module AdamasV2
       first = @session.current_token
       return unless first
 
-      if first.kind.identifier? && first.value == "self?"
-        @session.unsupported(first.span, "self? type syntax is outside the parser slice")
-      end
-      if first.kind.keyword? && first.value == "self"
-        @session.unsupported(first.span, "self type syntax is governed by its existing caller policy")
-      end
       if first.kind.underscore?
         @session.unsupported(first.span, "underscore type syntax is outside the parser slice")
       end

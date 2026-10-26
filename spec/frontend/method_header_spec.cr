@@ -53,7 +53,9 @@ private def method_header_assert_complete(
     parameter.name_span.not_nil!.start_byte.should eq(parameter.span.start_byte)
     restriction = tree.resolve(parameter.children.first)
     expected_type = parameter_types[index]
-    if expected_type.starts_with?("Array(") || expected_type.starts_with?("Hash(")
+    if expected_type == "self"
+      restriction.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    elsif expected_type.starts_with?("Array(") || expected_type.starts_with?("Hash(")
       restriction.kind.to_s.should eq("GenericType")
     else
       restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
@@ -66,6 +68,13 @@ private def method_header_assert_complete(
     result_node = tree.resolve(signature.children.last)
     if expected_result == "self"
       result_node.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    elsif expected_result == "self?"
+      result_node.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+      tree.resolve(result_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    elsif expected_result == "Array(self)"
+      result_node.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      tree.resolve(result_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      tree.resolve(result_node.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
     elsif expected_result.starts_with?("Array(") || expected_result.starts_with?("Hash(")
       result_node.kind.to_s.should eq("GenericType")
     else
@@ -579,25 +588,29 @@ describe "parenthesized nominal method headers" do
     end
   end
 
-  it "keeps self composition and the top-level function result outside the method-result leaf route" do
-    method_header_assert_unsupported("class Box\n  def f(value : Int32) : Array(self)\n    value\n  end\nend\n")
-    method_header_assert_unsupported("class Box\n  def f(value : Int32) : self?\n    value\n  end\nend\n")
-    method_header_assert_unsupported("def f(value : Int32) : self\n  value\nend\n")
+  it "admits Self composition in method and function result type slots" do
+    method_header_assert_complete(
+      "class Box\n  def f(value : Int32) : Array(self)\n    value\n  end\nend\n",
+      "(value : Int32) : Array(self)", ["value"], ["Int32"], "Array(self)"
+    )
+    method_header_assert_complete(
+      "class Box\n  def f(value : Int32) : self?\n    value\n  end\nend\n",
+      "(value : Int32) : self?", ["value"], ["Int32"], "self?"
+    )
+
+    source = "def f(value : Int32) : self\n  value\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    function = tree.nodes.find(&.kind.function_def?).not_nil!
+    signature = tree.resolve(function.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    result_type.value.should eq("self")
+    method_header_text(result, result_type.span).should eq("self")
+
     method_header_assert_unsupported("lib Lib\n  fun f(value : Int32) : self\nend\n")
-  end
-
-  it "requires a receiver-free self result to retain its nominal MethodDef owner" do
-    source = "class Box\n  def f(value : Int32) : self\n    value\n  end\nend\n"
-    parsed = method_header_result(source)
-    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    tree = parsed.tree.not_nil!
-    method = tree.nodes.find(&.kind.method_def?).not_nil!
-    arena, nodes, root = method_header_orphan_method_parts(tree, method)
-
-    error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(parsed.revision, arena, root, nodes)
-    end
-    error.message.not_nil!.should eq("SelfType result requires a receiver-free nominal MethodDef owner")
   end
 
   it "admits a module method with multiline parameters" do
@@ -690,8 +703,11 @@ describe "parenthesized nominal method headers" do
     method_header_text(result, method.span).should eq("def self.f\n    1\n  end")
   end
 
-  it "keeps Self-typed receiver parameters outside this slice" do
-    method_header_assert_unsupported("class Box\n  def self.f(value : self) : Int32\n    value\n  end\nend\n")
+  it "admits a Self-typed receiver parameter in the existing method header" do
+    method_header_assert_complete(
+      "class Box\n  def self.f(value : self) : Int32\n    value\n  end\nend\n",
+      "(value : self) : Int32", ["value"], ["self"], "Int32", true
+    )
   end
 
   it "preserves the ordinary generic parameter and result control" do

@@ -193,7 +193,6 @@ describe "direct self Generic owner guards" do
       {"top-level parameter", "def self.take(values : Array(Int32)) : Int32\n  1\nend\n"},
       {"top-level result", "def self.rows : Array(Int32)\n  1\nend\n"},
       {"ivar", "class Box\n  def self.take(@values : Array(Int32)) : Int32\n    1\n  end\nend\n"},
-      {"self pseudo-type generic argument", "class Box\n  def self.take(values : Array(self)) : Int32\n    1\n  end\nend\n"},
       {"cast target", "class Box\n  def self.take(value : Int32) : Int32\n    value.as?(Array(Int32))\n  end\nend\n"},
     ]
 
@@ -220,6 +219,23 @@ describe "direct self Generic owner guards" do
     union.kind.to_s.should eq("UnionType")
     union.children.map { |ref| receiver_generic_owner_guard_text(parameter_source, parameter_tree.resolve(ref)) }
       .should eq(["Int32", "String"])
+
+    self_parameter_source = "class Box\n  def self.take(values : Array(self)) : Int32\n    1\n  end\nend\n"
+    self_parameter_result = receiver_generic_owner_guard_parse(self_parameter_source, "recursive-self-generic-parameter")
+    self_parameter_result.status.should eq(AdamasV2::ParseStatus::Complete), self_parameter_result.issue.try(&.message)
+    self_parameter_tree = self_parameter_result.tree.not_nil!
+    self_method = self_parameter_tree.nodes.find { |node| node.kind.method_def? && node.name == "take" }.not_nil!
+    self_parameter_tree.resolve(self_method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    self_signature = self_parameter_tree.resolve(self_method.children[1])
+    self_parameter = self_parameter_tree.resolve(self_signature.children.first)
+    self_parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    array_type = self_parameter_tree.resolve(self_parameter.children.first)
+    array_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    self_type = self_parameter_tree.resolve(array_type.children.last)
+    self_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    receiver_generic_owner_guard_text(self_parameter_source, array_type).should eq("Array(self)")
+    receiver_generic_owner_guard_text(self_parameter_source, self_type).should eq("self")
+    self_type.span.validate_for!(self_parameter_result.revision)
 
     result_source = "class Box\n  def self.rows : Array((Int32 | String))\n    1\n  end\nend\n"
     result = receiver_generic_owner_guard_parse(result_source, "recursive-receiver-result")

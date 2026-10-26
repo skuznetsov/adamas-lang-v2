@@ -255,6 +255,11 @@ precedence/atom/postfix duplicate rather than add another context admission
 matrix. Binding state and narrow scanner decisions remain real context;
 native capability remains downstream. Operator Calls should consistently use
 the exact operator-token `name_span` already emitted by nominal arithmetic.
+The shared `def` header also admits contiguous `[]`, `[]=`, and `[]?` names
+with one exact full-spelling `name_span` in receiver-free, `self`, and existing
+visibility-wrapped slots; existing receiver and owner policies still apply.
+Bracket gaps are refused, while qualified receiver definitions remain an
+implementation gap.
 
 **Nominal Include/Extend targets — VERIFIED for parser/source shape.** `Include`
 and `Extend` remain distinct nodes over a shared source-authenticated target
@@ -674,12 +679,17 @@ classification replay and stable-input full/capture gates to be rerun.
 ## Common recursive type grammar
 
 Status: **VERIFIED within measured syntax, source-role, and refusal scope**.
-The recursive type family is `Path`, `GenericType` (ordered positional or
-named type children), `NilableType`, `GroupedType`, `UnionType`, and
-`TupleType`. It is accepted only in grammar-authenticated type slots: function
+The recursive type family is `Path`, `SelfType`, `GenericType` (ordered
+positional or named type children), `NilableType`, `GroupedType`, `UnionType`,
+and `TupleType`. `SelfType` is a source-owned type leaf in the shared grammar,
+so recursive wrappers and the existing function, method, alias, and other
+authenticated type slots can contain it. Expression-value roles remain
+separate, and generic application retains its source-owned Path head. The
+family is accepted only in grammar-authenticated type slots: function
 annotations, Proc formal annotations, nominal method annotations, IVar
-parameter/default and stored-field types, properties and getters, module-alias RHSs, typed locals,
-and typed array/hash literals; each owner's existing slot checks remain in force.
+parameter/default and stored-field types, properties and getters, module-alias
+RHSs, typed locals, and typed array/hash literals; each owner's existing slot
+checks remain in force.
 
 `GenericType` is a type node. `GenericApplication` is an expression node.
 Generic expression composition is **VERIFIED within the tested syntax and
@@ -691,11 +701,12 @@ applications are rejected in type-only slots. Its source-owned Path base,
 positional recursive type arguments, and delimiters remain guarded. The shared
 logical-expression grammar includes `IsA`; its operand and source guards remain
 in force. `NilableCast` still accepts a Path optionally wrapped in
-`NilableType`. Standalone method `self` remains limited to its measured slot.
+`NilableType`.
 
-Recursive `Self`, numeric, splat, and other unimplemented type forms remain
-unsupported; malformed measured forms are rejected. `typeof` has a separate
-shared-grammar contract below.
+Numeric, splat, and other unimplemented type forms remain unsupported;
+malformed measured forms are rejected. Semantic and native support for
+`SelfType` remains unchanged. `typeof` has a separate shared-grammar contract
+below.
 Standalone `GenericType`, `GroupedType`, `UnionType`, and `TupleType` roots
 remain unsupported.
 Nominal/property ownership, typed-local/default value roles, and exact source

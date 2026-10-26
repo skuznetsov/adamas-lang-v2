@@ -144,7 +144,7 @@ module AdamasV2
     def common_type_root? : Bool
       in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf,
-        SyntaxNodeKind::TupleType)
+        SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType)
     end
   end
 

@@ -98,6 +98,11 @@ private def typed_method_block_parameter_type_shape(tree : AdamasV2::SyntaxTree,
   when AdamasV2::SyntaxNodeKind::TypeOf
     operands = node.children.map { |ref| typed_method_block_parameter_type_shape(tree, tree.resolve(ref)) }.join(", ")
     "typeof(#{operands})"
+  when AdamasV2::SyntaxNodeKind::TupleType
+    elements = node.children.map { |ref| typed_method_block_parameter_type_shape(tree, tree.resolve(ref)) }
+    "{#{elements.join(", ")}}"
+  when AdamasV2::SyntaxNodeKind::SelfType
+    "self"
   when AdamasV2::SyntaxNodeKind::Var
     node.name.not_nil!
   else
@@ -115,6 +120,17 @@ private def typed_method_block_parameter_as_implicit_call(node : AdamasV2::Synta
     ([] of AdamasV2::NodeRef),
     AdamasV2::CallForm::Implicit,
     node.span
+  )
+end
+
+private def typed_method_block_parameter_as_self_type(node : AdamasV2::SyntaxNode) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    AdamasV2::SyntaxNodeKind::SelfType,
+    node.span,
+    nil,
+    "self",
+    [] of AdamasV2::NodeRef
   )
 end
 
@@ -155,6 +171,145 @@ private def typed_method_block_parameter_parent_index(tree : AdamasV2::SyntaxTre
 end
 
 describe "typed method block parameters" do
+  it "composes self input and nullable output types in a named callback signature" do
+    source = "class Digest\n  def digest(&callback : self -> self?) : Bytes\n    callback\n  end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "digest-self-input-output")
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "digest" }.not_nil!
+    method.children.size.should eq(2)
+    signature = tree.resolve(method.children.first)
+    formal = signature.children.map { |ref| tree.resolve(ref) }.find(&.kind.method_block_parameter?).not_nil!
+    formal.name.should eq("callback")
+    proc_type = tree.resolve(formal.children.first)
+    proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+    inputs = tree.resolve(proc_type.children.first)
+    inputs.children.size.should eq(1)
+    input = tree.resolve(inputs.children.first)
+    input.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, input.span).should eq("self")
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    output_child = tree.resolve(output.children.first)
+    output_child.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, output_child.span).should eq("self")
+    method_result = tree.resolve(signature.children.last)
+    method_result.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    typed_method_block_parameter_source(tree, method_result.span).should eq("Bytes")
+
+    callback_use_offset = source.rindex("callback").not_nil!.to_i64
+    callback_use = tree.nodes.find { |node| node.span.start_byte == callback_use_offset }.not_nil!
+    callback_use.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    callback_use.name.should eq("callback")
+  end
+
+  it "parses the anonymous Digest callback signature with a self input and omitted Proc output" do
+    source = "class Digest\n  def digest(& : self ->) : Bytes\n    nil\n  end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "digest-anonymous-self-input")
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "digest" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    formal = signature.children.map { |ref| tree.resolve(ref) }.find(&.kind.method_block_parameter?).not_nil!
+    formal.name.should be_nil
+    formal.name_span.should be_nil
+    proc_type = tree.resolve(formal.children.first)
+    proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+    proc_type.children.size.should eq(1)
+    inputs = tree.resolve(proc_type.children.first)
+    inputs.children.size.should eq(1)
+    input = tree.resolve(inputs.children.first)
+    input.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, input.span).should eq("self")
+    typed_method_block_parameter_source(tree, proc_type.span).should eq("self ->")
+    typed_method_block_parameter_source(tree, formal.span).should eq("& : self ->")
+    typed_method_block_parameter_source(tree, tree.resolve(signature.children.last).span).should eq("Bytes")
+  end
+
+  it "keeps self as the common type atom in aliases, tuple/generic slots, and function signatures" do
+    source = "alias SelfAlias = self\ndef free_self(value : {self, Array(self)}) : self\n  nil\nend\n"
+    tree = typed_method_block_parameter_tree(source, "recursive-self-common-type-slots")
+
+    alias_node = tree.nodes.find(&.kind.type_alias?).not_nil!
+    alias_value = tree.resolve(alias_node.children.last)
+    alias_value.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, alias_value.span).should eq("self")
+
+    signature = tree.nodes.find(&.kind.function_signature?).not_nil!
+    parameter = tree.resolve(signature.children.first)
+    tuple = tree.resolve(parameter.children.first)
+    tuple.kind.to_s.should eq("TupleType")
+    tuple.children.size.should eq(2)
+    typed_method_block_parameter_type_shape(tree, tuple).should eq("{self, Array(self)}")
+    direct_self = tree.resolve(tuple.children.first)
+    direct_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, direct_self.span).should eq("self")
+    array = tree.resolve(tuple.children.last)
+    array.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    tree.resolve(array.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    result = tree.resolve(signature.children.last)
+    result.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, result.span).should eq("self")
+
+    tree.nodes.select(&.kind.self_type?).each do |node|
+      node.span.validate_for!(tree.revision)
+      typed_method_block_parameter_source(tree, node.span).should eq("self")
+    end
+  end
+
+  it "rejects a source-matching self value forged into the type-only SelfType role" do
+    source = "def self_value(value : self) : self\n  self\nend\n"
+    tree = typed_method_block_parameter_tree(source, "self-type-role-forgery")
+    self_value = tree.nodes.find { |node| node.kind.var? && node.name == "self" }.not_nil!
+    typed_method_block_parameter_source(tree, self_value.span).should eq("self")
+
+    identity = SyntaxTreeMutationHelpers.rebase_reachable(tree, "self-type-role-valid-rebase") { |node| node }
+    identity.resolve(identity.root).kind.should eq(tree.resolve(tree.root).kind)
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "self-type-role-forged-value") do |node|
+        node.ref == self_value.ref ? typed_method_block_parameter_as_self_type(node) : node
+      end
+    end
+    error.message.should eq("SelfType must occupy an authenticated common type child slot")
+  end
+
+  it "preserves recursive self input and output in a direct-self method callback type" do
+    source = "class CallbackHost\n  def self.valid?(&callback : self -> self?) : Bool\n    callback\n  end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "direct-self-callback-type")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "valid?" }.not_nil!
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    formal = signature.children.map { |ref| tree.resolve(ref) }.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+    inputs = tree.resolve(proc_type.children.first)
+    tree.resolve(inputs.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tree.resolve(output.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+  end
+
+  it "preserves the same self type through a protected direct-self method owner" do
+    source = "class CallbackHost\n  protected def self.valid?(&callback : self -> self?) : Bool\n    callback\n  end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "protected-direct-self-callback-type")
+
+    visibility = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    visibility.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
+    method = tree.resolve(visibility.children.first)
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(method.children[1])
+    formal = signature.children.map { |ref| tree.resolve(ref) }.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+    input = tree.resolve(inputs.children.first)
+    input.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, input.span).should eq("self")
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    output_self = tree.resolve(output.children.first)
+    output_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    typed_method_block_parameter_source(tree, output_self.span).should eq("self")
+  end
+
   it "preserves zero, one, and multiple Proc inputs, optional output, and body binding" do
     fixtures = [
       {
@@ -587,6 +742,13 @@ describe "typed method block parameters" do
         "CallbackAlias",
         AdamasV2::SyntaxNodeKind::Path,
       },
+      {
+        "receiver-free-self",
+        "class CallbackHost\n def run(&callback : self) : Int32\n  callback\n end\nend\n",
+        "callback",
+        "self",
+        AdamasV2::SyntaxNodeKind::SelfType,
+      },
     ] of Tuple(String, String, String?, String, AdamasV2::SyntaxNodeKind)
 
     fixtures.each do |label, source, formal_name, expected_type, expected_kind|
@@ -617,7 +779,7 @@ describe "typed method block parameters" do
         tree.nodes.any? { |node| node.kind.var? && node.name == body_name }.should be_false
       end
 
-      if label.includes?("self")
+      if label == "direct-self-path" || label == "protected-self-path" || label == "module-private-self-path"
         method = tree.nodes.find(&.kind.method_def?).not_nil!
         tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
       end

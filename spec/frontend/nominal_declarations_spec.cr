@@ -831,18 +831,22 @@ private def forged_self_parameter_tree(owner_role : Symbol) : AdamasV2::SyntaxTr
 end
 
 describe AdamasV2::Parser do
-  it "validates Self parameter ownership through the exact nominal method corridor" do
+  it "admits source-owned Self parameters through direct and visibility method members" do
     direct = forged_self_parameter_tree(:direct)
     direct.resolve(direct.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    direct.nodes.any?(&.kind.self_type?).should be_true
 
-    {
-      {:visibility, "SelfType parameter MethodDef must be a direct NominalBody member"},
-      {:clipped_comment, "method parameters require an exact name, restriction, optional source-owned default, and source layout"},
-    }.each do |owner_role, message|
-      expect_raises(ArgumentError, message) do
-        forged_self_parameter_tree(owner_role)
-      end
+    visibility = forged_self_parameter_tree(:visibility)
+    visibility.resolve(visibility.root).kind.should eq(AdamasV2::SyntaxNodeKind::ClassDef)
+    visibility.nodes.any?(&.kind.visibility_modifier?).should be_true
+    visibility.nodes.any?(&.kind.self_type?).should be_true
+
+    error = expect_raises(ArgumentError) do
+      forged_self_parameter_tree(:clipped_comment)
     end
+    error.message.not_nil!.should contain(
+      "method parameters require an exact name, restriction, optional source-owned default, and source layout"
+    )
   end
 
   it "admits ClassVariable reads and direct nominal-body initializers for module, class, and struct" do

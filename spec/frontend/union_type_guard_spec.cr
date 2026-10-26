@@ -1362,13 +1362,13 @@ describe "UnionType/GroupedType ownership guards" do
     )
   end
 
-  it "rejects Self hidden directly under a Union or GroupedType" do
+  it "rejects standalone Self-containing recursive types without an authenticated parent type slot" do
     union_source = "self | Int32"
     union_builder, union = union_type_guard_self_union_root(union_source, "self-union-arm")
     union_type_guard_tree_error(
       union_builder,
       union,
-      "UnionType requires ordered non-Union arms and one exact single-pipe gap between each arm"
+      "SelfType must occupy an authenticated common type child slot"
     )
 
     group_source = "(self)"
@@ -1376,7 +1376,7 @@ describe "UnionType/GroupedType ownership guards" do
     union_type_guard_tree_error(
       group_builder,
       group,
-      "GroupedType requires one type child and exact source-owned parentheses"
+      "SelfType must occupy an authenticated common type child slot"
     )
   end
 

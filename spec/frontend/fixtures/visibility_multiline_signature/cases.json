@@ -153,8 +153,8 @@
       "file": "self_parameter_private.cr",
       "source_bytes": 68,
       "source_sha256": "eef1674a743046d1a444bb84c45634e988590718bfe3cd6d59e4192a36b30a0a",
-      "expected_candidate_status": "unsupported",
-      "provenance": "authored-negative-control"
+      "expected_candidate_status": "complete",
+      "provenance": "authored-common-type-positive-control"
     },
     {
       "id": "untyped_multiline_private",

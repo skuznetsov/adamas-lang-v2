@@ -532,9 +532,22 @@ describe "union owner and composition boundaries" do
     tree.resolve(generic.children.last).kind.to_s.should eq("UnionType")
   end
 
-  it "keeps Self composition outside nominal Union admission" do
+  it "admits SelfType as an arm in a nominal Union parameter slot" do
     source = "class C\n  def f(value : self | Int32)\n  end\nend\n"
-    union_type_syntax_expect_unsupported("nominal_self_union_parameter", source)
+    result = union_type_syntax_result("nominal_self_union_parameter", source)
+    tree = union_type_syntax_complete(result).not_nil!
+    parameter_type = union_type_syntax_assert_parameter_type(tree, source, "value", "MethodParameter", "self | Int32")
+    parameter_type.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    union = union_type_syntax_assert_union(
+      tree,
+      source,
+      "self | Int32",
+      ["self", "Int32"],
+      ["SelfType", "Path"]
+    )
+    union.children.first.should eq(parameter_type.children.first)
+    self_type = tree.resolve(union.children.first)
+    self_type.value.should eq("self")
   end
 
   it "admits a recursive result Union on a receiver-qualified nominal method" do

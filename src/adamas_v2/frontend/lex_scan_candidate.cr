@@ -284,6 +284,7 @@ module AdamasV2
     EmptyTypedArray
     NonemptyArray
     DelimitedListIndex
+    MethodDefinitionName
   end
 
   # How the shared scanner is consumed is independent of parser-owned

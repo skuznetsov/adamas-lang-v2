@@ -89,6 +89,29 @@ describe "method definition operator-name grammar" do
     end
   end
 
+  it "admits contiguous indexer names through the shared method header" do
+    cases = [
+      {"instance-get", "class OperatorMethodNameProbe\n  def [](index : Int32) : Int32\n    index\n  end\nend\n", "[]"},
+      {"instance-set", "class OperatorMethodNameProbe\n  def []=(index : Int32, value : Int32) : Int32\n    value\n  end\nend\n", "[]="},
+      {"instance-predicate", "class OperatorMethodNameProbe\n  def []?(index : Int32) : Bool\n    true\n  end\nend\n", "[]?"},
+      {"self-get", "class OperatorMethodNameProbe\n  def self.[](index : Int32) : Int32\n    index\n  end\nend\n", "[]"},
+      {"protected-module-predicate", "module OperatorMethodNameProbe\n  protected def []?(index : Int32) : Bool\n    true\n  end\nend\n", "[]?"},
+    ]
+
+    cases.each do |label, source, expected_name|
+      result = method_definition_name_parse(source, "indexer-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      definition = result.tree.not_nil!.nodes.find do |node|
+        node.kind.method_def? && node.name == expected_name
+      end.not_nil!
+      definition.name.should eq(expected_name)
+      span = definition.name_span.not_nil!
+      span.validate_for!(result.revision)
+      String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq(expected_name)
+      span.end_byte.should eq(span.start_byte + expected_name.bytesize.to_i64)
+    end
+  end
+
   it "applies the shared === method-name rule across represented header owners" do
     sources = [
       {"module-instance", "module OperatorMethodNameProbe\n  def ===(other : T) : Bool\n    true\n  end\nend\n"},
@@ -149,6 +172,25 @@ describe "method definition operator-name grammar" do
         method_definition_name_tree_with_forgery(result, span, mismatch)
       end
     end
+
+    composite_source = method_definition_name_source("[]?")
+    composite_result = method_definition_name_parse(composite_source, "composite-name-span")
+    composite_result.status.should eq(AdamasV2::ParseStatus::Complete), composite_result.issue.try(&.message)
+    composite_definition = composite_result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
+    composite_span = composite_definition.name_span.not_nil!
+    method_definition_name_tree_with_forgery(composite_result, composite_span)
+
+    shortened = AdamasV2::SourceSpan.new(
+      composite_result.revision,
+      composite_span.start_byte,
+      composite_span.end_byte - 1,
+    )
+    expect_raises(ArgumentError) do
+      method_definition_name_tree_with_forgery(composite_result, shortened)
+    end
+    expect_raises(ArgumentError) do
+      method_definition_name_tree_with_forgery(composite_result, composite_span, "[]")
+    end
   end
 
   it "keeps === expression and malformed spellings outside the method-name slice" do
@@ -178,6 +220,16 @@ describe "method definition operator-name grammar" do
       result.status.complete?.should be_false, name
       result.tree.should be_nil, name
       result.root.should be_nil, name
+    end
+  end
+
+  it "keeps whitespace or comments inside composite brackets outside the name grammar" do
+    ["[ ]", "[\n]", "[# split\n]"].each_with_index do |spelling, index|
+      source = "class OperatorMethodNameProbe\n  def #{spelling} : Int32\n    1\n  end\nend\n"
+      result = method_definition_name_parse(source, "split-indexer-name-#{index}")
+      result.status.complete?.should be_false, spelling
+      result.tree.should be_nil, spelling
+      result.root.should be_nil, spelling
     end
   end
 

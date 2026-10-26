@@ -16,19 +16,21 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,497 examples with
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,507 examples with
 zero failures, errors, or pending examples (natural exit 0). The canonical
 parse-only capture completed naturally as `Stable / Rejected / NotReady`: 285
-units, 265 `Complete` and 20 `Unsupported`. All 263 baseline `Complete` units
-remain `Complete`; `digest/sha256.cr` and `openssl/digest.cr` are newly
-`Complete`. Suite and capture source maps matched before and after (3,104
-inputs); all 343 local and 57 pinned require edges resolved, with 20
-untruncated diagnostics.
+units, 266 `Complete` and 19 `Unsupported`. All 265 baseline `Complete` units
+remain `Complete`; `pinned_crystal_candidate_state.cr` is newly `Complete`.
+Suite and capture source maps matched before and after (3,104 inputs).
+All 343 local and 57 pinned require edges resolved, with 19 untruncated
+diagnostics.
 
-The first remaining diagnostic is pinned `src/digest/digest.cr`, line 42,
-bytes `[1510,1514)`: `self type syntax is governed by its existing caller
-policy`. ProductCompiler and NativeSlice were not invoked, and no `S1` exists.
-Evidence: [suite output](</opt/mldata_ssd/adamas-v2/visibility-super-integrated-20261026-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/visibility-super-integrated-20261026-01/capture/logs/stdout.raw>).
+The first remaining diagnostic is pinned `src/digest/digest.cr`, line 105,
+bytes `[3123,3124)`, at `base64digest(& : self -> _)`: wildcard Proc output is
+supported only for anonymous zero-input method block formals. ProductCompiler
+and NativeSlice were not invoked, and no `S1` exists. Evidence: [suite
+output](</opt/mldata_ssd/adamas-v2/common-definition-type-integrated-20261026-02/suite/logs/stdout.raw>) and [parse-only
+capture](</opt/mldata_ssd/adamas-v2/common-definition-type-integrated-20261026-02/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

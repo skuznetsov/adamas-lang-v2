@@ -1,14 +1,30 @@
 require "./definition_parameter_parser"
 
 module AdamasV2
+  # A definition name may be one lexer token or a parser-authenticated
+  # contiguous composite spelling such as `[]?`.
+  private struct DefinitionNameParts
+    getter kind : LexTokenKind
+    getter value : String
+    getter span : SourceSpan
+    getter composite : Bool
+
+    def initialize(@kind : LexTokenKind, @value : String, @span : SourceSpan, @composite : Bool = false)
+    end
+
+    def composite? : Bool
+      @composite
+    end
+  end
+
   # The unprojected source facts for a complete `def` header. Both root and
   # nominal adapters consume this same header before applying owner policy.
   private struct DefinitionPrefixParts
     getter keyword : ParseToken
     getter receiver : ParseToken?
-    getter name : ParseToken
+    getter name : DefinitionNameParts
 
-    def initialize(@keyword : ParseToken, @receiver : ParseToken?, @name : ParseToken)
+    def initialize(@keyword : ParseToken, @receiver : ParseToken?, @name : DefinitionNameParts)
     end
   end
 
@@ -47,9 +63,7 @@ module AdamasV2
 
     def parse_header(keyword : ParseToken, name_description : String) : DefinitionHeaderParts
       prefix = @session.with_floor_division_tokens do
-        parsed_prefix = parse_prefix(keyword, name_description)
-        @session.consume_item
-        parsed_prefix
+        parse_prefix(keyword, name_description)
       end
       name = prefix.name
       @session.skip_horizontal_and_comments
@@ -78,16 +92,7 @@ module AdamasV2
             end
           end
         end
-        token = @session.current_token
-        if token && token.kind.keyword? && token.value == "self"
-          @session.consume_item
-          result_type = @session.append(SyntaxNodeKind::SelfType, token.span, value: "self")
-          if following = @session.current_token
-            @session.unsupported(following.span, "Self cannot be composed in this type slot") if following.kind.pipe?
-          end
-        else
-          result_type = @expressions.parse_type("definition result", StatementContext::MethodBody)
-        end
+        result_type = @expressions.parse_type("definition result", StatementContext::MethodBody)
         @session.skip_horizontal_and_comments
       end
 
@@ -181,7 +186,9 @@ module AdamasV2
       @session.consume_item
       skip_header_trivia
       receiver : ParseToken? = nil
-      name = @session.current_token
+      name = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
+        @session.current_token
+      end
       unless name
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
@@ -213,17 +220,63 @@ module AdamasV2
         end
         @session.consume_item
         skip_header_trivia
-        name = @session.current_token
+        name = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
+          @session.current_token
+        end
         unless name
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'self.'")
         end
       end
 
-      if name.kind.compound_assignment?
-        @session.reject(name.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator cannot be a method name")
+      parsed_name = parse_definition_name!(name_description)
+      if parsed_name.kind.compound_assignment?
+        @session.reject(parsed_name.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator cannot be a method name")
       end
-      DefinitionPrefixParts.new(keyword, receiver, name)
+      DefinitionPrefixParts.new(keyword, receiver, parsed_name)
+    end
+
+    private def parse_definition_name!(name_description : String) : DefinitionNameParts
+      @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
+        first = @session.current_token
+        unless first
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
+        end
+
+        unless first.kind.left_bracket?
+          @session.consume_item
+          next DefinitionNameParts.new(first.kind, first.value, first.span)
+        end
+
+        @session.consume_item
+        closing = @session.current_token
+        unless closing && closing.kind.right_bracket? && first.span.end_byte == closing.span.start_byte
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "method indexer brackets must be contiguous")
+        end
+        @session.consume_item
+        name_end = closing.span.end_byte
+        spelling = "[]"
+
+        if suffix = @session.current_token
+          if suffix.span.start_byte == closing.span.end_byte && suffix.kind.in?(LexTokenKind::Assign, LexTokenKind::Question)
+            @session.consume_item
+            spelling += suffix.value
+            name_end = suffix.span.end_byte
+          end
+        end
+
+        unless MethodDefinitionNameGrammar.valid_composite_spelling?(spelling)
+          @session.reject(first.span, ParseIssueCode::UnexpectedToken, "unsupported composite method name")
+        end
+        DefinitionNameParts.new(
+          first.kind,
+          spelling,
+          @session.source_span(first.span.start_byte, name_end),
+          composite: true
+        )
+      end
     end
 
     def consume_optional_opening_paren : ParseToken?

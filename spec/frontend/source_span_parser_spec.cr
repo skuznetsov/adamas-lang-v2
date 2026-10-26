@@ -997,39 +997,33 @@ describe "SourceSpan whole-unit syntax contract" do
     observed_receivers.should eq(2)
   end
 
-  it "keeps Self parameter admission to direct receiver-free nominal methods" do
-    admitted = parse_source_span_probe("class A\n  def value(other : self)\n    other\n  end\nend\n")
-    admitted.status.should eq(AdamasV2::ParseStatus::Complete)
-    admitted.tree.not_nil!.nodes.count(&.kind.self_type?).should eq(1)
-
-    self_parameter_and_result = parse_source_span_probe(
-      "class A\n  def value(other : self) : self\n    other\n  end\nend\n"
-    )
-    self_parameter_and_result.status.should eq(AdamasV2::ParseStatus::Complete), self_parameter_and_result.issue.try(&.message)
-    combined_tree = self_parameter_and_result.tree.not_nil!
-    combined_tree.nodes.count(&.kind.self_type?).should eq(2)
-    combined_method = combined_tree.nodes.find(&.kind.method_def?).not_nil!
-    combined_signature = combined_tree.resolve(combined_method.children.first)
-    parameter = combined_tree.resolve(combined_signature.children.first)
-    parameter_self = combined_tree.resolve(parameter.children.first)
-    result_self = combined_tree.resolve(combined_signature.children.last)
-    parameter_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
-    result_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
-    String.new(self_parameter_and_result.revision.bytes[parameter_self.span.start_byte.to_i...parameter_self.span.end_byte.to_i]).should eq("self")
-    String.new(self_parameter_and_result.revision.bytes[result_self.span.start_byte.to_i...result_self.span.end_byte.to_i]).should eq("self")
-
-    unsupported_sources = [
-      "class A\n  def self.value(other : self) : Bool\n    true\n  end\nend\n",
-      "class A\n  def value(@other : self)\n    @other\n  end\nend\n",
-      "class A\n  private def value(other : self)\n    other\n  end\nend\n",
-      "def value(other : self)\n  other\nend\n",
+  it "admits the common Self type in parameter and result slots across existing method owners" do
+    accepted_sources = [
+      {"ordinary method", "class A\n  def value(other : self) : self\n    other\n  end\nend\n", AdamasV2::SyntaxNodeKind::MethodDef, AdamasV2::SyntaxNodeKind::MethodParameter},
+      {"self receiver", "class A\n  def self.value(other : self) : self\n    other\n  end\nend\n", AdamasV2::SyntaxNodeKind::MethodDef, AdamasV2::SyntaxNodeKind::MethodParameter},
+      {"visibility wrapper", "class A\n  private def value(other : self) : self\n    other\n  end\nend\n", AdamasV2::SyntaxNodeKind::MethodDef, AdamasV2::SyntaxNodeKind::MethodParameter},
+      {"ivar parameter", "class A\n  def value(@other : self) : self\n    @other\n  end\nend\n", AdamasV2::SyntaxNodeKind::MethodDef, AdamasV2::SyntaxNodeKind::InstanceVariableParameter},
+      {"top-level function", "def value(other : self) : self\n  other\nend\n", AdamasV2::SyntaxNodeKind::FunctionDef, AdamasV2::SyntaxNodeKind::Parameter},
     ]
-    unsupported_sources.each do |source|
+    accepted_sources.each do |label, source, owner_kind, formal_kind|
       result = parse_source_span_probe(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), source
-      result.tree.should be_nil
-      result.root.should be_nil
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      tree.nodes.count(&.kind.self_type?).should eq(2), label
+      owner = tree.nodes.find { |node| node.kind == owner_kind }.not_nil!
+      signature_kind = owner_kind == AdamasV2::SyntaxNodeKind::FunctionDef ? AdamasV2::SyntaxNodeKind::FunctionSignature : AdamasV2::SyntaxNodeKind::MethodSignature
+      signature = tree.resolve(owner.children.find { |ref| tree.resolve(ref).kind == signature_kind }.not_nil!)
+      signature.children.size.should eq(2), label
+      formal = tree.resolve(signature.children.first)
+      formal.kind.should eq(formal_kind), label
+      tree.resolve(formal.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType), label
+      tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::SelfType), label
+      self_nodes = tree.nodes.select(&.kind.self_type?)
+      self_nodes.size.should eq(2), label
+      self_nodes.each do |self_type|
+        self_type.span.validate_for!(result.revision)
+        String.new(result.revision.bytes[self_type.span.start_byte.to_i...self_type.span.end_byte.to_i]).should eq("self"), label
+      end
     end
 
     private_path_control = parse_source_span_probe("class A\n  private def value(other : Int32)\n    other\n  end\nend\n")

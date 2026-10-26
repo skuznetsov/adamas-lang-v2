@@ -417,7 +417,7 @@ describe "shared definition headers" do
     nominal_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
   end
 
-  it "preserves direct nominal Self parameters and refuses root or visibility-wrapped owners" do
+  it "admits Self parameter types through the existing direct and visibility header routes" do
     direct_source = "class Box\n  def copy(value : self)\n    value\n  end\nend\n"
     direct = common_definition_header_parse(direct_source, "direct-nominal-self-parameter")
     direct.status.should eq(AdamasV2::ParseStatus::Complete), direct.issue.try(&.message)
@@ -431,22 +431,30 @@ describe "shared definition headers" do
       AdamasV2::SyntaxNodeKind::NominalBody
     )
 
-    unsupported_sources = [
+    admitted_sources = [
       {"root", "private def copy(value : self)\n  value\nend\n"},
       {"nominal-visibility", "class Box\n  private def copy(value : self)\n    value\n  end\nend\n"},
     ]
-    unsupported_sources.each do |label, source|
+    admitted_sources.each do |label, source|
       result = common_definition_header_parse(source, "self-parameter-#{label}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      expected_message = if label == "root"
-                           "root visibility method header form"
-                         else
-                           "Self parameter requires a direct NominalBody"
-                         end
-      result.issue.not_nil!.message.should contain(expected_message)
-      result.tree.should be_nil
-      result.root.should be_nil
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "copy" }.not_nil!
+      signature = tree.resolve(method.children.first)
+      parameter = tree.resolve(signature.children.first)
+      restriction = tree.resolve(parameter.children.first)
+      restriction.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+      common_definition_header_assert_span(
+        result, restriction.span, source.index("self").not_nil!.to_i64, "self"
+      )
+
+      if label == "root"
+        tree.resolve(tree.root).kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+      else
+        tree.nodes.any? do |node|
+          node.kind.visibility_modifier? && node.children.first? == method.ref
+        end.should be_true
+      end
     end
   end
 
@@ -456,22 +464,35 @@ describe "shared definition headers" do
       {"instance-variable", "private def initialize(@value : Int32)\nend\n"},
       {"keyword-separator", "private def copy(*, value : Int32)\n  value\nend\n"},
       {"block-parameter", "private def copy(&callback : -> NodeRef)\n  callback\nend\n"},
-      {"self-result", "private def copy : self\n  nil\nend\n"},
     ]
 
     cases.each do |label, source|
       result = common_definition_header_parse(source, "root-visibility-unprojectable-#{label}")
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
       result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      expected_message = if label == "self-result"
-                           "Self result requires a nominal MethodDef owner"
-                         else
-                           "root visibility method header form"
-                         end
-      result.issue.not_nil!.message.should contain(expected_message)
+      result.issue.not_nil!.message.should contain("root visibility method header form")
       result.tree.should be_nil
       result.root.should be_nil
     end
+  end
+
+  it "admits a source-authenticated Self result in a root visibility method" do
+    source = "private def copy : self\n  nil\nend\n"
+    result = common_definition_header_parse(source, "root-visibility-self-result")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    wrapper = tree.resolve(tree.root)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::VisibilityModifier)
+    method = tree.resolve(wrapper.children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    common_definition_header_assert_span(
+      result, result_type.span, source.index("self").not_nil!.to_i64, "self"
+    )
   end
 
   it "keeps the fully typed root FunctionDef and scalar lowering shape" do

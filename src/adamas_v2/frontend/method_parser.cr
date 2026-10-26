@@ -86,7 +86,7 @@ module AdamasV2
       visibility_wrapped : Bool,
       allow_abstract_receiver : Bool = false,
       allow_typed_receiver_block_parameter : Bool = false,
-    ) : Tuple(DefinitionHeaderParts, ParseToken, NodeRef?, NodeRef)
+    ) : Tuple(DefinitionHeaderParts, DefinitionNameParts, NodeRef?, NodeRef)
       header = @definitions.parse_header(keyword, "method name")
       prefix = header.prefix
       name = prefix.name
@@ -100,7 +100,7 @@ module AdamasV2
       if prefix.receiver && context.top_level? && !allow_abstract_receiver
         @session.unsupported(prefix.receiver.not_nil!.span, "root receiver-qualified definitions are outside the parser slice")
       end
-      refuse_unprojectable_header_parts!(header, context, visibility_wrapped)
+      refuse_unprojectable_header_parts!(header, context)
       if refusal = @definitions.method_signature_layout_refusal(header)
         @session.unsupported(refusal[0], refusal[1])
       end
@@ -144,41 +144,21 @@ module AdamasV2
     private def refuse_unprojectable_header_parts!(
       header : DefinitionHeaderParts,
       context : StatementContext,
-      visibility_wrapped : Bool,
     ) : Nil
       if context.top_level?
         if parameter = header.parameters.find { |candidate| root_visibility_projection_excludes?(candidate) }
           evidence = parameter.external_name_token.try(&.span) ||
-                     (self_type_parameter?(parameter) ? parameter.restriction.try { |ref| @session.span_for(ref) } : nil) ||
                      parameter.name_token.try(&.span) ||
                      parameter.special_node.try { |ref| @session.span_for(ref) } ||
                      parameter.restriction.try { |ref| @session.span_for(ref) } || @session.eof_span
           @session.unsupported(evidence, "root visibility method header form requires a nominal MethodDef owner")
-        end
-        if result = header.result_type
-          if @session.node_for(result).kind.self_type?
-            @session.unsupported(@session.span_for(result), "Self result requires a nominal MethodDef owner")
-          end
-        end
-      elsif context.nominal_body? && visibility_wrapped
-        if parameter = header.parameters.find { |candidate| self_type_parameter?(candidate) }
-          evidence = @session.span_for(parameter.restriction.not_nil!)
-          @session.unsupported(evidence, "Self parameter requires a direct NominalBody MethodDef owner")
         end
       end
     end
 
     private def root_visibility_projection_excludes?(parameter : DefinitionParameterParts) : Bool
       !parameter.external_name_token.nil? || parameter.instance_variable ||
-        !parameter.special_node.nil? || self_type_parameter?(parameter)
-    end
-
-    private def self_type_parameter?(parameter : DefinitionParameterParts) : Bool
-      if restriction = parameter.restriction
-        @session.node_for(restriction).kind.self_type?
-      else
-        false
-      end
+        !parameter.special_node.nil?
     end
 
     private def project_method_parameter(parameter : DefinitionParameterParts) : NodeRef
@@ -216,7 +196,7 @@ module AdamasV2
       return false if parameter.special_node || parameter.instance_variable
 
       if restriction = parameter.restriction
-        !@session.node_for(restriction).kind.self_type? && type_node?(restriction)
+        type_node?(restriction)
       else
         true
       end
@@ -234,7 +214,7 @@ module AdamasV2
 
     private def parse_method_definition(
       keyword : ParseToken,
-      name : ParseToken,
+      name : DefinitionNameParts,
       receiver : NodeRef?,
       signature : NodeRef,
       statements : StatementContinuation,
@@ -289,15 +269,15 @@ module AdamasV2
       segment.kind.path_segment? && segment.name == "Int32"
     end
 
-    private def method_name_token?(token : ParseToken) : Bool
-      token.kind.identifier? || ContextualNameGrammar.definition_keyword_name?(token.kind, token.value) ||
-        MethodDefinitionNameGrammar.matches_token?(token.kind, token.value)
+    private def method_name_token?(name : DefinitionNameParts) : Bool
+      return MethodDefinitionNameGrammar.valid_composite_spelling?(name.value) if name.composite?
+
+      name.kind.identifier? || ContextualNameGrammar.definition_keyword_name?(name.kind, name.value) ||
+        MethodDefinitionNameGrammar.matches_token?(name.kind, name.value)
     end
 
     private def type_node?(ref : NodeRef) : Bool
-      @session.node_for(ref).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-        SyntaxNodeKind::TupleType)
+      @session.node_for(ref).kind.common_type_root?
     end
 
     private def parse_method_body(statements : StatementContinuation, slot : StatementSlot) : StatementSequence

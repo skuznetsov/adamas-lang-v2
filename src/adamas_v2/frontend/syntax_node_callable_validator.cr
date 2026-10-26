@@ -86,11 +86,7 @@ module AdamasV2
         restriction = first unless first.try(&.kind.parameter_default?)
         default = children.find { |child| child.kind.parameter_default? }
         valid_restriction = if restriction
-                              if node.kind.method_parameter?
-                                restriction.kind.self_type? || type_node?(restriction.kind)
-                              else
-                                type_node?(restriction.kind)
-                              end
+                              type_node?(restriction.kind)
                             else
                               node.kind.method_parameter?
                             end
@@ -159,7 +155,8 @@ module AdamasV2
     end
 
     private def valid_method_definition_name?(name : String) : Bool
-      MethodDefinitionNameGrammar.valid_operator_spelling?(name) || @layout.valid_identifier_spelling?(name)
+      MethodDefinitionNameGrammar.valid_operator_spelling?(name) ||
+        MethodDefinitionNameGrammar.valid_composite_spelling?(name) || @layout.valid_identifier_spelling?(name)
     end
 
     private def valid_abstract_method_definition_layout?(
@@ -356,7 +353,7 @@ module AdamasV2
     end
 
     private def method_result_type?(kind : SyntaxNodeKind) : Bool
-      kind.self_type? || type_node?(kind)
+      type_node?(kind)
     end
 
     private def valid_required_default_order?(parameters : Array(MethodParameterFact)) : Bool

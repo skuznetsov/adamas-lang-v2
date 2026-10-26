@@ -81,6 +81,10 @@ private def module_alias_syntax_assert_complete_alias(
   if expected_rhs_kind == "Path"
     expected_arms.should be_empty, key
     module_alias_syntax_assert_path(tree, source, rhs.ref, expected_rhs_text, key)
+  elsif expected_rhs_kind == "SelfType"
+    expected_arms.should be_empty, key
+    rhs.children.should be_empty, key
+    rhs.value.should eq("self"), key
   else
     expected_rhs_kind.should eq("UnionType"), key
     rhs.children.size.should eq(expected_arms.size), key
@@ -135,6 +139,11 @@ describe "direct ModuleDef type-alias syntax" do
       "LocalRequireTarget | LocalRequirePathFailure",
       ["LocalRequireTarget", "LocalRequirePathFailure"]
     )
+  end
+
+  it "admits a source-owned SelfType as a common TypeAlias RHS" do
+    source = "module AliasOwner\n  alias Local = self\nend\n"
+    module_alias_syntax_assert_complete_alias(source, "self_type_rhs", "Local", "SelfType", "self")
   end
 
   it "keeps a TypeAlias direct and ordered between sibling class declarations" do
@@ -407,7 +416,6 @@ describe "direct ModuleDef type-alias syntax" do
     cases = [
       {"qualified_name", "module AliasOwner\n  alias Nested::Local = Path\nend\n"},
       {"absolute_name", "module AliasOwner\n  alias ::Local = Path\nend\n"},
-      {"self_rhs", "module AliasOwner\n  alias Local = self\nend\n"},
       {"double_pipe_rhs", "module AliasOwner\n  alias Local = Path || String\nend\n"},
       {"triple_pipe_rhs", "module AliasOwner\n  alias Local = Path ||| String\nend\n"},
     ]

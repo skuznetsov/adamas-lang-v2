@@ -57,8 +57,7 @@ module AdamasV2
         build_root_method(open, name, header)
       else
         evidence = header.result_colon.try(&.span) || header.parameters.find do |parameter|
-          parameter.external_name_token || parameter.special_node || parameter.instance_variable ||
-            parameter.restriction.try { |ref| @session.node_for(ref).kind.self_type? }
+          parameter.external_name_token || parameter.special_node || parameter.instance_variable
         end.try(&.name_token).try(&.span) || @session.current_item.try(&.span) || @session.eof_span
         @session.unsupported(evidence, "root definition header has no supported AST projection")
       end
@@ -67,10 +66,8 @@ module AdamasV2
     private def root_method_projection_supported?(header : DefinitionHeaderParts) : Bool
       return false if header.prefix.receiver
       return false if header.parameters.any? do |parameter|
-                        parameter.special_node || parameter.external_name_token || parameter.instance_variable ||
-                        parameter.restriction.try { |ref| @session.node_for(ref).kind.self_type? }
+                        parameter.special_node || parameter.external_name_token || parameter.instance_variable
                       end
-      return false if header.result_type.try { |ref| @session.node_for(ref).kind.self_type? }
 
       layout = SyntaxSourceLayout.new(@session.revision)
       if !layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte) &&
@@ -80,7 +77,7 @@ module AdamasV2
       true
     end
 
-    private def build_typed_function(open : ParseToken, name : ParseToken, header : DefinitionHeaderParts) : NodeRef
+    private def build_typed_function(open : ParseToken, name : DefinitionNameParts, header : DefinitionHeaderParts) : NodeRef
       opening = header.opening.not_nil!
       return_type = header.result_type.not_nil!
       parameter_nodes = header.parameters.map do |parameter|
@@ -102,7 +99,7 @@ module AdamasV2
       finish_root_callable(open, name, signature, SyntaxNodeKind::FunctionBody, function_definition: true)
     end
 
-    private def build_root_method(open : ParseToken, name : ParseToken, header : DefinitionHeaderParts) : NodeRef
+    private def build_root_method(open : ParseToken, name : DefinitionNameParts, header : DefinitionHeaderParts) : NodeRef
       parameters = header.parameters.map do |parameter|
         name_token = parameter.name_token.not_nil!
         parameter_end = if default = parameter.default_value
@@ -136,7 +133,7 @@ module AdamasV2
 
     private def finish_root_callable(
       open : ParseToken,
-      name : ParseToken,
+      name : DefinitionNameParts,
       signature : NodeRef,
       body_kind : SyntaxNodeKind,
       function_definition : Bool,
@@ -189,9 +186,7 @@ module AdamasV2
     end
 
     private def type_node?(ref : NodeRef) : Bool
-      @session.node_for(ref).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-        SyntaxNodeKind::TupleType)
+      @session.node_for(ref).kind.common_type_root?
     end
   end
 end

@@ -182,7 +182,7 @@ module AdamasV2
         if legacy_projection_interpolation_punctuation? ||
            @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
            @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
-           @context.base_decision.delimited_list_index?
+           @context.base_decision.delimited_list_index? || @context.base_decision.method_definition_name?
           add_token(LexTokenKind::LeftBracket, "[", @position, @position + 1)
           @position += 1
         else
@@ -192,7 +192,8 @@ module AdamasV2
         if legacy_projection_interpolation_punctuation? ||
            @context.base_decision.index_read? || @context.base_decision.empty_typed_hash? ||
            @context.base_decision.empty_typed_array? || @context.base_decision.nonempty_array? ||
-           @context.type_syntax? || @context.base_decision.delimited_list_index?
+           @context.type_syntax? || @context.base_decision.delimited_list_index? ||
+           @context.base_decision.method_definition_name?
           add_token(LexTokenKind::RightBracket, "]", @position, @position + 1)
           @position += 1
         else
@@ -573,7 +574,8 @@ module AdamasV2
 
     private def question_token_context? : Bool
       decision = @context.base_decision
-      @context.type_syntax? || decision.delimited_list_index? || ternary_delimiters_active? ||
+      @context.type_syntax? || decision.delimited_list_index? || decision.method_definition_name? ||
+        ternary_delimiters_active? ||
         ((decision.index_read? || decision.empty_typed_hash? || decision.nonempty_array?) &&
           @position > 0 && @bytes[@position - 1] == 0x5d_u8)
     end
@@ -1311,15 +1313,19 @@ module AdamasV2
         @position += width
       end
 
+      self_type_nilability_suffix = @context.type_syntax? && @position < @bytes.size &&
+                                    @bytes[@position] == 0x3f_u8 && source_text(start, @position) == "self"
       if @position < @bytes.size && @bytes[@position].in?(0x3f_u8, 0x21_u8) &&
-         !(@position + 1 < @bytes.size && @bytes[@position + 1] == 0x3d_u8)
+         !(@position + 1 < @bytes.size && @bytes[@position + 1] == 0x3d_u8) &&
+         !self_type_nilability_suffix
         @position += 1
       end
 
       value = source_text(start, @position)
       kind = if value == "_"
                LexTokenKind::Underscore
-             elsif LexerKeywords::KEYWORDS.includes?(value) && !identifier_part_or_end_at?(@position)
+             elsif LexerKeywords::KEYWORDS.includes?(value) &&
+                   (!identifier_part_or_end_at?(@position) || self_type_nilability_suffix)
                LexTokenKind::Keyword
              else
                LexTokenKind::Identifier

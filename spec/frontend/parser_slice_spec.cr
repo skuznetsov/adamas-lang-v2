@@ -760,13 +760,13 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "represents typeof types while keeping self? and underscore types tree-free" do
+  it "represents typeof and nullable self types while keeping underscore types tree-free" do
     typeof_result = parser_slice_result("def deferred(value : typeof(1)) : Int32\n  value\nend\n")
     typeof_result.status.should eq(AdamasV2::ParseStatus::Complete), typeof_result.issue.try(&.message)
     typeof_result.issue.should be_nil
     typeof_tree = typeof_result.tree.not_nil!
     function = typeof_tree.resolve(typeof_tree.root)
-    function.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
     signature = typeof_tree.resolve(function.children.first)
     parameter = typeof_tree.resolve(signature.children.first)
     parameter_type = typeof_tree.resolve(parameter.children.first)
@@ -774,18 +774,28 @@ describe AdamasV2::Parser do
     parameter_type.children.size.should eq(1)
     typeof_tree.resolve(parameter_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
 
-    sources = {
-      "def deferred(value : self?) : Int32\n  value\nend\n",
-      "def deferred(value : _) : Int32\n  value\nend\n",
-    }
+    self_source = "def deferred(value : self?) : Int32\n  value\nend\n"
+    self_result = parser_slice_result(self_source)
+    self_result.status.should eq(AdamasV2::ParseStatus::Complete), self_result.issue.try(&.message)
+    self_tree = self_result.tree.not_nil!
+    self_function = self_tree.resolve(self_tree.root)
+    self_function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    self_signature = self_tree.resolve(self_function.children.first)
+    self_parameter = self_tree.resolve(self_signature.children.first)
+    self_type = self_tree.resolve(self_parameter.children.first)
+    self_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    parser_span_text(self_type.span, self_result.revision).should eq("self?")
+    self_type.children.size.should eq(1)
+    self_leaf = self_tree.resolve(self_type.children.first)
+    self_leaf.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    self_leaf.value.should eq("self")
+    parser_span_text(self_leaf.span, self_result.revision).should eq("self")
 
-    sources.each do |source|
-      result = parser_slice_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-      result.root.should be_nil
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    end
+    underscore_result = parser_slice_result("def deferred(value : _) : Int32\n  value\nend\n")
+    underscore_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    underscore_result.tree.should be_nil
+    underscore_result.root.should be_nil
+    underscore_result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
   end
 
   it "admits zero-arity and same-line definitions, and represents empty bodies without placeholders" do
