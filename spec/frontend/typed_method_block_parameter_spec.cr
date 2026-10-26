@@ -34,6 +34,15 @@ module AdamasV2
     input = SyntaxNodeShapeInput.new(revision, node, [] of SyntaxNode, [] of SyntaxNode)
     MethodBlockParameterShapeValidator.new(revision).validate!(input)
   end
+
+  def self.typed_method_block_parameter_validate_proc_type_shape_for_spec!(
+    revision : SourceRevision,
+    node : SyntaxNode,
+    children : Array(SyntaxNode),
+  ) : Nil
+    input = SyntaxNodeShapeInput.new(revision, node, children, children)
+    MethodBlockParameterShapeValidator.new(revision).validate!(input)
+  end
 end
 
 private def typed_method_block_parameter_parse(source : String, label : String) : AdamasV2::ParseResult
@@ -217,6 +226,134 @@ describe "typed method block parameters" do
     end
   end
 
+  it "admits omitted outputs for zero through three inputs on named and anonymous formals" do
+    formals = [
+      {"named", "&callback : ", "callback"},
+      {"anonymous", "& : ", nil},
+    ] of Tuple(String, String, String?)
+    input_shapes = [
+      {"zero", [] of String},
+      {"one-int32", ["Int32"]},
+      {"one-generic", ["T"]},
+      {"two", ["Int32", "T"]},
+      {"three", ["Int32", "T", "String"]},
+    ] of Tuple(String, Array(String))
+    outputs = [
+      {"omitted", nil},
+      {"explicit-nil", "Nil"},
+      {"explicit-generic", "T"},
+    ] of Tuple(String, String?)
+
+    row_index = 0
+    formals.each do |formal_label, formal_source, formal_name|
+      input_shapes.each do |input_label, expected_inputs|
+        outputs.each do |output_label, expected_output|
+          label = "#{formal_label}-#{input_label}-#{output_label}"
+          method_name = "method_#{row_index}"
+          proc_source = expected_inputs.empty? ? "->" : "#{expected_inputs.join(", ")} ->"
+          proc_source += " #{expected_output}" if expected_output
+          source = "class CallbackHost\n def #{method_name}(#{formal_source}#{proc_source}) : Nil\n  callback\n end\nend\n"
+          tree = typed_method_block_parameter_tree(source, "omitted-output-#{label}")
+
+          method = tree.nodes.find { |node| node.kind.method_def? && node.name == method_name }.not_nil!
+          method.children.size.should eq(2)
+          signature = tree.resolve(method.children.first)
+          signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+          signature_children = signature.children.map { |ref| tree.resolve(ref) }
+          formal = signature_children.find(&.kind.method_block_parameter?).not_nil!
+          formal.name.should eq(formal_name)
+          typed_method_block_parameter_source(tree, formal.span).should eq("#{formal_source}#{proc_source}")
+          if formal_name
+            formal.name_span.should_not be_nil
+            typed_method_block_parameter_source(tree, formal.name_span.not_nil!).should eq(formal_name)
+          else
+            formal.name_span.should be_nil
+          end
+
+          proc_type = tree.resolve(formal.children.first)
+          proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+          typed_method_block_parameter_source(tree, proc_type.header_span.not_nil!).should eq("->")
+          inputs = tree.resolve(proc_type.children.first)
+          inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+          input_texts = inputs.children.map { |ref| typed_method_block_parameter_source(tree, tree.resolve(ref).span) }
+          input_texts.should eq(expected_inputs)
+          if expected_inputs.empty?
+            inputs.children.should be_empty
+            inputs.span.start_byte.should eq(proc_type.header_span.not_nil!.start_byte)
+            inputs.span.end_byte.should eq(proc_type.header_span.not_nil!.start_byte)
+          else
+            typed_method_block_parameter_source(tree, inputs.span).should eq(expected_inputs.join(", "))
+          end
+
+          if expected_output
+            proc_type.children.size.should eq(2)
+            output = tree.resolve(proc_type.children.last)
+            typed_method_block_parameter_source(tree, output.span).should eq(expected_output)
+          else
+            proc_type.children.size.should eq(1)
+          end
+
+          signature_children.last.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+          typed_method_block_parameter_source(tree, signature_children.last.span).should eq("Nil")
+          body_offset = source.rindex("callback").not_nil!.to_i64
+          body_reference = tree.nodes.find { |node| node.span.start_byte == body_offset }.not_nil!
+          if formal_name
+            body_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+            body_reference.name.should eq(formal_name)
+          else
+            body_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+            body_reference.name.should eq("callback")
+            body_reference.call_form.should eq(AdamasV2::CallForm::Implicit)
+          end
+          row_index += 1
+        end
+      end
+    end
+  end
+
+  it "keeps a zero-input omitted Proc span anchored at its arrow before the method result" do
+    source = "class CallbackHost\n def invoke(&callback :  ->) : Nil\n  callback\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "zero-input-omitted-output-span")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    formal = signature.children.map { |ref| tree.resolve(ref) }.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+    method_result = tree.resolve(signature.children.last)
+    arrow = proc_type.header_span.not_nil!
+
+    inputs.children.should be_empty
+    inputs.span.start_byte.should eq(arrow.start_byte)
+    inputs.span.end_byte.should eq(arrow.start_byte)
+    proc_type.children.size.should eq(1)
+    proc_type.span.end_byte.should eq(arrow.end_byte)
+    typed_method_block_parameter_source(tree, method_result.span).should eq("Nil")
+
+    stolen_proc_span = AdamasV2::SourceSpan.new(tree.revision, proc_type.span.start_byte, method_result.span.end_byte)
+    stolen_formal_span = AdamasV2::SourceSpan.new(tree.revision, formal.span.start_byte, method_result.span.end_byte)
+    stolen_proc_type = typed_method_block_parameter_copy(proc_type, span: stolen_proc_span)
+    error = expect_raises(ArgumentError) do
+      AdamasV2.typed_method_block_parameter_validate_proc_type_shape_for_spec!(
+        tree.revision,
+        stolen_proc_type,
+        proc_type.children.map { |ref| tree.resolve(ref) },
+      )
+    end
+    error.message.not_nil!.should eq("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "zero-input-omitted-output-steals-result") do |node|
+        if node.ref == formal.ref
+          typed_method_block_parameter_copy(node, span: stolen_formal_span)
+        elsif node.ref == proc_type.ref
+          typed_method_block_parameter_copy(node, span: stolen_proc_span)
+        else
+          node
+        end
+      end
+    end
+  end
+
   it "keeps the formal scoped to its method under Module and Struct owners" do
     owners = [
       {"module", "module CallbackHost\n", "end\n"},
@@ -246,10 +383,8 @@ describe "typed method block parameters" do
       {"untyped", "class CallbackHost\n def run(&callback) : Int32\n  1\n end\nend\n"},
       {"spaced-marker", "class CallbackHost\n def run(& callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"default", "class CallbackHost\n def run(&callback : -> NodeRef = nil) : Int32\n  1\n end\nend\n"},
-      {"empty-input-empty-output", "class CallbackHost\n def run(&callback : ->) : Int32\n  1\n end\nend\n"},
       {"bare-type-restriction", "class CallbackHost\n def run(&callback : NodeRef) : Int32\n  1\n end\nend\n"},
       {"bare-type-restriction-trailing-comma", "class CallbackHost\n def run(&callback : NodeRef,) : Int32\n  1\n end\nend\n"},
-      {"multiple-inputs-omitted-output", "class CallbackHost\n def run(&callback : StatementContext, NodeRef ->) : Int32\n  1\n end\nend\n"},
       {"composed-input", "class CallbackHost\n def run(&callback : NodeRef? -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"composed-output", "class CallbackHost\n def run(&callback : NodeRef -> Array(NodeRef)) : Int32\n  1\n end\nend\n"},
       {"receiver-qualified", "class CallbackHost\n def self.run(&callback : -> NodeRef) : Int32\n  1\n end\nend\n"},

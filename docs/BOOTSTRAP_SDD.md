@@ -18,34 +18,38 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. The pinned Crystal 1.21.1
-unfiltered suite passed 4,303 examples with zero failures, errors, or pending
-examples (natural exit 0; 311.541 seconds). The parse-only census completed as
+unfiltered suite passed 4,305 examples with zero failures, errors, or pending
+examples (natural exit 0; 336.093 seconds). The parse-only census completed as
 `Stable / Rejected / NotReady`: 277 units, 218 `Complete`, and 59
-`Unsupported` (natural exit 0; 22.466 seconds); all 319 local and 39 pinned
-require edges resolved. All 216 prior `Complete` units remain `Complete` (213
-with identical source and 3 with changed source: `case_parser.cr`,
-`function_definition_parser.cr`, and `statement_membership_index.cr`). No
-units were added or removed. Two prior `Unsupported` units became `Complete`:
-`frontend/exception_clause_parser.cr` and
-`frontend/lex_macro_template_scanner.cr`. Suite, capture, and root live source
-maps match (3,102 rows), tool identities are unchanged, all 277 live unit
-hashes were verified, and all 59 diagnostics are untruncated. The pinned
-formatter check passed on all 7 changed Crystal files, with all 7 final file
-identities matching. The first remaining diagnostic is in pinned
-`src/set.cr`, bytes [4331,4333): omitted Proc output is measured only for
-one-input method block types, at `def each(& : T ->) : Nil`. The census did not
-invoke ProductCompiler or NativeSlice and does not establish full source
-closure, native compilation, or an `S1` artifact.
+`Unsupported` (natural exit 0; 23.993 seconds); all 319 local and 39 pinned
+require edges resolved. All 218 prior `Complete` units remain `Complete` (216
+with identical source and 2 with changed source:
+`method_block_parameter_parser.cr` and
+`method_block_parameter_validator.cr`). No units were added or removed, and no
+unit outcome changed or new `Complete` unit was added. Suite, capture, and root
+live source maps match (3,102 rows), tool identities are unchanged, all 277
+live unit hashes were verified, and all 59 diagnostics are untruncated. The
+pinned formatter check passed on exactly three changed Crystal paths:
+`method_block_parameter_parser.cr`, `method_block_parameter_validator.cr`, and
+`typed_method_block_parameter_spec.cr`; their hashes were unchanged by the
+check. The first remaining diagnostic is pinned `src/set.cr` bytes
+[8634,13436), with message `source suffix is outside the parser slice`; the
+span begins at Pin line 356, `def ===(object : T) : Bool`. This records the
+frontier without assigning a cause to that suffix. The census did not invoke
+ProductCompiler or NativeSlice and does not establish full source closure,
+native compilation, or an `S1` artifact.
 
 The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/case-multiassign-final-run-20261025-02/suite/logs/stdout.raw>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/case-multiassign-final-run-20261025-02/capture/logs/stdout.raw>),
-[capture source map](</opt/mldata_ssd/adamas-v2/case-multiassign-final-run-20261025-02/capture/sources-after.tsv>),
-[tool identities](</opt/mldata_ssd/adamas-v2/case-multiassign-final-run-20261025-02/capture/tools-after.json>),
-and formatter [argv](</opt/mldata_ssd/adamas-v2/case-multiassign-final-format-20261025-04/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/case-multiassign-final-format-20261025-04/status.txt>).
+Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/suite/logs/completion.json>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/capture/sources-after.tsv>),
+[tool identities](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/capture/tools-after.json>),
+and formatter [argv](</opt/mldata_ssd/adamas-v2/method-block-proc-final-format-20261025-01/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/method-block-proc-final-format-20261025-01/status.txt>).
 
 ## Stage vocabulary and invariant inputs
 

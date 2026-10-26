@@ -152,14 +152,6 @@ module AdamasV2
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block Proc type")
       end
 
-      if output_ref.nil?
-        unless name && input_refs.size == 1
-          @session.unsupported(arrow.span, "omitted Proc output is measured only for one-input method block types")
-        end
-      end
-      if input_refs.empty? && output_ref.nil?
-        @session.unsupported(arrow.span, "zero-input method block Proc types require an explicit output")
-      end
       if output_ref
         output_end = @session.span_for(output_ref.not_nil!).end_byte
         @session.skip_horizontal_and_comments

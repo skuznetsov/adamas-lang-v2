@@ -82,12 +82,8 @@ module AdamasV2
              arrow.end_byte == arrow.start_byte + 2 && node.span.start_byte == inputs.span.start_byte &&
              inputs.span.end_byte <= arrow.start_byte && horizontal_only?(inputs.span.end_byte, arrow.start_byte) &&
              (!inputs.children.empty? || inputs.span.start_byte == arrow.start_byte && inputs.span.end_byte == arrow.start_byte) &&
-             (output ? horizontal_only?(arrow.end_byte, output.span.start_byte) && node.span.end_byte == output.span.end_byte : node.span.end_byte == arrow.end_byte) &&
-             !(inputs.children.empty? && output.nil?)
+             (output ? horizontal_only?(arrow.end_byte, output.span.start_byte) && node.span.end_byte == output.span.end_byte : node.span.end_byte == arrow.end_byte)
         raise ArgumentError.new("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
-      end
-      if output.nil? && inputs.children.size != 1
-        raise ArgumentError.new("omitted ProcType output requires exactly one input")
       end
       if output && output.kind.wildcard_type? && !inputs.children.empty?
         raise ArgumentError.new("WildcardType Proc output requires zero Proc inputs")
