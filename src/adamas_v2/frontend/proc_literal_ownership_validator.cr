@@ -596,6 +596,14 @@ module AdamasV2
         when .var?
           return false unless node.children.empty? &&
                               (node.name == "self" ? @layout.span_matches?(node.span, "self") : local_name_source_owned?(node, allow_suffix: false))
+        when .assign?
+          # The shared tree validators authenticate Assign shape, source
+          # association, and child layout. Proc ownership reuses its existing
+          # local/discard target policy and visits only the RHS as a value.
+          return false unless node.children.size == 2
+          target = resolve_ref(node.children[0])
+          return false unless target && valid_proc_assignment_target?(target)
+          pending << node.children[1]
         when .typed_local_declaration?
           # Typed locals are expression atoms in the shared syntax grammar,
           # but only their optional initializer is an expression edge. The

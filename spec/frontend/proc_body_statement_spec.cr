@@ -362,6 +362,145 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_text(result, conditional.span).should eq("unless flag\n  value\nelse\n  0\nend")
   end
 
+  it "keeps the same method-owned Proc admitted when a prefix If condition is a local assignment" do
+    baseline_source = <<-CR
+      class ProcConditionalAssignmentIf
+        def run(flag : Bool, seed : Int32)
+          continuation = ->(value : Int32) {
+            if flag
+              local
+            else
+              seed
+            end
+          }
+        end
+      end
+    CR
+    baseline = proc_body_statement_parse(baseline_source)
+    baseline.status.should eq(AdamasV2::ParseStatus::Complete), baseline.issue.try(&.message)
+    baseline_tree = baseline.tree.not_nil!
+    baseline_if = baseline_tree.resolve(proc_body_statement_body(baseline_tree).children.first)
+    baseline_if.kind.if?.should be_true
+    baseline_condition = baseline_tree.resolve(baseline_if.children.first)
+    baseline_condition.kind.var?.should be_true
+    baseline_condition.name.should eq("flag")
+    baseline_true = baseline_tree.resolve(baseline_if.children[1])
+    baseline_true.kind.call?.should be_true
+    baseline_true.call_form.should eq(AdamasV2::CallForm::Implicit)
+    baseline_true.name.should eq("local")
+    baseline_true.children.should be_empty
+
+    source = <<-CR
+      class ProcConditionalAssignmentIf
+        def run(flag : Bool, seed : Int32)
+          continuation = ->(value : Int32) {
+            if local = flag
+              local
+            else
+              seed
+            end
+          }
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    conditional = tree.resolve(body.children.first)
+    conditional.kind.if?.should be_true
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.assign?.should be_true
+    condition.children.size.should eq(2)
+    target = tree.resolve(condition.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("local")
+    target_start = source.index("local = flag").not_nil!.to_i64
+    target.span.start_byte.should eq(target_start)
+    proc_body_statement_text(result, target.span).should eq("local")
+    value = tree.resolve(condition.children[1])
+    value.kind.var?.should be_true
+    value.name.should eq("flag")
+    flag_start = target_start + "local = ".bytesize
+    value.span.start_byte.should eq(flag_start)
+    proc_body_statement_text(result, value.span).should eq("flag")
+    proc_body_statement_text(result, condition.span).should eq("local = flag")
+    true_value = tree.resolve(conditional.children[1])
+    true_value.kind.var?.should be_true
+    true_value.name.should eq("local")
+    false_value = tree.resolve(conditional.children[2])
+    false_value.kind.var?.should be_true
+    false_value.name.should eq("seed")
+  end
+
+  it "admits a local assignment condition in a method-owned Proc Unless" do
+    baseline_source = <<-CR
+      class ProcConditionalAssignmentUnless
+        def run(flag : Bool, seed : Int32)
+          continuation = ->(value : Int32) {
+            unless flag
+              seed
+            else
+              local
+            end
+          }
+        end
+      end
+    CR
+    baseline = proc_body_statement_parse(baseline_source)
+    baseline.status.should eq(AdamasV2::ParseStatus::Complete), baseline.issue.try(&.message)
+    baseline_tree = baseline.tree.not_nil!
+    baseline_unless = baseline_tree.resolve(proc_body_statement_body(baseline_tree).children.first)
+    baseline_unless.kind.unless?.should be_true
+    baseline_condition = baseline_tree.resolve(baseline_unless.children.first)
+    baseline_condition.kind.var?.should be_true
+    baseline_condition.name.should eq("flag")
+    baseline_else = baseline_tree.resolve(baseline_unless.children[2])
+    baseline_else.kind.call?.should be_true
+    baseline_else.call_form.should eq(AdamasV2::CallForm::Implicit)
+    baseline_else.name.should eq("local")
+
+    source = <<-CR
+      class ProcConditionalAssignmentUnless
+        def run(flag : Bool, seed : Int32)
+          continuation = ->(value : Int32) {
+            unless local = flag
+              seed
+            else
+              local
+            end
+          }
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    conditional = tree.resolve(body.children.first)
+    conditional.kind.unless?.should be_true
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.assign?.should be_true
+    condition.children.size.should eq(2)
+    target = tree.resolve(condition.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("local")
+    proc_body_statement_text(result, target.span).should eq("local")
+    value = tree.resolve(condition.children[1])
+    value.kind.var?.should be_true
+    value.name.should eq("flag")
+    proc_body_statement_text(result, value.span).should eq("flag")
+    proc_body_statement_text(result, condition.span).should eq("local = flag")
+    body_value = tree.resolve(conditional.children[1])
+    body_value.kind.var?.should be_true
+    body_value.name.should eq("seed")
+    else_value = tree.resolve(conditional.children[2])
+    else_value.kind.var?.should be_true
+    else_value.name.should eq("local")
+  end
+
   it "admits empty and sequence branches in a Proc-body prefix If" do
     source = "->(flag : Bool, value : Int32) { if flag\n value\n 0\nelse\nend }"
     result = proc_body_statement_parse(source)
@@ -1649,9 +1788,93 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_text(result, conditional.span).should contain("elsif second")
   end
 
-  it "rejects assignment hidden in a Call arm of a Proc assignment If" do
+  it "admits a local assignment hidden in a Call arm of a Proc assignment If" do
     source = "->(flag : Bool, seed : Int32) { local = if flag\n identity(seed = 1)\nelse\n 0\nend }"
-    proc_body_statement_expect_unsupported(source)
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    conditional = tree.resolve(assignment.children[1])
+    conditional.kind.if?.should be_true
+    call = tree.resolve(conditional.children[1])
+    call.kind.call?.should be_true
+    call.name.should eq("identity")
+    call.children.size.should eq(1)
+    argument_assignment = tree.resolve(call.children.first)
+    argument_assignment.kind.assign?.should be_true
+    argument_target = tree.resolve(argument_assignment.children.first)
+    argument_target.kind.var?.should be_true
+    argument_target.name.should eq("seed")
+    proc_body_statement_text(result, argument_target.span).should eq("seed")
+    argument_value = tree.resolve(argument_assignment.children.last)
+    argument_value.kind.number_literal?.should be_true
+    proc_body_statement_text(result, argument_assignment.span).should eq("seed = 1")
+  end
+
+  it "replays local assignment call arguments in source order" do
+    assign_first_source = "->(flag : Bool) { consume(local = flag, local) }"
+    assign_first = proc_body_statement_parse(assign_first_source)
+    assign_first.status.should eq(AdamasV2::ParseStatus::Complete), assign_first.issue.try(&.message)
+    assign_first_tree = assign_first.tree.not_nil!
+    assign_first_call = assign_first_tree.resolve(proc_body_statement_body(assign_first_tree).children.first)
+    assign_first_call.kind.call?.should be_true
+    assign_first_call.children.size.should eq(2)
+    assignment = assign_first_tree.resolve(assign_first_call.children[0])
+    assignment.kind.assign?.should be_true
+    assignment_target = assign_first_tree.resolve(assignment.children[0])
+    assignment_target.kind.var?.should be_true
+    assignment_target.name.should eq("local")
+    assignment_value = assign_first_tree.resolve(assignment.children[1])
+    assignment_value.kind.var?.should be_true
+    assignment_value.name.should eq("flag")
+    later_read = assign_first_tree.resolve(assign_first_call.children[1])
+    later_read.kind.var?.should be_true
+    later_read.name.should eq("local")
+    proc_body_statement_text(assign_first, assignment.span).should eq("local = flag")
+    proc_body_statement_text(assign_first, later_read.span).should eq("local")
+
+    read_first_source = "->(flag : Bool) { consume(local, local = flag) }"
+    read_first = proc_body_statement_parse(read_first_source)
+    read_first.status.should eq(AdamasV2::ParseStatus::Complete), read_first.issue.try(&.message)
+    read_first_tree = read_first.tree.not_nil!
+    read_first_call = read_first_tree.resolve(proc_body_statement_body(read_first_tree).children.first)
+    read_first_call.kind.call?.should be_true
+    read_first_call.children.size.should eq(2)
+    future_read = read_first_tree.resolve(read_first_call.children[0])
+    future_read.kind.call?.should be_true
+    future_read.call_form.should eq(AdamasV2::CallForm::Implicit)
+    future_read.name.should eq("local")
+    future_read.children.should be_empty
+    proc_body_statement_text(read_first, future_read.span).should eq("local")
+    future_assignment = read_first_tree.resolve(read_first_call.children[1])
+    future_assignment.kind.assign?.should be_true
+    future_target = read_first_tree.resolve(future_assignment.children[0])
+    future_target.kind.var?.should be_true
+    future_target.name.should eq("local")
+    future_value = read_first_tree.resolve(future_assignment.children[1])
+    future_value.kind.var?.should be_true
+    future_value.name.should eq("flag")
+    proc_body_statement_text(read_first, future_assignment.span).should eq("local = flag")
+
+    error = expect_raises(ArgumentError) do
+      proc_body_statement_rebuild_tree(read_first_tree, "forged-proc-call-unbound-var") do |node|
+        if node.ref.index == future_read.ref.index
+          proc_body_statement_replace_node(
+            node,
+            AdamasV2::SyntaxNodeKind::Var,
+            [] of AdamasV2::NodeRef,
+            nil,
+            nil
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding")
+    error.message.not_nil!.should contain("unbound local local")
   end
 
   it "refuses a postfix conditional as a Proc body value" do

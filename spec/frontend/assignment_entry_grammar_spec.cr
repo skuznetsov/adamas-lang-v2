@@ -352,7 +352,7 @@ describe "scalar assignment entry preservation" do
     grouped_tree.resolve(grouped_subject.children[2]).kind.nop?.should be_true
   end
 
-  it "admits grouped Begin RHS while retaining the Proc nested-assignment owner boundary" do
+  it "admits right-associative local assignments in Proc value slots" do
     grouped_source = "->(seed : Int32) { value = (begin\nseed\nrescue error : Fault\nseed\nend) }"
     grouped = assignment_entry_complete!(grouped_source, "grouped-proc-begin-rhs")
     grouped_tree = grouped.tree.not_nil!
@@ -367,24 +367,41 @@ describe "scalar assignment entry preservation" do
     grouped_assignment.span.end_byte.should eq(grouped_value.span.end_byte)
 
     nested_source = "->(seed : Int32) { outer = inner = begin\nseed\nrescue error : Fault\nseed\nend }"
-    nested = assignment_entry_unsupported!(
-      nested_source,
-      "proc-nested-assignment-owner-boundary",
-      "ProcLiteral is outside an admitted expression owner",
-      0_i64,
-      "->"
+    nested = assignment_entry_complete!(nested_source, "proc-nested-assignment-begin-rhs")
+    nested_tree = nested.tree.not_nil!
+    outer = assignment_entry_node!(
+      nested,
+      AdamasV2::SyntaxNodeKind::Assign,
+      "outer = inner = begin\nseed\nrescue error : Fault\nseed\nend"
     )
-    nested.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    outer.children.size.should eq(2)
+    nested_tree.resolve(outer.children.first).name.should eq("outer")
+    inner = nested_tree.resolve(outer.children.last)
+    inner.kind.assign?.should be_true
+    inner.children.size.should eq(2)
+    nested_tree.resolve(inner.children.first).name.should eq("inner")
+    handler = nested_tree.resolve(inner.children.last)
+    handler.kind.to_s.should eq("ExceptionHandler")
+    assignment_entry_text(nested, handler.header_span.not_nil!).should eq("begin")
+    assignment_entry_text(nested, handler.end_span.not_nil!).should eq("end")
+    assignment_entry_text(nested, outer.span).should eq("outer = inner = begin\nseed\nrescue error : Fault\nseed\nend")
 
     plain_nested_source = "->(seed : Int32) { outer = inner = seed }"
-    plain_nested = assignment_entry_unsupported!(
-      plain_nested_source,
-      "proc-nested-assignment-control",
-      "ProcLiteral is outside an admitted expression owner",
-      0_i64,
-      "->"
+    plain_nested = assignment_entry_complete!(plain_nested_source, "proc-nested-assignment-control")
+    plain_tree = plain_nested.tree.not_nil!
+    plain_outer = assignment_entry_node!(
+      plain_nested,
+      AdamasV2::SyntaxNodeKind::Assign,
+      "outer = inner = seed"
     )
-    plain_nested.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    plain_tree.resolve(plain_outer.children.first).name.should eq("outer")
+    plain_inner = plain_tree.resolve(plain_outer.children.last)
+    plain_inner.kind.assign?.should be_true
+    plain_tree.resolve(plain_inner.children.first).name.should eq("inner")
+    seed = plain_tree.resolve(plain_inner.children.last)
+    seed.kind.var?.should be_true
+    seed.name.should eq("seed")
+    assignment_entry_text(plain_nested, plain_outer.span).should eq("outer = inner = seed")
   end
 
   it "refuses the Proc-literal MultiAssign host before parsing its RHS" do
