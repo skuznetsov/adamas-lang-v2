@@ -71,6 +71,8 @@ private def parenthesized_super_ownership_rebase(
   span_overrides : Array(Tuple(Int32, Tuple(Int64, Int64))) = [] of Tuple(Int32, Tuple(Int64, Int64)),
   call_name_span_override : Tuple(Int64, Int64)? = nil,
   call_form_override : AdamasV2::CallForm? = nil,
+  omit_visibility_wrapper : Bool = false,
+  visibility_override : AdamasV2::DeclarationVisibility? = nil,
 ) : AdamasV2::SyntaxTree
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("parenthesized-super-ownership", "mem://parenthesized-super-ownership/#{label}", "root"),
@@ -78,13 +80,33 @@ private def parenthesized_super_ownership_rebase(
   )
   arena = AdamasV2::ArenaId.create(revision, label)
   originals = tree.nodes
-  references = [] of AdamasV2::NodeRef
-  originals.each_index do |index|
-    references << AdamasV2::NodeRef.new(arena, index.to_i64)
+  omitted_visibility_index = if omit_visibility_wrapper
+                               originals.each_with_index.compact_map do |original, index|
+                                 index.to_i32 if original.kind.visibility_modifier?
+                               end.first?
+                             end
+  references = Array(AdamasV2::NodeRef?).new(originals.size, nil)
+  next_index = 0_i64
+  originals.each_with_index do |original, index|
+    next if omitted_visibility_index == index.to_i32
+
+    references[index] = AdamasV2::NodeRef.new(arena, next_index)
+    next_index += 1
   end
 
-  nodes = originals.map_with_index do |original, index|
-    children = original.children.map { |child| references[child.index.to_i32] }
+  nodes = [] of AdamasV2::SyntaxNode
+  originals.each_with_index do |original, index|
+    next if omitted_visibility_index == index.to_i32
+
+    children = original.children.map do |child|
+      child_index = child.index.to_i32
+      if omitted_visibility_index == child_index
+        wrapper_child = originals[child_index].children.first
+        references[wrapper_child.index.to_i32].not_nil!
+      else
+        references[child_index].not_nil!
+      end
+    end
     span = parenthesized_super_ownership_remap_span(original.span, revision, insertions)
     span_override = span_overrides.find { |entry| entry[0] == index.to_i32 }
     if span_override
@@ -106,8 +128,13 @@ private def parenthesized_super_ownership_rebase(
         parenthesized_super_ownership_remap_span(parameter.name_span, revision, insertions)
       )
     end
-    AdamasV2::SyntaxNode.new(
-      references[index],
+    visibility = if visibility_override && original.kind.visibility_modifier?
+                   visibility_override
+                 else
+                   original.visibility
+                 end
+    nodes << AdamasV2::SyntaxNode.new(
+      references[index].not_nil!,
       original.kind,
       span,
       retag_call == original.ref ? "super" : original.name,
@@ -118,7 +145,7 @@ private def parenthesized_super_ownership_rebase(
       original.path_is_absolute,
       original.is_struct,
       original.is_abstract,
-      original.visibility,
+      visibility,
       end_span,
       original.integer_literal,
       block_parameters,
@@ -126,7 +153,7 @@ private def parenthesized_super_ownership_rebase(
     )
   end
 
-  AdamasV2::SyntaxTree.new(revision, arena, references[tree.root.index.to_i32], nodes)
+  AdamasV2::SyntaxTree.new(revision, arena, references[tree.root.index.to_i32].not_nil!, nodes)
 end
 
 private def parenthesized_super_ownership_parse(source : String) : AdamasV2::ParseResult
@@ -155,6 +182,47 @@ private def parenthesized_super_ownership_super_source(source : String) : String
 end
 
 describe "parenthesized super source ownership" do
+  it "accepts a valid visibility-wrapper rebase and rejects omitted or mismatched wrappers" do
+    source = "class C\n  private def f()\n    other()\n  end\nend"
+    baseline, original_call = parenthesized_super_ownership_parse_baseline(source)
+    super_source = parenthesized_super_ownership_super_source(source)
+
+    real_control = parenthesized_super_ownership_rebase(
+      baseline,
+      super_source,
+      "visibility-wrapper-real-control",
+      [] of Tuple(Int64, String),
+      original_call.ref
+    )
+    wrapper = real_control.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    method = real_control.nodes.find(&.kind.method_def?).not_nil!
+    wrapper.children.should eq([method.ref])
+    real_control.nodes.any? { |node| node.kind.call? && node.name == "super" }.should be_true
+
+    expect_raises(ArgumentError) do
+      parenthesized_super_ownership_rebase(
+        baseline,
+        super_source,
+        "visibility-wrapper-omitted",
+        [] of Tuple(Int64, String),
+        original_call.ref,
+        omit_visibility_wrapper: true
+      )
+    end
+
+    expect_raises(ArgumentError) do
+      parenthesized_super_ownership_rebase(
+        baseline,
+        super_source,
+        "visibility-wrapper-mismatched",
+        [] of Tuple(Int64, String),
+        original_call.ref,
+        visibility_override: AdamasV2::DeclarationVisibility::Protected
+      )
+    end
+  end
+
   it "rejects a MethodDef and super call forged from the same nominal-body comment" do
     source = "class C\n  1; def f(); other(); end\nend"
     parsed = parenthesized_super_ownership_parse(source)

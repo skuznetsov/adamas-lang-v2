@@ -2013,12 +2013,15 @@ implicit calls, instance variables, paths, calls, conditionals, Proc literals,
 assignments, and ordinary binary expressions are part of the source-
 authentication contract.
 
-The special `super` route remains limited to the sole-statement
-`ParenthesizedDirect` call in a receiver-free nominal method body. Other
-`super` forms and owners, including command-style, named-prefix, `def self`,
-and nested/control placements, are not admitted by this slice. Admission
-requires an actual call-argument slot; annotation and `When` slots remain
-excluded.
+The candidate admits a sole-statement `ParenthesizedDirect` `super(...)` call
+in a receiver-free nominal method body, including exact `private` and
+`protected` wrappers around class or module methods. The complete nominal
+source corridor must contain the matching wrapper around that `MethodDef`;
+omitted or mismatched wrapper trees are rejected. Command, named, attached-
+block, receiver-qualified, singleton, root, control, value, and Proc-body
+forms remain outside this candidate route. Pin accepts several of those forms,
+so these are candidate ownership/shape gaps rather than Crystal syntax bans
+([Pin AST matrix](</opt/mldata_ssd/adamas-v2/visibility-super-pin-20261026-01/stdout.raw>)). Scalar lowering still refuses `super` calls. Admission requires an actual call-argument slot; annotation and `When` slots remain excluded.
 
 Recognize the block-argument role only at the measured call-argument boundary.
 Command-call spacing that parses `& handler` as an operator expression remains

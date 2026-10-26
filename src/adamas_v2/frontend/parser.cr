@@ -228,7 +228,7 @@ module AdamasV2
       end
 
       if token.kind.keyword? && token.value == "super"
-        unless context.method_body? && slot == StatementSlot::DirectMethodBody
+        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
           unsupported(token.span, "super is admitted only as a direct nominal method-body statement")
         end
         opening = @session.peek_after_ignored(1).as?(ParseToken)

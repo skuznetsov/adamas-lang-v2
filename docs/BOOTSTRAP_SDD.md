@@ -16,21 +16,19 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,495 examples with
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,497 examples with
 zero failures, errors, or pending examples (natural exit 0). The canonical
-parse-only capture completed naturally as `Stable / Rejected / NotReady`: 281
-units, 263 `Complete` and 18 `Unsupported`. All 262 prior `Complete` units
-remain `Complete`, including the explicit rename from
-`include_ownership_validator.cr` to `nominal_mixin_ownership_validator.cr`;
-`pinned_crystal_profile_lock.cr` is newly `Complete`. Suite and capture source
-maps matched before and after. All 343 local and 52 pinned require edges
-resolved, and all 18 diagnostics are untruncated.
+parse-only capture completed naturally as `Stable / Rejected / NotReady`: 285
+units, 265 `Complete` and 20 `Unsupported`. All 263 baseline `Complete` units
+remain `Complete`; `digest/sha256.cr` and `openssl/digest.cr` are newly
+`Complete`. Suite and capture source maps matched before and after (3,104
+inputs); all 343 local and 57 pinned require edges resolved, with 20
+untruncated diagnostics.
 
-The first remaining diagnostic is pinned
-`src/digest/sha256.cr`, line 15, bytes `[343,348)`:
-`super is admitted only as a direct nominal method-body statement`.
-ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[suite output](</opt/mldata_ssd/adamas-v2/nominal-mixin-integrated-20261026-02/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/nominal-mixin-integrated-20261026-02/capture/logs/stdout.raw>).
+The first remaining diagnostic is pinned `src/digest/digest.cr`, line 42,
+bytes `[1510,1514)`: `self type syntax is governed by its existing caller
+policy`. ProductCompiler and NativeSlice were not invoked, and no `S1` exists.
+Evidence: [suite output](</opt/mldata_ssd/adamas-v2/visibility-super-integrated-20261026-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/visibility-super-integrated-20261026-01/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

@@ -77,17 +77,26 @@ module AdamasV2
                           @nodes[method.children[0].index.to_i32].kind.method_signature? &&
                           method.children[1] == body.ref
 
-      nominal_body_index = parent_index[method_index]?
+      member_index = method_index
+      method_parent_index = parent_index[method_index]?
+      return false unless method_parent_index
+      if method_parent_index >= 0 && @nodes[method_parent_index].kind.visibility_modifier?
+        return false unless @nodes[method_parent_index].children == [method.ref]
+        member_index = method_parent_index
+      end
+
+      nominal_body_index = parent_index[member_index]?
       return false unless nominal_body_index && nominal_body_index >= 0
       nominal_body = @nodes[nominal_body_index]
-      return false unless nominal_body.kind.nominal_body? && nominal_body.children.includes?(method.ref)
+      member = @nodes[member_index]
+      return false unless nominal_body.kind.nominal_body? && nominal_body.children.includes?(member.ref)
 
       owner_index = parent_index[nominal_body_index]?
       return false unless owner_index && owner_index >= 0
       owner = @nodes[owner_index]
       return false unless owner.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
                           owner.children.last? == nominal_body.ref
-      return false unless @receiver_free_owner.valid?(method_index, parent_index, false)
+      return false unless @receiver_free_owner.valid?(method_index, parent_index, true)
       return false unless method_source_corridor?(method, call)
 
       nominal_corridor_valid?(owner_index)

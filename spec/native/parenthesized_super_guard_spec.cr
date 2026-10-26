@@ -26,31 +26,39 @@ private class ParenthesizedSuperResolverSpy < AdamasV2::ScalarCallResolver
 end
 
 describe "parenthesized super native refusal" do
-  it "refuses a selected super Call before resolver lookup" do
-    source = "class C\n  def f\n    super(1)\n  end\nend\n"
-    revision = parenthesized_super_native_revision(source, "super-refusal")
-    parsed = AdamasV2::Parser.new(revision).parse
-    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    tree = parsed.tree.not_nil!
-    call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+  it "refuses direct super Calls before resolver lookup in ordinary and visibility-wrapped methods" do
+    sources = [
+      "class C\n  def f\n    super(1)\n  end\nend\n",
+      "class C\n  private def f\n    super(1)\n  end\nend\n",
+      "class C\n  protected def f\n    super(1)\n  end\nend\n",
+    ]
 
-    resolver = ParenthesizedSuperResolverSpy.new
-    lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
-      tree,
-      [call.ref],
-      call.span,
-      call_resolver: resolver
-    )
+    sources.each_with_index do |source, index|
+      revision = parenthesized_super_native_revision(source, "super-refusal-#{index}")
+      parsed = AdamasV2::Parser.new(revision).parse
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+      call.call_form.try(&.parenthesized_direct?).should eq(true)
 
-    lowered.success?.should be_false
-    lowered.tree.should be_nil
-    diagnostic = lowered.diagnostic.not_nil!
-    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-    diagnostic.range.should be_a(AdamasV2::SourceSpan)
-    range = diagnostic.range.as(AdamasV2::SourceSpan)
-    range.start_byte.should eq(call.span.start_byte)
-    range.end_byte.should eq(call.span.end_byte)
-    resolver.calls.should be_empty
+      resolver = ParenthesizedSuperResolverSpy.new
+      lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
+        tree,
+        [call.ref],
+        call.span,
+        call_resolver: resolver
+      )
+
+      lowered.success?.should be_false
+      lowered.tree.should be_nil
+      diagnostic = lowered.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      range = diagnostic.range.as(AdamasV2::SourceSpan)
+      range.start_byte.should eq(call.span.start_byte)
+      range.end_byte.should eq(call.span.end_byte)
+      resolver.calls.should be_empty
+    end
   end
 
   it "keeps receiver super calls on the explicit-receiver refusal path" do

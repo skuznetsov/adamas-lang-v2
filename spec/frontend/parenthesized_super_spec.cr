@@ -274,6 +274,98 @@ describe "parenthesized super direct statements" do
     operand.span.end_byte.should eq(marker_start + "&handler".bytesize)
   end
 
+  it "admits direct super statements in private and protected nominal methods" do
+    cases = [
+      {
+        "private class method",
+        "class PrivateChild < Parent\n  private def forward(value : String)\n    super(value)\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        AdamasV2::DeclarationVisibility::Private,
+        "forward",
+        "super(value)",
+      },
+      {
+        "protected class constructor",
+        "class SHA256 < BaseDigest\n  protected def initialize(ctx : String)\n    super(\"SHA256\", ctx)\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::ClassDef,
+        AdamasV2::DeclarationVisibility::Protected,
+        "initialize",
+        "super(\"SHA256\", ctx)",
+      },
+      {
+        "private module method",
+        "module PrivateMethods\n  private def forward(value : String)\n    super(value)\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::ModuleDef,
+        AdamasV2::DeclarationVisibility::Private,
+        "forward",
+        "super(value)",
+      },
+      {
+        "protected module method",
+        "module ProtectedMethods\n  protected def forward(value : String)\n    super(value)\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::ModuleDef,
+        AdamasV2::DeclarationVisibility::Protected,
+        "forward",
+        "super(value)",
+      },
+    ]
+
+    parsed = cases.map do |row|
+      {row[0], row[1], parenthesized_super_parse(row[1])}
+    end
+    failures = parsed.compact_map do |entry|
+      if entry[2].status != AdamasV2::ParseStatus::Complete
+        label = entry[0]
+        result = entry[2]
+        "#{label}: #{result.status} (#{result.issue.try(&.message)})"
+      end
+    end
+    failures.should be_empty
+
+    parsed.each_with_index do |entry, index|
+      label = entry[0]
+      source = entry[1]
+      result = entry[2]
+      expected = cases[index]
+      owner_kind = expected[2]
+      visibility = expected[3]
+      method_name = expected[4]
+      call_source = expected[5]
+      result.status.should eq(AdamasV2::ParseStatus::Complete), label
+      tree = result.tree.not_nil!
+
+      owner = tree.nodes.find { |node| node.kind == owner_kind }.not_nil!
+      nominal_body = tree.resolve(owner.children.last)
+      nominal_body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == method_name }.not_nil!
+      wrapper = tree.nodes.find do |node|
+        node.kind.visibility_modifier? && node.children == [method.ref]
+      end.not_nil!
+      wrapper.visibility.should eq(visibility)
+      visibility_text = visibility.private? ? "private" : "protected"
+      wrapper_start = source.index("#{visibility_text} def").not_nil!.to_i64
+      wrapper.span.start_byte.should eq(wrapper_start)
+      method_start = source.index("def #{method_name}").not_nil!.to_i64
+      method_end = source.index("\n  end\n", method_start).not_nil!.to_i64 + "\n  end".bytesize
+      method.span.start_byte.should eq(method_start)
+      method.span.end_byte.should eq(method_end)
+      wrapper.span.end_byte.should eq(method.span.end_byte)
+      parenthesized_super_text(result.revision, wrapper.span).should eq(source[wrapper_start.to_i...method_end.to_i])
+      parenthesized_super_text(result.revision, method.span).should eq(source[method_start.to_i...method_end.to_i])
+
+      body = tree.resolve(method.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      body.children.size.should eq(1)
+      call = tree.resolve(body.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.name.should eq("super")
+      call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      call.span.start_byte.should eq(source.index(call_source).not_nil!.to_i64)
+      call.span.end_byte.should eq(call.span.start_byte + call_source.bytesize)
+      parenthesized_super_text(result.revision, call.span).should eq(call_source)
+    end
+  end
+
   it "keeps unsupported super forms tree-free" do
     sources = [
       {"class C\n  def f\n    super\n  end\nend\n", "bare forwarding"},
@@ -293,7 +385,6 @@ describe "parenthesized super direct statements" do
       {"def f\n  super()\nend\n", "top-level method"},
       {"class C\n  def f\n    if true\n      super()\n    end\n  end\nend\n", "control body"},
       {"super()\n", "top-level call"},
-      {"class C\n  private def f\n    super()\n  end\nend\n", "visibility-wrapped method"},
     ]
 
     sources.each do |source, label|
