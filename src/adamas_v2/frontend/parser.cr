@@ -70,7 +70,7 @@ module AdamasV2
       @function_definition_parser = FunctionDefinitionParser.new(
         @session,
         @expressions,
-        -> { parse_function_body }
+        ->(body_slot : StatementSlot) { parse_function_body(body_slot) }
       )
       @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
       @case_parser = CaseParser.new(@session)
@@ -791,12 +791,12 @@ module AdamasV2
       )
     end
 
-    private def parse_function_body : NodeRef?
+    private def parse_function_body(body_slot : StatementSlot) : NodeRef?
       body_sequence = @statement_body_parser.parse_until_exception_boundary(
         statement_continuation,
         "definition",
         StatementContext::MethodBody,
-        StatementSlot::DirectMethodBody
+        body_slot
       )
       clauses = ExceptionClauseParser.new(@session)
       body = if clauses.clause_starts?(body_sequence)

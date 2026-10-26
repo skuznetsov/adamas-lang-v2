@@ -264,7 +264,7 @@ module AdamasV2
       loop_transfers_authorized : Bool,
     ) : NodeRef
       @session.with_loop_transfer_case_arm_scope(loop_transfers_authorized) do
-        statement = statements.call(context, StatementSlot::Disabled)
+        statement = statements.call(context, StatementSlot::ControlBody)
         if @session.empty_typed_hash_expression?(statement)
           @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
         end

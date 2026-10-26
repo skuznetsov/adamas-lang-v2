@@ -99,8 +99,10 @@ module AdamasV2
           return
         end
       elsif node.kind.case?
-        # Case arms have their own deferred statement profile. The subject is
-        # still an expression and may contain an independently owned control.
+        # Case shape/ownership is authenticated before this index is built.
+        # Only direct arm-body statements are admitted; subject and header
+        # expressions remain expressions but can contain their own controls.
+        admit_case_arm_members(node)
         discover_child(node, 0)
         return
       elsif node.kind.call_with_block?
@@ -171,6 +173,60 @@ module AdamasV2
         @members << member_ref
         discover_nested_controls(member)
       end
+    end
+
+    private def admit_case_arm_members(case_node : SyntaxNode) : Nil
+      case_index = case_node.ref.index.to_i32
+      return if case_node.children.size < 2
+
+      statement_refs = [] of NodeRef
+      header_expression_refs = [] of NodeRef
+      case_node.children.each_with_index do |arm_ref, child_index|
+        next if child_index == 0
+
+        arm = resolve(arm_ref) || return
+        arm_index = arm.ref.index.to_i32
+        return unless @parent_index[arm_index]? == case_index
+
+        if arm.kind.when_arm?
+          return unless arm.children.size == 2
+          header = resolve(arm.children[0]) || return
+          body = resolve(arm.children[1]) || return
+          header_index = header.ref.index.to_i32
+          body_index = body.ref.index.to_i32
+          return unless header.kind.when_header? && body.kind.when_body? &&
+                        @parent_index[header_index]? == arm_index &&
+                        @parent_index[body_index]? == arm_index
+
+          header.children.each do |expression_ref|
+            expression = resolve(expression_ref) || return
+            return unless @parent_index[expression.ref.index.to_i32]? == header_index
+            header_expression_refs << expression_ref
+          end
+          body.children.each do |statement_ref|
+            statement = resolve(statement_ref) || return
+            return unless @parent_index[statement.ref.index.to_i32]? == body_index
+            statement_refs << statement_ref
+          end
+        elsif arm.kind.else_arm?
+          return unless child_index == case_node.children.size - 1
+          arm.children.each do |statement_ref|
+            statement = resolve(statement_ref) || return
+            return unless @parent_index[statement.ref.index.to_i32]? == arm_index
+            statement_refs << statement_ref
+          end
+        else
+          return
+        end
+      end
+
+      # The expression nodes are never promoted. A control nested in a subject
+      # or condition can still expose its own authenticated statement bodies.
+      header_expression_refs.each do |expression_ref|
+        expression = resolve(expression_ref) || next
+        discover_nested_controls(expression)
+      end
+      admit_route_members(statement_refs)
     end
 
     private def discover_child(node : SyntaxNode, child_index : Int32) : Nil

@@ -384,7 +384,7 @@ module AdamasV2
     end
 
     private def when_condition_node?(kind : SyntaxNodeKind) : Bool
-      SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind)
+      SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.assign?
     end
 
     private def case_subject_node?(kind : SyntaxNodeKind) : Bool
@@ -394,7 +394,7 @@ module AdamasV2
 
     private def case_statement_node?(kind : SyntaxNodeKind) : Bool
       SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) ||
-        kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::Unless, SyntaxNodeKind::Return,
+        kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::MultiAssign, SyntaxNodeKind::Unless, SyntaxNodeKind::Return,
           SyntaxNodeKind::Break, SyntaxNodeKind::Next)
     end
 

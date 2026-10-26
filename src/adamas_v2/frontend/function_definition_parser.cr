@@ -7,12 +7,12 @@ module AdamasV2
     @session : ParseSession
     @expressions : ExpressionParser
     @definitions : DefinitionGrammarParser
-    @parse_body : Proc(NodeRef?)
+    @parse_body : Proc(StatementSlot, NodeRef?)
 
     def initialize(
       @session : ParseSession,
       @expressions : ExpressionParser,
-      @parse_body : Proc(NodeRef?),
+      @parse_body : Proc(StatementSlot, NodeRef?),
     )
       @definitions = DefinitionGrammarParser.new(@session, @expressions)
     end
@@ -153,7 +153,12 @@ module AdamasV2
           owner_static_candidate: false,
           self_case_candidate: false
         ) do
-          body_expression = @parse_body.call
+          body_statement_slot = if function_definition
+                                  StatementSlot::Disabled
+                                else
+                                  StatementSlot::DirectMethodBody
+                                end
+          body_expression = @parse_body.call(body_statement_slot)
           ending = @definitions.consume_end!("def")
           body_span = body_expression.try { |ref| @session.span_for(ref) } || @session.source_span(ending.span.start_byte, ending.span.start_byte)
           body = @session.append(

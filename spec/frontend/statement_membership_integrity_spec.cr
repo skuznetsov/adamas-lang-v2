@@ -359,6 +359,48 @@ private def statement_membership_fixture(
   {revision, nodes, root, multi_assignment}
 end
 
+private def statement_membership_parsed_tree(
+  source : String,
+  label : String,
+) : Tuple(AdamasV2::SourceRevision, AdamasV2::SyntaxTree)
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("statement-membership-integrity", "mem://statement-membership/#{label}", "root"),
+    source.to_slice
+  )
+  result = AdamasV2::Parser.new(revision).parse
+  raise ArgumentError.new("statement-membership source did not parse completely") unless result.status == AdamasV2::ParseStatus::Complete
+  {revision, result.tree.not_nil!}
+end
+
+private def statement_membership_rebuild_node(
+  node : AdamasV2::SyntaxNode,
+  kind : AdamasV2::SyntaxNodeKind,
+  span : AdamasV2::SourceSpan,
+  children : Array(AdamasV2::NodeRef),
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    kind,
+    span,
+    node.name,
+    node.value,
+    children,
+    node.call_form,
+    node.name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span,
+    node.multi_assignment_layout,
+    node.external_parameter_name,
+    node.float_literal
+  )
+end
+
 module AdamasV2
   class StatementMembershipIntegrityProbe
     def self.direct_statement?(
@@ -495,6 +537,112 @@ describe "multi-assignment direct statement membership" do
         tree.root,
         assignment.ref
       ).should be_true
+    end
+  end
+
+  it "admits direct Case arm statements without promoting value-position wrappers or expressions" do
+    direct_source = "def run(flag : Bool)\n  case flag\n  when true\n    left, right = 1, 2\n  else\n    third, fourth = 3, 4\n  end\nend\n"
+    revision, tree = statement_membership_parsed_tree(direct_source, "direct-case-membership")
+    direct_case = tree.nodes.find(&.kind.case?).not_nil!
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, tree.nodes, tree.root, direct_case.ref).should be_true
+
+    assignments = tree.nodes.select(&.kind.multi_assign?)
+    assignments.size.should eq(2)
+    assignments.each do |assignment|
+      AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, tree.nodes, tree.root, assignment.ref).should be_true
+    end
+
+    tree.nodes.select do |node|
+      node.kind.when_arm? || node.kind.when_header? || node.kind.when_body? || node.kind.else_arm?
+    end.each do |wrapper|
+      AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, tree.nodes, tree.root, wrapper.ref).should be_false
+    end
+    subject = tree.resolve(direct_case.children.first)
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, tree.nodes, tree.root, subject.ref).should be_false
+
+    value_source = "def run(flag : Bool)\n  value = case flag\n  when true\n    left, right = 1, 2\n  else\n    third, fourth = 3, 4\n  end\nend\n"
+    value_revision, value_tree = statement_membership_parsed_tree(value_source, "value-case-membership")
+    value_case = value_tree.nodes.find(&.kind.case?).not_nil!
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(value_revision, value_tree.nodes, value_tree.root, value_case.ref).should be_false
+    value_assignments = value_tree.nodes.select(&.kind.multi_assign?)
+    value_assignments.size.should eq(2)
+    value_assignments.each do |assignment|
+      AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(value_revision, value_tree.nodes, value_tree.root, assignment.ref).should be_true
+    end
+  end
+
+  it "admits a nested control body in a WhenHeader without promoting its expression" do
+    source = <<-SOURCE
+      class HeaderControlProbe
+        def self.run(flag : Bool)
+          case flag
+          when if flag
+            header_left, header_right = header_left, header_right
+            true
+          else
+            false
+          end
+            arm_left, arm_right = arm_left, arm_right
+          else
+            0
+          end
+        end
+      end
+      SOURCE
+    revision, tree = statement_membership_parsed_tree(source, "case-header-control-membership")
+    case_node = tree.nodes.find(&.kind.case?).not_nil!
+    when_arm = tree.resolve(case_node.children[1])
+    header = tree.resolve(when_arm.children.first)
+    header_control = tree.resolve(header.children.first)
+    header_control.kind.if?.should be_true
+    AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, tree.nodes, tree.root, header_control.ref).should be_false
+
+    assignments = tree.nodes.select(&.kind.multi_assign?).sort_by(&.span.start_byte)
+    assignments.size.should eq(2)
+    assignments.each do |assignment|
+      AdamasV2::StatementMembershipIntegrityProbe.direct_statement?(revision, tree.nodes, tree.root, assignment.ref).should be_true
+    end
+  end
+
+  it "rejects malformed Case arm wrappers and source ownership through SyntaxTree construction" do
+    source = "def run(flag : Bool)\n  case flag\n  when true\n    left, right = 1, 2\n  else\n    third, fourth = 3, 4\n  end\nend\n"
+    revision, tree = statement_membership_parsed_tree(source, "forged-case-ownership")
+    when_body = tree.nodes.find(&.kind.when_body?).not_nil!
+
+    malformed_wrapper_nodes = tree.nodes
+    malformed_wrapper_nodes[when_body.ref.index.to_i32] = statement_membership_rebuild_node(
+      when_body,
+      AdamasV2::SyntaxNodeKind::Expressions,
+      when_body.span,
+      when_body.children
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, tree.arena_id, tree.root, malformed_wrapper_nodes)
+    end
+
+    malformed_source_nodes = tree.nodes
+    mismatched_span = AdamasV2::SourceSpan.new(revision, when_body.span.start_byte, when_body.span.end_byte - 1)
+    malformed_source_nodes[when_body.ref.index.to_i32] = statement_membership_rebuild_node(
+      when_body,
+      when_body.kind,
+      mismatched_span,
+      when_body.children
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, tree.arena_id, tree.root, malformed_source_nodes)
+    end
+
+    else_arm = tree.nodes.find(&.kind.else_arm?).not_nil!
+    first_assignment = tree.nodes.find(&.kind.multi_assign?).not_nil!
+    multiply_owned_nodes = tree.nodes
+    multiply_owned_nodes[else_arm.ref.index.to_i32] = statement_membership_rebuild_node(
+      else_arm,
+      else_arm.kind,
+      else_arm.span,
+      [first_assignment.ref]
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, tree.arena_id, tree.root, multiply_owned_nodes)
     end
   end
 end

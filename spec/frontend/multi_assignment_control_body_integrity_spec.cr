@@ -435,25 +435,211 @@ describe "local multi-assignment in root control bodies" do
     issue_span.end_byte.should be > issue_span.start_byte
   end
 
-  it "keeps Case arm assignment outside the shared control-body admission" do
+  it "admits direct and nested Case-arm MultiAssign in receiver method bodies" do
+    source = <<-CRYSTAL
+      class ControlBodyCaseReceiverProbe
+        private def self.run(flag : Bool)
+          case flag
+          when true
+            when_left, when_right = when_left, when_right
+            if flag
+              nested_when_left, nested_when_right = nested_when_left, nested_when_right
+              true
+            end
+          else
+            else_left, else_right = else_left, else_right
+            if flag
+              nested_else_left, nested_else_right = nested_else_left, nested_else_right
+              true
+            end
+          end
+          when_left
+          when_right
+        end
+      end
+      CRYSTAL
+    tree = multi_assignment_control_body_complete!(source, "receiver-method-case-arms")
+
+    {
+      {"when_left, when_right = when_left, when_right", ["when_left", "when_right"]},
+      {"nested_when_left, nested_when_right = nested_when_left, nested_when_right", ["nested_when_left", "nested_when_right"]},
+      {"else_left, else_right = else_left, else_right", ["else_left", "else_right"]},
+      {"nested_else_left, nested_else_right = nested_else_left, nested_else_right", ["nested_else_left", "nested_else_right"]},
+    }.each do |assignment_source, targets|
+      assignment = tree.nodes.find do |node|
+        node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == assignment_source
+      end.not_nil!
+      multi_assignment_control_body_assert_assignment!(tree, assignment, assignment_source, targets)
+    end
+
+    fresh_assignment = tree.nodes.find do |node|
+      node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == "when_left, when_right = when_left, when_right"
+    end.not_nil!
+    layout = fresh_assignment.multi_assignment_layout.not_nil!
+    values = fresh_assignment.children[layout.target_count..].map { |ref| tree.resolve(ref) }
+    values.size.should eq(2)
+    values[0].kind.call?.should be_true
+    values[0].name.should eq("when_left")
+    values[1].kind.var?.should be_true
+    values[1].name.should eq("when_right")
+
+    {"when_left", "when_right"}.each do |name|
+      reads_after_case_assignment = tree.nodes.select do |node|
+        node.kind.var? && node.name == name && node.span.start_byte > fresh_assignment.span.end_byte
+      end
+      reads_after_case_assignment.size.should eq(1)
+      reads_after_case_assignment.first.name.should eq(name)
+    end
+  end
+
+  it "admits Case-arm MultiAssign when Case is used as an expression value" do
+    source = <<-CRYSTAL
+      class ControlBodyCaseValueReceiverProbe
+        private def self.run(flag : Bool)
+          consume(
+            case flag
+            when true
+              call_left, call_right = call_left, call_right
+              if flag
+                nested_call_left, nested_call_right = nested_call_left, nested_call_right
+                0
+              end
+            else
+              else_call_left, else_call_right = else_call_left, else_call_right
+            end
+          )
+          value = case flag
+            when true
+              if flag
+                nested_rhs_left, nested_rhs_right = nested_rhs_left, nested_rhs_right
+                1
+              else
+                2
+              end
+            else
+              else_rhs_left, else_rhs_right = else_rhs_left, else_rhs_right
+              3
+            end
+          value
+        end
+      end
+      CRYSTAL
+    tree = multi_assignment_control_body_complete!(source, "receiver-method-case-expression-values")
+
+    {
+      {"call_left, call_right = call_left, call_right", ["call_left", "call_right"]},
+      {"nested_call_left, nested_call_right = nested_call_left, nested_call_right", ["nested_call_left", "nested_call_right"]},
+      {"else_call_left, else_call_right = else_call_left, else_call_right", ["else_call_left", "else_call_right"]},
+      {"nested_rhs_left, nested_rhs_right = nested_rhs_left, nested_rhs_right", ["nested_rhs_left", "nested_rhs_right"]},
+      {"else_rhs_left, else_rhs_right = else_rhs_left, else_rhs_right", ["else_rhs_left", "else_rhs_right"]},
+    }.each do |assignment_source, targets|
+      assignment = tree.nodes.find do |node|
+        node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == assignment_source
+      end.not_nil!
+      multi_assignment_control_body_assert_assignment!(tree, assignment, assignment_source, targets)
+    end
+  end
+
+  it "keeps Case-arm MultiAssign unsupported in typed root FunctionDef bodies" do
     scalar = <<-CRYSTAL
-      class ControlBodyCaseBoundaryProbe
-        def run
-          case 1
-          when 1
-            work
+      def run(flag : Bool) : Bool
+        case flag
+        when true
+          true
+        else
+          false
+        end
+      end
+      CRYSTAL
+    tree = multi_assignment_control_body_complete!(scalar, "typed-function-case-scalar-donor")
+    tree.nodes.any? { |node| node.kind == AdamasV2::SyntaxNodeKind::FunctionDef }.should be_true
+
+    guarded = scalar.sub(
+      "    true\n  else",
+      "    left, right = 1, 2\n    true\n  else"
+    )
+    guarded.should_not eq(scalar)
+    multi_assignment_control_body_unsupported!(guarded, "typed-function-case-multi-assignment")
+  end
+
+  it "keeps Case-arm MultiAssign outside an admitted method CallBlock" do
+    scalar = <<-CRYSTAL
+      class ControlBodyCaseCallBlockProbe
+        def run(flag : Bool) : Int32
+          @receiver.work() do
+            case flag
+            when true
+              work
+            else
+              0
+            end
+          end
+          0
+        end
+      end
+      CRYSTAL
+    donor = multi_assignment_control_body_complete!(scalar, "case-call-block-scalar-donor")
+    donor.nodes.any?(&.kind.call_with_block?).should be_true
+
+    work_line = scalar.lines.find { |line| line.strip == "work" }.not_nil!
+    guarded = scalar.sub(work_line, work_line.sub("work", "left, right = 1, 2"))
+    guarded.should_not eq(scalar)
+    multi_assignment_control_body_unsupported!(guarded, "case-call-block-multi-assignment")
+  end
+
+  it "keeps comma-separated Case subject syntax unsupported" do
+    subject_source = <<-CRYSTAL
+      class ControlBodyCaseExpressionSlotProbe
+        private def self.run
+          case left, right = 1, 2
+          when true
+            0
           end
         end
       end
       CRYSTAL
-    scalar_result = multi_assignment_control_body_parse(scalar, "case-arm-scalar-donor")
-    scalar_result.status.should eq(AdamasV2::ParseStatus::Complete), scalar_result.issue.try(&.message)
-    scalar_result.issue.should be_nil
 
-    work_line = scalar.lines.find { |line| line.strip == "work" }.not_nil!
-    multi_assignment = scalar.sub(work_line, work_line.sub("work", "left, right = 1, 2"))
-    multi_assignment.should_not eq(scalar)
-    multi_assignment_control_body_unsupported!(multi_assignment, "case-arm-local-multi-assignment")
+    multi_assignment_control_body_unsupported!(subject_source, "case-subject-comma-syntax")
+  end
+
+  it "keeps WhenHeader condition expressions ordered and out of statement membership" do
+    source = <<-CRYSTAL
+      class ControlBodyCaseExpressionSlotProbe
+        private def self.run
+          case true
+          when left, right = 1, 2
+            0
+          end
+        end
+      end
+      CRYSTAL
+
+    tree = multi_assignment_control_body_complete!(source, "case-when-header-scalar-assignment-condition")
+    case_node = tree.nodes.find(&.kind.case?).not_nil!
+    case_node.children.size.should eq(2)
+    arm = tree.resolve(case_node.children[1])
+    arm.kind.when_arm?.should be_true
+    header = tree.resolve(arm.children[0])
+    header.kind.when_header?.should be_true
+    header.children.size.should eq(3)
+
+    conditions = header.children.map { |ref| tree.resolve(ref) }
+    conditions.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Call,
+      AdamasV2::SyntaxNodeKind::Assign,
+      AdamasV2::SyntaxNodeKind::NumberLiteral,
+    ])
+    conditions[0].name.should eq("left")
+    assignment = conditions[1]
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("right")
+    tree.resolve(assignment.children[1]).value.should eq("1")
+    conditions[2].value.should eq("2")
+    conditions.each do |condition|
+      multi_assignment_control_body_direct_member?(tree, condition).should be_false
+    end
   end
 
   it "keeps rescue-arm assignment outside the shared control-body admission" do
