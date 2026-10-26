@@ -329,7 +329,7 @@ module AdamasV2
       case node.kind
       when .type_of?
         walk_proc_expression(node, diagnostic_prefix)
-      when .nilable_type?, .union_type?, .grouped_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+      when .nilable_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
         node.children.each { |child| walk_proc_type_syntax(node_for(child), diagnostic_prefix) }
       when .generic_type?
         node.children.skip(1).each { |child| walk_proc_type_syntax(node_for(child), diagnostic_prefix) }
@@ -685,7 +685,7 @@ module AdamasV2
         with_copied_bindings do
           node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
         end
-      when .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+      when .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
         walk_proc_type_syntax(node, diagnostic_prefix)
       when .if?, .unless?
         walk_proc_if_control(node, diagnostic_prefix)
@@ -766,7 +766,7 @@ module AdamasV2
 
     private def type_syntax_kind?(kind : SyntaxNodeKind) : Bool
       kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::ProcType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TupleType, SyntaxNodeKind::ProcType,
         SyntaxNodeKind::ProcTypeInputs, SyntaxNodeKind::TypeOf)
     end
 

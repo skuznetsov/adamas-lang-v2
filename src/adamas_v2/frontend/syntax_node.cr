@@ -126,6 +126,7 @@ module AdamasV2
     AnnotationDef
     TypeOf
     BlockArgument
+    TupleType
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
@@ -140,7 +141,8 @@ module AdamasV2
 
     def common_type_root? : Bool
       in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf,
+        SyntaxNodeKind::TupleType)
     end
   end
 

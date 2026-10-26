@@ -774,6 +774,7 @@ module AdamasV2
         SyntaxNodeKind::ShorthandBlock,
         SyntaxNodeKind::ImplicitBlockReceiver,
         SyntaxNodeKind::GenericType,
+        SyntaxNodeKind::TupleType,
         SyntaxNodeKind::Case,
         SyntaxNodeKind::WhenArm,
         SyntaxNodeKind::WhenHeader,

@@ -409,7 +409,7 @@ module AdamasV2
 
     private def recursive_type_constructor?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TupleType)
     end
 
     private def valid_recursive_type_child_edge?(
@@ -427,6 +427,8 @@ module AdamasV2
         owner.children.size == 1 && slot == 0
       when .union_type?
         slot >= 0
+      when .tuple_type?
+        common_type_root_child?(owner.children, slot)
       when .generic_type?
         slot > 0
       when .named_type_argument?
@@ -634,9 +636,7 @@ module AdamasV2
       candidate = content_limit - 1
       return nil if candidate < 0
       kind = @nodes[signature.children[candidate].index.to_i32].kind
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::SelfType,
-        SyntaxNodeKind::TypeOf) ? candidate : nil
+      (kind.common_type_root? || kind.self_type?) ? candidate : nil
     end
 
     private def validate_forall_type_parameter_ownership!(parent_index : Array(Int32)) : Nil
@@ -795,15 +795,7 @@ module AdamasV2
       return false unless children.size == 2 && children[1] == default_ref
 
       restriction = @nodes[children.first.index.to_i32]
-      allowed = if allow_self_type
-                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
-                    SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-                    SyntaxNodeKind::TypeOf)
-                else
-                  restriction.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-                    SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
-                end
-      allowed
+      restriction.kind.common_type_root? || (allow_self_type && restriction.kind.self_type?)
     end
 
     private def nominal_body_members(node : SyntaxNode, children : Array(SyntaxNode)) : Array(SyntaxNode)
@@ -994,9 +986,7 @@ module AdamasV2
 
       if result_index = method_signature_result_index(signature)
         result = @nodes[signature.children[result_index].index.to_i32]
-        unless result.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::SelfType,
-                 SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-                 SyntaxNodeKind::TypeOf)
+        unless result.kind.common_type_root? || result.kind.self_type?
           raise ArgumentError.new("receiver-bearing MethodDef result must be a recursive type or SelfType")
         end
       end

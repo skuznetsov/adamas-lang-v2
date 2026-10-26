@@ -302,41 +302,126 @@ describe "context-independent recursive type grammar" do
     end
   end
 
-  it "keeps tuple type atoms unsupported and tree-free across shared type owners" do
+  it "composes source-owned tuple types across common type owners" do
     cases = [
       {
-        "free-function-result",
-        "def tuple_result() : {NodeRef, ParseToken}\n  nil\nend\n",
+        "free-function-signature",
+        "def tuple_value(value : {NodeRef, ParseToken}) : {NodeRef, ParseToken}\n  nil\nend\n",
+        2,
       },
       {
-        "free-function-parameter",
-        "def tuple_parameter(value : {NodeRef, ParseToken}) : Int32\n  1\nend\n",
+        "nominal-method-signature",
+        "class TupleOwner\n  def tuple_value(value : {NodeRef, ParseToken}) : {NodeRef, ParseToken}\n    nil\n  end\nend\n",
+        2,
       },
       {
-        "nominal-method-result",
-        "class TupleResultOwner\n  def tuple_result : {NodeRef, ParseToken}\n    nil\n  end\nend\n",
+        "module-alias",
+        "module TupleAliasOwner\n  alias Pair = {NodeRef, ParseToken}\nend\n",
+        1,
       },
       {
-        "nominal-method-parameter",
-        "class TupleParameterOwner\n  def tuple_parameter(value : {NodeRef, ParseToken}) : Int32\n    1\n  end\nend\n",
+        "nested-common-types",
+        "def nested_tuple(value : Array({NodeRef, Hash(String, ParseToken?) | Nil})) : Int32\n  1\nend\n",
+        1,
       },
       {
-        "nested-generic-argument",
-        "def nested_tuple(value : Array({NodeRef, ParseToken})) : Int32\n  1\nend\n",
+        "nested-tuple-element",
+        "def nested_tuple(value : {NodeRef, {String, Symbol}}) : Int32\n  1\nend\n",
+        2,
+      },
+      {
+        "proc-literal-typed-formal",
+        "class TupleProcOwner\n  def value\n    ->(item : {NodeRef, ParseToken}) { item }\n  end\nend\n",
+        1,
+      },
+      {
+        "method-block-proc-input-and-output",
+        "class TupleBlockOwner\n  def visit(&callback : {NodeRef, ParseToken} -> {String, Symbol}) : Bool\n    true\n  end\nend\n",
+        2,
       },
       {
         "empty-typed-array-element",
         "class TupleArrayOwner\n  def values\n    [] of {NodeRef, ParseToken}\n  end\nend\n",
+        1,
+      },
+      {
+        "typed-hash-key-and-value",
+        "{} of {NodeRef, ParseToken} => Array({String, Symbol})?\n",
+        2,
       },
     ]
 
-    cases.each do |label, source|
-      _revision, result = compositional_type_grammar_parse(source, "tuple-type-unsupported-#{label}")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+    cases.each do |label, source, expected_count|
+      revision, tree = compositional_type_grammar_expect_complete(source, "tuple-type-#{label}")
+      tuple_types = tree.nodes.select { |node| node.kind.to_s == "TupleType" }
+      tuple_types.size.should eq(expected_count), label
+      tuple_types.each do |tuple|
+        tuple.span.validate_for!(revision)
+        tuple_text = compositional_type_grammar_text(revision, tuple.span)
+        tuple_text.starts_with?("{").should be_true, label
+        tuple_text.ends_with?("}").should be_true, label
+        tuple.children.should_not be_empty, label
+      end
+    end
+  end
+
+  it "preserves tuple type element order and measured delimiter layouts" do
+    cases = [
+      {"single", "def one(value : {NodeRef}) : Int32\n  1\nend\n", "{NodeRef}", ["NodeRef"]},
+      {"trailing-comma", "def one(value : {NodeRef,}) : Int32\n  1\nend\n", "{NodeRef,}", ["NodeRef"]},
+      {
+        "multiline-comments",
+        "def pair(value : {\n  # first element\n  NodeRef, # separator\n  ParseToken,\n}) : Int32\n  1\nend\n",
+        "{\n  # first element\n  NodeRef, # separator\n  ParseToken,\n}",
+        ["NodeRef", "ParseToken"],
+      },
+      {
+        "crlf-after-trailing-comma",
+        "def pair(value : {\r\n  NodeRef,\r\n  ParseToken,\r\n}) : Int32\r\n  1\r\nend\r\n",
+        "{\r\n  NodeRef,\r\n  ParseToken,\r\n}",
+        ["NodeRef", "ParseToken"],
+      },
+      {
+        "nested-union-and-generic",
+        "def pair(value : Array(({NodeRef, Hash(String, ParseToken?)} | Nil))?) : Int32\n  1\nend\n",
+        "{NodeRef, Hash(String, ParseToken?)}",
+        ["NodeRef", "Hash(String, ParseToken?)"],
+      },
+    ]
+
+    cases.each do |label, source, expected_tuple_text, expected_elements|
+      revision, tree = compositional_type_grammar_expect_complete(source, "tuple-layout-#{label}")
+      tuple = tree.nodes.find do |node|
+        node.kind.to_s == "TupleType" && compositional_type_grammar_text(revision, node.span) == expected_tuple_text
+      end.not_nil!
+      tuple.children.map do |ref|
+        compositional_type_grammar_text(revision, tree.resolve(ref).span)
+      end.should eq(expected_elements), label
+      tuple.children.each { |ref| tree.resolve(ref).span.validate_for!(revision) }
+    end
+  end
+
+  it "keeps empty, malformed, and named-tuple forms outside TupleType" do
+    [
+      {"empty", "def empty(value : {}) : Int32\n  1\nend\n"},
+      {"missing-separator", "def bad(value : {NodeRef ParseToken}) : Int32\n  1\nend\n"},
+      {"double-separator", "def bad(value : {NodeRef,, ParseToken}) : Int32\n  1\nend\n"},
+      {"newline-before-close-without-trailing-comma", "def bad(value : {NodeRef, ParseToken\n}) : Int32\n  1\nend\n"},
+      {"missing-closer", "def bad(value : {NodeRef, ParseToken) : Int32\n  1\nend\n"},
+    ].each do |label, source|
+      _revision, result = compositional_type_grammar_parse(source, "tuple-malformed-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
       result.tree.should be_nil, label
       result.root.should be_nil, label
       result.issue.should_not be_nil, label
     end
+
+    named_source = "def named(value : {first: NodeRef, second: ParseToken}) : Int32\n  1\nend\n"
+    _revision, named_result = compositional_type_grammar_parse(named_source, "named-tuple-is-distinct")
+    named_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    named_result.tree.should be_nil
+    named_result.root.should be_nil
+    named_result.issue.should_not be_nil
   end
 
   it "keeps malformed common generic and union syntax rejected" do

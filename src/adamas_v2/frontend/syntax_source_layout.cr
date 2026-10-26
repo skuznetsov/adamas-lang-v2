@@ -448,7 +448,7 @@ module AdamasV2
     end
 
     # TypeAlias is intentionally narrower than Crystal Alias syntax: one
-    # unqualified name Path, a Path/flat-Union value, and exact source roles.
+    # unqualified name Path, a common type value, and exact source roles.
     def valid_type_alias_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
       return false unless children.size == 2
       name, value = children
@@ -457,8 +457,7 @@ module AdamasV2
                           node.span.end_byte == value.span.end_byte &&
                           keyword_matches_at?(node.span.start_byte, "alias")
       return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1
-      return false unless value.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-                            SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+      return false unless value.kind.common_type_root?
 
       keyword_end = node.span.start_byte + "alias".bytesize
       name_start = skip_horizontal_only(keyword_end, name.span.start_byte)
@@ -857,6 +856,35 @@ module AdamasV2
 
       skip_complete_syntax_trivia(node_span.start_byte + 1, child_span.start_byte) == child_span.start_byte &&
         skip_complete_syntax_trivia(child_span.end_byte, node_span.end_byte - 1) == node_span.end_byte - 1
+    end
+
+    def valid_tuple_type_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      node_span = node.span
+      return false if children.empty? || node_span.end_byte - node_span.start_byte < 2 ||
+                      @revision.byte_at(node_span.start_byte) != '{'.ord.to_u8 ||
+                      @revision.byte_at(node_span.end_byte - 1) != '}'.ord.to_u8
+
+      closing = node_span.end_byte - 1
+      cursor = node_span.start_byte + 1
+      children.each_with_index do |child, index|
+        return false unless child.span.start_byte < child.span.end_byte && child.span.end_byte <= closing &&
+                            skip_complete_syntax_trivia(cursor, child.span.start_byte) == child.span.start_byte
+
+        cursor = child.span.end_byte
+        next if index == children.size - 1
+
+        following = children[index + 1]
+        comma = skip_horizontal_only(cursor, following.span.start_byte)
+        return false unless comma && comma < following.span.start_byte && @revision.byte_at(comma) == ','.ord.to_u8 &&
+                            skip_complete_syntax_trivia(comma + 1, following.span.start_byte) == following.span.start_byte
+        cursor = following.span.start_byte
+      end
+
+      separator = skip_horizontal_only(cursor, closing)
+      return horizontal_gap_only?(cursor, closing) if separator == closing
+      return false unless separator && separator < closing && @revision.byte_at(separator) == ','.ord.to_u8
+
+      skip_complete_syntax_trivia(separator + 1, closing) == closing
     end
 
     def valid_parameter_default_layout?(wrapper_span : SourceSpan, expression_span : SourceSpan) : Bool

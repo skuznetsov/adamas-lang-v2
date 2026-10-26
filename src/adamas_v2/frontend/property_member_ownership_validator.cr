@@ -120,9 +120,7 @@ module AdamasV2
       type_ref = children[1]?
       unless children.size.in?(2, 3) && target_ref && type_ref &&
              @nodes[target_ref.index.to_i32].kind.var? &&
-             @nodes[type_ref.index.to_i32].kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-               SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-               SyntaxNodeKind::TypeOf)
+             @nodes[type_ref.index.to_i32].kind.common_type_root?
         raise ArgumentError.new("Property TypeDeclaration requires Var, type, and an optional initializer")
       end
 

@@ -67,8 +67,7 @@ module AdamasV2
     end
 
     private def valid_type_child?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+      node.kind.common_type_root?
     end
 
     private def valid_type_source_span?(type_node : SyntaxNode) : Bool

@@ -663,10 +663,11 @@ classification replay and stable-input full/capture gates to be rerun.
 
 Status: **VERIFIED within measured syntax, source-role, and refusal scope**.
 The recursive type family is `Path`, `GenericType` (ordered positional or
-named type children), `NilableType`, `GroupedType`, and `UnionType`. It is
-accepted only in grammar-authenticated type slots: function/proc and nominal
-method annotations; IVar parameter/default and stored-field types; properties
-and getters; module-alias RHSs; typed locals; and typed array/hash literals.
+named type children), `NilableType`, `GroupedType`, `UnionType`, and
+`TupleType`. It is accepted only in grammar-authenticated type slots: function
+annotations, Proc formal annotations, nominal method annotations, IVar
+parameter/default and stored-field types, properties and getters, module-alias RHSs, typed locals,
+and typed array/hash literals; each owner's existing slot checks remain in force.
 
 `GenericType` is a type node. `GenericApplication` is an expression node.
 Generic expression composition is **VERIFIED within the tested syntax and
@@ -680,23 +681,43 @@ logical-expression grammar includes `IsA`; its operand and source guards remain
 in force. `NilableCast` still accepts a Path optionally wrapped in
 `NilableType`. Standalone method `self` remains limited to its measured slot.
 
-Recursive `Self`, numeric, splat, tuple type atoms, and other unimplemented
-type forms remain unsupported; malformed measured forms are rejected. `typeof`
-has a separate shared-grammar contract below.
-Standalone `GenericType`, `GroupedType`, or `UnionType` roots remain unsupported.
+Recursive `Self`, numeric, splat, and other unimplemented type forms remain
+unsupported; malformed measured forms are rejected. `typeof` has a separate
+shared-grammar contract below.
+Standalone `GenericType`, `GroupedType`, `UnionType`, and `TupleType` roots
+remain unsupported.
 Nominal/property ownership, typed-local/default value roles, and exact source
 corridors remain independently validated. Typed
 `[] of T` and `{} of K => V` retain their literal-specific opener, separator,
 and delimiter geometry checks. Macro wrappers retain their existing owner
 rules; this does not establish a general public do-block binding contract.
 
-Focused coverage: [recursive type grammar](../spec/frontend/compositional_type_grammar_spec.cr),
-[typed literal shapes](../spec/frontend/typed_array_literal_spec.cr),
+**VERIFIED within measured common-type parser, source-shape, binding, and
+downstream-refusal scope.** `TupleType` is a dedicated source-owned type node
+with one or more ordered children parsed recursively by the existing
+`TypeParser`; narrower Path-only roles remain unchanged, and no standalone
+type or tuple expression/statement root is added. The parser preserves
+authored braces, child order, spans, and commas without reusing `TupleLiteral`
+or synthesizing a `Tuple` Path. Pin and candidate admit one-element tuples and
+a trailing comma. Complete trivia may follow `{` or a comma, including before
+`}` after a trailing comma. Between an element and its following comma or
+closing `}`, only horizontal layout is admitted. Empty `{}` and a newline
+before `}` without a preceding comma are `Rejected`; NamedTuple remains
+tree-free `Unsupported`. `typeof` operands retain their
+existing source binding checks. Parsing a tuple type in an alias or other type
+slot does not add alias resolution, type inference, native execution, or V4/V5
+serialization support; those consumers remain fail-closed. See the [tuple
+grammar cases](../spec/frontend/compositional_type_grammar_spec.cr), [shape,
+binding, and forgery guards](../spec/frontend/compositional_type_shape_spec.cr),
+[native refusal guard](../spec/native/empty_typed_array_guard_spec.cr), and
+[current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+
+Focused coverage: [typed literal shapes](../spec/frontend/typed_array_literal_spec.cr),
 [IsA](../spec/frontend/is_a_predicate_spec.cr), and
 [NilableCast](../spec/frontend/nilable_cast_spec.cr). Generic expression
 falsifiers cover [value slots](../spec/frontend/generic_application_value_composition_spec.cr)
 and [control ownership](../spec/frontend/generic_application_control_owner_spec.cr).
-The [current parse-only census](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25)
+The [current parse-only census](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26)
 is a bounded parser capture; it does not establish full source closure,
 whole-source AST parity, runtime semantics, native execution, or bootstrap.
 Historical tested baseline: `bfa0460`.

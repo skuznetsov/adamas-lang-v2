@@ -37,12 +37,7 @@ module AdamasV2
     end
 
     private def valid_type_child?(node : SyntaxNode) : Bool
-      case node.kind.to_s
-      when "Path", "GenericType", "NilableType", "GroupedType", "UnionType", "TypeOf"
-        true
-      else
-        false
-      end
+      node.kind.common_type_root?
     end
 
     private def valid_metadata_absence?(node : SyntaxNode) : Bool

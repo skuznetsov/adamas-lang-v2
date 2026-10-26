@@ -232,6 +232,127 @@ describe "recursive type public-tree shape" do
     expect_raises(ArgumentError) { compositional_type_shape_replace(tree, wrong_kind) }
   end
 
+  it "authenticates tuple type delimiters, ordered type children, and recursive ownership" do
+    source = "def pair(value : {Int32, String}) : Int32\n  1\nend\n"
+    revision, tree = compositional_type_shape_complete(source, "tuple-type-source-shape")
+    tuple = tree.nodes.find do |node|
+      node.kind.to_s == "TupleType" && compositional_type_shape_text(revision, node.span) == "{Int32, String}"
+    end.not_nil!
+    tuple.span.validate_for!(revision)
+    tuple.children.map do |ref|
+      compositional_type_shape_text(revision, tree.resolve(ref).span)
+    end.should eq(["Int32", "String"])
+    tuple.children.each { |ref| tree.resolve(ref).kind.should eq(AdamasV2::SyntaxNodeKind::Path) }
+
+    unchanged = compositional_type_shape_rebase_tree(tree, "tuple-type-identity-control", source)
+    unchanged_tuple = unchanged.nodes.find { |node| node.ref.index == tuple.ref.index }.not_nil!
+    compositional_type_shape_text(unchanged.revision, unchanged_tuple.span).should eq("{Int32, String}")
+
+    spaced_source = "def pair(value : {Int32 , String}) : Int32\n  1\nend\n"
+    _spaced_revision, spaced_tree = compositional_type_shape_complete(spaced_source, "tuple-space-before-comma-control")
+    spaced_tuple = spaced_tree.nodes.find do |node|
+      node.kind.to_s == "TupleType" && compositional_type_shape_text(spaced_tree.revision, node.span) == "{Int32 , String}"
+    end.not_nil!
+    spaced_control = compositional_type_shape_rebase_tree(
+      spaced_tree,
+      "tuple-space-before-comma-identity-control",
+      spaced_source
+    )
+    spaced_control.nodes.find { |node| node.ref.index == spaced_tuple.ref.index }.not_nil!
+
+    newline_before_comma = spaced_source.sub("Int32 ,", "Int32\n,")
+    newline_before_comma.bytesize.should eq(spaced_source.bytesize)
+    expect_raises(ArgumentError) do
+      compositional_type_shape_rebase_tree(
+        spaced_tree,
+        "tuple-newline-before-comma-forgery",
+        newline_before_comma
+      )
+    end
+
+    swapped = compositional_type_shape_clone_node(
+      tuple,
+      tuple.span,
+      [tuple.children.last, tuple.children.first],
+      tuple.name,
+      tuple.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(tree, swapped) }
+
+    literal = tree.nodes.find { |node| node.kind.to_s == "NumberLiteral" }.not_nil!
+    wrong_child = compositional_type_shape_clone_node(
+      tuple,
+      tuple.span,
+      [tuple.children.first, literal.ref],
+      tuple.name,
+      tuple.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(tree, wrong_child) }
+
+    clipped = compositional_type_shape_clone_node(
+      tuple,
+      AdamasV2::SourceSpan.new(revision, tuple.span.start_byte + 1, tuple.span.end_byte),
+      tuple.children,
+      tuple.name,
+      tuple.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(tree, clipped) }
+
+    changed_delimiters = source.sub("{Int32, String}", "(Int32, String)")
+    changed_delimiters.bytesize.should eq(source.bytesize)
+    expect_raises(ArgumentError) do
+      compositional_type_shape_rebase_tree(tree, "tuple-type-delimiter-forgery", changed_delimiters)
+    end
+  end
+
+  it "replays bound TypeOf operands through tuple types in method and Proc bodies" do
+    cases = [
+      {
+        "nominal-typeof-tuple-binding",
+        "class TupleTypeBindingOwner\n  def nominal(seed : Int32) : Int32\n    pair : {typeof(seed), Int32}\n    1\n  end\nend\n",
+        "Typed local binding: implicit Call for bound local seed must be a Var",
+      },
+      {
+        "proc-typeof-tuple-binding",
+        "class TupleTypeBindingOwner\n  def captured(seed : Int32)\n    -> do\n      pair : {typeof(seed), Int32}\n      1\n    end\n  end\nend\n",
+        "Proc body binding: implicit Call for bound local seed must be a Var",
+      },
+    ]
+
+    cases.each do |label, source, expected_binding_error|
+      revision, tree = compositional_type_shape_complete(source, label)
+      tuple = tree.nodes.find do |node|
+        node.kind.to_s == "TupleType" && compositional_type_shape_text(revision, node.span) == "{typeof(seed), Int32}"
+      end.not_nil!
+      typeof_node = tree.nodes.find do |node|
+        node.kind == AdamasV2::SyntaxNodeKind::TypeOf && tuple.children.includes?(node.ref)
+      end.not_nil!
+      typeof_node.children.size.should eq(1)
+      operand = tree.resolve(typeof_node.children.first)
+      operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      compositional_type_shape_text(revision, operand.span).should eq("seed")
+
+      unchanged = compositional_type_shape_rebase_tree(tree, "#{label}-identity-control", source)
+      unchanged_typeof = unchanged.nodes.find { |node| node.ref.index == typeof_node.ref.index }.not_nil!
+      unchanged.resolve(unchanged_typeof.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+
+      implicit_call = AdamasV2::SyntaxNode.new(
+        operand.ref,
+        AdamasV2::SyntaxNodeKind::Call,
+        operand.span,
+        "seed",
+        nil,
+        Array(AdamasV2::NodeRef).new,
+        AdamasV2::CallForm::Implicit,
+        operand.span
+      )
+      error = expect_raises(ArgumentError) do
+        compositional_type_shape_replace(tree, implicit_call)
+      end
+      error.message.not_nil!.should eq(expected_binding_error)
+    end
+  end
+
   it "authenticates nested generic source after rebasing a declaration tree" do
     source = "def compose(value : Outer(\n  # Array(Int32)\n  Array(Int32))) : Int32\n  1\nend\n"
     _revision, tree = compositional_type_shape_complete(source, "nested-generic-source")
@@ -466,6 +587,7 @@ describe "recursive type public-tree shape" do
       {"grouped-root", "def compose(value : (Int32 | String)) : Bool\n  true\nend\n", "(Int32 | String)", "GroupedType", false},
       {"union-root", "def compose(value : Int32 | String) : Bool\n  true\nend\n", "Int32 | String", "UnionType", false},
       {"nilable-generic-root", "class Box\n  def compose(value : Array(Int32)?)\n    value\n  end\nend\n", "Array(Int32)?", "NilableType", false},
+      {"tuple-root", "def compose(value : {Int32, String}) : Bool\n  true\nend\n", "{Int32, String}", "TupleType", false},
     }.each do |label, source, type_text, kind_name, root_admitted|
       revision, donor = compositional_type_shape_complete(source, "fragment-#{label}")
       type_root = donor.nodes.find do |node|

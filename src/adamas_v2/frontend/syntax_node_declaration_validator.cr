@@ -29,24 +29,26 @@ module AdamasV2
         end
       when .union_type?
         unless no_payload && no_call_metadata && children.size >= 2 &&
-               children.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
-                 SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeOf)) &&
+               children.all? { |child| child.kind.common_type_root? && !child.kind.union_type? } &&
                @layout.valid_union_type_layout?(children, node.span)
           raise ArgumentError.new("UnionType requires ordered non-Union arms and one exact single-pipe gap between each arm")
         end
       when .grouped_type?
         child = children.first?
-        unless no_payload && no_call_metadata && children.size == 1 && child &&
-               child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-                 SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeOf) &&
+        unless no_payload && no_call_metadata && children.size == 1 && child && child.kind.common_type_root? &&
                @layout.valid_grouped_type_layout?(child.span, node.span)
           raise ArgumentError.new("GroupedType requires one type child and exact source-owned parentheses")
+        end
+      when .tuple_type?
+        unless no_payload && no_call_metadata && node.header_span.nil? && node.multi_assignment_layout.nil? &&
+               node.block_parameters.empty? && node.external_parameter_name.nil? && !children.empty? &&
+               children.all?(&.kind.common_type_root?) && @layout.valid_tuple_type_layout?(node, children)
+          raise ArgumentError.new("TupleType requires ordered common type children and exact brace/comma source layout")
         end
       when .nilable_type?
         child = children.first?
         unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
-               child && child.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-                 SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeOf) &&
+               child && child.kind.common_type_root? && !child.kind.union_type? &&
                @layout.valid_nilable_type_layout?(child.span, node.span)
           raise ArgumentError.new("NilableType requires one type child and an exact horizontal-gap/question span")
         end
@@ -56,9 +58,7 @@ module AdamasV2
         named_arguments = arguments ? arguments.select(&.kind.named_type_argument?) : [] of SyntaxNode
         positional_arguments = arguments ? arguments.reject(&.kind.named_type_argument?) : [] of SyntaxNode
         valid_arguments = if named_arguments.empty?
-                            arguments && arguments.all?(&.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-                              SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType,
-                              SyntaxNodeKind::TypeOf))
+                            arguments && arguments.all?(&.kind.common_type_root?)
                           else
                             positional_arguments.empty? && named_arguments.map(&.name).all? { |name| !name.nil? } &&
                               named_arguments.map(&.name).uniq.size == named_arguments.size

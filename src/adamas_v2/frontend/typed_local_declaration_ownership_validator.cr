@@ -19,8 +19,7 @@ module AdamasV2
         raise ArgumentError.new("TypedLocalDeclaration requires two or three ordered slots")
       end
       type = @nodes[refs[1].index.to_i32]
-      valid = type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+      valid = type.kind.common_type_root?
       unless valid
         raise ArgumentError.new("TypedLocalDeclaration type must be a recursive type")
       end

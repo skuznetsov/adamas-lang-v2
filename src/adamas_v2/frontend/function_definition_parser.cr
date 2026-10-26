@@ -190,7 +190,8 @@ module AdamasV2
 
     private def type_node?(ref : NodeRef) : Bool
       @session.node_for(ref).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
+        SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
+        SyntaxNodeKind::TupleType)
     end
   end
 end

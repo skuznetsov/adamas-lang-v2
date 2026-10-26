@@ -204,6 +204,11 @@ module AdamasV2
         if typeof_keyword?(atom)
           return @type_of.parse(atom, typeof_statement_context, typeof_expression_context)
         end
+        if atom.kind.left_brace?
+          return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+            parse_tuple_type(atom)
+          end
+        end
       end
 
       reject_special_type_atom!
@@ -236,9 +241,6 @@ module AdamasV2
       first = @session.current_token
       return unless first
 
-      if first.kind.left_brace?
-        @session.unsupported(first.span, "tuple type syntax is outside the parser slice")
-      end
       if first.kind.identifier? && first.value == "self?"
         @session.unsupported(first.span, "self? type syntax is outside the parser slice")
       end
@@ -247,6 +249,78 @@ module AdamasV2
       end
       if first.kind.underscore?
         @session.unsupported(first.span, "underscore type syntax is outside the parser slice")
+      end
+    end
+
+    private def parse_tuple_type(opener : ParseToken) : NodeRef
+      @session.with_nesting(opener.span, "tuple type") do
+        @session.consume_item
+        skip_tuple_continuation_trivia
+        first = @session.current_token
+        unless first
+          item = @session.current_item
+          span = item ? item.span : @session.eof_span
+          @session.reject(span, ParseIssueCode::UnexpectedToken, "expected a tuple type element")
+        end
+        if first.kind.right_brace?
+          @session.reject(first.span, ParseIssueCode::UnexpectedToken, "tuple types require at least one element")
+        end
+
+        children = [] of NodeRef
+        closing : ParseToken? = nil
+        loop do
+          if named_type_argument_ahead?
+            key = @session.current_token.not_nil!
+            @session.unsupported(key.span, "NamedTuple type syntax is outside the common type slice")
+          end
+          children << parse_scoped("tuple type element")
+          delimiter = @session.current_token
+          unless delimiter
+            item = @session.current_item
+            span = item ? item.span : @session.eof_span
+            @session.reject(span, ParseIssueCode::UnexpectedToken, "expected ',' or '}' after tuple type element")
+          end
+
+          if delimiter.kind.comma?
+            @session.consume_item
+            skip_tuple_continuation_trivia
+            next_item = @session.current_token
+            unless next_item
+              item = @session.current_item
+              span = item ? item.span : @session.eof_span
+              @session.reject(span, ParseIssueCode::UnexpectedToken, "expected a tuple type element or '}'")
+            end
+            if next_item.kind.right_brace?
+              closing = next_item
+              @session.consume_item
+              break
+            elsif next_item.kind.comma?
+              @session.reject(next_item.span, ParseIssueCode::UnexpectedToken, "expected a tuple type element")
+            end
+          elsif delimiter.kind.right_brace?
+            closing = delimiter
+            @session.consume_item
+            break
+          elsif delimiter.kind.colon?
+            @session.unsupported(delimiter.span, "NamedTuple type syntax is outside the common type slice")
+          else
+            @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "expected ',' or '}' after tuple type element")
+          end
+        end
+
+        close = closing.not_nil!
+        @session.append(
+          SyntaxNodeKind::TupleType,
+          @session.source_span(opener.span.start_byte, close.span.end_byte),
+          children: children
+        )
+      end
+    end
+
+    private def skip_tuple_continuation_trivia : Nil
+      while item = @session.current_item
+        break unless item.is_a?(ParseTrivia)
+        @session.consume_item
       end
     end
 

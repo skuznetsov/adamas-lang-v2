@@ -400,7 +400,7 @@ module AdamasV2
         case restriction.kind
         when .path?
           valid_path_node?(restriction)
-        when .generic_type?, .nilable_type?, .grouped_type?, .union_type?
+        when .generic_type?, .nilable_type?, .grouped_type?, .union_type?, .tuple_type?
           true
         else
           false
@@ -610,9 +610,7 @@ module AdamasV2
           type = resolve_ref(refs[1])
           return false unless target && target.kind.var? && target.children.empty? &&
                               local_name_source_owned?(target, allow_suffix: false) && type &&
-                              type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType,
-                                SyntaxNodeKind::GenericType, SyntaxNodeKind::GroupedType,
-                                SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+                              type.kind.common_type_root?
           pending << refs[2] if refs.size == 3
         when .number_literal?, .bool_literal?, .nil_literal?, .char_literal?, .string_literal?, .instance_variable?, .class_variable?
           return false unless node.children.empty?
@@ -628,7 +626,7 @@ module AdamasV2
           return false unless node.children.size >= 2 && node.children.all? do |child_ref|
                                 child = resolve_ref(child_ref)
                                 child && (child.kind.path? || child.kind.generic_type? || child.kind.union_type? ||
-                                child.kind.nilable_type? || child.kind.grouped_type?)
+                                child.kind.nilable_type? || child.kind.grouped_type? || child.kind.tuple_type?)
                               end
         when .call?
           return false unless admitted_body_call?(node)
@@ -720,9 +718,7 @@ module AdamasV2
           type_ref = node.children.last?
           return false unless receiver && type_ref
           type = resolve_ref(type_ref)
-          return false unless type && type.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
-                                SyntaxNodeKind::NilableType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-                                SyntaxNodeKind::TypeOf)
+          return false unless type && type.kind.common_type_root?
           pending << receiver
         when .nilable_cast?
           receiver = node.children.first?

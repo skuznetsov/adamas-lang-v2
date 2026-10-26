@@ -18,7 +18,12 @@ private def empty_typed_array_native_text(
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
-private def empty_typed_array_native_expect_no_output(source : String, label : String) : Nil
+private def empty_typed_array_native_expect_no_output(
+  source : String,
+  label : String,
+  expected_array_source : String = "[] of Int32",
+  expected_element_kind : String? = nil,
+) : Nil
   output = File.join(
     ENV["TMPDIR"]? || "/private/tmp",
     "adamas-v2-empty-typed-array-native-#{Process.pid}-#{label}"
@@ -39,7 +44,11 @@ private def empty_typed_array_native_expect_no_output(source : String, label : S
   arrays = tree.nodes.select { |node| node.kind.array_literal? }
   arrays.size.should eq(1), label
   array = arrays.first
-  empty_typed_array_native_text(revision, array.span).should eq("[] of Int32"), label
+  empty_typed_array_native_text(revision, array.span).should eq(expected_array_source), label
+  if expected_element_kind
+    array.children.size.should eq(1), label
+    tree.resolve(array.children.first).kind.to_s.should eq(expected_element_kind), label
+  end
 
   result = AdamasV2::NativeSliceCompiler.new(EMPTY_TYPED_ARRAY_NATIVE_MANIFEST).compile(
     revision,
@@ -111,5 +120,15 @@ describe "empty typed-array native refusal" do
   it "refuses grouped array receiver and index values before publishing an executable" do
     empty_typed_array_native_expect_no_output("([] of Int32).size\n1\n", "grouped-receiver")
     empty_typed_array_native_expect_no_output("([] of Int32)[0]\n1\n", "grouped-index")
+  end
+
+  it "refuses a tuple-typed empty array before publishing an executable" do
+    source = "[] of {Int32, String}\n"
+    empty_typed_array_native_expect_no_output(
+      source,
+      "tuple-element",
+      "[] of {Int32, String}",
+      "TupleType"
+    )
   end
 end

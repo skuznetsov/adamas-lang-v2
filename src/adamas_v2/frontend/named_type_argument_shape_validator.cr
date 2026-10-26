@@ -31,8 +31,7 @@ module AdamasV2
     end
 
     private def type_value_kind?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeOf)
+      kind.common_type_root?
     end
   end
 end
