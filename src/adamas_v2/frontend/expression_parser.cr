@@ -1352,7 +1352,8 @@ module AdamasV2
 
         if receiver_command_arguments
           @session.skip_horizontal_and_comments
-          arguments = parse_command_argument_list(context, expression_parse_context)
+          slot = @shorthand_blocks.receiver_command_argument_slot(expression_ref, name)
+          arguments = parse_command_argument_list(context, expression_parse_context, slot)
           last_argument = arguments.last || raise ArgumentError.new("receiver command parsed without an argument")
           expression = ExpressionValue.node(@session.append(
             SyntaxNodeKind::Call,
@@ -1550,7 +1551,8 @@ module AdamasV2
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      arguments = parse_command_argument_list(context, expression_parse_context)
+      slot = @shorthand_blocks.direct_command_argument_slot(name)
+      arguments = parse_command_argument_list(context, expression_parse_context, slot)
       last_argument = arguments.last || raise ArgumentError.new("command call parsed without an argument")
       @session.append(
         SyntaxNodeKind::Call,
@@ -1565,10 +1567,28 @@ module AdamasV2
     private def parse_command_argument_list(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
+      shorthand_slot : ShorthandArgumentSlot?,
     ) : Array(NodeRef)
       named_arguments = NamedCallArgumentParser.new(@session)
       arguments = [] of NodeRef
       loop do
+        if @shorthand_blocks.marker_at_argument_start?
+          slot = shorthand_slot || @session.unsupported(
+            @session.current_token.try(&.span) || @session.eof_span,
+            "command-call shorthand is outside an authorized call-argument slot"
+          )
+          arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
+            parse_receiver_postfix(receiver, context, expression_parse_context.fresh_expression_boundary)
+          end
+          @session.skip_horizontal_and_comments
+          if delimiter = @session.current_token
+            if delimiter.kind.comma?
+              @session.unsupported(delimiter.span, "shorthand block must be the final command-call argument")
+            end
+          end
+          break
+        end
+
         if named_arguments.named_argument_ahead?
           @session.unsupported(@session.current_token.not_nil!.span, "named arguments are outside the command-call slice")
         end
@@ -1583,12 +1603,7 @@ module AdamasV2
         break unless delimiter && delimiter.kind.comma?
 
         @session.consume_item
-        @session.skip_horizontal_and_comments
-        if trivia = @session.current_item.as?(ParseTrivia)
-          if trivia.kind.newline?
-            @session.unsupported(trivia.span, "line continuation after a command argument comma is outside the SourceSpan slice")
-          end
-        end
+        skip_argument_layout
       end
       arguments
     end
@@ -2088,6 +2103,7 @@ module AdamasV2
     ) : Bool
       return false if respect_binding && @session.binding_state(name.value).try(&.bound?)
       return false unless @session.raw_item_at(1).try(&.as?(ParseTrivia)).try(&.kind.horizontal_space?)
+      return true if command_shorthand_argument_ahead?
 
       following_item = @session.peek_after_ignored(1)
       return true if following_item.is_a?(ParseStringOpen)
@@ -2102,6 +2118,25 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def command_shorthand_argument_ahead? : Bool
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space? || trivia.kind.comment?
+            offset += 1
+            next
+          end
+        end
+        break
+      end
+
+      amp = @session.raw_item_at(offset).as?(ParseToken)
+      return false unless amp && amp.kind.bitwise_and? && @session.revision.byte_at(amp.span.start_byte) == '&'.ord.to_u8
+      dot = @session.raw_item_at(offset + 1).as?(ParseToken)
+      !!(dot && dot.kind.dot? && amp.span.end_byte == dot.span.start_byte &&
+        @session.revision.byte_at(dot.span.start_byte) == '.'.ord.to_u8)
     end
 
     private def pointer_of_parenthesized_ahead?(keyword : ParseToken) : Bool

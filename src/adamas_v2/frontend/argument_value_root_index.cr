@@ -56,7 +56,8 @@ module AdamasV2
                     [] of NodeRef
                   end
 
-      if form.in?(CallForm::ParenthesizedDirectShorthand,
+      if form.in?(CallForm::ParenthesizedDirectShorthand, CallForm::ImplicitArguments,
+           CallForm::ReceiverCommandArguments,
            CallForm::ReceiverParenthesizedShorthand,
            CallForm::ReceiverParenthesizedShorthandWithArguments) && !arguments.empty?
         arguments.pop if node_for(nodes, arguments.last).kind.shorthand_block?

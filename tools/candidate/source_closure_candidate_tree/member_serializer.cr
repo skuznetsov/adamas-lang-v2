@@ -96,6 +96,7 @@ module CandidateSourceClosureTree
       Operator Implicit ParenthesizedDirect ImplicitArguments NominalProperty Receiver
       ReceiverParenthesized ReceiverParenthesizedShorthand IndexRead IndexReadSafe IndexWrite
     )
+    COMMAND_SHORTHAND_GUARD_MESSAGE               = "command-call shorthand transport is guard-only in the V4/V5 wire profile"
     BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     BEGIN_RESCUE_GUARD_MESSAGE                    = "Begin/Rescue transport is guard-only in this V5 wire profile"
     BEGIN_RESCUE_SYNTAX_NODE_KINDS                = %w(BeginRescue RescueArm RescueTypeList)
@@ -173,6 +174,16 @@ module CandidateSourceClosureTree
     # derived from AdamasV2::SyntaxNodeKind, whose live enum is allowed to
     # grow for v5.
     private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
+      has_command_shorthand = tree.nodes.any? do |node|
+        form = node.call_form
+        node.kind.call? && form.try(&.in?(AdamasV2::CallForm::ImplicitArguments,
+          AdamasV2::CallForm::ReceiverCommandArguments)) == true &&
+          node.children.last?.try { |ref| tree.resolve(ref).kind.shorthand_block? } == true
+      end
+      if has_command_shorthand
+        raise ProjectionRejected.new(COMMAND_SHORTHAND_GUARD_MESSAGE)
+      end
+
       has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       has_range = tree.nodes.any? { |node| EXCLUSIVE_INDEX_RANGE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }
       has_tuple = tree.nodes.any? { |node| TUPLE_LITERAL_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }

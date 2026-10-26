@@ -363,13 +363,36 @@ describe "receiver shorthand block syntax" do
     explicit_call.call_form.should eq(AdamasV2::CallForm::Receiver)
   end
 
-  it "keeps explicit block args, command calls, and separated amp-dot markers outside this grammar" do
+  it "admits receiver-command shorthand and keeps explicit block args and separated amp-dot markers outside this grammar" do
     explicit = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&predicate)\n  end\nend\n"
     command = "class ShorthandProbe\n  def probe(parent_slot_id : Int64, name : String)\n    @footprints.select &.could_affect?(parent_slot_id, name)\n  end\nend\n"
     spaced = "class ShorthandProbe\n  def probe : Int32\n    @values.map(& .positive?)\n  end\nend\n"
     line_broken = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&\n      .positive?)\n  end\nend\n"
+
+    command_result = receiver_shorthand_block_parse(command, "receiver-command-shorthand")
+    command_result.status.should eq(AdamasV2::ParseStatus::Complete), command_result.issue.try(&.message)
+    command_tree = command_result.tree.not_nil!
+    command_call = command_tree.nodes.find do |node|
+      node.kind.call? && node.name == "select" && node.call_form == AdamasV2::CallForm::ReceiverCommandArguments
+    end.not_nil!
+    command_call.children.size.should eq(2)
+    receiver_shorthand_block_text(command_tree, command_call.span).should eq("@footprints.select &.could_affect?(parent_slot_id, name)")
+    receiver = command_tree.resolve(command_call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    receiver.name.should eq("@footprints")
+    shorthand = command_tree.resolve(command_call.children.last)
+    shorthand.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    receiver_shorthand_block_text(command_tree, shorthand.span).should eq("&.could_affect?(parent_slot_id, name)")
+    body = command_tree.resolve(shorthand.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body.name.should eq("could_affect?")
+    body.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    body.children.size.should eq(3)
+    command_tree.resolve(body.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    command_tree.resolve(body.children[1]).name.should eq("parent_slot_id")
+    command_tree.resolve(body.children[2]).name.should eq("name")
+
     receiver_shorthand_block_assert_unsupported!(explicit, "explicit-block-argument-control")
-    receiver_shorthand_block_assert_unsupported!(command, "command-call-context-control")
     receiver_shorthand_block_assert_unsupported!(spaced, "amp-space-dot-control")
     receiver_shorthand_block_assert_unsupported!(line_broken, "amp-linebreak-dot-control")
   end

@@ -263,7 +263,11 @@ private def receiver_shorthand_shape_assert_call!(
   placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
   placeholder.span.start_byte.should eq(block.span.start_byte + 1)
   placeholder.span.end_byte.should eq(placeholder.span.start_byte)
-  block.span.end_byte.should be < call.span.end_byte
+  if form.in?(AdamasV2::CallForm::ImplicitArguments, AdamasV2::CallForm::ReceiverCommandArguments)
+    block.span.end_byte.should eq(call.span.end_byte)
+  else
+    block.span.end_byte.should be < call.span.end_byte
+  end
 
   case form
   when AdamasV2::CallForm::ParenthesizedDirectShorthand
@@ -279,6 +283,26 @@ private def receiver_shorthand_shape_assert_call!(
     argument = tree.resolve(call.children[1])
     argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
     receiver_shorthand_shape_text(tree.revision, argument.span).should eq("1")
+  when AdamasV2::CallForm::ImplicitArguments
+    call.children.size.should eq(3)
+    argument = tree.resolve(call.children[0])
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument.name.should eq("value")
+    receiver_shorthand_shape_text(tree.revision, argument.span).should eq("value")
+    separator = tree.resolve(call.children[1])
+    separator.kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+    receiver_shorthand_shape_text(tree.revision, separator.span).should eq("\", \"")
+  when AdamasV2::CallForm::ReceiverCommandArguments
+    call.children.size.should eq(4)
+    receiver = tree.resolve(call.children[0])
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("receiver")
+    argument = tree.resolve(call.children[1])
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument.name.should eq("value")
+    separator = tree.resolve(call.children[2])
+    separator.kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+    receiver_shorthand_shape_text(tree.revision, separator.span).should eq("\", \"")
   when AdamasV2::CallForm::ReceiverParenthesizedShorthand
     call.children.size.should eq(2)
     tree.resolve(call.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
@@ -380,6 +404,52 @@ describe "receiver shorthand immutable shape guards" do
           receiver_shorthand_shape_rehome(tree, source, "receiver-prefix-reordered", call.ref, :swap_receiver_and_argument)
         end
       end
+    end
+  end
+
+  it "authenticates command-call shorthand as the final source-owned child" do
+    source = "class CommandOwner\n  def call(value : Int32)\n    join value, \", \", &.positive?\n  end\nend\n"
+    result = receiver_shorthand_shape_parse(source, "command-final-block-order")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    spelling = "join value, \", \", &.positive?"
+    call = receiver_shorthand_shape_assert_call!(
+      tree,
+      source,
+      spelling,
+      AdamasV2::CallForm::ImplicitArguments,
+      "join",
+    )
+    tree.resolve(call.children[0]).name.should eq("value")
+    tree.resolve(call.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::StringLiteral)
+
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(tree, source, "command-block-before-argument", call.ref, :move_block_before_prefix)
+    end
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(tree, source, "command-block-omitted", call.ref, :drop_final_block)
+    end
+
+    receiver_source = "class CommandOwner\n  def call(receiver : CommandOwner, value : Int32)\n    receiver.join value, \", \", &.positive?\n  end\nend\n"
+    receiver_result = receiver_shorthand_shape_parse(receiver_source, "receiver-command-final-block-order")
+    receiver_result.status.should eq(AdamasV2::ParseStatus::Complete), receiver_result.issue.try(&.message)
+    receiver_tree = receiver_result.tree.not_nil!
+    receiver_spelling = "receiver.join value, \", \", &.positive?"
+    receiver_call = receiver_shorthand_shape_assert_call!(
+      receiver_tree,
+      receiver_source,
+      receiver_spelling,
+      AdamasV2::CallForm::ReceiverCommandArguments,
+      "join",
+    )
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(
+        receiver_tree,
+        receiver_source,
+        "receiver-command-block-before-argument",
+        receiver_call.ref,
+        :move_block_before_prefix,
+      )
     end
   end
 

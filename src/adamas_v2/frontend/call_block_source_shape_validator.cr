@@ -109,32 +109,39 @@ module AdamasV2
       head_end_byte : Int64,
       arguments : Array(SyntaxNode),
     ) : Bool
-      return false unless !arguments.empty? && span_end_byte == arguments.last.span.end_byte &&
-                          arguments.all? do |argument|
+      return false if arguments.empty? || span_end_byte != arguments.last.span.end_byte
+
+      shorthand = arguments.last.kind.shorthand_block?
+      prefix_count = shorthand ? arguments.size - 1 : arguments.size
+      prefix = arguments[0, prefix_count]
+      return false unless prefix.all? do |argument|
                             argument.span.start_byte < argument.span.end_byte &&
                             !argument.kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
                               SyntaxNodeKind::Block) &&
                             valid_deferred_do_boundary?(argument, true)
                           end
 
-      first = arguments.first.span
+      if shorthand
+        block = arguments.last
+        return false unless block.span.start_byte < block.span.end_byte && valid_deferred_do_boundary?(block, false)
+      end
+
+      first = (prefix.first? || arguments.last).span
       return false unless first.start_byte > head_end_byte &&
                           @layout.skip_horizontal_only(head_end_byte, first.start_byte) == first.start_byte
 
-      cursor = first.start_byte
-      arguments.each_with_index do |argument, index|
-        return false unless argument.span.start_byte >= cursor
+      return true if prefix.empty?
+
+      prefix.each_with_index do |argument, index|
         consumed_end = expression_consumed_end(argument)
         return false unless consumed_end && consumed_end >= argument.span.end_byte
-        cursor = consumed_end
-        next if index == arguments.size - 1
+        next_node = index + 1 < prefix.size ? prefix[index + 1] : (shorthand ? arguments.last : nil)
+        next unless next_node
 
-        next_argument = arguments[index + 1].span
-        comma = @layout.skip_horizontal_only(cursor, next_argument.start_byte)
-        return false unless comma && comma < next_argument.start_byte &&
-                            source_code_token_matches?(comma, comma + 1, ",") &&
-                            @layout.skip_horizontal_only(comma + 1, next_argument.start_byte) == next_argument.start_byte
-        cursor = next_argument.start_byte
+        next_start = next_node.span.start_byte
+        comma = @layout.skip_horizontal_only(consumed_end, next_start)
+        return false unless comma && comma < next_start && source_code_token_matches?(comma, comma + 1, ",") &&
+                            @layout.skip_complete_syntax_trivia(comma + 1, next_start) == next_start
       end
       true
     end

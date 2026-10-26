@@ -83,6 +83,36 @@ private def receiver_shorthand_native_case(label : String) : {String, AdamasV2::
       1
       CRYSTAL
     {source, AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments, "values.map(1, &.positive?)", ["Var", "NumberLiteral", "ShorthandBlock"]}
+  when "command-prefix"
+    source = <<-CRYSTAL
+      class ReceiverShorthandNativeGuard
+        def probe(value : Int32)
+          choose value, ", ", &.positive?
+        end
+      end
+      1
+      CRYSTAL
+    {source, AdamasV2::CallForm::ImplicitArguments, "choose value, \", \", &.positive?", ["Var", "StringLiteral", "ShorthandBlock"]}
+  when "command-no-prefix"
+    source = <<-CRYSTAL
+      class ReceiverShorthandNativeGuard
+        def probe(value : Int32)
+          choose &.positive?
+        end
+      end
+      1
+      CRYSTAL
+    {source, AdamasV2::CallForm::ImplicitArguments, "choose &.positive?", ["ShorthandBlock"]}
+  when "receiver-command-prefix"
+    source = <<-CRYSTAL
+      class ReceiverShorthandNativeGuard
+        def probe(values : Array(Int32), value : Int32)
+          values.map value, ", ", &.positive?
+        end
+      end
+      1
+      CRYSTAL
+    {source, AdamasV2::CallForm::ReceiverCommandArguments, "values.map value, \", \", &.positive?", ["Var", "Var", "StringLiteral", "ShorthandBlock"]}
   else
     raise "unknown receiver-shorthand native case #{label}"
   end
@@ -109,6 +139,20 @@ private def receiver_shorthand_native_expect_unsupported!(label : String) : Nil
         node.span.start_byte == expression_start && node.span.end_byte == expression_start + expression.bytesize.to_i64
     end.not_nil!
     tree.resolve(call.ref).children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(expected_child_kinds), label
+
+    if label.in?("command-prefix", "command-no-prefix", "receiver-command-prefix")
+      effects = AdamasV2::ProjectNativeMacroSourceEffects.capture_revision(revision, tree)
+      context = effects.context_for(call)
+      context.should_not be_nil, label
+      context = context.not_nil!
+      context.has_block.should be_true, label
+      case label
+      when "command-prefix"
+        context.positional_count.should eq(2), label
+      when "command-no-prefix"
+        context.positional_count.should eq(0), label
+      end
+    end
 
     lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(tree, [call.ref], call.span)
     lowered.success?.should be_false, label
@@ -146,5 +190,11 @@ describe "receiver shorthand native refusal boundary" do
 
   it "refuses the extracted receiver-prefixed shorthand call before publishing output" do
     receiver_shorthand_native_expect_unsupported!("receiver-prefix")
+  end
+
+  it "refuses whole command-shorthand calls before publishing output" do
+    {"command-prefix", "command-no-prefix", "receiver-command-prefix"}.each do |label|
+      receiver_shorthand_native_expect_unsupported!(label)
+    end
   end
 end

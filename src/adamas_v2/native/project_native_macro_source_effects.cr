@@ -147,11 +147,14 @@ module AdamasV2
       name = call.name
       form = call.call_form
       return nil unless name && form
+      command_shorthand = form.not_nil!.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments) &&
+                          call.children.last?.try { |ref| @tree.resolve(ref).kind.shorthand_block? } == true
+      effective_has_block = has_block || command_shorthand
 
       if name.not_nil!.in?("super", "previous_def") || form.not_nil!.in?(CallForm::Operator,
            CallForm::IndexRead, CallForm::IndexReadSafe, CallForm::IndexWrite, CallForm::NominalProperty)
         return ProjectNativeMacroParsedCallShape.new(
-          name.not_nil!, 0, [] of String, has_block,
+          name.not_nil!, 0, [] of String, effective_has_block,
           ProjectNativeMacroReceiverForm::Unsupported, nil, false, true
         )
       end
@@ -161,19 +164,22 @@ module AdamasV2
       argument_refs = [] of NodeRef
       case form.not_nil!
       when .implicit?, .implicit_arguments?, .parenthesized_direct?, .parenthesized_direct_shorthand?
-        argument_refs = call.children
+        argument_refs = command_shorthand ? call.children[0, call.children.size - 1] : call.children
       when .receiver?, .receiver_parenthesized?, .receiver_command_arguments?,
            .receiver_parenthesized_shorthand?, .receiver_parenthesized_shorthand_with_arguments?
         children = call.receiver_argument_children
         return nil unless children
         receiver_ref = children.not_nil![0]
         argument_refs = children.not_nil![1]
+        if command_shorthand && !argument_refs.empty?
+          argument_refs.pop
+        end
         receiver_node = receiver_ref.try { |ref| @tree.resolve(ref) }
         if receiver_node && receiver_node.not_nil!.kind.path?
           receiver_form = ProjectNativeMacroReceiverForm::Path
         else
           return ProjectNativeMacroParsedCallShape.new(
-            name.not_nil!, 0, [] of String, has_block,
+            name.not_nil!, 0, [] of String, effective_has_block,
             ProjectNativeMacroReceiverForm::Unsupported, receiver_ref, false, true
           )
         end
@@ -193,7 +199,7 @@ module AdamasV2
           # Splatting changes macro arity in a way this profile does not model.
           if argument.kind.call? && argument.call_form.try(&.operator?) && argument.name.try(&.in?("*", "**"))
             return ProjectNativeMacroParsedCallShape.new(
-              name.not_nil!, positional_count, nil, has_block, receiver_form,
+              name.not_nil!, positional_count, nil, effective_has_block, receiver_form,
               receiver_ref, true, false
             )
           end
@@ -202,7 +208,7 @@ module AdamasV2
       end
 
       ProjectNativeMacroParsedCallShape.new(
-        name.not_nil!, positional_count, named, has_block,
+        name.not_nil!, positional_count, named, effective_has_block,
         receiver_form, receiver_ref, true, true
       )
     rescue ArgumentError | IndexError | OverflowError

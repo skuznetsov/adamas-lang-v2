@@ -184,6 +184,57 @@ describe "candidate schema v5 bridge envelope" do
     identity.view_schema.should eq("adamas-v2-verified-source-closure-view/v2")
     identity.run_schema.should eq("adamas-v2-candidate-syntax-run/v2")
   end
+
+  it "refuses a complete command-call shorthand as one whole v4/v5 projection" do
+    sources = {
+      {"command-donor", "class BridgeProbe\n  def run(io : IO)\n    join io, \", \"\n  end\nend\n", "Complete"},
+      {"command-shorthand", "class BridgeProbe\n  def run(io : IO)\n    join io, \", \", &.inspect(io)\n  end\nend\n", "Rejected"},
+      {"receiver-command-shorthand", "class BridgeProbe\n  def run(io : IO, receiver : BridgeProbe)\n    receiver.join io, \", \", &.inspect(io)\n  end\nend\n", "Rejected"},
+    }
+    identities = {
+      {"v4", candidate_v5_bridge_identity},
+      {"v5", candidate_v5_bridge_identity(CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID)},
+    }
+
+    identities.each do |(version, identity)|
+      sources.each do |(label, source, expected_projection_status)|
+        member_path = "src/adamas_v2/frontend/command_shorthand_#{label}.cr"
+        member = CandidateSourceClosureTree::Member.new(
+          0,
+          member_path,
+          source.bytesize.to_i32,
+          Digest::SHA256.hexdigest(source),
+        )
+        revision = AdamasV2::SourceRevision.capture(
+          AdamasV2::SourceUnitKey.new(
+            "adamas-v2-source-closure",
+            "source-closure://#{"a" * 64}/#{member_path}",
+            "closure:#{"b" * 64}",
+          ),
+          source.to_slice,
+        )
+        result = AdamasV2::Parser.new(revision).parse
+        result.status.should eq(AdamasV2::ParseStatus::Complete), "#{version}/#{label}: #{result.issue.try(&.message)}"
+        serialized = CandidateSourceClosureTree::MemberSerializer.new(identity, member, revision).serialize(result)
+        serialized.parse_status.should eq("Complete"), "#{version}/#{label}"
+        serialized.projection_status.should eq(expected_projection_status), "#{version}/#{label}"
+        document = JSON.parse(String.new(serialized.bytes)).as_h
+        projection = document["projection"].as_h
+        projection["status"].as_s.should eq(expected_projection_status), "#{version}/#{label}"
+        if expected_projection_status == "Rejected"
+          issue = projection["issue"].as_h
+          issue["code"].as_s.should eq("InvalidCandidateTree"), "#{version}/#{label}"
+          issue["message"].as_s.should eq(
+            "command-call shorthand transport is guard-only in the V4/V5 wire profile"
+          ), "#{version}/#{label}"
+          document["tree"].should eq(JSON::Any.new(nil)), "#{version}/#{label}"
+        else
+          projection["issue"].should eq(JSON::Any.new(nil)), "#{version}/#{label}"
+          document["tree"].should_not eq(JSON::Any.new(nil)), "#{version}/#{label}"
+        end
+      end
+    end
+  end
 end
 
 describe "candidate schema v5 verified-view identity boundary" do

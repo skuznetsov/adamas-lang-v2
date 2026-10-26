@@ -566,6 +566,11 @@ module AdamasV2
         when .call?
           return false unless admitted_body_call?(node)
           if form = node.call_form
+            command_shorthand = form.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments) &&
+                                node.children.last?.try { |ref| resolve_ref(ref).try(&.kind.shorthand_block?) == true } == true
+            if node.children.any? { |ref| resolve_ref(ref).try(&.kind.shorthand_block?) == true }
+              return false unless command_shorthand
+            end
             unless form.in?(CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect,
                      CallForm::Receiver, CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments,
                      CallForm::Operator,
@@ -576,6 +581,11 @@ module AdamasV2
             return false
           end
           node.children.each { |child| pending << child }
+        when .shorthand_block?
+          return false unless valid_proc_command_shorthand_block?(node)
+          pending << node.children.first
+        when .implicit_block_receiver?
+          return false unless node.children.empty? && proc_shorthand_receiver_owned?(node)
         when .return?, .break?, .next?
           # Transfer atoms are syntax expressions here. Their source shape and
           # payload slots are authenticated by the shared validators; semantic
@@ -679,6 +689,30 @@ module AdamasV2
         true
       else
         false
+      end
+    end
+
+    private def valid_proc_command_shorthand_block?(block : SyntaxNode) : Bool
+      return false unless block.children.size == 1 && block.span.end_byte - block.span.start_byte >= 2 &&
+                          @revision.byte_at(block.span.start_byte) == '&'.ord.to_u8 &&
+                          @revision.byte_at(block.span.start_byte + 1) == '.'.ord.to_u8
+
+      parent_index = @owner_parent_index[block.ref.index.to_i32]?
+      return false unless parent_index && parent_index >= 0
+      owner = @nodes[parent_index]
+      form = owner.call_form
+      !!(owner.kind.call? && form.try(&.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)) == true &&
+        owner.children.last?.try(&.index) == block.ref.index)
+    end
+
+    private def proc_shorthand_receiver_owned?(receiver : SyntaxNode) : Bool
+      current = receiver.ref.index.to_i32
+      loop do
+        parent = @owner_parent_index[current]?
+        return false unless parent && parent >= 0
+        owner = @nodes[parent]
+        return valid_proc_command_shorthand_block?(owner) if owner.kind.shorthand_block?
+        current = parent
       end
     end
 

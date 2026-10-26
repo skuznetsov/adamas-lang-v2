@@ -1986,6 +1986,31 @@ explicit `do/end` attachment remains `CallWithBlock` plus a separate `Block`.
 No owner grant, enum ordinal, wire kind, native lowering, or binding semantics
 were added.
 
+Command-style final-`&.` shorthand is **VERIFIED within the measured
+parser, source-ownership, tree-shape, and native-refusal scope**. The parser
+publishes a final `ShorthandBlock` on existing `ImplicitArguments` or
+`ReceiverCommandArguments`, preserving prefix order, receiver/callee ownership,
+and distinct nested implicit receiver placeholders. Coverage includes no-prefix
+and receiver-command forms, nested/chained bodies, grouped prefixes, and a
+command-prefix newline when a value follows. Separated `&`/`.`, trailing or
+missing values, and non-final shorthand remain tree-free refusals. Pin accepts
+an explicit `do` or brace block after `&.` and attaches it within the inner
+shorthand call; this candidate slice returns tree-free `Unsupported` for that
+shape. Candidate owner checks cover file root, nominal body, and a typed Proc
+inside receiver-free nominal `def run`; the Pin `def self.run` observation
+does not widen the independently unsupported self-method Proc owner. Native
+refusal tests publish no output for these calls, and V4/V5 projection refuses
+unsupported whole-call shapes. This adds no call-form or wire schema and
+establishes no macro expansion, runtime, or bootstrap claim.
+
+Evidence: [Pin syntax matrix](</opt/mldata_ssd/adamas-v2/command-shorthand-matrix-20261025-01/pin-expanded.stdout.raw>),
+[owner-context Pin rows](</opt/mldata_ssd/adamas-v2/command-shorthand-owner-contexts-20261025-01/pin-followup-final.stdout.raw>),
+[postfix and explicit-block Pin controls](</opt/mldata_ssd/adamas-v2/command-shorthand-postfix-controls-20261025-01/pin.stdout.raw>),
+[grammar spec](../spec/frontend/receiver_shorthand_grammar_spec.cr),
+[shape guards](../spec/frontend/receiver_shorthand_shape_guard_spec.cr),
+[native refusal spec](../spec/native/receiver_shorthand_guard_spec.cr), and the
+[final suite and capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
+
 Publication authenticates each marker, receiver, ordered prefix, named
 argument, placeholder offset and parent edge against its nearest source-matched
 call. Nested shorthand blocks own distinct placeholders. Arena/revision/topology,
