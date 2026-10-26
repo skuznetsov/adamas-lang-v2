@@ -1,5 +1,12 @@
 # Call-attached block parameters
 
+> Scope note: The call-attached section below records a historical, bounded
+> receiver-call `do ... end` slice. Current shared brace/do grammar and
+> simple block-name roles are governed by the [common call-block grammar
+> SDD](COMMON_CALL_BLOCK_GRAMMAR_SDD.md). The later section on anonymous
+> typed method block formals concerns definition signatures and remains a
+> separate contract.
+
 **Status: VERIFIED within the bounded syntax, source-ownership, candidate AST
 projection, zero-parameter preservation, and current spec-gate scope.** This
 does not close full Crystal compatibility or the S0 → S1 → S2 → S3 bootstrap;

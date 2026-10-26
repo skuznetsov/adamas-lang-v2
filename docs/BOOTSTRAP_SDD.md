@@ -18,35 +18,37 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. The pinned Crystal 1.21.1
-unfiltered suite passed 4,309 examples with zero failures, errors, or pending
-examples (natural exit 0; 383.779 seconds). The parse-only census completed as
-`Stable / Rejected / NotReady`: 277 units, 218 `Complete`, and 59
-`Unsupported` (natural exit 0; 28.478 seconds); all 319 local and 39 pinned
-require edges resolved. All 218 prior `Complete` units remain `Complete` (215
-with identical source and 3 with changed source:
-`lex_scan_candidate.cr`, `lex_scan_engine.cr`, and
-`method_definition_name_grammar.cr`). No units were added or removed, and no
-new `Complete` unit was added. Suite, capture, and root live source maps match
-(3,102 rows), tool identities are unchanged, all 277 live unit hashes were
-verified, and all 59 diagnostics are untruncated. The pinned formatter check
-passed on the seven changed Crystal paths in its recorded argv. The first
-remaining diagnostic is pinned `src/set.cr` bytes [9751,9765), line 409,
-`def_hash @hash`: `nominal expression form is outside the ordinary
-local-statement slice`. The census did not invoke ProductCompiler or
-NativeSlice and does not establish full source closure, native compilation, or
-an `S1` artifact.
+unfiltered suite passed 4,331 examples with zero failures, errors, or pending
+examples (natural exit 0; 390.868 seconds). The parse-only census completed as
+`Stable / Rejected / NotReady`: 280 units, 222 `Complete`, and 58
+`Unsupported` (natural exit 0; 27.786 seconds); all 332 local and 44 pinned
+require edges resolved. All 218 prior `Complete` units remain `Complete`;
+three prior `Unsupported` units became `Complete` (`llvm_scalar_backend.cr`,
+`project_native_call_graph_builder.cr`, and `project_native_call_graph_program.cr`).
+Three units were added: `project_native_call_graph_source_resolver.cr` is
+`Complete`, while `project_native_call_graph_shape.cr` and
+`project_native_call_graph_source_validator.cr` are `Unsupported`; no units
+were removed. Suite and capture source maps are identical (3,102 rows), tool
+identities are unchanged, all 280 live unit hashes were verified, and all 58
+diagnostics are untruncated. The pinned formatter check passed on three
+production Crystal paths and `spec/frontend/block_parameter_spec.cr`; its argv
+records the exact paths. The first remaining diagnostic is pinned
+`src/set.cr` bytes [9751,9765), `def_hash @hash`: `nominal expression form is
+outside the ordinary local-statement slice`. The census did not invoke
+ProductCompiler or NativeSlice and does not establish full source closure,
+native compilation, or an `S1` artifact.
 
 The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-01/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-01/suite/logs/completion.json>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-01/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-01/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-01/capture/sources-after.tsv>),
-[tool identities](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-01/capture/tools-after.json>),
-and formatter [argv](</opt/mldata_ssd/adamas-v2/operator-case-equality-format-20261025-02/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/operator-case-equality-format-20261025-02/exit-status.txt>).
+Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/suite/logs/completion.json>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/sources-after.tsv>),
+[tool identities](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/tools-after.json>),
+and formatter [argv](</opt/mldata_ssd/adamas-v2/block-formal-role-format-20261025-01/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/block-formal-role-format-20261025-01/status.txt>).
 
 ## Stage vocabulary and invariant inputs
 

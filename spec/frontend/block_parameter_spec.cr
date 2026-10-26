@@ -124,6 +124,42 @@ describe "call-attached do-block parameters" do
     block.block_parameters.map(&.name).should eq(["first", "second"])
   end
 
+  ["item", "for", "of", "type", "uninitialized", "union", "verbatim"].each do |name|
+    ["do", "brace"].each do |delimiter|
+      it "binds #{name} as a source-owned #{delimiter}-block parameter" do
+        block_source = if delimiter == "do"
+                         "@values.each do |#{name}|\n   #{name}\n  end"
+                       else
+                         "@values.each { |#{name}|\n   #{name}\n  }"
+                       end
+        source = "class ContextualBlockProbe\n def run\n  #{block_source}\n end\nend\n"
+        tree = block_parameter_complete!(source, "contextual-#{name}-#{delimiter}")
+        block = tree.nodes.find(&.kind.block?).not_nil!
+        parameters = block.block_parameters
+
+        parameters.map(&.name).should eq([name])
+        parameter = parameters.first
+        header_start = source.index("|#{name}|").not_nil!.to_i64
+        {parameter.name_span.start_byte, parameter.name_span.end_byte}.should eq(
+          {header_start + 1, header_start + 1 + name.bytesize}
+        )
+        {block.header_span.not_nil!.start_byte, block.header_span.not_nil!.end_byte}.should eq(
+          {header_start, header_start + name.bytesize + 2}
+        )
+
+        block.children.size.should eq(1)
+        body_read = tree.resolve(block.children.first)
+        body_read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        body_read.name.should eq(name)
+        body_start = source.rindex(name).not_nil!.to_i64
+        {body_read.span.start_byte, body_read.span.end_byte}.should eq(
+          {body_start, body_start + name.bytesize}
+        )
+        String.new(tree.revision.bytes[body_read.span.start_byte.to_i...body_read.span.end_byte.to_i]).should eq(name)
+      end
+    end
+  end
+
   it "shadows an outer binding only inside the block and does not leak a new name" do
     source = "class ScopeProbe\n def values(item : Int32)\n  @values.each do |item, fresh|\n   item\n   fresh\n  end\n  item\n  fresh\n end\nend\n"
     tree = block_parameter_complete!(source, "scope-shadow-restore")
@@ -267,6 +303,37 @@ describe "call-attached do-block parameters" do
       {"unterminated", "class Bad\n def run\n  @values.each do |item\n   1\n  end\n end\nend\n"},
     ].each do |label, source|
       block_parameter_unsupported!(source, "invalid-header-#{label}")
+    end
+  end
+
+  ["out", "class", "end"].each do |name|
+    ["do", "brace"].each do |delimiter|
+      it "keeps #{name} outside the #{delimiter}-block formal slice" do
+        block = if delimiter == "do"
+                  "@values.each do |#{name}|\n   1\n  end"
+                else
+                  "@values.each { |#{name}|\n   1\n  }"
+                end
+        source = "class ContextualBlockProbe\n def run\n  #{block}\n end\nend\n"
+        block_parameter_unsupported!(source, "refused-#{name}-#{delimiter}")
+      end
+    end
+  end
+
+  ["do", "brace"].each do |delimiter|
+    it "rejects a duplicate contextual block formal in #{delimiter} syntax" do
+      block = if delimiter == "do"
+                "@values.each do |for, for|\n   for\n  end"
+              else
+                "@values.each { |for, for|\n   for\n  }"
+              end
+      source = "class ContextualBlockProbe\n def run\n  #{block}\n end\nend\n"
+      result = block_parameter_parse(source, "duplicate-contextual-#{delimiter}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      result.tree.should be_nil
+      result.root.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      result.issue.not_nil!.message.should eq("duplicate call-block parameter name")
     end
   end
 

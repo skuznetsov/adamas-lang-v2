@@ -27,6 +27,14 @@ module AdamasV2
       !Lexer::KEYWORDS.includes?(name) || ordinary_local_keyword_spelling?(name)
     end
 
+    def self.simple_local_block_parameter_name?(name : String) : Bool
+      local_binding_name?(name) && name != "out"
+    end
+
+    def self.simple_local_block_parameter_token?(kind : LexTokenKind, name : String) : Bool
+      typed_local_target?(kind, name) && simple_local_block_parameter_name?(name)
+    end
+
     def self.definition_keyword_name?(kind : LexTokenKind, name : String) : Bool
       kind.keyword? && definition_keyword_spelling?(name)
     end
