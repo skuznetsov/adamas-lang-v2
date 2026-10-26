@@ -2613,6 +2613,36 @@ This is syntax/source-shape admission only; it does not create a Proc type,
 binding, forwarding behavior, or native lowering. Current parser-gate and
 capture status is recorded in the [bootstrap boundary](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
+## Receiver-qualified typed method block formal
+
+Status: **VERIFIED within the measured parser and source-ownership scope.**
+The parser admits a final typed `MethodBlockParameter` on direct `self`
+nominal method signatures, including private/protected visibility wrappers and
+module owners. Named and anonymous formals preserve the single `ProcType`
+child, ordered inputs, source-owned arrow and comma spans, and optional output
+separate from the method result. Input and output use the existing recursive
+`TypeParser` forms, including relative/qualified/absolute Paths, generic,
+grouped, nilable, union, `typeof`, and generic `Proc(...)` applications.
+`TypeOf` binding remains source-consistent with earlier formals; Pin represents
+`?` as a union with global `Nil`, so validation follows source shape rather
+than requiring Pin's identical node layout. See the [Pin AST rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout.raw>), [TypeOf/multi-input rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout-followup.raw>), and [visibility/module rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout-visibility-followup.raw>).
+
+This does not change method-name or receiver admission policy. The
+receiver-free nominal method-signature route remains unchanged.
+
+Bare/untyped receiver-qualified `&`, block-parameter defaults, typed `&`
+formals on top-level function declarations or abstract `self` signatures, and
+nested-arrow Proc notation stay outside this slice; nested arrows remain a
+shared `TypeParser` gap. No HIR, callable-index, native, closure, or execution
+support follows. The [typed method block parameter baseline](../spec/frontend/typed_method_block_parameter_spec.cr)
+and [receiver-qualified method block parameter spec](../spec/frontend/receiver_method_block_parameter_spec.cr)
+exercise the admitted form and its source/binding boundary. Falsify with a
+source-authentic child/result-slot forgery or a bound `TypeOf` operand changed
+to an implicit call. Roll back parser wiring, owner/type-slot validation,
+regressions, and this contract together if those guards fail; see the
+[current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26)
+for the full regression and parse-only capture status.
+
 ## Wrapping subtraction (`&-`)
 
 Status: **VERIFIED within the shared grammar, source-shape, and full-regression

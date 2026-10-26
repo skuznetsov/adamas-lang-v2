@@ -59,7 +59,12 @@ module AdamasV2
       context : StatementContext,
       visibility_wrapped : Bool,
     ) : NodeRef
-      _header, name, receiver_ref, signature = project_header(keyword, context, visibility_wrapped)
+      _header, name, receiver_ref, signature = project_header(
+        keyword,
+        context,
+        visibility_wrapped,
+        allow_typed_receiver_block_parameter: true
+      )
       @session.with_empty_typed_hash_preflight do
         @definitions.consume_body_separator!("method", StatementContext::MethodBody)
         self_case_candidate = if receiver_ref
@@ -80,6 +85,7 @@ module AdamasV2
       context : StatementContext,
       visibility_wrapped : Bool,
       allow_abstract_receiver : Bool = false,
+      allow_typed_receiver_block_parameter : Bool = false,
     ) : Tuple(DefinitionHeaderParts, ParseToken, NodeRef?, NodeRef)
       header = @definitions.parse_header(keyword, "method name")
       prefix = header.prefix
@@ -104,7 +110,9 @@ module AdamasV2
       end
       parameter_nodes = header.parameters.map do |parameter|
         if special = parameter.special_node
-          @session.unsupported(@session.span_for(special), "receiver-qualified methods do not admit special parameters") if receiver_ref
+          if receiver_ref && !(allow_typed_receiver_block_parameter && typed_method_block_parameter?(parameter))
+            @session.unsupported(@session.span_for(special), "receiver-qualified methods do not admit this special parameter form")
+          end
           special
         else
           project_method_parameter(parameter)
@@ -113,8 +121,12 @@ module AdamasV2
       result_type = header.result_type
 
       if receiver_ref
-        unless header.parameters.all? { |parameter| receiver_method_parameter?(parameter) }
-          evidence = header.parameters.find { |parameter| !receiver_method_parameter?(parameter) }
+        unless header.parameters.all? { |parameter| receiver_method_parameter?(parameter) ||
+               (allow_typed_receiver_block_parameter && typed_method_block_parameter?(parameter)) }
+          evidence = header.parameters.find do |parameter|
+            !receiver_method_parameter?(parameter) &&
+              !(allow_typed_receiver_block_parameter && typed_method_block_parameter?(parameter))
+          end
             .try(&.name_token).try(&.span) || name.span
           @session.unsupported(evidence, "receiver-qualified methods require ordinary parameters with supported restrictions")
         end
@@ -208,6 +220,14 @@ module AdamasV2
       else
         true
       end
+    end
+
+    private def typed_method_block_parameter?(parameter : DefinitionParameterParts) : Bool
+      formal_ref = parameter.special_node
+      return false unless formal_ref
+      formal = @session.node_for(formal_ref)
+      formal.kind.method_block_parameter? && formal.children.size == 1 &&
+        @session.node_for(formal.children.first).kind.proc_type?
     end
 
     private def parse_method_definition(

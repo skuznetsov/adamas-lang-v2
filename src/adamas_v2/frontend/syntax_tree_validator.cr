@@ -503,9 +503,9 @@ module AdamasV2
     end
 
     # MethodBlockParameterOwnershipValidator runs before this recursive-type
-    # pass and authenticates the receiver-free method route. Recheck the exact
-    # ProcType slot chain here so recursive common types cannot gain another
-    # type parent through this allowance.
+    # pass and authenticates the receiver-free or direct-self method route.
+    # Recheck the exact ProcType slot chain here so recursive common types
+    # cannot gain another type parent through this allowance.
     private def valid_method_block_proc_inputs_owner?(inputs_index : Int32, parent_index : Array(Int32)) : Bool
       proc_index = parent_index[inputs_index]?
       return false unless proc_index && proc_index >= 0
@@ -982,8 +982,17 @@ module AdamasV2
 
       parameter_limit = method_signature_parameter_limit(signature)
       parameter_refs = signature.children[0...parameter_limit]
-      parameter_refs.each do |parameter_ref|
+      parameter_refs.each_with_index do |parameter_ref, parameter_index|
         parameter = @nodes[parameter_ref.index.to_i32]
+        if parameter.kind.method_block_parameter?
+          typed_final_block_parameter = parameter_index == parameter_refs.size - 1 &&
+                                        parameter.children.size == 1 &&
+                                        @nodes[parameter.children.first.index.to_i32].kind.proc_type?
+          unless typed_final_block_parameter
+            raise ArgumentError.new("receiver-bearing MethodDef permits only one typed final MethodBlockParameter")
+          end
+          next
+        end
         unless parameter.kind.method_parameter?
           raise ArgumentError.new("receiver-bearing MethodDef parameters must use ordinary MethodParameter nodes")
         end

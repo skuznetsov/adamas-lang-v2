@@ -215,8 +215,9 @@ module AdamasV2
     end
   end
 
-  # New helper nodes remain confined to a receiver-free nominal method
-  # signature; local shape alone cannot grant a formal binding elsewhere.
+  # Local formal shape alone cannot grant a binding: receiver-free methods use
+  # their existing owner route, while typed receiver formals require a
+  # source-authenticated direct-self nominal method owner.
   private class MethodBlockParameterOwnershipValidator
     def initialize(@nodes : Array(SyntaxNode), @layout : SyntaxSourceLayout)
     end
@@ -227,13 +228,16 @@ module AdamasV2
         parent_index_for_node = parent_index[index]?
         case node.kind
         when .method_block_parameter?
-          unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.method_signature? &&
+          unless parent_index_for_node && parent_index_for_node >= 0 &&
+                 @nodes[parent_index_for_node].kind.method_signature? &&
                  @nodes[parent_index_for_node].children.includes?(node.ref)
             raise ArgumentError.new("MethodBlockParameter must be a direct MethodSignature child")
           end
           method_index = parent_index[parent_index_for_node]?
-          unless method_index && method_index >= 0 && owner.valid?(method_index, parent_index, allow_visibility_wrapper: true)
-            raise ArgumentError.new("MethodBlockParameter requires a receiver-free nominal MethodDef owner")
+          unless method_index && method_index >= 0 &&
+                 (owner.valid?(method_index, parent_index, allow_visibility_wrapper: true) ||
+                 valid_typed_receiver_method_owner?(node, parent_index_for_node, method_index, parent_index))
+            raise ArgumentError.new("MethodBlockParameter requires an authenticated nominal MethodDef owner")
           end
         when .proc_type?
           unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.method_block_parameter? &&
@@ -267,6 +271,58 @@ module AdamasV2
           end
         end
       end
+    end
+
+    private def valid_typed_receiver_method_owner?(
+      formal : SyntaxNode,
+      signature_index : Int32,
+      method_index : Int32,
+      parent_index : Array(Int32),
+    ) : Bool
+      return false unless formal.children.size == 1
+      proc_type = node_for(formal.children.first)
+      return false unless proc_type && proc_type.kind.proc_type?
+
+      method = @nodes[method_index]?
+      signature = @nodes[signature_index]?
+      return false unless method && signature && method.kind.method_def? && method.children.size == 3 &&
+                          method.children[1]? == signature.ref && method.children[2]? &&
+                          signature.kind.method_signature? && parent_index[signature_index]? == method_index
+
+      formal_slot = signature.children.index(formal.ref)
+      return false unless formal_slot
+      return false if signature.children[(formal_slot + 1)..].any? do |ref|
+                        child = node_for(ref)
+                        child && child.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
+                          SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter)
+                      end
+
+      receiver = method.children.first?.try { |ref| node_for(ref) }
+      return false unless receiver && receiver.kind.method_self_receiver?
+
+      member_index = parent_index[method_index]?
+      return false unless member_index && member_index >= 0
+      member = @nodes[member_index]?
+      return false unless member
+
+      if member.kind.nominal_body?
+        !DirectSelfNominalMethodOwnerFact.authenticate(@nodes, @layout, method_index, parent_index).nil?
+      elsif member.kind.visibility_modifier?
+        ownership = VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout)
+        ownership.validate!(method_index, member_index, parent_index)
+        true
+      else
+        false
+      end
+    rescue ArgumentError
+      false
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode?
+      index = ref.index.to_i32
+      return nil if index < 0 || index >= @nodes.size
+      node = @nodes[index]?
+      node if node && node.ref == ref
     end
   end
 end

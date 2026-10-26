@@ -539,7 +539,6 @@ describe "typed method block parameters" do
       {"default", "class CallbackHost\n def run(&callback : -> NodeRef = nil) : Int32\n  1\n end\nend\n"},
       {"bare-type-restriction", "class CallbackHost\n def run(&callback : NodeRef) : Int32\n  1\n end\nend\n"},
       {"bare-type-restriction-trailing-comma", "class CallbackHost\n def run(&callback : NodeRef,) : Int32\n  1\n end\nend\n"},
-      {"receiver-qualified", "class CallbackHost\n def self.run(&callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"top-level-function-route", "def run(&callback : -> NodeRef) : Int32\n 1\nend\n"},
     ]
 
@@ -733,7 +732,7 @@ describe "typed method block parameters" do
     error = expect_raises(ArgumentError) do
       AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(tree.revision, nodes, parent_index)
     end
-    error.message.should eq("MethodBlockParameter requires a receiver-free nominal MethodDef owner")
+    error.message.should eq("MethodBlockParameter requires an authenticated nominal MethodDef owner")
     method_signature.children.should contain(formal.ref)
   end
 
@@ -864,7 +863,7 @@ describe "typed method block parameters" do
     error = expect_raises(ArgumentError) do
       AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(tree.revision, nodes, parent_index)
     end
-    error.message.should eq("MethodBlockParameter requires a receiver-free nominal MethodDef owner")
+    error.message.should eq("MethodBlockParameter requires an authenticated nominal MethodDef owner")
   end
 
   it "rejects missing, reordered, and foreign Proc child slots" do
