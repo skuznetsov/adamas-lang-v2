@@ -2570,6 +2570,19 @@ and [current integrated verification](BOOTSTRAP_SDD.md#current-parser-capture-20
 Refresh these claims after parser, owner, or pinned-tool changes; revert the
 grammar, owner checks, and regressions together if a guard fails.
 
+**VERIFIED within the measured block-header, source-ownership, binding, and
+specialized postfix-control scope.** Source-authenticated `_` formals are
+admitted in brace and `do` blocks, may repeat, and remain in block metadata
+without creating readable locals; duplicate ordinary names remain rejected.
+`_ = value` uses the existing discard target and adds no binding. Bare `_`
+reads, including after assignment, are rejected without a tree using
+`InvalidAssignmentTarget`. The measured specialized postfix receiver-brace
+control route also accepts `_`; this does not widen block-owner admission or
+imply native execution. See the [Pin AST rows](</opt/mldata_ssd/adamas-v2/discard-block-parameter-probe-20261025-01/ast-specialized.stdout.raw>),
+[block-parameter regressions](../spec/frontend/block_parameter_spec.cr), and
+[integrated capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26). Roll
+back the metadata/parser and these regressions together.
+
 ## Shared delimited expression values (2026-10-24)
 
 **VERIFIED within the measured focused parser/source-ownership, formatter, pinned full-suite, and input-preservation scope.** Array and tuple

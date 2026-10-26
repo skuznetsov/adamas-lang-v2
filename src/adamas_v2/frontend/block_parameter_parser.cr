@@ -58,7 +58,7 @@ module AdamasV2
           @session.advance_raw(1)
           return {parameters, @session.source_span(start_byte, ending.end_byte)}
         end
-        unless name_token && ContextualNameGrammar.simple_local_block_parameter_token?(name_token.kind, name_token.value)
+        unless name_token && (name_token.kind.underscore? || ContextualNameGrammar.simple_local_block_parameter_token?(name_token.kind, name_token.value))
           span = token.try(&.span) || @session.eof_span
           @session.unsupported(span, "call-block header requires a simple identifier parameter")
         end
@@ -67,11 +67,14 @@ module AdamasV2
         unless valid_parameter_name?(name)
           @session.unsupported(name_token.span, "call-block parameter name is outside the simple identifier slice")
         end
-        if seen.includes?(name)
-          @session.unsupported(name_token.span, "duplicate call-block parameter name")
+        parameter = BlockParameterMetadata.new(name, name_token.span)
+        unless parameter.discard?
+          if seen.includes?(name)
+            @session.unsupported(name_token.span, "duplicate call-block parameter name")
+          end
+          seen << name
         end
-        seen << name
-        parameters << BlockParameterMetadata.new(name, name_token.span)
+        parameters << parameter
         @session.advance_raw(1)
         after_comma = false
 
@@ -136,7 +139,7 @@ module AdamasV2
     end
 
     private def valid_parameter_name?(name : String) : Bool
-      return false if name == "_" || !ContextualNameGrammar.simple_local_block_parameter_name?(name)
+      return false unless name == "_" || ContextualNameGrammar.simple_local_block_parameter_name?(name)
       return false if name.ends_with?('?') || name.ends_with?('!')
 
       SyntaxSourceLayout.new(@session.revision).valid_identifier_spelling?(name, allow_suffix: false)

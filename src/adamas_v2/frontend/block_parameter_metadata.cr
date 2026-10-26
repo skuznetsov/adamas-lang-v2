@@ -1,5 +1,5 @@
 module AdamasV2
-  # Source-owned metadata for one simple name in a call-attached do header.
+  # Source-owned metadata for a named or discard formal in a do/brace header.
   # Strings are copied on ingress and egress because Crystal String#dup is self.
   class BlockParameterMetadata
     getter name_span : SourceSpan
@@ -12,6 +12,10 @@ module AdamasV2
 
     def name : String
       String.new(@name.to_slice)
+    end
+
+    def discard? : Bool
+      @name == "_"
     end
   end
 
@@ -52,14 +56,15 @@ module AdamasV2
       parameters.each_with_index do |parameter, index|
         name = parameter.name
         name_span = parameter.name_span
-        return false unless block_parameter_name_valid?(name) && !names.includes?(name) &&
+        return false unless block_parameter_name_valid?(parameter) &&
+                            (parameter.discard? || !names.includes?(name)) &&
                             name_span.start_byte >= cursor && name_span.end_byte > name_span.start_byte &&
                             name_span.end_byte <= header.end_byte - 1 &&
                             (index == 0 ? skip_header_whitespace(cursor, name_span.start_byte) : skip_header_gap_after_comma(cursor, name_span.start_byte)) == name_span.start_byte &&
                             code_token_matches?(name_span.start_byte, name_span.end_byte, name) &&
                             @lexical_facts.code_token_at(name_span.start_byte, name_span.end_byte).try(&.identifier) == true &&
                             @layout.span_matches?(name_span, name)
-        names << name
+        names << name unless parameter.discard?
         cursor = name_span.end_byte
 
         comma = skip_header_whitespace(cursor, header.end_byte - 1)
@@ -151,8 +156,9 @@ module AdamasV2
       cursor
     end
 
-    private def block_parameter_name_valid?(name : String) : Bool
-      name != "_" && ContextualNameGrammar.simple_local_block_parameter_name?(name) &&
+    private def block_parameter_name_valid?(parameter : BlockParameterMetadata) : Bool
+      name = parameter.name
+      (parameter.discard? || ContextualNameGrammar.simple_local_block_parameter_name?(name)) &&
         !name.ends_with?('?') && !name.ends_with?('!') &&
         @layout.valid_identifier_spelling?(name, allow_suffix: false)
     end

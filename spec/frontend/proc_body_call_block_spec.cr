@@ -792,11 +792,24 @@ describe "brace call blocks in typed Proc bodies" do
     )
   end
 
-  it "keeps a discard brace-block parameter tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |_| seed } }",
-      "discard-block-parameter"
-    )
+  it "admits a discard brace-block parameter without binding a readable name" do
+    source = "->(seed : Int32) { receiver.try { |_| seed } }"
+    result, tree, body = proc_body_call_block_complete!(source, "discard-block-parameter")
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["_"])
+    header_span = block.header_span.not_nil!
+    proc_body_call_block_text(result, header_span).should eq("|_|")
+    parameter = block.block_parameters.first
+    proc_body_call_block_text(result, parameter.name_span).should eq("_")
+    block.children.size.should eq(1)
+    seed = tree.resolve(block.children.first)
+    seed.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    seed.name.should eq("seed")
+    proc_body_call_block_text(result, seed.span).should eq("seed")
+    tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
+    tree.nodes.any? { |node| node.kind.call? && node.name == "_" }.should be_false
   end
 
   it "keeps a destructured brace-block parameter tree-free Unsupported" do

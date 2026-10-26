@@ -117,7 +117,9 @@ module AdamasV2
           method_index = route[1]
           method_routes[index] = true
           names = parameter_names[method_index]? || Set(String).new
-          block.block_parameters.each { |parameter| names << parameter.name }
+          block.block_parameters.each do |parameter|
+            names << parameter.name unless parameter.discard?
+          end
           parameter_names[method_index] = names
         elsif call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true
           # Proc-body receiver calls retain the measured binding projection.

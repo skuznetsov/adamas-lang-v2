@@ -838,7 +838,9 @@ module AdamasV2
     ) : T forall T
       outer_bindings = @bindings
       @bindings = @bindings.dup
-      parameters.each { |parameter| @bindings[parameter.name] = ParseBindingState::Bound }
+      parameters.each do |parameter|
+        @bindings[parameter.name] = ParseBindingState::Bound unless parameter.discard?
+      end
       @call_block_depth += 1
       @call_block_body_opening_starts << body_opening_start_byte
       begin

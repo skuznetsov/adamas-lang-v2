@@ -86,6 +86,31 @@ describe "call-attached do-block parameters" do
     tree.nodes.count(&.kind.block?).should eq(1)
   end
 
+  it "keeps a one-formal discard in the specialized postfix brace route" do
+    source = "class PostfixDiscardControl\n  def initialize(@values : Array(Int32)); end\n  def run : Bool\n    false unless @values.all? { |_| true }\n    true\n  end\nend\n"
+    tree = block_parameter_complete!(source, "specialized-postfix-discard")
+
+    tree.nodes.count(&.kind.unless?).should eq(1)
+    call_with_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    call_with_block.children.size.should eq(2)
+    call = tree.resolve(call_with_block.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("all?")
+    block = tree.resolve(call_with_block.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["_"])
+    header_start = source.index("|_|").not_nil!.to_i64
+    {block.block_parameters.first.name_span.start_byte, block.block_parameters.first.name_span.end_byte}.should eq(
+      {header_start + 1, header_start + 2}
+    )
+    {block.header_span.not_nil!.start_byte, block.header_span.not_nil!.end_byte}.should eq(
+      {header_start, header_start + 3}
+    )
+    block.children.size.should eq(1)
+    tree.resolve(block.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
+  end
+
   it "parses a named parameter on a postfix if condition" do
     source = "class BlockProbe\n def all_bytes?\n  true if @values.all? do |byte|\n   1\n  end\n end\nend\n"
     tree = block_parameter_complete!(source, "postfix-if")
@@ -122,6 +147,90 @@ describe "call-attached do-block parameters" do
 
     parameters.clear
     block.block_parameters.map(&.name).should eq(["first", "second"])
+  end
+
+  it "keeps a discard formal source-owned without binding a readable local" do
+    source = "class HashProbe\n def normalize\n  @hash.transform_keys! { |k, _| yield(k) }\n end\nend\n"
+    tree = block_parameter_complete!(source, "discard-parameter-transform-keys")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    parameters = block.block_parameters
+
+    parameters.map(&.name).should eq(["k", "_"])
+    header_start = source.index("|k, _|").not_nil!.to_i64
+    parameters.map do |parameter|
+      {parameter.name_span.start_byte, parameter.name_span.end_byte}
+    end.should eq([{header_start + 1, header_start + 2}, {header_start + 4, header_start + 5}])
+    {block.header_span.not_nil!.start_byte, block.header_span.not_nil!.end_byte}.should eq(
+      {header_start, header_start + 6}
+    )
+
+    block.children.size.should eq(1)
+    tree.resolve(block.children.first).kind.yield?.should be_true
+    tree.nodes.count(&.kind.yield?).should eq(1)
+    key_read = tree.nodes.find { |node| node.kind.var? && node.name == "k" }.not_nil!
+    String.new(tree.revision.bytes[key_read.span.start_byte.to_i...key_read.span.end_byte.to_i]).should eq("k")
+    tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
+    tree.nodes.any? { |node| node.kind.call? && node.name == "_" }.should be_false
+  end
+
+  ["do", "brace"].each do |delimiter|
+    it "keeps repeated discard formals in source order for #{delimiter} blocks" do
+      block_source = if delimiter == "do"
+                       "@values.each do |_, _|\n   1\n  end"
+                     else
+                       "@values.each { |_, _|\n   1\n  }"
+                     end
+      source = "class RepeatedDiscardProbe\n def run\n  #{block_source}\n end\nend\n"
+      tree = block_parameter_complete!(source, "repeated-discard-#{delimiter}")
+      block = tree.nodes.find(&.kind.block?).not_nil!
+      parameters = block.block_parameters
+
+      parameters.map(&.name).should eq(["_", "_"])
+      header_start = source.index("|_, _|").not_nil!.to_i64
+      parameters.map do |parameter|
+        {parameter.name_span.start_byte, parameter.name_span.end_byte}
+      end.should eq([{header_start + 1, header_start + 2}, {header_start + 4, header_start + 5}])
+      {block.header_span.not_nil!.start_byte, block.header_span.not_nil!.end_byte}.should eq(
+        {header_start, header_start + 6}
+      )
+      block.children.size.should eq(1)
+      tree.resolve(block.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
+      tree.nodes.any? { |node| node.kind.call? && node.name == "_" }.should be_false
+    end
+  end
+
+  it "keeps discard assignment separate from unreadable discard references" do
+    assignment_source = "class DiscardAssignmentProbe\n def run\n  @values.each { |key, _| _ = 2 }\n end\nend\n"
+    tree = block_parameter_complete!(assignment_source, "discard-assignment")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    block.block_parameters.map(&.name).should eq(["key", "_"])
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    assignment.children.size.should eq(2)
+    target, value = assignment.children.map { |ref| tree.resolve(ref) }
+    target.kind.to_s.should eq("DiscardTarget")
+    String.new(tree.revision.bytes[target.span.start_byte.to_i...target.span.end_byte.to_i]).should eq("_")
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("2")
+    tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
+
+    [
+      {"direct-read", "class DiscardReadProbe\n def run\n  @values.each { |key, _| _ }\n end\nend\n"},
+      {"read-after-assignment", "class DiscardReadProbe\n def run\n  @values.each { |key, _| _ = 2; _ }\n end\nend\n"},
+    ].each do |label, source|
+      result = block_parameter_parse(source, "discard-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      issue = result.issue.not_nil!
+      issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+      issue.message.should eq("discard target is not readable as an expression")
+      range = issue.range.as(AdamasV2::SourceSpan)
+      read_start = source.rindex("_").not_nil!.to_i64
+      {range.start_byte, range.end_byte}.should eq({read_start, read_start + 1})
+      String.new(result.revision.bytes[range.start_byte.to_i...range.end_byte.to_i]).should eq("_")
+    end
   end
 
   ["item", "for", "of", "type", "uninitialized", "union", "verbatim"].each do |name|
@@ -161,9 +270,10 @@ describe "call-attached do-block parameters" do
   end
 
   it "shadows an outer binding only inside the block and does not leak a new name" do
-    source = "class ScopeProbe\n def values(item : Int32)\n  @values.each do |item, fresh|\n   item\n   fresh\n  end\n  item\n  fresh\n end\nend\n"
+    source = "class ScopeProbe\n def values(item : Int32)\n  @values.each do |item, fresh, _|\n   item\n   fresh\n  end\n  item\n  fresh\n end\nend\n"
     tree = block_parameter_complete!(source, "scope-shadow-restore")
     block = tree.nodes.find(&.kind.block?).not_nil!
+    block.block_parameters.map(&.name).should eq(["item", "fresh", "_"])
     body = block.children.map { |ref| tree.resolve(ref) }
     body.map(&.kind).should eq([AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::Var])
     body.map(&.name).should eq(["item", "fresh"])
@@ -173,18 +283,20 @@ describe "call-attached do-block parameters" do
     item_reads.size.should eq(2)  # block body, then the restored method parameter
     fresh_reads.size.should eq(1) # the block body only
     tree.nodes.any? { |node| node.kind.call? && node.name == "fresh" }.should be_true
+    tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
   end
 
   it "supports nested lexical capture while restoring the outer block binding" do
-    source = "class NestedProbe\n def values\n  @values.each do |outer|\n   @values.each do |inner|\n    outer\n    inner\n   end\n   outer\n  end\n end\nend\n"
+    source = "class NestedProbe\n def values\n  @values.each do |outer, _|\n   @values.each do |inner, _|\n    outer\n    inner\n   end\n   outer\n  end\n end\nend\n"
     tree = block_parameter_complete!(source, "nested-capture")
     # Arena nodes are appended postorder. Sort by source position so this
     # checks authored outer-to-inner order rather than allocation order.
     blocks = tree.nodes.select(&.kind.block?).sort_by(&.span.start_byte)
     blocks.size.should eq(2)
-    blocks.map { |block| block.block_parameters.map(&.name) }.should eq([["outer"], ["inner"]])
+    blocks.map { |block| block.block_parameters.map(&.name) }.should eq([["outer", "_"], ["inner", "_"]])
     tree.nodes.count { |node| node.kind.var? && node.name == "outer" }.should eq(2)
     tree.nodes.count { |node| node.kind.var? && node.name == "inner" }.should eq(1)
+    tree.nodes.any? { |node| node.kind.var? && node.name == "_" }.should be_false
   end
 
   it "copies parameter names and metadata arrays on ingress and egress" do
@@ -294,7 +406,6 @@ describe "call-attached do-block parameters" do
     [
       {"duplicate", "class Bad\n def run\n  @values.each do |item, item|\n   item\n  end\n end\nend\n"},
       {"reserved", "class Bad\n def run\n  @values.each do |if|\n   1\n  end\n end\nend\n"},
-      {"underscore", "class Bad\n def run\n  @values.each do |_|\n   1\n  end\n end\nend\n"},
       {"empty-header", "class Bad\n def run\n  @values.each do ||\n   1\n  end\n end\nend\n"},
       {"suffix", "class Bad\n def run\n  @values.each do |item? |\n   1\n  end\n end\nend\n"},
       {"typed", "class Bad\n def run\n  @values.each do |item : Int32|\n   1\n  end\n end\nend\n"},
@@ -395,6 +506,30 @@ describe "call-attached do-block parameters" do
     end
     expect_raises(ArgumentError) do
       block_parameter_rebuild_tree(pair_tree, pair_block.ref, block_parameter_copy_node(pair_block, block_parameters: [pair_parameters.first]))
+    end
+
+    discard_source = "class DiscardForgery\n def run\n  @values.each do |key, _|\n   key\n  end\n end\nend\n"
+    discard_tree = block_parameter_complete!(discard_source, "metadata-discard-forgery")
+    discard_block = discard_tree.nodes.find(&.kind.block?).not_nil!
+    discard_parameters = discard_block.block_parameters
+    forged_discard_name = AdamasV2::BlockParameterMetadata.new("fresh", discard_parameters.last.name_span)
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(
+        discard_tree,
+        discard_block.ref,
+        block_parameter_copy_node(discard_block, block_parameters: [discard_parameters.first, forged_discard_name])
+      )
+    end
+
+    repeated_discard_source = "class RepeatedDiscardForgery\n def run\n  @values.each do |_, _|\n   1\n  end\n end\nend\n"
+    repeated_discard_tree = block_parameter_complete!(repeated_discard_source, "metadata-repeated-discard-order-forgery")
+    repeated_discard_block = repeated_discard_tree.nodes.find(&.kind.block?).not_nil!
+    expect_raises(ArgumentError) do
+      block_parameter_rebuild_tree(
+        repeated_discard_tree,
+        repeated_discard_block.ref,
+        block_parameter_copy_node(repeated_discard_block, block_parameters: repeated_discard_block.block_parameters.reverse)
+      )
     end
 
     comment_source = "class CommentForgery\n def run\n  @values.each do # |item|\n   1\n  end\n end\nend\n"

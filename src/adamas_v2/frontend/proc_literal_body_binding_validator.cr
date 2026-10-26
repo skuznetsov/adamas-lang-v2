@@ -512,7 +512,9 @@ module AdamasV2
           outer = @bindings
           @bindings = @bindings.dup
           begin
-            block.block_parameters.each { |parameter| @bindings[parameter.name] = ProcLiteralBindingState::Bound }
+            block.block_parameters.each do |parameter|
+              @bindings[parameter.name] = ProcLiteralBindingState::Bound unless parameter.discard?
+            end
             block.children.each { |child| walk_source(node_for(child)) }
           ensure
             @bindings = outer
@@ -802,6 +804,7 @@ module AdamasV2
       outer = @bindings
       @bindings = @bindings.dup
       block.block_parameters.each do |parameter|
+        next if parameter.discard?
         name = parameter.name
         @bindings[name] = ProcLiteralBindingState::Bound
       end
