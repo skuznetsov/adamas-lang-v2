@@ -2971,15 +2971,15 @@
     {
       "name": "unsupported_long_equality_operator",
       "source": "===",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         3,
         3
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "TripleEqual",
           "text": "===",
           "range": [
             0,
@@ -4137,15 +4137,15 @@
     {
       "name": "unsupported__assign_assign_assign",
       "source": "===",
-      "status": "UnsupportedSyntax",
+      "status": "Complete",
       "eof": [
         3,
         3
       ],
       "items": [
         {
-          "kind": "unsupported",
-          "unsupported": "Syntax",
+          "kind": "token",
+          "token": "TripleEqual",
           "text": "===",
           "range": [
             0,

@@ -197,6 +197,52 @@ describe AdamasV2::NominalStaticMethodIndex do
     index.certified_nominal_declaration_refs(parsed).should eq(index.records.map(&.owner_declaration_ref))
   end
 
+  it "retains a direct self operator name as an exact typed source fact" do
+    source = <<-CR
+      class EqualityHost
+        def self.===(value : Int32) : Int32
+          value + 1
+        end
+      end
+      CR
+    parsed = nominal_method_index_parse(source, "direct-self-case-equality")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "===" }.not_nil!
+    index = nominal_method_index_build(parsed)
+    index.records.size.should eq(1)
+    record = index.records.first
+
+    record.owner_name.should eq("EqualityHost")
+    record.definition_ref.should eq(definition.ref)
+    record.definition_name.should eq("===")
+    definition_name_span = record.definition_name_span
+    definition_name_span.validate_for!(parsed.revision)
+    definition_name_span.should eq(definition.name_span.not_nil!)
+    String.new(parsed.revision.bytes[definition_name_span.start_byte.to_i...definition_name_span.end_byte.to_i]).should eq("===")
+
+    signature = tree.resolve(record.signature_ref)
+    signature.kind.method_signature?.should be_true
+    signature.children.size.should eq(2)
+    parameter_node = tree.resolve(signature.children.first)
+    tree.resolve(signature.children.last).kind.path?.should be_true
+    parameter = record.parameters.first
+    record.parameters.size.should eq(1)
+    record.parameter_types.should eq([AdamasV2::ScalarValueType::Int32])
+    parameter.name.should eq("value")
+    parameter.syntax_ref.should eq(parameter_node.ref)
+    parameter.name_span.validate_for!(parsed.revision)
+    parameter.name_span.should eq(parameter_node.name_span.not_nil!)
+    String.new(parsed.revision.bytes[parameter.name_span.start_byte.to_i...parameter.name_span.end_byte.to_i]).should eq("value")
+
+    record.body_source_ref.should eq(definition.children.last)
+    record.body_source_span.validate_for!(parsed.revision)
+    record.body_source_span.should eq(tree.resolve(record.body_source_ref).span)
+    record.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+    record.body.result_type.should eq(AdamasV2::ScalarValueType::Int32)
+    index.validate_publication!(parsed, parsed.revision, tree, index.snapshot, index.certificate)
+  end
+
   it "rejects a same-index method record transplanted from another exact owner" do
     parsed = nominal_method_index_parse(<<-CR, "same-index-owner-definition-crosswire")
       class Counter

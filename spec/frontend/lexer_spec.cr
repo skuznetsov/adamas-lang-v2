@@ -640,7 +640,7 @@ describe AdamasV2::Lexer do
   end
 
   it "recognizes the admitted compound tokens and keeps longer spellings opaque" do
-    ["===", "<=>", "<<=", ">>=", "|=", "^=", "&=", "<<<", ">>>", "<<-", "&+", "&-", "&*", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
+    ["<=>", "<<=", ">>=", "|=", "^=", "&=", "<<<", ">>>", "<<-", "&+", "&-", "&*", "+=", "-=", "*=", "/=", "**", "=>", "++", "--"].each do |operator|
       source = "1#{operator}2"
       unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-operator", "root")
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
@@ -673,6 +673,24 @@ describe AdamasV2::Lexer do
       end
       result.reconstruct(revision).should eq(source.to_slice)
     end
+  end
+
+  it "recognizes === as one dedicated token with its full source span" do
+    source = "left === right"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://triple-equal-token", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should eq(AdamasV2::LexStatus::Complete)
+    tokens = result.items.select(AdamasV2::LexToken)
+    tokens.map(&.value).should eq(["left", "===", "right"])
+    operator = tokens[1]
+    operator.kind.to_s.should eq("TripleEqual")
+    operator.value.should eq("===")
+    operator.span.start_byte.should eq(5_i64)
+    operator.span.end_byte.should eq(8_i64)
+    String.new(operator.raw_bytes(revision)).should eq("===")
+    result.reconstruct(revision).should eq(source.to_slice)
   end
 
   it "keeps wrapping subtraction distinct from neighboring ampersand spellings" do

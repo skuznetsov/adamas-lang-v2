@@ -74,7 +74,7 @@ describe "method definition operator-name grammar" do
   end
 
   it "admits the measured names with exact complete name spans" do
-    operators = ["==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~", "//", "&+", "&-"]
+    operators = ["==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~", "//", "&+", "&-", "==="]
     operators.each_with_index do |name, index|
       source = method_definition_name_source(name)
       result = method_definition_name_parse(source, "operator-#{index}-#{name}")
@@ -89,8 +89,39 @@ describe "method definition operator-name grammar" do
     end
   end
 
-  it "frames bare ampersand and wrapping arithmetic result types as operator method headers" do
-    ["&", "&+", "&-"].each do |name|
+  it "applies the shared === method-name rule across represented header owners" do
+    sources = [
+      {"module-instance", "module OperatorMethodNameProbe\n  def ===(other : T) : Bool\n    true\n  end\nend\n"},
+      {"struct-instance", "struct OperatorMethodNameProbe\n  def ===(other : T) : Bool\n    true\n  end\nend\n"},
+      {"self-receiver", "class OperatorMethodNameProbe\n  def self.===(other : Int32) : Bool\n    true\n  end\nend\n"},
+      {"receiver-free-self-type", "class OperatorMethodNameProbe\n  def ===(other : self) : Bool\n    true\n  end\nend\n"},
+    ]
+
+    sources.each do |label, source|
+      result = method_definition_name_parse(source, "triple-equal-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      definition = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::MethodDef }.not_nil!
+      definition.name.should eq("===")
+      span = definition.name_span.not_nil!
+      span.validate_for!(result.revision)
+      String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i]).should eq("===")
+      span.end_byte.should eq(span.start_byte + 3_i64)
+    end
+
+    abstract_source = "abstract class OperatorMethodNameProbe\n  abstract def ===(other : Int32) : Bool\nend\n"
+    abstract_result = method_definition_name_parse(abstract_source, "triple-equal-abstract")
+    abstract_result.status.should eq(AdamasV2::ParseStatus::Complete), abstract_result.issue.try(&.message)
+    abstract_definition = abstract_result.tree.not_nil!.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::AbstractMethodDef }.not_nil!
+    abstract_definition.name.should eq("===")
+    abstract_span = abstract_definition.name_span.not_nil!
+    abstract_span.validate_for!(abstract_result.revision)
+    String.new(abstract_result.revision.bytes[abstract_span.start_byte.to_i...abstract_span.end_byte.to_i]).should eq("===")
+    abstract_span.end_byte.should eq(abstract_span.start_byte + 3_i64)
+  end
+
+  it "frames bare bitwise, comparison, and wrapping arithmetic names as method headers" do
+    ["&", "&+", "&-", "==="].each do |name|
       result = method_definition_name_parse(bare_method_definition_name_source(name), "bare-#{name}")
       result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
       definition = result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
@@ -102,20 +133,43 @@ describe "method definition operator-name grammar" do
   end
 
   it "keeps the full operator-name source span authoritative" do
-    source = method_definition_name_source("<<")
-    result = method_definition_name_parse(source, "forged-span")
-    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-    definition = result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
-    span = definition.name_span.not_nil!
+    [{"<<", ">>"}, {"===", "=="}].each do |name, mismatch|
+      source = method_definition_name_source(name)
+      result = method_definition_name_parse(source, "forged-span-#{name}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      definition = result.tree.not_nil!.nodes.find(&.kind.method_def?).not_nil!
+      span = definition.name_span.not_nil!
 
-    shortened = AdamasV2::SourceSpan.new(result.revision, span.start_byte, span.end_byte - 1)
-    expect_raises(ArgumentError) do
-      method_definition_name_tree_with_forgery(result, shortened)
+      shortened = AdamasV2::SourceSpan.new(result.revision, span.start_byte, span.end_byte - 1)
+      expect_raises(ArgumentError) do
+        method_definition_name_tree_with_forgery(result, shortened)
+      end
+
+      expect_raises(ArgumentError) do
+        method_definition_name_tree_with_forgery(result, span, mismatch)
+      end
+    end
+  end
+
+  it "keeps === expression and malformed spellings outside the method-name slice" do
+    expression_source = "class OperatorMethodNameProbe\n  def compare(left, right) : Bool\n    left === right\n  end\nend\n"
+    expression_result = method_definition_name_parse(expression_source, "triple-equal-expression")
+    expression_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    expression_result.tree.should be_nil
+    expression_result.root.should be_nil
+
+    ["====", "!=="].each do |name|
+      result = method_definition_name_parse(method_definition_name_source(name), "unsupported-operator-#{name}")
+      result.status.complete?.should be_false, name
+      result.tree.should be_nil, name
+      result.root.should be_nil, name
     end
 
-    expect_raises(ArgumentError) do
-      method_definition_name_tree_with_forgery(result, span, ">>")
-    end
+    spaced_source = "class OperatorMethodNameProbe\n  def == =(other : Int32) : Int32\n    other\n  end\nend\n"
+    spaced_result = method_definition_name_parse(spaced_source, "spaced-equals-name")
+    spaced_result.status.complete?.should be_false
+    spaced_result.tree.should be_nil
+    spaced_result.root.should be_nil
   end
 
   it "keeps Pin-accepted but unrepresented slash and pseudo or compound names outside the parser slice" do

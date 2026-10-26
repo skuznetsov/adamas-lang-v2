@@ -4,6 +4,7 @@ module AdamasV2
   # and named-call operator policies.
   module MethodDefinitionNameGrammar
     OPERATOR_TOKENS = [
+      {"===", LexTokenKind::TripleEqual},
       {"==", LexTokenKind::EqualEqual},
       {"!=", LexTokenKind::NotEqual},
       {"<", LexTokenKind::Less},

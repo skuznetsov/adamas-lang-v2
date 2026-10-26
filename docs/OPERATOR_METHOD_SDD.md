@@ -1,71 +1,61 @@
-# Operator-method and Self-parameter syntax frontier SDD
+# Operator-method syntax frontier
 
-**Status:** VERIFIED for the earlier six-name Self-parameter syntax/AST-projection and fail-closed consumer scope in [the evidence packet](../.landmark/evidence/operator-method-syntax.json). The current 17-name operator increment has focused parser/source verification (16 examples, 0 failures), not fresh full Pin-AST projection for all 17 names. This does not admit method semantics, complete Crystal compatibility, or bootstrap capability.
+**Status:** The shared scanner and method-name rule admit `===` as the 19th
+spelling. Measured method-header parsing and generic static-index adoption are
+verified within the boundaries below. The separate receiver-free Self-parameter
+slice remains bounded by its [existing evidence packet](../.landmark/evidence/operator-method-syntax.json).
+This does not add operator-expression semantics, method invocation, full
+Crystal compatibility, or bootstrap capability.
 
-**Return pointer:** continue from the [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24); the byte-1550 `source_revision.cr` stop is a historical observation. Full Crystal 1.21.1 language and standard-library compatibility through `S0 → S1 → S2 → S3` remains the objective.
+## Current boundary
 
-## Evidence and current boundary
+`MethodDefinitionNameGrammar` maps `==`, `!=`, `<`, `<=`, `>`, `>=`, `<<`,
+`>>`, `+`, `-`, `*`, `&`, `|`, `^`, `~`, `//`, `&+`, `&-`, and `===` to exact
+lexer token kinds. `MethodParser` and callable validation admit `===` in
+measured method-definition routes; the shared table covers `MethodDef` and
+`AbstractMethodDef`. Expression parsing and operator-call validation have no
+`===` production and remain fail-closed.
 
-The frozen probe note is `.cache/oracle/verification/operator-method-frontier/OPERATOR_METHOD_PROBE_20261001.md`, SHA-256 `d02c2f2d8f622354f5cf49dbc11d9df183b3407e1fee8a23b1c51478bbf079ef`. It records exact inputs, pin AST output, and bounded-run lineage. The pinned Normal parser accepted all nine complete class units in that matrix. Each has the ordered AST shape `ClassDef(Path name, Def body) → Def(Arg, Path return, BoolLiteral body) → Arg(Path | Crystal::Self restriction)`. The pin uses the same `Crystal::Self` node for parameter and result positions; `Self` is located at the `self` token with a null `end_location`. The pin-only `!=`, `<`, `<=`, `>`, and `>=` cases were also accepted with the same shape. Subsequent entry comparisons reached candidate `Unsupported` with no tree for all thirteen proposed feature cases, including those five operator names. These probes cover six equality/relational names, not Crystal's full operator-name grammar.
+Pin 1.21.1 accepts bare `==`, bare `===`, `==()`, and `===()`; the final
+candidate completes all four. Pin probes inspected `Def.name`,
+`name_location`, receiver, argument, and return fields on three routes, while
+candidate specs assert tree kind, exact names/spans, and owner composition.
+These checks do not refresh the full ordered SourceSpan-wire Pin AST projection
+for the new spelling. The current parse-only source frontier is pinned
+`src/set.cr` bytes [9751,9765), line 409 (`def_hash @hash`); see the
+[current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
-The candidate entry probe records HEAD `66cce5c711e9e5e15cb51652cafead94339cc08c` as its source lineage. In that run, the identifier/Path control was `Complete`; `==` with a Path parameter was `Unsupported [14,16)`; the identifier/`self` and `==`/`self` cases were `Unsupported [22,56)` and `[23,57)`. Root rechecked the original 40-source, six-tool, and five-pin byte closure before implementation; these remain entry observations, not current behavior. `Parser.parse` applied the whole-revision lexical gate before `ParserRun`, so the two `self` rows did not establish MethodParser behavior. The thirteen proposed cases returned candidate `Unsupported` with no tree at entry; numeric and Var-body controls compared green. Exact entry fixtures and records remain under `.cache/oracle/verification/operator-method-frontier/entry-20261001/`.
+## Admission and guards
 
-For the earlier Self-parameter projection increment, the entry SourceSpan comparator on the identifier/Path `true`-body witness produced candidate `Complete`, then failed in the read-only projector because `BoolLiteral` had no SourceSpan mapping. This was a projection limitation, not a parser RED. Pin capture confirmed both `true` and `false` body forms. That increment retained 14 exact feature witnesses (the identifier/Path `true` baseline plus thirteen proposed cases) and three supplemental controls: identifier/Path `false`, Var-body, and numeric-body. Its 17 fixtures compared as complete ordered pin ASTs; the BoolLiteral wire mapping checks exact source bytes, span, value, and default metadata without widening method-body grammar.
+The exact single-token name is admitted through the shared table while existing
+signature/body productions and full name span remain authoritative. The lexical
+token was appended to preserve existing enum ordinals. A source-index spec
+confirms that the generic `NominalStaticMethodIndex` publishes the measured
+`def self.===(value : Int32) : Int32` as `Built` with exact typed source facts.
+This does not prove operator call resolution, invocation, or native execution.
 
-## Measured implementation and verification
+All 18 existing spellings remain unchanged. `/` stays outside the rule while
+the scanner has no Slash token. Bracket-sequence names, pseudo/compound
+assignment names, and other unmeasured operator spellings remain unsupported.
+The earlier receiver-free Self-parameter boundary remains: exact `self` as one
+restriction child in the validated nominal MethodDef parameter route only;
+receiver-qualified Path parameters remain supported, while
+receiver-qualified `SelfType` parameters, receiver-free Self results, top-level
+FunctionDef roles, and other SelfType owners remain unsupported.
 
-The measured single-token MethodDef operator names are `==`, `!=`, `<`, `<=`, `>`, `>=`, `<<`, `>>`, `+`, `-`, `*`, `&`, `|`, `^`, `~`, `//`, and `&+`; each is admitted only when its exact spelling matches its lexer token kind. Pin 1.21.1 also accepts `/`, but the current scanner has no Slash token, so `/` remains outside this increment. Bracket-sequence names and pseudo/compound-assignment names remain outside the method-name rule. These operator names compose with the existing Path or exact `self` restrictions on ordinary named MethodParameters in the pin-confirmed header forms. This includes the no-parentheses Path result form, receiver operator Path/Self result forms already supported by the receiver-method production, a Self parameter with an ordinary Var body, and mixed Path/Self parameters. The direct owner chain is validated; visibility-wrapped Self parameters and all other rejected roles remain fail-closed. Compact parser adapters and profile IDs remain unchanged.
+## Falsifier and rollback
 
-The shared method-name rule is consumed by MethodParser, legacy lexical header detection, syntax-tree callable validation, and definition-only colon framing. The focused operator-name and left-shift specs pass 16 examples on pinned Crystal 1.21.1, including all 17 measured spellings, exact name spans, bare `&` and `&+` headers, and slash/pseudo-name rejection ([raw output](</opt/mldata_ssd/adamas-v2/operator-method-name-20261025-01/focused-05/logs/focus.stdout>), rc `0`).
+The combined four-spec focused gate passed 154 examples with zero failures,
+errors, or pending examples. The final candidate contrast and focused evidence
+are recorded at [candidate header probe](</opt/mldata_ssd/adamas-v2/method-name-eqeqeq-20261025-91ba869/final-rerun/candidate-bare.stdout.raw>),
+[Pin header probe](</opt/mldata_ssd/adamas-v2/method-name-eqeqeq-20261025-91ba869/pin-bare.stdout.raw>),
+and [focused suite](</opt/mldata_ssd/adamas-v2/method-name-eqeqeq-20261025-91ba869/final-rerun-02/focused.stdout.raw>).
+Canonical full-suite and capture results are maintained in the
+[current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
+Keep expression-position `===` unsupported, retain the 18-name controls,
+reject other unsupported operator runs, and preserve token ordinals. Pin syntax
+acceptance and a generic index fact do not establish call semantics.
 
-Historical verification at the earlier implementation inputs: its 17 exact SourceSpan fixtures passed; the unchanged preservation profiles passed at core 158 rows/117 AST comparisons, functions 17/13, source-unit 24/12, nominal-declarations 34/17, and SourceSpan 125 pin nodes/147 references/2 derived assignments. The preserved U64 fixture also passed. Focused frontend/native/index guards passed (82 examples, 0 failures/errors/pending), the full pinned suite passed (214/0/0/0), format and Python compilation checks passed, and the 106-mutant raw-wire matrix rejected every attacked form while retaining ten exact control wire/fixture comparisons. These are historical results, not verification of the current operator-name increment.
-
-Historical whole-source parser observation at the earlier source state: parsing the complete 2,628-byte `source_revision.cr` (SHA-256 `76be7bc929b004b8a9c8e3d98c88bc35dd5a3c84da2d3bea8482cd867ab7959f`) returned `Unsupported/UnsupportedSyntax [1550,2628)`, with no tree or root and `prefix_acceptance_inferred=false` (run record SHA-256 `0e84f59bbb382e1a786f8043bff2e4eba423ca70c6cb9dd37ef152ef0e787903`). Byte 1550 is `&&` at line 62, column 44. The whole-input lexer gate made this the observed stop for that run; it did not prove prefix acceptance or parser acceptance before the token. The earlier `[1492,2628)` colon observation and normalized 218-node pin walk are historical; the latter is unretained. Full ordered pin-AST comparison remains open.
-
-Historical entry evidence on this same source recorded `Unsupported/UnsupportedSyntax [1492,2628)`, no tree/root, and `prefix_acceptance_inferred=false` (record `b936159cd2c3c5ebdda80e8d99e4a39fddcfbdce58cc18e0bf6aa009b33209d0`). Byte 1492 is the colon in `def ==(other : self) : Bool`; this was an earlier eager lexical boundary, not a parsed-prefix claim. The fresh post-implementation classification is the byte-1550 result above. The earlier normalized 218-node pin walk is historical and unretained; full ordered pin-AST comparison remains open.
-
-A real Complete receiver-free MethodDef wire exposed an authority-loss risk at entry: shortening the `value` method's `name_span` from `[14,19)` to `[14,15)` was accepted by the entry normalizer while yielding the same point-only pin location. The retained entry probe is `.cache/oracle/verification/operator-method-frontier/entry-20261001/runs/probe-entry-name-span-mutation-20261001-b.json` (exit 1, expected RED). The implemented source-backed guard now checks full UTF-8 name width and authored bytes before projection; the final raw-wire matrix attacks both spelling and width for every admitted operator name.
-
-## Admitted syntax surface
-
-Keep the change in the existing nominal-method route. The shared `MethodDefinitionNameGrammar` table admits the 17 measured single-token MethodDef operator spellings, while an ordinary named MethodParameter restriction remains either the existing supported Path or the exact `self` token. The ordinary method parameter-list, optional Path result, body, and nominal-member productions remain the existing productions. The earlier probe's parameter name `other`, one-parameter shape, and `true` body are discriminators, not source/name/cardinality/value whitelists.
-
-The operator-name category composes with the existing MethodParser header contexts, including the no-parentheses Path-result form and direct receiver-operator Path/Self results. The lexer uses definition-owned header lookahead for method-name, receiver-method-name, colon-annotation, and missing-method-type routing, while the tree/callable validators establish the nominal AST owner. MethodParser and these validators restrict SelfType parameter admission to the receiver-free nominal MethodDef production; top-level FunctionParser retains its typed Unsupported boundary. The colon classifier remains narrowly definition-owned and does not generally admit a colon after an operator expression. Receiver-method parameter rejection is preserved.
-
-Pin-confirm the optional-result/body composition with `class A\n  def value(x : self)\n    x\n  end\nend\n`, and exercise a two-parameter list mixing existing Path and Self restrictions. These are grammar-composition witnesses, not restrictions on parameter count, names, or body values.
-
-Reuse the existing `SelfType` leaf for a method parameter. Its legal new role is exactly one `SelfType` restriction child of a `MethodParameter` under a `MethodSignature`, under a receiver-free `MethodDef` directly owned by a `NominalBody`, under a `ModuleDef` or `ClassDef`. The validator checks this fixed chain through parent/slot ownership; it does not search ancestors. A `VisibilityModifier` wrapper is not a legal Self-parameter owner, and its parser path returns typed Unsupported rather than constructing an invalid tree. The same syntax kind remains legal as the final result restriction only for the already admitted receiver-bearing MethodDef. A receiver-free `: self` result remains Unsupported. `SelfType` in an expression, top-level FunctionDef parameter/result, or another owner remains Unsupported. `InstanceVariableParameter : self` remains Path-only. Receiver-bearing methods with parameters remain unsupported.
-
-MethodDef's allowed operator spelling is a token category, not an identifier. Preserve exact authored spelling, full half-open candidate `name_span`, and pin `Def.name`/point `name_location`. The validator and wire normalizer must reject a span whose width or source bytes do not match the full operator spelling, even when the projected point location is unchanged. `MethodSignature` has no method name and must not acquire one.
-
-The parameter/result role is the distinction for `SelfType`; do not add a second Self syntax node. Require the leaf's exact source bytes `self`, an owned candidate source span, and no extra payload, name, end span, call metadata, or unrelated node flags. The pin projection keeps the `Crystal::Self` point location and null end location. Validate this context before projection rather than globally allowing `SelfType` in generic `type` context. Preserve receiver-result context separately.
-
-## Boundaries
-
-- **Existing syntax preserved:** receiver-free identifier methods and typed Path parameters; direct `self.` methods and their current result Path/Self forms; method bodies, parameter separators, and end ownership; all five parser profile ID sets; the top-level FunctionParser; native scalar-function rules; nominal inventory traversal.
-- **Admitted:** the 17 measured single-token MethodDef operator spellings and ordinary named MethodParameter Path-or-exact-Self restriction in the pin-confirmed existing header forms listed above.
-- **Unsupported:** `/` until the scanner represents it; bracket-sequence method names; pseudo/compound-assignment names; other operator-name tokens; receiver parameters; receiver-free Self results; `InstanceVariableParameter : self`; Self as an expression or in top-level functions; generic/union/type-resolution semantics; operator Call-expression changes.
-- **Guard-only:** other operator-name tokens, malformed forms without pin-backed status contracts, and combinations beyond the exact parser and projection witnesses.
-
-Do not use the expression Call validator's wider operator set as MethodDef policy. Do not add a callback/service locator or replace the existing parser ownership split. This is syntax only: no overload lookup, method invocation, Self resolution, macro expansion, ScalarIR lowering, or runtime semantics.
-
-## Representation and consumer laws
-
-1. A Complete parse owns a MethodDef with its original ordered children and exact source layout. Operator-name support changes only the definition-name token category.
-2. A Self parameter remains a typed restriction edge in MethodSignature. Validation checks the child kind, source spelling, name span, colon gap, and unique ownership before consumers use it.
-3. `source_span_pin_normalizer.py` compares the complete ordered pin AST fields, child edges, and locations. It normalizes filename only; it does not repair names, spans, ends, or metadata. Pin end locations are final-codepoint anchors, not candidate half-open ends.
-4. The existing nominal compact profile and its fixture ID set remain unchanged. Its current method fixture is not a Self-parameter projection witness. Keep its Path-only type adapter fail-closed for Self unless a separately frozen profile contract deliberately consumes this form; if it does, add matching narrow `SelfType` and `Crystal::Self` mappings together. Do not claim compact-profile coverage from SourceSpan fixtures.
-5. Native lowering and nominal inventory remain bounded consumers. A parsed nominal method must not become an accepted ScalarIR function through erased/default signature fields. Native guards return typed Unsupported with no executable/output/staging artifacts. The inventory continues to record explicit nominal declarations without recursively walking method bodies; this syntax adds no nominal declaration facts.
-
-## Falsifier roster
-
-- Historical projection fixtures: the 14 full-source pin AST cases and three supplemental controls all compared as Complete with exact ordered pin projection; filename normalization was the only normalization. Pin parsing alone was not treated as a candidate RED.
-- Historical entry candidate `Unsupported` results and the earlier six-name raw-wire matrix cover full-name spans, Self metadata/source/role/owner boundaries, parameter span and clipped-comment attacks, and BoolLiteral source/metadata. All 106 mutations were rejected and ten retained wire/fixture controls projected exactly. Harness invocation errors and the entry projector limitation are separately classified in the evidence packet.
-- Keep the operator-name source-span authority attack: shorten a real MethodDef `name_span` while leaving the authored `name` and source unchanged. The wire normalizer must reject it before projecting the pin's start-only `name_location`. Also mutate the spelling/width for each operator token category.
-- Forge a SelfType with wrong source bytes, optional payload/flags, an invented end, a Path/expression edge, a receiver-free result role, a FunctionDef parameter role, an InstanceVariableParameter owner, or a detached/wrong-owner MethodSignature. Validation or exact projection must fail; pin's null Self end must not hide candidate metadata.
-- Preserve the existing direct receiver-result SelfType path and fail-closed receiver parameter restriction. Verify no blanket colon widening on an operator expression and no parser route change in top-level FunctionParser.
-- Keep every existing parser profile ID and preservation fixture contract unchanged. New evidence lives in focused SourceSpan fixtures and guards; the nominal compact fixture set is not silently enlarged.
-- Run native/index guards on the newly Complete nominal source: scalar compilation remains Unsupported/no artifacts, and the explicit nominal facts remain exactly those owned by the existing inventory contract.
-- Retain the earlier 2,628-byte whole-source refusal as historical evidence; refresh current whole-source statuses at the integrated parser capture. Full ordered pin-AST comparison remains a separate open gate.
-
-Full Crystal and standard-library parsing and the complete `S0 → S1 → S2 → S3` bootstrap remain open.
+Rollback is limited to this SDD, associated tests, and the `===` lexical token,
+source inventory, scanner, and shared method-name table changes. No general
+operator-expression or consumer change is part of this slice.
