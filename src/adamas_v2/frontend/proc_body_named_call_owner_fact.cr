@@ -252,7 +252,7 @@ module AdamasV2
       body : SyntaxNode,
     ) : Bool
       proc_literal = nodes[proc_index]?
-      return false unless proc_literal && proc_literal.kind.proc_literal? && proc_literal.children.size >= 3 &&
+      return false unless proc_literal && proc_literal.kind.proc_literal? && proc_literal.children.size >= 2 &&
                           proc_literal.children.last? == body.ref && parents[body_index]? == proc_index
       arrow = resolve(nodes, proc_literal.children.first)
       !!(arrow && arrow.kind.proc_literal_arrow?)

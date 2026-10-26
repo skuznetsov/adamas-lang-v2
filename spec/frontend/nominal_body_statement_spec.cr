@@ -447,6 +447,49 @@ describe "ordinary statements in nominal bodies" do
     error.message.not_nil!.includes?("unbound local").should be_true
   end
 
+  it "admits omitted and explicit-empty Proc formals as direct nominal members" do
+    sources = [
+      {"module-omitted", "module ModuleOmittedProc\n  -> { 1 }\nend\n", "ModuleDef", false, "-> { 1 }", ["ProcLiteralArrow", "ProcLiteralBody"]},
+      {"module-empty", "module ModuleEmptyProc\n  ->() { 1 }\nend\n", "ModuleDef", false, "->() { 1 }", ["ProcLiteralArrow", "ProcLiteralBody"]},
+      {"class-omitted", "class ClassOmittedProc\n  -> { 1 }\nend\n", "ClassDef", false, "-> { 1 }", ["ProcLiteralArrow", "ProcLiteralBody"]},
+      {"class-empty", "class ClassEmptyProc\n  ->() { 1 }\nend\n", "ClassDef", false, "->() { 1 }", ["ProcLiteralArrow", "ProcLiteralBody"]},
+      {"struct-omitted", "struct StructOmittedProc\n  -> { 1 }\nend\n", "ClassDef", true, "-> { 1 }", ["ProcLiteralArrow", "ProcLiteralBody"]},
+      {"struct-empty", "struct StructEmptyProc\n  ->() { 1 }\nend\n", "ClassDef", true, "->() { 1 }", ["ProcLiteralArrow", "ProcLiteralBody"]},
+      {"typed-control", "class TypedProcControl\n  ->(value : Int32) { value }\nend\n", "ClassDef", false, "->(value : Int32) { value }", ["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"]},
+    ]
+
+    sources.each do |entry|
+      label, source, expected_owner_kind, expected_struct, expected_literal_text, expected_children = entry
+      result = nominal_body_statement_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      result.issue.should be_nil, label
+      tree = result.tree.not_nil!
+      owner = tree.nodes.find! { |node| node.kind.to_s == expected_owner_kind && node.is_struct == expected_struct }
+      nominal_body = owner.children.map { |child| tree.resolve(child) }.find!(&.kind.nominal_body?)
+      nominal_body.children.size.should eq(1), label
+
+      literal = tree.resolve(nominal_body.children.first)
+      literal.kind.should eq(AdamasV2::SyntaxNodeKind::ProcLiteral), label
+      literal_children = literal.children.map { |child| tree.resolve(child) }
+      literal_children.map(&.kind.to_s).should eq(expected_children), label
+      nominal_body_statement_slice(literal, tree).should eq(expected_literal_text), label
+
+      arrow = literal_children.first
+      arrow.kind.should eq(AdamasV2::SyntaxNodeKind::ProcLiteralArrow), label
+      nominal_body_statement_slice(arrow, tree).should eq("->"), label
+      body = literal_children.last
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::ProcLiteralBody), label
+      if label == "typed-control"
+        nominal_body_statement_slice(body, tree).should eq("{ value }")
+      else
+        nominal_body_statement_slice(body, tree).should eq("{ 1 }")
+      end
+      (literal.span.start_byte == arrow.span.start_byte).should be_true, label
+      (literal.span.end_byte == body.span.end_byte).should be_true, label
+      literal_children.select { |child| child.kind.to_s == "ProcLiteralParameter" }.size.should eq(label == "typed-control" ? 1 : 0), label
+    end
+  end
+
   it "keeps control and owner-sensitive statements Unsupported without a malformed-tree escape" do
     [
       "module Guarded\n  if true\n    1\n  end\nend\n",
@@ -454,7 +497,6 @@ describe "ordinary statements in nominal bodies" do
       "module Guarded\n  return 1\nend\n",
       "module Guarded\n  value += 1\nend\n",
       "module Guarded\n  value = 1\n  value += 1\nend\n",
-      "module Guarded\n  -> { 1 }\nend\n",
       "module Guarded\n  invoke do\n    1\n  end\nend\n",
     ].each do |source|
       result = nominal_body_statement_parse(source)

@@ -328,7 +328,7 @@ module AdamasV2
 
     private def valid_proc_children?(node : SyntaxNode) : Bool
       refs = node.children
-      return false if refs.size < 3
+      return false if refs.size < 2
       return false unless ref_resolves_to_kind?(refs.first, SyntaxNodeKind::ProcLiteralArrow)
       return false unless ref_resolves_to_kind?(refs.last, SyntaxNodeKind::ProcLiteralBody)
 

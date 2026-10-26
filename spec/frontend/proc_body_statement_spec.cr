@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def proc_body_statement_parse(source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -505,6 +506,138 @@ describe "bounded typed Proc body statements" do
       after_proc.kind.var?.should be_true, label
       after_proc.name.should eq("outer"), label
     end
+  end
+
+  it "captures outer locals in a zero-formal Proc and does not leak its new locals" do
+    source = <<-CR
+      class ProcZeroFormalBinding
+        def run(seed : Int32)
+          captured = seed
+          callback = -> { local_only = captured; local_only }
+          captured
+          local_only
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    literal_children = literal.children.map { |ref| tree.resolve(ref) }
+    literal_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralBody"])
+
+    proc_body = literal_children.last
+    proc_body.children.size.should eq(2)
+    assignment = tree.resolve(proc_body.children.first)
+    assignment.kind.assign?.should be_true
+    local_target = tree.resolve(assignment.children.first)
+    local_target.kind.var?.should be_true
+    local_target.name.should eq("local_only")
+    captured_value = tree.resolve(assignment.children.last)
+    captured_value.kind.var?.should be_true
+    captured_value.name.should eq("captured")
+    proc_body_statement_text(result, captured_value.span).should eq("captured")
+
+    body_local_read = tree.resolve(proc_body.children.last)
+    body_local_read.kind.var?.should be_true
+    body_local_read.name.should eq("local_only")
+    body_local_read_start = source.index("local_only }").not_nil!.to_i64
+    body_local_read.span.start_byte.should eq(body_local_read_start)
+    body_local_read.span.end_byte.should eq(body_local_read_start + "local_only".bytesize)
+
+    restored_capture_start = source.rindex("captured").not_nil!.to_i64
+    restored_capture = tree.nodes.find { |node| node.span.start_byte == restored_capture_start }.not_nil!
+    restored_capture.kind.var?.should be_true
+    restored_capture.name.should eq("captured")
+
+    outside_local_start = source.rindex("local_only").not_nil!.to_i64
+    outside_local = tree.nodes.find { |node| node.span.start_byte == outside_local_start }.not_nil!
+    outside_local.kind.call?.should be_true
+    outside_local.call_form.should eq(AdamasV2::CallForm::Implicit)
+    outside_local.name.should eq("local_only")
+    outside_local.children.should be_empty
+  end
+
+  it "admits an identifier-key named call argument in a zero-formal Proc body" do
+    source = "-> { consume(value: 1) }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    literal_children = literal.children.map { |ref| tree.resolve(ref) }
+    literal_children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralBody"])
+
+    body = literal_children.last
+    proc_body_statement_text(result, body.span).should eq("{ consume(value: 1) }")
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("consume")
+    call.children.size.should eq(1)
+
+    argument = tree.resolve(call.children.first)
+    argument.kind.named_argument?.should be_true
+    argument.name.should eq("value")
+    tree.named_call_argument_member?(argument.ref).should be_true
+    proc_body_statement_text(result, argument.span).should eq("value: 1")
+    value = tree.resolve(argument.children.first)
+    value.kind.number_literal?.should be_true
+    proc_body_statement_text(result, value.span).should eq("1")
+  end
+
+  it "does not let a forged zero-formal Proc hide a source-owned typed formal" do
+    source = <<-CR
+      class ProcOmittedFormalForgery
+        def run
+          callback = ->(item : Int32) { 1 }
+          callback
+        end
+      end
+    CR
+    parsed = proc_body_statement_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    original_children = literal.children.map { |ref| tree.resolve(ref) }
+    original_children.map(&.kind.to_s).should eq([
+      "ProcLiteralArrow",
+      "ProcLiteralParameter",
+      "ProcLiteralBody",
+    ])
+
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "proc-preserved-typed-formal") { |node| node }
+    unchanged_literal = unchanged.nodes.find(&.kind.proc_literal?).not_nil!
+    unchanged_literal.children.map { |ref| unchanged.resolve(ref).kind.to_s }.should eq([
+      "ProcLiteralArrow",
+      "ProcLiteralParameter",
+      "ProcLiteralBody",
+    ])
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "proc-dropped-source-formal") do |node|
+        if node.ref.index == literal.ref.index
+          retained = node.children.reject do |child|
+            tree.nodes[child.index.to_i].kind.to_s == "ProcLiteralParameter"
+          end
+          retained.map { |child| tree.nodes[child.index.to_i].kind.to_s }.should eq([
+            "ProcLiteralArrow",
+            "ProcLiteralBody",
+          ])
+          proc_body_statement_replace_node(
+            node,
+            node.kind,
+            retained,
+            node.call_form,
+            node.name_span
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should eq("ProcLiteral requires an exact arrow, optional typed parameters, and an ordered delimited body")
   end
 
   it "allows a Proc parameter to shadow an outer name and restores parameter scope" do

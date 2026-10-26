@@ -40,6 +40,14 @@ private def prefix_loop_nodes(tree : AdamasV2::SyntaxTree) : Array(AdamasV2::Syn
   tree.nodes.select { |node| node.kind.to_s == "While" || node.kind.to_s == "Until" }.sort_by(&.span.start_byte)
 end
 
+private def prefix_loop_contains?(tree : AdamasV2::SyntaxTree, ancestor : AdamasV2::SyntaxNode, target : AdamasV2::SyntaxNode) : Bool
+  return true if ancestor.ref == target.ref
+
+  ancestor.children.any? do |child|
+    prefix_loop_contains?(tree, tree.resolve(child), target)
+  end
+end
+
 private def prefix_loop_extended_control_sources : Hash(String, String)
   {
     "top_level_until"                      => "until true\n1\nend\n",
@@ -119,6 +127,7 @@ describe "common prefix-loop source forms" do
       "outer_while_inner_until_block" => ["While", "Until"],
       "outer_until_inner_while_block" => ["Until", "While"],
       "outer_loop_block_no_inner"     => ["While"],
+      "outer_loop_proc_no_inner"      => ["While"],
     }
     empty_body_cases = ["empty_until", "empty_polarity_pair"]
     failures = [] of String
@@ -171,12 +180,42 @@ describe "common prefix-loop source forms" do
     failures.should be_empty, failures.join("\n")
   end
 
-  it "keeps the Proc-without-inner-loop transfer route guard-only" do
+  it "keeps Proc-body transfer atoms source-owned without assigning loop targets" do
     source = prefix_loop_fixture_sources["outer_loop_proc_no_inner"]
     result = prefix_loop_parse(source, "outer-loop-proc-no-inner")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    result.root.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+
+    loop_node = prefix_loop_nodes(tree).first
+    loop_node.kind.should eq(AdamasV2::SyntaxNodeKind::While)
+    prefix_loop_source_text(result, loop_node.span).should contain("while outer")
+    assignment = tree.nodes.find do |node|
+      next false unless node.kind.assign? && node.children.size == 2
+
+      target = tree.resolve(node.children.first)
+      target.kind.var? && target.name == "callback"
+    end.not_nil!
+    prefix_loop_contains?(tree, tree.resolve(loop_node.children.last), assignment).should be_true
+
+    literal = tree.resolve(assignment.children.last)
+    literal.kind.should eq(AdamasV2::SyntaxNodeKind::ProcLiteral)
+    literal.children.map { |child| tree.resolve(child).kind.to_s }.should eq([
+      "ProcLiteralArrow",
+      "ProcLiteralBody",
+    ])
+    prefix_loop_source_text(result, literal.span).should eq("-> { break; next }")
+    body = tree.resolve(literal.children.last)
+    prefix_loop_source_text(result, body.span).should eq("{ break; next }")
+    body.children.map { |child| tree.resolve(child).kind.to_s }.should eq(["Break", "Next"])
+    body.children.each_with_index do |child, index|
+      transfer = tree.resolve(child)
+      prefix_loop_source_text(result, transfer.span).should eq(index == 0 ? "break" : "next")
+      (transfer.span.start_byte >= body.span.start_byte).should be_true
+      (transfer.span.end_byte <= body.span.end_byte).should be_true
+    end
+    (literal.span.start_byte >= loop_node.span.start_byte).should be_true
+    (literal.span.end_byte <= loop_node.span.end_byte).should be_true
   end
 
   it "does not publish a tree for the six measured malformed or unadmitted do forms" do

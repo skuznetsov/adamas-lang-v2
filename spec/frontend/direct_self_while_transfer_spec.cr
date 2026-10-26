@@ -536,9 +536,9 @@ describe "direct-self nominal While Break and Next" do
     proc_result.root.should be_nil
     proc_issue = proc_result.issue.not_nil!
     proc_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    proc_issue.message.should eq("function-pointer Proc syntax is outside the Proc-literal slice")
+    proc_issue.message.should eq("keyword expression is outside the method expression slice")
     proc_issue.range.should be_a(AdamasV2::SourceSpan)
-    direct_self_while_transfer_text(proc_result, proc_issue.range.as(AdamasV2::SourceSpan)).should eq("{")
+    direct_self_while_transfer_text(proc_result, proc_issue.range.as(AdamasV2::SourceSpan)).should eq("while")
 
     callback_result = direct_self_while_transfer_parse(callback_owner, "callback-while-transfer")
     callback_result.status.should eq(AdamasV2::ParseStatus::Complete), callback_result.issue.try(&.message)

@@ -298,7 +298,7 @@ describe "Proc-literal source shape and ownership validators" do
     error = expect_raises(ArgumentError) do
       proc_owner_guard_rebind_tree(tree, String.new(bytes), "proc-bad-parameter-delimiter")
     end
-    error.message.not_nil!.should contain("ProcLiteral requires an exact arrow, typed parameters, and an ordered delimited body")
+    error.message.not_nil!.should contain("ProcLiteral requires an exact arrow, optional typed parameters, and an ordered delimited body")
   end
 
   it "rejects a comma forged as a statement separator in an ordered body" do

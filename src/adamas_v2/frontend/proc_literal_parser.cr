@@ -32,27 +32,30 @@ module AdamasV2
 
     private def parse_after_arrow(arrow : ParseToken, statement_continuation : StatementContinuation) : NodeRef
       arrow_ref = @session.append(SyntaxNodeKind::ProcLiteralArrow, arrow.span)
-      opening = same_line_token_after!(
-        arrow.span.end_byte,
-        "Proc literals require a parenthesized typed parameter list",
-        ParseIssueCode::ExpectedExpression
-      )
-      unless opening.kind.left_paren?
-        @session.unsupported(opening.span, "function-pointer Proc syntax is outside the Proc-literal slice")
-      end
-      unless horizontal_only?(arrow.span.end_byte, opening.span.start_byte)
-        @session.unsupported(opening.span, "Proc arrow and parameter list must be adjacent or horizontally separated")
-      end
-      @session.consume_item
+      parameter_refs = [] of NodeRef
+      parameter_names = [] of String
 
-      parameter_refs, parameter_names, closing = parse_parameters(opening)
-      if newline = first_line_terminator(arrow.span.end_byte, closing.span.end_byte)
-        @session.unsupported(newline, "Proc parameter signatures cannot contain a line break")
+      if parenthesized_parameters_follow?(arrow.span.end_byte)
+        opening = same_line_token_after!(
+          arrow.span.end_byte,
+          "Proc literals require a parenthesized typed parameter list",
+          ParseIssueCode::ExpectedExpression
+        )
+        unless opening.kind.left_paren?
+          @session.unsupported(opening.span, "Proc parameter list must begin with '('")
+        end
+        @session.consume_item
+
+        parameter_refs, parameter_names, closing = parse_parameters(opening)
+        if newline = first_line_terminator(arrow.span.end_byte, closing.span.end_byte)
+          @session.unsupported(newline, "Proc parameter signatures cannot contain a line break")
+        end
+        if comment = first_comment(arrow.span.end_byte, closing.span.end_byte)
+          @session.unsupported(comment, "Proc parameter signatures cannot contain comments")
+        end
       end
-      if comment = first_comment(arrow.span.end_byte, closing.span.end_byte)
-        @session.unsupported(comment, "Proc parameter signatures cannot contain comments")
-      end
-      body_ref = parse_body(closing, parameter_names, statement_continuation)
+
+      body_ref = parse_body(parameter_names, statement_continuation)
       body_span = @session.span_for(body_ref)
 
       children = [arrow_ref] of NodeRef
@@ -76,7 +79,8 @@ module AdamasV2
         ParseIssueCode::ExpectedRightParen
       )
       if token.kind.right_paren?
-        @session.unsupported(token.span, "empty Proc parameter lists are outside the Proc-literal slice")
+        @session.consume_item
+        return {parameter_refs, parameter_names, token}
       end
       unless horizontal_only?(opening.span.end_byte, token.span.start_byte)
         @session.unsupported(token.span, "Proc parameter list layout is outside the single-line slice")
@@ -166,16 +170,12 @@ module AdamasV2
     end
 
     private def parse_body(
-      closing_parameters : ParseToken,
       parameter_names : Array(String),
       statement_continuation : StatementContinuation,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
         opening = proc_body_opening_after!
         if opening.kind.left_brace?
-          unless horizontal_only?(closing_parameters.span.end_byte, opening.span.start_byte)
-            @session.unsupported(opening.span, "Proc parameters and braced body must be separated by horizontal space only")
-          end
           @session.consume_item
           statements = parse_proc_body_statements(parameter_names) do |body_parser|
             body_parser.parse_until_right_brace(
@@ -236,15 +236,14 @@ module AdamasV2
       end
     end
 
-    # A `do` Proc may put comments and line breaks after its closed signature.
-    # We scan line terminators here, then the braced branch re-authenticates a
-    # horizontal-only gap before accepting `{`; this keeps its old slice intact.
+    # Proc bodies may follow omitted, empty, or typed formals after the shared
+    # header separator. The shape validator authenticates the exact gap.
     private def proc_body_opening_after! : ParseToken
       @session.skip_horizontal_and_comments
       loop do
         item = @session.current_item
         unless item
-          @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "Proc literals require a body after the parameter list")
+          @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "Proc literals require a body after the arrow or formal list")
         end
         if trivia = item.as?(ParseTrivia)
           unless trivia.kind.newline?
@@ -260,6 +259,18 @@ module AdamasV2
         end
         return token
       end
+    end
+
+    # Decide whether this is the existing parenthesized-formal production by
+    # inspecting only horizontal source trivia. In particular, do not demand
+    # a token at the body start before parse_body selects brace-call scanning.
+    private def parenthesized_parameters_follow?(start_byte : Int64) : Bool
+      cursor = start_byte
+      revision = @session.revision
+      while cursor < revision.byte_size && revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      cursor < revision.byte_size && revision.byte_at(cursor) == '('.ord.to_u8
     end
 
     private def same_line_token_after!(

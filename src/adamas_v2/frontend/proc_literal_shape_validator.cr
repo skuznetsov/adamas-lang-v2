@@ -31,13 +31,13 @@ module AdamasV2
     end
 
     private def validate_proc_literal!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      unless empty_metadata?(node) && children.size >= 3 && children.first.kind.proc_literal_arrow? &&
+      unless empty_metadata?(node) && children.size >= 2 && children.first.kind.proc_literal_arrow? &&
              children[1...-1].all?(&.kind.proc_literal_parameter?) && children.last.kind.proc_literal_body? &&
              node.span.start_byte == children.first.span.start_byte &&
              node.span.end_byte == children.last.span.end_byte &&
              child_spans_ordered?(children) &&
              valid_parameter_list_layout?(children)
-        raise ArgumentError.new("ProcLiteral requires an exact arrow, typed parameters, and an ordered delimited body")
+        raise ArgumentError.new("ProcLiteral requires an exact arrow, optional typed parameters, and an ordered delimited body")
       end
 
       names = [] of String
@@ -66,9 +66,17 @@ module AdamasV2
       arrow = children.first
       parameters = children[1...-1]
       body = children.last
-      first_parameter = parameters.first
-      last_parameter = parameters.last
+
+      if parameters.empty?
+        empty_close_end = empty_parameter_close_end(arrow.span.end_byte, body.span.start_byte)
+        separator_start = empty_close_end || arrow.span.end_byte
+        return valid_header_separator_gap?(separator_start, body.span.start_byte)
+      end
+
+      first_parameter = parameters.first?
+      last_parameter = parameters.last?
       return false unless first_parameter && last_parameter
+
       return false unless gap_has_exact_delimiter?(arrow.span.end_byte, first_parameter.span.start_byte, '('.ord.to_u8)
 
       index = 1
@@ -79,11 +87,8 @@ module AdamasV2
         index += 1
       end
 
-      if body_starts_with_brace?(body)
-        gap_has_exact_delimiter?(last_parameter.span.end_byte, body.span.start_byte, ')'.ord.to_u8)
-      else
-        valid_do_header_gap?(last_parameter.span.end_byte, body.span.start_byte)
-      end
+      closing_end = closing_parenthesis_end(last_parameter.span.end_byte, body.span.start_byte)
+      !!(closing_end && valid_header_separator_gap?(closing_end, body.span.start_byte))
     end
 
     private def validate_arrow!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
@@ -137,24 +142,36 @@ module AdamasV2
       @layout.span_matches?(span, spelling) && @layout.keyword_matches_at?(start_byte, spelling)
     end
 
-    private def body_starts_with_brace?(body : SyntaxNode) : Bool
-      body.span.end_byte > body.span.start_byte &&
-        @revision.byte_at(body.span.start_byte) == '{'.ord.to_u8
-    end
-
-    private def valid_do_header_gap?(start_byte : Int64, end_byte : Int64) : Bool
-      return false if start_byte > end_byte
+    private def empty_parameter_close_end(start_byte : Int64, end_byte : Int64) : Int64?
+      return nil if start_byte > end_byte
 
       cursor = start_byte
       while cursor < end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
         cursor += 1
       end
-      return false unless cursor < end_byte && @revision.byte_at(cursor) == ')'.ord.to_u8
+      return nil unless cursor < end_byte && @revision.byte_at(cursor) == '('.ord.to_u8
+      cursor += 1
+      while cursor < end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      return nil unless cursor < end_byte && @revision.byte_at(cursor) == ')'.ord.to_u8
 
-      valid_do_separator_gap?(cursor + 1, end_byte)
+      cursor + 1
     end
 
-    private def valid_do_separator_gap?(start_byte : Int64, end_byte : Int64) : Bool
+    private def closing_parenthesis_end(start_byte : Int64, end_byte : Int64) : Int64?
+      return nil if start_byte > end_byte
+
+      cursor = start_byte
+      while cursor < end_byte && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      return nil unless cursor < end_byte && @revision.byte_at(cursor) == ')'.ord.to_u8
+
+      cursor + 1
+    end
+
+    private def valid_header_separator_gap?(start_byte : Int64, end_byte : Int64) : Bool
       return false if start_byte > end_byte
 
       cursor = start_byte
@@ -261,16 +278,6 @@ module AdamasV2
         cursor += 1
       end
       found
-    end
-
-    private def horizontal_gap_only?(start_byte : Int64, end_byte : Int64) : Bool
-      return false if start_byte > end_byte
-      cursor = start_byte
-      while cursor < end_byte
-        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
-        cursor += 1
-      end
-      true
     end
 
     private def parameter_name_valid?(name : String) : Bool

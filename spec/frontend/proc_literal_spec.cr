@@ -122,6 +122,88 @@ describe "public Proc-literal parser slice" do
     proc_literal_public_span_text(result, value.span).should eq("value")
   end
 
+  it "publishes omitted and explicit empty Proc formals without synthetic parameters" do
+    cases = [
+      {"omitted horizontal brace", "->{ self }", "{ self }", "self"},
+      {"omitted LF brace", "->\n{ self }", "{ self }", "self"},
+      {"omitted commented do", "-> # between arrow and do\n      do\n        self\n      end", "do\n        self\n      end", "self"},
+      {"explicit empty horizontal brace", "->() { self }", "{ self }", "self"},
+      {"explicit empty horizontal do", "->() do self end", "do self end", "self"},
+      {"explicit empty CRLF brace", "->()\r\n# before brace\r\n{\r\n  self\r\n}", "{\r\n  self\r\n}", "self"},
+      {"empty explicit brace body", "->() {}", "{}", ""},
+    ]
+
+    cases.each do |label, literal_text, body_text, value_text|
+      source = <<-CRYSTAL
+        class ProcZeroFormalShape
+          def build
+            callback = #{literal_text}
+            callback
+          end
+        end
+      CRYSTAL
+      result = proc_literal_public_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      literal = proc_literal_public_at(tree, source, literal_text)
+      proc_literal_public_span_text(result, literal.span).should eq(literal_text), label
+      children = literal.children.map { |ref| tree.resolve(ref) }
+      children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralBody"]), label
+      arrow = children.first
+      proc_literal_public_span_text(result, arrow.span).should eq("->"), label
+      arrow.span.start_byte.should eq(literal.span.start_byte), label
+      body = children.last
+      proc_literal_public_span_text(result, body.span).should eq(body_text), label
+
+      if value_text.empty?
+        body.children.should be_empty, label
+      else
+        body.children.size.should eq(1), label
+        value = tree.resolve(body.children.first)
+        value.kind.var?.should be_true, label
+        value.name.should eq("self"), label
+        proc_literal_public_span_text(result, value.span).should eq(value_text), label
+      end
+    end
+  end
+
+  it "accepts shared body-header separators after typed formals" do
+    cases = [
+      {"LF", "->(item : Int32)\n{ item }"},
+      {"CRLF", "->(item : Int32)\r\n{ item }"},
+      {"comment and LF", "->(item : Int32) # body follows\n{ item }"},
+    ]
+
+    cases.each do |label, source|
+      result = proc_literal_public_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      literal = proc_literal_public_at(tree, source, source)
+      children = literal.children.map { |ref| tree.resolve(ref) }
+      children.map(&.kind.to_s).should eq([
+        "ProcLiteralArrow",
+        "ProcLiteralParameter",
+        "ProcLiteralBody",
+      ]), label
+
+      parameter = children[1]
+      parameter.name.should eq("item"), label
+      parameter.children.size.should eq(1), label
+      restriction = tree.resolve(parameter.children.first)
+      restriction.kind.path?.should be_true, label
+      proc_literal_public_type_name(tree, restriction).should eq("Int32"), label
+      proc_literal_public_span_text(result, restriction.span).should eq("Int32"), label
+
+      body = children.last
+      proc_literal_public_span_text(result, body.span).should eq("{ item }"), label
+      body.children.size.should eq(1), label
+      value = tree.resolve(body.children.first)
+      value.kind.var?.should be_true, label
+      value.name.should eq("item"), label
+      proc_literal_public_span_text(result, value.span).should eq("item"), label
+    end
+  end
+
   it "parses two typed parameters and a left-to-right arithmetic body" do
     source = "->(x : Int32, y : Int32) { x + y }"
     result = proc_literal_public_parse(source)
