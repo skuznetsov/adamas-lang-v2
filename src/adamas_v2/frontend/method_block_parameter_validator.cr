@@ -84,10 +84,7 @@ module AdamasV2
              inputs.span.end_byte <= arrow.start_byte && horizontal_only?(inputs.span.end_byte, arrow.start_byte) &&
              (!inputs.children.empty? || inputs.span.start_byte == arrow.start_byte && inputs.span.end_byte == arrow.start_byte) &&
              (output ? horizontal_only?(arrow.end_byte, output.span.start_byte) && node.span.end_byte == output.span.end_byte : node.span.end_byte == arrow.end_byte)
-        raise ArgumentError.new("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
-      end
-      if output && output.kind.wildcard_type? && !inputs.children.empty?
-        raise ArgumentError.new("WildcardType Proc output requires zero Proc inputs")
+        raise ArgumentError.new("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or WildcardType output")
       end
     end
 
@@ -252,23 +249,22 @@ module AdamasV2
           end
         when .wildcard_type?
           unless parent_index_for_node && parent_index_for_node >= 0
-            raise ArgumentError.new("WildcardType must be the output child of an anonymous zero-input ProcType")
+            raise ArgumentError.new("WildcardType must be the output child of a ProcType")
           end
           proc_type = @nodes[parent_index_for_node]
           inputs_ref = proc_type.children.first?
           inputs_node = inputs_ref.try { |ref| @nodes[ref.index.to_i32]? }
           unless proc_type.kind.proc_type? && proc_type.children.size == 2 && proc_type.children.last == node.ref &&
-                 inputs_node && inputs_node.kind.proc_type_inputs? && inputs_node.children.empty?
-            raise ArgumentError.new("WildcardType must be the output child of an anonymous zero-input ProcType")
+                 inputs_node && inputs_node.kind.proc_type_inputs?
+            raise ArgumentError.new("WildcardType must be the output child of a ProcType")
           end
           formal_index = parent_index[parent_index_for_node]?
           unless formal_index && formal_index >= 0
-            raise ArgumentError.new("WildcardType ProcType must belong to an anonymous MethodBlockParameter")
+            raise ArgumentError.new("WildcardType ProcType must belong to a MethodBlockParameter")
           end
           formal = @nodes[formal_index]
-          unless formal.kind.method_block_parameter? && formal.name.nil? && formal.name_span.nil? &&
-                 formal.children.first? == proc_type.ref
-            raise ArgumentError.new("WildcardType ProcType must belong to an anonymous MethodBlockParameter")
+          unless formal.kind.method_block_parameter? && formal.children.first? == proc_type.ref
+            raise ArgumentError.new("WildcardType ProcType must belong to a MethodBlockParameter")
           end
         end
       end

@@ -949,6 +949,37 @@ describe AdamasV2::NominalStaticMethodIndex do
     range.end_byte.should eq(definition.span.end_byte)
   end
 
+  it "parses a direct-self wildcard callback and refuses it at native parameter shape" do
+    parsed = nominal_method_index_parse(<<-CR, "self-wildcard-block-formal")
+      class TypedBlockNativeHost
+        def self.parse(&callback : String -> _) : Int32
+          0
+        end
+      end
+      CR
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+    tree = parsed.tree.not_nil!
+    definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+    receiver = tree.resolve(definition.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    signature = tree.resolve(definition.children[1])
+    signature.children.size.should eq(2)
+    formal = tree.resolve(signature.children.first)
+    formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+    proc_type = tree.resolve(formal.children.first)
+    tree.resolve(proc_type.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+
+    snapshot, certificate = nominal_method_index_context(parsed)
+    certificate.bound_to?(parsed.revision, tree, snapshot).should be_true
+    result = AdamasV2::NominalStaticMethodIndex.build(parsed, snapshot, certificate)
+    result.should be_a(AdamasV2::NominalStaticMethodIndexUnavailable)
+    diagnostic = result.as(AdamasV2::NominalStaticMethodIndexUnavailable).diagnostic
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("nominal static method parameter must be one explicitly typed positional MethodParameter")
+    diagnostic.range.should eq(formal.span)
+  end
+
   it "does not treat a no-result method's sole block formal as a native result type" do
     parsed = nominal_method_index_parse(<<-CR, "typed-block-formal-without-result")
       class TypedBlockNativeHost

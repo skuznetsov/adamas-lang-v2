@@ -302,6 +302,30 @@ describe "typed block parameters on receiver methods" do
     receiver_method_block_parameter_text(tree, tree.resolve(proc_type.children.last).span).should eq("NodeRef")
   end
 
+  it "admits a named multi-input wildcard callback on a direct-self method" do
+    source = "class C\n def self.parse(&callback : String, Bool -> _) : Int32\n  0\n end\nend\n"
+    tree = receiver_method_block_parameter_tree(source, "direct-self-wildcard-output")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+    tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+
+    signature = tree.resolve(method.children[1])
+    signature_nodes = signature.children.map { |ref| tree.resolve(ref) }
+    formal = signature_nodes.first
+    formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+    formal.name.should eq("callback")
+
+    proc_type = tree.resolve(formal.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+    inputs.children.map { |ref| receiver_method_block_parameter_text(tree, tree.resolve(ref).span) }
+      .should eq(["String", "Bool"])
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+    receiver_method_block_parameter_text(tree, output.span).should eq("_")
+    proc_type.span.end_byte.should eq(output.span.end_byte)
+    signature_nodes.last.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver_method_block_parameter_text(tree, signature_nodes.last.span).should eq("Int32")
+  end
+
   it "keeps typed receiver callbacks limited to concrete methods" do
     ordinary_source = "abstract class C\n abstract def self.valid?(signature : SyntaxNode) : Bool\nend\n"
     ordinary = receiver_method_block_parameter_parse(ordinary_source, "abstract-self-ordinary-control")

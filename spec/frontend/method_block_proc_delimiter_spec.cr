@@ -330,7 +330,7 @@ describe "LF after a method block Proc output" do
         end
       end
     end
-    proc_error.message.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
+    proc_error.message.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or WildcardType output")
 
     signature_before_close = AdamasV2::SourceSpan.new(tree.revision, signature.span.start_byte, close_byte)
     before_close_error = expect_raises(ArgumentError) do

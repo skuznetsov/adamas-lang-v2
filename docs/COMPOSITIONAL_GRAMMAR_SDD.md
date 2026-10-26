@@ -2723,42 +2723,43 @@ capture status is recorded in the [bootstrap boundary](BOOTSTRAP_SDD.md#current-
 ## Receiver-qualified typed method block formal
 
 Status: **VERIFIED within the measured parser and source-ownership scope.**
-The parser admits a final typed `MethodBlockParameter` on direct `self`
-nominal method signatures, including private/protected visibility wrappers and
-module owners. Named and anonymous formals preserve the single `ProcType`
-child, ordered inputs, source-owned arrow and comma spans, and optional output
-separate from the method result. Input and output use the existing recursive
-`TypeParser` forms, including relative/qualified/absolute Paths, generic,
-grouped, nilable, union, `typeof`, and generic `Proc(...)` applications.
-`TypeOf` binding remains source-consistent with earlier formals; Pin represents
-`?` as a union with global `Nil`, so validation follows source shape rather
-than requiring Pin's identical node layout. See the [Pin AST rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout.raw>), [TypeOf/multi-input rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout-followup.raw>), and [visibility/module rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout-visibility-followup.raw>).
+A final named or anonymous typed `MethodBlockParameter` is admitted on the
+existing receiver-free nominal and direct-`self` nominal method routes,
+including private/protected wrappers and module owners. Method-name and
+receiver admission policies are unchanged.
 
-This does not change method-name or receiver admission policy. The
-receiver-free nominal method-signature route remains unchanged.
+Without `->`, the formal owns one common-type restriction. With `->`, it owns
+one `ProcType` containing ordered inputs, the exact arrow, and an optional
+output distinct from the method result. Input/output restrictions reuse the
+recursive `TypeParser`: relative/qualified/absolute Paths, generic, grouped,
+nilable, union, `self`, `typeof`, and generic `Proc(...)` forms. Formal metadata,
+ampersand/colon/arrow/comma spans, and the direct owner chain remain
+source-authenticated; bound `TypeOf` reads must match earlier formal bindings.
 
-**Common-type restrictions without an arrow — VERIFIED within measured
-parser/source-ownership scope.** In the existing receiver-free and direct-
-`self` nominal method-signature routes above, a final named or anonymous `&`
-formal may have a shared type restriction without `->`. `MethodBlockParameter`
-owns one source-authenticated common-type child; arrow forms retain their
-`ProcType` child. This reuses the shared `TypeParser`, not a restriction-specific
-grammar. Measured no-arrow forms include Path, generic `Proc(...)` with a
-nilable output, and `typeof` bound to an earlier formal. Candidate closing
-header layout remains horizontal/LF; Pin's comments and CRLF acceptance do not
-widen it. Pin represents the formal as `Def.block_arg: Arg` with a restriction,
-distinct from arrow `ProcNotation`; its nilable AST is a Union with global
-`Nil`. The [typed method block parameter spec](../spec/frontend/typed_method_block_parameter_spec.cr)
-and [receiver-qualified spec](../spec/frontend/receiver_method_block_parameter_spec.cr)
-cover source shape and binding. Pin syntax rows: [main matrix](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/stdout.raw>), [receiver/layout](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/followup-01/stdout.raw>), and [TypeOf](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/followup-02/stdout.raw>).
+**Wildcard output — VERIFIED within parser/source-ownership scope.** An exact `_`
+token may be the final `ProcType` output independently of input count and
+whether the formal has a name. It is not a general common-type atom in Adamas.
+Pin parses and type-checks zero-, one-, and multi-input wildcard outputs,
+including `self -> _` and visibility/direct-self controls. Pin also accepts
+ordinary `_` formal and generic restrictions, which remain unimplemented in
+Adamas. `typeof(value) -> _` parses in Pin but fails its semantic check.
 
-Bare/untyped receiver-qualified `&`, block-parameter defaults, typed `&`
-formals on top-level function declarations or abstract `self` signatures, and
-nested-arrow Proc notation stay outside this slice; nested arrows remain a
-shared `TypeParser` gap. No HIR, callable-index, native, closure, or execution
-support follows. The typed method block parameter spec also guards result-slot
-and bound-`TypeOf` source forgeries; no method-name or receiver admission
-policy changes.
+Pin represents the block formal as `Def.block_arg: Arg`, with arrow
+`ProcNotation` and final `Underscore` output; nilable types become a Union with
+global `Nil`. Candidate validation follows source shape rather than requiring
+identical AST layout. Evidence: [typed receiver/layout rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout-visibility-followup.raw>), [no-arrow restrictions](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/stdout.raw>),
+[wildcard AST rows](</opt/mldata_ssd/adamas-v2/proc-wildcard-output-pin-20261026-01/stdout.raw>), and [wildcard compiler checks](</opt/mldata_ssd/adamas-v2/proc-wildcard-output-pin-20261026-01/semantic/compile.raw>).
+
+The [typed formal spec](../spec/frontend/typed_method_block_parameter_spec.cr)
+and [receiver spec](../spec/frontend/receiver_method_block_parameter_spec.cr)
+check binding, source metadata, exact underscore extent/payload, and forged
+input/output/result roles. Closing-header layout remains the measured
+horizontal/LF subset; Pin's comments and CRLF acceptance do not widen it.
+Bare receiver-qualified `&`, defaults, typed `&` on top-level functions or
+abstract `self` signatures, and nested-arrow notation remain outside this
+slice. HIR/native refusal guards remain; this admits no closure conversion or
+Proc execution. Refresh parser/capture claims after source or Pin changes;
+the current aggregate is in the [bootstrap boundary](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
 
 ## Wrapping subtraction (`&-`)
 

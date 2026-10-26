@@ -648,7 +648,7 @@ describe "typed method block parameters" do
         proc_type.children.map { |ref| tree.resolve(ref) },
       )
     end
-    error.message.not_nil!.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
+    error.message.not_nil!.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or WildcardType output")
 
     expect_raises(ArgumentError) do
       SyntaxTreeMutationHelpers.rebase_reachable(tree, "zero-input-omitted-output-steals-result") do |node|
@@ -915,7 +915,7 @@ describe "typed method block parameters" do
     named_body_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
   end
 
-  it "authenticates the zero-input wildcard output on the exact anonymous target" do
+  it "keeps a wildcard output in the exact Proc output slot" do
     source = "class Lockable\n def synchronize(& : -> _)\n end\nend\n"
     tree = typed_method_block_parameter_tree(source, "anonymous-wildcard-output")
     method = tree.nodes.find { |node| node.kind.method_def? && node.name == "synchronize" }.not_nil!
@@ -931,6 +931,86 @@ describe "typed method block parameters" do
     output.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
     output.span.end_byte.should eq(output.span.start_byte + 1)
     typed_method_block_parameter_source(tree, output.span).should eq("_")
+  end
+
+  it "admits wildcard Proc outputs for named and anonymous formals with zero or more inputs" do
+    fixtures = [
+      {"named-zero", "&callback : -> _", "callback", [] of String},
+      {"anonymous-zero", "& : -> _", nil, [] of String},
+      {"named-one", "&callback : String -> _", "callback", ["String"]},
+      {"anonymous-one", "& : String -> _", nil, ["String"]},
+      {"named-multiple", "&callback : String, Bool -> _", "callback", ["String", "Bool"]},
+      {"anonymous-multiple", "& : String, Bool -> _", nil, ["String", "Bool"]},
+      {"self-input", "&callback : self -> _", "callback", ["self"]},
+      {"recursive-input", "&callback : Array(String?) -> _", "callback", ["Array(String?)"]},
+    ] of Tuple(String, String, String?, Array(String))
+
+    fixtures.each do |label, formal_source, expected_name, expected_inputs|
+      source = "class CallbackHost\n def invoke(#{formal_source}) : Int32\n  1\n end\nend\n"
+      tree = typed_method_block_parameter_tree(source, "wildcard-output-#{label}")
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
+      signature = tree.resolve(method.children.first)
+      signature_children = signature.children.map { |ref| tree.resolve(ref) }
+      formal = signature_children.first
+      formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+      formal.name.should eq(expected_name)
+      if expected_name
+        typed_method_block_parameter_source(tree, formal.name_span.not_nil!).should eq(expected_name)
+      else
+        formal.name_span.should be_nil
+      end
+
+      proc_type = tree.resolve(formal.children.first)
+      proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+      inputs = tree.resolve(proc_type.children.first)
+      inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+      inputs.children.map { |ref| typed_method_block_parameter_source(tree, tree.resolve(ref).span) }
+        .should eq(expected_inputs)
+      inputs.children.map { |ref| typed_method_block_parameter_type_shape(tree, tree.resolve(ref)) }
+        .should eq(expected_inputs)
+
+      output = tree.resolve(proc_type.children.last)
+      output.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+      output.span.end_byte.should eq(output.span.start_byte + 1)
+      typed_method_block_parameter_source(tree, output.span).should eq("_")
+      proc_type.span.end_byte.should eq(output.span.end_byte)
+      typed_method_block_parameter_source(tree, proc_type.span).should eq(formal_source.split(": ", 2).last)
+
+      result_type = signature_children.last
+      result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      typed_method_block_parameter_source(tree, result_type.span).should eq("Int32")
+      result_type.span.start_byte.should be > output.span.end_byte
+    end
+  end
+
+  it "keeps wildcard candidate syntax output-only and rejects moving it into Proc inputs" do
+    typed_method_block_parameter_unsupported(
+      "class CallbackHost\n def invoke(&callback : _ -> String)\n  1\n end\nend\n",
+      "wildcard-proc-input-outside-candidate-slice"
+    )
+
+    source = "class CallbackHost\n def invoke(&callback : String -> _) : Int32\n  1\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "wildcard-output-slot-control")
+    identity = SyntaxTreeMutationHelpers.rebase_reachable(tree, "wildcard-output-slot-identity") { |node| node }
+    identity.resolve(identity.root).kind.should eq(tree.resolve(tree.root).kind)
+
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    proc_type = tree.resolve(formal.children.first)
+    inputs = tree.resolve(proc_type.children.first)
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "wildcard-moved-to-proc-inputs") do |node|
+        if node.ref == inputs.ref
+          typed_method_block_parameter_copy(node, children: [output.ref])
+        elsif node.ref == proc_type.ref
+          typed_method_block_parameter_copy(node, children: [inputs.ref])
+        else
+          node
+        end
+      end
+    end
   end
 
   it "rejects anonymous formal name and name-span mismatches" do
@@ -1017,21 +1097,18 @@ describe "typed method block parameters" do
     method_signature.children.should contain(formal.ref)
   end
 
-  it "rejects a wildcard attached to a named formal owner" do
+  it "rejects a named wildcard formal whose source metadata is forged" do
     source = "class Lockable\n def synchronize(& : -> _)\n end\nend\n"
     tree = typed_method_block_parameter_tree(source, "wildcard-named-owner")
-    nodes = tree.nodes.dup
-    formal = nodes.find(&.kind.method_block_parameter?).not_nil!
-    nodes[formal.ref.index.to_i32] = typed_method_block_parameter_copy(formal, name: "callback")
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    identity = SyntaxTreeMutationHelpers.rebase_reachable(tree, "wildcard-owner-identity") { |node| node }
+    identity.resolve(identity.root).kind.should eq(tree.resolve(tree.root).kind)
 
-    error = expect_raises(ArgumentError) do
-      AdamasV2.typed_method_block_parameter_validate_ownership_for_spec!(
-        tree.revision,
-        nodes,
-        typed_method_block_parameter_parent_index(tree),
-      )
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "wildcard-named-source-forgery") do |node|
+        node.ref == formal.ref ? typed_method_block_parameter_copy(node, name: "callback") : node
+      end
     end
-    error.message.should eq("WildcardType ProcType must belong to an anonymous MethodBlockParameter")
   end
 
   it "rejects malformed names, arrows, duplicates, and non-final block formals" do
@@ -1096,7 +1173,7 @@ describe "typed method block parameters" do
         node.ref == proc_type.ref ? typed_method_block_parameter_copy(node, header_span: shifted_arrow) : node
       end
     end
-    error.message.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
+    error.message.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or WildcardType output")
   end
 
   it "rejects a wildcard prefix cut from a longer identifier token" do

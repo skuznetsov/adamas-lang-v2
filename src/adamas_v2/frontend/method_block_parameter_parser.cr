@@ -142,9 +142,6 @@ module AdamasV2
             @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
           end
         elsif token && token.kind.underscore?
-          unless name.nil? && input_refs.empty?
-            @session.unsupported(token.span, "wildcard Proc output is supported only for anonymous zero-input method block formals")
-          end
           unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
             @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
           end

@@ -913,6 +913,45 @@ describe "bounded cross-unit HIR receiver binding" do
     end
   end
 
+  it "parses a direct-self wildcard callback but keeps it outside the zero-argument HIR signature" do
+    workspace = ProjectHirSpecWorkspace.new
+    begin
+      workspace.write("main.cr", "require \"./lib\"\nHirTypedBlockHost.parse()\n")
+      workspace.write("lib.cr", <<-CR)
+        class HirTypedBlockHost
+          def self.parse(&callback : String -> _) : Int32
+            0
+          end
+        end
+        CR
+
+      parsed = project_hir_capture(workspace)
+      parsed.parses.values.each { |parse| parse.status.should eq(AdamasV2::ParseStatus::Complete) }
+
+      tree = parsed.parses[project_hir_lib_key(parsed)].tree.not_nil!
+      definition = tree.nodes.find { |node| node.kind.method_def? && node.name == "parse" }.not_nil!
+      definition.children.size.should eq(3)
+      tree.resolve(definition.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      signature = tree.resolve(definition.children[1])
+      signature_nodes = signature.children.map { |ref| tree.resolve(ref) }
+      signature_nodes.size.should eq(2)
+      formal = signature_nodes.first
+      formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+      proc_type = tree.resolve(formal.children.first)
+      tree.resolve(proc_type.children.first).children.size.should eq(1)
+      tree.resolve(proc_type.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+      signature_nodes.last.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+
+      result = AdamasV2::ProjectHirCallBindingIndex.build(parsed, project_hir_budget)
+      result.should be_a(AdamasV2::ProjectHirRejected)
+      rejection = result.as(AdamasV2::ProjectHirRejected)
+      rejection.code.should eq("UnsupportedCrossUnitHirShape")
+      rejection.message.should eq("method inventory requires one direct zero-argument self method")
+    ensure
+      workspace.remove
+    end
+  end
+
   it "keeps a no-result typed block method's sole signature child as a block formal, not a result" do
     workspace = ProjectHirSpecWorkspace.new
     begin
