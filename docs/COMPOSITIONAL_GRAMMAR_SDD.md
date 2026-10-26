@@ -256,6 +256,16 @@ matrix. Binding state and narrow scanner decisions remain real context;
 native capability remains downstream. Operator Calls should consistently use
 the exact operator-token `name_span` already emitted by nominal arithmetic.
 
+**Comparison-operator RHS continuation — VERIFIED for parser/source-shape admission.**
+The shared equality and relational folds admit LF/CRLF, inline comments followed
+by LF/CRLF, and blank lines after `==`, `!=`, `<`, `<=`, `>`, and `>=`, preserving
+`Call(left, operator, [right])`. A newline before the operator remains a
+separator; missing RHS at EOF, semicolon after the operator, and doubled
+operators remain tree-free refusals. The Pin extra-`end` fixture is an RHS Call,
+not a missing-RHS negative. See the [Pin continuation matrix](</opt/mldata_ssd/adamas-v2/case-when-operator-tier-pin-20261026-01/comparison-continuation/stdout.raw>).
+This establishes syntax/source ownership only, not overload resolution or
+native execution.
+
 The first public-Parser discriminator compares matched bound-name setups in
 top-level, free-function, and nominal-method wrappers for relational/equality
 precedence, arithmetic in an index, and symbol arms of a ternary. The production

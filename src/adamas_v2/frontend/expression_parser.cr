@@ -807,6 +807,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
         @session.consume_item
+        skip_binary_continuation_trivia!
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
@@ -825,6 +826,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         @session.consume_item
+        skip_binary_continuation_trivia!
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
@@ -843,7 +845,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Pipe, LexTokenKind::BitwiseXor)
         @session.consume_item
-        skip_bitwise_continuation_trivia!
+        skip_binary_continuation_trivia!
         ensure_operand_after!(operator)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
@@ -862,7 +864,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         @session.consume_item
-        skip_bitwise_continuation_trivia!
+        skip_binary_continuation_trivia!
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
@@ -881,7 +883,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight)
         @session.consume_item
-        skip_bitwise_continuation_trivia!
+        skip_binary_continuation_trivia!
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         ensure_operand_after!(operator)
@@ -891,7 +893,7 @@ module AdamasV2
       expression
     end
 
-    private def skip_bitwise_continuation_trivia! : Nil
+    private def skip_binary_continuation_trivia! : Nil
       while item = @session.current_item
         break unless item.is_a?(ParseTrivia) &&
                      item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)

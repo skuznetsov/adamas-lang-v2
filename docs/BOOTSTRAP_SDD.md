@@ -18,30 +18,30 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,415 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,419 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
-is `Stable / Rejected / NotReady` with 281 units: 270 Adamas units (237
-`Complete`, 33 `Unsupported`) and 11 directly captured Pin units (8
-`Complete`, 3 `Unsupported`), with no `Rejected` units. All 244 prior
-`Complete` units remain `Complete`; 243 retain their exact baseline source
-bytes and one changed-source unit remains `Complete`. One existing Adamas unit,
-`direct_self_nominal_method_signature_policy.cr`, moved from `Unsupported` to
-`Complete`. The unit roster is unchanged. All 343 local and 50 pinned require
-edges resolved, and all 36 diagnostics are untruncated.
+is `Stable / Rejected / NotReady` with 281 units: 270 Adamas units (238
+`Complete`, 32 `Unsupported`) and 11 directly captured Pin units (8
+`Complete`, 3 `Unsupported`), with no `Rejected` units. All 245 prior
+`Complete` units remain `Complete`; 244 retain their exact baseline source
+bytes, and the changed-source `syntax_node_expression_validator.cr` remains
+`Complete`. `case_when_ownership_validator.cr` moved from `Unsupported` to
+`Complete`; the unit roster is unchanged. All 343 local and 50 pinned require
+edges resolved, and all 35 diagnostics are untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/case_when_ownership_validator.cr`, bytes
-`[11760,11761)`: `line continuation after == is outside the SourceSpan
-slice`. This is a parser frontier observation. Suite and capture source maps
-match (3,104 rows); all six tool identities and all 281 captured unit hashes
-match. ProductCompiler and NativeSlice were not invoked, and no `S1` exists.
+`src/adamas_v2/frontend/call_block_owner_validator.cr`, bytes
+`[2365,2421)`: `operator composition with an empty typed hash is outside the
+expression slice`. Suite and capture source maps match (3,104 rows); all six
+tool identities and all 281 captured unit hashes match. ProductCompiler and
+NativeSlice were not invoked, and no `S1` exists.
 
-Evidence: [unfiltered suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-04/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-04/suite/logs/completion.json>),
-[parse-only capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-04/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-04/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-04/capture/sources-after.tsv>),
-and [tool identities](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-04/tools-after.json>).
+Evidence: [unfiltered suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-05/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-05/suite/logs/completion.json>),
+[parse-only capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-05/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-05/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-05/capture/sources-after.tsv>),
+and [tool identities](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-05/tools-after.json>).
 
 ## Stage vocabulary and invariant inputs
 

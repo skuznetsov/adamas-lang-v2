@@ -1190,7 +1190,7 @@ module AdamasV2
       return false unless operator_end <= right.span.start_byte
       return false unless @layout.operator_token_at?(operator_start, operator_end, operator)
 
-      right_start = if operator.in?("+", "-")
+      right_start = if operator.in?("+", "-", "==", "!=", "<", "<=", ">", ">=")
                       @layout.skip_complete_syntax_trivia(operator_end, right.span.start_byte)
                     else
                       @layout.skip_horizontal_only(operator_end, right.span.start_byte)

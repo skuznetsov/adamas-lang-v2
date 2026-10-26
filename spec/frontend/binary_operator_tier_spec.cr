@@ -34,8 +34,8 @@ private def binary_operator_tier_rebased_operator_tree(
   )
   arena = AdamasV2::ArenaId.create(revision, "binary-operator-tier-forgery")
   left_ref = AdamasV2::NodeRef.new(arena, 0_i64)
-  call_ref = AdamasV2::NodeRef.new(arena, 1_i64)
-  right_ref = AdamasV2::NodeRef.new(arena, 2_i64)
+  right_ref = AdamasV2::NodeRef.new(arena, 1_i64)
+  call_ref = AdamasV2::NodeRef.new(arena, 2_i64)
   left_span = AdamasV2::SourceSpan.new(revision, left_start, left_start + 1)
   operator_span = AdamasV2::SourceSpan.new(revision, operator_start, operator_end)
   right_span = AdamasV2::SourceSpan.new(revision, right_start, right_start + 1)
@@ -69,7 +69,7 @@ private def binary_operator_tier_rebased_operator_tree(
     [] of AdamasV2::NodeRef,
     integer_literal: original_right.integer_literal,
   )
-  AdamasV2::SyntaxTree.new(revision, arena, call_ref, [left, call, right])
+  AdamasV2::SyntaxTree.new(revision, arena, call_ref, [left, right, call])
 end
 
 private def binary_operator_tier_function_expression(result : AdamasV2::ParseResult) : AdamasV2::SyntaxNode
@@ -91,6 +91,104 @@ private def binary_operator_tier_method_expression(result : AdamasV2::ParseResul
 end
 
 describe "shared binary operator tiers" do
+  it "continues a comparison operand after a newline following the operator" do
+    same_line = binary_operator_tier_parse("left == right")
+    same_line.status.should eq(AdamasV2::ParseStatus::Complete), same_line.issue.try(&.message)
+
+    continued = binary_operator_tier_parse("left ==\n right")
+    continued.status.should eq(AdamasV2::ParseStatus::Complete), continued.issue.try(&.message)
+    call = continued.tree.not_nil!.resolve(continued.root.not_nil!)
+    call.name.should eq("==")
+    call.call_form.should eq(AdamasV2::CallForm::Operator)
+    continued.tree.not_nil!.resolve(call.children.first).name.should eq("left")
+    continued.tree.not_nil!.resolve(call.children.last).name.should eq("right")
+  end
+
+  it "continues all comparison operators across Pin-measured trivia with bound operands" do
+    operators = {"==", "!=", "<", "<=", ">", ">="}
+    continuations = {
+      "\n      ",
+      "\r\n      ",
+      " # continuation\n      ",
+      " # continuation\r\n      ",
+      "\n\n      ",
+    }
+
+    operators.each do |operator|
+      continuations.each do |continuation|
+        source = "class Compare\n  def check(left : Int32, right : Int32) : Bool\n    left #{operator}#{continuation}right\n  end\nend\n"
+        result = binary_operator_tier_parse(source)
+        label = "#{operator.inspect}#{continuation.inspect}"
+        result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+
+        call = binary_operator_tier_method_expression(result)
+        call.call_form.should eq(AdamasV2::CallForm::Operator), label
+        call.name.should eq(operator), label
+        call.children.size.should eq(2), label
+        binary_operator_tier_text(result, call.name_span.not_nil!).should eq(operator), label
+        binary_operator_tier_text(result, call.span).should eq("left #{operator}#{continuation}right"), label
+
+        tree = result.tree.not_nil!
+        left = tree.resolve(call.children.first)
+        left.kind.var?.should be_true, label
+        left.name.should eq("left"), label
+        binary_operator_tier_text(result, left.span).should eq("left"), label
+        right = tree.resolve(call.children.last)
+        right.kind.var?.should be_true, label
+        right.name.should eq("right"), label
+        binary_operator_tier_text(result, right.span).should eq("right"), label
+      end
+    end
+  end
+
+  it "keeps a continued comparison in the if condition and preserves its branches and end" do
+    source = "class Compare\n  def check(left : Int32, right : Int32) : Bool\n    if left ==\n      right\n      true\n    else\n      false\n    end\n  end\nend\n"
+    result = binary_operator_tier_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = binary_operator_tier_method_expression(result)
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    control.children.size.should eq(3)
+    condition = tree.resolve(control.children[0])
+    condition.name.should eq("==")
+    binary_operator_tier_text(result, condition.span).should eq("left ==\n      right")
+    tree.resolve(condition.children.first).name.should eq("left")
+    tree.resolve(condition.children.last).name.should eq("right")
+    binary_operator_tier_text(result, tree.resolve(control.children[1]).span).should eq("true")
+    binary_operator_tier_text(result, tree.resolve(control.children[2]).span).should eq("false")
+    binary_operator_tier_text(result, control.end_span.not_nil!).should eq("end")
+  end
+
+  it "authenticates continued operator RHS trivia without permitting it before the operator" do
+    continued = binary_operator_tier_rebased_operator_tree(
+      "1 < 2",
+      "<",
+      "1 <\n2",
+      0_i64,
+      2_i64,
+      3_i64,
+      4_i64,
+    )
+    continued_call = continued.resolve(continued.root)
+    continued_call.name.should eq("<")
+    String.new(continued.revision.bytes[
+      continued_call.span.start_byte.to_i...continued_call.span.end_byte.to_i,
+    ]).should eq("1 <\n2")
+
+    expect_raises(ArgumentError) do
+      binary_operator_tier_rebased_operator_tree(
+        "1 < 2",
+        "<",
+        "1\n< 2",
+        0_i64,
+        2_i64,
+        3_i64,
+        4_i64,
+      )
+    end
+  end
+
   it "preserves scalar relational-over-equality precedence at the root and in a free function" do
     top_source = "1 < 2 == 3"
     top = binary_operator_tier_parse(top_source)
@@ -172,14 +270,25 @@ describe "shared binary operator tiers" do
     grouped_tree.resolve(left_group.children.first).name.should eq("<")
   end
 
-  it "uses the shared malformed-operand classifications in scalar and nominal contexts" do
+  it "admits comparison continuation while preserving malformed operand classifications" do
     scalar_newline = binary_operator_tier_parse("1 <\n 2")
-    scalar_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    scalar_newline.status.should eq(AdamasV2::ParseStatus::Complete), scalar_newline.issue.try(&.message)
+    scalar_call = scalar_newline.tree.not_nil!.resolve(scalar_newline.root.not_nil!)
+    scalar_call.name.should eq("<")
+    scalar_newline.tree.not_nil!.resolve(scalar_call.children.first).value.should eq("1")
+    scalar_newline.tree.not_nil!.resolve(scalar_call.children.last).value.should eq("2")
 
     nominal_newline = binary_operator_tier_parse("class Compare\n  def value\n    1 <\n      2\n  end\nend\n")
-    nominal_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    nominal_newline.issue.not_nil!.message.should eq("line continuation after < is outside the SourceSpan slice")
-    scalar_newline.issue.not_nil!.message.should eq(nominal_newline.issue.not_nil!.message)
+    nominal_newline.status.should eq(AdamasV2::ParseStatus::Complete), nominal_newline.issue.try(&.message)
+    nominal_call = binary_operator_tier_method_expression(nominal_newline)
+    nominal_call.name.should eq("<")
+    nominal_newline.tree.not_nil!.resolve(nominal_call.children.first).value.should eq("1")
+    nominal_newline.tree.not_nil!.resolve(nominal_call.children.last).value.should eq("2")
+
+    leading_newline = binary_operator_tier_parse("class Compare\n  def value(left : Int32, right : Int32) : Bool\n    left\n    == right\n  end\nend\n")
+    leading_newline.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    leading_newline.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    leading_newline.tree.should be_nil
 
     scalar_repeated = binary_operator_tier_parse("1 < == 2")
     scalar_repeated.status.should eq(AdamasV2::ParseStatus::Rejected)
@@ -189,6 +298,16 @@ describe "shared binary operator tiers" do
     nominal_repeated.status.should eq(AdamasV2::ParseStatus::Rejected)
     nominal_repeated.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
     scalar_repeated.issue.not_nil!.message.should eq(nominal_repeated.issue.not_nil!.message)
+
+    doubled_equality = binary_operator_tier_parse("class Compare\n  def value(left : Int32, right : Int32) : Bool\n    left == == right\n  end\nend\n")
+    doubled_equality.status.should eq(AdamasV2::ParseStatus::Rejected)
+    doubled_equality.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    doubled_equality.tree.should be_nil
+
+    equality_semicolon = binary_operator_tier_parse("class Compare\n  def value(left : Int32, right : Int32) : Bool\n    left ==; right\n  end\nend\n")
+    equality_semicolon.status.should eq(AdamasV2::ParseStatus::Rejected)
+    equality_semicolon.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    equality_semicolon.tree.should be_nil
 
     scalar_eof = binary_operator_tier_parse("1 <")
     scalar_eof.status.should eq(AdamasV2::ParseStatus::Rejected)
