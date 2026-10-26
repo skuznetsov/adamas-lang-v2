@@ -21,11 +21,12 @@ defines runtime assignment or evaluation semantics.
 
 Admitted owners are file-root statements; receiver-free and represented `def self` method bodies,
 including visibility-wrapped definitions; existing control-body statement slots and their admitted
-nested controls; direct `WhenBody` statements and the optional final `ElseArm`; and the
-authenticated protected body of an implicit method-tail `ExceptionHandler`. That exception route
-requires no handler-owned header/end delimiters and the handler must be the sole content child on an
-authenticated `MethodBody` route. Postfix `if`/`unless` admits its then-child only when the wrapper
-is itself an authenticated direct statement member.
+nested controls; direct `WhenBody` statements and the optional final `ElseArm`; authenticated
+clause-free `BeginExpression` bodies; and protected, rescue, else, and ensure bodies of an
+authenticated `ExceptionHandler`. The implicit method-tail route requires no handler-owned
+header/end delimiters and the handler must be the sole content child on an authenticated `MethodBody`
+route. Postfix `if`/`unless` admits its then-child only when the wrapper is itself an authenticated
+direct statement member.
 
 `StatementMembershipIndex` is the direct-membership authority. Case-arm statements are admitted
 through `StatementSlot::ControlBody`, not expression slots: a direct statement `Case` may own
@@ -47,8 +48,19 @@ layout, and binding rules remain unchanged. The
 1.21.1 accepted the measured forms; compiler runs exercised tuple expansion, outer-local capture,
 block-local non-leakage, and read-before-write on an outer-local swap.
 
-Keep unsupported direct subject/header `MultiAssign`, explicit `begin`, rescue/else/ensure arms,
-`FunctionDef`/`FunctionBody` and `ProcLiteral`/`ProcLiteralBody`, call-block bodies outside
+**Exception-body statement composition.** Authenticated clause-free `BeginExpression` bodies and
+protected, rescue, else, and ensure bodies of an authenticated `ExceptionHandler` admit statements
+under inherited file-root or represented-method routes. Pin represents a clause-free `begin` body
+as `Expressions`; the candidate's `BeginExpression` body slot is its source-authenticated
+equivalent. A value-position `BeginExpression` or `ExceptionHandler` remains a nonmember as an
+assignment RHS or call argument; only authenticated body/clause slots and nested ordinary control
+bodies may own statements. Headers, binders, type lists, target limits, Function/Proc gates,
+ordinary-expression policy, and native refusal remain unchanged. Pin AST evidence:
+[statement-owner rows](</opt/mldata_ssd/adamas-v2/explicit-begin-multiassign-pin-20261026-01/stdout.raw>) and
+[expression-position rows](</opt/mldata_ssd/adamas-v2/explicit-begin-multiassign-pin-20261026-01/followup-expression-begin/stdout.raw>).
+
+Keep unsupported direct subject/header `MultiAssign`, `FunctionDef`/`FunctionBody` and
+`ProcLiteral`/`ProcLiteralBody`, call-block bodies outside
 authenticated file-root or method routes, arbitrary expression slots, and postfix loops outside this
 slice. A control expression inside a
 call argument is not a direct statement member; an expression-position `CallWithBlock` likewise
@@ -87,22 +99,10 @@ not runtime order. Preserve existing scalar `Assign` behavior.
 
 ## Current evidence and replay
 
-The focused seven-spec gate passed 81 examples with zero failures, errors, or pending; the pinned
-formatter check exited 0 ([focused output](</opt/mldata_ssd/adamas-v2/local-multiassign-postfix-focused-20261026-01/focused.stdout.raw>),
-[formatter status](</opt/mldata_ssd/adamas-v2/local-multiassign-postfix-focused-20261026-01/format.status.txt>)).
-The unfiltered pinned suite passed 4,366 examples with zero failures, errors, or pending
-([stdout](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/suite/logs/stdout.raw>),
-[status](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/suite/logs/exit-status.txt>)).
-See [Current parser capture, 2026-10-26](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26) for the
-parse-only census and remaining diagnostic. ProductCompiler and NativeSlice were not invoked; this
-is not an S1 or bootstrap claim.
-
-Replay the focused and full tests from the repository root:
-
-```sh
-python3 scripts/test.py -- spec/frontend/common_multi_assignment_spec.cr spec/frontend/multi_assignment_binding_spec.cr spec/frontend/multi_assignment_integrity_spec.cr spec/frontend/multi_assignment_control_body_integrity_spec.cr spec/frontend/statement_membership_integrity_spec.cr spec/frontend/multi_assignment_rhs_binding_integrity_spec.cr spec/frontend/multi_assignment_postfix_control_spec.cr spec/frontend/multi_assignment_postfix_integrity_spec.cr spec/native/multi_assignment_guard_spec.cr
-python3 scripts/test.py
-```
+Current suite and parse-only capture status is maintained in [Current parser capture,
+2026-10-26](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26). ProductCompiler and NativeSlice
+were not invoked; this is not an S1 or bootstrap claim. Run the pinned unfiltered suite from the
+repository root with `python3 scripts/test.py`.
 
 For the normalized projection, run `python3 scripts/prepare_oracle.py --verify`, then follow the
 [WholeAST contract](../tools/oracle/whole_ast_differential/contract.md) with the same pinned Crystal

@@ -54,7 +54,10 @@ private def common_exception_handler_rebuild_tree(
       mutated.end_span,
       mutated.integer_literal,
       mutated.block_parameters,
-      mutated.header_span
+      mutated.header_span,
+      mutated.multi_assignment_layout,
+      mutated.external_parameter_name,
+      mutated.float_literal
     )
     rebuilt
   end
@@ -254,6 +257,181 @@ describe "common explicit and implicit exception handlers" do
     method.span.end_byte.should eq(method_end.end_byte)
     handler.end_span.should be_nil
     handler.header_span.should be_nil
+  end
+
+  it "composes an ensure-body multi-assignment inside an explicit handler expression slot" do
+    source = <<-CR
+      class CommonExceptionHandlerExpressionMultiAssignment
+        def direct(value)
+          @cleanup_left, @cleanup_right = value, value + 1
+        end
+
+        def wrapped(value)
+          result = begin
+            @protected_left, @protected_right = value, value + 1
+            work(value)
+          rescue Fault
+            @rescue_left, @rescue_right = value, value + 1
+            recover(value)
+          else
+            @else_left, @else_right = value, value + 1
+            succeed(value)
+          ensure
+            @cleanup_left, @cleanup_right = value, value + 1
+          end
+          result
+        end
+      end
+    CR
+    result = common_exception_handler_parse(source, "expression-slot-ensure-multi-assignment")
+    tree = common_exception_handler_tree!(result)
+
+    direct = common_exception_handler_method(tree, "direct")
+    direct_body = tree.resolve(direct.children.last)
+    direct_multi = tree.resolve(direct_body.children.first)
+    direct_multi.kind.multi_assign?.should be_true
+    direct_multi.multi_assignment_layout.not_nil!.target_count.should eq(2)
+
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 &&
+        tree.resolve(node.children.last).kind.exception_handler?
+    end.not_nil!
+    tree.resolve(assignment.children.first).name.should eq("result")
+    handler = tree.resolve(assignment.children.last)
+    handler.kind.exception_handler?.should be_true
+    common_exception_handler_source_text(result.revision, handler.header_span.not_nil!).should eq("begin")
+    common_exception_handler_source_text(result.revision, handler.end_span.not_nil!).should eq("end")
+    common_exception_handler_source_text(result.revision, handler.span).should start_with("begin")
+    common_exception_handler_source_text(result.revision, handler.span).should end_with("end")
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "Expressions",
+      "RescueArm",
+      "ExceptionElseArm",
+      "ExceptionEnsureArm",
+    ])
+
+    protected_body = tree.resolve(handler.children.first)
+    protected_body.kind.expressions?.should be_true
+    protected_body.children.size.should eq(2)
+    tree.resolve(protected_body.children.first).kind.multi_assign?.should be_true
+    tree.resolve(protected_body.children.last).name.should eq("work")
+    rescue_arm = tree.resolve(handler.children[1])
+    rescue_body = common_exception_handler_arm_body(tree, rescue_arm)
+    rescue_body.kind.expressions?.should be_true
+    rescue_body.children.size.should eq(2)
+    tree.resolve(rescue_body.children.first).kind.multi_assign?.should be_true
+    tree.resolve(rescue_body.children.last).name.should eq("recover")
+    else_arm = tree.resolve(handler.children[2])
+    else_body = tree.resolve(else_arm.children.first)
+    else_body.kind.expressions?.should be_true
+    else_body.children.size.should eq(2)
+    tree.resolve(else_body.children.first).kind.multi_assign?.should be_true
+    tree.resolve(else_body.children.last).name.should eq("succeed")
+    ensure_arm = tree.resolve(handler.children[3])
+    ensure_body = tree.resolve(ensure_arm.children.first)
+    ensure_body.kind.multi_assign?.should be_true
+    ensure_body.multi_assignment_layout.not_nil!.target_count.should eq(2)
+    ensure_body.children[0...2].map { |ref| tree.resolve(ref).name }.should eq(["@cleanup_left", "@cleanup_right"] of String?)
+    common_exception_handler_source_text(result.revision, ensure_body.span)
+      .should eq("@cleanup_left, @cleanup_right = value, value + 1")
+    common_exception_handler_rebuild_tree(tree, "expression-slot-ensure-multi-assignment-valid-control", expected_changes: 0) do |node|
+      node
+    end
+
+    direct_body = tree.resolve(direct.children.last)
+    direct_body.children.size.should eq(1)
+    direct_multi.ref.should_not eq(ensure_body.ref)
+    expect_raises(ArgumentError) do
+      common_exception_handler_rebuild_tree(tree, "multi-assignment-cross-method-transplant", expected_changes: 2) do |node|
+        if node.ref == direct_body.ref
+          AdamasV2::SyntaxNode.new(
+            node.ref,
+            node.kind,
+            node.span,
+            node.name,
+            node.value,
+            [ensure_body.ref],
+            node.call_form,
+            node.name_span,
+            node.path_is_absolute,
+            node.is_struct,
+            node.is_abstract,
+            node.visibility,
+            node.end_span,
+            node.integer_literal,
+            node.block_parameters,
+            node.header_span
+          )
+        elsif node.ref == ensure_arm.ref
+          AdamasV2::SyntaxNode.new(
+            node.ref,
+            node.kind,
+            node.span,
+            node.name,
+            node.value,
+            [direct_multi.ref],
+            node.call_form,
+            node.name_span,
+            node.path_is_absolute,
+            node.is_struct,
+            node.is_abstract,
+            node.visibility,
+            node.end_span,
+            node.integer_literal,
+            node.block_parameters,
+            node.header_span
+          )
+        else
+          node
+        end
+      end
+    end
+  end
+
+  it "keeps method-tail handler clause bodies as multi-assignment members" do
+    source = <<-CR
+      class CommonExceptionHandlerMethodTailMultiAssignment
+        def recover(value)
+          work(value)
+        rescue Fault
+          @rescue_left, @rescue_right = value, value + 1
+          recover(value)
+        else
+          @else_left, @else_right = value, value + 1
+          succeed(value)
+        ensure
+          @cleanup_left, @cleanup_right = value, value + 1
+        end
+      end
+    CR
+    result = common_exception_handler_parse(source, "method-tail-multi-assignment")
+    tree = common_exception_handler_tree!(result)
+    method = common_exception_handler_method(tree, "recover")
+    handler = common_exception_handler_method_body(tree, method)
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "Call",
+      "RescueArm",
+      "ExceptionElseArm",
+      "ExceptionEnsureArm",
+    ])
+    handler.children[1..].each do |arm_ref|
+      arm = tree.resolve(arm_ref)
+      arm_body = arm.kind.rescue_arm? ? common_exception_handler_arm_body(tree, arm) : tree.resolve(arm.children.first)
+      if arm_body.kind.expressions?
+        arm_body.children.size.should eq(2)
+        tree.resolve(arm_body.children.first).kind.multi_assign?.should be_true
+        tree.resolve(arm_body.children.last).kind.call?.should be_true
+      else
+        arm.kind.exception_ensure_arm?.should be_true
+        arm_body.kind.multi_assign?.should be_true
+        arm_body.multi_assignment_layout.not_nil!.target_count.should eq(2)
+      end
+    end
+    handler.header_span.should be_nil
+    handler.end_span.should be_nil
+    common_exception_handler_rebuild_tree(tree, "method-tail-multi-assignment-valid-control", expected_changes: 0) do |node|
+      node
+    end
   end
 
   it "preserves empty local body anchors and multi-statement clause boundaries" do

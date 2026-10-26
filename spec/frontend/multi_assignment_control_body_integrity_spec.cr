@@ -783,7 +783,7 @@ describe "local multi-assignment in root control bodies" do
     end
   end
 
-  it "keeps rescue-arm assignment outside the shared control-body admission" do
+  it "admits a rescue-arm multi-assignment body under its ordered handler" do
     scalar = <<-CRYSTAL
       class ControlBodyRescueBoundaryProbe
         def run
@@ -802,10 +802,30 @@ describe "local multi-assignment in root control bodies" do
     recover_line = scalar.lines.find { |line| line.strip == "recover" }.not_nil!
     multi_assignment = scalar.sub(recover_line, recover_line.sub("recover", "left, right = 1, 2"))
     multi_assignment.should_not eq(scalar)
-    multi_assignment_control_body_unsupported!(multi_assignment, "rescue-arm-local-multi-assignment")
+    tree = multi_assignment_control_body_complete!(multi_assignment, "rescue-arm-local-multi-assignment")
+    handler = tree.nodes.find(&.kind.exception_handler?).not_nil!
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Call", "RescueArm"])
+    header_span = handler.header_span.not_nil!
+    header_span.validate_for!(tree.revision)
+    String.new(tree.revision.bytes[header_span.start_byte.to_i...header_span.end_byte.to_i]).should eq("begin")
+    end_span = handler.end_span.not_nil!
+    end_span.validate_for!(tree.revision)
+    String.new(tree.revision.bytes[end_span.start_byte.to_i...end_span.end_byte.to_i]).should eq("end")
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.to_s.should eq("MethodBody")
+    method_body.children.should eq([handler.ref])
+
+    rescue_arm = tree.resolve(handler.children.last)
+    rescue_arm.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["RescueTypeList", "MultiAssign"])
+    types = tree.resolve(rescue_arm.children.first)
+    types.children.map { |ref| multi_assignment_control_body_text(tree, tree.resolve(ref)) }.should eq(["Fault"])
+    rescue_body = tree.resolve(rescue_arm.children.last)
+    multi_assignment_control_body_assert_assignment!(tree, rescue_body, "left, right = 1, 2", ["left", "right"])
   end
 
-  it "keeps protected Begin assignment outside the shared control-body admission" do
+  it "admits a protected Begin multi-assignment body under its handler" do
     scalar = <<-CRYSTAL
       class ControlBodyBeginBoundaryProbe
         def run
@@ -824,6 +844,27 @@ describe "local multi-assignment in root control bodies" do
     work_line = scalar.lines.find { |line| line.strip == "work" }.not_nil!
     multi_assignment = scalar.sub(work_line, work_line.sub("work", "left, right = 1, 2"))
     multi_assignment.should_not eq(scalar)
-    multi_assignment_control_body_unsupported!(multi_assignment, "begin-protected-local-multi-assignment")
+    tree = multi_assignment_control_body_complete!(multi_assignment, "begin-protected-local-multi-assignment")
+    handler = tree.nodes.find(&.kind.exception_handler?).not_nil!
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["MultiAssign", "ExceptionEnsureArm"])
+    header_span = handler.header_span.not_nil!
+    header_span.validate_for!(tree.revision)
+    String.new(tree.revision.bytes[header_span.start_byte.to_i...header_span.end_byte.to_i]).should eq("begin")
+    end_span = handler.end_span.not_nil!
+    end_span.validate_for!(tree.revision)
+    String.new(tree.revision.bytes[end_span.start_byte.to_i...end_span.end_byte.to_i]).should eq("end")
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    method_body = tree.resolve(method.children.last)
+    method_body.kind.to_s.should eq("MethodBody")
+    method_body.children.should eq([handler.ref])
+
+    protected_body = tree.resolve(handler.children.first)
+    multi_assignment_control_body_assert_assignment!(tree, protected_body, "left, right = 1, 2", ["left", "right"])
+    ensure_arm = tree.resolve(handler.children.last)
+    ensure_arm.children.size.should eq(1)
+    ensure_body = tree.resolve(ensure_arm.children.first)
+    ensure_body.kind.call?.should be_true
+    multi_assignment_control_body_text(tree, ensure_body).should eq("cleanup")
   end
 end

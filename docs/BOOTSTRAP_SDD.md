@@ -16,21 +16,23 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,435 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,438 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
 also completed naturally (exit 0) with `Stable / Rejected / NotReady`: 281
-units, comprising 270 Adamas units (244 `Complete`, 26 `Unsupported`) and 11
+units, comprising 270 Adamas units (245 `Complete`, 25 `Unsupported`) and 11
 directly captured Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected`
-units. All 247 prior `Complete` units remain `Complete` with identical source
-bytes. All 343 local and 52 pinned require edges resolved; all 29 diagnostics
-are untruncated. Suite and capture source maps match (3,104 rows), all six
-tool identities are unchanged, and all 281 captured unit hashes match.
+units. All 252 prior `Complete` units remain `Complete`; 251 have identical
+source bytes, and `statement_membership_index.cr` is the only changed-source
+unit still `Complete`. All 343 local and 52 pinned require edges resolved; all
+28 diagnostics are untruncated. Suite and capture source maps match (3,104
+rows), all six tool identities are unchanged, and all 281 captured unit hashes
+match.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/parse_session.cr`, bytes `[19922,19923)`, reporting
-“same-line exception clause body syntax is outside the SourceSpan slice.”
+`src/adamas_v2/frontend/expression_parse_context.cr`, bytes `[3489,3491)`,
+reporting “ProcLiteral is outside an admitted expression owner.”
 ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-08/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-08/capture/logs/stdout.raw>).
+[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-10/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-10/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

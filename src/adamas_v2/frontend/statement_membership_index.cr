@@ -119,10 +119,16 @@ module AdamasV2
         admit_authenticated_call_block_body(node)
         discover_child(node, 0)
         return
+      elsif node.kind.begin_expression?
+        # A clause-free `begin ... end` stays an expression. Its authenticated
+        # body sequence can still own statements on the inherited route.
+        admit_authenticated_begin_expression_body(node)
+        return
       elsif node.kind.exception_handler?
-        admit_implicit_method_tail_handler_body(node) if @members.includes?(node.ref)
-        # Handler clauses remain outside statement membership. Only the
-        # authenticated protected body can extend this direct method route.
+        # Handler wrappers stay in their authored outer slot. Only direct
+        # statements in authenticated protected/clause bodies extend the
+        # inherited route; headers and rescue metadata remain expressions.
+        admit_authenticated_exception_handler_bodies(node)
         return
       end
 
@@ -154,21 +160,38 @@ module AdamasV2
       end
     end
 
-    private def admit_implicit_method_tail_handler_body(handler : SyntaxNode) : Nil
-      return unless handler.header_span.nil? && handler.end_span.nil?
+    private def admit_authenticated_begin_expression_body(begin_expression : SyntaxNode) : Nil
+      begin_index = begin_expression.ref.index.to_i32
+      return unless @exception_handler_owner.authenticated_begin_expression?(begin_index) &&
+                    begin_expression.kind.begin_expression? && begin_expression.children.size == 1
 
+      body_ref = begin_expression.children.first? || return
+      admit_body(begin_expression, body_ref)
+    end
+
+    private def admit_authenticated_exception_handler_bodies(handler : SyntaxNode) : Nil
       handler_index = handler.ref.index.to_i32
-      method_body_index = @parent_index[handler_index]?
-      return unless method_body_index && method_body_index >= 0
-      method_body = @nodes[method_body_index]?
-      return unless method_body && method_body.kind.method_body? &&
-                    method_body.children.size == 1 && method_body.children.first == handler.ref
+      return unless handler.kind.exception_handler? && @exception_handler_owner.authenticated_handler?(handler_index)
 
-      return unless @exception_handler_owner.authenticated_handler?(handler_index) &&
-                    @exception_handler_owner.handler_body_expression_edge?(handler_index, 0)
+      handler.children.each_with_index do |child_ref, child_slot|
+        child = resolve(child_ref) || return
+        child_index = child.ref.index.to_i32
+        return unless @parent_index[child_index]? == handler_index
 
-      protected_body_ref = handler.children.first? || return
-      admit_body(handler, protected_body_ref)
+        if child_slot == 0
+          next unless @exception_handler_owner.handler_body_expression_edge?(handler_index, child_slot.to_i32)
+          admit_body(handler, child_ref)
+          next
+        end
+
+        next unless child.kind.in?(SyntaxNodeKind::RescueArm, SyntaxNodeKind::ExceptionElseArm,
+                      SyntaxNodeKind::ExceptionEnsureArm)
+
+        child.children.each_with_index do |body_ref, body_slot|
+          next unless @exception_handler_owner.handler_body_expression_edge?(child_index, body_slot.to_i32)
+          admit_body(child, body_ref)
+        end
+      end
     end
 
     private def admit_postfix_multi_assignment_body(node : SyntaxNode) : Nil

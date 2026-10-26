@@ -359,17 +359,19 @@ module AdamasV2
       slot.try do |value|
         if context.top_level?
           value.in?(StatementSlot::TopLevel, StatementSlot::ControlBody, StatementSlot::WhileBody,
-            StatementSlot::CallBlockBody)
+            StatementSlot::CallBlockBody, StatementSlot::ExceptionBody)
         elsif context.method_body?
           if value.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
             loop_transfer_direct_root?
           elsif value == StatementSlot::DirectReceiverMethodBody
             loop_transfer_method_host?
           else
-            value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CallBlockBody)
+            value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody,
+              StatementSlot::CallBlockBody, StatementSlot::ExceptionBody)
           end
         else
-          value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CallBlockBody)
+          value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody,
+            StatementSlot::CallBlockBody, StatementSlot::ExceptionBody)
         end
       end || false
     end
@@ -393,7 +395,7 @@ module AdamasV2
       nested_route = inherited &&
                      (context.top_level? || context.method_body? || context.control_body?) &&
                      slot.try(&.in?(StatementSlot::ControlBody, StatementSlot::WhileBody,
-                       StatementSlot::CallBlockBody)) == true
+                       StatementSlot::CallBlockBody, StatementSlot::ExceptionBody)) == true
       route = (direct_root || direct_method || direct_receiver_method || nested_route) &&
               @proc_literal_body_depth == 0
       @multi_assignment_statement_routes << route

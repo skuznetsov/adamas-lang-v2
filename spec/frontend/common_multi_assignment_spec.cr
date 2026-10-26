@@ -187,6 +187,48 @@ describe "common multi-assignment grammar" do
     end
   end
 
+  it "keeps a clause-free BeginExpression as an expression around its multi-assignment body" do
+    baseline = <<-CR
+      class BeginMultiAssignmentControl
+        def run(value)
+          @left, @right = value, value + 1
+        end
+      end
+    CR
+    common_multi_assignment_complete!(baseline, "begin-body-direct-control")
+
+    source = <<-CR
+      class BeginMultiAssignmentExpression
+        def run(value)
+          result = begin
+            @left, @right = value, value + 1
+            value
+          end
+          result
+        end
+      end
+    CR
+    result = common_multi_assignment_complete!(source, "begin-expression-multi-assignment")
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && node.children.size == 2 &&
+        common_multi_assignment_text(result, node.span).starts_with?("result = begin")
+    end.not_nil!
+    begin_node = tree.resolve(assignment.children.last)
+    begin_node.kind.begin_expression?.should be_true
+    begin_node.children.size.should eq(1)
+    common_multi_assignment_text(result, begin_node.header_span.not_nil!).should eq("begin")
+    common_multi_assignment_text(result, begin_node.end_span.not_nil!).should eq("end")
+
+    body = tree.resolve(begin_node.children.first)
+    body.kind.expressions?.should be_true
+    body.children.size.should eq(2)
+    multi = common_multi_assignment_node!(result, "@left, @right = value, value + 1", ["@left", "@right"], 2,
+      [AdamasV2::SyntaxNodeKind::InstanceVariable, AdamasV2::SyntaxNodeKind::InstanceVariable])
+    body.children.first.should eq(multi.ref)
+    tree.resolve(body.children.last).name.should eq("value")
+  end
+
   it "admits direct free, private, and nominal method-body statements" do
     source = <<-CRYSTAL
       def free_method
