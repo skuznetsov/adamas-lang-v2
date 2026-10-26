@@ -300,7 +300,6 @@ module AdamasV2
             end
             @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an eligible assignment target")
           end
-          reject_empty_typed_collection_operator_composition!(expression)
           expression
         end
       end
@@ -419,16 +418,8 @@ module AdamasV2
               "assignment cannot be an ungrouped ternary arm"
             )
           end
-          expression = materialize_expression_value(value, arm_context)
-          reject_empty_typed_collection_operator_composition!(expression)
-          expression
+          materialize_expression_value(value, arm_context)
         end
-      end
-    end
-
-    private def reject_empty_typed_collection_operator_composition!(expression : NodeRef) : Nil
-      if @session.empty_typed_hash_operator_composition?(expression)
-        @session.unsupported(@session.span_for(expression), "operator composition with an empty typed hash is outside the expression slice")
       end
     end
 

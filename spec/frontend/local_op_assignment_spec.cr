@@ -291,19 +291,61 @@ describe "local compound assignment syntax" do
     end
   end
 
-  it "keeps empty typed hash operator-composition guards active in ternary arms" do
+  it "composes empty typed hash equality in either ternary arm" do
     {
-      {"empty typed hash true-arm", "true ? ({} of Int32 => String) == ({} of Int32 => String) : false", "operator composition with an empty typed hash is outside the expression slice"},
-      {"empty typed hash false-arm", "true ? false : ({} of Int32 => String) == ({} of Int32 => String)", "operator composition with an empty typed hash is outside the expression slice"},
-    }.each do |label, expression, expected_message|
+      {"true-arm", "true ? ({} of Int32 => String) == ({} of Int32 => String) : false", 1},
+      {"false-arm", "true ? false : ({} of Int32 => String) == ({} of Int32 => String)", 2},
+    }.each do |arm, expression, comparison_index|
       source = local_op_assignment_context_source(expression, true)
       result = local_op_assignment_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
-      result.tree.should be_nil, "#{label} published a tree"
-      result.root.should be_nil, "#{label} published a root"
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      issue.message.should eq(expected_message)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{arm}: #{result.issue.try(&.message)}"
+      result.issue.should be_nil
+      tree = result.tree.not_nil!
+
+      ternary = tree.nodes.find(&.kind.ternary?).not_nil!
+      ternary.children.size.should eq(3)
+      local_op_assignment_text(tree, ternary.span).should eq(expression)
+      comparison = tree.resolve(ternary.children[comparison_index])
+      comparison.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      comparison.call_form.should eq(AdamasV2::CallForm::Operator)
+      comparison.name.should eq("==")
+      comparison.children.size.should eq(2)
+      local_op_assignment_text(tree, comparison.span).should eq("({} of Int32 => String) == ({} of Int32 => String)")
+
+      operator_span = comparison.name_span.not_nil!
+      operator_start = source.index("==").not_nil!.to_i64
+      operator_span.validate_for!(result.revision)
+      operator_span.start_byte.should eq(operator_start)
+      operator_span.end_byte.should eq(operator_start + 2)
+      local_op_assignment_text(tree, operator_span).should eq("==")
+
+      hash_starts = [source.index("{} of Int32 => String"), source.rindex("{} of Int32 => String")]
+      hash_starts.first.should_not be_nil
+      hash_starts.last.should_not be_nil
+      comparison.children.each_with_index do |operand_ref, index|
+        grouped = tree.resolve(operand_ref)
+        grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+        grouped.children.size.should eq(1)
+        local_op_assignment_text(tree, grouped.span).should eq("({} of Int32 => String)")
+
+        hash = tree.resolve(grouped.children.first)
+        hash.kind.to_s.should eq("HashLiteral")
+        hash.span.start_byte.should eq(hash_starts[index].not_nil!.to_i64)
+        local_op_assignment_text(tree, hash.span).should eq("{} of Int32 => String")
+        hash.children.size.should eq(2)
+        key = tree.resolve(hash.children.first)
+        key.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        key.children.size.should eq(1)
+        tree.resolve(key.children.first).name.should eq("Int32")
+        value = tree.resolve(hash.children.last)
+        value.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        value.children.size.should eq(1)
+        tree.resolve(value.children.first).name.should eq("String")
+      end
+
+      other_index = comparison_index == 1 ? 2 : 1
+      tree.resolve(ternary.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+      tree.resolve(ternary.children[other_index]).kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
     end
   end
 

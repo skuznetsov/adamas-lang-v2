@@ -353,30 +353,6 @@ module AdamasV2
       segment.kind.path_segment?
     end
 
-    # Inspect only a top-level operator-expression spine. Recursive expression
-    # parses validate their own operands before a Call/Return can contain them,
-    # while ordinary calls with a hash argument remain ordinary calls.
-    def empty_typed_hash_operator_composition?(ref : NodeRef) : Bool
-      pending = [ref]
-      until pending.empty?
-        current = pending.pop
-        node = validated_node(current)
-        operator_expression = node.kind.in?(SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not) ||
-                              node.kind.call? && node.call_form.try(&.operator?) == true
-        next unless operator_expression
-
-        node.children.each do |child|
-          return true if empty_typed_hash_expression?(child)
-          child_node = validated_node(child)
-          if child_node.kind.in?(SyntaxNodeKind::And, SyntaxNodeKind::Or, SyntaxNodeKind::Not) ||
-             child_node.kind.call? && child_node.call_form.try(&.operator?) == true
-            pending << child
-          end
-        end
-      end
-      false
-    end
-
     # ArrayLiteral follows the same narrow grouping/assignment recognition as
     # the typed-hash slice, but remains an independent decision and owner fact.
     def typed_array_literal_expression?(ref : NodeRef) : Bool

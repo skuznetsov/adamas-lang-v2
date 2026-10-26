@@ -533,10 +533,6 @@ module AdamasV2
       @arena.simple_relative_path?(ref)
     end
 
-    def empty_typed_hash_operator_composition?(ref : NodeRef) : Bool
-      @arena.empty_typed_hash_operator_composition?(ref)
-    end
-
     def typed_array_literal_expression?(ref : NodeRef) : Bool
       @arena.typed_array_literal_expression?(ref)
     end

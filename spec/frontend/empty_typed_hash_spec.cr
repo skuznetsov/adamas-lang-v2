@@ -108,6 +108,164 @@ describe "empty explicitly typed hash atom" do
     )
   end
 
+  it "composes an empty typed hash as the fallback of a bound logical-or" do
+    empty_typed_hash_expect_complete(
+      "class Probe\n  def empty\n    {} of Int32 => Set(String)\n  end\nend\n",
+      "logical-or-empty-hash-control",
+      "Int32",
+      "Set(String)",
+      "Path",
+      "GenericType"
+    )
+
+    source = "class Probe\n  def value(parameter_names_by_method : Hash(Int32, Set(String)))\n    parameter_names_by_method || {} of Int32 => Set(String)\n  end\nend\n"
+    revision, result = empty_typed_hash_parse(source, "bound-logical-or-empty-hash")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+
+    tree = result.tree.not_nil!
+    logical = tree.nodes.find(&.kind.or?).not_nil!
+    logical.children.size.should eq(2)
+    logical.span.validate_for!(revision)
+    empty_typed_hash_source_text(revision, logical.span).should eq("parameter_names_by_method || {} of Int32 => Set(String)")
+
+    left = tree.resolve(logical.children[0])
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    left.name.should eq("parameter_names_by_method")
+    empty_typed_hash_source_text(revision, left.span).should eq("parameter_names_by_method")
+
+    right = tree.resolve(logical.children[1])
+    right.kind.to_s.should eq("HashLiteral")
+    empty_typed_hash_source_text(revision, right.span).should eq("{} of Int32 => Set(String)")
+
+    call_source = "class Probe\n  def value(parameter_names_by_method : Hash(Int32, Set(String)))\n    consume(parameter_names_by_method || {} of Int32 => Set(String))\n  end\nend\n"
+    call_revision, call_result = empty_typed_hash_parse(call_source, "logical-or-empty-hash-call-argument")
+    call_issue = call_result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    call_result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{call_result.status}, issue=#{call_issue}"
+    call_tree = call_result.tree.not_nil!
+    consume = call_tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    consume.children.size.should eq(1)
+    argument_or = call_tree.resolve(consume.children.first)
+    argument_or.kind.or?.should be_true
+    argument_or.children.size.should eq(2)
+    argument_local = call_tree.resolve(argument_or.children.first)
+    argument_local.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument_local.name.should eq("parameter_names_by_method")
+    argument_hash = call_tree.resolve(argument_or.children.last)
+    argument_hash.kind.to_s.should eq("HashLiteral")
+    empty_typed_hash_source_text(call_revision, argument_hash.span).should eq("{} of Int32 => Set(String)")
+  end
+
+  it "preserves grouping and precedence in nested logical fallback composition" do
+    grouped_source = "class Probe\n  def value(parameter_names_by_method : Hash(Int32, Set(String))?)\n    parameter_names_by_method || ({} of Int32 => Set(String))\n  end\nend\n"
+    grouped_revision, grouped_result = empty_typed_hash_parse(grouped_source, "grouped-logical-or-empty-hash")
+    grouped_issue = grouped_result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    grouped_result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{grouped_result.status}, issue=#{grouped_issue}"
+    grouped_tree = grouped_result.tree.not_nil!
+    grouped_or = grouped_tree.nodes.find(&.kind.or?).not_nil!
+    grouped_or.children.size.should eq(2)
+    empty_typed_hash_source_text(grouped_revision, grouped_or.span).should eq("parameter_names_by_method || ({} of Int32 => Set(String))")
+    grouped_left = grouped_tree.resolve(grouped_or.children.first)
+    grouped_left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    grouped_left.name.should eq("parameter_names_by_method")
+    grouped_right = grouped_tree.resolve(grouped_or.children.last)
+    grouped_right.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_right.children.size.should eq(1)
+    grouped_hash = grouped_tree.resolve(grouped_right.children.first)
+    grouped_hash.kind.to_s.should eq("HashLiteral")
+    empty_typed_hash_source_text(grouped_revision, grouped_hash.span).should eq("{} of Int32 => Set(String)")
+
+    and_source = "class Probe\n  def value(enabled : Bool, parameter_names_by_method : Hash(Int32, Set(String))?)\n    enabled && (parameter_names_by_method || {} of Int32 => Set(String))\n  end\nend\n"
+    and_revision, and_result = empty_typed_hash_parse(and_source, "and-grouped-logical-or-empty-hash")
+    and_issue = and_result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    and_result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{and_result.status}, issue=#{and_issue}"
+    and_tree = and_result.tree.not_nil!
+    conjunction = and_tree.nodes.find { |node| node.kind.to_s == "And" }.not_nil!
+    conjunction.children.size.should eq(2)
+    empty_typed_hash_source_text(and_revision, conjunction.span).should eq("enabled && (parameter_names_by_method || {} of Int32 => Set(String))")
+    enabled = and_tree.resolve(conjunction.children.first)
+    enabled.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    enabled.name.should eq("enabled")
+    grouped_or = and_tree.resolve(conjunction.children.last)
+    grouped_or.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_or.children.size.should eq(1)
+    logical_or = and_tree.resolve(grouped_or.children.first)
+    logical_or.kind.or?.should be_true
+    logical_or.children.size.should eq(2)
+    bound_local = and_tree.resolve(logical_or.children.first)
+    bound_local.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    bound_local.name.should eq("parameter_names_by_method")
+    fallback = and_tree.resolve(logical_or.children.last)
+    fallback.kind.to_s.should eq("HashLiteral")
+    empty_typed_hash_source_text(and_revision, fallback.span).should eq("{} of Int32 => Set(String)")
+  end
+
+  it "keeps an unbound identifier on the implicit-call side of a hash fallback" do
+    source = "class Probe\n  def value\n    missing_parameter_names || {} of Int32 => Set(String)\n  end\nend\n"
+    _revision, result = empty_typed_hash_parse(source, "unbound-logical-or-empty-hash")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+    logical = tree.nodes.find(&.kind.or?).not_nil!
+    missing = tree.resolve(logical.children.first)
+    missing.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    missing.call_form.should eq(AdamasV2::CallForm::Implicit)
+    missing.name.should eq("missing_parameter_names")
+    missing.children.should be_empty
+    tree.resolve(logical.children.last).kind.to_s.should eq("HashLiteral")
+  end
+
+  it "composes a grouped instance-variable fallback into an each block" do
+    source = "class Probe\n  def fallback\n    (@parameter_names_by_method || {} of Int32 => Set(String)).each do |method_index, names|\n      method_index\n    end\n  end\nend\n"
+    revision, result = empty_typed_hash_parse(source, "grouped-ivar-fallback-each")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    each_call = tree.resolve(wrapper.children.first)
+    each_call.kind.call?.should be_true
+    each_call.name.should eq("each")
+    each_call.children.size.should eq(1)
+    receiver_group = tree.resolve(each_call.children.first)
+    receiver_group.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    receiver_group.children.size.should eq(1)
+    fallback = tree.resolve(receiver_group.children.first)
+    fallback.kind.or?.should be_true
+    fallback.children.size.should eq(2)
+    ivar = tree.resolve(fallback.children.first)
+    ivar.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    ivar.name.should eq("@parameter_names_by_method")
+    hash = tree.resolve(fallback.children.last)
+    hash.kind.to_s.should eq("HashLiteral")
+    empty_typed_hash_source_text(revision, hash.span).should eq("{} of Int32 => Set(String)")
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["method_index", "names"])
+    block.children.size.should eq(1)
+    body_local = tree.resolve(block.children.first)
+    body_local.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_local.name.should eq("method_index")
+  end
+
+  it "preserves scalar lowering refusal after operator composition is admitted" do
+    scalar_source = "1 + 2\n"
+    scalar_revision, scalar_parse = empty_typed_hash_parse(scalar_source, "scalar-add-control")
+    scalar_parse.status.should eq(AdamasV2::ParseStatus::Complete)
+    scalar_tree = scalar_parse.tree.not_nil!
+    AdamasV2::ScalarLowerer.new(scalar_revision).lower(scalar_tree).success?.should be_true
+
+    source = "1 + ({} of Int32 => String)\n"
+    revision, result = empty_typed_hash_parse(source, "scalar-add-hash-refusal")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower(tree)
+    lowered.success?.should be_false
+    lowered.tree.should be_nil
+    lowered.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
   it "admits a return value" do
     empty_typed_hash_expect_complete(
       "class Probe\n  def value\n    return {} of Int32 => String\n  end\nend\n",
@@ -302,11 +460,58 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "does not authorize operators, prefix, receiver, or index composition" do
+  it "composes empty typed hashes on either side of binary addition" do
+    {
+      {"hash-left", "({} of Int32 => String) + 1", 0},
+      {"hash-right", "1 + ({} of Int32 => String)", 1},
+    }.each do |label, expression, hash_child_index|
+      source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
+      tree = empty_typed_hash_expect_complete(
+        source,
+        label,
+        "Int32",
+        "String"
+      )
+      addition = tree.nodes.find do |node|
+        node.kind.call? && node.call_form == AdamasV2::CallForm::Operator && node.name == "+"
+      end.not_nil!
+      addition.children.size.should eq(2)
+      empty_typed_hash_source_text(tree.revision, addition.span).should eq(expression)
+      operator_span = addition.name_span.not_nil!
+      operator_start = source.index("+").not_nil!.to_i64
+      operator_span.start_byte.should eq(operator_start)
+      operator_span.end_byte.should eq(operator_start + 1)
+      String.new(tree.revision.bytes[operator_span.start_byte.to_i...operator_span.end_byte.to_i]).should eq("+")
+
+      grouped_hash = tree.resolve(addition.children[hash_child_index])
+      grouped_hash.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+      grouped_hash.children.size.should eq(1)
+      hash = tree.resolve(grouped_hash.children.first)
+      hash.kind.to_s.should eq("HashLiteral")
+      empty_typed_hash_source_text(tree.revision, hash.span).should eq("{} of Int32 => String")
+      other = tree.resolve(addition.children[1 - hash_child_index])
+      other.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      other.value.should eq("1")
+    end
+  end
+
+  it "composes a grouped empty typed hash under prefix not" do
+    expression = "!({} of Int32 => String)"
+    source = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
+    tree = empty_typed_hash_expect_complete(source, "prefix-not-hash", "Int32", "String")
+    negation = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::Not }.not_nil!
+    negation.children.size.should eq(1)
+    String.new(tree.revision.bytes[negation.span.start_byte.to_i...negation.span.end_byte.to_i]).should eq(expression)
+    grouped_hash = tree.resolve(negation.children.first)
+    grouped_hash.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    grouped_hash.children.size.should eq(1)
+    hash = tree.resolve(grouped_hash.children.first)
+    hash.kind.to_s.should eq("HashLiteral")
+    empty_typed_hash_source_text(tree.revision, hash.span).should eq("{} of Int32 => String")
+  end
+
+  it "continues to refuse empty typed hash receiver and index composition" do
     sources = {
-      {"({} of Int32 => String) + 1", "hash-left-operator"},
-      {"1 + ({} of Int32 => String)", "hash-right-operator"},
-      {"!({} of Int32 => String)", "prefix-composition"},
       {"({} of Int32 => String).to_s", "receiver-composition"},
       {"({} of Int32 => String).nil?", "nil-predicate-composition"},
       {"({} of Int32 => String).as?(Int32)", "nilable-cast-composition"},
@@ -415,5 +620,12 @@ describe "empty explicitly typed hash atom" do
     sources.each do |source, label|
       empty_typed_hash_expect_not_complete(source, label)
     end
+  end
+
+  it "keeps a missing logical fallback unpublished" do
+    empty_typed_hash_expect_not_complete(
+      "class Probe\n  def value\n    true ||\n  end\nend\n",
+      "missing-logical-fallback"
+    )
   end
 end

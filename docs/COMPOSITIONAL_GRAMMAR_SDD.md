@@ -256,6 +256,20 @@ matrix. Binding state and narrow scanner decisions remain real context;
 native capability remains downstream. Operator Calls should consistently use
 the exact operator-token `name_span` already emitted by nominal arithmetic.
 
+**Typed-empty-hash operator composition — VERIFIED for parser/source-shape admission.**
+The source-validated `HashLiteral` and recursive key/value type shape compose
+through shared operator, grouping, ternary, and call-argument grammar. Measured
+forms include `||` fallback (including a grouped `.each` receiver), unary `!`,
+binary `+` with the hash on either side, equality, logical operands, ternary
+equality arms, and call arguments. Bound names remain `Var`; unbound names
+remain implicit `Call`. Malformed/incomplete typed hashes remain tree-free;
+separate direct receiver, index, and initializer guards remain. This establishes
+parser/source-shape admission only, not native lowering or runtime behavior.
+See the [Pin matrix](</opt/mldata_ssd/adamas-v2/typed-hash-operator-pin-20261026-01/stdout.raw>),
+[operator follow-up](</opt/mldata_ssd/adamas-v2/typed-hash-operator-pin-20261026-01/followup-operators/stdout.raw>),
+[candidate RED](</opt/mldata_ssd/adamas-v2/empty-typed-hash-operator-20261026-01/evidence/red01/>),
+and the focused regressions in [empty_typed_hash_spec.cr](../spec/frontend/empty_typed_hash_spec.cr).
+
 **Comparison-operator RHS continuation — VERIFIED for parser/source-shape admission.**
 The shared equality and relational folds admit LF/CRLF, inline comments followed
 by LF/CRLF, and blank lines after `==`, `!=`, `<`, `<=`, `>`, and `>=`, preserving
