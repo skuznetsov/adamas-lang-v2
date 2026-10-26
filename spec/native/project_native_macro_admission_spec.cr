@@ -295,6 +295,25 @@ describe "native macro admission boundary" do
       CRYSTAL
   end
 
+  it "refuses Extend declaration effects in revision and parsed-project macro admission" do
+    source = "module ExtendMacroTarget\n  extend External\nend\n"
+    revision = project_native_macro_revision(source, "extend-revision")
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    tree.nodes.count { |node| node.kind.to_s == "Extend" }.should eq(1)
+
+    admission = AdamasV2::ProjectNativeMacroCallAdmission.for_revision(
+      PROJECT_NATIVE_MACRO_TARGET,
+      PROJECT_NATIVE_MACRO_CONFIG,
+    )
+    admission.refusal_for_revision_effects(revision, tree).should eq(
+      "native macro admission cannot model Extend declaration effects"
+    )
+
+    project_native_macro_expect_snapshot_refusal(source, "module-extend-project", nil)
+  end
+
   it "refuses the root debugger macro collision in the parsed-project overload" do
     project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "root-debugger-project", "debugger")
       def debugger() : Int32

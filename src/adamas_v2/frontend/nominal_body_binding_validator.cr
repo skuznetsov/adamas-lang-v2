@@ -161,7 +161,7 @@ module AdamasV2
         process_typed_local_declaration(member)
       when .type_alias?
         walk_type_syntax(last_child(member))
-      when .method_def?, .enum_def?, .include?, .instance_variable?, .class_variable?
+      when .method_def?, .enum_def?, .include?, .extend?, .instance_variable?, .class_variable?
         # These declaration targets and their method scopes are separately owned.
       when .macro_def?
         # Macro parameters and template expressions have their own source

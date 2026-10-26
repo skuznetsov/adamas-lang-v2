@@ -16,20 +16,21 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,491 examples with
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,495 examples with
 zero failures, errors, or pending examples (natural exit 0). The canonical
 parse-only capture completed naturally as `Stable / Rejected / NotReady`: 281
-units, 262 `Complete` and 19 `Unsupported`. All 261 prior `Complete` units
-remain `Complete`; `nominal_inventory.cr` is newly `Complete`. Suite and
-capture source maps matched before and after, all 343 local and 52 pinned
-require edges resolved, and all 19 diagnostics are untruncated.
+units, 263 `Complete` and 18 `Unsupported`. All 262 prior `Complete` units
+remain `Complete`, including the explicit rename from
+`include_ownership_validator.cr` to `nominal_mixin_ownership_validator.cr`;
+`pinned_crystal_profile_lock.cr` is newly `Complete`. Suite and capture source
+maps matched before and after. All 343 local and 52 pinned require edges
+resolved, and all 18 diagnostics are untruncated.
 
 The first remaining diagnostic is pinned
-`src/digest/sha256.cr`, line 8, bytes `[218,224)`:
-`keyword expression is outside the method expression slice`, while parsing
-`extend ClassMethods`.
+`src/digest/sha256.cr`, line 15, bytes `[343,348)`:
+`super is admitted only as a direct nominal method-body statement`.
 ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[suite output](</opt/mldata_ssd/adamas-v2/call-block-postfix-control-integrated-20261026-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/call-block-postfix-control-integrated-20261026-01/capture/logs/stdout.raw>).
+[suite output](</opt/mldata_ssd/adamas-v2/nominal-mixin-integrated-20261026-02/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/nominal-mixin-integrated-20261026-02/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

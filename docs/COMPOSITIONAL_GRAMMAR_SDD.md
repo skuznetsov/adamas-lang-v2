@@ -256,6 +256,18 @@ matrix. Binding state and narrow scanner decisions remain real context;
 native capability remains downstream. Operator Calls should consistently use
 the exact operator-token `name_span` already emitted by nominal arithmetic.
 
+**Nominal Include/Extend targets — VERIFIED for parser/source shape.** `Include`
+and `Extend` remain distinct nodes over a shared source-authenticated target
+grammar: `self`, `Path`, or `Generic(Path, args)`, spanning keyword through
+target. Only the directive-owned `self` leaf normalizes to `Var("self")`.
+Measured horizontal, newline, and comment-plus-newline gaps after the keyword
+are accepted; semicolon-separated directives remain sibling statements.
+Direct members of the final `NominalBody` child of `ClassDef` or `ModuleDef`
+are admitted. Pin also accepts root and root/module control-body placements,
+which remain candidate owner gaps; Pin refuses method and enum bodies. Effects
+stay `UnexpandedHook`; semantic, HIR, native, and wire consumers remain closed.
+See the [Include/Extend AST matrix](</opt/mldata_ssd/adamas-v2/extend-pin-20261026-01/stdout.raw>), [shared follow-up](</opt/mldata_ssd/adamas-v2/extend-pin-20261026-01/include-followup/stdout.raw>), and focused regressions in [include_member_spec.cr](../spec/frontend/include_member_spec.cr), [include_member_guard_spec.cr](../spec/frontend/include_member_guard_spec.cr), and [include_generic_spec.cr](../spec/frontend/include_generic_spec.cr).
+
 **Typed-empty-hash operator composition — VERIFIED for parser/source-shape admission.**
 The source-validated `HashLiteral` and recursive key/value type shape compose
 through shared operator, grouping, ternary, and call-argument grammar. Measured

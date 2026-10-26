@@ -137,4 +137,29 @@ describe "direct nominal Include member" do
       include_member_path_text(tree, include_node.children.first).should eq("Lockable")
     end
   end
+
+  it "admits Extend directives as nominal members with source-owned roots" do
+    {
+      {"self", "module M\n  extend self\nend\n", "self"},
+      {"module path", "module M\n  extend Helpers\nend\n", "Helpers"},
+    }.each do |label, source, target_text|
+      result = include_member_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      extends = tree.nodes.select { |node| node.kind.to_s == "Extend" }
+      extends.size.should eq(1), label
+      extend_node = extends.first
+      include_member_source_text(source, extend_node.span).should eq("extend #{target_text}")
+      extend_node.children.size.should eq(1)
+      target = tree.resolve(extend_node.children.first)
+      include_member_source_text(source, target.span).should eq(target_text)
+      body = tree.nodes.find do |node|
+        node.kind.nominal_body? && node.children.includes?(extend_node.ref)
+      end.not_nil!
+      owner = tree.nodes.find do |node|
+        node.kind.module_def? && node.children.last? == body.ref
+      end.not_nil!
+      owner.kind.to_s.should eq("ModuleDef")
+    end
+  end
 end

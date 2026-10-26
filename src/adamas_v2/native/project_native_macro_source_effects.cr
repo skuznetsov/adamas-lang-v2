@@ -384,8 +384,8 @@ module AdamasV2
           if explicit_superclass?(node)
             return "native macro admission cannot model explicit superclass lookup effects"
           end
-        when .include?
-          return "native macro admission cannot model Include declaration effects"
+        when .include?, .extend?
+          return "native macro admission cannot model #{node.kind} declaration effects"
         when .annotation?, .annotation_def?
           return "native macro admission cannot model unexpanded annotation effects"
         when .macro_def?, .macro_expression?, .macro_output_expression?
@@ -442,8 +442,8 @@ module AdamasV2
           if explicit_superclass?(node)
             return "native macro admission cannot model explicit superclass lookup effects"
           end
-        when .include?
-          return "native macro admission cannot model Include declaration effects"
+        when .include?, .extend?
+          return "native macro admission cannot model #{node.kind} declaration effects"
         when .annotation?, .annotation_def?
           return "native macro admission cannot model unexpanded annotation effects"
         when .macro_def?, .macro_expression?, .macro_output_expression?
@@ -489,7 +489,7 @@ module AdamasV2
           return "native macro admission cannot model unexpanded macro effects"
         when .conditional_declaration_scope?
           # A root-level conditional expression is executable code. Nested
-          # declarations, Includes, and other barriers are separate Unknowns.
+          # declarations, mixins, and other barriers are separate Unknowns.
           if unknown.lexical_owner || conditional_contains_declaration?(node)
             return "native macro admission cannot establish conditional declaration effects"
           end
@@ -526,7 +526,7 @@ module AdamasV2
     end
 
     private def declaration_effect_node?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Include, SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroExpression,
+      node.kind.in?(SyntaxNodeKind::Include, SyntaxNodeKind::Extend, SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::TypeAlias,

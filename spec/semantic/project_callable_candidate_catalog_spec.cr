@@ -135,6 +135,7 @@ private def project_callable_catalog_source : String
 
     class Opaque
       include External
+      extend External
     end
 
     if true
@@ -352,6 +353,7 @@ describe "ProjectCallableCandidateCatalog source facts" do
 
         class Opaque
           include External
+          extend External
         end
 
         if true
@@ -434,6 +436,10 @@ describe "ProjectCallableCandidateCatalog source facts" do
         entry.reason.unexpanded_hook? && snapshot.resolve(entry.node).kind.include?
       end
       opaque_include_barrier.should_not be_nil
+      opaque_extend_barrier = provisional.unknown_barriers.find do |entry|
+        entry.reason.unexpanded_hook? && snapshot.resolve(entry.node).kind.to_s == "Extend"
+      end
+      opaque_extend_barrier.should_not be_nil
       conditional_barriers = provisional.unknown_barriers.select(&.reason.conditional_declaration_scope?)
       conditional_barriers.size.should eq(1)
       snapshot.resolve(conditional_barriers.first.node).kind.unless?.should be_true

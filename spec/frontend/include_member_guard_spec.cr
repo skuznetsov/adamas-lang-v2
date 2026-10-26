@@ -16,11 +16,52 @@ private def include_member_guard_path_text(tree : AdamasV2::SyntaxTree, ref : Ad
   prefix + path.children.map { |segment_ref| tree.resolve(segment_ref).name.not_nil! }.join("::")
 end
 
+private def include_member_guard_source_text(source : String, span : AdamasV2::SourceSpan) : String
+  source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
+private def include_member_guard_assert_mixin(
+  source : String,
+  label : String,
+  expected_kind : String,
+  keyword : String,
+  target_kind : String,
+  target_text : String,
+  owner_kind : String,
+) : Nil
+  parsed = include_member_guard_parse(source, label)
+  parsed.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{parsed.issue.try(&.message)}"
+  tree = parsed.tree.not_nil!
+  mixin = tree.nodes.find { |node| node.kind.to_s == expected_kind }.not_nil!
+  mixin.children.size.should eq(1)
+  mixin.span.start_byte.should eq(source.index(keyword).not_nil!.to_i64)
+  target = tree.resolve(mixin.children.first)
+  target.kind.to_s.should eq(target_kind)
+  include_member_guard_source_text(source, target.span).should eq(target_text)
+  mixin.span.end_byte.should eq(target.span.end_byte)
+  if target.kind.var?
+    target.name.should eq("self")
+    target.children.should be_empty
+  elsif target.kind.path?
+    include_member_guard_path_text(tree, target.ref).should eq(target_text)
+  end
+
+  body = tree.nodes.find do |node|
+    node.kind.nominal_body? && node.children.includes?(mixin.ref)
+  end.not_nil!
+  owner = tree.nodes.find do |node|
+    node.kind.in?(AdamasV2::SyntaxNodeKind::ClassDef, AdamasV2::SyntaxNodeKind::ModuleDef) &&
+      node.children.last? == body.ref
+  end.not_nil!
+  owner.kind.to_s.should eq(owner_kind)
+end
+
 private def include_member_guard_clone(
   tree : AdamasV2::SyntaxTree,
   span_overrides : Hash(Int64, AdamasV2::SourceSpan),
   name_overrides : Hash(Int64, String),
   child_overrides : Hash(Int64, Array(Int64)) = {} of Int64 => Array(Int64),
+  kind_overrides : Hash(Int64, AdamasV2::SyntaxNodeKind) = {} of Int64 => AdamasV2::SyntaxNodeKind,
 ) : AdamasV2::SyntaxTree
   arena = AdamasV2::ArenaId.create(tree.revision, "include-member-guard-forgery")
   clones = [] of AdamasV2::SyntaxNode
@@ -30,9 +71,10 @@ private def include_member_guard_clone(
     children = child_indices.map { |index| AdamasV2::NodeRef.new(arena, index) }
     span = span_overrides[node.ref.index]? || node.span
     name = name_overrides[node.ref.index]? || node.name
+    kind = kind_overrides[node.ref.index]? || node.kind
     clones << AdamasV2::SyntaxNode.new(
       ref,
-      node.kind,
+      kind,
       span,
       name,
       node.value,
@@ -344,8 +386,6 @@ describe "direct nominal Include fail-closed guards" do
       {"control-body", "class Cell\n  if true\n    include Lockable\n  end\nend\n"},
       {"enum-body", "enum State\n  include Lockable\nend\n"},
       {"visibility-wrapper", "class Cell\n  private include Lockable\nend\n"},
-      {"extend", "class Cell\n  extend Lockable\nend\n"},
-      {"self-target", "class Cell\n  include self\nend\n"},
       # These roots remain outside the measured direct Path/GenericType slice.
       # Pin's union form is an operator Call, and its empty generic is accepted;
       # neither is asserted here as a Pin syntax rejection.
@@ -356,12 +396,102 @@ describe "direct nominal Include fail-closed guards" do
       {"multiple-targets", "class Cell\n  include Lockable, Readable\nend\n"},
       {"missing-target", "class Cell\n  include\nend\n"},
       {"missing-member-separator", "class Cell include Lockable end\n"},
-      {"newline-gap", "class Cell\n  include\n    Lockable\nend\n"},
-      {"comment-gap", "class Cell\n  include # target follows\n    Lockable\nend\n"},
     }.each do |label, source|
       result = include_member_guard_parse(source, label)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
       result.tree.should be_nil
+    end
+  end
+
+  it "admits source-authenticated Include and Extend forms in nominal body slots" do
+    include_member_guard_assert_mixin(
+      "class Cell\n  include self\nend\n",
+      "include-self",
+      "Include",
+      "include",
+      "Var",
+      "self",
+      "ClassDef"
+    )
+    include_member_guard_assert_mixin(
+      "module M\n  extend self\nend\n",
+      "extend-self",
+      "Extend",
+      "extend",
+      "Var",
+      "self",
+      "ModuleDef"
+    )
+    include_member_guard_assert_mixin(
+      "class Cell\n  extend Lockable\nend\n",
+      "extend-path",
+      "Extend",
+      "extend",
+      "Path",
+      "Lockable",
+      "ClassDef"
+    )
+    include_member_guard_assert_mixin(
+      "module M\n  extend Helpers(Int32)\nend\n",
+      "extend-generic",
+      "Extend",
+      "extend",
+      "GenericType",
+      "Helpers(Int32)",
+      "ModuleDef"
+    )
+    include_member_guard_assert_mixin(
+      "class Cell\n  include\n    Lockable\nend\n",
+      "include-newline-gap",
+      "Include",
+      "include",
+      "Path",
+      "Lockable",
+      "ClassDef"
+    )
+    include_member_guard_assert_mixin(
+      "module M\n  extend # target follows\n    Helpers\nend\n",
+      "extend-comment-gap",
+      "Extend",
+      "extend",
+      "Path",
+      "Helpers",
+      "ModuleDef"
+    )
+  end
+
+  it "rejects Include/Extend source-kind swaps and forged self targets" do
+    {
+      {"class Cell\n  include self\nend\n", "include-self-kind-swap", "Include", AdamasV2::SyntaxNodeKind::Extend},
+      {"module M\n  extend self\nend\n", "extend-self-kind-swap", "Extend", AdamasV2::SyntaxNodeKind::Include},
+    }.each do |source, label, original_kind, substituted_kind|
+      parsed = include_member_guard_parse(source, label)
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      mixin = tree.nodes.find { |node| node.kind.to_s == original_kind }.not_nil!
+
+      expect_raises(ArgumentError) do
+        include_member_guard_clone(
+          tree,
+          {} of Int64 => AdamasV2::SourceSpan,
+          {} of Int64 => String,
+          {} of Int64 => Array(Int64),
+          {mixin.ref.index => substituted_kind}
+        )
+      end
+    end
+
+    source = "class Cell\n  include self\nend\n"
+    parsed = include_member_guard_parse(source, "forged-self-target")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    self_target = tree.nodes.find { |node| node.kind.var? && node.name == "self" }.not_nil!
+    expect_raises(ArgumentError) do
+      include_member_guard_clone(
+        tree,
+        {} of Int64 => AdamasV2::SourceSpan,
+        {self_target.ref.index => "receiver"}
+      )
     end
   end
 
@@ -381,44 +511,55 @@ describe "direct nominal Include fail-closed guards" do
     include_member_guard_reject_string_keyword_donor
   end
 
-  it "refuses Include from the captured project HIR method inventory" do
-    workspace = IncludeMemberHirWorkspace.new
-    begin
-      workspace.write_main("class Mutex\n  include Lockable\nend\n")
-      parsed = include_member_guard_capture(workspace)
-      parsed.readiness.ready_for_semantic_phase?.should be_true
-      parsed.diagnostic_count.should eq(0)
-      parsed.parses.size.should eq(1)
-      parsed.parses.values.each do |result|
-        result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-      end
+  it "refuses Include and Extend from the captured project HIR method inventory" do
+    {
+      {"Include", "class Mutex\n  include Lockable\nend\n"},
+      {"Extend", "module Mutex\n  extend Lockable\nend\n"},
+    }.each do |expected_kind, source|
+      workspace = IncludeMemberHirWorkspace.new
+      begin
+        workspace.write_main(source)
+        parsed = include_member_guard_capture(workspace)
+        parsed.readiness.ready_for_semantic_phase?.should be_true
+        parsed.diagnostic_count.should eq(0)
+        parsed.parses.size.should eq(1)
+        parsed.parses.values.each do |result|
+          result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+          result.tree.not_nil!.nodes.any? { |node| node.kind.to_s == expected_kind }.should be_true
+        end
 
-      inventory = AdamasV2::ProjectHirMethodInventory.build(parsed, include_member_guard_hir_budget)
-      inventory.should be_a(AdamasV2::ProjectHirRejected)
-      inventory.as(AdamasV2::ProjectHirRejected).code.should eq("UnsupportedCrossUnitHirShape")
-    ensure
-      workspace.remove
+        inventory = AdamasV2::ProjectHirMethodInventory.build(parsed, include_member_guard_hir_budget)
+        inventory.should be_a(AdamasV2::ProjectHirRejected)
+        inventory.as(AdamasV2::ProjectHirRejected).code.should eq("UnsupportedCrossUnitHirShape")
+      ensure
+        workspace.remove
+      end
     end
   end
 
-  it "refuses a selected Include node before producing native scalar output" do
-    parsed = include_member_guard_parse("class Mutex\n  include Lockable\nend\n", "native-selected-root")
-    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-    tree = parsed.tree.not_nil!
-    include_node = tree.nodes.find { |node| node.kind.to_s == "Include" }.not_nil!
+  it "refuses selected Include and Extend nodes before native scalar output" do
+    {
+      {"Include", "class Mutex\n  include Lockable\nend\n"},
+      {"Extend", "module Mutex\n  extend Lockable\nend\n"},
+    }.each do |expected_kind, source|
+      parsed = include_member_guard_parse(source, "native-selected-root-#{expected_kind}")
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      mixin_node = tree.nodes.find { |node| node.kind.to_s == expected_kind }.not_nil!
 
-    lowered = AdamasV2::ScalarLowerer.new(tree.revision).lower_roots(
-      tree,
-      [include_node.ref],
-      include_node.span
-    )
-    lowered.success?.should be_false
-    lowered.tree.should be_nil
-    diagnostic = lowered.diagnostic.not_nil!
-    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-    diagnostic.range.should be_a(AdamasV2::SourceSpan)
-    native_range = diagnostic.range.as(AdamasV2::SourceSpan)
-    native_range.start_byte.should eq(include_node.span.start_byte)
-    native_range.end_byte.should eq(include_node.span.end_byte)
+      lowered = AdamasV2::ScalarLowerer.new(tree.revision).lower_roots(
+        tree,
+        [mixin_node.ref],
+        mixin_node.span
+      )
+      lowered.success?.should be_false
+      lowered.tree.should be_nil
+      diagnostic = lowered.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.range.should be_a(AdamasV2::SourceSpan)
+      native_range = diagnostic.range.as(AdamasV2::SourceSpan)
+      native_range.start_byte.should eq(mixin_node.span.start_byte)
+      native_range.end_byte.should eq(mixin_node.span.end_byte)
+    end
   end
 end

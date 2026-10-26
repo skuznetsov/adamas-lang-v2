@@ -142,8 +142,8 @@ module AdamasV2
 
       named_call_source_index = @layout.named_call_arguments_source_index
       nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index)
-      if @nodes.any? { |node| node.kind.include? }
-        IncludeOwnershipValidator.new(@revision, @nodes, named_call_source_index, nominal_body_source_owner_fact)
+      if @nodes.any? { |node| node.kind.include? || node.kind.extend? }
+        NominalMixinOwnershipValidator.new(@revision, @nodes, named_call_source_index, nominal_body_source_owner_fact)
           .validate_ownership!(parent_index)
       end
       if @nodes.any? { |node| node.kind.call? && node.name == "super" }
@@ -486,6 +486,8 @@ module AdamasV2
       when .type_alias?
         children.size == 2 && slot == 1
       when .include?
+        children.size == 1 && slot == 0
+      when .extend?
         children.size == 1 && slot == 0
       when .array_literal?
         !children.empty? && slot == children.size - 1

@@ -5,8 +5,8 @@ require "../../tools/candidate/source_closure_candidate_tree/model"
 require "../../tools/candidate/source_closure_candidate_tree/member_serializer"
 
 # Exercise both explicitly selected V5 maps: the frozen baseline and the
-# current tuple-successor map. Tuple support does not add Include to either
-# wire domain, so this checks the existing rejection boundary without changing
+# current tuple-successor map. Include and Extend remain outside both wire
+# domains, so this checks the existing rejection boundary without changing
 # candidate transport.
 private def include_member_transport_serialize(
   source : String,
@@ -43,30 +43,35 @@ private def include_member_transport_parse(
   {revision, AdamasV2::Parser.new(revision).parse}
 end
 
-describe "V5 Include transport boundary" do
-  it "rejects a Complete Include parse in the V5 envelope without publishing a tree" do
-    source = "module Sync\n  class Mutex\n    include Lockable\n  end\nend\n"
-    revision, result = include_member_transport_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-    result.tree.should_not be_nil
-
+describe "V5 mixin declaration transport boundary" do
+  it "rejects Complete Include and Extend parses without publishing a V5 tree" do
     {
-      "1eef1a89e75860ad415aadcd5eb9460df0d6f19826071c4f0b952eb0d1c25cf3",
-      "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578",
-    }.each do |schema_digest|
-      serialized = include_member_transport_serialize(source, revision, result, schema_digest)
-      serialized.parse_status.should eq("Complete")
-      serialized.projection_status.should eq("Rejected")
+      {"include", "Include", "module Sync\n  class Mutex\n    include Lockable\n  end\nend\n"},
+      {"extend", "Extend", "module Sync\n  class Mutex\n    extend Lockable\n  end\nend\n"},
+    }.each do |label, kind, source|
+      revision, result = include_member_transport_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      tree.nodes.count { |node| node.kind.to_s == kind }.should eq(1), label
 
-      document = JSON.parse(String.new(serialized.bytes)).as_h
-      document["parse"].as_h["status"].as_s.should eq("Complete")
-      projection = document["projection"].as_h
-      projection["status"].as_s.should eq("Rejected")
-      projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree")
-      projection["issue"].as_h["message"].as_s.should eq(
-        "syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain"
-      )
-      document["tree"].should eq(JSON::Any.new(nil))
+      {
+        "1eef1a89e75860ad415aadcd5eb9460df0d6f19826071c4f0b952eb0d1c25cf3",
+        "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578",
+      }.each do |schema_digest|
+        serialized = include_member_transport_serialize(source, revision, result, schema_digest)
+        serialized.parse_status.should eq("Complete")
+        serialized.projection_status.should eq("Rejected")
+
+        document = JSON.parse(String.new(serialized.bytes)).as_h
+        document["parse"].as_h["status"].as_s.should eq("Complete")
+        projection = document["projection"].as_h
+        projection["status"].as_s.should eq("Rejected")
+        projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree")
+        projection["issue"].as_h["message"].as_s.should eq(
+          "syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain"
+        )
+        document["tree"].should eq(JSON::Any.new(nil))
+      end
     end
   end
 

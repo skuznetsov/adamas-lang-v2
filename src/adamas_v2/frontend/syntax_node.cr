@@ -128,6 +128,7 @@ module AdamasV2
     BlockArgument
     TupleType
     CustomCollectionLiteral
+    Extend
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
