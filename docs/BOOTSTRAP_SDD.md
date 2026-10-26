@@ -16,23 +16,23 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,438 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,440 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
-also completed naturally (exit 0) with `Stable / Rejected / NotReady`: 281
-units, comprising 270 Adamas units (245 `Complete`, 25 `Unsupported`) and 11
-directly captured Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected`
-units. All 252 prior `Complete` units remain `Complete`; 251 have identical
-source bytes, and `statement_membership_index.cr` is the only changed-source
-unit still `Complete`. All 343 local and 52 pinned require edges resolved; all
-28 diagnostics are untruncated. Suite and capture source maps match (3,104
-rows), all six tool identities are unchanged, and all 281 captured unit hashes
-match.
+completed naturally with `Stable / Rejected / NotReady`: 281 units, comprising
+270 Adamas units (246 `Complete`, 24 `Unsupported`) and 11 directly captured
+Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected` units. All 253
+prior `Complete` units remain `Complete`; 252 have identical source bytes, and
+`proc_literal_ownership_validator.cr` is the only changed-source unit still
+`Complete`. The new `expression_parse_context.cr` unit is `Complete`. All 343
+local and 52 pinned require edges resolved; all 27 diagnostics are untruncated.
+Suite and capture source maps match (3,104 rows), all six tool identities are
+unchanged, and all 281 captured unit hashes match.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/expression_parse_context.cr`, bytes `[3489,3491)`,
-reporting “ProcLiteral is outside an admitted expression owner.”
-ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-10/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-10/capture/logs/stdout.raw>).
+`src/adamas_v2/frontend/plain_assignment_parser.cr`, bytes `[1427,1428)`,
+reporting “multiline method block Proc syntax is outside the measured header
+layout.” ProductCompiler and NativeSlice were not invoked, and no `S1` exists.
+Evidence: [suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-11/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-11/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

@@ -541,7 +541,8 @@ module AdamasV2
 
         case node.kind
         when .var?
-          return false unless node.children.empty? && local_name_source_owned?(node, allow_suffix: false)
+          return false unless node.children.empty? &&
+                              (node.name == "self" ? @layout.span_matches?(node.span, "self") : local_name_source_owned?(node, allow_suffix: false))
         when .typed_local_declaration?
           # Typed locals are expression atoms in the shared syntax grammar,
           # but only their optional initializer is an expression edge. The

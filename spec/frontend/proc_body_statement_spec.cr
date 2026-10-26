@@ -1055,8 +1055,124 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { identity(value) do\n  1\nend }")
   end
 
-  it "refuses self expressions in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { self }")
+  it "admits source-owned self reads beside captured method-local reads in a Proc body" do
+    control_source = <<-CR
+      class ProcBodySelfReadControl
+        def run(context : Int32)
+          ->(unused : Int32) { context }
+        end
+      end
+    CR
+    control = proc_body_statement_parse(control_source)
+    control.status.should eq(AdamasV2::ParseStatus::Complete), control.issue.try(&.message)
+    control_tree = control.tree.not_nil!
+    control_body = proc_body_statement_body(control_tree)
+    control_body.children.size.should eq(1)
+    local_read = control_tree.resolve(control_body.children.first)
+    local_read.kind.var?.should be_true
+    local_read.name.should eq("context")
+    local_read_start = control_source.index("{ context").not_nil! + 2
+    local_read.span.start_byte.should eq(local_read_start.to_i64)
+    local_read.span.end_byte.should eq((local_read_start + "context".bytesize).to_i64)
+    proc_body_statement_text(control, local_read.span).should eq("context")
+
+    source = <<-CR
+      class ProcBodySelfReadCandidate
+        def run(context : Int32)
+          ->(unused : Int32) { self }
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    self_read = tree.resolve(body.children.first)
+    self_read.kind.var?.should be_true
+    self_read.name.should eq("self")
+    self_start = source.index("self }").not_nil!
+    self_read.span.start_byte.should eq(self_start.to_i64)
+    self_read.span.end_byte.should eq((self_start + "self".bytesize).to_i64)
+    proc_body_statement_text(result, self_read.span).should eq("self")
+  end
+
+  it "admits a source-owned self read as the final argument in a Proc body call" do
+    source = <<-CR
+      class ProcBodySelfCallArgument
+        def run(continuation : Int32, context : Int32, slot : Int32)
+          ->(unused : Int32) { continuation.call(context, slot, self) }
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("call")
+    call.children.size.should eq(4)
+
+    receiver = tree.resolve(call.children[0])
+    receiver.kind.var?.should be_true
+    receiver.name.should eq("continuation")
+    arguments = call.children[1..].map { |ref| tree.resolve(ref) }
+    arguments.map(&.name).should eq(["context", "slot", "self"] of String?)
+    arguments.each { |argument| argument.kind.var?.should be_true }
+    call_start = source.index("continuation.call(context, slot, self)").not_nil!
+    call.span.start_byte.should eq(call_start.to_i64)
+    call.span.end_byte.should eq((call_start + "continuation.call(context, slot, self)".bytesize).to_i64)
+    argument_start = source.index("context, slot, self").not_nil!
+    arguments.map(&.span).map(&.start_byte).should eq([
+      argument_start.to_i64,
+      (argument_start + "context, ".bytesize).to_i64,
+      (argument_start + "context, slot, ".bytesize).to_i64,
+    ])
+    arguments.map { |argument| proc_body_statement_text(result, argument.span) }.should eq([
+      "context",
+      "slot",
+      "self",
+    ])
+  end
+
+  it "rejects a source-rebound self Var after an unchanged tree rebase" do
+    source = <<-CR
+      class ProcBodySelfRebound
+        def run
+          ->(unused : Int32) { self }
+        end
+      end
+    CR
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    unchanged = proc_body_statement_rebind_tree(tree, source, "valid-proc-self-rebase")
+    unchanged_body = proc_body_statement_body(unchanged)
+    unchanged_body.children.size.should eq(1)
+    unchanged_self = unchanged.resolve(unchanged_body.children.first)
+    unchanged_self.kind.var?.should be_true
+    unchanged_self.name.should eq("self")
+
+    forged_source = source.sub("self }", "seed }")
+    forged_source.bytesize.should eq(source.bytesize)
+    fresh = proc_body_statement_parse(forged_source)
+    fresh.status.should eq(AdamasV2::ParseStatus::Complete), fresh.issue.try(&.message)
+    fresh_body = proc_body_statement_body(fresh.tree.not_nil!)
+    fresh_body.children.size.should eq(1)
+    fresh_call = fresh.tree.not_nil!.resolve(fresh_body.children.first)
+    fresh_call.kind.call?.should be_true
+    fresh_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+    fresh_call.name.should eq("seed")
+
+    error = expect_raises(ArgumentError) do
+      proc_body_statement_rebind_tree(tree, forged_source, "forged-proc-self-source")
+    end
+    error.message.not_nil!.should contain("Var nodes require a nonempty source-matching name")
   end
 
   it "admits indexed assignment in a Proc body with ordered target and value children" do
