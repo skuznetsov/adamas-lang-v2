@@ -136,6 +136,11 @@ module AdamasV2
       return "next" if next?
       nil
     end
+
+    def common_type_root? : Bool
+      in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+    end
   end
 
   enum CallForm

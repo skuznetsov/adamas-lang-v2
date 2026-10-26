@@ -448,6 +448,12 @@ module AdamasV2
         !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
         slot == method_signature_result_index(owner) && valid_method_signature_owner?(owner_index, parent_index)
+      when .proc_type_inputs?
+        common_type_root_child?(children, slot) &&
+          valid_method_block_proc_inputs_owner?(owner_index, parent_index)
+      when .proc_type?
+        children.size == 2 && slot == 1 && common_type_root_child?(children, slot) &&
+          valid_method_block_proc_type_owner?(owner_index, parent_index)
       when .type_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .typed_local_declaration?
@@ -467,6 +473,45 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def common_type_root_child?(children : Array(NodeRef), slot : Int32) : Bool
+      return false if slot < 0
+      child_ref = children[slot]?
+      return false unless child_ref
+      child = @nodes[child_ref.index.to_i32]?
+      child ? child.kind.common_type_root? : false
+    end
+
+    # MethodBlockParameterOwnershipValidator runs before this recursive-type
+    # pass and authenticates the receiver-free method route. Recheck the exact
+    # ProcType slot chain here so recursive common types cannot gain another
+    # type parent through this allowance.
+    private def valid_method_block_proc_inputs_owner?(inputs_index : Int32, parent_index : Array(Int32)) : Bool
+      proc_index = parent_index[inputs_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_type = @nodes[proc_index]
+      return false unless proc_type.kind.proc_type? && proc_type.children.first? == @nodes[inputs_index].ref
+
+      valid_method_block_proc_type_owner?(proc_index, parent_index)
+    end
+
+    private def valid_method_block_proc_type_owner?(proc_index : Int32, parent_index : Array(Int32)) : Bool
+      formal_index = parent_index[proc_index]?
+      return false unless formal_index && formal_index >= 0
+      formal = @nodes[formal_index]
+      return false unless formal.kind.method_block_parameter? && formal.children.size == 1 &&
+                          formal.children.first? == @nodes[proc_index].ref
+
+      signature_index = parent_index[formal_index]?
+      return false unless signature_index && signature_index >= 0
+      signature = @nodes[signature_index]
+      return false unless signature.kind.method_signature? && signature.children.includes?(formal.ref)
+
+      method_index = parent_index[signature_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]
+      method.kind.method_def? && method.children.includes?(signature.ref)
     end
 
     private def valid_function_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool

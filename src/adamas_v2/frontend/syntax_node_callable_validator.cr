@@ -194,8 +194,7 @@ module AdamasV2
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf)
+      kind.common_type_root?
     end
 
     private def valid_method_definition_layout?(

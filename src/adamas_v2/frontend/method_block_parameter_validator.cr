@@ -75,7 +75,7 @@ module AdamasV2
       arrow = node.header_span
       valid_output = true
       if output
-        valid_output = relative_path?(output) || output.kind.wildcard_type?
+        valid_output = output.kind.common_type_root? || output.kind.wildcard_type?
       end
       unless clean_metadata?(node, keep_header: true) && children.size.in?(1, 2) && inputs && inputs.kind.proc_type_inputs? &&
              valid_output && arrow && @layout.span_matches?(arrow, "->") &&
@@ -83,7 +83,7 @@ module AdamasV2
              inputs.span.end_byte <= arrow.start_byte && horizontal_only?(inputs.span.end_byte, arrow.start_byte) &&
              (!inputs.children.empty? || inputs.span.start_byte == arrow.start_byte && inputs.span.end_byte == arrow.start_byte) &&
              (output ? horizontal_only?(arrow.end_byte, output.span.start_byte) && node.span.end_byte == output.span.end_byte : node.span.end_byte == arrow.end_byte)
-        raise ArgumentError.new("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
+        raise ArgumentError.new("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
       end
       if output && output.kind.wildcard_type? && !inputs.children.empty?
         raise ArgumentError.new("WildcardType Proc output requires zero Proc inputs")
@@ -163,9 +163,9 @@ module AdamasV2
     end
 
     private def validate_inputs!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      unless clean_metadata?(node) && children.all? { |child| relative_path?(child) } &&
+      unless clean_metadata?(node) && children.all? { |child| child.kind.common_type_root? } &&
              (children.empty? ? node.span.start_byte == node.span.end_byte : node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte && valid_input_commas?(children))
-        raise ArgumentError.new("ProcTypeInputs requires ordered relative single-segment Path children")
+        raise ArgumentError.new("ProcTypeInputs requires ordered common-type children")
       end
     end
 
@@ -180,13 +180,6 @@ module AdamasV2
         index += 1
       end
       true
-    end
-
-    private def relative_path?(node : SyntaxNode) : Bool
-      # Path nodes are independently source-validated before this pass. This
-      # helper narrows that authenticated node to one relative segment without
-      # resolving its child NodeRef a second time.
-      node.kind.path? && !node.path_is_absolute && node.child_count == 1
     end
 
     private def valid_colon_gap?(start_byte : Int64, end_byte : Int64, require_gap : Bool = false) : Bool

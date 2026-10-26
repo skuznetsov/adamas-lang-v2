@@ -1,90 +1,132 @@
-# Typed method block parameter parser slice
+# Typed method block parameter grammar
 
-**Status: VERIFIED (parser admission and source-backed shape only).** The
-existing source-owned method-formal parser admits omitted Proc outputs
-independently of input count and formal name. This remains a parser and
-fail-closed guard change; it adds no HIR, typechecking, callable values,
-closure capture, native lowering, or runtime behavior.
+**Status: VERIFIED for the measured parser and source-ownership scope.** The
+extension admits the common recursive type grammar in typed method `&block`
+formals. It remains parse-only: no HIR, typechecking, callable values,
+closure capture, native lowering, or runtime behavior is implied.
 
-## Scope and tree shape
+## Scope and source-owned tree
 
-This slice covers the final typed block formal in the existing receiver-free
-nominal method routes under Module, Class, and Struct. It does not cover
-receiver-qualified methods, top-level `def` routed through
-`FunctionDefinitionParser`, or attached `do |x|` blocks. The formal follows
-ordinary parameters and precedes the optional method result. A named formal
-binds its name in the method body; an anonymous formal does not.
+The formal remains confined to receiver-free nominal method routes under
+Module, Class, and Struct. Receiver-qualified methods, top-level `def` routed
+through `FunctionDefinitionParser`, and attached `do |x|` blocks remain
+outside this slice. Named formals bind in the method body; anonymous formals
+do not.
 
-`MethodBlockParameter` has one `ProcType` child. `ProcType` has an ordered
-`ProcTypeInputs` child and an optional output child. Input paths are one-segment
-relative `Path` nodes. An omitted output is represented by no output child and
-the `ProcType` span ends at `->`; no synthetic type is added. Empty inputs use
-an empty `ProcTypeInputs` child with a zero-width span at the arrow start.
-Output may be a one-segment relative `Path`; the existing explicit wildcard
-output remains limited to an anonymous zero-input formal.
+Keep the existing shape:
 
-## Admission boundary
+```text
+MethodBlockParameter
+└── ProcType
+    ├── ProcTypeInputs (ordered type roots; may be empty)
+    └── optional output type root
+```
 
-For this method-formal production, admit zero or more ordered relative Path
-inputs followed by `->` and an optional relative Path output. Omission is
-independent of input count and whether the formal is named or anonymous. The
-pinned Crystal 1.21.1 Parser/AST matrix covered 30 accepted shapes across zero
-through three inputs, named and anonymous formals, and absent or explicit
-outputs; two malformed controls were rejected. This is evidence about the
-measured method-formal syntax, not a general Proc-type grammar or semantic
-support claim.
+Parse each input and optional output through the existing `TypeParser`, rather
+than maintaining a second Path/Generic/Union grammar in the formal parser.
+That reuses its current `Path`, `GenericType`, `GroupedType`, `NilableType`,
+`UnionType`, and `TypeOf` productions, including qualified and absolute Paths
+and `Proc(...)` as a generic Path application. `ProcTypeInputs` retains input
+order; zero inputs retain the zero-width span at the outer `->`. Omitted
+output remains absent, with the `ProcType` ending at that arrow. The explicit
+wildcard output remains limited to an anonymous zero-input formal.
 
-Keep the existing fences: `&name` is adjacent, anonymous syntax uses `& :`,
-and colon/Proc tokens retain the measured horizontal-only layout. Non-final or
-duplicate block formals and malformed source-backed trees are `Rejected`.
-Untyped or defaulted block formals, composed or qualified type paths,
-receiver-qualified methods, top-level functions, and other type positions
-remain `Unsupported`. The bare Path restriction `&callback : NodeRef` is not
-Proc notation. No newline/comment layout widening is implied.
+The source validator must admit recursive type roots in Proc input slots and
+the optional output slot while preserving each constructor's existing shape,
+source spans, and ownership checks. The outer Proc arrow and top-level commas
+remain owned by this formal production. No other caller gains these type
+forms by this change.
+
+The bootstrap witness is
+`src/adamas_v2/frontend/syntax_source_layout.cr:171`, which declares
+`&node_for : NodeRef -> SyntaxNode?`. Pin accepts that optional output; the
+previous method-formal parser and shape validator independently enforced
+Path-only input/output rules (baseline `337b2a6`). This slice now reuses
+`TypeParser` and its existing type-root ownership machinery. The first
+remaining capture diagnostic is at `syntax_source_layout.cr:188`, on
+`expression_consumed_end(child, &node_for)`, bytes `[9267,9268)`; the optional
+output itself is no longer the barrier.
+
+This is a CAUTION change: recursive type roots widen the authenticated tree
+surface. The strongest risk is accepting a forged child in the wrong Proc
+slot or losing local/source binding in a `TypeOf` subtree. Preserve its
+source-consistent Var/Call resolution in the preceding formal scope; reject
+binding or source forgeries, and retain exact outer arrow, comma order,
+LF-close, and method-result boundaries.
+
+## Measured boundary
+
+Pin Crystal 1.21.1 accepts named and anonymous formals with zero or more
+ordered inputs and an optional output. The measured recursive families
+include relative, qualified, and absolute Paths; Generic, grouped, nilable,
+and union types; `typeof(value)`; and nested instances of those forms in
+inputs and outputs. `Proc(NodeRef, Bool)` parses as a generic type
+application. A single LF after a completed output may precede the enclosing
+method-parameter close, including for Generic, grouped Union, and nested arrow
+outputs; reuse that close-layout rule without requiring the output root to be
+a Path.
+
+Pin's AST normalizes `T?` as `Union(T, Path.global("Nil"))`; this parser's
+shared tree represents it as `NilableType`. Explicit `T | Nil` uses a relative
+`Nil` Path in Pin, and grouping remains visible in both trees. Validate the
+candidate's own source-authenticated shape; do not require Pin and candidate
+internal node kinds to match.
+
+Pin also accepts nested arrow Proc types, including parenthesized nested
+arrows and `NodeRef -> -> String`. The current shared `TypeParser` has no
+Proc-notation constructor, so this slice does not add a parallel method-formal
+parser for those forms. They remain a measured global TypeParser frontier.
+Unparenthesized `NodeRef -> String -> Bool` is rejected by Pin. Pin also
+accepts `Array(String,)`, which the existing TypeParser also admits; keep that
+as a positive control, not a malformed-input negative. Malformed missing
+inputs, repeated separators, and incomplete union arms remain rejected.
+
+Keep the outer header fences: `&name` is adjacent, anonymous syntax uses
+`& :`, and the measured horizontal-only layout around the formal marker,
+colon, and outer arrow remains unchanged. Other type positions, untyped or
+defaulted block formals, receiver-qualified methods, and top-level functions
+remain outside the admission change.
 
 ## Downstream boundary
 
 Project HIR and native nominal static-method admission remain fail-closed for
-`MethodBlockParameter`, with or without an explicit method result. Parser
-`Complete` does not imply projection, semantic, or native support.
+`MethodBlockParameter`. Parser `Complete` does not imply projection,
+semantic, native, or execution support.
 
-## Verification and replay
+## Falsifier and verification
 
-The primary falsifier is
-`spec/frontend/typed_method_block_parameter_spec.cr`. Its matrix preserves
-input order and named/anonymous binding behavior, admits absent outputs without
-an output node, keeps empty-input spans anchored at the arrow, and rejects
-malformed source or forged spans/ownership. A Pin-accepted row returning
-`Unsupported` or `Rejected`, a synthesized output node, or an invalid row
-returning `Complete` falsifies the contract.
+The regression surfaces are
+`spec/frontend/typed_method_block_parameter_spec.cr` and
+`spec/frontend/method_block_proc_delimiter_spec.cr`. They cover Pin-accepted
+common types recursively in inputs and output, `typeof` binding,
+qualified/absolute Paths, optional output, the LF-close case, and existing
+named/anonymous binding behavior, with malformed-source and forged
+span/ownership guards. A Pin-accepted common-TypeParser row returning
+`Unsupported` or `Rejected`, a synthesized output node, reordered input,
+a bound `typeof` operand reclassified as an implicit Call, or malformed source
+returning `Complete` falsifies the contract. Nested arrow Proc forms remain
+outside this slice; their future admission belongs in shared `TypeParser` and
+its consumers. The focused run passed 99 examples before one exact
+`TypeOf`-binding assertion was strengthened. The pinned formatter and final
+unfiltered suite covered the final source bytes; the suite passed 4,391
+examples with zero failures, errors, or pending.
+The canonical census, preserved-complete comparison, and source/tool-map
+evidence are in the [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
 
-Pin Crystal 1.21.1 Parser/AST evidence accepted 30 input/name/output rows plus
-the composition donor and rejected two malformed controls
-([Pin output](</opt/mldata_ssd/adamas-v2/method-block-proc-matrix-20261025-2ffb558/pin-v2.stdout.raw>)).
-The candidate classified the 31 accepted rows `Complete` and both malformed
-rows `Rejected` ([candidate output](</opt/mldata_ssd/adamas-v2/method-block-proc-matrix-20261025-2ffb558/candidate-green.stdout.raw>)).
-The genuine RED was 18 examples with one failure; the focused green was 19
-examples with zero failures, errors, or pending before one redundant assertion
-was removed ([RED](</opt/mldata_ssd/adamas-v2/method-block-proc-matrix-20261025-2ffb558/focused-red.stdout.raw>),
-[focused green](</opt/mldata_ssd/adamas-v2/method-block-proc-matrix-20261025-2ffb558/focused-green-final.stdout.raw>)).
-The final pinned unfiltered run passed 4,305 examples with zero failures,
-errors, or pending, covering the final spec bytes ([suite output](</opt/mldata_ssd/adamas-v2/method-block-proc-final-run-20261025-01/suite/logs/stdout.raw>)).
-The exact three-file formatter check passed ([argv](</opt/mldata_ssd/adamas-v2/method-block-proc-final-format-20261025-01/argv.json>),
-[status](</opt/mldata_ssd/adamas-v2/method-block-proc-final-format-20261025-01/status.txt>)).
-The current capture census and its evidence are in
-[the Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
+Pin source, argv, status, and raw AST observations are preserved under
+`/opt/mldata_ssd/adamas-v2/proc-block-type-pin-20261026-01/`, including the
+[main matrix](</opt/mldata_ssd/adamas-v2/proc-block-type-pin-20261026-01/stdout.raw>)
+and [qualified/`typeof` follow-up](</opt/mldata_ssd/adamas-v2/proc-block-type-pin-20261026-01/qualified-type-followup/stdout.raw>).
+These are parser/AST observations only. The final suite passed; the canonical
+capture completed with stable inputs and remains parse-only. It does not
+establish source closure or compiler readiness.
 
-Replay the focused check with the pinned Crystal binary and a fresh private
-SSD temp root:
-
-```sh
-PROC_TEST_TMP="$(mktemp -d /opt/mldata_ssd/adamas-v2/typed-method-block-parameter-XXXXXX)"
-python3 -I -B scripts/test.py \
-  --crystal /opt/mldata_ssd/adamas-v2/cache-20261016-8a16db57/oracle/crystal-73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef/source/.build/crystal \
-  --temp-root "$PROC_TEST_TMP" -- --error-trace \
-  spec/frontend/typed_method_block_parameter_spec.cr
-```
-
-Rollback is limited to this SDD, the method block parser/validator, and its
-focused frontend spec. No changes to general type positions or downstream
-consumers are part of this slice.
+Rollback is atomic across the formal wiring and recursive type-root
+categories in `definition_parameter_parser.cr`,
+`method_block_parameter_parser.cr`, `method_block_parameter_validator.cr`,
+`syntax_tree_validator.cr`, `syntax_node.cr`,
+`syntax_node_callable_validator.cr`, and
+`syntax_node_declaration_validator.cr`, plus the focused specs and this SDD.
+This slice reuses but does not change shared `TypeParser` or downstream
+consumers. Reverting the whole set together restores the verified Path-only
+baseline.

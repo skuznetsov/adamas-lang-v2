@@ -81,6 +81,43 @@ private def typed_method_block_parameter_source(tree : AdamasV2::SyntaxTree, spa
   String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def typed_method_block_parameter_type_shape(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  case node.kind
+  when AdamasV2::SyntaxNodeKind::Path
+    segments = node.children.map { |ref| tree.resolve(ref).name.not_nil! }.join("::")
+    "#{node.path_is_absolute ? "::" : ""}#{segments}"
+  when AdamasV2::SyntaxNodeKind::GenericType
+    children = node.children.map { |ref| typed_method_block_parameter_type_shape(tree, tree.resolve(ref)) }
+    "#{children.first}(#{children.skip(1).join(", ")})"
+  when AdamasV2::SyntaxNodeKind::NilableType
+    "#{typed_method_block_parameter_type_shape(tree, tree.resolve(node.children.first))}?"
+  when AdamasV2::SyntaxNodeKind::GroupedType
+    "(#{typed_method_block_parameter_type_shape(tree, tree.resolve(node.children.first))})"
+  when AdamasV2::SyntaxNodeKind::UnionType
+    node.children.map { |ref| typed_method_block_parameter_type_shape(tree, tree.resolve(ref)) }.join(" | ")
+  when AdamasV2::SyntaxNodeKind::TypeOf
+    operands = node.children.map { |ref| typed_method_block_parameter_type_shape(tree, tree.resolve(ref)) }.join(", ")
+    "typeof(#{operands})"
+  when AdamasV2::SyntaxNodeKind::Var
+    node.name.not_nil!
+  else
+    node.kind.to_s
+  end
+end
+
+private def typed_method_block_parameter_as_implicit_call(node : AdamasV2::SyntaxNode) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    AdamasV2::SyntaxNodeKind::Call,
+    node.span,
+    node.name,
+    nil,
+    ([] of AdamasV2::NodeRef),
+    AdamasV2::CallForm::Implicit,
+    node.span
+  )
+end
+
 private def typed_method_block_parameter_copy(
   node : AdamasV2::SyntaxNode,
   span : AdamasV2::SourceSpan = node.span,
@@ -226,6 +263,123 @@ describe "typed method block parameters" do
     end
   end
 
+  it "uses shared recursive type syntax for named and anonymous Proc formals" do
+    fixtures = [
+      {
+        "named-nilable-and-nested-generic",
+        "class CallbackHost\n def run(&callback : NodeRef? -> Array(Hash(String, Int32?))) : Int32\n  callback\n end\nend\n",
+        "callback",
+        ["NodeRef?"],
+        "Array(Hash(String, Int32?))",
+      },
+      {
+        "qualified-and-absolute-paths",
+        "class CallbackHost\n def run(&callback : Foo::Bar -> ::Foo::Baz) : Int32\n  callback\n end\nend\n",
+        "callback",
+        ["Foo::Bar"],
+        "::Foo::Baz",
+      },
+      {
+        "anonymous-grouped-union-and-generic-proc-inputs",
+        "class CallbackHost\n def run(& : (Foo::Bar? | ::Foo::Baz), Proc(NodeRef, Bool) -> (String | Nil)) : Int32\n  callback\n end\nend\n",
+        nil,
+        ["(Foo::Bar? | ::Foo::Baz)", "Proc(NodeRef, Bool)"],
+        "(String | Nil)",
+      },
+      {
+        "typeof-binding-in-input-and-nested-generic-output",
+        "class CallbackHost\n def run(value : Int32, &callback : typeof(value) -> Array(typeof(value) | Nil)) : Int32\n  callback\n end\nend\n",
+        "callback",
+        ["typeof(value)"],
+        "Array(typeof(value) | Nil)",
+      },
+      {
+        "typeof-binding-in-direct-proc-output",
+        "class CallbackHost\n def run(value : Int32, &callback : NodeRef -> typeof(value)) : Int32\n  callback\n end\nend\n",
+        "callback",
+        ["NodeRef"],
+        "typeof(value)",
+      },
+      {
+        "multiple-composed-inputs-and-nested-qualified-output",
+        "class CallbackHost\n def run(& : NodeRef?, Array(String | Nil) -> Hash(::Foo::Key, Foo::Value?)) : Int32\n  callback\n end\nend\n",
+        nil,
+        ["NodeRef?", "Array(String | Nil)"],
+        "Hash(::Foo::Key, Foo::Value?)",
+      },
+    ] of Tuple(String, String, String?, Array(String), String)
+
+    fixtures.each do |label, source, formal_name, expected_inputs, expected_output|
+      tree = typed_method_block_parameter_tree(source, label)
+      method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+      method.children.size.should eq(2)
+      signature = tree.resolve(method.children.first)
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      signature_children = signature.children.map { |ref| tree.resolve(ref) }
+      formal = signature_children.find(&.kind.method_block_parameter?).not_nil!
+      formal.name.should eq(formal_name)
+      formal.header_span.should_not be_nil
+      typed_method_block_parameter_source(tree, formal.header_span.not_nil!).should eq("&")
+      proc_type = tree.resolve(formal.children.first)
+      proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+      typed_method_block_parameter_source(tree, proc_type.span).should eq(
+        "#{expected_inputs.join(", ")}#{expected_inputs.empty? ? "" : " "}-> #{expected_output}"
+      )
+      typed_method_block_parameter_source(tree, formal.span).should eq(
+        "&#{formal_name ? formal_name : ""} : #{typed_method_block_parameter_source(tree, proc_type.span)}"
+      )
+
+      inputs = tree.resolve(proc_type.children.first)
+      inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+      input_nodes = inputs.children.map { |ref| tree.resolve(ref) }
+      input_nodes.map { |node| typed_method_block_parameter_type_shape(tree, node) }.should eq(expected_inputs)
+      typed_method_block_parameter_source(tree, inputs.span).should eq(expected_inputs.join(", "))
+      output = tree.resolve(proc_type.children.last)
+      typed_method_block_parameter_type_shape(tree, output).should eq(expected_output)
+      typed_method_block_parameter_source(tree, output.span).should eq(expected_output)
+
+      method_result = signature_children.last
+      method_result.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      typed_method_block_parameter_source(tree, method_result.span).should eq("Int32")
+      formal.span.end_byte.should eq(output.span.end_byte)
+      proc_type.span.end_byte.should eq(output.span.end_byte)
+
+      callback_offset = source.rindex("callback").not_nil!.to_i64
+      callback_use = tree.nodes.find { |node| node.span.start_byte == callback_offset }.not_nil!
+      if formal_name
+        callback_use.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        callback_use.name.should eq("callback")
+      else
+        callback_use.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        callback_use.call_form.should eq(AdamasV2::CallForm::Implicit)
+        tree.nodes.count { |node| node.kind.var? && node.name == "callback" }.should eq(0)
+      end
+
+      if label.starts_with?("typeof-binding")
+        ordinary = signature_children.find { |node| node.kind.method_parameter? && node.name == "value" }.not_nil!
+        typed_method_block_parameter_source(tree, ordinary.span).should eq("value : Int32")
+        typeof_nodes = tree.nodes.select(&.kind.type_of?)
+        expected_typeof_count = label == "typeof-binding-in-input-and-nested-generic-output" ? 2 : 1
+        typeof_nodes.size.should eq(expected_typeof_count)
+        typeof_nodes.each do |typeof_node|
+          typeof_node.children.size.should eq(1)
+          operand = tree.resolve(typeof_node.children.first)
+          operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+          operand.name.should eq("value")
+          typed_method_block_parameter_source(tree, operand.span).should eq("value")
+        end
+
+        operand = tree.resolve(typeof_nodes.first.children.first)
+        forged_error = expect_raises(ArgumentError) do
+          SyntaxTreeMutationHelpers.rebase_reachable(tree, "proc-formal-typeof-forged-unbound-call") do |node|
+            node.ref == operand.ref ? typed_method_block_parameter_as_implicit_call(node) : node
+          end
+        end
+        forged_error.message.should eq("Method signature binding: implicit Call for bound local value must be a Var")
+      end
+    end
+  end
+
   it "admits omitted outputs for zero through three inputs on named and anonymous formals" do
     formals = [
       {"named", "&callback : ", "callback"},
@@ -339,7 +493,7 @@ describe "typed method block parameters" do
         proc_type.children.map { |ref| tree.resolve(ref) },
       )
     end
-    error.message.not_nil!.should eq("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
+    error.message.not_nil!.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
 
     expect_raises(ArgumentError) do
       SyntaxTreeMutationHelpers.rebase_reachable(tree, "zero-input-omitted-output-steals-result") do |node|
@@ -385,8 +539,6 @@ describe "typed method block parameters" do
       {"default", "class CallbackHost\n def run(&callback : -> NodeRef = nil) : Int32\n  1\n end\nend\n"},
       {"bare-type-restriction", "class CallbackHost\n def run(&callback : NodeRef) : Int32\n  1\n end\nend\n"},
       {"bare-type-restriction-trailing-comma", "class CallbackHost\n def run(&callback : NodeRef,) : Int32\n  1\n end\nend\n"},
-      {"composed-input", "class CallbackHost\n def run(&callback : NodeRef? -> NodeRef) : Int32\n  1\n end\nend\n"},
-      {"composed-output", "class CallbackHost\n def run(&callback : NodeRef -> Array(NodeRef)) : Int32\n  1\n end\nend\n"},
       {"receiver-qualified", "class CallbackHost\n def self.run(&callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"top-level-function-route", "def run(&callback : -> NodeRef) : Int32\n 1\nend\n"},
     ]
@@ -663,7 +815,7 @@ describe "typed method block parameters" do
         node.ref == proc_type.ref ? typed_method_block_parameter_copy(node, header_span: shifted_arrow) : node
       end
     end
-    error.message.should eq("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
+    error.message.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
   end
 
   it "rejects a wildcard prefix cut from a longer identifier token" do

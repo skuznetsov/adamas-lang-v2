@@ -1,11 +1,12 @@
 module AdamasV2
-  # Parses the measured typed block-formal subset used in nominal method
-  # signatures. Proc types here are deliberately narrower than general types.
+  # Parses typed block formals in nominal method signatures while delegating
+  # their nested input and output types to the shared type parser.
   private class MethodBlockParameterParser
     @session : ParseSession
+    @expressions : ExpressionParser
     @layout : SyntaxSourceLayout
 
-    def initialize(@session : ParseSession)
+    def initialize(@session : ParseSession, @expressions : ExpressionParser)
       @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
@@ -88,14 +89,11 @@ module AdamasV2
       input_refs = [] of NodeRef
       if !current.kind.proc_arrow?
         loop do
-          unless current.kind.constant?
-            @session.unsupported(current.span, "method block Proc types require relative Path inputs")
-          end
-          input = parse_relative_path!("method block Proc input")
+          input = @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
           input_refs << input
           current = token_after_gap!(@session.span_for(input).end_byte, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
           break if current.kind.proc_arrow?
-          @session.unsupported(current.span, "composed method block Proc input types are outside the measured Path-only slice") if outside_path_continuation?(current)
+          @session.unsupported(current.span, "method block Proc input continuation is outside the measured type slice") if unsupported_type_continuation?(current)
           if input_refs.size == 1 && current.kind.right_paren?
             @session.unsupported(current.span, "bare method block type restrictions without '->' are outside the measured Proc notation slice")
           end
@@ -108,7 +106,7 @@ module AdamasV2
           if input_refs.size == 1 && current.kind.right_paren?
             @session.unsupported(current.span, "bare method block type restrictions with a trailing comma are outside the measured Proc notation slice")
           end
-          unless current.kind.constant?
+          if current.kind.proc_arrow?
             @session.reject(current.span, ParseIssueCode::ExpectedExpression, "expected a Proc input after ','")
           end
         end
@@ -125,11 +123,10 @@ module AdamasV2
       output_ref : NodeRef? = nil
       if following
         token = following.as?(ParseToken)
-        if token && token.kind.constant?
+        if token && token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
           unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
             @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
           end
-          output_ref = parse_relative_path!("method block Proc output")
         elsif token && token.kind.underscore?
           unless name.nil? && input_refs.empty?
             @session.unsupported(token.span, "wildcard Proc output is supported only for anonymous zero-input method block formals")
@@ -139,14 +136,13 @@ module AdamasV2
           end
           @session.consume_item
           output_ref = @session.append(SyntaxNodeKind::WildcardType, token.span)
-        elsif token && token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
-          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
-            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
-          end
-        elsif following.as?(ParseTrivia).try(&.kind.newline?) || (token && outside_path_continuation?(token))
-          @session.unsupported(following.span, "composed method block Proc output types are outside the measured Path-only slice")
+        elsif following.as?(ParseTrivia).try(&.kind.newline?)
+          @session.unsupported(following.span, "multiline method block Proc syntax is outside the measured header layout")
         else
-          @session.reject(following.span, ParseIssueCode::UnexpectedToken, "expected a relative Path Proc output or the end of the method block type")
+          unless token && gap_valid?(arrow.span.end_byte, token.span.start_byte)
+            @session.unsupported(following.span, "method block Proc output layout is outside the measured slice")
+          end
+          output_ref = @expressions.parse_type("method block Proc output", StatementContext::MethodBody)
         end
       else
         @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block Proc type")
@@ -160,12 +156,12 @@ module AdamasV2
             unless gap_valid?(output_end, trailing_token.span.start_byte)
               @session.unsupported(trailing_token.span, "method block Proc output layout is outside the measured slice")
             end
-            if outside_path_continuation?(trailing_token)
-              @session.unsupported(trailing_token.span, "composed method block Proc output types are outside the measured Path-only slice")
+            if unsupported_type_continuation?(trailing_token)
+              @session.unsupported(trailing_token.span, "method block Proc output continuation is outside the measured type slice")
             end
           elsif trailing.as?(ParseTrivia).try(&.kind.newline?)
-            output = output_ref.try { |ref| @session.node_for(ref) }
-            unless output && output.kind.path? && gap_valid?(output_end, trailing.span.start_byte) &&
+            output_node = output_ref.try { |ref| @session.node_for(ref) }
+            unless output_node && output_node.kind.common_type_root? && gap_valid?(output_end, trailing.span.start_byte) &&
                    trailing.span.end_byte == trailing.span.start_byte + 1 &&
                    @session.revision.byte_at(trailing.span.start_byte) == 0x0a_u8
               @session.unsupported(trailing.span, "multiline method block Proc syntax is outside the measured header layout")
@@ -201,15 +197,6 @@ module AdamasV2
       {formal, name.try(&.value), proc_type}
     end
 
-    private def parse_relative_path!(description : String) : NodeRef
-      ref = PathParser.new(@session).parse(description)
-      node = @session.node_for(ref)
-      unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
-        @session.unsupported(node.span, "#{description} must be one relative Path segment")
-      end
-      ref
-    end
-
     private def token_after_gap!(start_byte : Int64, message : String, code : ParseIssueCode) : ParseToken
       @session.skip_horizontal_and_comments
       item = @session.current_item
@@ -238,7 +225,7 @@ module AdamasV2
       true
     end
 
-    private def outside_path_continuation?(token : ParseToken) : Bool
+    private def unsupported_type_continuation?(token : ParseToken) : Bool
       token.kind.in?(LexTokenKind::Question, LexTokenKind::Pipe, LexTokenKind::LeftParen,
         LexTokenKind::DoubleColon, LexTokenKind::Dot)
     end

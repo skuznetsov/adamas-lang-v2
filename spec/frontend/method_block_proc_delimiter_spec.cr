@@ -156,6 +156,51 @@ describe "LF after a method block Proc output" do
     end
   end
 
+  it "keeps a recursive GenericType Proc output before the LF signature close" do
+    source = "class CallbackHost\n def invoke(&callback : -> Array(NodeRef)\n) : Int32\n  callback\n end\nend\n"
+    tree = method_block_proc_delimiter_tree(source, "composed-proc-output-lf-close")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
+    method.children.size.should eq(2)
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(2)
+
+    formal = tree.resolve(signature.children.first)
+    formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+    formal.name.should eq("callback")
+    proc_type = tree.resolve(formal.children.first)
+    proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+    inputs = tree.resolve(proc_type.children.first)
+    inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+    inputs.children.should be_empty
+    inputs.span.start_byte.should eq(proc_type.header_span.not_nil!.start_byte)
+    inputs.span.end_byte.should eq(proc_type.header_span.not_nil!.start_byte)
+
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    method_block_proc_delimiter_source(tree, output.span).should eq("Array(NodeRef)")
+    output_children = output.children.map { |ref| tree.resolve(ref) }
+    output_children.size.should eq(2)
+    output_children.first.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_block_proc_delimiter_source(tree, output_children.first.span).should eq("Array")
+    output_children.last.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_block_proc_delimiter_source(tree, output_children.last.span).should eq("NodeRef")
+    formal.span.end_byte.should eq(output.span.end_byte)
+    proc_type.span.end_byte.should eq(output.span.end_byte)
+    tree.revision.byte_at(output.span.end_byte).should eq('\n'.ord.to_u8)
+    tree.revision.byte_at(output.span.end_byte + 1).should eq(')'.ord.to_u8)
+
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_block_proc_delimiter_source(tree, result_type.span).should eq("Int32")
+    method_block_proc_delimiter_source(tree, signature.span).should eq("(&callback : -> Array(NodeRef)\n) : Int32")
+    signature.span.end_byte.should eq(result_type.span.end_byte)
+    body = tree.resolve(method.children.last)
+    callback_use = tree.resolve(body.children.first)
+    callback_use.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    callback_use.name.should eq("callback")
+  end
+
   it "keeps LF refusal controls for wildcard, omitted, and untyped ordinary inputs" do
     method_block_proc_delimiter_unsupported(
       "class CallbackHost\n def invoke(& : -> _\n) : Int32\n  1\n end\nend\n",
@@ -204,10 +249,6 @@ describe "LF after a method block Proc output" do
       "class CallbackHost\n def invoke(&callback : ->\nNodeRef) : Int32\n  callback\n end\nend\n",
       "newline-inside-proc-type"
     )
-    method_block_proc_delimiter_unsupported(
-      "class CallbackHost\n def invoke(&callback : -> Array(NodeRef)\n) : Int32\n  callback\n end\nend\n",
-      "composed-proc-output"
-    )
   end
 
   it "rejects formal, Proc, and signature spans that absorb or omit delimiters" do
@@ -240,7 +281,7 @@ describe "LF after a method block Proc output" do
         end
       end
     end
-    proc_error.message.should eq("ProcType requires ordered Path inputs, an exact arrow, and a measured optional Path or zero-input WildcardType output")
+    proc_error.message.should eq("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or zero-input WildcardType output")
 
     signature_before_close = AdamasV2::SourceSpan.new(tree.revision, signature.span.start_byte, close_byte)
     before_close_error = expect_raises(ArgumentError) do

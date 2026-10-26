@@ -195,8 +195,7 @@ module AdamasV2
     end
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::NilableType, SyntaxNodeKind::GenericType,
-        SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TypeOf)
+      kind.common_type_root?
     end
 
     private def property_visibility_call?(node : SyntaxNode) : Bool

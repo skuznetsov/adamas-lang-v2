@@ -289,7 +289,7 @@ module AdamasV2
     private def parse_block_parameter(ampersand : ParseToken) : DefinitionParameterParts
       @session.unsupported(ampersand.span, "typed block parameters after a keyword-only separator are outside the measured slice") if @has_keyword_separator
       @session.reject(ampersand.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if @has_block_parameter
-      formal, name, restriction = MethodBlockParameterParser.new(@session).parse!(ampersand)
+      formal, name, restriction = MethodBlockParameterParser.new(@session, @expressions).parse!(ampersand)
       if name && @names.includes?(name)
         @session.reject(@session.span_for(formal), ParseIssueCode::UnexpectedToken, "duplicate method parameter #{name}")
       end
