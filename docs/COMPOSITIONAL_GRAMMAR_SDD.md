@@ -728,6 +728,24 @@ focused and capture evidence and require those checks again. This syntax
 contract does not establish type resolution, inference, specialization, macro
 expansion, native execution, or bootstrap.
 
+**VERIFIED within parser, source-shape, binding, and consumer-refusal scope:
+type-headed collection expressions.** `CustomCollectionLiteral` has ordered
+children `[head, brace_body]`: the source-owned head is `Path` or `GenericType`
+in child 0 only, and the existing `TupleLiteral` or `NonemptyHashLiteral`
+retains ownership of braces and values. The wrapper spans head through body;
+only horizontal layout separates the head from the body opener. Validation
+checks exact child roles, source geometry, and neutral metadata, delegating
+brace contents to the existing body delimiter index. Binding visits the head,
+including `typeof` operands, and body values. Semantic/native consumers and
+frozen V4/V5 projections remain fail-closed for the whole form; this does not
+add value semantics, type inference, container execution, or serialization.
+See [array](../spec/frontend/nonempty_array_expression_spec.cr),
+[hash](../spec/frontend/nonempty_hash_expression_spec.cr),
+[native refusal](../spec/native/nonempty_hash_expression_guard_spec.cr), and
+[V4/V5 refusal](../spec/frontend/nonempty_array_candidate_wire_guard_spec.cr)
+guards; the [current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26)
+records the bounded source census.
+
 ## Shared `typeof` grammar
 
 Status: **VERIFIED within the focused syntax, source-ownership, binding, and

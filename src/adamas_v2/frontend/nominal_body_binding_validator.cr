@@ -65,8 +65,8 @@ module AdamasV2
         else
           node.children.each { |child| walk_top_level(node_for(child)) }
         end
-      when .method_def?, .method_body?, .parameter_default?, .proc_literal?, .proc_literal_body?, .block?
-        # Root-local declarations and callback scopes do not export bindings.
+      when .method_def?, .method_body?, .function_def?, .parameter_default?, .proc_literal?, .proc_literal_body?, .block?
+        # Callable bodies and callback scopes keep their own binding environments.
       when .macro_def?
         # Macro bodies are compile-time templates and do not participate in
         # the surrounding nominal body's local-binding environment.
@@ -204,6 +204,12 @@ module AdamasV2
         with_copied_bindings do
           node.children.each { |child| walk_expression(node_for(child), macro_names) }
         end
+      when .custom_collection_literal?
+        unless node.children.size == 2
+          raise ArgumentError.new("nominal binding: CustomCollectionLiteral requires type head and brace body")
+        end
+        walk_type_syntax(node_for(node.children[0]), macro_names)
+        walk_expression(node_for(node.children[1]), macro_names)
       when .assign?
         process_assignment(node, first_child(node), macro_names)
       when .op_assign?

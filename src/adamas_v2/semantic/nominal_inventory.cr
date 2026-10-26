@@ -801,6 +801,7 @@ module AdamasV2
         SyntaxNodeKind::RescueTypeList,
         SyntaxNodeKind::RangeLiteral,
         SyntaxNodeKind::TupleLiteral,
+        SyntaxNodeKind::CustomCollectionLiteral,
         SyntaxNodeKind::GenericApplication,
         SyntaxNodeKind::MethodBlockParameter,
         SyntaxNodeKind::ProcType,

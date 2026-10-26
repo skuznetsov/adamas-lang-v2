@@ -7,6 +7,7 @@ private def nonempty_array_wire_attempt(
   source : String,
   label : String,
   candidate_schema_id : String?,
+  schema_sha256 : String = "f" * 64,
 ) : {AdamasV2::ParseResult, CandidateSourceClosureTree::SerializedMember, JSON::Any}
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("nonempty-array-wire", "mem://nonempty-array-wire/#{label}", "root"),
@@ -14,7 +15,7 @@ private def nonempty_array_wire_attempt(
   )
   result = AdamasV2::Parser.new(revision).parse
   identity = CandidateSourceClosureTree::CaptureIdentity.new(
-    "a" * 64, "b" * 64, "c" * 40, "1.21.1", "d" * 40, "e" * 40, "f" * 64,
+    "a" * 64, "b" * 64, "c" * 40, "1.21.1", "d" * 40, "e" * 40, schema_sha256,
     candidate_schema_id
   )
   member = CandidateSourceClosureTree::Member.new(
@@ -93,5 +94,68 @@ describe "nonempty array candidate wire boundary" do
       type_segment.as_h["kind"].as_s.should eq("PathSegment")
       type_segment.as_h["name"].as_s.should eq("Int32")
     end
+  end
+
+  it "rejects type-headed collection wrappers as whole V4 and V5 projections" do
+    schemas = [] of Tuple(String, String?)
+    schemas << {"V4", nil.as(String?)}
+    schemas << {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)}
+
+    forms = [
+      {"hash", "Hash{1 => 2}\n"},
+    ]
+
+    schemas.each do |schema_label, schema_id|
+      forms.each do |form_label, source|
+        result, serialized, document = nonempty_array_wire_attempt(
+          source,
+          "#{schema_label.downcase}-custom-collection-#{form_label}",
+          schema_id
+        )
+        result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+        serialized.parse_status.should eq("Complete")
+        serialized.projection_status.should eq("Rejected")
+        document.as_h["projection"].as_h["status"].as_s.should eq("Rejected")
+        document.as_h["tree"].raw.should be_nil
+      end
+    end
+
+    tuple_source = "Set{1, 2}\n"
+    tuple_schemas = [
+      {"V4", nil.as(String?)},
+      {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)},
+    ]
+    tuple_schemas.each do |schema_label, schema_id|
+      error = expect_raises(CandidateSourceClosureTree::ProjectionRejected) do
+        nonempty_array_wire_attempt(
+          tuple_source,
+          "#{schema_label.downcase}-custom-collection-tuple-no-successor-map",
+          schema_id
+        )
+      end
+      error.message.should eq(CandidateSourceClosureTree::MemberSerializer::TUPLE_LITERAL_GUARD_MESSAGE)
+    end
+
+    tuple_result, tuple_serialized, tuple_document = nonempty_array_wire_attempt(
+      tuple_source,
+      "v5-custom-collection-tuple-successor-map",
+      CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID,
+      CandidateSourceClosureTree::MemberSerializer::TUPLE_LITERAL_SUCCESSOR_SCHEMA_SHA256.not_nil!
+    )
+    tuple_result.status.should eq(AdamasV2::ParseStatus::Complete), tuple_result.issue.try(&.message)
+    tuple_serialized.parse_status.should eq("Complete")
+    tuple_serialized.projection_status.should eq("Rejected")
+    tuple_projection = tuple_document.as_h["projection"].as_h
+    tuple_projection["status"].as_s.should eq("Rejected")
+    tuple_issue = tuple_projection["issue"].as_h
+    tuple_issue["code"].as_s.should eq("InvalidCandidateTree")
+    tuple_issue["message"].as_s.should eq("syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain")
+    tuple_document.as_h["tree"].raw.should be_nil
+
+    tuple_tree = tuple_result.tree.not_nil!
+    custom_collection = tuple_tree.nodes.find(&.kind.custom_collection_literal?).not_nil!
+    custom_collection.children.size.should eq(2)
+    tuple_tree.resolve(custom_collection.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tuple_tree.resolve(custom_collection.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
   end
 end

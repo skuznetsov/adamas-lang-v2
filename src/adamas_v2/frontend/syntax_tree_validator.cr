@@ -429,6 +429,8 @@ module AdamasV2
         slot >= 0
       when .tuple_type?
         common_type_root_child?(owner.children, slot)
+      when .custom_collection_literal?
+        owner.children.size == 2 && slot == 0 && common_type_root_child?(owner.children, slot)
       when .generic_type?
         slot > 0
       when .named_type_argument?

@@ -887,6 +887,16 @@ module AdamasV2
       skip_complete_syntax_trivia(separator + 1, closing) == closing
     end
 
+    def valid_custom_collection_literal_layout?(
+      node : SyntaxNode,
+      head : SyntaxNode,
+      body : SyntaxNode,
+    ) : Bool
+      node.span.start_byte == head.span.start_byte && node.span.end_byte == body.span.end_byte &&
+        head.span.end_byte <= body.span.start_byte &&
+        skip_horizontal_only(head.span.end_byte, body.span.start_byte) == body.span.start_byte
+    end
+
     def valid_parameter_default_layout?(wrapper_span : SourceSpan, expression_span : SourceSpan) : Bool
       return false unless wrapper_span.start_byte < expression_span.start_byte &&
                           wrapper_span.end_byte == expression_span.end_byte &&

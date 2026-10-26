@@ -9,11 +9,15 @@ module AdamasV2
     def initialize(@session : ParseSession, @types : TypeParser)
     end
 
-    def after_path(base : NodeRef) : NodeRef
+    def after_path(
+      base : NodeRef,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
       opener = @session.peek_after_ignored(0).as?(ParseToken)
       return base unless opener && opener.kind.left_paren?
 
-      @types.parse_value_application(base)
+      @types.parse_expression_path_application(base, context, expression_parse_context)
     end
   end
 end

@@ -628,6 +628,18 @@ module AdamasV2
                                 child && (child.kind.path? || child.kind.generic_type? || child.kind.union_type? ||
                                 child.kind.nilable_type? || child.kind.grouped_type? || child.kind.tuple_type?)
                               end
+        when .custom_collection_literal?
+          return false unless node.children.size == 2
+          head = resolve_ref(node.children[0])
+          body = resolve_ref(node.children[1])
+          return false unless head && body && head.ref == node.children[0] && body.ref == node.children[1] &&
+                              head.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType) &&
+                              body.kind.in?(SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyHashLiteral)
+          # The type head is authenticated in a type slot by the shared tree
+          # validators and binding replay. Proc expression ownership follows
+          # only the brace body's ordered value expressions, not its literal
+          # wrapper as an expression node.
+          body.children.each { |child| pending << child }
         when .call?
           return false unless admitted_body_call?(node)
           if form = node.call_form

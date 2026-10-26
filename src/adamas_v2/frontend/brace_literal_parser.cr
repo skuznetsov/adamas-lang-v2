@@ -18,6 +18,7 @@ module AdamasV2
       opening : ParseToken,
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
+      type_headed_collection : Bool = false,
     ) : NodeRef
       unless opening.kind.left_brace?
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '{' before brace literal")
@@ -33,8 +34,8 @@ module AdamasV2
             @session.consume_item
             skip_newlines!
             @session.skip_horizontal_and_comments
-            first = parse_element(context, expression_parse_context)
-            dispatch_after_first(opening, first, context, expression_parse_context)
+            first = parse_element(context, expression_parse_context, type_headed_collection)
+            dispatch_after_first(opening, first, context, expression_parse_context, type_headed_collection)
           end
         end
       end
@@ -45,6 +46,7 @@ module AdamasV2
       first : NodeRef,
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
+      type_headed_collection : Bool,
     ) : NodeRef
       item = @session.current_item
       if trivia = item.as?(ParseTrivia)
@@ -65,19 +67,35 @@ module AdamasV2
       end
 
       if token.kind.fat_arrow?
-        return @hashes.parse_after_first(opening, first, context, expression_parse_context)
+        return @hashes.parse_after_first(
+          opening,
+          first,
+          context,
+          expression_parse_context,
+          type_headed_collection: type_headed_collection
+        )
       end
       if token.kind.colon?
+        if type_headed_collection
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "named tuple syntax is invalid in a type-headed collection literal")
+        end
         @session.unsupported(token.span, "named tuples are outside the ordinary brace-literal slice")
       end
 
       @tuples.parse_after_first(opening, first, context, expression_parse_context)
     end
 
-    private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
+    private def parse_element(
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+      type_headed_collection : Bool,
+    ) : NodeRef
       if token = @session.current_token
-        reject_adjacent_named_tuple_label!(token)
+        reject_adjacent_named_tuple_label!(token, type_headed_collection)
         if token.kind.right_brace?
+          if type_headed_collection
+            @session.reject(token.span, ParseIssueCode::ExpectedExpression, "type-headed collection literals require a nonempty brace body")
+          end
           @session.unsupported(token.span, "empty ordinary braces are outside the nonempty brace-literal slice")
         end
         if token.kind.star?
@@ -88,7 +106,7 @@ module AdamasV2
       @parse_expression.call(context, expression_parse_context)
     end
 
-    private def reject_adjacent_named_tuple_label!(key : ParseToken) : Nil
+    private def reject_adjacent_named_tuple_label!(key : ParseToken, type_headed_collection : Bool) : Nil
       return unless key.kind.identifier? || key.kind.constant?
 
       colon_start = key.span.end_byte
@@ -100,10 +118,14 @@ module AdamasV2
         return
       end
 
-      @session.unsupported(
-        @session.source_span(colon_start, colon_end),
-        "named tuples are outside the ordinary brace-literal slice"
-      )
+      if type_headed_collection
+        @session.reject(
+          @session.source_span(colon_start, colon_end),
+          ParseIssueCode::UnexpectedToken,
+          "named tuple syntax is invalid in a type-headed collection literal"
+        )
+      end
+      @session.unsupported(@session.source_span(colon_start, colon_end), "named tuples are outside the ordinary brace-literal slice")
     end
 
     private def skip_newlines! : Nil

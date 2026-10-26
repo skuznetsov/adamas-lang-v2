@@ -15,7 +15,7 @@ module AdamasV2
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral,
         SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
-        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
+        SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::CustomCollectionLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
         SyntaxNodeKind::PointerOf, SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,

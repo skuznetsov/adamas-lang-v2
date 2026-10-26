@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def nonempty_array_parse(
   source : String,
@@ -774,4 +775,216 @@ describe "ordinary nonempty array literal elements" do
     splat_source = "class NonemptyArrayUnsupportedProbe\n  def value(items : Array)\n    [*items]\n  end\nend\n"
     nonempty_array_expect_unsupported(splat_source, "splat-elements")
   end
+end
+
+describe "type-headed collection literals" do
+  it "keeps a Set head and brace tuple body in one source-owned literal" do
+    source = "Set{1, 2}\n"
+    revision, result = nonempty_array_parse(source, "type-headed-set-red")
+    tree = nonempty_array_complete!(result, "type-headed Set literal")
+    literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+
+    literal.children.size.should eq(2)
+    head = tree.resolve(literal.children[0])
+    body = tree.resolve(literal.children[1])
+    head.kind.to_s.should eq("Path")
+    nonempty_array_text(revision, head.span).should eq("Set")
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
+    nonempty_array_text(revision, literal.span).should eq("Set{1, 2}")
+    nonempty_array_text(revision, body.span).should eq("{1, 2}")
+    body.children.map { |ref| nonempty_array_text(revision, tree.resolve(ref).span) }.should eq(["1", "2"] of String)
+  end
+
+  it "composes qualified and generic heads with nested brace tuple values" do
+    source = "::Set(Int32){1, 2,}\nCrystal::Set(Array(Int32)){factory(1), 2 + 3}\nSet {4, 5}\n"
+    revision, result = nonempty_array_parse(source, "type-headed-array-composition")
+    tree = nonempty_array_complete!(result, "type-headed array composition")
+
+    cases = [
+      {"::Set(Int32){1, 2,}", "::Set(Int32)", ["1", "2"] of String},
+      {"Crystal::Set(Array(Int32)){factory(1), 2 + 3}", "Crystal::Set(Array(Int32))", ["factory(1)", "2 + 3"] of String},
+      {"Set {4, 5}", "Set", ["4", "5"] of String},
+    ]
+    cases.each do |literal_source, head_source, element_sources|
+      literal = tree.nodes.find do |node|
+        node.kind.to_s == "CustomCollectionLiteral" && nonempty_array_text(revision, node.span) == literal_source
+      end.not_nil!
+      literal.children.size.should eq(2)
+      literal.span.validate_for!(revision)
+      nonempty_array_text(revision, literal.span).should eq(literal_source)
+
+      head = tree.resolve(literal.children[0])
+      head.kind.to_s.should eq(head_source == "Set" ? "Path" : "GenericType")
+      nonempty_array_text(revision, head.span).should eq(head_source)
+      unless head_source == "Set"
+        head_base = tree.resolve(head.children.first)
+        head_base.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        head_base.path_is_absolute.should eq(head_source.starts_with?("::"))
+      end
+      body = tree.resolve(literal.children[1])
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
+      nonempty_array_text(revision, body.span).should eq(literal_source[literal_source.index('{').not_nil!..])
+      body.children.map { |ref| nonempty_array_text(revision, tree.resolve(ref).span) }.should eq(element_sources)
+    end
+
+    nested = tree.nodes.find do |node|
+      node.kind.to_s == "CustomCollectionLiteral" &&
+        nonempty_array_text(revision, node.span) == "Crystal::Set(Array(Int32)){factory(1), 2 + 3}"
+    end.not_nil!
+    body = tree.resolve(nested.children[1])
+    tree.resolve(body.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    tree.resolve(body.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+  end
+
+  it "keeps ordinary calls and tuples outside the type-headed literal wrapper" do
+    source = "build {1}\n{2, 3}\nSet\n{4, 5}\nSet # comment before a separate tuple\n{6, 7}\n"
+    revision, result = nonempty_array_parse(source, "type-headed-array-controls")
+    tree = nonempty_array_complete!(result, "type-headed array controls")
+
+    tree.nodes.count { |node| node.kind.to_s == "CustomCollectionLiteral" }.should eq(0)
+    call_block = tree.nodes.find do |node|
+      node.kind.call_with_block? && nonempty_array_text(revision, node.span) == "build {1}"
+    end.not_nil!
+    tuple = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::TupleLiteral && nonempty_array_text(revision, node.span) == "{2, 3}"
+    end.not_nil!
+    call_block.children.size.should be >= 2
+    tuple.children.size.should eq(2)
+    separated_tuple = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::TupleLiteral && nonempty_array_text(revision, node.span) == "{4, 5}"
+    end.not_nil!
+    separated_tuple.children.size.should eq(2)
+    commented_tuple = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::TupleLiteral && nonempty_array_text(revision, node.span) == "{6, 7}"
+    end.not_nil!
+    commented_tuple.children.size.should eq(2)
+
+    nonempty_array_expect_unsupported("::Set(Int32)\n", "absolute standalone generic value")
+  end
+
+  it "rejects empty, named-tuple, and typed-of custom array forms without a tree" do
+    {
+      {"empty", "Set{}\n"},
+      {"named-tuple", "Foo{key: value}\n"},
+      {"typed-of", "Set{1, 2} of Int32\n"},
+      {"missing-close", "Set{1, 2\n"},
+    }.each do |label, source|
+      _revision, result = nonempty_array_parse(source, "type-headed-array-rejected-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
+    end
+  end
+
+  it "authenticates custom literal child order and exact outer span" do
+    source = "Set{1, 2}\n"
+    revision, result = nonempty_array_parse(source, "type-headed-array-layout")
+    tree = nonempty_array_complete!(result, "type-headed array layout")
+    literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+    head = tree.resolve(literal.children[0])
+    body = tree.resolve(literal.children[1])
+
+    SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-array-identity") { |node| node }
+    wrong_order = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-array-order") do |node|
+        node.ref == literal.ref ? nonempty_array_copy(node, children: [body.ref, head.ref]) : node
+      end
+    end
+    wrong_order.message.not_nil!.should_not be_empty
+
+    invalid_layout = AdamasV2::MultiAssignmentLayout.new(2, head.span)
+    metadata = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-array-metadata") do |node|
+        node.ref == literal.ref ? nonempty_array_copy(node, multi_assignment_layout: invalid_layout) : node
+      end
+    end
+    metadata.message.not_nil!.should contain("MultiAssign layout: only MultiAssign may carry assignment layout metadata")
+
+    clipped = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-array-span") do |node|
+        if node.ref == literal.ref
+          nonempty_array_copy(node, span: head.span)
+        else
+          node
+        end
+      end
+    end
+    clipped.message.not_nil!.should_not be_empty
+  end
+
+  it "preserves method and Proc local bindings through a custom type head" do
+    cases = [
+      {"method", "class CustomArrayTypeOfProbe\n  def value(seed : Int32)\n    Set(typeof(seed)){seed}\n  end\nend\n"},
+      {"proc", "class CustomArrayProcTypeOfProbe\n  def value(seed : Int32)\n    -> { Set(typeof(seed)){seed} }\n  end\nend\n"},
+      {"proc-hash", "class CustomHashProcTypeOfProbe\n  def value(seed : Int32)\n    -> { Hash(typeof(seed), Int32){seed => seed} }\n  end\nend\n"},
+      {"free-function-call-argument", "def custom_collection_value(seed : Int32) : Set(Int32)\n  consume(value: Set(typeof(seed)){seed})\nend\n"},
+    ]
+    cases.each do |label, source|
+      revision, result = nonempty_array_parse(source, "custom-array-typeof-#{label}")
+      tree = nonempty_array_complete!(result, "custom array TypeOf #{label}")
+      literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+      head = tree.resolve(literal.children[0])
+      head.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      typeof_node = tree.nodes.find do |node|
+        node.kind == AdamasV2::SyntaxNodeKind::TypeOf && head.children.includes?(node.ref)
+      end.not_nil!
+      operand = tree.resolve(typeof_node.children.last)
+      operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+      operand.name.should eq("seed"), label
+      body = tree.resolve(literal.children[1])
+      value = tree.resolve(body.children.first)
+      value.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+      value.name.should eq("seed"), label
+
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-array-typeof-identity-#{label}") { |node| node }
+      forged = expect_raises(ArgumentError) do
+        SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-array-typeof-forgery-#{label}") do |node|
+          if node.ref == operand.ref
+            nonempty_array_copy(
+              node,
+              kind: AdamasV2::SyntaxNodeKind::Call,
+              call_form: AdamasV2::CallForm::Implicit,
+              name_span: node.span
+            )
+          else
+            node
+          end
+        end
+      end
+      forged.message.not_nil!.should contain("bound local seed")
+    end
+  end
+end
+
+private def nonempty_array_copy(
+  node : AdamasV2::SyntaxNode,
+  span : AdamasV2::SourceSpan = node.span,
+  children : Array(AdamasV2::NodeRef) = node.children,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
+  call_form : AdamasV2::CallForm? = node.call_form,
+  name_span : AdamasV2::SourceSpan? = node.name_span,
+  multi_assignment_layout : AdamasV2::MultiAssignmentLayout? = node.multi_assignment_layout,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    kind,
+    span,
+    node.name,
+    node.value,
+    children,
+    call_form,
+    name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span,
+    multi_assignment_layout,
+    external_parameter_name: node.external_parameter_name,
+    float_literal: node.float_literal
+  )
 end

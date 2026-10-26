@@ -174,14 +174,25 @@ describe "empty explicitly typed array atom" do
     end
   end
 
-  it "does not grant bare-empty or named array forms" do
-    sources = {
-      {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
-      {"class Probe\n  def value\n    Array(Int32) { 3, 4 }\n  end\nend\n", "named-array"},
-    }
-    sources.each do |source, label|
-      empty_typed_array_expect_unsupported(source, label)
-    end
+  it "keeps bare-empty arrays outside the explicitly typed array slice" do
+    empty_typed_array_expect_unsupported("class Probe\n  def value\n    []\n  end\nend\n", "bare-empty")
+  end
+
+  it "publishes a type-headed collection literal with its ordered tuple body" do
+    source = "class Probe\n  def value\n    Array(Int32) { 3, 4 }\n  end\nend\n"
+    revision, result = empty_typed_array_parse(source, "type-headed-collection")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+    literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+    literal.span.validate_for!(revision)
+    empty_typed_array_text(revision, literal.span).should eq("Array(Int32) { 3, 4 }")
+    literal.children.size.should eq(2)
+    head = tree.resolve(literal.children[0])
+    head.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    body = tree.resolve(literal.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
+    body.children.map { |ref| empty_typed_array_text(revision, tree.resolve(ref).span) }.should eq(["3", "4"] of String)
   end
 
   it "publishes recursive type children in the existing empty-array source shape" do

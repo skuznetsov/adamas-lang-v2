@@ -15,6 +15,7 @@ module AdamasV2
       first_key : NodeRef,
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
+      type_headed_collection : Bool = false,
     ) : NodeRef
       children = [first_key]
       later_key = false
@@ -25,6 +26,13 @@ module AdamasV2
         skip_newlines! if later_key
         arrow = current_token
         unless arrow.kind.fat_arrow?
+          if type_headed_collection && later_key
+            @session.reject(
+              arrow.span,
+              ParseIssueCode::UnexpectedToken,
+              "expected '=>' after a type-headed collection hash key"
+            )
+          end
           if arrow.kind.colon?
             @session.unsupported(arrow.span, "named tuples are outside the ordinary hash-literal slice")
           end

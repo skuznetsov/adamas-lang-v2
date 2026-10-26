@@ -75,14 +75,13 @@ module AdamasV2
 
     # Value expressions retain a distinct root kind while sharing recursive
     # type-argument syntax.
-    def parse_value_application(base : NodeRef) : NodeRef
-      with_typeof_context(nil, nil) do
+    def parse_expression_path_application(
+      base : NodeRef,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
+      with_typeof_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          base_node = @session.node_for(base)
-          unless base_node.kind.path? && !base_node.path_is_absolute
-            @session.unsupported(base_node.span, "generic value applications require a relative constant Path base")
-          end
-
           opener = @session.current_token
           unless opener && opener.kind.left_paren?
             return base
@@ -97,9 +96,18 @@ module AdamasV2
             )
           end
 
-          parse_generic(base, opener, SyntaxNodeKind::GenericApplication)
+          parse_generic(
+            base,
+            opener,
+            SyntaxNodeKind::GenericApplication,
+            expression_path_candidate: true
+          )
         end
       end
+    end
+
+    def horizontal_gap_fills?(start_byte : Int64, end_byte : Int64) : Bool
+      @layout.skip_horizontal_only(start_byte, end_byte) == end_byte
     end
 
     # IsAPredicate reuses the recursive type productions while keeping the
@@ -380,6 +388,7 @@ module AdamasV2
       opener : ParseToken,
       root_kind : SyntaxNodeKind = SyntaxNodeKind::GenericType,
       is_a_parenthesized : Bool? = nil,
+      expression_path_candidate : Bool = false,
     ) : NodeRef
       @session.with_nesting(opener.span, "generic type") do
         @session.consume_item
@@ -404,7 +413,11 @@ module AdamasV2
 
         closing : ParseToken? = nil
         named_arguments = named_type_argument_ahead?
-        if named_arguments && root_kind.generic_application?
+        if named_arguments && expression_path_candidate
+          key = @session.current_token.not_nil!
+          @session.unsupported(key.span, "named GenericApplication arguments are outside this parser slice")
+        end
+        if named_arguments && root_kind.generic_application? && !expression_path_candidate
           key = @session.current_token.not_nil!
           @session.unsupported(key.span, "named GenericApplication arguments are outside this parser slice")
         end
@@ -485,13 +498,31 @@ module AdamasV2
 
         close = closing.not_nil!
         base_span = @session.span_for(base)
+        selected_root_kind = root_kind
+        if expression_path_candidate
+          if custom_collection_body_follows?(close)
+            selected_root_kind = SyntaxNodeKind::GenericType
+          else
+            base_node = @session.node_for(base)
+            unless base_node.kind.path? && !base_node.path_is_absolute
+              @session.unsupported(base_node.span, "generic value applications require a relative constant Path base")
+            end
+          end
+        end
         ref = @session.append(
-          root_kind,
+          selected_root_kind,
           @session.source_span(base_span.start_byte, close.span.end_byte),
           children: children
         )
         ref
       end
+    end
+
+    private def custom_collection_body_follows?(close : ParseToken) : Bool
+      following = @session.peek_after_ignored(0).as?(ParseToken)
+      return false unless following && following.kind.left_brace?
+
+      horizontal_gap_fills?(close.span.end_byte, following.span.start_byte)
     end
 
     private def skip_generic_trivia(is_a_parenthesized : Bool?) : Nil

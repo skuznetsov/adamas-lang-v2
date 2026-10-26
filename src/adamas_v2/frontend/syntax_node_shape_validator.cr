@@ -16,6 +16,7 @@ module AdamasV2
     @typed_array_validator : TypedArrayLiteralValidator
     @nonempty_array_validator : NonemptyArrayLiteralValidator
     @nonempty_hash_validator : NonemptyHashLiteralValidator
+    @custom_collection_validator : CustomCollectionLiteralValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @macro_expression_source_shape_validator : MacroExpressionSourceShapeValidator
     @typeof_source_validator : TypeOfSourceValidator
@@ -61,6 +62,7 @@ module AdamasV2
         @nonempty_array_validator,
       )
       @nonempty_hash_validator = NonemptyHashLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
+      @custom_collection_validator = CustomCollectionLiteralValidator.new(revision, layout)
       @expression_validator = SyntaxNodeExpressionValidator.new(
         revision,
         layout,
@@ -116,6 +118,8 @@ module AdamasV2
         @nonempty_array_validator.validate!(input)
       when SyntaxNodeKind::NonemptyHashLiteral
         @nonempty_hash_validator.validate!(input)
+      when SyntaxNodeKind::CustomCollectionLiteral
+        @custom_collection_validator.validate!(input)
       when SyntaxNodeKind::GenericApplication
         @generic_application_validator.validate!(input)
       when SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::ProcType, SyntaxNodeKind::ProcTypeInputs, SyntaxNodeKind::WildcardType

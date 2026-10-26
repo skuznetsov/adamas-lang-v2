@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def nonempty_hash_parse(
   source : String,
@@ -136,4 +137,146 @@ describe "ordinary nonempty hash expressions" do
       result.issue.should_not be_nil, label
     end
   end
+end
+
+describe "type-headed collection literals" do
+  it "keeps a generic Map head separate from its brace hash body" do
+    source = "Map(String, Int32){\"key\" => 1}\n"
+    revision, result = nonempty_hash_parse(source, "type-headed-map-red")
+    tree = nonempty_hash_complete!(result, "type-headed Map literal")
+    literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+
+    literal.children.size.should eq(2)
+    head = tree.resolve(literal.children[0])
+    body = tree.resolve(literal.children[1])
+    head.kind.to_s.should eq("GenericType")
+    nonempty_hash_text(revision, head.span).should eq("Map(String, Int32)")
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyHashLiteral)
+    nonempty_hash_text(revision, literal.span).should eq("Map(String, Int32){\"key\" => 1}")
+    nonempty_hash_text(revision, body.span).should eq("{\"key\" => 1}")
+    nonempty_hash_children!(tree, revision, body, ["\"key\"", "1"] of String)
+  end
+
+  it "composes qualified and nested generic heads with ordered brace hash pairs" do
+    source = "::Map(String, Int32){1 => \"one\",}\nCrystal::Map(String, Array(Int32)) {\"a\" => [1, 2], \"b\" => [3, 4]}\n"
+    revision, result = nonempty_hash_parse(source, "type-headed-map-composition")
+    tree = nonempty_hash_complete!(result, "type-headed Map composition")
+
+    cases = [
+      {"::Map(String, Int32){1 => \"one\",}", "::Map(String, Int32)", ["1", "\"one\""] of String},
+      {"Crystal::Map(String, Array(Int32)) {\"a\" => [1, 2], \"b\" => [3, 4]}", "Crystal::Map(String, Array(Int32))", ["\"a\"", "[1, 2]", "\"b\"", "[3, 4]"] of String},
+    ]
+    cases.each do |literal_source, head_source, element_sources|
+      literal = tree.nodes.find do |node|
+        node.kind.to_s == "CustomCollectionLiteral" && nonempty_hash_text(revision, node.span) == literal_source
+      end.not_nil!
+      literal.children.size.should eq(2)
+      literal.span.validate_for!(revision)
+      nonempty_hash_text(revision, literal.span).should eq(literal_source)
+
+      head = tree.resolve(literal.children[0])
+      head.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+      nonempty_hash_text(revision, head.span).should eq(head_source)
+      head_base = tree.resolve(head.children.first)
+      head_base.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      head_base.path_is_absolute.should eq(head_source.starts_with?("::"))
+      body = tree.resolve(literal.children[1])
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyHashLiteral)
+      nonempty_hash_text(revision, body.span).should eq(literal_source[literal_source.index('{').not_nil!..])
+      nonempty_hash_children!(tree, revision, body, element_sources)
+    end
+  end
+
+  it "keeps ordinary hashes and calls outside the type-headed literal wrapper" do
+    source = "{1 => 2}\nbuild {3}\n"
+    revision, result = nonempty_hash_parse(source, "type-headed-map-controls")
+    tree = nonempty_hash_complete!(result, "type-headed Map controls")
+
+    tree.nodes.count { |node| node.kind.to_s == "CustomCollectionLiteral" }.should eq(0)
+    ordinary = nonempty_hash_node!(tree, revision, "{1 => 2}")
+    nonempty_hash_children!(tree, revision, ordinary, ["1", "2"] of String)
+    call_block = tree.nodes.find do |node|
+      node.kind.call_with_block? && nonempty_hash_text(revision, node.span) == "build {3}"
+    end.not_nil!
+    call_block.children.size.should be >= 2
+  end
+
+  it "rejects empty, named-tuple, mixed, and typed-of custom hash forms without a tree" do
+    {
+      {"empty", "Map{}\n"},
+      {"named-tuple", "Foo{key: 1}\n"},
+      {"mixed", "Map{\"key\" => 1, 2}\n"},
+      {"typed-of", "Map{\"key\" => 1} of String\n"},
+      {"missing-close", "Map{\"key\" => 1\n"},
+    }.each do |label, source|
+      _revision, result = nonempty_hash_parse(source, "type-headed-map-rejected-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
+    end
+  end
+
+  it "authenticates custom literal child order and exact outer span" do
+    source = "Map(String, Int32){\"a\" => 1, \"b\" => 2}\n"
+    revision, result = nonempty_hash_parse(source, "type-headed-map-layout")
+    tree = nonempty_hash_complete!(result, "type-headed Map layout")
+    literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+    head = tree.resolve(literal.children[0])
+    body = tree.resolve(literal.children[1])
+
+    SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-map-identity") { |node| node }
+    wrong_order = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-map-order") do |node|
+        node.ref == literal.ref ? nonempty_hash_copy(node, children: [body.ref, head.ref]) : node
+      end
+    end
+    wrong_order.message.not_nil!.should_not be_empty
+
+    wrong_pairs = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-map-pair-order") do |node|
+        if node.ref == body.ref
+          nonempty_hash_copy(node, children: body.children.reverse)
+        else
+          node
+        end
+      end
+    end
+    wrong_pairs.message.not_nil!.should_not be_empty
+
+    clipped = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "custom-map-span") do |node|
+        node.ref == literal.ref ? nonempty_hash_copy(node, span: head.span) : node
+      end
+    end
+    clipped.message.not_nil!.should_not be_empty
+  end
+end
+
+private def nonempty_hash_copy(
+  node : AdamasV2::SyntaxNode,
+  span : AdamasV2::SourceSpan = node.span,
+  children : Array(AdamasV2::NodeRef) = node.children,
+) : AdamasV2::SyntaxNode
+  AdamasV2::SyntaxNode.new(
+    node.ref,
+    node.kind,
+    span,
+    node.name,
+    node.value,
+    children,
+    node.call_form,
+    node.name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span,
+    node.multi_assignment_layout,
+    external_parameter_name: node.external_parameter_name,
+    float_literal: node.float_literal
+  )
 end

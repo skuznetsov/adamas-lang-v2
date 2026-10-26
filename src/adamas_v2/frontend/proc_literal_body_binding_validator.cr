@@ -685,6 +685,12 @@ module AdamasV2
         with_copied_bindings do
           node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
         end
+      when .custom_collection_literal?
+        unless node.children.size == 2
+          raise ArgumentError.new("#{diagnostic_prefix}CustomCollectionLiteral requires type head and brace body")
+        end
+        walk_proc_type_syntax(node_for(node.children[0]), diagnostic_prefix)
+        walk_proc_expression(node_for(node.children[1]), diagnostic_prefix)
       when .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
         walk_proc_type_syntax(node, diagnostic_prefix)
       when .if?, .unless?

@@ -1005,7 +1005,8 @@ module AdamasV2
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?, .double_colon?
         path = parse_path("expression", yield_before_floor_division: true)
-        @generic_applications.after_path(path)
+        head = @generic_applications.after_path(path, context, expression_parse_context)
+        parse_custom_collection_literal_after(head, context, expression_parse_context)
       when .identifier?, .underscore?
         parse_name_atom(token, context, expression_parse_context)
       when .left_paren?
@@ -1109,6 +1110,39 @@ module AdamasV2
       else
         @session.unsupported(token.span, "method expression token is outside the SourceSpan slice")
       end
+    end
+
+    private def parse_custom_collection_literal_after(
+      head : NodeRef,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
+      head_node = @session.node_for(head)
+      return head unless head_node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType)
+
+      opening = @session.peek_after_ignored(0).as?(ParseToken)
+      return head unless opening && opening.kind.left_brace?
+
+      return head unless @types.horizontal_gap_fills?(head_node.span.end_byte, opening.span.start_byte)
+
+      body = @brace_literals.parse(opening, context, expression_parse_context, type_headed_collection: true)
+      body_node = @session.node_for(body)
+      unless body_node.kind.in?(SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyHashLiteral)
+        @session.unsupported(body_node.span, "custom collection body is outside the shared tuple/hash grammar")
+      end
+
+      if suffix = @session.peek_after_ignored(0).as?(ParseToken)
+        if suffix.kind.keyword? && suffix.value == "of" &&
+           @types.horizontal_gap_fills?(body_node.span.end_byte, suffix.span.start_byte)
+          @session.reject(suffix.span, ParseIssueCode::UnexpectedToken, "type-headed collection literals do not take an 'of' suffix")
+        end
+      end
+
+      @session.append(
+        SyntaxNodeKind::CustomCollectionLiteral,
+        @session.source_span(head_node.span.start_byte, body_node.span.end_byte),
+        children: [head, body]
+      )
     end
 
     private def parse_receiver_postfix(

@@ -387,10 +387,9 @@ describe "empty typed arrays as common expression values" do
     common_array_value_text(revision, array.span).should eq("[1, 2] of Int32")
   end
 
-  it "keeps direct slot-root, bare, and named boundaries intact" do
+  it "keeps direct slot-root and bare boundaries intact" do
     sources = [
       {"class Probe\n  def value\n    []\n  end\nend\n", "bare-empty"},
-      {"class Probe\n  def value\n    Array(Int32) { 1, 2 }\n  end\nend\n", "named-array"},
       {"class Probe\n  @@values = [] of Int32\nend\n", "nominal-class-variable-rhs"},
       {"class Probe\n  @@values = ([] of Int32)\nend\n", "grouped-nominal-class-variable-rhs"},
       {"class Probe\n  property values = [] of Int32\nend\n", "untyped-property-rhs"},
@@ -398,6 +397,21 @@ describe "empty typed arrays as common expression values" do
     sources.each do |source, label|
       common_array_value_expect_tree_free(source, label)
     end
+  end
+
+  it "publishes type-headed collection values as a custom literal with ordered elements" do
+    source = "class Probe\n  def value\n    Array(Int32) { 1, 2 }\n  end\nend\n"
+    revision, tree = common_array_value_expect_complete(source, "type-headed-collection")
+    literal = tree.nodes.find { |node| node.kind.to_s == "CustomCollectionLiteral" }.not_nil!
+    literal.span.validate_for!(revision)
+    common_array_value_text(revision, literal.span).should eq("Array(Int32) { 1, 2 }")
+    literal.children.size.should eq(2)
+    head = tree.resolve(literal.children[0])
+    head.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    common_array_value_text(revision, head.span).should eq("Array(Int32)")
+    body = tree.resolve(literal.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
+    body.children.map { |ref| common_array_value_text(revision, tree.resolve(ref).span) }.should eq(["1", "2"] of String)
   end
 
   it "composes typed arrays within existing property and class-variable expression consumers" do
