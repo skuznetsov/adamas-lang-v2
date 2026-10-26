@@ -537,14 +537,133 @@ describe "typed method block parameters" do
       {"untyped", "class CallbackHost\n def run(&callback) : Int32\n  1\n end\nend\n"},
       {"spaced-marker", "class CallbackHost\n def run(& callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"default", "class CallbackHost\n def run(&callback : -> NodeRef = nil) : Int32\n  1\n end\nend\n"},
-      {"bare-type-restriction", "class CallbackHost\n def run(&callback : NodeRef) : Int32\n  1\n end\nend\n"},
-      {"bare-type-restriction-trailing-comma", "class CallbackHost\n def run(&callback : NodeRef,) : Int32\n  1\n end\nend\n"},
       {"top-level-function-route", "def run(&callback : -> NodeRef) : Int32\n 1\nend\n"},
     ]
 
     sources.each do |label, source|
       typed_method_block_parameter_unsupported(source, label)
     end
+  end
+
+  it "keeps a bare common type restriction as the formal's direct type child" do
+    arrow_source = "class CallbackHost\n def run(&callback : -> NodeRef) : Int32\n  callback\n end\nend\n"
+    arrow_tree = typed_method_block_parameter_tree(arrow_source, "arrow-formal-kind-control")
+    arrow_formal = arrow_tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    arrow_tree.resolve(arrow_formal.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+
+    fixtures = [
+      {
+        "named-path",
+        "class CallbackHost\n def run(&callback : NodeRef) : Int32\n  callback\n end\nend\n",
+        "callback",
+        "NodeRef",
+        AdamasV2::SyntaxNodeKind::Path,
+      },
+      {
+        "anonymous-generic-proc",
+        "class CallbackHost\n def run(& : Proc(Array(Int32), String?)) : Int32\n  callback\n end\nend\n",
+        nil,
+        "Proc(Array(Int32), String?)",
+        AdamasV2::SyntaxNodeKind::GenericType,
+      },
+      {
+        "direct-self-path",
+        "class CallbackHost\n def self.valid?(signature : NodeRef, &node_for : CallbackAlias) : Bool\n  node_for.call(signature)\n end\nend\n",
+        "node_for",
+        "CallbackAlias",
+        AdamasV2::SyntaxNodeKind::Path,
+      },
+      {
+        "protected-self-path",
+        "class CallbackHost\n protected def self.valid?(&node_for : NodeRef) : Bool\n  node_for\n end\nend\n",
+        "node_for",
+        "NodeRef",
+        AdamasV2::SyntaxNodeKind::Path,
+      },
+      {
+        "module-private-self-path",
+        "module CallbackModule\n private def self.valid?(&callback : CallbackAlias) : Bool\n  callback\n end\nend\n",
+        "callback",
+        "CallbackAlias",
+        AdamasV2::SyntaxNodeKind::Path,
+      },
+    ] of Tuple(String, String, String?, String, AdamasV2::SyntaxNodeKind)
+
+    fixtures.each do |label, source, formal_name, expected_type, expected_kind|
+      tree = typed_method_block_parameter_tree(source, "bare-type-#{label}")
+      formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+      formal.name.should eq(formal_name)
+      formal.children.size.should eq(1)
+      formal.header_span.should_not be_nil
+      typed_method_block_parameter_source(tree, formal.header_span.not_nil!).should eq("&")
+      restriction = tree.resolve(formal.children.first)
+      restriction.kind.should eq(expected_kind)
+      typed_method_block_parameter_type_shape(tree, restriction).should eq(expected_type)
+      typed_method_block_parameter_source(tree, restriction.span).should eq(expected_type)
+      formal.span.end_byte.should eq(restriction.span.end_byte)
+      typed_method_block_parameter_source(tree, formal.span).should eq(
+        formal_name ? "&#{formal_name} : #{expected_type}" : "& : #{expected_type}"
+      )
+
+      body_name = formal_name || "callback"
+      body_offset = source.rindex(body_name).not_nil!.to_i64
+      body_reference = tree.nodes.find { |node| node.span.start_byte == body_offset }.not_nil!
+      if formal_name
+        body_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        body_reference.name.should eq(formal_name)
+      else
+        body_reference.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        body_reference.call_form.should eq(AdamasV2::CallForm::Implicit)
+        tree.nodes.any? { |node| node.kind.var? && node.name == body_name }.should be_false
+      end
+
+      if label.includes?("self")
+        method = tree.nodes.find(&.kind.method_def?).not_nil!
+        tree.resolve(method.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+      end
+      if label == "protected-self-path"
+        tree.nodes.find(&.kind.visibility_modifier?).not_nil!.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
+      elsif label == "module-private-self-path"
+        tree.nodes.any?(&.kind.module_def?).should be_true
+        tree.nodes.find(&.kind.visibility_modifier?).not_nil!.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+      end
+    end
+  end
+
+  it "binds a prior formal inside a bare TypeOf restriction and rejects a forged call" do
+    source = "class CallbackHost\n def run(signature : Int32, &node_for : typeof(signature)) : Int32\n  node_for.call(signature)\n end\nend\n"
+    tree = typed_method_block_parameter_tree(source, "bare-typeof-bound-formal")
+    identity = SyntaxTreeMutationHelpers.rebase_reachable(tree, "bare-typeof-valid-rebase") { |node| node }
+    identity.node_count.should eq(tree.node_count)
+
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "run" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    parameters = signature.children.map { |ref| tree.resolve(ref) }
+    ordinary = parameters.find { |node| node.kind.method_parameter? && node.name == "signature" }.not_nil!
+    formal = parameters.find(&.kind.method_block_parameter?).not_nil!
+    formal.children.size.should eq(1)
+    type_of = tree.resolve(formal.children.first)
+    type_of.kind.should eq(AdamasV2::SyntaxNodeKind::TypeOf)
+    typed_method_block_parameter_type_shape(tree, type_of).should eq("typeof(signature)")
+    operand = tree.resolve(type_of.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    operand.name.should eq("signature")
+    operand.span.start_byte.should eq(source.index("typeof(signature)").not_nil!.to_i64 + "typeof(".bytesize)
+    operand.span.end_byte.should eq(operand.span.start_byte + "signature".bytesize)
+    ordinary.span.end_byte.should be < operand.span.start_byte
+    typed_method_block_parameter_source(tree, formal.span).should eq("&node_for : typeof(signature)")
+
+    callback_offset = source.rindex("node_for").not_nil!.to_i64
+    callback_use = tree.nodes.find { |node| node.span.start_byte == callback_offset }.not_nil!
+    callback_use.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    callback_use.name.should eq("node_for")
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "bare-typeof-bound-call-forgery") do |node|
+        node.ref == operand.ref ? typed_method_block_parameter_as_implicit_call(node) : node
+      end
+    end
+    error.message.should eq("Method signature binding: implicit Call for bound local signature must be a Var")
   end
 
   it "admits an anonymous zero-input Proc formal without inventing a body binding" do
@@ -760,6 +879,7 @@ describe "typed method block parameters" do
       {"duplicate-block", "class CallbackHost\n def run(&callback : -> NodeRef, &another : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"ordinary-name-collision", "class CallbackHost\n def run(callback : Int32, &callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"non-final", "class CallbackHost\n def run(&callback : -> NodeRef, value : Int32) : Int32\n  1\n end\nend\n"},
+      {"bare-type-restriction-trailing-comma", "class CallbackHost\n def run(&callback : NodeRef,) : Int32\n  1\n end\nend\n"},
       {"bare-non-final", "class CallbackHost\n def run(&, value : Int32) : Int32\n  value\n end\nend\n"},
       {"bare-trailing-comma", "class CallbackHost\n def run(&,) : Int32\n  1\n end\nend\n"},
       {"bare-multiline-trailing-comma", "class CallbackHost\n def run(\n  &,\n ) : Int32\n  1\n end\nend\n"},

@@ -91,11 +91,25 @@ module AdamasV2
         loop do
           input = @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
           input_refs << input
-          current = token_after_gap!(@session.span_for(input).end_byte, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
+          current = if input_refs.size == 1
+                      token_after_type_gap!(@session.span_for(input).end_byte, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
+                    else
+                      token_after_gap!(@session.span_for(input).end_byte, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
+                    end
           break if current.kind.proc_arrow?
           @session.unsupported(current.span, "method block Proc input continuation is outside the measured type slice") if unsupported_type_continuation?(current)
           if input_refs.size == 1 && current.kind.right_paren?
-            @session.unsupported(current.span, "bare method block type restrictions without '->' are outside the measured Proc notation slice")
+            restriction = input_refs.first
+            restriction_end = @session.span_for(restriction).end_byte
+            formal = @session.append(
+              SyntaxNodeKind::MethodBlockParameter,
+              @session.source_span(ampersand.span.start_byte, restriction_end),
+              name: name.try(&.value),
+              children: [restriction],
+              name_span: name.try(&.span),
+              header_span: ampersand.span
+            )
+            return {formal, name.try(&.value), restriction}
           end
           unless current.kind.comma?
             @session.reject(current.span, ParseIssueCode::UnexpectedToken, "expected ',' or '->' after method block Proc input")
@@ -104,7 +118,7 @@ module AdamasV2
           @session.consume_item
           current = token_after_gap!(comma.span.end_byte, "expected a Proc input after ','", ParseIssueCode::ExpectedExpression)
           if input_refs.size == 1 && current.kind.right_paren?
-            @session.unsupported(current.span, "bare method block type restrictions with a trailing comma are outside the measured Proc notation slice")
+            @session.reject(current.span, ParseIssueCode::UnexpectedToken, "a typed method block parameter cannot have a trailing comma")
           end
           if current.kind.proc_arrow?
             @session.reject(current.span, ParseIssueCode::ExpectedExpression, "expected a Proc input after ','")
@@ -212,6 +226,19 @@ module AdamasV2
         @session.unsupported(@session.source_span(start_byte, token.span.start_byte), "method block Proc syntax must use the admitted header layout")
       end
       token
+    end
+
+    private def token_after_type_gap!(start_byte : Int64, message : String, code : ParseIssueCode) : ParseToken
+      offset = 0
+      while item = @session.raw_item_at(offset)
+        break unless item.is_a?(ParseTrivia)
+        offset += 1
+      end
+      if closing = @session.raw_item_at(offset).as?(ParseToken)
+        return closing if closing.kind.right_paren?
+      end
+
+      token_after_gap!(start_byte, message, code)
     end
 
     private def gap_valid?(start_byte : Int64, end_byte : Int64) : Bool

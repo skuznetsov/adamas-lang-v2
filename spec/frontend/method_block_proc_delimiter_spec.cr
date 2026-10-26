@@ -50,6 +50,55 @@ private def method_block_proc_delimiter_copy_span(
 end
 
 describe "LF after a method block Proc output" do
+  it "keeps a bare common type restriction before the LF signature close" do
+    source = "class CallbackHost\n def invoke(&callback : NodeRef\n) : Int32\n  callback\n end\nend\n"
+    tree = method_block_proc_delimiter_tree(source, "bare-path-restriction-lf-close")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
+    method.children.size.should eq(2)
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+
+    formal = tree.resolve(signature.children.first)
+    formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+    formal.name.should eq("callback")
+    formal.children.size.should eq(1)
+    restriction = tree.resolve(formal.children.first)
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_block_proc_delimiter_source(tree, restriction.span).should eq("NodeRef")
+    method_block_proc_delimiter_source(tree, formal.span).should eq("&callback : NodeRef")
+    formal.span.end_byte.should eq(restriction.span.end_byte)
+    tree.revision.byte_at(restriction.span.end_byte).should eq('\n'.ord.to_u8)
+    tree.revision.byte_at(restriction.span.end_byte + 1).should eq(')'.ord.to_u8)
+
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_block_proc_delimiter_source(tree, result_type.span).should eq("Int32")
+    result_type.ref.should_not eq(restriction.ref)
+
+    body = tree.resolve(method.children.last)
+    body_use = tree.resolve(body.children.first)
+    body_use.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_use.name.should eq("callback")
+
+    blank_line_source = "class CallbackHost\n def invoke(&callback : NodeRef\n\n  ) : Int32\n  callback\n end\nend\n"
+    blank_line_tree = method_block_proc_delimiter_tree(blank_line_source, "bare-path-restriction-blank-line-close")
+    blank_line_method = blank_line_tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
+    blank_line_signature = blank_line_tree.resolve(blank_line_method.children.first)
+    blank_line_formal = blank_line_tree.resolve(blank_line_signature.children.first)
+    blank_line_formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+    blank_line_restriction = blank_line_tree.resolve(blank_line_formal.children.first)
+    blank_line_restriction.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    method_block_proc_delimiter_source(blank_line_tree, blank_line_formal.span).should eq("&callback : NodeRef")
+    blank_line_formal.span.end_byte.should eq(blank_line_restriction.span.end_byte)
+    blank_line_tree.revision.byte_at(blank_line_restriction.span.end_byte).should eq('\n'.ord.to_u8)
+    close_start = blank_line_source.index(')').not_nil!.to_i64
+    blank_line_source[blank_line_restriction.span.end_byte.to_i...close_start.to_i].should eq("\n\n  ")
+    body = blank_line_tree.resolve(blank_line_method.children.last)
+    body_use = blank_line_tree.resolve(body.children.first)
+    body_use.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    body_use.name.should eq("callback")
+  end
+
   it "keeps the named Proc formal and Path output before LF and the signature close" do
     source = "class CallbackHost\n def invoke(&callback : StatementContext -> NodeRef\n) : Int32\n  callback\n end\nend\n"
     tree = method_block_proc_delimiter_tree(source, "named-path-output-lf-close")

@@ -467,6 +467,9 @@ module AdamasV2
         !children.empty? && slot == children.size - 1 && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
         slot == method_signature_result_index(owner) && valid_method_signature_owner?(owner_index, parent_index)
+      when .method_block_parameter?
+        children.size == 1 && slot == 0 && common_type_root_child?(children, slot) &&
+          valid_method_block_common_type_owner?(owner_index, parent_index)
       when .proc_type_inputs?
         common_type_root_child?(children, slot) &&
           valid_method_block_proc_inputs_owner?(owner_index, parent_index)
@@ -521,6 +524,24 @@ module AdamasV2
       formal = @nodes[formal_index]
       return false unless formal.kind.method_block_parameter? && formal.children.size == 1 &&
                           formal.children.first? == @nodes[proc_index].ref
+
+      signature_index = parent_index[formal_index]?
+      return false unless signature_index && signature_index >= 0
+      signature = @nodes[signature_index]
+      return false unless signature.kind.method_signature? && signature.children.includes?(formal.ref)
+
+      method_index = parent_index[signature_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]
+      method.kind.method_def? && method.children.includes?(signature.ref)
+    end
+
+    private def valid_method_block_common_type_owner?(formal_index : Int32, parent_index : Array(Int32)) : Bool
+      formal = @nodes[formal_index]?
+      return false unless formal && formal.kind.method_block_parameter? && formal.children.size == 1
+      type_index = formal.children.first.index.to_i32
+      type = @nodes[type_index]?
+      return false unless type && type.kind.common_type_root? && parent_index[type_index]? == formal_index
 
       signature_index = parent_index[formal_index]?
       return false unless signature_index && signature_index >= 0
@@ -985,9 +1006,11 @@ module AdamasV2
       parameter_refs.each_with_index do |parameter_ref, parameter_index|
         parameter = @nodes[parameter_ref.index.to_i32]
         if parameter.kind.method_block_parameter?
-          typed_final_block_parameter = parameter_index == parameter_refs.size - 1 &&
-                                        parameter.children.size == 1 &&
-                                        @nodes[parameter.children.first.index.to_i32].kind.proc_type?
+          typed_final_block_parameter = false
+          if parameter_index == parameter_refs.size - 1 && parameter.children.size == 1
+            restriction = @nodes[parameter.children.first.index.to_i32]
+            typed_final_block_parameter = restriction.kind.proc_type? || restriction.kind.common_type_root?
+          end
           unless typed_final_block_parameter
             raise ArgumentError.new("receiver-bearing MethodDef permits only one typed final MethodBlockParameter")
           end

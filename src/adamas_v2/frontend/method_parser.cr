@@ -226,8 +226,10 @@ module AdamasV2
       formal_ref = parameter.special_node
       return false unless formal_ref
       formal = @session.node_for(formal_ref)
-      formal.kind.method_block_parameter? && formal.children.size == 1 &&
-        @session.node_for(formal.children.first).kind.proc_type?
+      return false unless formal.kind.method_block_parameter? && formal.children.size == 1
+
+      restriction = @session.node_for(formal.children.first)
+      restriction.kind.proc_type? || restriction.kind.common_type_root?
     end
 
     private def parse_method_definition(

@@ -34,7 +34,7 @@ module AdamasV2
       name = node.name
       name_span = node.name_span
       marker = node.header_span
-      proc_type = children.first?
+      restriction = children.first?
       exact_marker = false
       if marker
         marker.validate_for!(@revision)
@@ -44,7 +44,8 @@ module AdamasV2
       bare_formal_valid = exact_marker && children.empty? && name.nil? && name_span.nil? && marker &&
                           marker.start_byte == node.span.start_byte && marker.end_byte == node.span.end_byte
       typed_formal_valid = false
-      if exact_marker && marker && proc_type && children.size == 1 && proc_type.kind.proc_type?
+      if exact_marker && marker && restriction && children.size == 1 &&
+         (restriction.kind.proc_type? || restriction.kind.common_type_root?)
         name_shape_valid = false
         colon_gap_start = marker.end_byte
         if name && name_span
@@ -55,8 +56,8 @@ module AdamasV2
           name_shape_valid = true
         end
         typed_formal_valid = name_shape_valid &&
-                             valid_colon_gap?(colon_gap_start, proc_type.span.start_byte, require_gap: name.nil?) &&
-                             node.span.end_byte == proc_type.span.end_byte
+                             valid_colon_gap?(colon_gap_start, restriction.span.start_byte, require_gap: name.nil?) &&
+                             node.span.end_byte == restriction.span.end_byte
       end
       unless clean_metadata?(node, keep_name: true, keep_name_span: true, keep_header: true) &&
              (bare_formal_valid || typed_formal_valid)
@@ -280,8 +281,8 @@ module AdamasV2
       parent_index : Array(Int32),
     ) : Bool
       return false unless formal.children.size == 1
-      proc_type = node_for(formal.children.first)
-      return false unless proc_type && proc_type.kind.proc_type?
+      restriction = node_for(formal.children.first)
+      return false unless restriction && (restriction.kind.proc_type? || restriction.kind.common_type_root?)
 
       method = @nodes[method_index]?
       signature = @nodes[signature_index]?

@@ -2663,18 +2663,28 @@ than requiring Pin's identical node layout. See the [Pin AST rows](</opt/mldata_
 This does not change method-name or receiver admission policy. The
 receiver-free nominal method-signature route remains unchanged.
 
+**Common-type restrictions without an arrow — VERIFIED within measured
+parser/source-ownership scope.** In the existing receiver-free and direct-
+`self` nominal method-signature routes above, a final named or anonymous `&`
+formal may have a shared type restriction without `->`. `MethodBlockParameter`
+owns one source-authenticated common-type child; arrow forms retain their
+`ProcType` child. This reuses the shared `TypeParser`, not a restriction-specific
+grammar. Measured no-arrow forms include Path, generic `Proc(...)` with a
+nilable output, and `typeof` bound to an earlier formal. Candidate closing
+header layout remains horizontal/LF; Pin's comments and CRLF acceptance do not
+widen it. Pin represents the formal as `Def.block_arg: Arg` with a restriction,
+distinct from arrow `ProcNotation`; its nilable AST is a Union with global
+`Nil`. The [typed method block parameter spec](../spec/frontend/typed_method_block_parameter_spec.cr)
+and [receiver-qualified spec](../spec/frontend/receiver_method_block_parameter_spec.cr)
+cover source shape and binding. Pin syntax rows: [main matrix](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/stdout.raw>), [receiver/layout](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/followup-01/stdout.raw>), and [TypeOf](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/followup-02/stdout.raw>).
+
 Bare/untyped receiver-qualified `&`, block-parameter defaults, typed `&`
 formals on top-level function declarations or abstract `self` signatures, and
 nested-arrow Proc notation stay outside this slice; nested arrows remain a
 shared `TypeParser` gap. No HIR, callable-index, native, closure, or execution
-support follows. The [typed method block parameter baseline](../spec/frontend/typed_method_block_parameter_spec.cr)
-and [receiver-qualified method block parameter spec](../spec/frontend/receiver_method_block_parameter_spec.cr)
-exercise the admitted form and its source/binding boundary. Falsify with a
-source-authentic child/result-slot forgery or a bound `TypeOf` operand changed
-to an implicit call. Roll back parser wiring, owner/type-slot validation,
-regressions, and this contract together if those guards fail; see the
-[current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26)
-for the full regression and parse-only capture status.
+support follows. The typed method block parameter spec also guards result-slot
+and bound-`TypeOf` source forgeries; no method-name or receiver admission
+policy changes.
 
 ## Wrapping subtraction (`&-`)
 
