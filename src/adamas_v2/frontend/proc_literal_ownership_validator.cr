@@ -10,7 +10,6 @@ module AdamasV2
     @postfix_control_source_edges : PostfixControlSourceEdgeFact
     @owner_parent_index : Array(Int32)
     @owner_parent_slot : Array(Int32)
-    @owner_named_call_shape_cache : Hash(Int32, Bool)
 
     def initialize(
       @revision : SourceRevision,
@@ -28,7 +27,6 @@ module AdamasV2
       @common_call_block_routes = common_call_block_routes.dup
       @owner_parent_index = [] of Int32
       @owner_parent_slot = [] of Int32
-      @owner_named_call_shape_cache = {} of Int32 => Bool
     end
 
     # ParseSession calls this before publishing an arena. Malformed topology or
@@ -42,7 +40,6 @@ module AdamasV2
       parents, slots = build_parent_routes
       @owner_parent_index = parents
       @owner_parent_slot = slots
-      @owner_named_call_shape_cache = {} of Int32 => Bool
       @nodes.each_with_index do |node, index|
         case node.kind
         when .proc_literal?
@@ -66,7 +63,6 @@ module AdamasV2
       end
       @owner_parent_index = parents
       @owner_parent_slot = slots
-      @owner_named_call_shape_cache = {} of Int32 => Bool
       @nodes.each_with_index do |node, index|
         case node.kind
         when .proc_literal?
@@ -775,15 +771,23 @@ module AdamasV2
                           call.children[argument_slot]? == argument.ref
       value = resolve_ref(argument.children.first)
       return false unless value && valid_proc_named_argument_shell?(argument, value)
-
-      !ProcBodyNamedCallOwnerFact.authenticate(
-        @nodes,
-        @layout,
-        call_index,
-        @owner_parent_index,
-        @owner_parent_slot,
-        @owner_named_call_shape_cache
-      ).nil?
+      form = call.call_form
+      return false unless form
+      offset = case form
+               when .parenthesized_direct?
+                 0
+               when .receiver_parenthesized?
+                 1
+               else
+                 return false
+               end
+      return false if argument_slot < offset
+      if offset == 1
+        receiver = resolve_ref(call.children.first)
+        return false unless receiver
+        return false if receiver.kind.path? && receiver.path_is_absolute
+      end
+      true
     end
 
     private def admitted_body_call?(node : SyntaxNode) : Bool

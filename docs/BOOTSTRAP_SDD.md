@@ -16,18 +16,23 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,485 examples with
-zero failures, errors, or pending examples (natural exit 0). The subsequent
-parse-only capture completed naturally with `Stable / Rejected / NotReady`:
-282 units, 261 `Complete` and 21 `Unsupported`. All 261 previously `Complete`
-units remain `Complete`; no additional unit became `Complete`. All 344 local
-and 52 pinned require edges resolved; all 21 diagnostics are untruncated. The
-3,105-row source map was unchanged across the suite and capture.
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,490 examples with
+zero failures, errors, or pending examples (natural exit 0). This suite-only
+retry followed a test expectation correction; parser sources did not change.
+The reused parse-only capture completed naturally as
+`Stable / Rejected / NotReady`: 281 units, 261 `Complete` and 20 `Unsupported`.
+All 281 captured unit byte hashes and current Pin/probe identities match. The
+suite's 3,105-row source map was unchanged before and after the retry. Of the
+prior 261 `Complete` units, 260 remain `Complete`, and `parser.cr` is newly `Complete`;
+the intentionally removed `proc_body_named_call_owner_fact.cr` is absent.
+All 343 local and 52 pinned require edges resolved; all 20 diagnostics are
+untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/parser.cr`, line 390, bytes `[15633,15635)`:
-`ProcLiteral is outside an admitted expression owner`. ProductCompiler and
-NativeSlice were not invoked, and no `S1` exists. Evidence: [suite output](</opt/mldata_ssd/adamas-v2/proc-plain-assignment-integrated-20261026-01/suite/logs/stdout.raw>) and [parse-only capture output](</opt/mldata_ssd/adamas-v2/proc-plain-assignment-integrated-20261026-01/capture/logs/stdout.raw>).
+`src/adamas_v2/semantic/nominal_inventory.cr`, line 946, bytes `[41409,41415)`:
+`postfix control after a call-attached block is outside the SourceSpan slice`.
+ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
+[suite output](</opt/mldata_ssd/adamas-v2/proc-named-call-integrated-20261026-02/suite/logs/stdout.raw>) and [reused parse-only capture](</opt/mldata_ssd/adamas-v2/proc-named-call-integrated-20261026-01/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

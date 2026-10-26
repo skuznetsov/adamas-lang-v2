@@ -354,13 +354,89 @@ describe "Begin/rescue as a typed Proc assignment RHS" do
     excluded_sources = [
       {"op-assignment-rhs", "->(seed : Int32) { value = 1; value += begin\nwork\nrescue error : Fault\nerror\nend }"},
       {"nonlocal-assignment-target", "->(seed : Int32) { @value = begin\nwork\nrescue error : Fault\nerror\nend }"},
-      {"rescue-arm-named-call", "->(seed : Int32) { value = begin\nwork\nrescue error : Fault\nFileSourceProvider.new(project_root: seed, workspace_id: \"workspace\", resolution_root_id: \"root\")\nend }"},
     ]
 
     excluded_sources.each do |entry|
       label, source = entry
       proc_body_begin_rescue_unsupported!(source, label)
     end
+  end
+
+  it "admits a source-owned named call in a typed Proc rescue arm" do
+    source = <<-CRYSTAL
+      ->(seed : Int32) {
+        value = begin
+          work
+        rescue error : Fault
+          FileSourceProvider.new(
+            project_root: seed,
+            workspace_id: "workspace",
+            resolution_root_id: "root"
+          )
+        end
+      }
+      CRYSTAL
+    result = proc_body_begin_rescue_parse(source, "rescue-arm-named-call")
+    tree = proc_body_begin_rescue_tree!(result, "rescue-arm-named-call")
+
+    proc_node = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_node.children.last)
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.assign?.should be_true
+    assignment.children.size.should eq(2)
+    target = tree.resolve(assignment.children.first)
+    target.kind.var?.should be_true
+    target.name.should eq("value")
+    proc_body_begin_rescue_text(result, target.span).should eq("value")
+
+    handler = tree.resolve(assignment.children.last)
+    handler.kind.exception_handler?.should be_true
+    handler.children.size.should eq(2)
+    proc_body_begin_rescue_text(result, handler.header_span.not_nil!).should eq("begin")
+    proc_body_begin_rescue_text(result, handler.end_span.not_nil!).should eq("end")
+
+    protected_call = tree.resolve(handler.children.first)
+    protected_call.kind.call?.should be_true
+    protected_call.name.should eq("work")
+    protected_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+
+    arm = tree.resolve(handler.children.last)
+    arm.kind.rescue_arm?.should be_true
+    arm.name.should eq("error")
+    proc_body_begin_rescue_text(result, arm.name_span.not_nil!).should eq("error")
+    type_list = tree.resolve(arm.children.first)
+    type_list.kind.rescue_type_list?.should be_true
+    type_list.children.size.should eq(1)
+    proc_body_begin_rescue_text(result, tree.resolve(type_list.children.first).span).should eq("Fault")
+
+    call = tree.resolve(arm.children.last)
+    call.kind.call?.should be_true
+    call.name.should eq("new")
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.children.size.should eq(4)
+    call_text = "FileSourceProvider.new(\n      project_root: seed,\n      workspace_id: \"workspace\",\n      resolution_root_id: \"root\"\n    )"
+    call_start = source.index("FileSourceProvider.new").not_nil!.to_i64
+    call.span.start_byte.should eq(call_start)
+    call.span.end_byte.should eq(call_start + call_text.bytesize.to_i64)
+    proc_body_begin_rescue_text(result, call.span).should eq(call_text)
+
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    proc_body_begin_rescue_text(result, receiver.span).should eq("FileSourceProvider")
+    named = call.children[1..].map { |ref| tree.resolve(ref) }
+    named.map(&.kind.named_argument?).should eq([true, true, true])
+    named.map(&.name).should eq(["project_root", "workspace_id", "resolution_root_id"] of String?)
+    named.each { |argument| tree.named_call_argument_member?(argument.ref).should be_true }
+    named.map { |argument| proc_body_begin_rescue_text(result, argument.name_span.not_nil!) }
+      .should eq(["project_root", "workspace_id", "resolution_root_id"])
+
+    seed = tree.resolve(named.first.children.first)
+    seed.kind.var?.should be_true
+    seed.name.should eq("seed")
+    proc_body_begin_rescue_text(result, seed.span).should eq("seed")
   end
 
   it "admits a root typed Proc with a direct named call and bound parameter value" do

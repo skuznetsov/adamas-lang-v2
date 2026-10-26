@@ -384,6 +384,219 @@ describe "source-owned named calls in typed Proc bodies" do
     proc_body_named_call_text(tree, inner_value.span).should eq("inner")
   end
 
+  it "composes named calls through prefix If and Unless Proc-body branches" do
+    baseline_source = <<-CR
+      module ProcBodyNamedCallConditionalBaseline
+        result = Factory.build(callback: ->(flag : Bool, option : Int32) {
+          consume(value: option)
+        })
+      end
+    CR
+    baseline = proc_body_named_call_parse(baseline_source)
+    baseline.status.should eq(AdamasV2::ParseStatus::Complete), baseline.issue.try(&.message)
+
+    source = <<-CR
+      module ProcBodyNamedCallConditionalProbe
+        result = Factory.build(callback: ->(flag : Bool, option : Int32) {
+          if flag
+            consume(value: option, mode: 1)
+          else
+            fallback(value: option)
+          end
+          unless flag
+            report(value: option)
+          end
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.children.size.should eq(2)
+    body.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::If,
+      AdamasV2::SyntaxNodeKind::Unless,
+    ])
+
+    {"consume" => ["value", "mode"], "fallback" => ["value"], "report" => ["value"]}.each do |name, expected_keys|
+      call = tree.nodes.find { |node| node.kind.call? && node.name == name }.not_nil!
+      proc_body_named_call_text(tree, call.span).starts_with?(name).should be_true
+      arguments = call.children.map { |ref| tree.resolve(ref) }
+      arguments.map(&.name).should eq(expected_keys)
+      arguments.each do |argument|
+        argument.kind.named_argument?.should be_true
+        tree.named_call_argument_member?(argument.ref).should be_true
+        key = argument.name_span.not_nil!
+        proc_body_named_call_text(tree, key).should eq(argument.name)
+      end
+    end
+  end
+
+  it "composes named-call RHS values in assignments inside Proc control branches" do
+    baseline_source = <<-CR
+      module ProcBodyNamedCallAssignedBaseline
+        result = Factory.build(callback: ->(flag : Bool, option : Int32) {
+          local = configure(value: option)
+        })
+      end
+    CR
+    baseline = proc_body_named_call_parse(baseline_source)
+    baseline.status.should eq(AdamasV2::ParseStatus::Complete), baseline.issue.try(&.message)
+
+    source = <<-CR
+      module ProcBodyNamedCallAssignedProbe
+        result = Factory.build(callback: ->(flag : Bool, option : Int32) {
+          if flag
+            local = configure(value: option, mode: 1)
+          else
+            local = fallback(value: option)
+          end
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.children.size.should eq(1)
+    conditional = tree.resolve(body.children.first)
+    conditional.kind.if?.should be_true
+    conditional.end_span.should_not be_nil
+
+    assignments = tree.nodes.select(&.kind.assign?)
+    branch_assignments = assignments.select do |assignment|
+      target = tree.resolve(assignment.children.first)
+      target.kind.var? && target.name == "local"
+    end
+    branch_assignments.size.should eq(2)
+    branch_assignments.each do |assignment|
+      target = tree.resolve(assignment.children.first)
+      value = tree.resolve(assignment.children.last)
+      target.children.should be_empty
+      proc_body_named_call_text(tree, target.span).should eq("local")
+      value.kind.call?.should be_true
+      argument = tree.resolve(value.children.first)
+      argument.kind.named_argument?.should be_true
+      argument.name.should eq("value")
+      tree.named_call_argument_member?(argument.ref).should be_true
+      read = tree.resolve(argument.children.first)
+      read.kind.var?.should be_true
+      read.name.should eq("option")
+      proc_body_named_call_text(tree, read.span).should eq("option")
+    end
+  end
+
+  it "composes a named call inside an array element in a Proc body" do
+    source = <<-CR
+      module ProcBodyNamedCallArrayProbe
+        result = Factory.build(callback: ->(option : Int32) {
+          [configure(value: option)]
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.children.size.should eq(1)
+    array = tree.resolve(body.children.first)
+    array.kind.nonempty_array_literal?.should be_true
+    proc_body_named_call_text(tree, array.span).should eq("[configure(value: option)]")
+    array.children.size.should eq(1)
+    call = tree.resolve(array.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("configure")
+    proc_body_named_call_text(tree, call.span).should eq("configure(value: option)")
+    call.children.size.should eq(1)
+    argument = tree.resolve(call.children.first)
+    argument.kind.named_argument?.should be_true
+    argument.name.should eq("value")
+    tree.named_call_argument_member?(argument.ref).should be_true
+    proc_body_named_call_text(tree, argument.name_span.not_nil!).should eq("value")
+    value = tree.resolve(argument.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("option")
+    proc_body_named_call_text(tree, value.span).should eq("option")
+  end
+
+  it "composes named calls through do/end callback bodies in a Proc" do
+    source = <<-CR
+      module ProcBodyNamedCallDoBlockProbe
+        result = Factory.build(callback: ->(option : Int32, values : Array(Int32)) {
+          Configure.run(value: option) do |outer_item|
+            consume(value: outer_item)
+          end
+          values.each do |inner_item|
+            consume(value: inner_item)
+          end
+        })
+      end
+    CR
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.children.size.should eq(2)
+    wrappers = body.children.map { |ref| tree.resolve(ref) }
+    wrappers.each do |wrapper|
+      wrapper.kind.call_with_block?.should be_true
+      call = tree.resolve(wrapper.children[0])
+      block = tree.resolve(wrapper.children[1])
+      call.kind.call?.should be_true
+      block.kind.block?.should be_true
+      proc_body_named_call_text(tree, wrapper.span).should end_with("end")
+      block.block_parameters.size.should eq(1)
+      parameter = block.block_parameters.first
+      proc_body_named_call_text(tree, parameter.name_span.not_nil!).should eq(parameter.name)
+
+      block.children.size.should eq(1)
+      nested_call = tree.resolve(block.children.first)
+      nested_call.kind.call?.should be_true
+      nested_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+      nested_call.name.should eq("consume")
+      argument = tree.resolve(nested_call.children.first)
+      argument.kind.named_argument?.should be_true
+      argument.name.should eq("value")
+      tree.named_call_argument_member?(argument.ref).should be_true
+      value = tree.resolve(argument.children.first)
+      value.kind.var?.should be_true
+      value.name.should eq(parameter.name)
+      proc_body_named_call_text(tree, value.span).should eq(parameter.name)
+    end
+
+    direct_wrapper = wrappers.first
+    direct_call = tree.resolve(direct_wrapper.children.first)
+    direct_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    proc_body_named_call_text(tree, direct_call.span).should eq("Configure.run(value: option)")
+    direct_argument = tree.resolve(direct_call.children.last)
+    direct_argument.kind.named_argument?.should be_true
+    direct_argument.name.should eq("value")
+    tree.named_call_argument_member?(direct_argument.ref).should be_true
+    direct_value = tree.resolve(direct_argument.children.first)
+    direct_value.kind.var?.should be_true
+    direct_value.name.should eq("option")
+    proc_body_named_call_text(tree, direct_value.span).should eq("option")
+
+    positional_wrapper = wrappers.last
+    positional_call = tree.resolve(positional_wrapper.children.first)
+    positional_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    proc_body_named_call_text(tree, positional_call.span).should eq("values.each")
+    positional_receiver = tree.resolve(positional_call.children.first)
+    positional_receiver.kind.var?.should be_true
+    positional_receiver.name.should eq("values")
+    proc_body_named_call_text(tree, positional_receiver.span).should eq("values")
+  end
+
   it "continues to refuse a named call attached to a Proc-body block" do
     source = <<-CR
       module ProcBodyNamedCallAttachedBlockGuard
