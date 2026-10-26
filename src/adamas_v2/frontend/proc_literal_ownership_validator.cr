@@ -640,6 +640,11 @@ module AdamasV2
           # only the brace body's ordered value expressions, not its literal
           # wrapper as an expression node.
           body.children.each { |child| pending << child }
+        when .nonempty_array_literal?
+          # The shared array validator authenticates source shape; visit each
+          # value here so the Proc ownership restrictions apply to its children.
+          return false if node.children.empty?
+          node.children.each { |child| pending << child }
         when .call?
           return false unless admitted_body_call?(node)
           if form = node.call_form

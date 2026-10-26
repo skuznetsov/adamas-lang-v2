@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def proc_owner_guard_parse(source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -239,6 +240,39 @@ describe "Proc-literal source shape and ownership validators" do
     String.new(tree.revision.bytes[wrapper.span.start_byte.to_i...wrapper.span.end_byte.to_i]).should eq(
       "@receiver.process() do\n      consume(->(value : Int32) { value })\n    end"
     )
+  end
+
+  it "replays bound-local checks for array elements inside a Proc body" do
+    source = "->(item : Int32) { consume([item]) }"
+    parsed = proc_owner_guard_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    array = tree.nodes.find(&.kind.nonempty_array_literal?).not_nil!
+    array.children.size.should eq(1)
+    item = tree.resolve(array.children.first)
+    item.kind.var?.should be_true
+    item.name.should eq("item")
+    String.new(tree.revision.bytes[item.span.start_byte.to_i...item.span.end_byte.to_i]).should eq("item")
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "proc-array-bound-local-call") do |node|
+        if node.ref == item.ref
+          AdamasV2::SyntaxNode.new(
+            node.ref,
+            AdamasV2::SyntaxNodeKind::Call,
+            node.span,
+            "item",
+            nil,
+            [] of AdamasV2::NodeRef,
+            call_form: AdamasV2::CallForm::Implicit,
+            name_span: node.span
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("implicit Call for bound local item must be a Var")
   end
 
   it "keeps nested Proc literals outside typed declaration initializer ownership" do

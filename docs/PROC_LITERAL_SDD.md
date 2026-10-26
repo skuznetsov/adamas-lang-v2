@@ -14,6 +14,8 @@ The body header admits the measured horizontal, LF/CRLF, and terminated-comment 
 
 Proc bodies compose the shared statement and expression grammar, subject to Proc-specific source-layout, ownership, shape, and binding validation. Parenthesized identifier-key named calls are covered by [PROC_BODY_NAMED_CALL_SDD.md](PROC_BODY_NAMED_CALL_SDD.md); Begin/rescue body slots by [PROC_BODY_BEGIN_RESCUE_SDD.md](PROC_BODY_BEGIN_RESCUE_SDD.md). MultiAssign owner limits are defined by [COMMON_MULTI_ASSIGN_GRAMMAR_SDD.md](COMMON_MULTI_ASSIGN_GRAMMAR_SDD.md). The shared [COMPOSITIONAL_GRAMMAR_SDD.md](COMPOSITIONAL_GRAMMAR_SDD.md) records receiver shorthand, index reads/writes, and syntax-only transfer forms. These scoped routes do not imply arbitrary Proc ancestry or semantic legality.
 
+Nonempty array literals compose in admitted Proc-body value and call-argument slots as ordered element children; source validation checks element order and spans, and binding replay visits each element separately ([proc_body_statement_spec.cr](../spec/frontend/proc_body_statement_spec.cr), [proc_literal_spec.cr](../spec/frontend/proc_literal_spec.cr), [proc_literal_owner_guard_spec.cr](../spec/frontend/proc_literal_owner_guard_spec.cr)).
+
 MultiAssign remains limited to its authenticated statement-owner routes and does not admit a Proc body as an owner. Direct `If` statements and implicit Proc rescue syntax remain unsupported; declaration forms without a supported body owner remain outside the current scope. Expression syntax for `Return`, `Break`, and `Next` does not establish semantic target legality; native execution remains unsupported.
 
 ## Ownership and binding

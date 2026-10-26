@@ -583,6 +583,40 @@ describe "public Proc-literal parser slice" do
     proc_literal_public_span_text(result, wrapper.span).should eq(source)
   end
 
+  it "walks array argument elements inside an admitted Proc-body call block" do
+    scalar_source = <<-CRYSTAL
+      class ProcArrayBodyControl
+        def run(seed : Int32)
+          consume(->(item : Int32) { self.with_scope do
+            consume(item, seed)
+          end })
+        end
+      end
+    CRYSTAL
+    scalar_result = proc_literal_public_parse(scalar_source)
+    scalar_result.status.should eq(AdamasV2::ParseStatus::Complete), scalar_result.issue.try(&.message)
+
+    array_source = <<-CRYSTAL
+      class ProcArrayBodyControl
+        def run(seed : Int32)
+          consume(->(item : Int32) { self.with_scope do
+            consume([item], seed)
+          end })
+        end
+      end
+    CRYSTAL
+    array_result = proc_literal_public_parse(array_source)
+    array_result.status.should eq(AdamasV2::ParseStatus::Complete), array_result.issue.try(&.message)
+    tree = array_result.tree.not_nil!
+    array = tree.nodes.find(&.kind.nonempty_array_literal?).not_nil!
+    proc_literal_public_span_text(array_result, array.span).should eq("[item]")
+    array.children.size.should eq(1)
+    item = tree.resolve(array.children.first)
+    item.kind.var?.should be_true
+    item.name.should eq("item")
+    proc_literal_public_span_text(array_result, item.span).should eq("item")
+  end
+
   it "charges Proc entry to the existing nesting budget after an ordinary call control" do
     budget = AdamasV2::ParseBudget.new(max_nesting: 1)
     ordinary = proc_literal_public_parse("consume(1)", budget)

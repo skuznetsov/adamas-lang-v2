@@ -1187,8 +1187,23 @@ describe "bounded typed Proc body statements" do
     value.name.should eq("value")
   end
 
-  it "refuses array literals in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { [value] }")
+  it "admits a nonempty array literal in a Proc body with its bound element" do
+    source = "->(value : Int32) { [value] }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+    array = tree.resolve(body.children.first)
+    array.kind.nonempty_array_literal?.should be_true
+    proc_body_statement_text(result, array.span).should eq("[value]")
+    array.children.size.should eq(1)
+
+    value = tree.resolve(array.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("value")
+    proc_body_statement_text(result, value.span).should eq("value")
   end
 
   it "refuses named-tuple literals in a Proc body" do
