@@ -251,7 +251,7 @@ describe "common compound assignment grammar" do
     )
   end
 
-  it "keeps logical compound assignments on property and invalid targets outside the admitted lvalue set" do
+  it "admits logical compound assignments on property targets and rejects invalid lvalues" do
     property_source = <<-CRYSTAL
       class CommonLogicalPropertyTarget
         def update(record) : Bool
@@ -259,7 +259,16 @@ describe "common compound assignment grammar" do
         end
       end
       CRYSTAL
-    common_op_assignment_refused(property_source, "logical-property-target", "||=", AdamasV2::ParseStatus::Unsupported)
+    property_result = common_op_assignment_parse(property_source, "logical-property-target")
+    common_op_assignment_assert_shape(
+      property_result,
+      "record.enabled ||= true",
+      "record.enabled",
+      AdamasV2::SyntaxNodeKind::Call,
+      "enabled",
+      "||=",
+      "true"
+    )
 
     {"1 ||= true", "false &&= true"}.each_with_index do |source, index|
       common_op_assignment_refused(

@@ -18,21 +18,16 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. The pinned Crystal 1.21.1
-unfiltered suite passed 4,331 examples with zero failures, errors, or pending
-examples (natural exit 0; 390.868 seconds). The parse-only census completed as
-`Stable / Rejected / NotReady`: 280 units, 222 `Complete`, and 58
-`Unsupported` (natural exit 0; 27.786 seconds); all 332 local and 44 pinned
-require edges resolved. All 218 prior `Complete` units remain `Complete`;
-three prior `Unsupported` units became `Complete` (`llvm_scalar_backend.cr`,
-`project_native_call_graph_builder.cr`, and `project_native_call_graph_program.cr`).
-Three units were added: `project_native_call_graph_source_resolver.cr` is
-`Complete`, while `project_native_call_graph_shape.cr` and
-`project_native_call_graph_source_validator.cr` are `Unsupported`; no units
-were removed. Suite and capture source maps are identical (3,102 rows), tool
-identities are unchanged, all 280 live unit hashes were verified, and all 58
-diagnostics are untruncated. The pinned formatter check passed on three
-production Crystal paths and `spec/frontend/block_parameter_spec.cr`; its argv
-records the exact paths. The first remaining diagnostic is pinned
+unfiltered suite passed 4,338 examples with zero failures, errors, or pending
+examples (natural exit 0; 315.557 seconds). The parse-only census completed as
+`Stable / Rejected / NotReady`: 280 units, 225 `Complete`, and 55
+`Unsupported` (natural exit 0; 24.327 seconds); all 332 local and 45 pinned
+require edges resolved. All 222 `Complete` units in the comparison baseline
+and all 225 `Complete` units from the preceding receiver-property run remain
+`Complete`; the two receiver-property captures have identical unit and
+diagnostic arrays. Suite and capture source maps are identical (3,102 rows),
+tool identities are unchanged, all 280 live unit hashes were verified, and
+all 55 diagnostics are untruncated. The first remaining diagnostic is pinned
 `src/set.cr` bytes [9751,9765), `def_hash @hash`: `nominal expression form is
 outside the ordinary local-statement slice`. The census did not invoke
 ProductCompiler or NativeSlice and does not establish full source closure,
@@ -42,13 +37,13 @@ The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/suite/logs/completion.json>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/sources-after.tsv>),
-[tool identities](</opt/mldata_ssd/adamas-v2/operator-case-equality-final-run-20261025-02/capture/tools-after.json>),
-and formatter [argv](</opt/mldata_ssd/adamas-v2/block-formal-role-format-20261025-01/argv.json>) / [status](</opt/mldata_ssd/adamas-v2/block-formal-role-format-20261025-01/status.txt>).
+Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/suite/logs/completion.json>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/sources-after.tsv>),
+[tool identities](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/tools-after.json>),
+and the focused [argv](</opt/mldata_ssd/adamas-v2/receiver-property-op-focused-20261025-05/argv.json>) / [formatter status](</opt/mldata_ssd/adamas-v2/receiver-property-op-focused-20261025-05/format-check.status.txt>).
 
 ## Stage vocabulary and invariant inputs
 

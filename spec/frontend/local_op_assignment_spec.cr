@@ -99,18 +99,25 @@ describe "local compound assignment syntax" do
     span.end_byte.should eq(operator_start + 2)
   end
 
-  it "keeps receiver-property targets outside the slice and admits indexed compound targets" do
+  it "admits receiver-property and indexed compound targets" do
     receiver_source = "class Probe\n  def update(receiver : Int32) : Int32\n    receiver.to_s += 1\n  end\nend"
     receiver = local_op_assignment_result(receiver_source)
-    receiver.status.should eq(AdamasV2::ParseStatus::Unsupported), receiver.issue.try(&.message)
-    receiver.tree.should be_nil
-    receiver.root.should be_nil
-    receiver_issue = receiver.issue.not_nil!
-    receiver_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    receiver_operator_start = receiver_source.index("+=").not_nil!.to_i64
-    receiver_issue_span = receiver_issue.range.as(AdamasV2::SourceSpan)
-    receiver_issue_span.start_byte.should eq(receiver_operator_start)
-    receiver_issue_span.end_byte.should eq(receiver_operator_start + 2)
+    receiver.status.should eq(AdamasV2::ParseStatus::Complete), receiver.issue.try(&.message)
+    receiver.issue.should be_nil
+    receiver_tree = receiver.tree.not_nil!
+    receiver_assignment = receiver_tree.nodes.find(&.kind.op_assign?).not_nil!
+    receiver_assignment.name.should eq("+")
+    receiver_assignment.children.size.should eq(2)
+    receiver_target = receiver_tree.resolve(receiver_assignment.children.first)
+    receiver_target.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver_target.call_form.should eq(AdamasV2::CallForm::Receiver)
+    receiver_target.name.should eq("to_s")
+    receiver_target.children.size.should eq(1)
+    receiver_tree.resolve(receiver_target.children.first).name.should eq("receiver")
+    receiver_value = receiver_tree.resolve(receiver_assignment.children.last)
+    receiver_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    receiver_value.value.should eq("1")
+    local_op_assignment_text(receiver_tree, receiver_assignment.span).should eq("receiver.to_s += 1")
 
     index_source = "class Probe\n  def update(values : Array(Int32)) : Int32\n    values[0] += 1\n  end\nend"
     indexed = local_op_assignment_result(index_source)

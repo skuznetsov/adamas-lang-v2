@@ -9,7 +9,7 @@ module AdamasV2
     end
 
     def publish(
-      target : ParsedPropertyWriteTarget,
+      target : ParsedReceiverPropertyTarget,
       assignment : ParseToken,
       value : NodeRef,
     ) : NodeRef

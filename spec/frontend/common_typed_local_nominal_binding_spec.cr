@@ -106,4 +106,31 @@ describe "typed local binding replay in nominal bodies" do
     end
     error.message.not_nil!.should contain("bound local value")
   end
+
+  it "replays a bound receiver read inside a nominal annotation OpAssign" do
+    source = "class NominalReceiverOpAssignmentProbe\n  @[Marker(ghost.depth += 1)]\nend\n"
+    result = nominal_typed_binding_parse(source, "annotation-receiver-op-assignment-unbound-forgery")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find(&.kind.op_assign?).not_nil!
+    getter = tree.resolve(assignment.children.first)
+    getter.kind.call?.should be_true
+    getter.call_form.should eq(AdamasV2::CallForm::Receiver)
+    receiver = tree.resolve(getter.children.first)
+    receiver.kind.call?.should be_true
+    receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+    receiver.name.should eq("ghost")
+    receiver.children.should be_empty
+
+    error = expect_raises(ArgumentError) do
+      nominal_typed_binding_rebuild_tree(tree) do |node|
+        if node.ref == receiver.ref
+          nominal_typed_binding_replace_node(node, AdamasV2::SyntaxNodeKind::Var, nil, nil)
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("unbound local ghost")
+  end
 end

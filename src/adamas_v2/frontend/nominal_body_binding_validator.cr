@@ -283,6 +283,13 @@ module AdamasV2
       target = node_for(assignment.children[0])
       value = node_for(assignment.children[1])
       validate_local_read!(target) if target.kind.var?
+      if target.kind.call? && target.call_form.try(&.receiver?) == true
+        # A receiver-property compound assignment reads its getter target
+        # before evaluating the RHS. Walk the target through the ordinary
+        # expression path so nested receiver bindings and local reads retain
+        # that source order.
+        walk_expression(target, macro_names)
+      end
       # The established ClassVariable OpAssign parser keeps its own scope rule.
       walk_expression(value, macro_names)
     end

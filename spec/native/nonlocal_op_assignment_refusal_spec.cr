@@ -17,6 +17,7 @@ describe "nonlocal compound-assignment native refusal" do
       {"instance-variable", "def update\n  @counter += helper()\nend\n", AdamasV2::SyntaxNodeKind::InstanceVariable},
       {"class-variable", "class CompoundAssignmentProfile\n  @@counter += helper()\nend\n", AdamasV2::SyntaxNodeKind::ClassVariable},
       {"index-read", "def update(items : Array(Int32), cursor : Int32) : Int32\n  items[cursor] += helper()\nend\n", AdamasV2::SyntaxNodeKind::Call},
+      {"receiver-property", "def update(frame : Frame) : Int32\n  frame.depth += helper()\nend\n", AdamasV2::SyntaxNodeKind::Call},
     }.each do |label, source, expected_target_kind|
       revision = nonlocal_op_assignment_refusal_revision(source, label)
       parsed = AdamasV2::Parser.new(revision).parse
@@ -26,7 +27,12 @@ describe "nonlocal compound-assignment native refusal" do
       target = tree.resolve(assignment.children.first)
       target.kind.should eq(expected_target_kind)
       if target.kind.call?
-        target.call_form.should eq(AdamasV2::CallForm::IndexRead)
+        expected_call_form = if label == "index-read"
+                               AdamasV2::CallForm::IndexRead
+                             else
+                               AdamasV2::CallForm::Receiver
+                             end
+        target.call_form.should eq(expected_call_form)
       end
       rhs = tree.resolve(assignment.children.last)
       rhs.kind.call?.should be_true

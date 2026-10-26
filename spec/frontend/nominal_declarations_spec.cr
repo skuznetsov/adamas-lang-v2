@@ -1139,7 +1139,7 @@ describe AdamasV2::Parser do
     {
       {:assign_target, "Assign nodes require a source-owned variable target, value, and no payload"},
       {:missing_edge, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
-      {:reordered_edges, "OpAssign requires a source-owned local, instance/class variable, or ordinary index-read target, nonempty value, exact operator anchor, and no unrelated metadata"},
+      {:reordered_edges, "OpAssign requires a source-owned local, instance/class variable, ordinary index-read, or bare receiver-read target, nonempty value, exact operator anchor, and no unrelated metadata"},
       {:wrong_operator_anchor, "OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata"},
     }.each do |role, expected_message|
       error = expect_raises(ArgumentError) do

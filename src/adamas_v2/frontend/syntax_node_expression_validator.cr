@@ -7,24 +7,29 @@ module AdamasV2
       ordinary_operand?(kind, ordinary, call_block_owned) && !kind.or?
     end
 
-    def self.and_right?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+    def self.and_right?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool, receiver_property_compound : Bool = false) : Bool
       return true if kind.control_transfer?
-      ordinary_operand?(kind, ordinary, call_block_owned) && !kind.and? && !kind.or?
+      ordinary_operand?(kind, ordinary, call_block_owned, receiver_property_compound) && !kind.and? && !kind.or?
     end
 
     def self.or_left?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
       ordinary_operand?(kind, ordinary, call_block_owned)
     end
 
-    def self.or_right?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+    def self.or_right?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool, receiver_property_compound : Bool = false) : Bool
       return true if kind.control_transfer?
-      ordinary_operand?(kind, ordinary, call_block_owned) && !kind.or?
+      ordinary_operand?(kind, ordinary, call_block_owned, receiver_property_compound) && !kind.or?
     end
 
-    private def self.ordinary_operand?(kind : SyntaxNodeKind, ordinary : Bool, call_block_owned : Bool) : Bool
+    private def self.ordinary_operand?(
+      kind : SyntaxNodeKind,
+      ordinary : Bool,
+      call_block_owned : Bool,
+      receiver_property_compound : Bool = false,
+    ) : Bool
       ordinary && (!kind.call_with_block? || call_block_owned) &&
-        !kind.in?(SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Ternary,
-          SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign)
+        !kind.in?(SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Ternary, SyntaxNodeKind::Assign) &&
+        (!kind.op_assign? || receiver_property_compound)
     end
   end
 
@@ -309,7 +314,7 @@ module AdamasV2
           if target.try(&.kind.class_variable?)
             raise ArgumentError.new("OpAssign requires a ClassVariable target, nonempty value, exact operator anchor, and no unrelated metadata")
           end
-          raise ArgumentError.new("OpAssign requires a source-owned local, instance/class variable, or ordinary index-read target, nonempty value, exact operator anchor, and no unrelated metadata")
+          raise ArgumentError.new("OpAssign requires a source-owned local, instance/class variable, ordinary index-read, or bare receiver-read target, nonempty value, exact operator anchor, and no unrelated metadata")
         end
       when .if?
         validate_control_shape!(node, children, "if", input.if_chain_source_member)
@@ -388,7 +393,8 @@ module AdamasV2
                LogicalExpressionOperandGrammar.or_right?(
                  children.last.kind,
                  SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.last.kind),
-                 call_block_expression?(children.last)
+                 call_block_expression?(children.last),
+                 receiver_property_compound_assignment?(children.last)
                ) &&
                valid_logical_layout?("||", children.first, children.last)
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
@@ -403,7 +409,8 @@ module AdamasV2
                LogicalExpressionOperandGrammar.and_right?(
                  children.last.kind,
                  SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.last.kind),
-                 call_block_expression?(children.last)
+                 call_block_expression?(children.last),
+                 receiver_property_compound_assignment?(children.last)
                ) &&
                children.first.span.start_byte < children.first.span.end_byte &&
                children.last.span.start_byte < children.last.span.end_byte &&
@@ -628,10 +635,21 @@ module AdamasV2
       when .var?, .instance_variable?, .class_variable?
         target.integer_literal.nil? && target.children.empty? && !target.name.nil?
       when .call?
-        target.call_form.try(&.index_read?) == true
+        target.call_form.try(&.index_read?) == true ||
+          (target.call_form.try(&.receiver?) == true && target.children.size == 1)
       else
         false
       end
+    end
+
+    private def receiver_property_compound_assignment?(node : SyntaxNode) : Bool
+      return false unless node.kind.op_assign? && node.children.size == 2
+
+      target_ref = node.children.first?
+      return false unless target_ref
+
+      target = endpoint_node_for(target_ref)
+      target.try { |candidate| candidate.kind.call? && candidate.call_form.try(&.receiver?) == true && candidate.children.size == 1 } == true
     end
 
     private def valid_transfer_layout?(node : SyntaxNode, children : Array(SyntaxNode), keyword : String) : Bool

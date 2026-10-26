@@ -1308,6 +1308,19 @@ module AdamasV2
           end
         end
 
+        receiver_span = @session.span_for(expression_ref)
+        property_span = @session.source_span(receiver_span.start_byte, name.span.end_byte)
+        if operator = @op_assignments.operator_after_expression_span(property_span)
+          target = PlainAssignmentTarget.property_read(expression_ref, name, property_span)
+          expression = ExpressionValue.node(@op_assignments.parse(
+            target,
+            operator,
+            context,
+            ->(rhs_context : StatementContext) { parse(rhs_context, expression_parse_context: expression_parse_context) }
+          ))
+          next
+        end
+
         unless @session.floor_division_candidate_after?(name.span.end_byte)
           if opening = @session.current_token
             if opening.kind.left_paren?
@@ -1337,7 +1350,6 @@ module AdamasV2
           end
         end
 
-        receiver_span = @session.span_for(expression_ref)
         if receiver_command_arguments
           @session.skip_horizontal_and_comments
           arguments = parse_command_argument_list(context, expression_parse_context)

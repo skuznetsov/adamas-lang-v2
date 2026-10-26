@@ -3,7 +3,7 @@ require "spec"
 require "../../src/adamas_v2"
 
 private COMMON_OP_ASSIGNMENT_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
-private COMMON_OP_ASSIGNMENT_NATIVE_TARGET = "aarch64-apple-darwin25.6.0"
+private COMMON_OP_ASSIGNMENT_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def common_op_assignment_native_guard_revision(source : String, label : String) : AdamasV2::SourceRevision
   AdamasV2::SourceRevision.capture(
@@ -111,6 +111,51 @@ describe "native scalar compound-assignment boundary" do
       Dir.glob(File.join(output_root, ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
     end
 
+    Dir.children(output_root).should be_empty
+  ensure
+    if directory = output_root
+      FileUtils.rm_rf(directory) if output_root_owned && File.exists?(directory)
+    end
+  end
+
+  it "refuses a receiver property OpAssign before native output or staging" do
+    output_root = common_op_assignment_native_guard_output_root("receiver-property-refusal")
+    output_root_owned = false
+    Dir.mkdir(output_root)
+    output_root_owned = true
+
+    source = "factory().depth += helper()\n"
+    revision = common_op_assignment_native_guard_revision(source, "receiver-property")
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    write = tree.nodes.find(&.kind.op_assign?).not_nil!
+    target = tree.resolve(write.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    target.call_form.should eq(AdamasV2::CallForm::Receiver)
+    rhs = tree.resolve(write.children.last)
+    rhs.kind.call?.should be_true
+    rhs.name.should eq("helper")
+
+    output = File.join(output_root, "output")
+    result = AdamasV2::NativeSliceCompiler.new(COMMON_OP_ASSIGNMENT_NATIVE_MANIFEST).compile(
+      revision,
+      output,
+      COMMON_OP_ASSIGNMENT_NATIVE_TARGET,
+      "debug",
+      true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    diagnostic = result.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("syntax node is outside the scalar slice")
+    refused_span = diagnostic.range.as(AdamasV2::SourceSpan)
+    refused_span.validate_for!(revision)
+    refused_span.start_byte.should eq(write.span.start_byte)
+    refused_span.end_byte.should eq(write.span.end_byte)
+    File.exists?(output).should be_false
+    Dir.glob(File.join(output_root, ".#{File.basename(output)}.adamas-native-#{Process.pid}-*")).should be_empty
     Dir.children(output_root).should be_empty
   ensure
     if directory = output_root

@@ -91,7 +91,8 @@ module AdamasV2
       target = parts.target
       assignment = parts.assignment
       value = parts.value
-      if property = target.property_write
+      if target.kind.property_write?
+        property = target.receiver_property || raise ArgumentError.new("property write target has no source metadata")
         @property_writes.publish(property, assignment, value)
       elsif access = target.index_access
         @index_writes.publish(access, assignment, value)
@@ -176,12 +177,30 @@ module AdamasV2
         end
       when .property_write?
         @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "property writes cannot be used with compound assignment")
+      when .property_read?
+        property = target.receiver_property || @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "receiver property compound target is missing source metadata")
+        token = target.token
+        unless token && token.same_occurrence?(property.name) &&
+               target.span.start_byte == property.span.start_byte && target.span.end_byte == property.span.end_byte
+          @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "receiver property compound target is not source-owned")
+        end
       end
     end
 
     def publish_op_assignment_target!(target : PlainAssignmentTarget) : NodeRef
       if access = target.index_access
         return @index_reads.publish(access)
+      end
+      if target.kind.property_read?
+        property = target.receiver_property || raise ArgumentError.new("receiver property compound target has no source metadata")
+        return @session.append(
+          SyntaxNodeKind::Call,
+          property.span,
+          name: property.name.value,
+          children: [property.receiver],
+          call_form: CallForm::Receiver,
+          name_span: property.name.span
+        )
       end
       publish_target(target)
     end
@@ -216,7 +235,7 @@ module AdamasV2
           @session.unsupported(assignment.span, "safe index access cannot be an assignment target")
         end
       when .property_write?
-        property = target.property_write || @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "property assignment target is missing source metadata")
+        property = target.receiver_property || @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "property assignment target is missing source metadata")
         token = target.token
         unless token && token.same_occurrence?(property.name) && assignment.kind.assign?
           @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "property assignment target is not source-owned")

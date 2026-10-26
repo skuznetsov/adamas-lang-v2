@@ -63,9 +63,10 @@ module AdamasV2
     ClassVariable
     Index
     PropertyWrite
+    PropertyRead
   end
 
-  private struct ParsedPropertyWriteTarget
+  private struct ParsedReceiverPropertyTarget
     getter receiver : NodeRef
     getter name : ParseToken
     getter span : SourceSpan
@@ -80,14 +81,14 @@ module AdamasV2
     getter kind : PlainAssignmentTargetKind
     getter token : ParseToken?
     getter index_access : ParsedIndexAccess?
-    getter property_write : ParsedPropertyWriteTarget?
+    getter receiver_property : ParsedReceiverPropertyTarget?
     getter prefix_consumed : Bool
 
     private def initialize(
       @kind : PlainAssignmentTargetKind,
       @token : ParseToken?,
       @index_access : ParsedIndexAccess?,
-      @property_write : ParsedPropertyWriteTarget?,
+      @receiver_property : ParsedReceiverPropertyTarget?,
       @prefix_consumed : Bool,
     )
     end
@@ -113,8 +114,13 @@ module AdamasV2
     end
 
     def self.property_write(receiver : NodeRef, name : ParseToken, span : SourceSpan) : PlainAssignmentTarget
-      property = ParsedPropertyWriteTarget.new(receiver, name, span)
+      property = ParsedReceiverPropertyTarget.new(receiver, name, span)
       new(PlainAssignmentTargetKind::PropertyWrite, name, nil, property, true)
+    end
+
+    def self.property_read(receiver : NodeRef, name : ParseToken, span : SourceSpan) : PlainAssignmentTarget
+      property = ParsedReceiverPropertyTarget.new(receiver, name, span)
+      new(PlainAssignmentTargetKind::PropertyRead, name, nil, property, true)
     end
 
     def indexed? : Bool
@@ -124,7 +130,7 @@ module AdamasV2
     def span : SourceSpan
       if access = @index_access
         access.span
-      elsif property = @property_write
+      elsif property = @receiver_property
         property.span
       elsif token = @token
         token.span
