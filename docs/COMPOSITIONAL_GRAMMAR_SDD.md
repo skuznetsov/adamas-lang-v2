@@ -711,6 +711,10 @@ grammar cases](../spec/frontend/compositional_type_grammar_spec.cr), [shape,
 binding, and forgery guards](../spec/frontend/compositional_type_shape_spec.cr),
 [native refusal guard](../spec/native/empty_typed_array_guard_spec.cr), and
 [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+After the tuple's closing brace, nullable suffix parsing continues in the
+surrounding type slot; the [multiline signature cases](../spec/frontend/visibility_multiline_signature_spec.cr)
+and [native signature refusal case](../spec/native/project_native_compiler_spec.cr)
+cover nullable tuple formals/results without widening downstream support.
 
 Focused coverage: [typed literal shapes](../spec/frontend/typed_array_literal_spec.cr),
 [IsA](../spec/frontend/is_a_predicate_spec.cr), and

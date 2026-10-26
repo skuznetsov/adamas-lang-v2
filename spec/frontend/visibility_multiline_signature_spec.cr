@@ -31,6 +31,10 @@ private def visibility_multiline_signature_nodes(
   tree.nodes.select { |node| node.kind == kind }
 end
 
+private def visibility_multiline_signature_span_text(source : String, span : AdamasV2::SourceSpan) : String
+  source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32)
+end
+
 describe "receiver-free visibility multiline signatures" do
   it "matches the status manifest for every source-bound case" do
     rows = visibility_multiline_signature_rows
@@ -257,5 +261,87 @@ describe "receiver-free visibility multiline signatures" do
       result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), id
       result.tree.should be_nil, id
     end
+  end
+
+  it "parses a nullable tuple method result with a nil body" do
+    source = "class Host\n  private def token_at(offset : Int32) : {ParseToken, Int32}?\n    nil\n  end\nend\n"
+    result = visibility_multiline_signature_parse(source, "tuple-nullable-result-minimal")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try { |issue| "#{issue.code} #{issue.range.inspect}: #{issue.message}" }
+    tree = result.tree.not_nil!
+    method = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef).first
+    signature = tree.resolve(method.children.first)
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tuple = tree.resolve(result_type.children.first)
+    tuple.kind.should eq(AdamasV2::SyntaxNodeKind::TupleType)
+  end
+
+  it "keeps the nonnullable tuple method result control parseable" do
+    source = "class Host\n  private def token_at(offset : Int32) : {ParseToken, Int32}\n    nil\n  end\nend\n"
+    result = visibility_multiline_signature_parse(source, "tuple-result-minimal")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef).first
+    signature = tree.resolve(method.children.first)
+    tree.resolve(signature.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::TupleType)
+  end
+
+  it "keeps the generic nullable method result control parseable" do
+    source = "class Host\n  private def token_at(offset : Int32) : Array(ParseToken)?\n    nil\n  end\nend\n"
+    result = visibility_multiline_signature_parse(source, "generic-nullable-result-control")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef).first
+    signature = tree.resolve(method.children.first)
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tree.resolve(result_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+  end
+
+  it "parses the exact private visibility helper body with a nullable tuple result" do
+    source = "class Host\n  private def next_visibility_header_token(offset : Int32) : {ParseToken, Int32}?\n    loop do\n      item = @session.raw_item_at(offset)\n      return nil unless item\n\n      if trivia = item.as?(ParseTrivia)\n        return nil if trivia.kind.newline?\n        offset += 1\n      elsif token = item.as?(ParseToken)\n        return {token, offset + 1}\n      else\n        return nil\n      end\n    end\n  end\nend\n"
+    result = visibility_multiline_signature_parse(source, "exact-next-visibility-header-token")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try { |issue| "#{issue.code} #{issue.range.inspect}: #{issue.message}" }
+    tree = result.tree.not_nil!
+    method = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef).first
+    signature = tree.resolve(method.children.first)
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tree.resolve(result_type.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::TupleType)
+  end
+
+  it "composes nullable tuple formals and nested generic results with horizontal suffix gaps" do
+    source = "class Host\n  private def aggregate(pair : {Int32, String} ?) : Array({Int32, String} ?)\n    nil\n  end\nend\n"
+    result = visibility_multiline_signature_parse(source, "tuple-nullable-formal-nested-generic-result")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try { |issue| "#{issue.code} #{issue.range.inspect}: #{issue.message}" }
+    tree = result.tree.not_nil!
+    method = visibility_multiline_signature_nodes(tree, AdamasV2::SyntaxNodeKind::MethodDef).find { |node| node.name == "aggregate" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    signature.children.size.should eq(2)
+
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter_type = tree.resolve(parameter.children.first)
+    parameter_type.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    visibility_multiline_signature_span_text(source, parameter_type.span).should eq("{Int32, String} ?")
+    parameter_tuple = tree.resolve(parameter_type.children.first)
+    parameter_tuple.kind.should eq(AdamasV2::SyntaxNodeKind::TupleType)
+    visibility_multiline_signature_span_text(source, parameter_tuple.span).should eq("{Int32, String}")
+
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+    result_type.children.size.should eq(2)
+    array_path = tree.resolve(result_type.children.first)
+    array_path.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    tree.resolve(array_path.children.first).name.should eq("Array")
+    nested_nilable = tree.resolve(result_type.children.last)
+    nested_nilable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    visibility_multiline_signature_span_text(source, nested_nilable.span).should eq("{Int32, String} ?")
+    tree.resolve(nested_nilable.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::TupleType)
   end
 end

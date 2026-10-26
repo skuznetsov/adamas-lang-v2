@@ -638,6 +638,53 @@ describe AdamasV2::ProjectFunctionInventory do
     end
   end
 
+  it "parses a nullable tuple result but refuses it at the project scalar signature boundary" do
+    workspace = ProjectNativeCompilerWorkspace.new("unsupported")
+    begin
+      File.write(
+        workspace.absolute("helper.cr"),
+        "def tuple_result(value : Int32) : {Int32, String}?\n  nil\nend\n"
+      )
+      File.write(
+        workspace.absolute("root.cr"),
+        "require \"./helper\"\ntuple_result(1)\n"
+      )
+
+      parsed = project_native_parse(workspace)
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parsed.parses.each do |key, result|
+        result.status.should eq(AdamasV2::ParseStatus::Complete), "#{key.uri}: #{result.issue.try(&.message)}"
+      end
+
+      origins = project_native_seal(parsed)
+      inventory = AdamasV2::ProjectFunctionInventory.build(origins)
+      candidate = inventory.lookup_top_level_free_function("tuple_result").as(
+        AdamasV2::ProjectFunctionUnique
+      ).candidate
+      candidate.supported?.should be_false
+      candidate.unsupported_reason.should eq("function result signature is outside the supported scalar types")
+      candidate.origin.unit_key.uri.should end_with("helper.cr")
+      signature = candidate.signature_fact.not_nil!
+      signature.result_scalar_type.should be_nil
+      result_span = signature.result_type_span.not_nil!
+      result_span.validate_for!(candidate.origin.revision)
+      project_native_text(candidate.origin.revision, result_span).should eq("{Int32, String}?")
+
+      root = origins.origin_for(parsed.sources.root).not_nil!
+      call = project_native_call_node(root, "tuple_result")
+      resolver = AdamasV2::ProjectCallResolver.new(origins, inventory, root)
+      error = expect_raises(AdamasV2::ProjectCallResolutionError) do
+        resolver.resolve("tuple_result", 1, call.span)
+      end
+      error.failure_kind.should eq(AdamasV2::ProjectCallResolutionFailureKind::UnsupportedSignature)
+      error.diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      error.message.should eq("function result signature is outside the supported scalar types")
+      project_native_text(root.revision, project_native_span(error)).should eq("tuple_result(1)")
+    ensure
+      workspace.remove
+    end
+  end
+
   it "seals the validated graph without requiring nominal registration" do
     workspace = ProjectNativeCompilerWorkspace.new("nominal-conflict")
     begin

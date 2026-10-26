@@ -16,24 +16,25 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,471 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,477 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
 completed naturally with `Stable / Rejected / NotReady`: 282 units, comprising
-271 Adamas units (251 `Complete`, 20 `Unsupported`) and 11 directly captured
-Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected` units. All 257
-prior `Complete` units remain `Complete`. Newly `Complete` are
-`src/adamas_v2/frontend/custom_collection_literal_validator.cr` and
-`src/adamas_v2/frontend/macro_declaration_parser.cr`. All 344 local and 52
-pinned require edges resolved; all 23 diagnostics are untruncated. Suite and
-capture source maps match (3,105 rows); all six tool identities are unchanged,
-and all 282 captured unit hashes match.
+271 Adamas units (252 `Complete`, 19 `Unsupported`) and 11 directly captured
+Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected` units. All 259
+prior `Complete` units remain `Complete` (258 with identical source bytes; one
+changed-source completion in `lex_scan_engine.cr`). All 282 baseline units
+remain present. Newly `Complete` is
+`src/adamas_v2/frontend/nominal_member_parser.cr`. All 344 local and 52 pinned
+require edges resolved; all 22 diagnostics are untruncated. Suite and capture
+source maps match (3,105 rows); all six tool identities are unchanged, and all
+282 captured unit hashes match.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/nominal_member_parser.cr`, line 305, bytes
-`[12482,19720)`: `source suffix is outside the parser slice`. ProductCompiler
-and NativeSlice were not invoked, and no `S1` exists. Evidence: [suite
-output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-19/suite/logs/stdout.raw>) and [capture
-output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-19/capture/logs/stdout.raw>).
+`src/adamas_v2/frontend/control_flow_parser.cr`, line 141, bytes
+`[5604,5606)`: `ProcLiteral is outside an admitted expression owner`.
+ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
+[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-20/suite/logs/stdout.raw>) and [capture
+output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-20/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 
