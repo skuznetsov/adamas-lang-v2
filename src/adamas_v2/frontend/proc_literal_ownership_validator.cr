@@ -226,6 +226,16 @@ module AdamasV2
           next
         end
 
+        # An explicit block argument owns exactly one operand. Its complete
+        # source span and final Call slot are authenticated by the shared
+        # BlockArgument shape and owner checks before this tree-level pass.
+        if parent.kind.block_argument?
+          return false unless slot == 0 && parent.children.size == 1 && parent.children.first? == current.ref
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
+
         if parent.kind.call?
           return false unless valid_proc_call_value_edge?(parent, slot)
           current_index = parent_index
@@ -581,6 +591,24 @@ module AdamasV2
             return false
           end
           node.children.each { |child| pending << child }
+        when .block_argument?
+          # A block argument is transparent only in the final explicit-block
+          # slot of a Call. The shared shape and owner validators authenticate
+          # its source span and operand; confirm the local parent route here
+          # before walking the operand as part of this Proc body expression.
+          return false unless node.children.size == 1
+          node_index = node.ref.index.to_i32
+          parent_index = @owner_parent_index[node_index]?
+          parent_slot = @owner_parent_slot[node_index]?
+          return false unless parent_index && parent_index >= 0 && parent_slot && parent_slot >= 0
+          parent = @nodes[parent_index]?
+          return false unless parent && parent.kind.call? &&
+                              parent.children[parent_slot]? == node.ref &&
+                              parent.children.last? == node.ref &&
+                              parent.call_form.try(&.in?(CallForm::ParenthesizedDirect,
+                                CallForm::ReceiverParenthesized, CallForm::ImplicitArguments,
+                                CallForm::ReceiverCommandArguments)) == true
+          pending << node.children.first
         when .shorthand_block?
           return false unless valid_proc_command_shorthand_block?(node)
           pending << node.children.first

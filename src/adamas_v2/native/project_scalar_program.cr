@@ -388,6 +388,9 @@ module AdamasV2
         unless name && form
           raise ArgumentError.new("scalar call source requires its parsed name and form")
         end
+        if children.any? { |child| origin.tree.resolve(child).kind.block_argument? }
+          raise ArgumentError.new("scalar calls do not admit explicit block arguments")
+        end
         if form.not_nil!.operator?
           arithmetic = name.in?("+", "-", "*")
           comparison = name.in?("<", "<=", ">", ">=", "==", "!=")

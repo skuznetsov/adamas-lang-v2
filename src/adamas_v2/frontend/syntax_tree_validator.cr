@@ -133,6 +133,7 @@ module AdamasV2
         source_member = @if_chain_source_index.not_nil!.member_at(node.span.start_byte)
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
+      validate_block_argument_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
       validate_method_signature_body_separators!
       MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
@@ -259,6 +260,24 @@ module AdamasV2
       ).validate!
 
       {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members}
+    end
+
+    private def validate_block_argument_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.block_argument?
+
+        parent = parent_index[index]
+        next if parent >= 0 && valid_block_argument_parent?(@nodes[parent], node)
+
+        raise ArgumentError.new("BlockArgument must be the final argument of a supported Call")
+      end
+    end
+
+    private def valid_block_argument_parent?(parent : SyntaxNode, block_argument : SyntaxNode) : Bool
+      parent.kind.call? &&
+        parent.children.last? == block_argument.ref &&
+        parent.call_form.try(&.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized,
+          CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)) == true
     end
 
     private def validate_method_signature_body_separators! : Nil

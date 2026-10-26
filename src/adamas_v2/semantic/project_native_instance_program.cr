@@ -649,7 +649,8 @@ module AdamasV2
     private def lower_puts!(origin : ProjectSourceOrigin, call : SyntaxNode) : Nil
       refuse_if_macro_call!(origin, call)
       unless call.call_form.try(&.parenthesized_direct?) == true && call.children.size == 1 &&
-             !origin.tree.resolve(call.children.first).kind.named_argument?
+             !origin.tree.resolve(call.children.first).kind.named_argument? &&
+             !origin.tree.resolve(call.children.first).kind.block_argument?
         raise refusal("UnsupportedPutsCallShape", "puts requires one positional parenthesized source expression", handle(origin, call.ref))
       end
       argument = origin.tree.resolve(call.children.first)

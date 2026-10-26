@@ -16,6 +16,7 @@ module AdamasV2
     getter trailing_comma : Bool
     getter argument_count : Int32
     getter final_shorthand_marker_span : SourceSpan?
+    getter final_block_argument_marker_span : SourceSpan?
 
     def initialize(
       @call_span : SourceSpan,
@@ -28,6 +29,7 @@ module AdamasV2
       @trailing_comma : Bool,
       @argument_count : Int32,
       @final_shorthand_marker_span : SourceSpan?,
+      @final_block_argument_marker_span : SourceSpan?,
     )
     end
   end
@@ -1033,7 +1035,8 @@ module AdamasV2
           SourceSpan.new(@revision, opening_span.start_byte, closing_span.end_byte),
           trailing_comma,
           argument_count,
-          final_shorthand_marker_span(index.to_i32, close_index.not_nil!)
+          final_shorthand_marker_span(index.to_i32, close_index.not_nil!),
+          final_block_argument_marker_span(index.to_i32, close_index.not_nil!)
         )
         argument_facts = scan_call_arguments(index.to_i32, close_index.not_nil!, call_span, call_form, receiver.nil? ? 0 : 1)
         @calls << call_fact
@@ -1163,6 +1166,43 @@ module AdamasV2
       return nil unless segment_start + 1 < closing_index
       marker = @tokens[segment_start]?
       return nil unless marker && marker.text == "&."
+
+      token_span(segment_start.to_i32)
+    end
+
+    # An explicit block argument occupies one final parenthesized argument
+    # slot. Keep its ampersand marker separate from the operand's ordinary
+    # argument root so source ownership can authenticate the wrapper edge.
+    private def final_block_argument_marker_span(opening_index : Int32, closing_index : Int32) : SourceSpan?
+      return nil if opening_index + 1 >= closing_index
+
+      segment_start = opening_index + 1
+      cursor = segment_start
+      while cursor < closing_index
+        token = @tokens[cursor]
+        if token.text.in?("(", "[", "{", "@[")
+          nested_close = @matching_delimiter[cursor.to_i32]?
+          return nil unless nested_close
+          cursor = nested_close.not_nil! + 1
+          next
+        elsif token.text == ","
+          return nil if cursor == segment_start
+          segment_start = cursor + 1
+        end
+        cursor += 1
+      end
+
+      while segment_start < closing_index && @tokens[segment_start].text == "<newline>"
+        segment_start += 1
+      end
+      return nil unless segment_start + 1 < closing_index
+      marker = @tokens[segment_start]?
+      operand = @tokens[segment_start + 1]?
+      return nil unless marker && marker.text == "&" && operand &&
+                        marker.end_byte == operand.start_byte &&
+                        marker.end_byte < @revision.byte_size &&
+                        @revision.byte_at(marker.start_byte) == '&'.ord.to_u8 &&
+                        !@revision.byte_at(marker.end_byte).in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8)
 
       token_span(segment_start.to_i32)
     end

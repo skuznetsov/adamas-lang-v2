@@ -266,6 +266,16 @@ module AdamasV2
                  SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast)
           raise ArgumentError.new("ShorthandBlock requires one source-owned receiver suffix body and no metadata")
         end
+      when .block_argument?
+        operand = children.first?
+        unless children.size == 1 && operand && no_payload && no_call_metadata &&
+               node.span.start_byte + 1 == operand.span.start_byte && node.span.end_byte == operand.span.end_byte &&
+               @revision.byte_at(node.span.start_byte) == '&'.ord.to_u8 &&
+               operand.span.start_byte < operand.span.end_byte &&
+               (ExpressionGrammar.ordinary_expression_kind?(operand.kind) || operand.kind.assign?) &&
+               @layout.skip_complete_syntax_trivia(node.span.start_byte + 1, operand.span.start_byte) == operand.span.start_byte
+          raise ArgumentError.new("BlockArgument requires one adjacent source-owned expression operand and no metadata")
+        end
       when .implicit_block_receiver?
         unless children.empty? && no_payload && no_call_metadata && valid_implicit_block_receiver?(node)
           raise ArgumentError.new("ImplicitBlockReceiver requires a source-owned dot point and no metadata or children")
@@ -716,10 +726,18 @@ module AdamasV2
                     else
                       false
                     end
+      has_block_argument = children.any?(&.kind.block_argument?)
+      valid_explicit_block_argument_slot = !has_block_argument ||
+                                           (children.count(&.kind.block_argument?) == 1 &&
+                                            children.last.kind.block_argument? &&
+                                            !children.any?(&.kind.shorthand_block?) &&
+                                            form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized,
+                                              CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments))
       valid_implicit = ordinary_call_form && valid_named && form.implicit? && children.empty? &&
                        node.span.start_byte == name_span.not_nil!.start_byte && node.span.end_byte == name_span.not_nil!.end_byte
-      valid_direct = ordinary_call_form && valid_named && form.parenthesized_direct? &&
+      valid_direct = ordinary_call_form && valid_named && form.parenthesized_direct? && valid_explicit_block_argument_slot &&
                      valid_direct_call_span?(node.span, name_span.not_nil!, children,
+                       allow_trailing_comma: !has_block_argument,
                        require_adjacent_opening: name != "super")
       valid_direct_shorthand = ordinary_call_form && valid_named && form.parenthesized_direct_shorthand? &&
                                children.any? && children.last.kind.shorthand_block? &&
@@ -727,6 +745,7 @@ module AdamasV2
                                valid_direct_call_span?(node.span, name_span.not_nil!, children,
                                  allow_trailing_comma: false, require_adjacent_opening: true)
       valid_implicit_arguments = ordinary_call_form && valid_named && form.implicit_arguments? && !children.empty? &&
+                                 valid_explicit_block_argument_slot &&
                                  node.span.start_byte == name_span.not_nil!.start_byte &&
                                  @call_block_source_shape_validator.valid_implicit_arguments_layout?(
                                    node.span, name_span, children
@@ -738,9 +757,11 @@ module AdamasV2
                        node.span.start_byte == children.first.span.start_byte && node.span.end_byte == name_span.not_nil!.end_byte &&
                        valid_receiver_call_layout?(node, children, name, name_span.not_nil!)
       valid_receiver_parenthesized = ordinary_call_form && valid_named && form.receiver_parenthesized? && children.size >= 1 &&
+                                     valid_explicit_block_argument_slot &&
                                      node.span.start_byte == children.first.span.start_byte &&
                                      valid_receiver_call_layout?(node, children, name, name_span.not_nil!) &&
-                                     valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..])
+                                     valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..],
+                                       allow_trailing_comma: !has_block_argument)
       valid_receiver_parenthesized_shorthand = ordinary_call_form && valid_named && form.receiver_parenthesized_shorthand? &&
                                                children.size == 2 && children.last.kind.shorthand_block? &&
                                                node.span.start_byte == children.first.span.start_byte &&
@@ -752,7 +773,8 @@ module AdamasV2
                                                               valid_receiver_name_layout?(children.first.span, name_span.not_nil!) &&
                                                               valid_shorthand_call_argument_prefix?(children, 1, children.size - 1) &&
                                                               valid_direct_call_tail?(node.span, name_span.not_nil!, children[1..], allow_trailing_comma: false)
-      valid_receiver_command_arguments = if ordinary_call_form && valid_named && form.receiver_command_arguments?
+      valid_receiver_command_arguments = if ordinary_call_form && valid_named && form.receiver_command_arguments? &&
+                                            valid_explicit_block_argument_slot
                                            if roles = node.receiver_argument_children
                                              receiver_ref, argument_refs = roles
                                              receiver = receiver_ref.try { |ref| endpoint_node_for(ref) }

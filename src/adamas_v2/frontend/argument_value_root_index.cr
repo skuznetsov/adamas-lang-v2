@@ -62,6 +62,13 @@ module AdamasV2
            CallForm::ReceiverParenthesizedShorthandWithArguments) && !arguments.empty?
         arguments.pop if node_for(nodes, arguments.last).kind.shorthand_block?
       end
+
+      if !arguments.empty? && node_for(nodes, arguments.last).kind.block_argument?
+        wrapper = node_for(nodes, arguments.pop)
+        if operand = wrapper.children.first?
+          arguments << operand
+        end
+      end
       arguments
     end
 

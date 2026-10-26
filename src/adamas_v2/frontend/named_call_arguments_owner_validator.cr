@@ -306,7 +306,11 @@ module AdamasV2
       # does not change the named occurrence indexes.
       last_named = order.last
       final_shorthand = call_fact.final_shorthand_marker_span
-      expected_last_named_index = call_fact.argument_count - (final_shorthand ? 2 : 1)
+      final_block_argument = call_fact.final_block_argument_marker_span
+      if final_shorthand && final_block_argument
+        raise ArgumentError.new(ERROR)
+      end
+      expected_last_named_index = call_fact.argument_count - ((final_shorthand || final_block_argument) ? 2 : 1)
       unless last_named && expected_last_named_index >= 0 && last_named.argument_index == expected_last_named_index
         raise ArgumentError.new(ERROR)
       end
@@ -390,6 +394,16 @@ module AdamasV2
         unless final_block && final_block.kind.shorthand_block? &&
                final_block.span.start_byte == marker_span.start_byte &&
                final_block.span.end_byte >= marker_span.end_byte
+          raise ArgumentError.new(ERROR)
+        end
+      end
+
+      if marker_span = call_fact.final_block_argument_marker_span
+        final_ref = call.children.last?
+        final_argument = final_ref.try { |ref| resolve(ref) }
+        unless final_argument && final_argument.kind.block_argument? &&
+               final_argument.span.start_byte == marker_span.start_byte &&
+               final_argument.span.end_byte > marker_span.end_byte
           raise ArgumentError.new(ERROR)
         end
       end

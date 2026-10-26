@@ -151,6 +151,72 @@ private def project_callable_type_fixture(value : String, extra_method : String 
 end
 
 describe "ProjectCallableIndex exact typed selection" do
+  it "refuses block-argument calls before positional arity classification" do
+    workspace = ProjectCallableIndexSpecWorkspace.new
+    control_workspace = ProjectCallableIndexSpecWorkspace.new
+    begin
+      workspace.write("root.cr", <<-CR)
+        class Ops
+          def self.pick(value : ::Int32) : ::Int32
+            value
+          end
+        end
+        Ops.pick(41, &handler)
+        CR
+      parsed = project_callable_capture(workspace)
+      project_callable_assert_ready(parsed)
+      snapshot = project_callable_snapshot(parsed)
+      index = AdamasV2::ProjectCallableIndex.from_snapshot(snapshot)
+      tree = snapshot.tree_for(parsed.sources.root)
+      calls = tree.nodes.select do |node|
+        node.kind.call? && node.call_form == AdamasV2::CallForm::ReceiverParenthesized && node.name == "pick"
+      end.sort_by(&.span.start_byte)
+      calls.size.should eq(1)
+
+      captured = calls.first
+      captured.children.size.should eq(3)
+      tree.resolve(captured.children.last).kind.block_argument?.should be_true
+      captured_handle = snapshot.handle(parsed.sources.root, tree, captured.ref)
+      unknown = index.lookup(captured_handle, [
+        AdamasV2::ProjectCallableScalarType::Int32,
+        AdamasV2::ProjectCallableScalarType::Bool,
+      ])
+      unknown.should be_a(AdamasV2::ProjectCallableLookupUnknown)
+      unknown.as(AdamasV2::ProjectCallableLookupUnknown).reason.should eq(
+        AdamasV2::ProjectCallableUnknownReason::UnsupportedCallShape
+      )
+
+      # Keep the positive control in its own inventory: an unrelated unresolved
+      # block-argument call is itself a declaration barrier for this profile.
+      control_workspace.write("root.cr", <<-CR)
+        class Ops
+          def self.pick(value : ::Int32) : ::Int32
+            value
+          end
+        end
+        Ops.pick(41)
+        CR
+      control_parsed = project_callable_capture(control_workspace)
+      project_callable_assert_ready(control_parsed)
+      control_snapshot = project_callable_snapshot(control_parsed)
+      control_index = AdamasV2::ProjectCallableIndex.from_snapshot(control_snapshot)
+      control_tree = control_snapshot.tree_for(control_parsed.sources.root)
+      positional = control_tree.nodes.find do |node|
+        node.kind.call? && node.call_form == AdamasV2::CallForm::ReceiverParenthesized && node.name == "pick"
+      end.not_nil!
+      positional.children.size.should eq(2)
+      positional_handle = control_snapshot.handle(control_parsed.sources.root, control_tree, positional.ref)
+      found = control_index.lookup(positional_handle, [AdamasV2::ProjectCallableScalarType::Int32])
+      found.should be_a(AdamasV2::ProjectCallableLookupFound)
+      found.as(AdamasV2::ProjectCallableLookupFound).argument_types.should eq([
+        AdamasV2::ProjectCallableScalarType::Int32,
+      ])
+    ensure
+      workspace.remove
+      control_workspace.remove
+    end
+  end
+
   it "selects full scalar signatures from the same snapshot without inferring argument types" do
     int_workspace = ProjectCallableIndexSpecWorkspace.new
     bool_workspace = ProjectCallableIndexSpecWorkspace.new

@@ -22,7 +22,7 @@ private class CommonCallBlockNativeResolverSpy < AdamasV2::ScalarCallResolver
     @calls << {name, argument_count, span}
     raise AdamasV2::ScalarCallResolutionError.new(AdamasV2::NativeDiagnostic.new(
       AdamasV2::NativeDiagnosticCode::UnresolvedImplicitCall,
-      "resolver must not observe payload below CallWithBlock refusal",
+      "resolver must not observe payload below a whole-call block refusal",
       span
     ))
   end
@@ -36,6 +36,85 @@ private def common_call_block_native_output(label : String) : String
 end
 
 describe AdamasV2::ScalarLowerer do
+  it "classifies BlockArgument separately and refuses its whole call before resolving payloads" do
+    source = "consume(payload(), &missing())\n"
+    revision = common_call_block_native_revision(source, "block-argument-whole-call")
+    parsed = AdamasV2::Parser.new(revision).parse
+    detail = parsed.issue.try { |issue| "#{issue.code}: #{issue.message}" }
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), detail
+    tree = parsed.tree.not_nil!
+    call = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.size.should eq(2)
+    tree.resolve(call.children.first).name.should eq("payload")
+    block_argument = tree.resolve(call.children.last)
+    block_argument.kind.to_s.should eq("BlockArgument")
+    block_argument.children.size.should eq(1)
+    tree.resolve(block_argument.children.first).name.should eq("missing")
+
+    effects = AdamasV2::ProjectNativeMacroSourceEffects.capture_revision(revision, tree)
+    context = effects.context_for(call)
+    context.should_not be_nil
+    context = context.not_nil!
+    context.positional_count.should eq(1)
+    context.has_block.should be_true
+
+    resolver = CommonCallBlockNativeResolverSpy.new
+    lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
+      tree,
+      [call.ref],
+      call.span,
+      call_resolver: resolver
+    )
+    lowered.success?.should be_false
+    lowered.tree.should be_nil
+    diagnostic = lowered.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    range = diagnostic.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(call.span.start_byte)
+    range.end_byte.should eq(call.span.end_byte)
+    resolver.calls.should be_empty
+  end
+
+  it "keeps a BlockArgument call out of native artifacts" do
+    source = "consume(payload(), &missing())\n"
+    output = common_call_block_native_output("block-argument")
+    owns_output = false
+    File.symlink?(output).should be_false
+    File.exists?(output).should be_false
+    owns_output = true
+
+    revision = common_call_block_native_revision(source, "block-argument-artifact-guard")
+    parsed = AdamasV2::Parser.new(revision).parse
+    detail = parsed.issue.try { |issue| "#{issue.code}: #{issue.message}" }
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), detail
+    tree = parsed.tree.not_nil!
+    call = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    result = AdamasV2::NativeSliceCompiler.new(COMMON_CALL_BLOCK_NATIVE_MANIFEST).compile(
+      revision,
+      output,
+      COMMON_CALL_BLOCK_NATIVE_TARGET,
+      "debug",
+      true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    diagnostic = result.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    range = diagnostic.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(call.span.start_byte)
+    range.end_byte.should eq(call.span.end_byte)
+    File.exists?(output).should be_false
+    Dir.glob(
+      File.join(
+        File.dirname(output),
+        ".#{File.basename(output)}.adamas-native-#{Process.pid}-*"
+      )
+    ).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if owns_output && output
+  end
+
   it "refuses the selected CallWithBlock before resolving its nested payload or producing a lowered tree" do
     source = <<-CRYSTAL
       class CommonCallBlockNativeRefusal

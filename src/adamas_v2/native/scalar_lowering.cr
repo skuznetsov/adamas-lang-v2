@@ -346,6 +346,14 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if syntax_node.children.any? { |child| syntax_tree.resolve(child).kind.block_argument? }
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "explicit block arguments are outside the native scalar lowering slice",
+          syntax_node.span
+        )
+      end
+
       if admission = @macro_call_admission
         if reason = admission.refusal_for_revision_call(@revision, syntax_tree, syntax_node)
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, reason, syntax_node.span)

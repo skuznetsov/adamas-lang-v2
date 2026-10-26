@@ -125,6 +125,7 @@ module AdamasV2
     Annotation
     AnnotationDef
     TypeOf
+    BlockArgument
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

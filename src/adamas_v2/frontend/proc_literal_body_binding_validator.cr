@@ -106,6 +106,15 @@ module AdamasV2
         walk_proc_type_syntax(last_child(node), "TypeAlias binding: ")
       when .type_of?
         walk_proc_expression(node)
+      when .block_argument?
+        operand_ref = node.children.first?
+        unless node.children.size == 1 && operand_ref
+          raise ArgumentError.new("BlockArgument binding requires one authenticated operand")
+        end
+        # Unlike an ordinary value traversal, explicit block arguments replay
+        # their operand under the current lexical bindings. The wrapper adds
+        # no scope of its own; a nested ProcLiteral installs its own scope below.
+        walk_proc_expression(node_for(operand_ref), "BlockArgument binding: ")
       when .call_with_block?
         if method_body_brace_route?(node)
           walk_method_body_brace_call_block(node)
@@ -670,6 +679,8 @@ module AdamasV2
         process_source_multi_assignment(node)
       when .call_with_block?
         walk_proc_call_with_block(node, diagnostic_prefix)
+      when .proc_literal?
+        walk_proc_literal(node)
       when .type_of?
         with_copied_bindings do
           node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }

@@ -149,7 +149,9 @@ module AdamasV2
       return nil unless name && form
       command_shorthand = form.not_nil!.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments) &&
                           call.children.last?.try { |ref| @tree.resolve(ref).kind.shorthand_block? } == true
-      effective_has_block = has_block || command_shorthand
+      explicit_block_argument = call.children.last?.try { |ref| @tree.resolve(ref).kind.block_argument? } == true
+      return nil if command_shorthand && explicit_block_argument
+      effective_has_block = has_block || command_shorthand || explicit_block_argument
 
       if name.not_nil!.in?("super", "previous_def") || form.not_nil!.in?(CallForm::Operator,
            CallForm::IndexRead, CallForm::IndexReadSafe, CallForm::IndexWrite, CallForm::NominalProperty)
@@ -164,14 +166,15 @@ module AdamasV2
       argument_refs = [] of NodeRef
       case form.not_nil!
       when .implicit?, .implicit_arguments?, .parenthesized_direct?, .parenthesized_direct_shorthand?
-        argument_refs = command_shorthand ? call.children[0, call.children.size - 1] : call.children
+        excluded_tail = command_shorthand || explicit_block_argument
+        argument_refs = excluded_tail ? call.children[0, call.children.size - 1] : call.children
       when .receiver?, .receiver_parenthesized?, .receiver_command_arguments?,
            .receiver_parenthesized_shorthand?, .receiver_parenthesized_shorthand_with_arguments?
         children = call.receiver_argument_children
         return nil unless children
         receiver_ref = children.not_nil![0]
         argument_refs = children.not_nil![1]
-        if command_shorthand && !argument_refs.empty?
+        if (command_shorthand || explicit_block_argument) && !argument_refs.empty?
           argument_refs.pop
         end
         receiver_node = receiver_ref.try { |ref| @tree.resolve(ref) }

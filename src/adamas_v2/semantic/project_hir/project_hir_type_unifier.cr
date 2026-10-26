@@ -43,7 +43,8 @@ module AdamasV2
                                                                                                                           site.call.source_ref.source_revision,
                                                                                                                           site.call.source_ref.arena_id,
                                                                                                                           ref
-                                                                                                                        ) && !sources.resolve(handle.not_nil!).kind.named_argument?
+                                                                                                                        ) && !sources.resolve(handle.not_nil!).kind.named_argument? &&
+                                                                                                                        !sources.resolve(handle.not_nil!).kind.block_argument?
                                                                                                                       end
 
       unless actual_type_keys.size == argument_refs.size && actual_type_keys.all? { |key| valid_type_key?(key, index, sources) }

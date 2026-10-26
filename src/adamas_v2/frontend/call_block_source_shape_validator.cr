@@ -112,7 +112,9 @@ module AdamasV2
       return false if arguments.empty? || span_end_byte != arguments.last.span.end_byte
 
       shorthand = arguments.last.kind.shorthand_block?
-      prefix_count = shorthand ? arguments.size - 1 : arguments.size
+      explicit_block_argument = arguments.last.kind.block_argument?
+      return false if shorthand && explicit_block_argument
+      prefix_count = shorthand || explicit_block_argument ? arguments.size - 1 : arguments.size
       prefix = arguments[0, prefix_count]
       return false unless prefix.all? do |argument|
                             argument.span.start_byte < argument.span.end_byte &&
@@ -124,6 +126,10 @@ module AdamasV2
       if shorthand
         block = arguments.last
         return false unless block.span.start_byte < block.span.end_byte && valid_deferred_do_boundary?(block, false)
+      elsif explicit_block_argument
+        block_argument = arguments.last
+        return false unless block_argument.span.start_byte < block_argument.span.end_byte &&
+                            valid_deferred_do_boundary?(block_argument, false)
       end
 
       first = (prefix.first? || arguments.last).span
@@ -135,7 +141,7 @@ module AdamasV2
       prefix.each_with_index do |argument, index|
         consumed_end = expression_consumed_end(argument)
         return false unless consumed_end && consumed_end >= argument.span.end_byte
-        next_node = index + 1 < prefix.size ? prefix[index + 1] : (shorthand ? arguments.last : nil)
+        next_node = index + 1 < prefix.size ? prefix[index + 1] : (shorthand || explicit_block_argument ? arguments.last : nil)
         next unless next_node
 
         next_start = next_node.span.start_byte
@@ -212,6 +218,7 @@ module AdamasV2
     def valid_call_form_for_block?(call : SyntaxNode, block : SyntaxNode) : Bool
       form = call.call_form
       return false unless form
+      return false if call.children.any? { |ref| node_for(ref).kind.block_argument? }
 
       if brace_block?(block)
         case form

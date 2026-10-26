@@ -621,6 +621,10 @@ module AdamasV2
       # arithmetic parser can classify it.
       opening = @session.raw_item_at(0).as?(ParseToken)
       return expression unless opening && opening.kind.keyword? && opening.value == "do"
+      call = @session.node_for(expression)
+      if call.kind.call? && call.children.any? { |ref| @session.node_for(ref).kind.block_argument? }
+        @session.unsupported(opening.span, "an explicit block argument cannot also own an attached call block")
+      end
       if @session.contains_receiver_shorthand_marker?(expression)
         @session.unsupported(opening.span, "call blocks after receiver shorthand are outside the method expression slice")
       end
@@ -639,7 +643,8 @@ module AdamasV2
       call = @session.node_for(expression)
       call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
         call.children.none? do |argument_ref|
-          @session.node_for(argument_ref).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block)
+          @session.node_for(argument_ref).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
+            SyntaxNodeKind::BlockArgument, SyntaxNodeKind::Block)
         end
     end
 
@@ -1307,7 +1312,8 @@ module AdamasV2
                 opening,
                 context,
                 shorthand_slot: slot,
-                expression_parse_context: expression_parse_context.fresh_expression_boundary
+                expression_parse_context: expression_parse_context.fresh_expression_boundary,
+                allow_block_argument: true
               )
               receiver_span = @session.span_for(expression_ref)
               call_form = if shorthand
@@ -1483,6 +1489,7 @@ module AdamasV2
 
       call = @session.node_for(expression)
       return false unless call.kind.call?
+      return false if call.children.any? { |ref| @session.node_for(ref).kind.block_argument? }
 
       form = call.call_form
       return false unless form
@@ -1561,7 +1568,8 @@ module AdamasV2
         opening,
         context,
         shorthand_slot: slot,
-        expression_parse_context: expression_parse_context.fresh_expression_boundary
+        expression_parse_context: expression_parse_context.fresh_expression_boundary,
+        allow_block_argument: true
       )
       @session.append(
         SyntaxNodeKind::Call,
@@ -1618,6 +1626,20 @@ module AdamasV2
           break
         end
 
+        if block_argument_marker_at_argument_start?
+          arguments << parse_block_argument(
+            context,
+            with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
+          )
+          @session.skip_horizontal_and_comments
+          if delimiter = @session.current_token
+            if delimiter.kind.comma?
+              @session.unsupported(delimiter.span, "an explicit block argument must be the final command-call argument")
+            end
+          end
+          break
+        end
+
         if named_arguments.named_argument_ahead?
           @session.unsupported(@session.current_token.not_nil!.span, "named arguments are outside the command-call slice")
         end
@@ -1637,10 +1659,37 @@ module AdamasV2
       arguments
     end
 
+    private def parse_block_argument(
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
+      amp = @session.current_token
+      unless amp && amp.kind.bitwise_and? && @session.revision.byte_at(amp.span.start_byte) == '&'.ord.to_u8 &&
+             block_argument_marker_at_argument_start?
+        @session.reject(@session.current_item.try(&.span) || @session.eof_span,
+          ParseIssueCode::ExpectedExpression, "expected an adjacent '&' block argument")
+      end
+
+      amp_span = amp.not_nil!.span
+      @session.consume_item
+      operand_start = @session.current_item.try(&.span.start_byte)
+      unless operand_start == amp_span.end_byte
+        @session.reject(amp_span, ParseIssueCode::ExpectedExpression, "block argument operand must follow '&' without trivia")
+      end
+
+      operand = parse_value_required(context, "block argument operand", expression_parse_context)
+      operand_span = @session.span_for(operand)
+      @session.append(
+        SyntaxNodeKind::BlockArgument,
+        @session.source_span(amp_span.start_byte, operand_span.end_byte),
+        children: [operand]
+      )
+    end
+
     private def command_call_with_arguments?(expression : NodeRef) : Bool
       call = @session.node_for(expression)
       call.kind.call? && call.call_form == CallForm::ImplicitArguments && !call.children.empty? &&
-        call.children.none? { |argument| @session.node_for(argument).kind.named_argument? }
+        call.children.none? { |argument| @session.node_for(argument).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument) }
     end
 
     private def receiver_command_call_with_arguments?(expression : NodeRef) : Bool
@@ -1652,7 +1701,7 @@ module AdamasV2
 
       receiver_ref, arguments = roles
       !receiver_ref.nil? && !arguments.empty? &&
-        arguments.none? { |argument| @session.node_for(argument).kind.named_argument? }
+        arguments.none? { |argument| @session.node_for(argument).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument) }
     end
 
     private def parse_arguments(
@@ -1661,6 +1710,7 @@ module AdamasV2
       shorthand_slot : ShorthandArgumentSlot? = nil,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
       allow_annotation_whitespace_separators : Bool = false,
+      allow_block_argument : Bool = false,
     ) : Tuple(Array(NodeRef), ParseToken, Bool)
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
@@ -1676,7 +1726,8 @@ module AdamasV2
             named_argument_parser,
             shorthand_slot,
             expression_parse_context,
-            allow_annotation_whitespace_separators
+            allow_annotation_whitespace_separators,
+            allow_block_argument
           )
         end
 
@@ -1695,6 +1746,7 @@ module AdamasV2
       shorthand_slot : ShorthandArgumentSlot?,
       expression_parse_context : ExpressionParseContext,
       allow_annotation_whitespace_separators : Bool,
+      allow_block_argument : Bool,
     ) : Bool
       shorthand = false
       loop do
@@ -1716,6 +1768,21 @@ module AdamasV2
                         "shorthand block must be the final parenthesized call argument"
                       end
             @session.unsupported(item ? item.span : @session.eof_span, message)
+          end
+          break
+        end
+
+        if block_argument_marker_at_argument_start?
+          @session.unsupported(@session.current_token.not_nil!.span,
+            "explicit block arguments are outside this parenthesized call slot") unless allow_block_argument
+          arguments << parse_block_argument(
+            context,
+            with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+          )
+          skip_argument_layout
+          unless @session.current_token.try(&.kind.right_paren?)
+            @session.unsupported(@session.current_item.try(&.span) || @session.eof_span,
+              "an explicit block argument must be the final parenthesized call argument")
           end
           break
         end
@@ -2127,6 +2194,7 @@ module AdamasV2
       return false if respect_binding && @session.binding_state(name.value).try(&.bound?)
       return false unless @session.raw_item_at(1).try(&.as?(ParseTrivia)).try(&.kind.horizontal_space?)
       return true if command_shorthand_argument_ahead?
+      return true if command_block_argument_ahead?
 
       following_item = @session.peek_after_ignored(1)
       return true if following_item.is_a?(ParseStringOpen)
@@ -2160,6 +2228,40 @@ module AdamasV2
       dot = @session.raw_item_at(offset + 1).as?(ParseToken)
       !!(dot && dot.kind.dot? && amp.span.end_byte == dot.span.start_byte &&
         @session.revision.byte_at(dot.span.start_byte) == '.'.ord.to_u8)
+    end
+
+    private def command_block_argument_ahead? : Bool
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space? || trivia.kind.comment?
+            offset += 1
+            next
+          end
+        end
+        break
+      end
+
+      amp = @session.raw_item_at(offset).as?(ParseToken)
+      return false unless amp && amp.kind.bitwise_and? &&
+                          @session.revision.byte_at(amp.span.start_byte) == '&'.ord.to_u8
+      next_item = @session.raw_item_at(offset + 1)
+      return false unless next_item && !next_item.as?(ParseTrivia) &&
+                          next_item.span.start_byte == amp.span.end_byte && amp.span.end_byte < @session.revision.byte_size &&
+                          !@session.revision.byte_at(amp.span.end_byte).in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8)
+      following = next_item.as?(ParseToken)
+      !(following && following.kind.dot? && @session.revision.byte_at(following.span.start_byte) == '.'.ord.to_u8)
+    end
+
+    private def block_argument_marker_at_argument_start? : Bool
+      amp = @session.current_token
+      return false unless amp && amp.kind.bitwise_and? && @session.revision.byte_at(amp.span.start_byte) == '&'.ord.to_u8
+      next_item = @session.raw_item_at(1)
+      return false unless next_item && !next_item.as?(ParseTrivia) &&
+                          next_item.span.start_byte == amp.span.end_byte && amp.span.end_byte < @session.revision.byte_size &&
+                          !@session.revision.byte_at(amp.span.end_byte).in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8)
+      following = next_item.as?(ParseToken)
+      !(following && following.kind.dot? && @session.revision.byte_at(following.span.start_byte) == '.'.ord.to_u8)
     end
 
     private def pointer_of_parenthesized_ahead?(keyword : ParseToken) : Bool

@@ -722,6 +722,7 @@ module AdamasV2
         SyntaxNodeKind::Call,
         SyntaxNodeKind::CallWithBlock,
         SyntaxNodeKind::Block,
+        SyntaxNodeKind::BlockArgument,
         SyntaxNodeKind::Assign,
         SyntaxNodeKind::OpAssign,
         SyntaxNodeKind::ClassVariable,

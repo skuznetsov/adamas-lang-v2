@@ -65,6 +65,7 @@ module AdamasV2
                                                                                                               call.call_form.try(&.parenthesized_direct?) == true &&
                                                                                                               call.children.size == 1 &&
                                                                                                               !root.tree.resolve(call.children.first).kind.named_argument? &&
+                                                                                                              !root.tree.resolve(call.children.first).kind.block_argument? &&
                                                                                                               call.children.first == @argument_source.source_ref.node_ref
       root_node = root.tree.resolve(root.tree.root)
       root_refs = root_node.kind.expressions? ? root_node.children : [root_node.ref]

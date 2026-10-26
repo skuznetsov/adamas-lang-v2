@@ -363,7 +363,7 @@ describe "receiver shorthand block syntax" do
     explicit_call.call_form.should eq(AdamasV2::CallForm::Receiver)
   end
 
-  it "admits receiver-command shorthand and keeps explicit block args and separated amp-dot markers outside this grammar" do
+  it "admits explicit block arguments and receiver-command shorthand while keeping separated amp-dot markers outside this grammar" do
     explicit = "class ShorthandProbe\n  def probe : Int32\n    @values.map(&predicate)\n  end\nend\n"
     command = "class ShorthandProbe\n  def probe(parent_slot_id : Int64, name : String)\n    @footprints.select &.could_affect?(parent_slot_id, name)\n  end\nend\n"
     spaced = "class ShorthandProbe\n  def probe : Int32\n    @values.map(& .positive?)\n  end\nend\n"
@@ -392,7 +392,31 @@ describe "receiver shorthand block syntax" do
     command_tree.resolve(body.children[1]).name.should eq("parent_slot_id")
     command_tree.resolve(body.children[2]).name.should eq("name")
 
-    receiver_shorthand_block_assert_unsupported!(explicit, "explicit-block-argument-control")
+    explicit_result = receiver_shorthand_block_parse(explicit, "explicit-block-argument")
+    explicit_result.status.should eq(AdamasV2::ParseStatus::Complete), explicit_result.issue.try(&.message)
+    explicit_result.issue.should be_nil
+    explicit_tree = explicit_result.tree.not_nil!
+    explicit_call = explicit_tree.nodes.find do |node|
+      node.kind.call? && node.name == "map" && node.call_form == AdamasV2::CallForm::ReceiverParenthesized
+    end.not_nil!
+    explicit_call.children.size.should eq(2)
+    explicit_receiver = explicit_tree.resolve(explicit_call.children.first)
+    explicit_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    explicit_receiver.name.should eq("@values")
+    explicit_argument = explicit_tree.resolve(explicit_call.children.last)
+    explicit_argument.kind.to_s.should eq("BlockArgument")
+    explicit_argument.children.size.should eq(1)
+    receiver_shorthand_block_text(explicit_tree, explicit_argument.span).should eq("&predicate")
+    explicit_operand = explicit_tree.resolve(explicit_argument.children.first)
+    explicit_operand.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    explicit_operand.name.should eq("predicate")
+    explicit_operand.call_form.should eq(AdamasV2::CallForm::Implicit)
+    explicit_operand.children.should be_empty
+    marker_start = explicit.index("&predicate").not_nil!.to_i64
+    explicit_argument.span.start_byte.should eq(marker_start)
+    explicit_operand.span.start_byte.should eq(marker_start + 1)
+    explicit_operand.span.end_byte.should eq(marker_start + "&predicate".bytesize)
+
     receiver_shorthand_block_assert_unsupported!(spaced, "amp-space-dot-control")
     receiver_shorthand_block_assert_unsupported!(line_broken, "amp-linebreak-dot-control")
   end

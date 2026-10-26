@@ -238,12 +238,48 @@ describe "parenthesized super direct statements" do
     end
   end
 
+  it "admits a source-owned block argument in a direct super call" do
+    source = <<-CRYSTAL
+      class Child < Parent
+        def forward(handler : Int32)
+          super(&handler)
+        end
+      end
+      CRYSTAL
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find! { |node| node.kind.method_def? && node.name == "forward" }
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("super")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.size.should eq(1)
+
+    argument = tree.resolve(call.children.first)
+    argument.kind.to_s.should eq("BlockArgument")
+    call_start = source.index("super(&handler)").not_nil!.to_i64
+    marker_start = call_start + "super(".bytesize
+    argument.span.start_byte.should eq(marker_start)
+    argument.span.end_byte.should eq(marker_start + "&handler".bytesize)
+    argument.children.size.should eq(1)
+    operand = tree.resolve(argument.children.first)
+    operand.kind.var?.should be_true
+    operand.name.should eq("handler")
+    operand.span.start_byte.should eq(marker_start + 1)
+    operand.span.end_byte.should eq(marker_start + "&handler".bytesize)
+  end
+
   it "keeps unsupported super forms tree-free" do
     sources = [
       {"class C\n  def f\n    super\n  end\nend\n", "bare forwarding"},
       {"class C\n  def f\n    super 1\n  end\nend\n", "command form"},
       {"class C\n  def f(*args)\n    super(*args)\n  end\nend\n", "splat argument"},
-      {"class C\n  def f(&block)\n    super(&block)\n  end\nend\n", "block-pass argument"},
+      {"class C\n  def f(&block)\n    super(&block)\n  end\nend\n", "untyped method block formal"},
       {"class C\n  def f\n    super() { 1 }\n  end\nend\n", "attached block"},
       {"class C\n  def f(value = super())\n  end\nend\n", "default-argument context"},
       {"class C\n  def f\n    1\n    super()\n  end\nend\n", "sibling statement"},

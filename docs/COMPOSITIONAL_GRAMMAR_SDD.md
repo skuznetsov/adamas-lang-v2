@@ -1848,8 +1848,9 @@ missing values, and non-final shorthand remain tree-free refusals. Pin accepts
 an explicit `do` or brace block after `&.` and attaches it within the inner
 shorthand call; this candidate slice returns tree-free `Unsupported` for that
 shape. Candidate owner checks cover file root, nominal body, and a typed Proc
-inside receiver-free nominal `def run`; the Pin `def self.run` observation
-does not widen the independently unsupported self-method Proc owner. Native
+inside an admitted receiver-free nominal method body; the Pin
+receiver-qualified self-method observation does not widen the independently
+unsupported self-method Proc owner. Native
 refusal tests publish no output for these calls, and V4/V5 projection refuses
 unsupported whole-call shapes. This adds no call-form or wire schema and
 establishes no macro expansion, runtime, or bootstrap claim.
@@ -1900,6 +1901,60 @@ Refresh focused, format, full-suite and capture evidence after relevant parser,
 validator, source, fixture, runner or pinned-toolchain changes. This parser
 slice does not establish normalized Pin AST parity, general binding, native
 execution or S0–S3 bootstrap.
+
+## Ordinary `&expr` block arguments
+
+Status: **VERIFIED for the measured parser and source-ownership scope below.**
+The public parser admits ordinary `&expr` as a distinct, source-owned
+`BlockArgument` wrapper around one expression resolved in the surrounding
+lexical scope. This is the final block-argument role, separate from positional
+arguments, `NamedArgument` entries, and the existing `ShorthandBlock` used by
+`&.`. Direct and receiver calls admit the measured parenthesized and
+command-style forms; positional arguments may precede the wrapper, and
+existing parenthesized named arguments may also precede it. Command-style
+named arguments remain a separate grammar gap. No positional or named
+argument may follow the wrapper. Its single child uses existing expression and
+lexical-binding rules without a synthetic scope; this is not restricted to a
+known block-variable spelling. Pin's distinctions among bound locals,
+implicit calls, instance variables, paths, calls, conditionals, Proc literals,
+assignments, and ordinary binary expressions are part of the source-
+authentication contract.
+
+The special `super` route remains limited to the sole-statement
+`ParenthesizedDirect` call in a receiver-free nominal method body. Other
+`super` forms and owners, including command-style, named-prefix, `def self`,
+and nested/control placements, are not admitted by this slice. Admission
+requires an actual call-argument slot; annotation and `When` slots remain
+excluded.
+
+Recognize the block-argument role only at the measured call-argument boundary.
+Command-call spacing that parses `& handler` as an operator expression remains
+an expression; ordinary `mask & flag` is not a block argument. Preserve
+parenthesized close/comma boundaries, reject a bare `&`, and keep malformed or
+non-final placements tree-free. `&.` remains the separate shorthand form.
+An assignment expression inside the wrapper retains ordinary local binding;
+Pin shows that its target remains a source-bound local in the following
+statement for both parenthesized and command calls.
+Pin accepts receiver calls combining `&expr` with an explicit `do`/brace block;
+that composed owner shape remains unsupported here until it can be represented
+and authenticated as a whole. This is a candidate boundary, not a claim that
+Pin rejects the syntax.
+
+The source validator must bind the wrapper to the exact ampersand, operand,
+owning call, and final argument position, using the existing lexical binding
+rules. The strongest falsifier rehomes, duplicates, or reorders the wrapper,
+or changes a source-bound `Var` to an implicit `Call`; validation must reject
+the forged tree. Native lowering, HIR, and frozen projections must refuse the
+whole unsupported call rather than consume or miscount a partial argument
+list. This is parse/source-shape admission only; it claims no block execution
+or native support.
+
+Evidence: [38-row Pin AST matrix](</opt/mldata_ssd/adamas-v2/call-block-ampersand-pin-20261026-01/parse-followup.stdout.raw>), [spacing matrix](</opt/mldata_ssd/adamas-v2/call-block-ampersand-pin-20261026-01/spacing-followup/stdout-spacing.raw>), [bounded `super`/assignment Pin rows](</opt/mldata_ssd/adamas-v2/call-block-ampersand-followup-20261026-01/parse.stdout.raw>), [grammar regressions](../spec/frontend/common_call_block_grammar_spec.cr), [ownership forgeries](../spec/frontend/common_call_block_entry_integrity_spec.cr), [native refusal](../spec/native/common_call_block_native_refusal_spec.cr), and [semantic call-shape guards](../spec/semantic/project_callable_index_spec.cr). The full-suite and parse-only capture result is in the [Bootstrap SDD current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+
+Refresh this contract when call-argument parsing, source ownership/binding, or
+HIR/native call-shape consumers change. Roll back the parser, wrapper,
+source/consumer guards, tests, and this contract together if whole-call
+ownership or refusal no longer holds.
 
 ## Shared scalar-assignment entry
 

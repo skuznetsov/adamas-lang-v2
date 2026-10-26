@@ -213,9 +213,11 @@ module AdamasV2
       return false unless node.name && !node.name.not_nil!.empty? && node.children.size >= 1
 
       # The caller supplies an already-checked positional type vector. Labels
-      # change formal mapping and are outside this exact profile.
+      # change formal mapping, and a block argument is not positional; both
+      # are outside this exact profile.
       node.children.skip(1).all? do |argument_ref|
-        !tree.resolve(argument_ref).kind.named_argument?
+        argument = tree.resolve(argument_ref)
+        !argument.kind.named_argument? && !argument.kind.block_argument?
       end
     rescue ArgumentError | IndexError
       false
@@ -247,7 +249,7 @@ module AdamasV2
                        end
       argument_facts.all? do |fact|
         argument = resolve(fact)
-        argument && !argument.not_nil!.kind.named_argument?
+        argument && !argument.not_nil!.kind.named_argument? && !argument.not_nil!.kind.block_argument?
       end
     rescue ArgumentError | IndexError
       false

@@ -102,6 +102,78 @@ describe "public CallWithBlock source ownership" do
     body.span.end_byte.should eq(14_i64)
   end
 
+  it "rejects a source-authentic BlockArgument without its owning Call" do
+    source = "class Host\n  def run(handler)\n    consume(&handler)\n  end\nend\n"
+    result = common_call_block_integrity_parse(source, "block-argument-root-owner")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    donor = result.tree.not_nil!
+    AdamasV2::SyntaxTree.new(donor.revision, donor.arena_id, donor.root, donor.nodes)
+      .nodes.count { |node| node.kind.to_s == "BlockArgument" }.should eq(1)
+
+    block_argument = donor.nodes.find { |node| node.kind.to_s == "BlockArgument" }.not_nil!
+    arena = AdamasV2::ArenaId.create(donor.revision, "detached-block-argument-root")
+    nodes = [] of AdamasV2::SyntaxNode
+    root = common_call_block_integrity_clone(
+      donor, donor.revision, arena, nodes, {} of Int32 => AdamasV2::NodeRef, block_argument.ref
+    )
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(donor.revision, arena, root, nodes)
+    end
+    error.message.not_nil!.includes?("BlockArgument").should be_true
+  end
+
+  it "rejects a BlockArgument wrapper moved off its authored ampersand" do
+    source = "class Host\n  def run(handler)\n    consume(&handler)\n  end\nend\n"
+    result = common_call_block_integrity_parse(source, "block-argument-marker-span")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find { |node| node.kind.to_s == "BlockArgument" }.not_nil!
+    forged_nodes = tree.nodes
+    index = wrapper.ref.index.to_i32
+    moved_span = AdamasV2::SourceSpan.new(tree.revision, wrapper.span.start_byte + 1, wrapper.span.end_byte)
+    forged_nodes[index] = AdamasV2::SyntaxNode.new(
+      wrapper.ref,
+      wrapper.kind,
+      moved_span,
+      wrapper.name,
+      wrapper.value,
+      wrapper.children
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, forged_nodes)
+    end
+  end
+
+  it "replays bound-local classification inside the block argument expression" do
+    source = "class Host\n  def run(handler)\n    consume(&handler)\n  end\nend\n"
+    result = common_call_block_integrity_parse(source, "block-argument-bound-local")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find { |node| node.kind.to_s == "BlockArgument" }.not_nil!
+    operand = tree.resolve(wrapper.children.first)
+    operand.kind.var?.should be_true
+    operand.name.should eq("handler")
+
+    forged_nodes = tree.nodes
+    index = operand.ref.index.to_i32
+    forged_nodes[index] = AdamasV2::SyntaxNode.new(
+      operand.ref,
+      AdamasV2::SyntaxNodeKind::Call,
+      operand.span,
+      "handler",
+      nil,
+      ([] of AdamasV2::NodeRef),
+      AdamasV2::CallForm::Implicit,
+      operand.span
+    )
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, forged_nodes)
+    end
+    error.message.not_nil!.includes?("implicit Call for bound local handler must be a Var").should be_true
+  end
+
   it "rejects a source-shaped receiver-free MethodDef under a callback Block" do
     revision, arena, root, nodes = common_call_block_integrity_candidate
     error = expect_raises(ArgumentError) { AdamasV2::SyntaxTree.new(revision, arena, root, nodes) }

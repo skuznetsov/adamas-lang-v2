@@ -309,11 +309,14 @@ module AdamasV2
                           site.call_form == sources.resolve(site.call).call_form &&
                           site.name == event.name
       call = sources.resolve(site.call)
-      return false unless call.kind.call? && call.name == event.name && call.children.size == argument_count
+      return false unless call.kind.call? && call.name == event.name
       child_handles = site.call_children
       return false unless child_handles.size == call.children.size && child_handles.each_with_index.all? do |child, index|
-                            child.source_ref.node_ref == call.children[index] && sources.resolve(child).kind.named_argument? == false
+                            argument = sources.resolve(child)
+                            child.source_ref.node_ref == call.children[index] &&
+                            !argument.kind.named_argument? && !argument.kind.block_argument?
                           end
+      return false unless call.children.size == argument_count
       true
     end
 

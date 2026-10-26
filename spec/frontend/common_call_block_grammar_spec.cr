@@ -27,6 +27,36 @@ private def common_call_block_public_tree_free!(source : String, label : String)
   result.issue.should_not be_nil
 end
 
+private def common_call_block_assert_block_argument!(
+  source : String,
+  label : String,
+  call_text : String,
+  call_name : String,
+  call_form : AdamasV2::CallForm,
+  operand_text : String,
+  operand_kind : String,
+)
+  tree = common_call_block_public_complete!(source, label)
+  call_start = source.index(call_text).not_nil!.to_i64
+  call = tree.nodes.find do |node|
+    node.kind.call? && node.name == call_name && node.call_form == call_form && node.span.start_byte == call_start
+  end.not_nil!
+  call.children.should_not be_empty
+  argument = tree.resolve(call.children.last)
+  argument.kind.to_s.should eq("BlockArgument"), label
+  argument.children.size.should eq(1), label
+  marker_start = source.index("&#{operand_text}").not_nil!.to_i64
+  operand_start = marker_start + 1
+  operand_end = operand_start + operand_text.bytesize.to_i64
+  argument.span.start_byte.should eq(marker_start), label
+  argument.span.end_byte.should eq(operand_end), label
+  operand = tree.resolve(argument.children.first)
+  operand.kind.to_s.should eq(operand_kind), label
+  operand.span.start_byte.should eq(operand_start), label
+  operand.span.end_byte.should eq(operand_end), label
+  {tree, call, argument, operand}
+end
+
 private def common_call_block_assert_separator_shape!(
   source : String,
   label : String,
@@ -243,6 +273,138 @@ describe "common call-block public Parser matrix" do
     ]
     unsupported.each do |label, source|
       common_call_block_public_tree_free!(source, "command-argument-#{label}")
+    end
+  end
+
+  it "parses an adjacent captured block argument as part of a call" do
+    block_argument_cases = [
+      {"direct-parenthesized-bound", "class B\n def run(value, handler)\n  consume(value, &handler)\n end\nend\n", "consume(value, &handler)", "consume", AdamasV2::CallForm::ParenthesizedDirect, "handler", "Var"},
+      {"direct-command-no-prefix", "class B\n def run(handler)\n  consume &handler\n end\nend\n", "consume &handler", "consume", AdamasV2::CallForm::ImplicitArguments, "handler", "Var"},
+      {"direct-command-unbound", "class B\n def run(value)\n  consume value, &missing_handler\n end\nend\n", "consume value, &missing_handler", "consume", AdamasV2::CallForm::ImplicitArguments, "missing_handler", "Call"},
+      {"receiver-parenthesized-ivar", "class B\n def run(receiver, value)\n  receiver.consume(value, &@handler)\n end\nend\n", "receiver.consume(value, &@handler)", "consume", AdamasV2::CallForm::ReceiverParenthesized, "@handler", "InstanceVariable"},
+      {"receiver-parenthesized-named-prefix", "class B\n def run(receiver, handler)\n  receiver.consume(value: 1, &handler)\n end\nend\n", "receiver.consume(value: 1, &handler)", "consume", AdamasV2::CallForm::ReceiverParenthesized, "handler", "Var"},
+      {"receiver-command-no-prefix", "class B\n def run(receiver, handler)\n  receiver.consume &handler\n end\nend\n", "receiver.consume &handler", "consume", AdamasV2::CallForm::ReceiverCommandArguments, "handler", "Var"},
+      {"receiver-command-call", "class B\n def run(receiver, value)\n  receiver.consume value, &factory()\n end\nend\n", "receiver.consume value, &factory()", "consume", AdamasV2::CallForm::ReceiverCommandArguments, "factory()", "Call"},
+      {"direct-named-prefix", "class B\n def run(handler)\n  consume(value: 1, &handler)\n end\nend\n", "consume(value: 1, &handler)", "consume", AdamasV2::CallForm::ParenthesizedDirect, "handler", "Var"},
+      {"direct-path", "class B\n def run\n  consume(&Handlers::DEFAULT)\n end\nend\n", "consume(&Handlers::DEFAULT)", "consume", AdamasV2::CallForm::ParenthesizedDirect, "Handlers::DEFAULT", "Path"},
+      {"direct-grouped-binary", "class B\n def run(mask, flag)\n  consume(&(mask & flag))\n end\nend\n", "consume(&(mask & flag))", "consume", AdamasV2::CallForm::ParenthesizedDirect, "(mask & flag)", "ExpressionsParen"},
+      {"direct-grouped-conditional", "class B\n def run(enabled, left, right)\n  consume(&(if enabled\n    left\n  else\n    right\n  end))\n end\nend\n", "consume(&(if enabled\n    left\n  else\n    right\n  end))", "consume", AdamasV2::CallForm::ParenthesizedDirect, "(if enabled\n    left\n  else\n    right\n  end)", "ExpressionsParen"},
+      {"direct-proc", "class B\n def run\n  consume(&->(value : Int32) { value })\n end\nend\n", "consume(&->(value : Int32) { value })", "consume", AdamasV2::CallForm::ParenthesizedDirect, "->(value : Int32) { value }", "ProcLiteral"},
+    ] of Tuple(String, String, String, String, AdamasV2::CallForm, String, String)
+
+    block_argument_cases.each do |row|
+      label = row[0]
+      source = row[1]
+      call_text = row[2]
+      call_name = row[3]
+      form = row[4]
+      operand_text = row[5]
+      operand_kind = row[6]
+      _, call, argument, operand = common_call_block_assert_block_argument!(source, label, call_text, call_name, form, operand_text, operand_kind)
+      argument.ref.owner.should eq(call.ref.owner), label
+      if label == "direct-command-unbound"
+        operand.call_form.should eq(AdamasV2::CallForm::Implicit)
+        operand.children.should be_empty
+      end
+    end
+  end
+
+  it "keeps a captured block argument in an admitted typed Proc body" do
+    positional_source = "class B\n def run(handler)\n  consume(->(value : Int32) { consume(value, handler) })\n end\nend\n"
+    positional_tree = common_call_block_public_complete!(positional_source, "typed-proc-positional-control")
+    positional_start = positional_source.index("consume(value, handler)").not_nil!.to_i64
+    positional_call = positional_tree.nodes.find do |node|
+      node.kind.call? && node.name == "consume" &&
+        node.call_form == AdamasV2::CallForm::ParenthesizedDirect && node.span.start_byte == positional_start
+    end.not_nil!
+    positional_call.children.size.should eq(2)
+    positional_call.children.each do |argument_ref|
+      positional_tree.resolve(argument_ref).kind.var?.should be_true
+    end
+    positional_proc = positional_tree.nodes.find { |node| node.kind.to_s == "ProcLiteral" }.not_nil!
+    positional_proc.span.start_byte.should be < positional_call.span.start_byte
+    positional_proc.span.end_byte.should be >= positional_call.span.end_byte
+
+    block_argument_source = "class B\n def run(handler)\n  consume(->(value : Int32) { consume(value, &handler) })\n end\nend\n"
+    block_tree, block_call, block_argument, operand = common_call_block_assert_block_argument!(
+      block_argument_source, "typed-proc-block-argument", "consume(value, &handler)", "consume",
+      AdamasV2::CallForm::ParenthesizedDirect, "handler", "Var"
+    )
+    block_call.children.size.should eq(2)
+    block_tree.resolve(block_call.children.first).name.should eq("value")
+    block_call.children.last.should eq(block_argument.ref)
+    operand.name.should eq("handler")
+    operand.kind.var?.should be_true
+    proc_literal = block_tree.nodes.find { |node| node.kind.to_s == "ProcLiteral" }.not_nil!
+    proc_literal.span.start_byte.should be < block_call.span.start_byte
+    proc_literal.span.end_byte.should be >= block_call.span.end_byte
+  end
+
+  it "keeps block-argument assignment in the surrounding local scope" do
+    source = "class B\n def run(handler)\n  consume(&(picked = handler))\n  picked\n end\nend\n"
+    tree, call, argument, operand = common_call_block_assert_block_argument!(
+      source, "block-argument-assignment-scope", "consume(&(picked = handler))", "consume",
+      AdamasV2::CallForm::ParenthesizedDirect, "(picked = handler)", "ExpressionsParen"
+    )
+    assignment = tree.resolve(operand.children.first)
+    assignment.kind.assign?.should be_true
+    tree.resolve(assignment.children.first).kind.var?.should be_true
+    tree.resolve(assignment.children.first).name.should eq("picked")
+    tree.resolve(assignment.children.last).kind.var?.should be_true
+    tree.resolve(assignment.children.last).name.should eq("handler")
+    after_start = source.rindex("picked").not_nil!.to_i64
+    after = tree.nodes.find { |node| node.kind.var? && node.name == "picked" && node.span.start_byte == after_start }.not_nil!
+    after.kind.var?.should be_true
+    call.children.last.should eq(argument.ref)
+  end
+
+  it "keeps a captured block argument separate from shorthand blocks and bitwise ampersand" do
+    explicit = "class B\n def run(value, handler)\n  consume(value, &handler)\n end\nend\n"
+    explicit_tree, explicit_call, _, _ = common_call_block_assert_block_argument!(
+      explicit, "captured-block-argument-not-positional", "consume(value, &handler)", "consume",
+      AdamasV2::CallForm::ParenthesizedDirect, "handler", "Var"
+    )
+    explicit_call.children.size.should eq(2)
+    explicit_tree.nodes.count { |node| node.kind.to_s == "BlockArgument" }.should eq(1)
+
+    shorthand_source = "class B\n def run\n  values.map(&.to_s)\n end\nend\n"
+    shorthand = common_call_block_public_complete!(shorthand_source, "shorthand-remains-distinct")
+    shorthand.nodes.count { |node| node.kind.to_s == "BlockArgument" }.should eq(0)
+    shorthand.nodes.count(&.kind.shorthand_block?).should eq(1)
+
+    binary_source = "class B\n def run(mask, flag)\n  consume(mask & flag)\n end\nend\n"
+    binary = common_call_block_public_complete!(binary_source, "ordinary-bitwise-ampersand")
+    binary.nodes.count { |node| node.kind.to_s == "BlockArgument" }.should eq(0)
+    binary_call = binary.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    operation = binary.resolve(binary_call.children.first)
+    operation.call_form.should eq(AdamasV2::CallForm::Operator)
+    operation.name.should eq("&")
+
+    spaced_source = "class B\n def run\n  consume & handler\n end\nend\n"
+    spaced = common_call_block_public_complete!(spaced_source, "spaced-ampersand-is-operator")
+    spaced.nodes.count { |node| node.kind.to_s == "BlockArgument" }.should eq(0)
+    spaced.nodes.any? { |node| node.kind.call? && node.call_form.try(&.operator?) && node.name == "&" }.should be_true
+  end
+
+  it "admits super as an ordinary call slot with a block argument" do
+    source = "class B < Parent\n def run(value, handler)\n  super(value, &handler)\n end\nend\n"
+    tree = common_call_block_public_complete!(source, "super-block-argument")
+    call = tree.nodes.find { |node| node.kind.call? && node.name == "super" }.not_nil!
+    tree.resolve(call.children.last).kind.to_s.should eq("BlockArgument")
+    tree.resolve(call.children.last).children.size.should eq(1)
+  end
+
+  it "keeps malformed block-argument ordering and explicit block attachment tree-free" do
+    malformed = [
+      {"bare", "class B\n def run\n  consume(&)\n end\nend\n"},
+      {"duplicate", "class B\n def run(first, second)\n  consume(&first, &second)\n end\nend\n"},
+      {"positional-after", "class B\n def run(handler)\n  consume(&handler, 1)\n end\nend\n"},
+      {"trailing-comma", "class B\n def run(handler)\n  consume(&handler,)\n end\nend\n"},
+      {"command-positional-after", "class B\n def run(handler)\n  consume 1, &handler, 2\n end\nend\n"},
+      {"receiver-explicit-do", "class B\n def run(receiver, handler)\n  receiver.consume(&handler) do\n   1\n  end\n end\nend\n"},
+    ] of Tuple(String, String)
+    malformed.each do |label, source|
+      common_call_block_public_tree_free!(source, "block-argument-#{label}")
     end
   end
 

@@ -18,32 +18,30 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,391 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,404 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
-is `Stable / Rejected / NotReady` with 281 units: 270 Adamas units (234
-`Complete`, 36 `Unsupported`) and 11 directly captured Pin units (8
-`Complete`, 3 `Unsupported`), with no `Rejected` units. All 240 prior
-`Complete` units remain `Complete`; 234 retain their exact baseline source
-bytes. Two previously `Unsupported` Adamas units became `Complete`:
-`is_a_predicate_validator.cr` and `proc_literal_parser.cr`. The unit roster is
-unchanged. All 343 local and 50 pinned require edges resolved, and all 39
-diagnostics are untruncated.
+is `Stable / Rejected / NotReady` with 281 units: 270 Adamas units (236
+`Complete`, 34 `Unsupported`) and 11 directly captured Pin units (8
+`Complete`, 3 `Unsupported`), with no `Rejected` units. All 242 prior
+`Complete` units remain `Complete`; 231 retain their exact baseline source
+bytes and 11 changed-source units remain `Complete`. Two previously
+`Unsupported` Adamas units became `Complete`: `common_transfer_atom_parser.cr`
+and `syntax_source_layout.cr`. The unit roster is unchanged. All 343 local and
+50 pinned require edges resolved, and all 37 diagnostics are untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/syntax_source_layout.cr:188`, on
-`expression_consumed_end(child, &node_for)`, bytes `[9267,9268)`: `method
-expression token is outside the SourceSpan slice`. This is a parser frontier
-observation. Suite and capture source maps match (3,103 rows); all six tool
-identities and all 281 captured unit hashes match. ProductCompiler and
-NativeSlice were not invoked, and no `S1` exists.
+`src/adamas_v2/frontend/direct_self_nominal_method_signature_policy.cr`, bytes
+`[263,297)`: `receiver-qualified methods do not admit special parameters`.
+This is a parser frontier observation. Suite and capture source maps match
+(3,103 rows); all six tool identities and all 281 captured unit hashes match.
+ProductCompiler and NativeSlice were not invoked, and no `S1` exists.
 
-Evidence: [unfiltered suite output](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/suite/logs/completion.json>),
-[pinned formatter status](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/format.status.txt>),
-[parse-only capture output](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/capture/sources-after.tsv>),
-and [tool identities](</opt/mldata_ssd/adamas-v2/proc-block-type-final-run-20261026-01/tools-after.json>).
+Evidence: [unfiltered suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-02/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-02/suite/logs/completion.json>),
+[parse-only capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-02/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-02/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-02/capture/sources-after.tsv>),
+and [tool identities](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-02/tools-after.json>).
 
 ## Stage vocabulary and invariant inputs
 
