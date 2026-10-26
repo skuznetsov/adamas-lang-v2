@@ -666,6 +666,8 @@ module AdamasV2
         end
       when .assign?
         walk_proc_statement(node, diagnostic_prefix)
+      when .multi_assign?
+        process_source_multi_assignment(node)
       when .call_with_block?
         walk_proc_call_with_block(node, diagnostic_prefix)
       when .type_of?

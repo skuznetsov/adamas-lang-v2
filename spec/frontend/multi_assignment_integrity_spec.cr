@@ -213,6 +213,36 @@ private def multi_assignment_integrity_replace_node(
   updated
 end
 
+private def multi_assignment_integrity_copy_subtree(
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+  builder : AdamasV2::SyntaxArenaBuilder,
+) : AdamasV2::NodeRef
+  children = node.children.map do |ref|
+    multi_assignment_integrity_copy_subtree(tree, tree.resolve(ref), builder)
+  end
+  builder.append(
+    node.kind,
+    node.span,
+    node.name,
+    node.value,
+    children,
+    node.call_form,
+    node.name_span,
+    node.path_is_absolute,
+    node.is_struct,
+    node.is_abstract,
+    node.visibility,
+    node.end_span,
+    node.integer_literal,
+    node.block_parameters,
+    node.header_span,
+    node.multi_assignment_layout,
+    node.external_parameter_name,
+    node.float_literal,
+  )
+end
+
 module AdamasV2
   class MultiAssignmentValidatorProbe
     def self.validate_source!(revision : SourceRevision, nodes : Array(SyntaxNode)) : Nil
@@ -238,14 +268,25 @@ module AdamasV2
         ExceptionHandlerSourceIndex.new(revision),
       )
       exception_handler_owner.validate_ownership!(parent_index)
-      detached_parent_indices.each { |index| parent_index[index] = -1 }
       sealed_if_chain_members = IfChainOwnershipValidator.new(revision, nodes, source_index).validate_ownership!
+      layout = SyntaxSourceLayout.new(revision)
       prefix_loop_source_shape_validator = PrefixLoopSourceShapeValidator.new(
         revision,
-        SyntaxSourceLayout.new(revision),
+        layout,
         nodes,
         source_index,
       )
+      call_block_source_shape_validator = CallBlockSourceShapeValidator.new(revision, layout, nodes)
+      call_block_owner = CallBlockOwnerValidator.new(
+        revision,
+        nodes,
+        root,
+        call_block_source_shape_validator,
+        [] of VisibilityReceiverMethodOwnerFact?,
+        prefix_loop_source_shape_validator,
+      )
+      call_block_owner.validate_ownership!(parent_index)
+      detached_parent_indices.each { |index| parent_index[index] = -1 }
       membership = StatementMembershipIndex.new(
         revision,
         nodes,
@@ -254,6 +295,7 @@ module AdamasV2
         sealed_if_chain_members,
         prefix_loop_source_shape_validator,
         exception_handler_owner,
+        call_block_owner.common_owner_route_mask,
       )
       MultiAssignmentOwnershipValidator.new(nodes, membership).validate_ownership!
     end
@@ -376,9 +418,71 @@ describe "multi-assignment host integrity" do
     error.message.not_nil!.should start_with("MultiAssign layout:")
   end
 
-  it "keeps Proc and nominal declaration-body hosts explicitly Unsupported" do
+  it "rejects a source-authentic CallBlock MultiAssign when its owner is dropped from a public tree" do
+    source = <<-CRYSTAL
+      class CallBlockMultiAssignmentOwnerProbe
+        def run
+          @receiver.each() do |child|
+            child_start, child_end = child, child
+          end
+        end
+      end
+    CRYSTAL
+    parsed = multi_assignment_integrity_parse(source, "call-block-owner-drop")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    assignment = tree.nodes.find(&.kind.multi_assign?).not_nil!
+    tree.nodes.any?(&.kind.call_with_block?).should be_true
+
+    builder = AdamasV2::SyntaxArenaBuilder.new(tree.revision, AdamasV2::ParseBudget.new)
+    detached_root = multi_assignment_integrity_copy_subtree(tree, assignment, builder)
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, builder.arena_id, detached_root, builder.nodes_snapshot)
+    end
+    error.message.not_nil!.should start_with("MultiAssign owner:")
+  end
+
+  it "admits an ordinary call named proc while keeping ProcLiteral and nominal bodies Unsupported" do
+    ordinary_call_source = <<-CRYSTAL
+      class ProcNamedCallBlockProbe
+        def run
+          captured = 7
+          proc { a, b = captured, captured }
+        end
+      end
+    CRYSTAL
+    ordinary_call = multi_assignment_integrity_parse(ordinary_call_source, "ordinary-call-named-proc")
+    ordinary_call.status.should eq(AdamasV2::ParseStatus::Complete), ordinary_call.issue.try(&.message)
+    ordinary_call.issue.should be_nil
+    ordinary_tree = ordinary_call.tree.not_nil!
+    ordinary_tree.nodes.count(&.kind.call_with_block?).should eq(1)
+    ordinary_tree.nodes.any? { |node| node.kind.call? && node.name == "proc" }.should be_true
+    ordinary_tree.nodes.count(&.kind.multi_assign?).should eq(1)
+    assignment = ordinary_tree.nodes.find(&.kind.multi_assign?).not_nil!
+    layout = assignment.multi_assignment_layout.not_nil!
+    captured = ordinary_tree.resolve(assignment.children[layout.target_count])
+    captured.kind.var?.should be_true
+    captured.name.should eq("captured")
+    forged_captured = multi_assignment_integrity_clone(
+      captured,
+      kind: AdamasV2::SyntaxNodeKind::Call,
+      call_form: AdamasV2::CallForm::Implicit,
+      name_span: captured.span,
+    )
+    forged_nodes = multi_assignment_integrity_replace_node(ordinary_tree.nodes, captured, forged_captured)
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(ordinary_tree.revision, ordinary_tree.arena_id, ordinary_tree.root, forged_nodes)
+    end
+    error.message.not_nil!.should contain("implicit Call for bound local captured must be a Var")
+
+    proc_literal_scalar_source = "class ProcLiteralHostProbe\n  def run\n    callback = ->(seed : Int32) { values.each { |value| local = value } }\n  end\nend\n"
+    proc_literal_scalar = multi_assignment_integrity_parse(proc_literal_scalar_source, "proc-literal-call-block-scalar")
+    proc_literal_scalar.status.should eq(AdamasV2::ParseStatus::Complete), proc_literal_scalar.issue.try(&.message)
+    proc_literal_scalar.issue.should be_nil
+
+    proc_literal_source = "class ProcLiteralHostProbe\n  def run\n    callback = ->(seed : Int32) { values.each { |value| local_left, local_right = value, seed } }\n  end\nend\n"
     cases = {
-      {"proc", "proc { a, b = 1, 2 }\n"},
+      {"proc-literal", proc_literal_source},
       {"nominal-body", "class C\n  a, b = 1, 2\nend\n"},
     }
 
@@ -390,10 +494,10 @@ describe "multi-assignment host integrity" do
     end
   end
 
-  it "rejects a source-authentic MultiAssign laundered out of a Proc body" do
+  it "rejects a source-authentic MultiAssign after an ordinary CallBlock owner is dropped" do
     revision, nodes, root = multi_assignment_integrity_nested_forgery(
       "proc { a, b = true, false }\n",
-      "proc-owner-forgery"
+      "ordinary-call-block-owner-forgery"
     )
     AdamasV2::MultiAssignmentValidatorProbe.validate_source!(revision, nodes)
     error = expect_raises(ArgumentError) do

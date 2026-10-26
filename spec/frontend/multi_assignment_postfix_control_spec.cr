@@ -204,15 +204,40 @@ describe "multi-assignment postfix control" do
     multi_assignment_postfix_control_text(result, wrapper.span).should eq("left, right = 1, 2 if done?")
   end
 
+  it "admits postfix MultiAssign inside root CallBlock bodies" do
+    cases = {
+      {"receiver-call-block", "items.each { left, right = 1, 2 if ready? }\n", "each"},
+      {"ordinary-proc-name-call-block", "proc { left, right = 1, 2 if ready? }\n", "proc"},
+    }
+
+    cases.each do |label, source, callee_name|
+      result = multi_assignment_postfix_control_complete!(source, label)
+      tree = result.tree.not_nil!
+      tree.nodes.count(&.kind.call_with_block?).should eq(1)
+      tree.nodes.any? { |node| node.kind.call? && node.name == callee_name }.should be_true
+      assignment = multi_assignment_postfix_control_node!(result, "left, right = 1, 2")
+      multi_assignment_postfix_control_targets!(
+        tree,
+        assignment,
+        ["left", "right"],
+        [AdamasV2::SyntaxNodeKind::Var, AdamasV2::SyntaxNodeKind::Var]
+      )
+      wrapper = multi_assignment_postfix_control_wrapper!(tree, assignment, AdamasV2::SyntaxNodeKind::If)
+      multi_assignment_postfix_control_text(result, wrapper.span).should eq("left, right = 1, 2 if ready?")
+      condition = tree.resolve(wrapper.children[0])
+      condition.kind.call?.should be_true
+      condition.name.should eq("ready?")
+    end
+  end
+
   it "keeps postfix MultiAssign out of expression and unadmitted host slots" do
     sources = {
       {"grouped-call-argument", "consume((left, right = 1, 2)) if ready?\n"},
       {"scalar-rhs", "result = (left, right = 1, 2 if ready?)\n"},
       {"prefix-condition", "if (left, right = 1, 2 if ready?)\n  1\nend\n"},
       {"array-element", "[left, right = 1, 2 if ready?]\n"},
-      {"callback", "items.each { left, right = 1, 2 if ready? }\n"},
       {"postfix-while", "left, right = 1, 2 while ready?\n"},
-      {"proc", "proc { left, right = 1, 2 if ready? }\n"},
+      {"proc-literal", "callback = ->(seed : Int32) { left, right = 1, seed if ready? }\n"},
     }
     sources.each do |label, source|
       multi_assignment_postfix_control_unsupported!(source, label)

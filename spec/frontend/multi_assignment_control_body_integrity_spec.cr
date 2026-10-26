@@ -29,6 +29,21 @@ module AdamasV2
         ExceptionHandlerSourceIndex.new(tree.revision),
       )
       exception_handler_owner.validate_ownership!(parent_index)
+      layout = SyntaxSourceLayout.new(tree.revision)
+      call_block_source_shape = CallBlockSourceShapeValidator.new(
+        tree.revision,
+        layout,
+        tree.nodes,
+      )
+      call_block_owner = CallBlockOwnerValidator.new(
+        tree.revision,
+        tree.nodes,
+        tree.root,
+        call_block_source_shape,
+        [] of VisibilityReceiverMethodOwnerFact?,
+        prefix_loop_validator,
+      )
+      call_block_owner.validate_ownership!(parent_index)
       membership = StatementMembershipIndex.new(
         tree.revision,
         tree.nodes,
@@ -37,6 +52,7 @@ module AdamasV2
         sealed_if_members,
         prefix_loop_validator,
         exception_handler_owner,
+        call_block_owner.common_owner_route_mask,
       )
       membership.direct_statement?(statement.ref)
     end
@@ -418,21 +434,124 @@ describe "local multi-assignment in root control bodies" do
     end
   end
 
-  it "keeps a nested local assignment unsupported inside an admitted method CallBlock" do
+  it "admits a local MultiAssign in a nested nominal method CallBlock" do
+    scalar_source = <<-CRYSTAL
+      class ControlBodyNestedCallBlockProbe
+        def run
+          @receiver.each() do |atom|
+            atom.interpolation_ranges.each() do |child|
+              child_start = child
+            end
+          end
+          {child_start, child_end}
+          0
+        end
+      end
+    CRYSTAL
+    scalar_result = multi_assignment_control_body_parse(scalar_source, "nested-call-block-scalar-donor")
+    scalar_result.status.should eq(AdamasV2::ParseStatus::Complete), scalar_result.issue.try(&.message)
+    scalar_result.issue.should be_nil
+    scalar_result.tree.not_nil!.nodes.count(&.kind.call_with_block?).should eq(2)
+
+    source = <<-CRYSTAL
+      class ControlBodyNestedCallBlockProbe
+        def run
+          @receiver.each() do |atom|
+            atom.interpolation_ranges.each() do |child|
+              child_start, child_end = child
+              local_slot, @slot, _ = child, child, child
+            end
+          end
+          {child_start, child_end, local_slot}
+          0
+        end
+      end
+    CRYSTAL
+    tree = multi_assignment_control_body_complete!(source, "nested-call-block-multi-assignment")
+    tree.nodes.count(&.kind.call_with_block?).should eq(2)
+    assignment = tree.nodes.find do |node|
+      node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == "child_start, child_end = child"
+    end.not_nil!
+    multi_assignment_control_body_assert_assignment!(
+      tree,
+      assignment,
+      "child_start, child_end = child",
+      ["child_start", "child_end"],
+    )
+    later_reads = tree.nodes.select do |node|
+      node.kind.call? && node.name.in?("child_start", "child_end", "local_slot") && node.span.start_byte > assignment.span.end_byte
+    end.sort_by(&.span.start_byte)
+    later_reads.map(&.name).should eq(["child_start", "child_end", "local_slot"])
+    mixed_assignment = tree.nodes.find do |node|
+      node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == "local_slot, @slot, _ = child, child, child"
+    end.not_nil!
+    mixed_targets = mixed_assignment.children.first(3).map { |ref| tree.resolve(ref) }
+    mixed_targets.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Var,
+      AdamasV2::SyntaxNodeKind::InstanceVariable,
+      AdamasV2::SyntaxNodeKind::DiscardTarget,
+    ])
+    mixed_targets.map(&.name).should eq(["local_slot", "@slot", nil])
+    multi_assignment_control_body_direct_member?(tree, mixed_assignment).should be_true
+  end
+
+  it "admits a nested local assignment inside an admitted method CallBlock" do
     admitted_block_source = "class ControlBodyMembershipProbe\n  def run(flag : Bool) : Int32\n    @receiver.work() do\n      if flag\n        left = 11\n      end\n    end\n    0\n  end\nend\n"
     admitted_block = multi_assignment_control_body_parse(admitted_block_source, "method-call-block-control-donor")
     admitted_block.status.should eq(AdamasV2::ParseStatus::Complete), admitted_block.issue.try(&.message)
     admitted_block.tree.not_nil!.nodes.any?(&.kind.call_with_block?).should be_true
 
     source = "class ControlBodyMembershipProbe\n  def run(flag : Bool) : Int32\n    @receiver.work() do\n      if flag\n        left, right = 11, 12\n      end\n    end\n    0\n  end\nend\n"
-    result = multi_assignment_control_body_parse(source, "method-call-block-nested-if")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue_span = issue.range.as(AdamasV2::SourceSpan)
-    issue_span.validate_for!(result.revision)
-    issue_span.end_byte.should be > issue_span.start_byte
+    tree = multi_assignment_control_body_complete!(source, "method-call-block-nested-if")
+    assignment = tree.nodes.find do |node|
+      node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == "left, right = 11, 12"
+    end.not_nil!
+    multi_assignment_control_body_assert_assignment!(tree, assignment, "left, right = 11, 12", ["left", "right"])
+  end
+
+  it "keeps call-block bodies source-owned in RHS and call-argument wrappers" do
+    source = <<-CRYSTAL
+      class ControlBodyBlockExpressionProbe
+        def run(values)
+          captured = 7
+          result = values.map do |value|
+            left, right = captured, value + 1
+            {left, right}
+          end
+          consume(values.map { |value|
+            arg_left, arg_right = captured, value + 1
+            {arg_left, arg_right}
+          })
+          {left, right}
+        end
+      end
+    CRYSTAL
+    tree = multi_assignment_control_body_complete!(source, "method-call-block-expression-wrappers")
+    call_blocks = tree.nodes.select(&.kind.call_with_block?)
+    call_blocks.size.should eq(2)
+    call_blocks.each do |call_block|
+      multi_assignment_control_body_direct_member?(tree, call_block).should be_false
+    end
+
+    assignments = tree.nodes.select(&.kind.multi_assign?).sort_by(&.span.start_byte)
+    assignments.size.should eq(2)
+    expected = [
+      {"left, right = captured, value + 1", ["left", "right"]},
+      {"arg_left, arg_right = captured, value + 1", ["arg_left", "arg_right"]},
+    ]
+    assignments.each_with_index do |assignment, index|
+      source_text, target_names = expected[index]
+      multi_assignment_control_body_assert_assignment!(tree, assignment, source_text, target_names)
+      rhs = assignment.children[assignment.multi_assignment_layout.not_nil!.target_count..].map { |ref| tree.resolve(ref) }
+      rhs.first.kind.var?.should be_true
+      rhs.first.name.should eq("captured")
+    end
+
+    post_wrapper_reads = tree.nodes.select do |node|
+      node.kind.call? && node.name.in?("left", "right") &&
+        node.span.start_byte > assignments.first.span.end_byte
+    end.sort_by(&.span.start_byte)
+    post_wrapper_reads.map(&.name).should eq(["left", "right"])
   end
 
   it "admits direct and nested Case-arm MultiAssign in receiver method bodies" do
@@ -562,7 +681,25 @@ describe "local multi-assignment in root control bodies" do
     multi_assignment_control_body_unsupported!(guarded, "typed-function-case-multi-assignment")
   end
 
-  it "keeps Case-arm MultiAssign outside an admitted method CallBlock" do
+  it "keeps nested CallBlock MultiAssign unsupported in root FunctionDef bodies" do
+    scalar = <<-CRYSTAL
+      def run(values : Array(Int32)) : Int32
+        values.each do |value|
+          local = value
+        end
+        0
+      end
+    CRYSTAL
+    donor = multi_assignment_control_body_complete!(scalar, "typed-function-call-block-scalar-donor")
+    donor.nodes.any? { |node| node.kind == AdamasV2::SyntaxNodeKind::FunctionDef }.should be_true
+    donor.nodes.any?(&.kind.call_with_block?).should be_true
+
+    guarded = scalar.sub("local = value", "left, right = value, value")
+    guarded.should_not eq(scalar)
+    multi_assignment_control_body_unsupported!(guarded, "typed-function-call-block-multi-assignment")
+  end
+
+  it "admits Case-arm MultiAssign inside an admitted method CallBlock" do
     scalar = <<-CRYSTAL
       class ControlBodyCaseCallBlockProbe
         def run(flag : Bool) : Int32
@@ -582,9 +719,13 @@ describe "local multi-assignment in root control bodies" do
     donor.nodes.any?(&.kind.call_with_block?).should be_true
 
     work_line = scalar.lines.find { |line| line.strip == "work" }.not_nil!
-    guarded = scalar.sub(work_line, work_line.sub("work", "left, right = 1, 2"))
-    guarded.should_not eq(scalar)
-    multi_assignment_control_body_unsupported!(guarded, "case-call-block-multi-assignment")
+    admitted = scalar.sub(work_line, work_line.sub("work", "left, right = 1, 2"))
+    admitted.should_not eq(scalar)
+    tree = multi_assignment_control_body_complete!(admitted, "case-call-block-multi-assignment")
+    assignment = tree.nodes.find do |node|
+      node.kind.multi_assign? && multi_assignment_control_body_text(tree, node) == "left, right = 1, 2"
+    end.not_nil!
+    multi_assignment_control_body_assert_assignment!(tree, assignment, "left, right = 1, 2", ["left", "right"])
   end
 
   it "keeps comma-separated Case subject syntax unsupported" do

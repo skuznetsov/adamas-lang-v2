@@ -250,6 +250,7 @@ module AdamasV2
           if_chain_members,
           @prefix_loop_source_shape_validator.not_nil!,
           exception_handler_owner,
+          authenticated_common_call_block_routes,
         )
         MultiAssignmentOwnershipValidator.new(@nodes, statement_membership).validate_ownership!
       end

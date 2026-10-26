@@ -2,7 +2,7 @@ require "set"
 
 module AdamasV2
   # Derives direct statement membership for validated root and
-  # method routes, then follows only source-owned local control bodies.
+  # method routes, then follows only source-owned local control and callback bodies.
   # Callers must run syntax topology and expression source-shape validation
   # first; this index is not an independent authenticator for arbitrary graphs.
   # Expression children are never promoted to statement members.
@@ -12,6 +12,7 @@ module AdamasV2
     @sequence : StatementSequenceSource
     @routes : StatementSourceRoutes
     @visited_expression_nodes : Set(NodeRef)
+    @authenticated_common_call_block_routes : Array(Bool)
 
     def initialize(
       @revision : SourceRevision,
@@ -21,12 +22,15 @@ module AdamasV2
       @sealed_if_chain_members : Set(NodeRef),
       @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator,
       @exception_handler_owner : ExceptionHandlerOwnershipValidator,
+      authenticated_common_call_block_routes : Array(Bool)? = nil,
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @sequence = StatementSequenceSource.new(@revision, @nodes, @layout)
       @routes = StatementSourceRoutes.new(@revision, @nodes, @root, @layout, @sequence)
       @members = Set(NodeRef).new
       @visited_expression_nodes = Set(NodeRef).new
+      @authenticated_common_call_block_routes = authenticated_common_call_block_routes ||
+                                                Array(Bool).new(@nodes.size, false)
       build!
     end
 
@@ -41,6 +45,9 @@ module AdamasV2
     private def build! : Nil
       unless @parent_index.size == @nodes.size && @root.index >= 0 && @root.index < @nodes.size
         raise ArgumentError.new("statement membership requires one complete syntax arena")
+      end
+      unless @authenticated_common_call_block_routes.size == @nodes.size
+        raise ArgumentError.new("statement membership requires complete CallWithBlock route facts")
       end
 
       root_members = @routes.root_members || return
@@ -106,8 +113,10 @@ module AdamasV2
         discover_child(node, 0)
         return
       elsif node.kind.call_with_block?
-        # The Call remains in the surrounding expression route. Its Block is
-        # a lexical callback boundary and is not traversed here.
+        # A previously authenticated common route lets the Block body
+        # contribute direct statements to the inherited route. This traversal
+        # does not promote an expression-position wrapper into membership.
+        admit_authenticated_call_block_body(node)
         discover_child(node, 0)
         return
       elsif node.kind.exception_handler?
@@ -118,6 +127,31 @@ module AdamasV2
       end
 
       node.children.each_with_index { |_child, index| discover_child(node, index) }
+    end
+
+    private def admit_authenticated_call_block_body(wrapper : SyntaxNode) : Nil
+      wrapper_index = wrapper.ref.index.to_i32
+      return unless wrapper_index >= 0 && resolve(wrapper.ref) == wrapper &&
+                    @authenticated_common_call_block_routes[wrapper_index]? == true
+      return unless wrapper.kind.call_with_block? && wrapper.children.size == 2
+
+      call = resolve(wrapper.children[0]) || return
+      block = resolve(wrapper.children[1]) || return
+      block_index = block.ref.index.to_i32
+      return unless call.kind.call? && @parent_index[call.ref.index.to_i32]? == wrapper_index &&
+                    block.kind.block? && @parent_index[block_index]? == wrapper_index
+
+      statements = [] of SyntaxNode
+      block.children.each do |statement_ref|
+        statement = resolve(statement_ref) || return
+        return unless @parent_index[statement.ref.index.to_i32]? == block_index
+        statements << statement
+      end
+
+      statements.each do |statement|
+        @members << statement.ref
+        discover_nested_controls(statement)
+      end
     end
 
     private def admit_implicit_method_tail_handler_body(handler : SyntaxNode) : Nil

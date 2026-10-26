@@ -1,8 +1,10 @@
 # Common statement membership for local multi-assignment
 
-**Status: VERIFIED within bounded parser, source-authenticated membership, regression, selected WholeAST, and source-inventory scope.**
+**Status: Historical verification for the earlier membership boundary below.**
+Consult the [current Common Multi-Assignment Grammar contract](COMMON_MULTI_ASSIGN_GRAMMAR_SDD.md#current-contract)
+for present admissions; receipts below remain tied to their recorded source state.
 
-## Boundary
+## Historical boundary (superseded)
 
 Allow a source-authenticated local `MultiAssign` as an immediate statement in
 the branch bodies of prefix `if`/`unless` and the bodies of prefix

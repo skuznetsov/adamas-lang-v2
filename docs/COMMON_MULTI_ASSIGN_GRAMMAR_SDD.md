@@ -1,14 +1,15 @@
 # Common Multi-Assignment Grammar SDD
 
-Status: **VERIFIED within the exercised parser, source-ownership, binding, regression,
-native-refusal, formatter, full-suite, and source-capture scope.** This does not establish native
+Status: **VERIFIED within the recorded parser, source-ownership, binding, regression,
+native-refusal, formatter, full-suite, and source-capture scope, including
+authenticated call-block body composition.** This does not establish native
 execution, full source closure, general Crystal compatibility, or S1/bootstrap.
 
 Owner: Adamas v2 frontend grammar and source-owned syntax tree.
 
 Scope: parse-only flat multi-assignment with local and instance-variable targets in authenticated
 file-root, receiver-free or represented `def self` method, and admitted control-body statement
-routes.
+routes, including authenticated call-block bodies under those origins.
 
 ## Current contract
 
@@ -36,11 +37,23 @@ membership to the surrounding wrapper, subject, or condition. Preserve scalar as
 `FunctionDef` remains disabled through `StatementSlot::Disabled`, while represented root `MethodDef`
 retains its existing method-body and loop-transfer ownership.
 
+**Authenticated call-block body composition.** Flat `MultiAssign` is admitted in `do` and brace
+`CallWithBlock` bodies reached from authenticated file-root, receiver-free nominal-method, and
+represented `def self` statement routes. Admission composes through nested call blocks and control
+bodies, including tested prefix and postfix `if`/`unless` forms and bodies whose wrapper is a scalar-
+assignment RHS or call argument; expression-position wrappers remain nonmembers. Existing target,
+layout, and binding rules remain unchanged. The
+`FunctionDef`/`FunctionBody` and `ProcLiteral`/`ProcLiteralBody` routes remain gated. Pinned Crystal
+1.21.1 accepted the measured forms; compiler runs exercised tuple expansion, outer-local capture,
+block-local non-leakage, and read-before-write on an outer-local swap.
+
 Keep unsupported direct subject/header `MultiAssign`, explicit `begin`, rescue/else/ensure arms,
-function/callback/Proc/`CallBlock` bodies, arbitrary expression slots, and postfix loops outside
-this slice. A control expression inside a call argument is not a direct statement member, and nested
-assignment in an admitted `CallBlock` remains unsupported. Excluded hosts are candidate boundaries,
-not a claim that Pin refuses every excluded form. MultiAssign targets are limited to locals,
+`FunctionDef`/`FunctionBody` and `ProcLiteral`/`ProcLiteralBody`, call-block bodies outside
+authenticated file-root or method routes, arbitrary expression slots, and postfix loops outside this
+slice. A control expression inside a
+call argument is not a direct statement member; an expression-position `CallWithBlock` likewise
+remains a nonmember when its authenticated body owns statements. Excluded hosts are candidate
+boundaries, not a claim that Pin refuses every excluded form. MultiAssign targets are limited to locals,
 `DiscardTarget`, and instance variables; exclude CVar, globals, constants/paths, `self`,
 property/index writes, splats, destructuring, and setter forms. A single-target `_ = expr` remains a
 scalar `Assign` with a nameless `DiscardTarget`; it does not use the `MultiAssign` layout. Keep
@@ -74,20 +87,15 @@ not runtime order. Preserve existing scalar `Assign` behavior.
 
 ## Current evidence and replay
 
-On pinned Crystal 1.21.1, the focused parser/guard pair passed 34 examples with zero failures,
-errors, or pending
-([stdout](</opt/mldata_ssd/adamas-v2/case-multiassign-focused-function-guard-20261025/stdout.raw>),
-[status](</opt/mldata_ssd/adamas-v2/case-multiassign-focused-function-guard-20261025/status.txt>)).
-The unfiltered suite passed 4,303 examples with zero failures, errors, or pending, natural exit 0
-([stdout](</opt/mldata_ssd/adamas-v2/case-multiassign-final-run-20261025-02/suite/logs/stdout.raw>),
-[status](</opt/mldata_ssd/adamas-v2/case-multiassign-final-run-20261025-02/suite/logs/exit-status.txt>)).
-The pinned formatter checked seven changed Crystal paths and exited naturally 0
-([argv](</opt/mldata_ssd/adamas-v2/case-multiassign-final-format-20261025-04/argv.json>),
-[status](</opt/mldata_ssd/adamas-v2/case-multiassign-final-format-20261025-04/status.txt>)).
-
-For current capture status, source-map identities, and remaining diagnostic frontier, see [Current
-parser capture, 2026-10-25](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25). ProductCompiler /
-NativeSlice was not invoked; there is no S1 or bootstrap claim.
+The focused seven-spec gate passed 81 examples with zero failures, errors, or pending; the pinned
+formatter check exited 0 ([focused output](</opt/mldata_ssd/adamas-v2/local-multiassign-postfix-focused-20261026-01/focused.stdout.raw>),
+[formatter status](</opt/mldata_ssd/adamas-v2/local-multiassign-postfix-focused-20261026-01/format.status.txt>)).
+The unfiltered pinned suite passed 4,366 examples with zero failures, errors, or pending
+([stdout](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/suite/logs/stdout.raw>),
+[status](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/suite/logs/exit-status.txt>)).
+See [Current parser capture, 2026-10-26](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26) for the
+parse-only census and remaining diagnostic. ProductCompiler and NativeSlice were not invoked; this
+is not an S1 or bootstrap claim.
 
 Replay the focused and full tests from the repository root:
 

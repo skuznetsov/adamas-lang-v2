@@ -353,22 +353,23 @@ module AdamasV2
 
     def multi_assignment_allowed?(context : StatementContext, slot : StatementSlot?) : Bool
       return false unless @multi_assignment_statement_routes.last? == true
-      return false if in_call_block_scope? || @proc_literal_body_depth > 0
+      return false if @proc_literal_body_depth > 0
       return false unless context.top_level? || context.method_body? || context.control_body?
 
       slot.try do |value|
         if context.top_level?
-          value.in?(StatementSlot::TopLevel, StatementSlot::ControlBody, StatementSlot::WhileBody)
+          value.in?(StatementSlot::TopLevel, StatementSlot::ControlBody, StatementSlot::WhileBody,
+            StatementSlot::CallBlockBody)
         elsif context.method_body?
           if value.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
             loop_transfer_direct_root?
           elsif value == StatementSlot::DirectReceiverMethodBody
             loop_transfer_method_host?
           else
-            value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)
+            value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CallBlockBody)
           end
         else
-          value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)
+          value.in?(StatementSlot::ControlBody, StatementSlot::WhileBody, StatementSlot::CallBlockBody)
         end
       end || false
     end
@@ -382,18 +383,19 @@ module AdamasV2
       &block : -> T
     ) : T forall T
       inherited = @multi_assignment_statement_routes.last? == true
-      direct_root = context.top_level? && slot == StatementSlot::TopLevel
-      direct_method = context.method_body? &&
+      direct_root = !in_call_block_scope? && context.top_level? && slot == StatementSlot::TopLevel
+      direct_method = !in_call_block_scope? && context.method_body? &&
                       slot.try(&.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)) == true &&
                       loop_transfer_direct_root?
-      direct_receiver_method = context.method_body? &&
+      direct_receiver_method = !in_call_block_scope? && context.method_body? &&
                                slot == StatementSlot::DirectReceiverMethodBody &&
                                loop_transfer_method_host?
       nested_route = inherited &&
                      (context.top_level? || context.method_body? || context.control_body?) &&
-                     slot.try(&.in?(StatementSlot::ControlBody, StatementSlot::WhileBody)) == true
+                     slot.try(&.in?(StatementSlot::ControlBody, StatementSlot::WhileBody,
+                       StatementSlot::CallBlockBody)) == true
       route = (direct_root || direct_method || direct_receiver_method || nested_route) &&
-              !in_call_block_scope? && @proc_literal_body_depth == 0
+              @proc_literal_body_depth == 0
       @multi_assignment_statement_routes << route
       begin
         yield
