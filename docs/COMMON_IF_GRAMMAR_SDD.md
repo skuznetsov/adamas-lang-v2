@@ -1,10 +1,10 @@
 # Common If/Unless Grammar SDD
 
 **Status: VERIFIED (scoped).** The shared parser, source validators,
-compatibility projection, and measured spec migrations passed the declared
-focused, formatting, full-suite, and source-capture gates below. Source closure
-remains NotReady; this does not establish semantics, full compatibility, native
-lowering, or bootstrap readiness.
+compatibility projection, and measured spec migrations passed the focused and
+unfiltered pinned suites; the current parse-only capture is stable. Source
+closure remains NotReady; this does not establish semantics, full compatibility,
+native lowering, or bootstrap readiness.
 
 ## Goal and scope
 
@@ -33,6 +33,13 @@ executable: commit `73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`; binary SHA-256
    Case subject, nested condition, binary operand after `end`, and a leading
    nominal-method If/Unless followed by `+ 1`. Measured ordinary local
    assignments in conditions are admitted.
+
+   Ordinary non-macro method If/Unless conditions admit authenticated `do`
+   `CallWithBlock` bodies when the call is the condition itself, a logical RHS,
+   or an assignment RHS. The condition and call wrapper remain expression-only;
+   only the block body is admitted through its authenticated owner. This does
+   not widen brace-form conditions, macro-condition parsing, compound
+   assignment, transfer policy, or other context guards.
 
 3. **Real context authority.** Preserve the enclosing `StatementContext`,
    statement slot, and scoped transfer policy. An If/Unless in an expression
@@ -110,65 +117,22 @@ Packets below are sibling directories under `/opt/mldata_ssd/adamas-v2`.
 
 ## Verification state
 
-The unfiltered DoD command was executed from the repository root with
-`PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`:
-
-```sh
-/opt/homebrew/Caskroom/miniconda/base/bin/python3.12 -I -B -S scripts/test.py \
-  --temp-root "/Volumes/Nata's Data/MLData/adamas-v2/repro-test-runner-20261019-01/common-if-full-02/scratch" \
-  -- --error-trace
-```
-
-Expected signal: exit 0, 2,924 examples, no failures/errors/pending, unchanged
-declared inputs, and empty owned scratch. The root audit below checked those
-signals. Repeated runs use a new private child directory and clean it on exit.
-The strongest separate guard is the focused ownership/transfer/Assign-boundary
-suite, with unchanged-rebase positives paired with forged-source negatives.
-Root review returned ROBUST within these measured guards and the admitted
-lexical payload families; unsupported literal families do not establish
-compatibility. Source capture is a separate readiness observation.
-
-- **Focus08:** 650 examples, 0 failures, 0 errors, 0 pending across 32 specs.
-  Root audit `c026e322e98c915d0e9dcd536c39d8cae662f841ed5ea296ef074499b1ad953f`
-  rehashed 769 source/spec/script inputs, 10 projection inputs, and 2 JSON
-  fixtures; source stayed stable and scratch was empty.
-- **Format:** Pinned Crystal 1.21.1 check, rc 0, exact 34-path roster. Receipt
-  `265f0b6d851f80a43cebb652def8f684469118c32d24bd0961f1fcfd1a1c4d53` records
-  stable source and tool bytes and runtime removal.
-- **Full02:** 2,924 examples, 0 failures, 0 errors, 0 pending in 152.274 seconds.
-  Result `33199f2b4b3865cb680e04ff55e9d46f62622c7701041998c460939f89859646`;
-  stdout `0747df95e61152aa08d2b9c0e5745f7874c89307e169f5bb20972e273cc4c92e`;
-  root audit `6f76d80eea8a707a7a6e6c0610067984952d1dc737775a5b18306d8b0447dc3d`.
-  The audit rehashed 769 source/spec/scripts, 10 projection inputs, 2 JSON
-  fixtures, and 616 other fixtures; source stayed stable and scratch was empty.
-- **Capture02:** rc 0; 189 units, 47 Complete, 142 Unsupported, zero Rejected.
-  Capture / closure / readiness states are Stable / Rejected / NotReady. The
-  capture retained every prior Complete among surviving unit keys and gained
-  `src/adamas_v2/frontend/block_parameter_metadata.cr`. The roster adds
-  `prefix_conditional_parser.cr` and `if_proc_consumer_projection.cr` and retires
-  three `assignment_rhs_if_*` modules, so totals are not directly comparable.
-  Receipt `7a24c2356c817cbb68fee74ff02ad1dd8cc71b60497b59b1339573377f6552a5`;
-  report `ad816f090368a0303be4d96cac712941872177c2137e2c671600b00fa6352b01`.
-  Independent audit rehashed 203 current repo `.cr` inputs, all 189 report
-  unit bytes, and the tool, probe, authority, and baseline inputs; it derived
-  the same surviving statuses, gain, and roster delta with no lost Complete.
-  All five raw stages exited 0 and their process groups were gone. Audit
-  `e3b94b489265cf437cff2fae12457aeddb82d0a8bc71f7543faa239bb5938ea6`;
-  audit script `03fb83634cff9fc3ac9c5bd8eb85b3db80fbe68bc62f889821e965ac3004e57a`.
-  Cleanup `19890d794b76b0c73f2c3bad995c5ef677efe4d3897c2fac45d3e2ba2c07e451`
-  removed 2,180 files (1,088 `.bc`, 1,088 `.o`); five runtime roots are absent.
-  No product compiler, native compiler, S1, or bootstrap evidence was produced.
-
-These gates establish only their stated test, format, and input-stability
-signals. Broad Crystal compatibility, semantics, runtime behavior, native
-lowering, and bootstrap readiness remain unproven. A normalized-AST
-differential harness is unimplemented; example counts do not imply parity.
+The DoD is a focused owner/context suite, pinned Crystal formatter check, an
+unfiltered run of the pinned Crystal `scripts/test.py` suite, and the canonical
+parse-only capture. Current suite, capture, source-map, and tool-identity
+receipts are linked from the
+[Bootstrap SDD current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+The focused suite pairs admitted rows with owner and context refusals. Earlier
+Focus08/Full02/Capture02 receipts describe prior source states; their detailed
+digests remain in Git history and are not current results. These checks do not
+establish broad Crystal compatibility, semantics, runtime behavior, native
+lowering, or bootstrap readiness.
 
 ## Rollback and refresh
 
-Rollback only the owned common-If parser, validator, projection, and directly
-supporting spec diff against preceding common-Case base `40a0e03`. Preserve
-unrelated work; do not replace whole files or reset the working tree.
+Rollback only the common-If parser, validator, projection, and directly
+supporting spec changes for this increment using Git history. Preserve unrelated
+work; do not replace whole files or reset the working tree.
 
 Reopen dependent claims if parser/validator source, specs or fixtures, source
 profile, Pin compiler/source, runner, or capture inputs change. Refresh the

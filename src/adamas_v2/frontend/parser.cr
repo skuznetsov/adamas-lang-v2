@@ -599,6 +599,7 @@ module AdamasV2
     private def method_call_block_condition_continuation(
       allow_call_block : Bool,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+      postfix_condition : Bool = true,
     ) : ExpressionContinuation
       # A newly admitted condition block is an expression-only slot. Do not
       # inherit method-level specialized or visibility assignment authority.
@@ -609,7 +610,8 @@ module AdamasV2
           statements,
           allow_call_block,
           call_block_statement_context(context),
-          enclosing_expression_context: expression_parse_context
+          enclosing_expression_context: expression_parse_context,
+          postfix_condition: postfix_condition
         )
       end
     end
@@ -618,17 +620,26 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : ExpressionContinuation
       ->(context : StatementContext) do
+        allow_call_block = !expression_parse_context.macro_names?
         # A block-if assignment initializes an ordinary local binding. It
-        # does not inherit statement-slot permissions or call-block parsing.
-        condition_parse_context = expression_parse_context.without_call_block_attachment
-        condition = @expressions.parse(
+        # does not inherit statement-slot permissions. A call block in its RHS
+        # is still parsed as part of that condition expression.
+        condition = @expressions.parse_condition_with_call_block(
           context,
+          method_statement_continuation(false, false, false),
+          allow_call_block,
+          call_block_statement_context(context),
+          enclosing_expression_context: expression_parse_context,
           root_local_assignment_rhs: statement_assignment_rhs(
             false,
             false,
-            rhs_expression: expression_continuation(condition_parse_context)
+            rhs_expression: method_call_block_condition_continuation(
+              allow_call_block,
+              expression_parse_context,
+              postfix_condition: false
+            )
           ),
-          expression_parse_context: condition_parse_context
+          postfix_condition: false
         )
         reject_block_if_compound_assignment!(condition)
         condition

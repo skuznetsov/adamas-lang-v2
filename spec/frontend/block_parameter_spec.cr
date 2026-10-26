@@ -580,9 +580,41 @@ describe "call-attached do-block parameters" do
     tree.nodes.count(&.kind.block?).should eq(1)
   end
 
-  it "keeps a block attached to a prefix-control condition outside the admitted slot" do
+  it "attaches a named block to a prefix-if condition and preserves the outer branch" do
     source = "class BlockProbe\n def each_value\n  if @values.all? do |value|\n   value\n  end\n   1\n  end\n end\nend\n"
-    block_parameter_unsupported!(source, "prefix-control-disabled")
+    tree = block_parameter_complete!(source, "prefix-if-condition-block")
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    control.children.size.should eq(3)
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.call_with_block?.should be_true
+    condition.children.size.should eq(2)
+    call = tree.resolve(condition.children[0])
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("all?")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    receiver.name.should eq("@values")
+
+    block = tree.resolve(condition.children[1])
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["value"])
+    block.children.size.should eq(1)
+    value_read = tree.resolve(block.children.first)
+    value_read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    value_read.name.should eq("value")
+    parameter = block.block_parameters.first
+    String.new(tree.revision.bytes[parameter.name_span.start_byte.to_i...parameter.name_span.end_byte.to_i])
+      .should eq("value")
+
+    branch = tree.resolve(control.children[1])
+    branch.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    branch.value.should eq("1")
+    String.new(tree.revision.bytes[block.end_span.not_nil!.start_byte.to_i...block.end_span.not_nil!.end_byte.to_i])
+      .should eq("end")
+    String.new(tree.revision.bytes[control.end_span.not_nil!.start_byte.to_i...control.end_span.not_nil!.end_byte.to_i])
+      .should eq("end")
+    block.end_span.not_nil!.end_byte.should be < control.end_span.not_nil!.start_byte
   end
 
   it "publishes an instance-variable write in a visibility-wrapped receiver block" do

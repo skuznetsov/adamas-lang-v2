@@ -498,7 +498,7 @@ describe "macro expressions in the common parser" do
     later_subject.should_not be_nil
   end
 
-  it "does not transfer call-block authority into ordinary method conditions" do
+  it "admits an ordinary prefix-if condition while keeping other macro and loop owners guarded" do
     method_prefix_if_source = <<-CR
           class MacroIfConditionAuthority
             def run
@@ -533,21 +533,43 @@ describe "macro expressions in the common parser" do
             end
           end
           CR
-    ordinary_conditions = {
-      {
-        method_prefix_if_source,
-        "method-prefix-if-condition-do-block",
-      },
-      {
-        method_prefix_while_source,
-        "method-prefix-while-condition-do-block",
-      },
-      {
-        method_case_when_source,
-        "method-case-when-condition-do-block",
-      },
-    }
-    ordinary_conditions.each do |source, label|
+    if_result = common_macro_expression_complete(method_prefix_if_source, "method-prefix-if-condition-do-block")
+    if_tree = if_result.tree.not_nil!
+    if_tree.nodes.count(&.kind.if?).should eq(1)
+    if_tree.nodes.any? { |node| node.kind.to_s.in?("MacroExpression", "MacroOutputExpression") }.should be_false
+    if_node = if_tree.nodes.find(&.kind.if?).not_nil!
+    if_node.children.size.should eq(3)
+    condition = if_tree.resolve(if_node.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    condition.children.size.should eq(1)
+    wrapper = if_tree.resolve(condition.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    wrapper.children.size.should eq(2)
+    call = if_tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("predicate")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    block = if_tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    condition_value = if_tree.resolve(block.children.first)
+    condition_value.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    condition_value.name.should eq("condition_value")
+    branch = if_tree.resolve(if_node.children[1])
+    branch.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    branch.name.should eq("branch_value")
+    block_end = block.end_span.not_nil!
+    if_end = if_node.end_span.not_nil!
+    String.new(if_result.revision.bytes[block_end.start_byte.to_i...block_end.end_byte.to_i]).should eq("end")
+    String.new(if_result.revision.bytes[if_end.start_byte.to_i...if_end.end_byte.to_i]).should eq("end")
+    wrapper.span.end_byte.should be < branch.span.start_byte
+    block_end.end_byte.should be < if_end.start_byte
+
+    {
+      {method_prefix_while_source, "method-prefix-while-condition-do-block"},
+      {method_case_when_source, "method-case-when-condition-do-block"},
+    }.each do |source, label|
       common_macro_expression_tree_free(source, label)
     end
 

@@ -18,35 +18,34 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,366 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,372 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only census
-is `Stable / Rejected / NotReady`: 280 units, 230 `Complete`, and 50
-`Unsupported`; all prior 227 `Complete` units remain `Complete` (225 with
-unchanged source). All 332 local and 47 pinned require edges resolved. Suite
+is `Stable / Rejected / NotReady`: 281 units, 233 `Complete`, 47 `Unsupported`,
+and 1 `Rejected`. All 230 prior `Complete` units remain `Complete` with exact
+source preservation. All 337 local and 47 pinned require edges resolved. Suite
 and capture source maps match (3,103 rows), tool identities are unchanged, all
-280 unit hashes were checked, and all 50 diagnostics are untruncated.
+281 unit hashes were checked, and all 48 diagnostics are untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/revision_lexical_facts.cr` `[11929,11931)`, with the
-message `single-line if bodies are outside the SourceSpan slice`. The local
-source at line 315 is `if contained.empty? && expressions.any? do |expression|`
-with a multiline `do` body; the diagnostic wording does not isolate the cause.
-This capture did not invoke ProductCompiler or NativeSlice
-and does not establish full source closure, native compilation, or an `S1`
-artifact.
+`src/adamas_v2/frontend/revision_lexical_facts.cr` `[13138,13139)`, with the
+message `expected a method name after '.'`; the source at line 341 is
+`end.sort_by(&.[0])`. This is a parser frontier observation only. The capture
+did not invoke ProductCompiler or NativeSlice and does not establish full
+source closure, native compilation, or an `S1` artifact.
 
 The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [focused seven-spec output](</opt/mldata_ssd/adamas-v2/local-multiassign-postfix-focused-20261026-01/focused.stdout.raw>),
-[formatter status](</opt/mldata_ssd/adamas-v2/local-multiassign-postfix-focused-20261026-01/format.status.txt>),
-[unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/suite/logs/completion.json>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/capture/sources-after.tsv>),
-and [tool identities](</opt/mldata_ssd/adamas-v2/call-block-multiassign-final-run-20261026-03/capture/tools-after.json>).
+The current ordinary non-macro If/Unless call-block contract is in the
+[Common If/Unless SDD](COMMON_IF_GRAMMAR_SDD.md). Evidence: [focused 14-spec
+output](</opt/mldata_ssd/adamas-v2/if-condition-callblock-focused-20261026-05/stdout.raw>),
+[unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/suite/logs/completion.json>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/sources-after.tsv>),
+and [tool identities](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/tools-after.json>).
 
 ## Stage vocabulary and invariant inputs
 

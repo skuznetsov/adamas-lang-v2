@@ -483,13 +483,54 @@ describe "nominal block-if assignment conditions" do
     nominal_if_assignment_source_text(result.revision, following.span).should start_with("elsif other")
   end
 
-  it "keeps a call-block condition outside the common condition assignment grammar" do
+  it "admits a call-block value at a local assignment condition head" do
     source = "class Probe\n  def run(image : Int32) : Int32\n    if selected = image.each do\n      1\n    end\n      1\n    else\n      2\n    end\n  end\nend\n"
     result = nominal_if_assignment_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
-    result.root.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find do |node|
+      node.kind.if? && nominal_if_assignment_source_text(result.revision, node.span).starts_with?("if selected =")
+    end.not_nil!
+    control.children.size.should eq(3)
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target, value = condition.children.map { |ref| tree.resolve(ref) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("selected")
+    nominal_if_assignment_source_text(result.revision, target.span).should eq("selected")
+
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    value.children.size.should eq(2)
+    call = tree.resolve(value.children[0])
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("each")
+    nominal_if_assignment_source_text(result.revision, call.span).should eq("image.each")
+    block = tree.resolve(value.children[1])
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    body = tree.resolve(block.children[0])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_if_assignment_source_text(result.revision, body.span).should eq("1")
+
+    block_end = block.end_span.not_nil!
+    nominal_if_assignment_source_text(result.revision, block_end).should eq("end")
+    first_end = source.index("end", source.index("do").not_nil!).not_nil!.to_i64
+    block_end.start_byte.should eq(first_end)
+    outer_end = control.end_span.not_nil!
+    nominal_if_assignment_source_text(result.revision, outer_end).should eq("end")
+    second_end = source.index("end", (first_end + "end".bytesize).to_i).not_nil!.to_i64
+    outer_end.start_byte.should eq(second_end)
+    control.span.end_byte.should eq(outer_end.end_byte)
+
+    then_branch = tree.resolve(control.children[1])
+    then_branch.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_if_assignment_source_text(result.revision, then_branch.span).should eq("1")
+    else_branch = tree.resolve(control.children[2])
+    else_branch.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    nominal_if_assignment_source_text(result.revision, else_branch.span).should eq("2")
   end
 
   it "publishes assignments in admitted Unless, postfix If, and function If conditions" do

@@ -85,6 +85,40 @@ private def if_condition_tail_assert_assign(
   value
 end
 
+private def if_condition_tail_assert_call_block(
+  tree : AdamasV2::SyntaxTree,
+  revision : AdamasV2::SourceRevision,
+  source : String,
+  ref : AdamasV2::NodeRef,
+  expected_call_name : String,
+  expected_parameter : String,
+  label : String,
+) : {AdamasV2::SyntaxNode, AdamasV2::SyntaxNode, AdamasV2::SyntaxNode}
+  wrapper = tree.resolve(ref)
+  wrapper.kind.call_with_block?.should be_true, label
+  wrapper.children.size.should eq(2), label
+
+  call = tree.resolve(wrapper.children[0])
+  call.kind.call?.should be_true, label
+  call.name.should eq(expected_call_name), label
+
+  block = tree.resolve(wrapper.children[1])
+  block.kind.block?.should be_true, label
+  block.block_parameters.map(&.name).should eq([expected_parameter]), label
+  block.children.size.should eq(1), label
+  parameter = block.block_parameters.first
+  if_condition_tail_text(revision, parameter.name_span).should eq(expected_parameter), label
+
+  block_start = source.index("do |#{expected_parameter}|").not_nil!.to_i64
+  block.span.start_byte.should eq(block_start), label
+  ending = block.end_span.not_nil!
+  if_condition_tail_text(revision, ending).should eq("end"), label
+  block.span.end_byte.should eq(ending.end_byte), label
+  wrapper.span.start_byte.should eq(call.span.start_byte), label
+  wrapper.span.end_byte.should eq(block.span.end_byte), label
+  {wrapper, call, block}
+end
+
 describe "common If/Unless assignment conditions and expression tails" do
   IF_CONDITION_TAIL_MEASURED.each do |filename, expected_sha, kind_name, source_prefix|
     it "admits Pin-measured assignment condition syntax with exact edges: #{filename}" do
@@ -172,6 +206,288 @@ describe "common If/Unless assignment conditions and expression tails" do
       if_condition_tail_assert_number(tree, revision, plus.children[1], "1", filename)
       if_condition_tail_text(revision, plus.span).ends_with?("end + 1").should be_true, filename
     end
+  end
+
+  it "attaches a direct do condition to its receiver Call and keeps the outer else/end" do
+    source = <<-CRYSTAL
+      class IfCallBlockProbe
+        def run
+          if [1].any? do |item|
+            item > 0
+          end
+            1
+          else
+            0
+          end
+        end
+      end
+      CRYSTAL
+    revision, result = if_condition_tail_parse(source, "direct-if-condition-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    control = if_condition_tail_control(tree, revision, "if", "if [1].any?")
+    if_condition_tail_assert_control_end(revision, control, "direct-if-condition-do")
+
+    wrapper, call, block = if_condition_tail_assert_call_block(
+      tree, revision, source, control.children[0], "any?", "item", "direct-if-condition-do"
+    )
+    if_condition_tail_text(revision, call.span).should eq("[1].any?"), "direct-if-condition-do"
+    predicate = tree.resolve(block.children[0])
+    predicate.kind.call?.should be_true
+    predicate.name.should eq(">")
+    predicate.call_form.should eq(AdamasV2::CallForm::Operator)
+    predicate.children.size.should eq(2)
+    item_read = tree.resolve(predicate.children[0])
+    item_read.kind.var?.should be_true
+    item_read.name.should eq("item")
+    if_condition_tail_text(revision, item_read.span).should eq("item")
+    if_condition_tail_assert_number(tree, revision, predicate.children[1], "0", "direct-if-condition-do")
+    then_body = tree.resolve(control.children[1])
+    else_body = tree.resolve(control.children[2])
+    if_condition_tail_text(revision, then_body.span).should eq("1"), "direct-if-condition-do"
+    if_condition_tail_text(revision, else_body.span).should eq("0"), "direct-if-condition-do"
+    wrapper.span.end_byte.should be < then_body.span.start_byte
+    block.end_span.not_nil!.end_byte.should be < control.end_span.not_nil!.start_byte
+  end
+
+  it "attaches an And-right do block without taking the nested or outer If ends" do
+    source = <<-CRYSTAL
+      class IfCallBlockProbe
+        def run
+          seen = false
+          if ready? && [1].any? do |item|
+            if item > 0
+              seen = true
+            else
+              seen = false
+            end
+          end
+            seen
+          else
+            false
+          end
+        end
+      end
+      CRYSTAL
+    revision, result = if_condition_tail_parse(source, "and-right-nested-if-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    control = if_condition_tail_control(tree, revision, "if", "if ready? &&")
+    if_condition_tail_assert_control_end(revision, control, "and-right-nested-if-do")
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    condition.children.size.should eq(2)
+    left = tree.resolve(condition.children[0])
+    left.kind.call?.should be_true
+    left.name.should eq("ready?")
+    if_condition_tail_text(revision, left.span).should eq("ready?")
+    wrapper, call, block = if_condition_tail_assert_call_block(
+      tree, revision, source, condition.children[1], "any?", "item", "and-right-nested-if-do"
+    )
+    if_condition_tail_text(revision, call.span).should eq("[1].any?"), "and-right-nested-if-do"
+
+    nested_if = tree.resolve(block.children[0])
+    nested_if.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    nested_if.children.size.should eq(3)
+    if_condition_tail_text(revision, nested_if.end_span.not_nil!).should eq("end")
+    nested_if.end_span.not_nil!.end_byte.should be < block.end_span.not_nil!.start_byte
+    nested_condition = tree.resolve(nested_if.children[0])
+    nested_condition.kind.call?.should be_true
+    nested_condition.name.should eq(">")
+    nested_condition.call_form.should eq(AdamasV2::CallForm::Operator)
+    nested_condition.children.size.should eq(2)
+    nested_item_read = tree.resolve(nested_condition.children[0])
+    nested_item_read.kind.var?.should be_true
+    nested_item_read.name.should eq("item")
+    if_condition_tail_text(revision, nested_item_read.span).should eq("item")
+    if_condition_tail_assert_number(tree, revision, nested_condition.children[1], "0", "nested-if-condition")
+    if_condition_tail_text(revision, nested_condition.span).should eq("item > 0")
+    then_assignment = tree.resolve(nested_if.children[1])
+    else_assignment = tree.resolve(nested_if.children[2])
+    if_condition_tail_assert_assign(tree, revision, then_assignment, "seen", "true", "nested-if-then")
+    if_condition_tail_assert_assign(tree, revision, else_assignment, "seen", "false", "nested-if-else")
+
+    then_body = tree.resolve(control.children[1])
+    else_body = tree.resolve(control.children[2])
+    then_body.kind.var?.should be_true
+    then_body.name.should eq("seen")
+    if_condition_tail_text(revision, then_body.span).should eq("seen")
+    if_condition_tail_text(revision, else_body.span).should eq("false")
+    wrapper.span.end_byte.should be < then_body.span.start_byte
+    block.end_span.not_nil!.end_byte.should be < control.end_span.not_nil!.start_byte
+  end
+
+  it "attaches an Or-right do block under Unless with its own end before the else arm" do
+    source = <<-CRYSTAL
+      class IfCallBlockProbe
+        def run
+          unless false || [1].any? do |item|
+            item > 0
+          end
+            1
+          else
+            0
+          end
+        end
+      end
+      CRYSTAL
+    revision, result = if_condition_tail_parse(source, "unless-or-right-condition-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    control = if_condition_tail_control(tree, revision, "unless", "unless false ||")
+    if_condition_tail_assert_control_end(revision, control, "unless-or-right-condition-do")
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+    condition.children.size.should eq(2)
+    if_condition_tail_text(revision, tree.resolve(condition.children[0]).span).should eq("false")
+    wrapper, call, block = if_condition_tail_assert_call_block(
+      tree, revision, source, condition.children[1], "any?", "item", "unless-or-right-condition-do"
+    )
+    if_condition_tail_text(revision, call.span).should eq("[1].any?"), "unless-or-right-condition-do"
+    if_condition_tail_text(revision, tree.resolve(block.children[0]).span).should eq("item > 0")
+    if_condition_tail_text(revision, tree.resolve(control.children[1]).span).should eq("1")
+    if_condition_tail_text(revision, tree.resolve(control.children[2]).span).should eq("0")
+    wrapper.span.end_byte.should be < tree.resolve(control.children[1]).span.start_byte
+    block.end_span.not_nil!.end_byte.should be < control.end_span.not_nil!.start_byte
+  end
+
+  it "preserves a local assignment at the head of a do-block condition" do
+    source = <<-CRYSTAL
+      class IfCallBlockProbe
+        def run
+          if matched = [1].any? do |item|
+            item > 0
+          end
+            matched
+          else
+            false
+          end
+        end
+      end
+      CRYSTAL
+    revision, result = if_condition_tail_parse(source, "assignment-head-condition-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    control = if_condition_tail_control(tree, revision, "if", "if matched =")
+    if_condition_tail_assert_control_end(revision, control, "assignment-head-condition-do")
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target = tree.resolve(condition.children[0])
+    target.kind.var?.should be_true
+    target.name.should eq("matched")
+    if_condition_tail_text(revision, target.span).should eq("matched")
+    wrapper, call, block = if_condition_tail_assert_call_block(
+      tree, revision, source, condition.children[1], "any?", "item", "assignment-head-condition-do"
+    )
+    if_condition_tail_text(revision, call.span).should eq("[1].any?"), "assignment-head-condition-do"
+    if_condition_tail_text(revision, tree.resolve(block.children[0]).span).should eq("item > 0")
+    then_body = tree.resolve(control.children[1])
+    then_body.kind.var?.should be_true
+    then_body.name.should eq("matched")
+    if_condition_tail_text(revision, then_body.span).should eq("matched")
+    if_condition_tail_text(revision, tree.resolve(control.children[2]).span).should eq("false")
+    wrapper.span.end_byte.should be < then_body.span.start_byte
+  end
+
+  it "keeps a receiverless brace call block on the assignment RHS at an If condition head" do
+    source = <<-CRYSTAL
+      class IfCallBlockProbe
+        def run
+          @receiver.work() do
+            if selected = receiverless_call(1) { |item| item }
+              selected
+            end
+          end
+        end
+      end
+      CRYSTAL
+    revision, result = if_condition_tail_parse(source, "assignment-head-condition-brace-in-call-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+    control = if_condition_tail_control(tree, revision, "if", "if selected =")
+    if_condition_tail_assert_control_end(revision, control, "assignment-head-condition-brace-in-call-block")
+
+    outer = tree.nodes.find do |node|
+      node.kind.call_with_block? && tree.resolve(node.children.first).name == "work"
+    end.not_nil!
+    outer_block = tree.resolve(outer.children.last)
+    outer_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    outer_block.children.should contain(control.ref)
+
+    condition = tree.resolve(control.children.first)
+    wrapper = if_condition_tail_assert_assign(
+      tree, revision, condition, "selected", "receiverless_call(1) { |item| item }",
+      "assignment-head-condition-brace-in-call-block"
+    )
+    wrapper.kind.call_with_block?.should be_true
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("receiverless_call")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.size.should eq(1)
+    if_condition_tail_assert_number(tree, revision, call.children.first, "1", "assignment-head-condition-brace-in-call-block")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    item_read = tree.resolve(block.children.first)
+    item_read.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item_read.name.should eq("item")
+    parameter = block.block_parameters.first
+    if_condition_tail_text(revision, parameter.name_span).should eq("item")
+    if_condition_tail_text(revision, block.header_span.not_nil!).should eq("|item|")
+    if_condition_tail_text(revision, block.end_span.not_nil!).should eq("}")
+    if_condition_tail_text(revision, block.span).should eq("{ |item| item }")
+    wrapper.span.start_byte.should eq(call.span.start_byte)
+    wrapper.span.end_byte.should eq(block.span.end_byte)
+
+    then_body = tree.resolve(control.children[1])
+    then_body.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    then_body.name.should eq("selected")
+    if_condition_tail_text(revision, then_body.span).should eq("selected")
+    if_condition_tail_text(revision, control.end_span.not_nil!).should eq("end")
+    if_condition_tail_text(revision, outer_block.end_span.not_nil!).should eq("end")
+    block.span.end_byte.should be < then_body.span.start_byte
+    control.end_span.not_nil!.end_byte.should be < outer_block.end_span.not_nil!.start_byte
+  end
+
+  it "keeps a braced CallWithBlock condition as a working delimiter control" do
+    source = <<-CRYSTAL
+      class IfCallBlockProbe
+        def run
+          if ready? && [1].any? { |item| item > 0 }
+            1
+          else
+            0
+          end
+        end
+      end
+      CRYSTAL
+    revision, result = if_condition_tail_parse(source, "and-right-condition-brace")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = if_condition_tail_control(tree, revision, "if", "if ready? &&")
+    condition = tree.resolve(control.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::And)
+    condition.children.size.should eq(2)
+    wrapper = tree.resolve(condition.children[1])
+    wrapper.kind.call_with_block?.should be_true
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["item"])
+    if_condition_tail_text(revision, block.end_span.not_nil!).should eq("}")
+    if_condition_tail_text(revision, tree.resolve(control.children[1]).span).should eq("1")
+    if_condition_tail_text(revision, tree.resolve(control.children[2]).span).should eq("0")
   end
 
   it "keeps the admitted direct While-body If transfer pair as the positive owner control" do

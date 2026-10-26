@@ -660,9 +660,31 @@ describe "class-variable compound assignment in receiver-call blocks" do
     class_variable_call_block_text(result.revision, outer_block.end_span.not_nil!).should eq("end")
   end
 
-  it "does not pass the direct-method grant into a control condition" do
+  it "attaches an implicit loop block to a prefix condition without taking the branch" do
     source = "class LoopOwner\n  def run : Int32\n    if loop do\n      1\n    end\n      2\n    end\n  end\nend\n"
-    class_variable_call_block_unsupported!(source, "control condition has no direct-method grant")
+    result = class_variable_call_block_complete!(source, "implicit loop block in if condition")
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    control.children.size.should eq(3)
+
+    condition = tree.resolve(control.children[0])
+    condition.kind.call_with_block?.should be_true
+    condition.children.size.should eq(2)
+    call = tree.resolve(condition.children[0])
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("loop")
+    block = tree.resolve(condition.children[1])
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.children.size.should eq(1)
+    tree.resolve(block.children.first).value.should eq("1")
+
+    branch = tree.resolve(control.children[1])
+    branch.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    branch.value.should eq("2")
+    class_variable_call_block_text(result.revision, block.end_span.not_nil!).should eq("end")
+    class_variable_call_block_text(result.revision, control.end_span.not_nil!).should eq("end")
+    block.span.end_byte.should be < branch.span.start_byte
+    block.end_span.not_nil!.end_byte.should be < control.end_span.not_nil!.start_byte
   end
 
   it "admits measured assignment, unary, and parenthesized direct call block expressions" do

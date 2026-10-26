@@ -556,14 +556,16 @@ module AdamasV2
         (instance_variable_assignment_rhs != nil && target.kind.instance_variable?)
     end
 
-    # Postfix conditions are expression slots, not statement slots. They can
-    # own a call block, but cannot dispatch assignments or other statements.
+    # Conditions are expression slots, not statement slots. Callers may supply
+    # an ordinary local-assignment RHS without granting statement-slot authority.
     def parse_condition_with_call_block(
       context : StatementContext,
       statements : StatementContinuation,
       allow_call_block : Bool,
       call_block_body_context : StatementContext? = nil,
       enclosing_expression_context : ExpressionParseContext? = nil,
+      root_local_assignment_rhs : PlainAssignmentRhs? = nil,
+      postfix_condition : Bool = true,
     ) : NodeRef
       @session.with_brace_call_block_tokens do
         not_operand_finisher : NotOperandFinisher? = nil
@@ -601,8 +603,9 @@ module AdamasV2
           parse(
             context,
             not_operand_finisher,
+            root_local_assignment_rhs: root_local_assignment_rhs,
             expression_parse_context: expression_parse_context,
-            postfix_condition_brace_call_allowed: allow_call_block
+            postfix_condition_brace_call_allowed: postfix_condition ? allow_call_block : nil
           )
         end
         attach_call_block(expression, body_statements, allow_call_block, body_context)
