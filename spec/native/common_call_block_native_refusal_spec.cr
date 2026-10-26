@@ -122,4 +122,51 @@ describe AdamasV2::ScalarLowerer do
   ensure
     FileUtils.rm_rf(output) if owns_output && output
   end
+
+  it "refuses a postfix receiver-brace control before producing native artifacts" do
+    source = "fallback() if values.any? { |value| value > 0 }\n"
+    output = common_call_block_native_output("postfix-condition-brace")
+    owns_output = false
+    File.symlink?(output).should be_false
+    File.exists?(output).should be_false
+    owns_output = true
+
+    revision = common_call_block_native_revision(source, "postfix-condition-brace")
+    parsed = AdamasV2::Parser.new(revision).parse
+    detail = parsed.issue.try { |issue| "#{issue.code}: #{issue.message}" }
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), detail
+    tree = parsed.tree.not_nil!
+    control = tree.resolve(tree.root)
+    control.kind.if?.should be_true
+    tree.receiver_brace_postfix_control_member?(control.ref).should be_true
+    condition = tree.resolve(control.children.first)
+    condition.kind.call_with_block?.should be_true
+    tree.receiver_brace_postfix_control_member?(condition.ref).should be_true
+    tree.resolve(condition.children.first).name.should eq("any?")
+
+    result = AdamasV2::NativeSliceCompiler.new(COMMON_CALL_BLOCK_NATIVE_MANIFEST).compile(
+      revision,
+      output,
+      COMMON_CALL_BLOCK_NATIVE_TARGET,
+      "debug",
+      true
+    )
+    result.success?.should be_false
+    result.executable_path.should be_nil
+    diagnostic = result.diagnostic.not_nil!
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    diagnostic.message.should eq("postfix receiver brace conditions are outside the native scalar slice")
+    range = diagnostic.range.as(AdamasV2::SourceSpan)
+    range.start_byte.should eq(control.span.start_byte)
+    range.end_byte.should eq(control.span.end_byte)
+    File.exists?(output).should be_false
+    Dir.glob(
+      File.join(
+        File.dirname(output),
+        ".#{File.basename(output)}.adamas-native-#{Process.pid}-*"
+      )
+    ).should be_empty
+  ensure
+    FileUtils.rm_rf(output) if owns_output && output
+  end
 end

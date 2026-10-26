@@ -38,6 +38,14 @@ private def index_write_expect_rejected_at(source : String, label : String, mark
   issue_span.end_byte.should eq(marker_start + marker.bytesize), "#{label}: expected '#{marker}' span, got [#{issue_span.start_byte}, #{issue_span.end_byte}) for #{issue.message}"
 end
 
+private def index_write_expect_unpublished(source : String, label : String) : Nil
+  result = index_write_parse(source)
+  result.status.should_not eq(AdamasV2::ParseStatus::Complete), "#{label} unexpectedly parsed completely"
+  result.issue.should_not be_nil, "#{label} returned no parse issue"
+  result.tree.should be_nil, "#{label} published a partial tree"
+  result.root.should be_nil, "#{label} published a root"
+end
+
 private def index_write_node(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
   tree.nodes.find do |node|
     node.kind.call? && node.call_form.try(&.index_write?) == true
@@ -75,6 +83,64 @@ private def index_write_copy_node(
 end
 
 describe "source-owned indexed writes" do
+  it "preserves indexed writes across complete trivia after the assignment token" do
+    rhs_layouts = [
+      {"newline", "items[0] =\n      value"},
+      {"comment and newline", "items[0] = # RHS follows\n      value"},
+      {"CRLF", "items[0] =\r\n      value"},
+    ]
+
+    rhs_layouts.each do |label, body|
+      source = index_write_method(body)
+      result = index_write_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      write = index_write_node(tree)
+      write.call_form.should eq(AdamasV2::CallForm::IndexWrite), label
+      write.children.size.should eq(3), label
+      tree.resolve(write.children[0]).name.should eq("items"), label
+      tree.resolve(write.children[1]).value.should eq("0"), label
+      rhs = tree.resolve(write.children[2])
+      rhs.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+      rhs.name.should eq("value"), label
+      index_write_text(result.revision, write).should eq(body), label
+    end
+  end
+
+  it "preserves the tuple-indexed instance-variable write with a receiver-call RHS" do
+    source = "class IndexWriteTupleInstanceVariableSpec\n  def write(opening, token)\n    @annotation_definition_ends[{opening.start_byte, opening.end_byte}] =\n      SourceSpan.new(@revision, token.start_byte, token.end_byte)\n  end\nend\n"
+    result = index_write_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    write = index_write_node(tree)
+    write.call_form.should eq(AdamasV2::CallForm::IndexWrite)
+    children = write.children.map { |ref| tree.resolve(ref) }
+    children.size.should eq(3)
+    children[0].kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+    children[0].name.should eq("@annotation_definition_ends")
+    children[1].kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
+    index_parts = children[1].children.map { |ref| tree.resolve(ref) }
+    index_parts.map(&.name).should eq(["start_byte", "end_byte"])
+    index_parts.each { |part| part.kind.call?.should be_true }
+    children[2].kind.call?.should be_true
+    children[2].name.should eq("new")
+    index_write_text(result.revision, write).should eq(
+      "@annotation_definition_ends[{opening.start_byte, opening.end_byte}] =\n      SourceSpan.new(@revision, token.start_byte, token.end_byte)"
+    )
+  end
+
+  it "does not publish indexed writes when assignment trivia is not followed by an RHS" do
+    index_write_expect_unpublished(
+      index_write_method("items[0] =\n"),
+      "missing indexed-write RHS"
+    )
+    index_write_expect_unpublished(
+      index_write_method("items[0] =; value"),
+      "semicolon after indexed-write assignment token"
+    )
+  end
+
   it "parses a direct method-body assignment without publishing an index-read parent" do
     source = index_write_method("items[0] = value")
     result = index_write_parse(source)

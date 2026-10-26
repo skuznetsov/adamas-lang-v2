@@ -752,7 +752,7 @@ module AdamasV2
         skip_complete_syntax_trivia(name_span.end_byte + 1, index_span.start_byte) == index_span.start_byte &&
         skip_complete_syntax_trivia(index_end, close) == close &&
         skip_horizontal_only(close + 1, equals) == equals &&
-        skip_horizontal_only(equals + 1, value_span.start_byte) == value_span.start_byte
+        skip_complete_syntax_trivia(equals + 1, value_span.start_byte) == value_span.start_byte
     end
 
     private def horizontal_call_opener_after?(offset : Int64) : Bool

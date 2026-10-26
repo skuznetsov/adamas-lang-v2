@@ -35,6 +35,16 @@ private def common_call_block_expression_wrapper!(
   end.not_nil!
 end
 
+private def common_call_block_expression_postfix_condition!(
+  tree : AdamasV2::SyntaxTree,
+  control_kind : AdamasV2::SyntaxNodeKind,
+) : AdamasV2::SyntaxNode
+  control = tree.nodes.find { |node| node.kind == control_kind }.not_nil!
+  condition = tree.resolve(control.children.first)
+  condition.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+  condition
+end
+
 private def common_call_block_expression_assert_parenthesized_inner_do!(
   source : String,
   label : String,
@@ -216,6 +226,139 @@ describe "common CallWithBlock expression placement" do
     block = conditional_tree.resolve(condition.children.last)
     block.block_parameters.map(&.name).should eq(["item"])
     conditional_tree.resolve(block.children.first).name.should eq("item")
+  end
+
+  it "admits brace call-blocks in postfix if and unless conditions" do
+    source = "class Probe\n  def self.run(scopes, token)\n    touch if scopes.any? { |scope| scope == token }\n  end\nend\n"
+    result = common_call_block_expression_complete!(source, "postfix-if-brace-call-block")
+    tree = result.tree.not_nil!
+    wrapper = common_call_block_expression_postfix_condition!(tree, AdamasV2::SyntaxNodeKind::If)
+    call = tree.resolve(wrapper.children.first)
+    call.name.should eq("any?")
+    tree.resolve(call.children.first).name.should eq("scopes")
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["scope"])
+    block.block_parameters.first.name_span.validate_for!(result.revision)
+    common_call_block_expression_text(result, block.block_parameters.first.name_span).should eq("scope")
+    equality = tree.resolve(block.children.first)
+    tree.resolve(equality.children.last).kind.var?.should be_true
+    tree.resolve(equality.children.last).name.should eq("token")
+  end
+
+  it "admits brace call-blocks in postfix-unless conditions" do
+    source = "class Probe\n  def self.run(scopes, token)\n    touch unless scopes.any? { |scope| scope == token }\n  end\nend\n"
+    result = common_call_block_expression_complete!(source, "postfix-unless-brace-call-block")
+    tree = result.tree.not_nil!
+    wrapper = common_call_block_expression_postfix_condition!(tree, AdamasV2::SyntaxNodeKind::Unless)
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["scope"])
+    equality = tree.resolve(block.children.first)
+    tree.resolve(equality.children.last).kind.var?.should be_true
+    tree.resolve(equality.children.last).name.should eq("token")
+  end
+
+  it "keeps logical and grouped call-block conditions under postfix controls" do
+    sources = {
+      {"if", "ready? && values.any? { |item| item }", AdamasV2::SyntaxNodeKind::And},
+      {"unless", "(ready? || values.any? { |item| item })", AdamasV2::SyntaxNodeKind::ExpressionsParen},
+    }
+    sources.each do |keyword, expression, expected_kind|
+      source = "class Probe\n  def self.run(values)\n    touch #{keyword} #{expression}\n  end\nend\n"
+      result = common_call_block_expression_complete!(source, "postfix-condition-composition-#{keyword}")
+      tree = result.tree.not_nil!
+      control_kind = keyword == "if" ? AdamasV2::SyntaxNodeKind::If : AdamasV2::SyntaxNodeKind::Unless
+      control = tree.nodes.find { |node| node.kind == control_kind }.not_nil!
+      condition = tree.resolve(control.children.first)
+      condition.kind.should eq(expected_kind)
+      if condition.kind == AdamasV2::SyntaxNodeKind::ExpressionsParen
+        group = condition
+        disjunction = tree.resolve(group.children.first)
+        disjunction.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+        condition = tree.resolve(disjunction.children.last)
+      else
+        condition = tree.resolve(condition.children.last)
+      end
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      call = tree.resolve(condition.children.first)
+      call.name.should eq("any?")
+      block = tree.resolve(condition.children.last)
+      block.block_parameters.map(&.name).should eq(["item"])
+      tree.resolve(block.children.first).name.should eq("item")
+    end
+  end
+
+  it "keeps postfix brace conditions inside ordinary brace and do callback bodies" do
+    sources = {
+      {"brace", "items.each { |item| touch item if values.any? { |value| value == item } }\n", "}"},
+      {"do", "items.each do |item|\n  touch item unless values.any? { |value| value == item }\nend\n", "end"},
+    }
+    sources.each do |label, callback, outer_end|
+      source = "class Probe\n  def self.run(items, values)\n    #{callback}  end\nend\n"
+      result = common_call_block_expression_complete!(source, "postfix-condition-in-#{label}-callback")
+      tree = result.tree.not_nil!
+      outer = common_call_block_expression_wrapper!(tree, "each")
+      block = tree.resolve(outer.children.last)
+      block.block_parameters.map(&.name).should eq(["item"])
+      control = tree.resolve(block.children.first)
+      expected_control = label == "brace" ? AdamasV2::SyntaxNodeKind::If : AdamasV2::SyntaxNodeKind::Unless
+      control.kind.should eq(expected_control)
+      condition = tree.resolve(control.children.first)
+      condition.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      inner_block = tree.resolve(condition.children.last)
+      inner_block.block_parameters.map(&.name).should eq(["value"])
+      equality = tree.resolve(inner_block.children.first)
+      tree.resolve(equality.children.last).kind.var?.should be_true
+      tree.resolve(equality.children.last).name.should eq("item")
+      common_call_block_expression_text(result, block.end_span.not_nil!).should eq(outer_end)
+    end
+  end
+
+  it "keeps postfix controls nested in callback bodies and preserves block-local reads" do
+    nested = <<-CRYSTAL
+      class Probe
+        def self.run(items, scopes)
+          items.each { |item| item.children.each { |child| consume child if scopes.any? { |scope| scope == child } } }
+        end
+      end
+      CRYSTAL
+    result = common_call_block_expression_complete!(nested, "postfix-condition-nested-callback")
+    tree = result.tree.not_nil!
+    control = tree.nodes.find(&.kind.if?).not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    condition_block = tree.resolve(condition.children.last)
+    condition_block.block_parameters.map(&.name).should eq(["scope"])
+    equality = tree.resolve(condition_block.children.first)
+    tree.resolve(equality.children.last).kind.var?.should be_true
+    tree.resolve(equality.children.last).name.should eq("child")
+
+    multi = <<-CRYSTAL
+      class Probe
+        def self.run(scopes)
+          touch if scopes.any? { |scope|
+            first = scope[0]
+            first == "lib"
+          }
+        end
+      end
+      CRYSTAL
+    multi_result = common_call_block_expression_complete!(multi, "postfix-condition-local-binding")
+    multi_tree = multi_result.tree.not_nil!
+    multi_control = multi_tree.nodes.find(&.kind.if?).not_nil!
+    wrapper = multi_tree.resolve(multi_control.children.first)
+    block = multi_tree.resolve(wrapper.children.last)
+    block.children.size.should eq(2)
+    assignment = multi_tree.resolve(block.children.first)
+    assignment.kind.assign?.should be_true
+    multi_tree.resolve(assignment.children.first).name.should eq("first")
+    index_read = multi_tree.resolve(assignment.children.last)
+    index_read.name.should eq("[]")
+    multi_tree.resolve(index_read.children.first).kind.var?.should be_true
+    final_call = multi_tree.resolve(block.children.last)
+    final_call.name.should eq("==")
+    local_read = multi_tree.resolve(final_call.children.first)
+    local_read.kind.var?.should be_true
+    local_read.name.should eq("first")
   end
 
   it "keeps a call-block receiver inside an indexed assignment and refuses it as a direct target" do

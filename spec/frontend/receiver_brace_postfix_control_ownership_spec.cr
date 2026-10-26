@@ -322,151 +322,6 @@ private def receiver_brace_outer_callback_mutant(
   receiver_brace_rehome_tree(tree, source_nodes, tree.root, "outer-callback", target_revision)
 end
 
-private def receiver_brace_nested_do_callback_mutant(source : String) : AdamasV2::SyntaxTree
-  brace_text = "{ |token| consume(items.each do |item| item end) }"
-  brace_start = source.index(brace_text).not_nil!.to_i64
-  brace_end = brace_start + brace_text.bytesize.to_i64
-  surrogate_bytes = source.to_slice.dup
-  surrogate_bytes[brace_start.to_i32] = '#'.ord.to_u8
-  ((brace_start + 1).to_i32...brace_end.to_i32).each { |index| surrogate_bytes[index] = ' '.ord.to_u8 }
-  surrogate = String.new(surrogate_bytes)
-
-  parsed = receiver_brace_ownership_parse(surrogate, "nested-do-surrogate")
-  parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
-  tree = parsed.tree.not_nil!
-  source_nodes = tree.nodes
-  control = source_nodes.find { |node| node.kind.if? && node.children.size == 3 }.not_nil!
-  condition_call = source_nodes[control.children.first.index.to_i32]
-  nop = source_nodes[control.children.last.index.to_i32]
-  target_revision = AdamasV2::SourceRevision.capture(
-    AdamasV2::SourceUnitKey.new("receiver-brace-nested-do", "mem://receiver-brace/nested-do", "root"),
-    source.to_slice
-  )
-
-  inner_start = source.index("items.each").not_nil!.to_i64
-  inner_receiver = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::Var,
-    AdamasV2::SourceSpan.new(target_revision, inner_start, inner_start + "items".bytesize),
-    name: "items"
-  )
-  each_start = inner_start + "items.".bytesize
-  each_end = each_start + "each".bytesize
-  inner_call = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::Call,
-    AdamasV2::SourceSpan.new(target_revision, inner_start, each_end),
-    [inner_receiver],
-    name: "each",
-    call_form: AdamasV2::CallForm::Receiver,
-    name_span: AdamasV2::SourceSpan.new(target_revision, each_start, each_end)
-  )
-
-  do_start = source.index("do |item|").not_nil!.to_i64
-  header_start = source.index("|item|", do_start.to_i32).not_nil!.to_i64
-  header_end = header_start + "|item|".bytesize
-  parameter_start = header_start + 1
-  parameter_end = parameter_start + "item".bytesize
-  item_start = source.index("item", header_end.to_i32).not_nil!.to_i64
-  item_end = item_start + "item".bytesize
-  ending_start = source.index("end)", item_end.to_i32).not_nil!.to_i64
-  ending_end = ending_start + "end".bytesize
-  body_item = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::Var,
-    AdamasV2::SourceSpan.new(target_revision, item_start, item_end),
-    name: "item"
-  )
-  nested_block = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::Block,
-    AdamasV2::SourceSpan.new(target_revision, do_start, ending_end),
-    [body_item],
-    end_span: AdamasV2::SourceSpan.new(target_revision, ending_start, ending_end),
-    block_parameters: [AdamasV2::BlockParameterMetadata.new(
-      "item",
-      AdamasV2::SourceSpan.new(target_revision, parameter_start, parameter_end)
-    )],
-    header_span: AdamasV2::SourceSpan.new(target_revision, header_start, header_end)
-  )
-  nested_call = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::CallWithBlock,
-    AdamasV2::SourceSpan.new(target_revision, inner_start, ending_end),
-    [inner_call, nested_block]
-  )
-
-  body_text = "consume(items.each do |item| item end)"
-  body_start = source.index(body_text).not_nil!.to_i64
-  body_end = body_start + body_text.bytesize
-  body_name_end = body_start + "consume".bytesize
-  body_call = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::Call,
-    AdamasV2::SourceSpan.new(target_revision, body_start, body_end),
-    [nested_call],
-    name: "consume",
-    call_form: AdamasV2::CallForm::ParenthesizedDirect,
-    name_span: AdamasV2::SourceSpan.new(target_revision, body_start, body_name_end)
-  )
-
-  header_start = brace_start + 2
-  header_end = header_start + "|token|".bytesize
-  parameter_start = header_start + 1
-  parameter_end = parameter_start + "token".bytesize
-  body_start = source.index(body_text, header_end.to_i32).not_nil!.to_i64
-  body_end = body_start + body_text.bytesize
-  brace_span = AdamasV2::SourceSpan.new(target_revision, brace_start, brace_end)
-  outer_block = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::Block,
-    brace_span,
-    [body_call],
-    end_span: AdamasV2::SourceSpan.new(target_revision, brace_end - 1, brace_end),
-    block_parameters: [AdamasV2::BlockParameterMetadata.new(
-      "token",
-      AdamasV2::SourceSpan.new(target_revision, parameter_start, parameter_end)
-    )],
-    header_span: AdamasV2::SourceSpan.new(target_revision, header_start, header_end)
-  )
-  wrapper = receiver_brace_append_node(
-    tree,
-    source_nodes,
-    AdamasV2::SyntaxNodeKind::CallWithBlock,
-    AdamasV2::SourceSpan.new(target_revision, condition_call.span.start_byte, brace_end),
-    [condition_call.ref, outer_block]
-  )
-
-  source_nodes[control.ref.index.to_i32] = receiver_brace_copy_node(
-    control,
-    [wrapper, control.children[1], nop.ref],
-    span: AdamasV2::SourceSpan.new(target_revision, control.span.start_byte, brace_end)
-  )
-  source_nodes[nop.ref.index.to_i32] = receiver_brace_copy_node(
-    nop,
-    [] of AdamasV2::NodeRef,
-    span: AdamasV2::SourceSpan.new(target_revision, brace_end, brace_end)
-  )
-
-  current_ref = control.ref
-  while parent = source_nodes.find { |node| node.children.includes?(current_ref) }
-    if parent.span.end_byte < brace_end
-      widened = AdamasV2::SourceSpan.new(target_revision, parent.span.start_byte, brace_end)
-      source_nodes[parent.ref.index.to_i32] = receiver_brace_copy_node(parent, parent.children, span: widened)
-    end
-    current_ref = parent.ref
-  end
-
-  receiver_brace_rehome_tree(tree, source_nodes, tree.root, "nested-do", target_revision)
-end
-
 private def receiver_brace_owner_mutant(tree : AdamasV2::SyntaxTree, mutation : String) : AdamasV2::SyntaxTree
   source_nodes = tree.nodes
   control = source_nodes.find do |node|
@@ -533,30 +388,44 @@ describe "postfix receiver brace control ownership" do
     synthetic_if.kind.if?.should be_true
     synthetic_condition = synthetic.resolve(synthetic_if.children.first)
     synthetic_condition.kind.call_with_block?.should be_true
+    synthetic.receiver_brace_postfix_control_member?(synthetic_if.ref).should be_true
+    synthetic.receiver_brace_postfix_control_member?(synthetic_condition.ref).should be_true
     synthetic_call = synthetic.resolve(synthetic_condition.children.first)
     synthetic_call.kind.call?.should be_true
     synthetic_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
     synthetic_block = synthetic.resolve(synthetic_condition.children.last)
     synthetic_block.kind.block?.should be_true
+    synthetic.receiver_brace_postfix_control_member?(synthetic_block.ref).should be_true
 
     parsed = receiver_brace_ownership_parse(source, "parenthesized-postfix-source")
-    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
-    parsed.tree.should be_nil
-    parsed.root.should be_nil
-    parsed.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref) }.not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.call_with_block?.should be_true
+    call = tree.resolve(condition.children.first)
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    tree.receiver_brace_postfix_control_member?(condition.ref).should be_true
+    block = tree.resolve(condition.children.last)
+    tree.receiver_brace_postfix_control_member?(block.ref).should be_true
   end
 
-  it "rejects detached but locally authentic controls after source and shape validation" do
+  it "keeps an authentic If fragment classified without inventing an enclosing owner" do
     source = "class Detached\n  def run(items : String)\n    fallback() if items.ready? { |token| consume(token) }\n  end\nend\n"
     parsed = receiver_brace_ownership_parse(source, "detached")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!
 
-    error = expect_raises(ArgumentError) { receiver_brace_owner_mutant(tree, "detached") }
-    error.message.should eq("postfix receiver brace condition must be owned by an admitted nominal method statement body")
+    fragment = receiver_brace_owner_mutant(tree, "detached")
+    root = fragment.resolve(fragment.root)
+    root.kind.if?.should be_true
+    fragment.receiver_brace_postfix_control_member?(root.ref).should be_true
+    condition = fragment.resolve(root.children.first)
+    condition.kind.call_with_block?.should be_true
+    fragment.receiver_brace_postfix_control_member?(condition.ref).should be_true
   end
 
-  it "rejects an otherwise authentic receiver brace control forged inside an outer callback" do
+  it "projects an authentic postfix condition inside an outer callback without marking the outer owner" do
     source = "class Outer\n  def run(items : String)\n    items.each do |item|\n      fallback() if items.ready? { |token| consume(token) }\n    end\n  end\nend\n"
     brace_text = "{ |token| consume(token) }"
     brace_start = source.index(brace_text).not_nil!
@@ -566,19 +435,57 @@ describe "postfix receiver brace control ownership" do
     end
     surrogate = String.new(surrogate_bytes)
 
-    error = expect_raises(ArgumentError) { receiver_brace_outer_callback_mutant(source, surrogate) }
-    error.message.should eq("postfix receiver brace condition must be owned by an admitted nominal method statement body")
+    tree = receiver_brace_outer_callback_mutant(source, surrogate)
+    control = tree.nodes.find { |node| node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref) }.not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.call_with_block?.should be_true
+    tree.receiver_brace_postfix_control_member?(condition.ref).should be_true
+    condition_block = tree.resolve(condition.children.last)
+    tree.receiver_brace_postfix_control_member?(condition_block.ref).should be_true
+
+    outer_block = tree.nodes.find do |node|
+      node.kind.block? && node.children.includes?(control.ref)
+    end.not_nil!
+    outer_block.block_parameters.map(&.name).should eq(["item"])
+    tree.receiver_brace_postfix_control_member?(outer_block.ref).should be_false
+    outer_wrapper = tree.nodes.find do |node|
+      node.kind.call_with_block? && node.children.last == outer_block.ref
+    end.not_nil!
+    tree.resolve(outer_wrapper.children.first).name.should eq("each")
+    tree.receiver_brace_postfix_control_member?(outer_wrapper.ref).should be_false
   end
 
-  it "rejects a forged Call body containing a receiver do/end callback descendant" do
+  it "preserves nested do/end ownership inside a brace callback body" do
     source = "class NestedCallback\n  def run(items : String)\n    fallback() if items.ready? { |token| consume(items.each do |item| item end) }\n  end\nend\n"
     parsed = receiver_brace_ownership_parse(source, "nested-do-source")
-    parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
-    parsed.tree.should be_nil
-    parsed.root.should be_nil
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref) }.not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.call_with_block?.should be_true
+    brace_block = tree.resolve(condition.children.last)
+    brace_block.block_parameters.map(&.name).should eq(["token"])
+    tree.receiver_brace_postfix_control_member?(condition.ref).should be_true
+    tree.receiver_brace_postfix_control_member?(brace_block.ref).should be_true
 
-    error = expect_raises(ArgumentError) { receiver_brace_nested_do_callback_mutant(source) }
-    error.message.should eq("postfix receiver brace body cannot contain a nested callback")
+    consume = tree.resolve(brace_block.children.first)
+    consume.name.should eq("consume")
+    consume.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    nested = tree.resolve(consume.children.first)
+    nested.kind.call_with_block?.should be_true
+    each = tree.resolve(nested.children.first)
+    each.name.should eq("each")
+    each.call_form.should eq(AdamasV2::CallForm::Receiver)
+    nested_block = tree.resolve(nested.children.last)
+    nested_block.block_parameters.map(&.name).should eq(["item"])
+    nested_block.children.size.should eq(1)
+    nested_body = tree.resolve(nested_block.children.first)
+    nested_body.kind.var?.should be_true
+    nested_body.name.should eq("item")
+    nested_end = nested_block.end_span.not_nil!
+    expected_end_start = source.index("end)").not_nil!.to_i64
+    nested_end.start_byte.should eq(expected_end_start)
+    nested_end.end_byte.should eq(expected_end_start + "end".bytesize)
   end
 
   it "rejects swapped source-owned brace-call operands in a postfix condition" do

@@ -182,6 +182,10 @@ do-block calls attach to the RHS call. Pin also confirms local self-read
 rejection and block-parameter shadowing/restoration; assigning to an instance
 variable does not bind a local name. The original probe remains at
 `/opt/mldata_ssd/adamas-v2/common-assignment-rhs-20261019-01/case_legacy_expectations/pinned_probe_01/`.
+The measured `IndexWrite` route also continues its RHS after LF, comment+LF,
+or CRLF following `=`; a semicolon remains a statement boundary. See the
+[Pin observation](</opt/mldata_ssd/adamas-v2/indexwrite-newline-pin-20261026-01/stdout.raw>),
+[focused regression](../spec/frontend/index_write_spec.cr).
 For the current shared parser contract and verification, see
 [Shared scalar-assignment entry](#shared-scalar-assignment-entry).
 
@@ -1095,190 +1099,37 @@ are historical evidence, not a readiness certificate for later revisions.
 
 ## Shared brace-block expression attachment
 
-Status: **VERIFIED within the measured syntax, source/owner, regression and
-native-refusal scope**, based on `65276c2` plus the declared working-tree
-inputs below. The Cast capture above reports
-16 occurrences of `same-line method body syntax is outside the SourceSpan
-slice`, but this is not evidence of one separator defect. The common statement
-loop reports that diagnostic when its callback leaves a nonseparator token.
-Captured source bytes match the current source at these witnesses:
+**VERIFIED within the measured parser, source-ownership, regression, and
+native-refusal scope.** The existing shared brace `CallWithBlock` grammar now
+composes inside postfix `if`/`unless` conditions in the measured expression
+contexts, including grouped, logical, binary, assignment, and loop positions,
+with nested callback bodies and scalar or multi-statement block sequences.
+The control keeps its authored outer slot; its condition remains in the
+condition slot and callback statements remain in their own `Block`. Focused
+tests exercise the existing owner, binding, separator, and source/parent
+forgery guards; this is not a claim that every malformed public tree is
+covered. Full-file admission remains `Parser.parse`; structurally authentic
+fragments used as `SyntaxTree` roots in focused tests do not establish whole-
+file language acceptance.
 
-- `method_block_parameter_validator.cr:104`, `[5075,5077)`, leaves `||` after
-  `codepoint_before(offset).try { |codepoint| identifier_part_codepoint?(codepoint) }`;
-- `property_member_parser.cr:51`, `[1916,1917)`, leaves `{` inside an assignment
-  RHS, `arguments.last?.try { |argument| @session.span_for(argument).end_byte } || keyword.span.end_byte`;
-- `nominal_snapshot.cr:41`, `[1507,1508)`, leaves `{` in a receiver chain,
-  `image.slots.each { |slot| slots[slot.id] = slot.view(identity) }`.
+This reuses the shared block grammar and source-authenticated attachment path;
+it adds no condition-specific subset or feature-by-owner allowlist. The outer
+brace attachment does not authorize a mismatched `do/end` wrapper, and macro
+condition policy is unchanged. Native refusal remains in force, with no
+runtime or generated artifact claim.
 
-Other instances stop at tuple assignment or different callback bodies. Do not
-relax statement separators to consume these leftovers: adjacent expressions
-must still require their authored separator. The testable hypothesis is that
-brace-call attachment belongs in common expression postfix parsing before
-binary operators and in ordinary assignment RHS parsing. Existing adapters
-attach blocks only after parsing a complete statement expression, which cannot
-compose the witnessed operands. Pinned Crystal characterization and a failing
-candidate shape/span probe are required before production changes.
+Pin evidence: [AST matrix](</opt/mldata_ssd/adamas-v2/postfix-brace-callblock-pin-20261026-01/stdout.raw>),
+[legacy and nested-`do` controls](</opt/mldata_ssd/adamas-v2/if-condition-call-block-probe-20261026-01/legacy-followup-20261026-01/run-summary.json>),
+and [corrected scalar-body control](</opt/mldata_ssd/adamas-v2/postfix-brace-callblock-pin-20261026-01/supplement-scalar-corrected/stdout.raw>).
+Focused regressions, pinned formatting, the unfiltered suite, and the current
+parse-only census are summarized in the [Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+Refresh those checks after parser, owner, source, test, or pinned-tool changes.
+Roll back the parser/owner integration, regressions, and this contract together.
 
-The frozen candidate probe at `shared-brace-postfix-candidate-red-01` has
-four examples: three failures (brace call before `||`, assignment RHS with
-`||`, direct assignment RHS) and one passing receiver-chain control. Root ran
-it at `65276c2` with 609 stable declared inputs and empty owned scratch;
-`shared-brace-postfix-red-01/result.json` hashes to
-`e47a15f77eff5f1971bd0c218d6e964f8d0109a099e0a8097ce625dacc7b129e`.
-The raw pinned-Crystal probe at `shared-brace-postfix-pin-01` observes 18 ASTs
-and six syntax exceptions from 24 stable fixtures. It places brace attachment
-before binary/postfix continuation and keeps the whole `Or` in the assignment
-RHS. Root rehashed the driver, 24 fixtures, compiler, built probe and six raw
-streams, then read the AST output. Receipt SHA-256:
-`a4d225f87560a630b49b3ddf5468133199e1ff99b57d66053586352ac39bb73e`.
-This is raw association evidence, not normalized AST/span equality, complete
-process read closure, runtime semantics or bootstrap evidence.
+### Historical verification pointer
 
-Risk: **CAUTION**. Brace versus `do/end` association, tuple/hash lexical
-ambiguity, nested binding scopes, immutable owner authentication and partial
-tree publication are the strongest failure modes. Preserve the existing
-`do/end` path until its association is separately established. Reuse the
-existing brace header/body/delimiter mechanics and admit no new body family
-as a side effect. A production proposal must specify actual callee and owner
-limits and remove or replace obsolete post-expression adapters rather than
-add a feature-by-owner grant. Native consumers must continue to refuse before
-output. Rollback is this slice's atomic grammar/validation/tests diff.
-
-DoD: the frozen candidate RED becomes green with exact wrapper/operator/RHS
-shape and spans; existing brace, callback, assignment, control, lexical and
-source-forgery guards remain valid; pinned formatting and the unfiltered suite
-pass with stable source/fixture manifests. Refresh direct source capture after
-integration to distinguish actual first-barrier movement from whole-file
-support. No runtime block semantics or bootstrap claim follows from this
-syntax migration.
-
-The implementation scope is an owner-independent brace postfix production,
-using the active expression continuation and the existing one-simple-parameter,
-one-line, one-expression block body. Keep the existing callee forms and their
-positional-argument limits; do not add named arguments, zero-parameter bodies,
-new statement families or native block execution in this migration. Replace
-the post-statement method/proc/assignment adapters and their parser grants.
-Publication must authenticate the brace source geometry and actual expression
-parent slots, walking through composed expressions to the existing admitted
-ultimate owners. It must retain those owners' binding/source requirements,
-without creating another feature-by-owner parser route. A brace-authenticated
-expression seal must not authorize a `do/end` wrapper merely because both use
-`CallWithBlock`. The specialized postfix-control condition retains first claim
-at its existing syntactic boundary; its body and owner policy are unchanged.
-The common owner walk must stop at an `If`/`Unless` condition edge, including
-when a call argument is nested below that condition. Parser suppression alone
-cannot protect public immutable trees. A condition forgery must retain an
-otherwise authentic nominal method ancestor so it actually discriminates a
-shared-seal bypass. The former `ParenthesizedDirect` callback route remains a
-complete simple-local-assignment RHS directly inside its existing `do/end`
-block, with its existing one-Call body requirement. Sharing the postfix
-production does not relax either of these publication policies.
-Additional raw-pin forms remain characterization evidence until candidate
-checks establish their admitted shape and source/owner contracts.
-
-The first integrated focus run compiled and observed 260 examples, 14
-failures and no errors. Its 612 declared input entries (606 existing files
-and six deleted-path tombstones) and two separately hashed JSON fixtures stayed
-unchanged; owned scratch was empty. The result receipt at
-`shared-brace-postfix-focus-01/result.json` hashes to
-`24b484bfdb7e7bd64e1f1dc211e5ab9a08831fcf8fa47abad7b2e06c71dc9d72`.
-Besides obsolete placement refusals and changed shared diagnostic spans,
-the new same-kind source-rebind test exposed an unguarded direct `Or` operand:
-the immutable tree accepted a `do/end` wrapper where the new brace expression
-was expected. The repair checks only direct `CallWithBlock` operands
-of `Or` for brace source; it preserves the other existing operand rules and
-relies on the shared owner validator for full brace authentication. Root's
-fresh `shared-brace-postfix-focus-03` run passes 264 examples, including all
-four frozen RED examples, the rejected `do/end` rebind and its accepted
-unchanged-source control. Its 613 declared input entries (607 existing files,
-including the external candidate spec, and six deleted-path tombstones) and
-both JSON fixtures stayed unchanged; owned scratch was empty. Result SHA-256:
-`e1bbbd5d45c2496bc2bd03183d9faf9baf9743c762d3bd80518e93e5503e4354`.
-Pinned formatting checks all 18 changed existing Crystal paths, with unchanged
-inputs and removed scratch; `shared-brace-postfix-format-03/result.json` hashes
-to `930fe4a74215cb500c997ccf84ccfc959468ab039add7a72ce5c96b4cf4b107c`.
-This is separate from the ordinary `do/end` binding limitation below.
-
-The first unfiltered run observed 2,570 examples and two failures. One exposed
-an integration regression: eagerly computing receiver-method ownership for
-the shared brace validator moved signature validation before the existing
-multiline-default owner guard. Restoring the original validation order and
-using the existing selective visibility fallback preserves that diagnostic
-boundary. The other failure expected the old opening-brace diagnostic for a
-typed initializer; publication still refuses that initializer without a tree,
-but shared preflight reports the complete offending wrapper. The test now
-checks its exact source-owned range.
-
-Root's final `shared-brace-postfix-focus-04` run passes 335 examples, including
-the four frozen RED examples and both full-suite regressions. Its 613 declared
-entries (607 existing files and six deletion tombstones) are stable; result
-SHA-256 is `71a5f5d3ff2279efddb65e29569c16ad0b078649c1eb5cc272b89fed235721f5`.
-The unfiltered `shared-brace-postfix-full-02` run passes **2,570 examples, zero
-failures/errors/pending** in 137.352 seconds, with 612 stable declared entries
-(606 existing files and six deletion tombstones). Its result SHA-256 is
-`442a11beee8955cbc76a6cc31ccb4e3014b53bac1217b8ccfd23778df9edfd53`.
-Both runs retain unchanged separately hashed JSON fixtures and empty owned
-scratch. Pinned formatting passes all 19 changed existing Crystal files with
-stable inputs and removed scratch; `shared-brace-postfix-format-04/result.json`
-hashes to `6ac9f46156a166ac1f9b470f1cd212ac9c02fd8e65fa5c4a17a22506b70ecf7d`.
-Root's adversary verdict is **ROBUST within this bounded migration**: direct
-`Or` source rebinding, specialized-condition bypass, exact legacy callback
-ownership and native output refusal have exercised controls. General public
-`do/end` binding authenticity remains open below. These input manifests are
-declared snapshots, not a complete process-read closure. Source/validator or
-pin changes require fresh verification before reusing this certificate.
-
-The shared postfix production now replaces the three method/proc/assignment
-parser adapters. A single source-authenticated owner walk replaces their three
-immutable owner validators and shares its brace mask with expression and Proc
-validation. The specialized postfix-control path keeps first claim. Its new
-public-tree forgery guard retains an authentic nominal method ancestor and
-rejects a same-width Call-to-Var body substitution; the ordinary brace-Var
-positive control remains admitted. ParenthesizedDirect callback refusals and
-their exact legacy owner route remain enforced. Placement tests that formerly
-expected rejection for now-admitted ordinary method/Proc compositions instead
-check the complete wrapper, argument, operator, child roles and source spans.
-
-### Fresh source capture after brace integration
-
-Root built and executed capture02 after the validation-order repair. It
-supersedes capture01 for the current source state and has identical per-unit
-parse statuses and first-issue ranges. The capture reports **183 units / 183 parses: 37 Complete,
-146 Unsupported**, with all 181 local and two pinned require edges resolved.
-It is **Stable capture / Rejected closure / NotReady**. ProductCompiler,
-NativeSliceCompiler and S1 were not invoked. The report is uncapped at 146
-diagnostics; this is not full stdlib or process read-closure evidence.
-
-Relative to the prior Cast capture's 188 units, six obsolete adapters/validators
-were removed and one shared owner module was added. No common unit became
-Complete or lost Complete status. Thus 151 to 146 Unsupported is a module-count
-change, not five newly supported files. On unchanged source bytes the three
-original witnesses now stop at later, concrete boundaries:
-
-- `method_block_parameter_validator.cr:122`, `[5829,13299)`: the suffix starts
-  at bare hexadecimal `0x9f` in `codepoint > 0x9f`;
-- `property_member_parser.cr:77`, `[2856,2860)`: keyword expression `type` in
-  `type = @expressions.parse_type("Property")`;
-- `nominal_snapshot.cr:41`, `[1531,1532)`: indexed write in `slots[slot.id] = ...`.
-
-Two unchanged-source first diagnostics move earlier to the complete refused
-brace wrapper: `pinned_crystal_profile_types.cr` `[1069,1126)` and
-`named_type_argument_ownership_validator.cr` `[599,667)`. They remain
-Unsupported under the existing owner/condition limits; these span changes are
-not progress claims. Changed-source offsets are not compared as parser gains.
-
-The retained evidence is under
-`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-brace-postfix-capture-02/capture-01/`:
-receipt `3496de0c9cc31bbfa78cea451bb19c20fa6d9cf93388d284967e7b66f2af1b1a`,
-report `4a65ba37c09fc24920fa8448f9c1af94489406adff711a315b357c05cd177b6d`,
-and root audit `5b36d76c08e0fd8fe2a0938d665b867351cc660ed8799517ebc47541a0bf1541`.
-Root independently rehashed all 197 repository source inputs, all 183 reported
-unit files, the pin/tools, five executed stages and ten raw streams, and the
-built probe. After process-group, canonical-path, device, ownership and lsof
-checks, 2,288 owned temporary files (43,583,189 bytes, including 1,142 `.bc`
-and 1,142 `.o` files) were removed; all 14 retained files stayed unchanged.
-Cleanup receipt SHA-256:
-`013deecc80c29f0d03c3efbdfa700cee10b4d2340112ef3a3dc55183fd1e4cd3`.
+Earlier attachment receipts are preserved in Git history. The current
+verification scope and receipts are in the [Bootstrap SDD current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
 
 ### Current empty typed-array value composition
 
@@ -2527,30 +2378,19 @@ preserving the receiver `Call`, span, and ownership checks; infix equality
 remains `CallForm::Operator`. Current integrated verification is summarized
 in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24).
 
-Postfix receiver-brace callback bodies: **VERIFIED within syntax and
-source-ownership scope**. Postfix receiver `if`/`unless` conditions admit one
-source-owned ordinary-expression body with the existing single-line and
-simple-parameter constraints. The callback itself remains at the condition
-root or a logical operand. Strict lexical binding and nominal method-host
-checks remain; the owner walk crosses only authenticated `ExceptionHandler`
-protected-body and `RescueArm`/`ExceptionElseArm`/`ExceptionEnsureArm` body
-edges. Arbitrary handler descendants, sequences, and nested blocks/callbacks
-remain refused. This is not native lowering support. See the focused
-[`receiver_brace_postfix_control_spec.cr`](../spec/frontend/receiver_brace_postfix_control_spec.cr),
-[`receiver_brace_postfix_control_ownership_spec.cr`](../spec/frontend/receiver_brace_postfix_control_ownership_spec.cr),
-and [current integrated verification](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-24).
-Refresh these claims after parser, owner, or pinned-tool changes; revert the
-grammar, owner checks, and regressions together if a guard fails.
+Postfix receiver-brace callback composition is covered by the [shared
+brace-block attachment contract](#shared-brace-block-expression-attachment)
+and [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
 
 **VERIFIED within the measured block-header, source-ownership, binding, and
-specialized postfix-control scope.** Source-authenticated `_` formals are
+postfix-condition scope.** Source-authenticated `_` formals are
 admitted in brace and `do` blocks, may repeat, and remain in block metadata
 without creating readable locals; duplicate ordinary names remain rejected.
 `_ = value` uses the existing discard target and adds no binding. Bare `_`
 reads, including after assignment, are rejected without a tree using
-`InvalidAssignmentTarget`. The measured specialized postfix receiver-brace
-control route also accepts `_`; this does not widen block-owner admission or
-imply native execution. See the [Pin AST rows](</opt/mldata_ssd/adamas-v2/discard-block-parameter-probe-20261025-01/ast-specialized.stdout.raw>),
+`InvalidAssignmentTarget`. The measured postfix receiver-brace conditions
+also accept `_` through the shared block-header grammar; native execution
+remains unsupported. See the [Pin AST rows](</opt/mldata_ssd/adamas-v2/discard-block-parameter-probe-20261025-01/ast-specialized.stdout.raw>),
 [block-parameter regressions](../spec/frontend/block_parameter_spec.cr), and
 [integrated capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26). Roll
 back the metadata/parser and these regressions together.

@@ -38,9 +38,6 @@ module AdamasV2
     @block_parameter_parser : BlockParameterParser
     @brace_call_blocks : BraceCallBlockSyntaxParser
     @string_interpolations : StringInterpolationParser
-    @brace_call_block_suppression_depth : Int32
-    @postfix_condition_brace_call_allowed : Bool?
-    @receiver_brace_postfix_controls : ReceiverBracePostfixControlParser
     @proc_literals : ProcLiteralParser
     @statement_continuation : StatementContinuation
     @begin_rescue_parser : BeginRescueParser
@@ -114,9 +111,6 @@ module AdamasV2
         @session,
         parse_expression
       )
-      @brace_call_block_suppression_depth = 0
-      @postfix_condition_brace_call_allowed = nil
-      @receiver_brace_postfix_controls = ReceiverBracePostfixControlParser.new(@session)
       @proc_literals = ProcLiteralParser.new(@session, @types, @statement_continuation)
       @begin_rescue_parser = BeginRescueParser.new(@session)
       @yield_expressions = YieldExpressionParser.new(
@@ -156,7 +150,6 @@ module AdamasV2
       root_local_assignment_rhs : PlainAssignmentRhs? = nil,
       instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
-      postfix_condition_brace_call_allowed : Bool? = nil,
     ) : NodeRef
       previous_slot = @prefix_statement_slot
       previous_start = @prefix_statement_start_byte
@@ -164,7 +157,6 @@ module AdamasV2
       previous_statement_start = @statement_start_byte
       previous_statement_context = @statement_context
       previous_expression_parse_context = @active_expression_parse_context
-      previous_postfix_condition_brace_call_allowed = @postfix_condition_brace_call_allowed
       active_expression_parse_context = expression_parse_context || ExpressionParseContext.new
       root_token = @session.expression_start_item(context).as?(ParseToken)
       invocation_start_byte = root_token.try(&.span.start_byte)
@@ -172,7 +164,6 @@ module AdamasV2
       @statement_start_byte = invocation_start_byte
       @statement_context = context
       @active_expression_parse_context = active_expression_parse_context
-      @postfix_condition_brace_call_allowed = postfix_condition_brace_call_allowed
       if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
         @prefix_statement_slot = statement_slot
         @prefix_statement_start_byte = root_token.span.start_byte
@@ -196,7 +187,6 @@ module AdamasV2
         @statement_start_byte = previous_statement_start
         @statement_context = previous_statement_context
         @active_expression_parse_context = previous_expression_parse_context
-        @postfix_condition_brace_call_allowed = previous_postfix_condition_brace_call_allowed
       end
     end
 
@@ -598,16 +588,13 @@ module AdamasV2
                                    else
                                      base_expression_context
                                    end
-        expression = @receiver_brace_postfix_controls.with_condition do
-          @transfer_entry_guard.reject_leading_transfer!(context, "condition")
-          parse(
-            context,
-            not_operand_finisher,
-            root_local_assignment_rhs: root_local_assignment_rhs,
-            expression_parse_context: expression_parse_context,
-            postfix_condition_brace_call_allowed: postfix_condition ? allow_call_block : nil
-          )
-        end
+        @transfer_entry_guard.reject_leading_transfer!(context, "condition")
+        expression = parse(
+          context,
+          not_operand_finisher,
+          root_local_assignment_rhs: root_local_assignment_rhs,
+          expression_parse_context: expression_parse_context
+        )
         attach_call_block(expression, body_statements, allow_call_block, body_context)
       end
     end
@@ -1196,40 +1183,24 @@ module AdamasV2
         end
 
         if opening = @session.current_token
-          if opening.kind.left_brace? && @postfix_condition_brace_call_allowed != nil &&
-             @brace_call_block_suppression_depth == 0
-            expression = ExpressionValue.node(@receiver_brace_postfix_controls.attach(
-              expression_ref,
-              context,
-              @postfix_condition_brace_call_allowed.not_nil!
-            ) do |brace_body_context|
-              with_brace_call_blocks_suppressed do
-                parse(brace_body_context, expression_parse_context: expression_parse_context)
-              end
-            end)
-            next
-          end
-
-          unless @brace_call_block_suppression_depth > 0
-            if opening.kind.left_brace?
-              unless valid_brace_call_callee?(expression_ref)
-                @session.unsupported(opening.span, "brace CallWithBlock requires an admitted call callee")
-              end
-
-              call_span = @session.span_for(expression_ref)
-              layout = SyntaxSourceLayout.new(@session.revision)
-              unless layout.skip_horizontal_only(call_span.end_byte, opening.span.start_byte) == opening.span.start_byte
-                @session.unsupported(opening.span, "brace CallWithBlock must follow its callee on the same line")
-              end
-
-              expression = ExpressionValue.node(@brace_call_blocks.parse(
-                expression_ref,
-                opening,
-                context,
-                expression_parse_context.statement_continuation_or(@statement_continuation)
-              ))
-              next
+          if opening.kind.left_brace?
+            unless valid_brace_call_callee?(expression_ref)
+              @session.unsupported(opening.span, "brace CallWithBlock requires an admitted call callee")
             end
+
+            call_span = @session.span_for(expression_ref)
+            layout = SyntaxSourceLayout.new(@session.revision)
+            unless layout.skip_horizontal_only(call_span.end_byte, opening.span.start_byte) == opening.span.start_byte
+              @session.unsupported(opening.span, "brace CallWithBlock must follow its callee on the same line")
+            end
+
+            expression = ExpressionValue.node(@brace_call_blocks.parse(
+              expression_ref,
+              opening,
+              context,
+              expression_parse_context.statement_continuation_or(@statement_continuation)
+            ))
+            next
           end
         end
 
@@ -1529,15 +1500,6 @@ module AdamasV2
 
       call.children.skip(receiver_slot).none? do |argument_ref|
         @session.node_for(argument_ref).kind.named_argument?
-      end
-    end
-
-    private def with_brace_call_blocks_suppressed(&block : -> NodeRef) : NodeRef
-      @brace_call_block_suppression_depth += 1
-      begin
-        yield
-      ensure
-        @brace_call_block_suppression_depth -= 1
       end
     end
 
@@ -1887,13 +1849,7 @@ module AdamasV2
           @session.skip_horizontal_and_comments
         end
         # Grouping uses the same expression grammar as the surrounding call.
-        inner = if @postfix_condition_brace_call_allowed != nil
-                  with_brace_call_blocks_suppressed do
-                    parse(context, expression_parse_context: expression_parse_context.fresh_expression_boundary)
-                  end
-                else
-                  parse(context, expression_parse_context: expression_parse_context.fresh_expression_boundary)
-                end
+        inner = parse(context, expression_parse_context: expression_parse_context.fresh_expression_boundary)
         inner = @postfix_controls.parse(
           inner,
           context,

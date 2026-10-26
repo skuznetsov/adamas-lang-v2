@@ -12,14 +12,6 @@ private def receiver_brace_postfix_text(revision : AdamasV2::SourceRevision, spa
   String.new(revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
-private def receiver_brace_postfix_refusal(source : String, label : String) : AdamasV2::ParseResult
-  result = receiver_brace_postfix_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-  result.tree.should be_nil
-  result.root.should be_nil
-  result
-end
-
 private def receiver_brace_postfix_assert_shape(result : AdamasV2::ParseResult, expected_keyword : String, expected_body_kind : AdamasV2::SyntaxNodeKind) : AdamasV2::SyntaxNode
   result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
   tree = result.tree.not_nil!
@@ -47,15 +39,49 @@ private def receiver_brace_postfix_assert_shape(result : AdamasV2::ParseResult, 
 end
 
 describe "postfix receiver brace conditions" do
-  it "keeps specialized brace callbacks at the condition root or logical operands" do
-    invalid_conditions = {
-      {"comparison", "flag == items.ready? { |token| consume(token) }"},
-      {"arithmetic", "1 + items.ready? { |token| consume(token) }"},
-      {"unary", "!items.ready? { |token| consume(token) }"},
-    }
-    invalid_conditions.each do |label, condition|
-      source = "class BracePlacement\n  def check(flag : Bool, items : String)\n    fallback() if #{condition}\n  end\nend\n"
-      receiver_brace_postfix_refusal(source, "placement-#{label}")
+  it "admits brace callbacks below comparison, arithmetic, and unary conditions" do
+    cases = [
+      {label: "comparison", condition: "flag == items.ready? { |token| consume(token) }", kind: AdamasV2::SyntaxNodeKind::Call, name: "==", left: "flag", callback_index: 1},
+      {label: "arithmetic", condition: "1 + items.ready? { |token| consume(token) }", kind: AdamasV2::SyntaxNodeKind::Call, name: "+", left: "1", callback_index: 1},
+      {label: "unary", condition: "!items.ready? { |token| consume(token) }", kind: AdamasV2::SyntaxNodeKind::Not, name: "", left: "", callback_index: 0},
+    ]
+    cases.each do |row|
+      source = "class BracePlacement\n  def check(flag : Bool, items : String)\n    fallback() if #{row[:condition]}\n  end\nend\n"
+      result = receiver_brace_postfix_parse(source, "placement-#{row[:label]}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      control = tree.nodes.find do |node|
+        node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref)
+      end.not_nil!
+      control.children.size.should eq(3)
+      condition = tree.resolve(control.children.first)
+      condition.kind.should eq(row[:kind])
+      receiver_brace_postfix_text(result.revision, condition.span).should eq(row[:condition])
+
+      if row[:kind] == AdamasV2::SyntaxNodeKind::Call
+        condition.name.should eq(row[:name])
+        condition.children.size.should eq(2)
+        receiver_brace_postfix_text(result.revision, tree.resolve(condition.children.first).span).should eq(row[:left])
+      else
+        condition.children.size.should eq(1)
+      end
+
+      wrapper = tree.resolve(condition.children[row[:callback_index]])
+      wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      wrapper.children.size.should eq(2)
+      tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+      call = tree.resolve(wrapper.children.first)
+      call.name.should eq("ready?")
+      call.call_form.should eq(AdamasV2::CallForm::Receiver)
+      tree.resolve(call.children.first).name.should eq("items")
+      block = tree.resolve(wrapper.children.last)
+      block.block_parameters.map(&.name).should eq(["token"])
+      tree.receiver_brace_postfix_control_member?(block.ref).should be_true
+      body = tree.resolve(block.children.first)
+      body.name.should eq("consume")
+      tree.resolve(body.children.first).name.should eq("token")
+
+      tree.receiver_brace_postfix_control_member?(condition.ref).should be_false
     end
   end
 
@@ -335,7 +361,7 @@ describe "postfix receiver brace conditions" do
     end
   end
 
-  it "keeps parenthesized logical conditions outside this brace-attachment slice" do
+  it "preserves parenthesized logical condition ownership around a brace callback" do
     source = <<-CRYSTAL
       class ParenthesizedPostfixBraceProbe
         def check(items : String, flag : Bool)
@@ -343,8 +369,27 @@ describe "postfix receiver brace conditions" do
         end
       end
       CRYSTAL
-    result = receiver_brace_postfix_refusal(source, "parenthesized-logical")
-    result.issue.not_nil!.message.should eq("parenthesized expression form is outside the SourceSpan slice")
+    result = receiver_brace_postfix_parse(source, "parenthesized-logical")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref) }.not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Or)
+    condition.children.size.should eq(2)
+    left = tree.resolve(condition.children.first)
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    left.name.should eq("flag")
+    group = tree.resolve(condition.children.last)
+    group.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    tree.receiver_brace_postfix_control_member?(group.ref).should be_false
+    group.children.size.should eq(1)
+    wrapper = tree.resolve(group.children.first)
+    wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+    block = tree.resolve(wrapper.children.last)
+    tree.receiver_brace_postfix_control_member?(block.ref).should be_true
+    receiver_brace_postfix_text(result.revision, group.span)
+      .should eq("(items.ready? { |token| consume(token) })")
   end
 
   it "preserves chained receivers and trailing comments around postfix brace conditions" do
@@ -637,22 +682,56 @@ describe "postfix receiver brace conditions" do
     receiver_brace_postfix_text(result.revision, predicate_wrapper.span).should eq("predicate(item) { |token| token >= 0x30_u8 && token <= 0x39_u8 }")
   end
 
-  it "rejects empty, multiline, and nested callback bodies before publishing a tree" do
-    receiver_brace_postfix_refusal(
-      "class ReceiverBraceEmpty\n  def check(items : String)\n    fallback() if items.ready? { |token| }\n  end\nend\n",
-      "empty-body"
+  it "admits empty and multiline callback bodies in a postfix condition" do
+    empty_source = "class ReceiverBraceEmpty\n  def check(items : String)\n    fallback() if items.ready? { |token| }\n  end\nend\n"
+    empty_result = receiver_brace_postfix_parse(empty_source, "empty-body")
+    empty_result.status.should eq(AdamasV2::ParseStatus::Complete), empty_result.issue.try(&.message)
+    empty_tree = empty_result.tree.not_nil!
+    empty_control = empty_tree.nodes.find do |node|
+      node.kind.if? && empty_tree.receiver_brace_postfix_control_member?(node.ref)
+    end.not_nil!
+    empty_wrapper = empty_tree.resolve(empty_control.children.first)
+    empty_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    empty_tree.receiver_brace_postfix_control_member?(empty_wrapper.ref).should be_true
+    empty_block = empty_tree.resolve(empty_wrapper.children.last)
+    empty_block.block_parameters.map(&.name).should eq(["token"])
+    empty_block.children.should be_empty
+    receiver_brace_postfix_text(empty_result.revision, empty_block.end_span.not_nil!).should eq("}")
+
+    multiline_source = "class ReceiverBraceMultiline\n  def check(items : String)\n    fallback() if items.ready? { |token|\n      consume(token)\n    }\n  end\nend\n"
+    multiline_result = receiver_brace_postfix_parse(multiline_source, "multiline-body")
+    multiline_control = receiver_brace_postfix_assert_shape(
+      multiline_result,
+      "if",
+      AdamasV2::SyntaxNodeKind::Call
     )
-    receiver_brace_postfix_refusal(
-      "class ReceiverBraceMultiline\n  def check(items : String)\n    fallback() if items.ready? { |token|\n      consume(token)\n    }\n  end\nend\n",
-      "multiline-body"
-    )
-    receiver_brace_postfix_refusal(
-      "class ReceiverBraceNested\n  def check(items : String)\n    fallback() if items.ready? { |token| consume(token) { |inner| consume(inner) } }\n  end\nend\n",
-      "nested-callback"
-    )
+    multiline_tree = multiline_result.tree.not_nil!
+    multiline_wrapper = multiline_tree.resolve(multiline_control.children.first)
+    multiline_block = multiline_tree.resolve(multiline_wrapper.children.last)
+    multiline_body = multiline_tree.resolve(multiline_block.children.first)
+    multiline_body.name.should eq("consume")
+    multiline_tree.resolve(multiline_body.children.first).name.should eq("token")
+    receiver_brace_postfix_text(multiline_result.revision, multiline_block.end_span.not_nil!).should eq("}")
   end
 
-  it "rejects the same condition inside an already active do/end callback" do
+  it "admits a nested callback in the body of a condition callback" do
+    source = "class ReceiverBraceNested\n  def check(items : String)\n    fallback() if items.ready? { |token| consume(token) { |inner| consume(inner) } }\n  end\nend\n"
+    result = receiver_brace_postfix_parse(source, "nested-callback")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    control = tree.nodes.find { |node| node.kind.if? && tree.receiver_brace_postfix_control_member?(node.ref) }.not_nil!
+    condition = tree.resolve(control.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.receiver_brace_postfix_control_member?(condition.ref).should be_true
+    outer_block = tree.resolve(condition.children.last)
+    outer_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    tree.receiver_brace_postfix_control_member?(outer_block.ref).should be_true
+    nested_wrapper = tree.resolve(outer_block.children.first)
+    nested_wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.receiver_brace_postfix_control_member?(nested_wrapper.ref).should be_false
+  end
+
+  it "keeps condition membership inside an active do/end callback without marking its owner" do
     source = <<-CRYSTAL
       class ReceiverBraceInsideDo
         def check(items : String)
@@ -662,13 +741,38 @@ describe "postfix receiver brace conditions" do
         end
       end
       CRYSTAL
-    receiver_brace_postfix_refusal(source, "inside-do")
+    result = receiver_brace_postfix_parse(source, "inside-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = tree.nodes.find do |node|
+      node.kind.call_with_block? && tree.resolve(node.children.first).name == "each"
+    end.not_nil!
+    outer_block = tree.resolve(outer.children.last)
+    outer_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    outer_block.block_parameters.map(&.name).should eq(["item"])
+    outer_block.children.size.should eq(1)
+    control = tree.resolve(outer_block.children.first)
+    control.kind.should eq(AdamasV2::SyntaxNodeKind::If)
+    tree.receiver_brace_postfix_control_member?(control.ref).should be_true
+    inner = tree.resolve(control.children.first)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    tree.receiver_brace_postfix_control_member?(inner.ref).should be_true
+    inner_block = tree.resolve(inner.children.last)
+    tree.receiver_brace_postfix_control_member?(inner_block.ref).should be_true
+    tree.receiver_brace_postfix_control_member?(outer.ref).should be_false
+    tree.receiver_brace_postfix_control_member?(outer_block.ref).should be_false
+    receiver_brace_postfix_text(result.revision, outer_block.end_span.not_nil!).should eq("end")
   end
 
-  it "rejects source-level postfix receiver braces outside a nominal method body" do
+  it "admits source-level postfix receiver braces with the same condition projection" do
     source = "fallback() if items.ready? { |token| consume(token) }\n"
-    result = receiver_brace_postfix_refusal(source, "top-level")
-    result.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
+    result = receiver_brace_postfix_parse(source, "top-level")
+    control = receiver_brace_postfix_assert_shape(result, "if", AdamasV2::SyntaxNodeKind::Call)
+    tree = result.tree.not_nil!
+    tree.receiver_brace_postfix_control_member?(control.ref).should be_true
+    wrapper = tree.resolve(control.children.first)
+    tree.receiver_brace_postfix_control_member?(wrapper.ref).should be_true
+    tree.receiver_brace_postfix_control_member?(tree.resolve(wrapper.children.last).ref).should be_true
   end
 
   it "admits a postfix receiver brace in the protected body of a nominal method with rescue" do
@@ -695,7 +799,7 @@ describe "postfix receiver brace conditions" do
     tree.receiver_brace_postfix_control_member?(control.ref).should be_true
   end
 
-  it "keeps grouped postfix receiver-brace conditions outside assignment and argument owners" do
+  it "preserves grouped postfix controls in assignment and argument owners" do
     cases = {
       "root-if"                => "(fallback() if items.ready? { |token| consume(token) })\n",
       "root-unless"            => "(fallback() unless items.ready? { |token| consume(token) })\n",
@@ -706,8 +810,23 @@ describe "postfix receiver brace conditions" do
     }
 
     cases.each do |label, source|
-      result = receiver_brace_postfix_refusal(source, label)
-      result.issue.not_nil!.message.should eq("postfix receiver brace condition is outside the direct nominal method statement corridor")
+      keyword = label.includes?("unless") ? "unless" : "if"
+      result = receiver_brace_postfix_parse(source, label)
+      control = receiver_brace_postfix_assert_shape(result, keyword, AdamasV2::SyntaxNodeKind::Call)
+      tree = result.tree.not_nil!
+      group = tree.nodes.find do |node|
+        node.kind.expressions_paren? && node.children.includes?(control.ref)
+      end.not_nil!
+      tree.receiver_brace_postfix_control_member?(group.ref).should be_false
+      if label.starts_with?("method-rhs")
+        owner = tree.nodes.find { |node| node.kind.assign? && node.children.includes?(group.ref) }.not_nil!
+        tree.receiver_brace_postfix_control_member?(owner.ref).should be_false
+      elsif label.starts_with?("method-argument")
+        owner = tree.nodes.find do |node|
+          node.kind.call? && node.name == "consume" && node.children.includes?(group.ref)
+        end.not_nil!
+        tree.receiver_brace_postfix_control_member?(owner.ref).should be_false
+      end
     end
   end
 end

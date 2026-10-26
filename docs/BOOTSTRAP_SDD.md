@@ -18,38 +18,33 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,379 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,389 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only census
-is `Stable / Rejected / NotReady`: 281 units, 234 `Complete`, 47 `Unsupported`,
-and no `Rejected` units. All 233 prior `Complete` units remain `Complete` with
-unchanged parse outcomes; 230 retain baseline source bytes. The three
-intentionally changed `Complete` inputs are `index_access_parser.cr`,
-`shorthand_block_ownership_validator.cr`, and
-`syntax_node_expression_validator.cr`. All 337 local and 47 pinned require
-edges resolved. Suite and capture source maps match (3,103 rows), all six tool
-identities match, all 281 captured unit hashes were checked, and all 47
-diagnostics are untruncated.
+is `Stable / Rejected / NotReady`: 281 units, 240 `Complete`, 41 `Unsupported`,
+and no `Rejected` units. All 234 prior `Complete` units remain `Complete`;
+233 retain their baseline source bytes, while the intentionally changed
+`receiver_brace_postfix_control_owner_validator.cr` remains `Complete`. Six
+previously `Unsupported` units became `Complete`: `constant_assignment_ownership_validator.cr`,
+`named_call_arguments_source_index.cr`, `project_native_call_graph_shape.cr`,
+`project_native_call_graph_source_validator.cr`,
+`project_native_instance_inventory.cr`, and `project_nominal_query.cr`. All
+343 local and 49 pinned require edges resolved. Suite and capture source maps
+match (3,103 rows); all six tool identities and all 281 captured unit hashes
+match, and all 41 diagnostics are untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/named_call_arguments_source_index.cr` at line 912,
-`[37088,37089)`, on `scopes << {token.text, token_index} unless scopes.any? { |scope| scope[0] == "lib" }`.
-The reported message is `postfix receiver brace condition is outside the
-direct nominal method statement corridor`. This is a parser frontier
-observation only; the shorthand index-read contract is in the
-[Compositional Grammar SDD](COMPOSITIONAL_GRAMMAR_SDD.md). ProductCompiler,
-NativeSlice, and S1 were not invoked.
+`src/adamas_v2/frontend/syntax_source_layout.cr` at line 171, on
+`&node_for : NodeRef -> SyntaxNode?`; its message is `source suffix is outside
+the parser slice`. This remains a parser frontier observation. ProductCompiler
+and NativeSlice were not invoked, and no `S1` exists.
 
-Each syntax change requires pinned formatting and the unfiltered suite,
-preservation of all prior `Complete` units, and unchanged source/tool
-identities between suite and capture.
-
-Evidence: [focused shorthand-index output](</opt/mldata_ssd/adamas-v2/receiver-index-shorthand-focused-green-20261026-02/stdout.raw>),
-[unfiltered suite output](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/suite/logs/completion.json>),
-[parse-only capture output](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/capture/sources-after.tsv>),
-and [tool identities](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/tools-after.json>).
+Evidence: [13-spec, 249-example focused run](</opt/mldata_ssd/adamas-v2/index-write-rhs-focused-20261026-01/stdout.raw>),
+[unfiltered suite output](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-final-run-20261026-02/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-final-run-20261026-02/suite/logs/completion.json>),
+[parse-only capture output](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-final-run-20261026-02/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-final-run-20261026-02/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-final-run-20261026-02/capture/sources-after.tsv>),
+and [tool identities](</opt/mldata_ssd/adamas-v2/postfix-brace-condition-final-run-20261026-02/tools-after.json>).
 
 ## Stage vocabulary and invariant inputs
 

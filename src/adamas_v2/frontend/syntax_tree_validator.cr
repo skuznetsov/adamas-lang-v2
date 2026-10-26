@@ -197,10 +197,7 @@ module AdamasV2
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_recursive_type_child_ownership!(parent_index)
-      validate_call_block_ownership!(
-        parent_index,
-        authenticated_common_call_block_routes
-      )
+      validate_call_block_parents!(parent_index)
       CaseWhenOwnershipValidator.new(@revision, @layout, @nodes).validate_ownership!(@nodes, parent_index)
       BreakNextSourceRoleValidator.new(@revision, @nodes, @layout).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
@@ -213,16 +210,10 @@ module AdamasV2
       ).validate_ownership!
 
       receiver_brace_members = ReceiverBracePostfixControlOwnerValidator.new(
-        @revision,
         @nodes,
-        @root,
-        ReceiverBracePostfixControlSourceIndex.new(@revision),
-        @if_chain_source_index.not_nil!,
-        if_chain_members,
-        visibility_receiver_method_owner_facts,
-        exception_handler_owner,
-        @prefix_loop_source_shape_validator.not_nil!,
-      ).validate_ownership!(parent_index)
+        authenticated_common_call_block_routes,
+        call_block_source_shape_validator
+      ).project_members
 
       proc_if_consumer_members = IfProcConsumerProjection.new(
         @revision,
@@ -284,10 +275,7 @@ module AdamasV2
       end
     end
 
-    private def validate_call_block_ownership!(
-      parent_index : Array(Int32),
-      common_call_block_routes : Array(Bool),
-    ) : Nil
+    private def validate_call_block_parents!(parent_index : Array(Int32)) : Nil
       @nodes.each_with_index do |node, index|
         next unless node.kind.block?
 
@@ -297,34 +285,6 @@ module AdamasV2
           raise ArgumentError.new("Block must be the second child of one CallWithBlock owner")
         end
       end
-
-      @nodes.each_with_index do |node, call_block_index|
-        next unless node.kind.call_with_block?
-
-        block = @nodes[node.children.last.index.to_i32]
-        if block.span.start_byte < @revision.byte_size &&
-           @revision.byte_at(block.span.start_byte) == '{'.ord.to_u8
-          next if postfix_receiver_brace_condition?(call_block_index, parent_index)
-        end
-        unless common_call_block_routes[call_block_index]?
-          raise ArgumentError.new(CallBlockOwnerValidator::OWNER_REFUSAL)
-        end
-      end
-    end
-
-    private def postfix_receiver_brace_condition?(call_block_index : Int32, parent_index : Array(Int32)) : Bool
-      call_block = @nodes[call_block_index]?
-      return false unless call_block && call_block.kind.call_with_block? && call_block.children.size == 2
-      call = @nodes[call_block.children.first.index.to_i32]?
-      return false unless call && call.kind.call? && call.call_form == CallForm::Receiver && call.children.size == 1
-
-      parent = parent_index[call_block_index]?
-      return false unless parent && parent >= 0
-      control = @nodes[parent]?
-      return false unless control && (control.kind.if? || control.kind.unless?) && control.end_span.nil? &&
-                          control.children.size == 3 && control.children.first? == call_block.ref
-
-      true
     end
 
     private def validate_parameter_default_ownership!(parent_index : Array(Int32)) : Nil
