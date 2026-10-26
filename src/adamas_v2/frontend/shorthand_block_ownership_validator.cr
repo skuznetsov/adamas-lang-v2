@@ -175,7 +175,7 @@ module AdamasV2
                            form = node.call_form
                            unless form && (form.receiver? || form.receiver_parenthesized? ||
                                   form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments? ||
-                                  form.receiver_command_arguments?)
+                                  form.receiver_command_arguments? || form.index_read? || form.index_read_safe?)
                              return nil
                            end
                            return nil unless node.children.any?

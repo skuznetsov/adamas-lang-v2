@@ -2003,13 +2003,26 @@ refusal tests publish no output for these calls, and V4/V5 projection refuses
 unsupported whole-call shapes. This adds no call-form or wire schema and
 establishes no macro expansion, runtime, or bootstrap claim.
 
+**Shorthand index reads — VERIFIED within parser/source-ownership scope.**
+`&.[i]` and `&.[i]?` reuse the authenticated `IndexRead` and `IndexReadSafe`
+forms only along the nearest shorthand marker's receiver spine. Measured
+composition includes multiple index arguments, postfix index/method chains,
+property-then-index, expression-position wrappers, and nested shorthand;
+ordinary index policy is unchanged. Simple and explicit setters
+and compound writes through shorthand remain refused. This admits read syntax
+only; it does not establish assignment semantics, native lowering, runtime
+behavior, or bootstrap. Pin syntax observations are in the [index matrix](</opt/mldata_ssd/adamas-v2/index-shorthand-pin-boundaries-20261026-01/pin.stdout.raw>)
+and [tokenization follow-up](</opt/mldata_ssd/adamas-v2/index-shorthand-pin-boundaries-20261026-01/pin-tokenization-followup.stdout.raw>);
+current focused and integrated verification is summarized in the
+[Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+
 Evidence: [Pin syntax matrix](</opt/mldata_ssd/adamas-v2/command-shorthand-matrix-20261025-01/pin-expanded.stdout.raw>),
 [owner-context Pin rows](</opt/mldata_ssd/adamas-v2/command-shorthand-owner-contexts-20261025-01/pin-followup-final.stdout.raw>),
 [postfix and explicit-block Pin controls](</opt/mldata_ssd/adamas-v2/command-shorthand-postfix-controls-20261025-01/pin.stdout.raw>),
 [grammar spec](../spec/frontend/receiver_shorthand_grammar_spec.cr),
 [shape guards](../spec/frontend/receiver_shorthand_shape_guard_spec.cr),
 [native refusal spec](../spec/native/receiver_shorthand_guard_spec.cr), and the
-[final suite and capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
+[final suite and capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
 
 Publication authenticates each marker, receiver, ordered prefix, named
 argument, placeholder offset and parent edge against its nearest source-matched
@@ -2028,55 +2041,14 @@ default/body, Proc, `do/end`, Hash value and nested call cases. This is selected
 syntax classification, not normalized AST parity. The observed
 `super(&.upcase)` remains outside candidate support.
 
-The corrected focused gate passed 25 examples; the exact 33-path format check
-passed. The unfiltered suite passed 2,664 examples with zero failures, errors,
-or pending (141.483 seconds). Root's source/raw audit was **ROBUST within these
-tested boundaries**; same-lineage review agreement is correlated evidence.
-
-Evidence index (external scratch; refresh if parser, validator, source, fixtures,
-launcher or pinned compiler bytes change):
-
-- Pin matrix [`probe_matrix.json`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/receiver-shorthand-unified-context-01/probe_matrix.json), SHA-256 `f23102969096ff49322510d4dcd41a46b60e189df19109277eb748b0467ccf35`; root audit [`root-audit.json`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/receiver-shorthand-unified-context-01/root-audit.json), SHA-256 `a3d4fab8d23030dd2bb5cd4c49d6f6152f9db29dc2bc1f2c04bc25122c639567`.
-- Original external RED spec [`receiver_shorthand_unified_context_red_spec.cr`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/receiver-shorthand-unified-context-red-01/receiver_shorthand_unified_context_red_spec.cr), SHA-256 `2a2e985f1a4d792fde8b148afd1565a3724785824ac667ee570483699cccffef`, remains historical. Its invalid `CallWithBlock.call_form` assertion was corrected in the lineage copy [`receiver_shorthand_unified_context_red_spec.cr`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/receiver-shorthand-unified-context-red-corrected-01/receiver_shorthand_unified_context_red_spec.cr), SHA-256 `875d5a8426c5a9832292c139898fc64b80c581bf3300514b125b7fef18e77836`; correction manifest SHA-256 `3b3571e3acb92f74bf841b619630b6fa0ed5f80c5d433e8949949549e1e88bdc`, fixture manifest SHA-256 `768944f000cc1d14395c02e9491ab8982a37fe594d4409e30796c1336eecaa25`.
-- Corrected focus [`result.json`](/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-unified-focus-10/result.json), SHA-256 `88d10088fc65e95b799c53b82bf731b95ae11f54012c39892bca4186f5477385`, root audit SHA-256 `f5d96d92c7d68695a4708e7b119eeeee41b9428b103b17a5adeeeaa54f106eb4`; full suite [`result.json`](/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-unified-full-02/result.json), SHA-256 `f88890b483d56ce91b880582f6881db321e839734e7a87dfb4b4547e211f8d11`, root audit SHA-256 `72c5becad835fba6e87366207c1f83daa2d6f64433a6d325f79f88a51788cb22`; 33-path format receipt [`format-receipt.json`](/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-unified-format-06/format-receipt.json), SHA-256 `e11fdb690a773b2ca3a6f292f574e08104db9795de0bb5e8fa0a5bc8f7fd8cf8`.
-- Initial focus RED is retained as a failure: [`result.json`](/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-unified-initial-focus-01/result.json), SHA-256 `8d0eaa897eed3e40c6bf1bc03445264fa9f44551ef00b524fbc2980d6a11af65`, and raw [`stdout.log`](/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/receiver-shorthand-unified-initial-focus-01/stdout.log), SHA-256 `393f2f71a26eb006168073ec14177d0db37c850671027f2301f745c09ba49267` (103 examples, 14 failures).
-
-The refreshed direct CompileSession capture was Stable / Rejected / NotReady:
-188 units (187 repository and one Pin), 46 Complete / 142 Unsupported, with all
-202 `src/bin` files inventoried. Compared with the 189-unit common-Hash baseline
-(40 / 149), six surviving source files advanced to Complete, one obsolete
-Unsupported validator was removed, and no surviving unit regressed. Thirty-four
-issue moves are not additional capability gains. Capture root audit
-[`root_capture_03_audit.json`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-unified-shorthand-source-capture-03/root_capture_03_audit.json)
-is SHA-256 `c0442352c137c155858455fe79569fe9e0524648f6112216d3852bd391c3a865`.
-Capture [`receipt.json`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-unified-shorthand-source-capture-03/capture-03/receipt.json)
-is `5e9b009d828c10595231b12d10fafb1a2eee60e561f44dfb23650f0446ba69d1`,
-[`probe-report.json`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-unified-shorthand-source-capture-03/capture-03/probe-report.json)
-is `b73e7dd1c1adb2d70af2024869e83429041e66f30866c57ba10d89b733aa55bd`, and
-[`cleanup.json`](/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/shared-unified-shorthand-source-capture-03/capture-03/cleanup.json)
-is `73b4bf9e8ee913a90e13d17ede93b47e8630c47d86747eaffa8b0449cd9a0f42`.
-Cleanup removed 43,493,409 logical bytes, including 1,142 `.bc` and 1,142
-`.o` files. Neither ProductCompiler/native nor S1 was invoked.
-
-Historical REDs remain recorded as failures: the initial focus was 103 examples
-with 14 failures; the first full run was 2,658 with ten failures and four
-errors; regression-red-03 was 22 with one failure and one error; focus-09 was
-558 with one failure. The original 16-example external RED remains unchanged
-and did not become green: its explicit `CallWithBlock.call_form` assertion was
-invalid. The corrected lineage copy and fixture bytes were bound in the final
-focus; earlier failures are superseded, not passes.
-
-Root's adversary check covered nearest-call rehoming, nested/shared placeholder
-attacks, omitted wrappers, private/self declaration pruning, and source-bound
-receiver/argument edges. The general public-tree binding limitation remains
-open. `::Configure` Proc context remains Unsupported while the relative
-`Configure.run` Proc case is Complete. Native lowering, semantic argument
-binding, general Crystal compatibility, normalized Pin AST parity and S0–S3
-bootstrap remain open. Evidence decays when parser/validator, source, fixtures,
-launcher or pinned compiler bytes change. At that earlier point, the next
-frontier was common assignment grammar, including indexed targets; 14
-indexed-write first diagnostics were prioritization evidence only. The current
-scalar-entry work is described below.
+The prior 2,664-test gate, capture counts, raw-digest lists, RED chronology,
+cleanup totals and adversary receipts refer to earlier source bytes and remain
+in Git history. The current census and source/tool evidence are linked from
+[Bootstrap's current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+Refresh focused, format, full-suite and capture evidence after relevant parser,
+validator, source, fixture, runner or pinned-toolchain changes. This parser
+slice does not establish normalized Pin AST parity, general binding, native
+execution or S0–S3 bootstrap.
 
 ## Shared scalar-assignment entry
 

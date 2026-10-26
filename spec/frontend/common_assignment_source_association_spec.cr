@@ -502,7 +502,7 @@ module AdamasV2
       node.span.start_byte == receiver.span.start_byte && node.span.end_byte > last_argument_end &&
         node.span.end_byte <= revision.byte_size && revision.byte_at(node.span.end_byte - 1) == ']'.ord.to_u8 &&
         name_span.start_byte == receiver.span.end_byte &&
-        layout.valid_index_read_layout?(receiver.span, arguments, name_span, node.span, false, nodes)
+        layout.valid_index_read_layout?(receiver, arguments, name_span, node.span, false, nodes)
     elsif node.call_form.try(&.receiver?) == true
       return false unless children.size == 1 && node.name == "size" && node.name_span && node.value.nil? &&
                           node.integer_literal.nil?

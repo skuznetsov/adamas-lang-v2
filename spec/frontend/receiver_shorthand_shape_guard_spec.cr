@@ -609,6 +609,40 @@ describe "receiver shorthand immutable shape guards" do
     end
   end
 
+  it "binds an index-read receiver placeholder to the shorthand dot" do
+    source = "class ReceiverIndexOwner\n  def call(items : Array(Int32))\n    items.map(&.[0])\n  end\nend\n"
+    result = receiver_shorthand_shape_parse(source, "receiver-index-marker-owner")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    spelling = "items.map(&.[0])"
+    call = receiver_shorthand_shape_call(
+      tree,
+      source,
+      spelling,
+      AdamasV2::CallForm::ReceiverParenthesizedShorthand
+    )
+    call.children.size.should eq(2)
+    block = tree.resolve(call.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    marker = source.index("&.").not_nil!.to_i64
+    block.span.start_byte.should eq(marker)
+    body = tree.resolve(block.children.first)
+    body.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    body.name.should eq("[]")
+    body.children.size.should eq(2)
+    placeholder = tree.resolve(body.children.first)
+    placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    placeholder.span.start_byte.should eq(marker + 1)
+    placeholder.span.end_byte.should eq(marker + 1)
+    index = tree.resolve(body.children.last)
+    receiver_shorthand_shape_text(tree.revision, index.span).should eq("0")
+
+    receiver_shorthand_shape_rehome(tree, source, "receiver-index-marker-control", call.ref)
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(tree, source, "receiver-index-placeholder-off-dot", call.ref, :shift_placeholder)
+    end
+  end
+
   it "admits shorthand in defaults, receiver-qualified methods, and nested prefixes" do
     cases = [
       {"parameter-default", "class DefaultOwner\n  def call(value : Int32 = collect(1, &.positive?)) : Int32\n    value\n  end\nend\n", 1},

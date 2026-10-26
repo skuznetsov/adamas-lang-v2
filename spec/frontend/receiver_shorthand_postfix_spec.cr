@@ -113,6 +113,77 @@ private def receiver_shorthand_postfix_assert_call!(
   call
 end
 
+private def receiver_shorthand_postfix_assert_index_call!(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  statement : String,
+  call_spelling : String,
+  expected_form : AdamasV2::CallForm,
+  prefix_texts : Array(String),
+  index_argument_levels : Array(Array(String)),
+  expected_index_name : String,
+  expected_receiver_method : String,
+) : AdamasV2::SyntaxNode
+  matches = tree.nodes.select do |node|
+    node.kind.call? && node.name == "map" && node.call_form == expected_form &&
+      receiver_shorthand_postfix_text(tree, node.span) == call_spelling
+  end
+  matches.size.should eq(1), statement
+  call = matches.first
+  call.span.start_byte.should eq(source.index(call_spelling).not_nil!.to_i64)
+  call.children.size.should eq(prefix_texts.size + 2)
+  receiver = tree.resolve(call.children.first)
+  receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+  receiver.name.should eq("values")
+  prefix_refs = call.children[1...call.children.size - 1]
+  prefix_refs.map { |ref| receiver_shorthand_postfix_text(tree, tree.resolve(ref).span) }.should eq(prefix_texts)
+
+  block = tree.resolve(call.children.last)
+  block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+  block.children.size.should eq(1)
+  marker_start = source.index("&.").not_nil!.to_i64
+  block.span.start_byte.should eq(marker_start)
+  block.span.end_byte.should eq(tree.resolve(block.children.first).span.end_byte)
+  body_ref = block.children.first
+  body = tree.resolve(body_ref)
+  body.span.start_byte.should eq(marker_start + 1)
+
+  current_ref = body_ref
+  index_argument_levels.each do |expected_arguments|
+    index_call = tree.resolve(current_ref)
+    index_call.kind.call?.should be_true
+    expected_form = if expected_index_name.ends_with?("?")
+                      AdamasV2::CallForm::IndexReadSafe
+                    else
+                      AdamasV2::CallForm::IndexRead
+                    end
+    index_call.call_form.should eq(expected_form)
+    index_call.name.should eq(expected_index_name)
+    index_call.children.size.should eq(expected_arguments.size + 1)
+    actual_arguments = index_call.children[1..].map do |ref|
+      receiver_shorthand_postfix_text(tree, tree.resolve(ref).span)
+    end
+    actual_arguments.should eq(expected_arguments)
+    current_ref = index_call.children.first
+  end
+
+  final_receiver = tree.resolve(current_ref)
+  if expected_receiver_method.empty?
+    final_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+  else
+    final_receiver.kind.call?.should be_true
+    final_receiver.call_form.should eq(AdamasV2::CallForm::Receiver)
+    final_receiver.name.should eq(expected_receiver_method)
+    final_receiver.children.size.should eq(1)
+    final_receiver = tree.resolve(final_receiver.children.first)
+    final_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+  end
+  final_receiver.children.should be_empty
+  final_receiver.span.start_byte.should eq(marker_start + 1)
+  final_receiver.span.end_byte.should eq(marker_start + 1)
+  call
+end
+
 private def receiver_shorthand_postfix_method_source(expression : String) : String
   [
     "class ReceiverShorthandPostfixProbe\n",
@@ -291,6 +362,109 @@ describe "receiver shorthand as a postfix call argument" do
     assigned_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments)
   end
 
+  it "publishes shorthand receiver index reads with source-owned argument roles" do
+    cases = {
+      {"index-read", "values.map(&.[0])", "values.map(&.[0])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0"]], "[]", ""},
+      {"safe-index-read", "values.map(&.[0]?)", "values.map(&.[0]?)", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0"]], "[]?", ""},
+      {"multiple-index-arguments", "values.map(&.[0, 1])", "values.map(&.[0, 1])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0", "1"]], "[]", ""},
+      {"spaced-dot-index-read", "values.map(&. [0])", "values.map(&. [0])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0"]], "[]", ""},
+      {"empty-index-read", "values.map(&.[])", "values.map(&.[])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [[] of String], "[]", ""},
+      {"spaced-empty-index-read", "values.map(&.[ ])", "values.map(&.[ ])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [[] of String], "[]", ""},
+      {"empty-safe-index-read", "values.map(&.[]?)", "values.map(&.[]?)", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [[] of String], "[]?", ""},
+      {"spaced-empty-safe-index-read", "values.map(&.[ ]?)", "values.map(&.[ ]?)", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [[] of String], "[]?", ""},
+      {"prefixed-index-chain", "values.map(1, &.[0][1])", "values.map(1, &.[0][1])", AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments, ["1"], [["1"], ["0"]], "[]", ""},
+      {"method-then-index", "values.map(&.items[0])", "values.map(&.items[0])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0"]], "[]", "items"},
+      {"assignment-rhs", "result = values.map(&.[0])", "values.map(&.[0])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0"]], "[]", ""},
+      {"call-argument", "consume(values.map(&.[0]))", "values.map(&.[0])", AdamasV2::CallForm::ReceiverParenthesizedShorthand, [] of String, [["0"]], "[]", ""},
+    }
+
+    cases.each do |(label, statement, call_spelling, form, prefixes, argument_levels, index_name, receiver_method)|
+      source = receiver_shorthand_postfix_method_source(statement)
+      tree = receiver_shorthand_postfix_tree(source, "#{label}-shorthand-index")
+      call = receiver_shorthand_postfix_assert_index_call!(
+        tree,
+        source,
+        statement,
+        call_spelling,
+        form,
+        prefixes,
+        argument_levels,
+        index_name,
+        receiver_method,
+      )
+      if label == "assignment-rhs"
+        assignment = tree.nodes.find(&.kind.assign?).not_nil!
+        assignment.children.last.should eq(call.ref)
+      elsif label == "call-argument"
+        outer_call = tree.nodes.find do |node|
+          node.kind.call? && node.name == "consume"
+        end.not_nil!
+        outer_call.children.should contain(call.ref)
+      end
+    end
+  end
+
+  it "keeps nested index shorthand placeholders attached to their nearest markers" do
+    expression = "values.map(&.map(&.[0]))"
+    source = receiver_shorthand_postfix_method_source(expression)
+    tree = receiver_shorthand_postfix_tree(source, "nested-index-shorthand")
+    outer_call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "map" &&
+        node.call_form == AdamasV2::CallForm::ReceiverParenthesizedShorthand &&
+        receiver_shorthand_postfix_text(tree, node.span) == expression
+    end.not_nil!
+    outer_block = tree.resolve(outer_call.children.last)
+    outer_marker = source.index("&.").not_nil!.to_i64
+    inner_marker = source.index("&.", outer_marker.to_i32 + 2).not_nil!.to_i64
+    outer_block.span.start_byte.should eq(outer_marker)
+    outer_body = tree.resolve(outer_block.children.first)
+    outer_body.name.should eq("map")
+    outer_body.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    outer_placeholder = tree.resolve(outer_body.children.first)
+    outer_placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    outer_placeholder.span.start_byte.should eq(outer_marker + 1)
+
+    inner_block = tree.resolve(outer_body.children.last)
+    inner_block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    inner_block.span.start_byte.should eq(inner_marker)
+    inner_index = tree.resolve(inner_block.children.first)
+    inner_index.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    inner_index.name.should eq("[]")
+    inner_index.children.size.should eq(2)
+    inner_placeholder = tree.resolve(inner_index.children.first)
+    inner_placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    inner_placeholder.span.start_byte.should eq(inner_marker + 1)
+    inner_placeholder.span.should_not eq(outer_placeholder.span)
+    receiver_shorthand_postfix_text(tree, tree.resolve(inner_index.children.last).span).should eq("0")
+  end
+
+  it "preserves a method receiver after a shorthand index read" do
+    expression = "values.map(&.[0].to_s)"
+    source = receiver_shorthand_postfix_method_source(expression)
+    tree = receiver_shorthand_postfix_tree(source, "index-then-method-shorthand")
+    call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "map" && node.call_form == AdamasV2::CallForm::ReceiverParenthesizedShorthand &&
+        receiver_shorthand_postfix_text(tree, node.span) == expression
+    end.not_nil!
+    marker = source.index("&.").not_nil!.to_i64
+    block = tree.resolve(call.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    block.span.start_byte.should eq(marker)
+    body = tree.resolve(block.children.first)
+    body.call_form.should eq(AdamasV2::CallForm::Receiver)
+    body.name.should eq("to_s")
+    body.children.size.should eq(1)
+    index = tree.resolve(body.children.first)
+    index.call_form.should eq(AdamasV2::CallForm::IndexRead)
+    index.name.should eq("[]")
+    index.children.size.should eq(2)
+    placeholder = tree.resolve(index.children.first)
+    placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    placeholder.span.start_byte.should eq(marker + 1)
+    placeholder.span.end_byte.should eq(marker + 1)
+    receiver_shorthand_postfix_text(tree, tree.resolve(index.children.last).span).should eq("0")
+  end
+
   it "publishes a named positional prefix before the final shorthand block" do
     named = receiver_shorthand_postfix_method_source("values.map(label: 1, &.name)")
     tree = receiver_shorthand_postfix_tree(named, "named-prefix")
@@ -360,10 +534,29 @@ describe "receiver shorthand as a postfix call argument" do
       {"trailing-comma-after-block", "values.map(1, &.name,)"},
       {"separated-amp-dot", "values.map(1, & .name)"},
       {"newline-without-prefix-comma", "values.map(1\n      &.name)"},
+      {"newline-after-dot", "values.map(&.\n[0])"},
     ]
     malformed.each do |(label, expression)|
       source = receiver_shorthand_postfix_method_source(expression)
       receiver_shorthand_postfix_assert_not_published!(source, label)
     end
+  end
+
+  it "does not publish index writes through the shorthand receiver" do
+    {
+      {"index-assignment", "values.each(&.[0] = 1)"},
+      {"compound-index-assignment", "values.each(&.[0] += 1)"},
+      {"property-assignment-after-index", "values.each(&.[0].item = 1)"},
+      {"property-compound-assignment-after-index", "values.each(&.[0].item += 1)"},
+      {"explicit-index-setter", "values.each(&.[]=(0, 1))"},
+    }.each do |(label, expression)|
+      source = receiver_shorthand_postfix_method_source(expression)
+      receiver_shorthand_postfix_assert_not_published!(source, label)
+    end
+  end
+
+  it "keeps ordinary fused empty safe indexing outside the shorthand slice" do
+    source = receiver_shorthand_postfix_method_source("values[]?")
+    receiver_shorthand_postfix_assert_not_published!(source, "ordinary-fused-empty-safe-index")
   end
 end

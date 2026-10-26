@@ -562,7 +562,7 @@ module AdamasV2
     end
 
     def valid_index_read_layout?(
-      receiver_span : SourceSpan,
+      receiver : SyntaxNode,
       argument_nodes : Array(SyntaxNode),
       name_span : SourceSpan?,
       node_span : SourceSpan,
@@ -572,9 +572,17 @@ module AdamasV2
       return false unless name_span
 
       name_span.validate_for!(@revision)
-      return false unless name_span.start_byte == name_span.end_byte &&
+      receiver_span = receiver.span
+      marker_receiver = receiver.kind.implicit_block_receiver?
+      receiver_layout = if marker_receiver
                           receiver_span.start_byte == node_span.start_byte &&
-                          receiver_span.end_byte == name_span.start_byte &&
+                            receiver_span.end_byte == receiver_span.start_byte &&
+                            valid_shorthand_index_dot_corridor?(receiver_span, name_span.start_byte)
+                        else
+                          receiver_span.start_byte == node_span.start_byte &&
+                            receiver_span.end_byte == name_span.start_byte
+                        end
+      return false unless name_span.start_byte == name_span.end_byte && receiver_layout &&
                           span_matches_at?(name_span.start_byte, "[") &&
                           node_span.end_byte <= @revision.byte_size
 
@@ -596,7 +604,7 @@ module AdamasV2
       end
       if argument_nodes.empty?
         # Fused `[]?` is a distinct operator token, not empty `[]` plus `?`.
-        return false if safe && cursor == closing
+        return false if safe && cursor == closing && !marker_receiver
         return false unless skip_complete_syntax_trivia(cursor, closing) == closing
       else
         argument_nodes.each_with_index do |argument, index|
@@ -635,6 +643,17 @@ module AdamasV2
         node_span.end_byte == closing + 1 &&
           (closing + 1 >= @revision.byte_size || @revision.byte_at(closing + 1) != '?'.ord.to_u8)
       end
+    end
+
+    def valid_shorthand_index_dot_corridor?(receiver_span : SourceSpan, opening_start : Int64) : Bool
+      receiver_span.validate_for!(@revision)
+      point = receiver_span.start_byte
+      receiver_span.end_byte == point &&
+        point < @revision.byte_size &&
+        opening_start < @revision.byte_size &&
+        @revision.byte_at(point) == '.'.ord.to_u8 &&
+        @revision.byte_at(opening_start) == '['.ord.to_u8 &&
+        skip_horizontal_only(point + 1, opening_start) == opening_start
     end
 
     # The range node owns two parse_or endpoint slots and one contiguous

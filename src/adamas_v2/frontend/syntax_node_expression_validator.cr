@@ -779,11 +779,12 @@ module AdamasV2
                            valid_index_arguments = arguments.all? do |argument|
                              and_expression_operand?(argument) || argument.kind.range_literal?
                            end
+                           marker_receiver = receiver.kind.implicit_block_receiver? && valid_implicit_block_receiver?(receiver)
                            name == (safe_index_read ? "[]?" : "[]") &&
                              name_span && name_span.start_byte == name_span.end_byte &&
-                             postfix_receiver_operand?(receiver) && valid_index_arguments &&
-                             receiver.span.start_byte < receiver.span.end_byte &&
-                             @layout.valid_index_read_layout?(receiver.span, arguments, name_span, node.span, safe_index_read, @nodes)
+                             (postfix_receiver_operand?(receiver) || marker_receiver) && valid_index_arguments &&
+                             (marker_receiver || receiver.span.start_byte < receiver.span.end_byte) &&
+                             @layout.valid_index_read_layout?(receiver, arguments, name_span, node.span, safe_index_read, @nodes)
                          else
                            false
                          end

@@ -18,34 +18,38 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,372 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,379 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only census
-is `Stable / Rejected / NotReady`: 281 units, 233 `Complete`, 47 `Unsupported`,
-and 1 `Rejected`. All 230 prior `Complete` units remain `Complete` with exact
-source preservation. All 337 local and 47 pinned require edges resolved. Suite
-and capture source maps match (3,103 rows), tool identities are unchanged, all
-281 unit hashes were checked, and all 48 diagnostics are untruncated.
+is `Stable / Rejected / NotReady`: 281 units, 234 `Complete`, 47 `Unsupported`,
+and no `Rejected` units. All 233 prior `Complete` units remain `Complete` with
+unchanged parse outcomes; 230 retain baseline source bytes. The three
+intentionally changed `Complete` inputs are `index_access_parser.cr`,
+`shorthand_block_ownership_validator.cr`, and
+`syntax_node_expression_validator.cr`. All 337 local and 47 pinned require
+edges resolved. Suite and capture source maps match (3,103 rows), all six tool
+identities match, all 281 captured unit hashes were checked, and all 47
+diagnostics are untruncated.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/revision_lexical_facts.cr` `[13138,13139)`, with the
-message `expected a method name after '.'`; the source at line 341 is
-`end.sort_by(&.[0])`. This is a parser frontier observation only. The capture
-did not invoke ProductCompiler or NativeSlice and does not establish full
-source closure, native compilation, or an `S1` artifact.
+`src/adamas_v2/frontend/named_call_arguments_source_index.cr` at line 912,
+`[37088,37089)`, on `scopes << {token.text, token_index} unless scopes.any? { |scope| scope[0] == "lib" }`.
+The reported message is `postfix receiver brace condition is outside the
+direct nominal method statement corridor`. This is a parser frontier
+observation only; the shorthand index-read contract is in the
+[Compositional Grammar SDD](COMPOSITIONAL_GRAMMAR_SDD.md). ProductCompiler,
+NativeSlice, and S1 were not invoked.
 
-The shared syntax-frontier gate requires an unfiltered pinned suite and
-formatter pass, preservation of all prior `Complete` units, and unchanged
-suite/capture source maps and tool identities.
+Each syntax change requires pinned formatting and the unfiltered suite,
+preservation of all prior `Complete` units, and unchanged source/tool
+identities between suite and capture.
 
-The current ordinary non-macro If/Unless call-block contract is in the
-[Common If/Unless SDD](COMMON_IF_GRAMMAR_SDD.md). Evidence: [focused 14-spec
-output](</opt/mldata_ssd/adamas-v2/if-condition-callblock-focused-20261026-05/stdout.raw>),
-[unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/suite/logs/completion.json>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/sources-after.tsv>),
-and [tool identities](</opt/mldata_ssd/adamas-v2/conditional-callblock-final-run-20261026-02/capture/tools-after.json>).
+Evidence: [focused shorthand-index output](</opt/mldata_ssd/adamas-v2/receiver-index-shorthand-focused-green-20261026-02/stdout.raw>),
+[unfiltered suite output](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/suite/logs/completion.json>),
+[parse-only capture output](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/capture/sources-after.tsv>),
+and [tool identities](</opt/mldata_ssd/adamas-v2/index-shorthand-final-run-20261026-01/tools-after.json>).
 
 ## Stage vocabulary and invariant inputs
 

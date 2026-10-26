@@ -38,20 +38,31 @@ module AdamasV2
   # complete, source-owned bracket result is available.
   private class IndexAccessParser
     @session : ParseSession
+    @layout : SyntaxSourceLayout
 
     def initialize(@session : ParseSession)
+      @layout = SyntaxSourceLayout.new(@session.revision)
     end
 
     def parse_after(
       receiver : NodeRef,
       yield_before_floor_division : Bool = false,
+      shorthand_dot_span : SourceSpan? = nil,
       &parse_index : -> NodeRef
     ) : ParsedIndexAccess?
       opening = @session.current_token
       return nil unless opening && opening.kind.left_bracket?
 
       receiver_span = @session.span_for(receiver)
-      unless receiver_span.end_byte == opening.span.start_byte
+      if dot_span = shorthand_dot_span
+        receiver_node = @session.node_for(receiver)
+        unless receiver_node.kind.implicit_block_receiver? &&
+               dot_span.start_byte == receiver_span.start_byte &&
+               dot_span.end_byte == receiver_span.end_byte + 1 &&
+               @layout.valid_shorthand_index_dot_corridor?(receiver_span, opening.span.start_byte)
+          @session.unsupported(opening.span, "shorthand index opener must follow its authored dot on the same line")
+        end
+      elsif receiver_span.end_byte != opening.span.start_byte
         @session.unsupported(opening.span, "index opener must immediately follow its receiver")
       end
 
@@ -125,7 +136,8 @@ module AdamasV2
         safe = suffix.try { |token| token.kind.question? && token.span.start_byte == closing.not_nil!.span.end_byte } == true
         # Pin lexes contiguous []? as a single operator, not empty safe brackets.
         # Require whitespace or another separator between the bracket tokens.
-        if safe && arguments.empty? && opening.span.end_byte == closing.not_nil!.span.start_byte
+        if safe && arguments.empty? && opening.span.end_byte == closing.not_nil!.span.start_byte &&
+           !@session.node_for(receiver).kind.implicit_block_receiver?
           @session.reject(suffix.not_nil!.span, ParseIssueCode::UnexpectedToken, "unexpected compact '[]?'")
         end
         safe_suffix_span = if safe

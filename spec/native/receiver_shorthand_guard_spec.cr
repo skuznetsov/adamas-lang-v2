@@ -83,6 +83,16 @@ private def receiver_shorthand_native_case(label : String) : {String, AdamasV2::
       1
       CRYSTAL
     {source, AdamasV2::CallForm::ReceiverParenthesizedShorthandWithArguments, "values.map(1, &.positive?)", ["Var", "NumberLiteral", "ShorthandBlock"]}
+  when "receiver-index"
+    source = <<-CRYSTAL
+      class ReceiverShorthandNativeGuard
+        def probe(values : Array(Int32))
+          values.map(&.[0])
+        end
+      end
+      1
+      CRYSTAL
+    {source, AdamasV2::CallForm::ReceiverParenthesizedShorthand, "values.map(&.[0])", ["Var", "ShorthandBlock"]}
   when "command-prefix"
     source = <<-CRYSTAL
       class ReceiverShorthandNativeGuard
@@ -190,6 +200,10 @@ describe "receiver shorthand native refusal boundary" do
 
   it "refuses the extracted receiver-prefixed shorthand call before publishing output" do
     receiver_shorthand_native_expect_unsupported!("receiver-prefix")
+  end
+
+  it "keeps a newly admitted shorthand index read outside native execution" do
+    receiver_shorthand_native_expect_unsupported!("receiver-index")
   end
 
   it "refuses whole command-shorthand calls before publishing output" do

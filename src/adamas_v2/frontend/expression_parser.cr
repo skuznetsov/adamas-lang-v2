@@ -1170,29 +1170,16 @@ module AdamasV2
         reject_empty_typed_hash_postfix!(expression_ref)
         reject_typed_array_postfix!(expression_ref)
         if opening = @session.current_token
-          if opening.kind.left_bracket? && @session.contains_receiver_shorthand_marker?(expression_ref)
+          if opening.kind.left_bracket? && @session.contains_receiver_shorthand_marker?(expression_ref) &&
+             !receiver_shorthand_marker_on_receiver_spine?(expression_ref)
             @session.unsupported(opening.span, "index reads on receiver shorthand expressions are outside the method expression slice")
           end
         end
-        access = @index_accesses.parse_after(expression_ref, true) do
-          parse_value_required(
-            context,
-            "index argument",
-            with_argument_root(context, expression_parse_context.fresh_expression_boundary)
-          )
-        end
+        access = parse_index_access_after(expression_ref, context, expression_parse_context)
         if access
-          unless @session.floor_division_candidate_after?(access.span.end_byte)
-            if assignment = @session.current_token
-              if assignment.kind.assign?
-                return ExpressionValue.pending(PlainAssignmentTarget.index(access))
-              end
-            end
-            if @op_assignments.operator_after_expression_span(access.span)
-              return ExpressionValue.pending(PlainAssignmentTarget.index(access))
-            end
-          end
-          expression = ExpressionValue.node(@index_reads.publish(access))
+          value = index_access_value(expression_ref, access)
+          return value if value.assignment_target
+          expression = value
           next
         end
 
@@ -1250,6 +1237,14 @@ module AdamasV2
         break unless dot && dot.kind.dot?
         @session.consume_item
         name = @session.current_token
+        if name && name.kind.left_bracket? && @session.node_for(expression_ref).kind.implicit_block_receiver?
+          if access = parse_index_access_after(expression_ref, context, expression_parse_context, dot.span)
+            value = index_access_value(expression_ref, access)
+            return value if value.assignment_target
+            expression = value
+            next
+          end
+        end
         if name && name.kind.keyword? && name.value == "is_a?"
           if @session.in_receiver_shorthand_body? &&
              !@session.node_for(expression_ref).kind.implicit_block_receiver?
@@ -1261,6 +1256,9 @@ module AdamasV2
         end
         if name && name.kind.bang?
           @session.unsupported(name.span, "receiver suffix negation is outside the admitted expression slice")
+        end
+        if name && name.value == "[]=" && receiver_shorthand_marker_on_receiver_spine?(expression_ref)
+          @session.unsupported(name.span, "index writes on receiver shorthand expressions are outside the index-read slice")
         end
         if name && name.kind.instance_variable?
           if @session.contains_receiver_shorthand_marker?(expression_ref)
@@ -1298,6 +1296,9 @@ module AdamasV2
         @session.consume_item
         if assignment = @session.peek_after_ignored(0).as?(ParseToken)
           if assignment.kind.assign?
+            if receiver_shorthand_marker_on_receiver_spine?(expression_ref)
+              @session.unsupported(assignment.span, "writes on receiver shorthand expressions are outside the index-read slice")
+            end
             receiver_span = @session.span_for(expression_ref)
             target = PlainAssignmentTarget.property_write(
               expression_ref,
@@ -1314,6 +1315,9 @@ module AdamasV2
         receiver_span = @session.span_for(expression_ref)
         property_span = @session.source_span(receiver_span.start_byte, name.span.end_byte)
         if operator = @op_assignments.operator_after_expression_span(property_span)
+          if receiver_shorthand_marker_on_receiver_spine?(expression_ref)
+            @session.unsupported(operator.span, "writes on receiver shorthand expressions are outside the index-read slice")
+          end
           target = PlainAssignmentTarget.property_read(expression_ref, name, property_span)
           expression = ExpressionValue.node(@op_assignments.parse(
             target,
@@ -1379,6 +1383,66 @@ module AdamasV2
         ))
       end
       expression
+    end
+
+    private def parse_index_access_after(
+      receiver : NodeRef,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+      shorthand_dot_span : SourceSpan? = nil,
+    ) : ParsedIndexAccess?
+      @index_accesses.parse_after(receiver, true, shorthand_dot_span) do
+        parse_value_required(
+          context,
+          "index argument",
+          with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+        )
+      end
+    end
+
+    private def index_access_value(receiver : NodeRef, access : ParsedIndexAccess) : ExpressionValue
+      unless @session.floor_division_candidate_after?(access.span.end_byte)
+        if assignment = @session.current_token
+          if assignment.kind.assign?
+            if receiver_shorthand_marker_on_receiver_spine?(receiver)
+              @session.unsupported(assignment.span, "index writes on receiver shorthand expressions are outside the index-read slice")
+            end
+            return ExpressionValue.pending(PlainAssignmentTarget.index(access))
+          end
+        end
+        if operator = @op_assignments.operator_after_expression_span(access.span)
+          if receiver_shorthand_marker_on_receiver_spine?(receiver)
+            @session.unsupported(operator.span, "index writes on receiver shorthand expressions are outside the index-read slice")
+          end
+          return ExpressionValue.pending(PlainAssignmentTarget.index(access))
+        end
+      end
+      ExpressionValue.node(@index_reads.publish(access))
+    end
+
+    private def receiver_shorthand_marker_on_receiver_spine?(root : NodeRef) : Bool
+      current = root
+      loop do
+        node = @session.node_for(current)
+        return true if node.kind.implicit_block_receiver?
+
+        receiver = case node.kind
+                   when .call?
+                     form = node.call_form
+                     unless form && (form.receiver? || form.receiver_parenthesized? ||
+                            form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments? ||
+                            form.receiver_command_arguments? || form.index_read? || form.index_read_safe?)
+                       return false
+                     end
+                     node.children.first?
+                   when .is_a_predicate?, .nil_predicate?, .nilable_cast?, .cast?, .not?
+                     node.children.first?
+                   else
+                     return false
+                   end
+        return false unless receiver
+        current = receiver.not_nil!
+      end
     end
 
     private def pending_assignment_target(context : StatementContext) : ExpressionValue?
