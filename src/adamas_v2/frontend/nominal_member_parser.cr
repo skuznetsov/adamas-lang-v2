@@ -181,6 +181,7 @@ module AdamasV2
                      node.call_form.try do |form|
                        form.in?(
                          CallForm::Implicit,
+                         CallForm::ImplicitArguments,
                          CallForm::ParenthesizedDirect,
                          CallForm::ReceiverParenthesized,
                          CallForm::Operator
@@ -189,7 +190,8 @@ module AdamasV2
                    elsif node.kind.path?
                      !node.path_is_absolute
                    else
-                     node.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral,
+                     node.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable,
+                       SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral,
                        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
                        SyntaxNodeKind::AnnotationDef,
                        SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::Not)

@@ -176,7 +176,7 @@ module AdamasV2
         when CallForm::NominalProperty
           walk_property_arguments(member)
         when CallForm::ImplicitArguments
-          walk_implicit_argument_type_slots(member)
+          walk_implicit_arguments(member)
         else
           walk_expression(member)
         end
@@ -250,11 +250,13 @@ module AdamasV2
       end
     end
 
-    private def walk_implicit_argument_type_slots(call : SyntaxNode) : Nil
+    private def walk_implicit_arguments(call : SyntaxNode) : Nil
       call.children.each do |argument_ref|
         argument = node_for(argument_ref)
         if argument.kind.type_declaration? && argument.children.size >= 2
           walk_type_syntax(node_for(argument.children[1]))
+        else
+          walk_expression(argument)
         end
       end
     end

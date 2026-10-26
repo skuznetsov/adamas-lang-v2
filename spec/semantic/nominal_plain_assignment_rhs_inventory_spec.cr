@@ -126,4 +126,38 @@ describe "nominal plain-assignment RHS inventory barrier" do
       workspace.remove
     end
   end
+
+  it "keeps a nominal command invocation as an Unknown while observing its call site" do
+    workspace = NominalPlainAssignmentRhsInventoryWorkspace.new
+    begin
+      parsed, snapshot, inventory = nominal_plain_assignment_rhs_inventory(
+        "class Holder\n  emit_value @hash\nend\n",
+        workspace
+      )
+      tree = snapshot.tree_for(parsed.sources.root)
+      call = tree.nodes.find { |node| node.kind.call? && node.name == "emit_value" }.not_nil!
+      call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      call.children.size.should eq(1)
+      argument = tree.resolve(call.children.first)
+      argument.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariable)
+      argument.name.should eq("@hash")
+
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      call_unknowns = inventory.unknowns.select { |unknown| unknown.node.source_ref.node_ref == call.ref }
+      call_unknowns.size.should eq(1)
+      unknown = call_unknowns.first
+      unknown.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnexpandedHook)
+      unknown.node.source_ref.unit_key.should eq(parsed.sources.root)
+      unknown.node.source_ref.source_revision.id.should eq(parsed.sources.units[parsed.sources.root].revision.id)
+      inventory.events.map(&.name).should eq(["Holder"])
+      inventory.events.map(&.syntax_kind).should eq([AdamasV2::SyntaxNodeKind::ClassDef])
+
+      call_site = inventory.call_sites.find { |site| site.name == "emit_value" }.not_nil!
+      call_site.scope.should eq(AdamasV2::ProjectDeclarationCallSiteScope::DeclarationScope)
+      snapshot.resolve(call_site.call).ref.should eq(call.ref)
+      inventory.call_sites.size.should eq(1)
+    ensure
+      workspace.remove
+    end
+  end
 end

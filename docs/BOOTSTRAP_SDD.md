@@ -18,18 +18,18 @@ Historical observation at source HEAD `ff13f85354dfb3f990e9619b1a871ebf50ae0e8c`
 ### Current parser capture, 2026-10-25
 
 The `2026-10-24` anchor is retained as an alias. The pinned Crystal 1.21.1
-unfiltered suite passed 4,338 examples with zero failures, errors, or pending
-examples (natural exit 0; 315.557 seconds). The parse-only census completed as
+unfiltered suite passed 4,346 examples with zero failures, errors, or pending
+examples (natural exit 0; 316.006 seconds). The parse-only census completed as
 `Stable / Rejected / NotReady`: 280 units, 225 `Complete`, and 55
-`Unsupported` (natural exit 0; 24.327 seconds); all 332 local and 45 pinned
-require edges resolved. All 222 `Complete` units in the comparison baseline
-and all 225 `Complete` units from the preceding receiver-property run remain
-`Complete`; the two receiver-property captures have identical unit and
-diagnostic arrays. Suite and capture source maps are identical (3,102 rows),
-tool identities are unchanged, all 280 live unit hashes were verified, and
-all 55 diagnostics are untruncated. The first remaining diagnostic is pinned
-`src/set.cr` bytes [9751,9765), `def_hash @hash`: `nominal expression form is
-outside the ordinary local-statement slice`. The census did not invoke
+`Unsupported` (natural exit 0; 24.220 seconds); all 332 local and 45 pinned
+require edges resolved. All 225 `Complete` units in the comparison baseline
+remain `Complete` (224 with identical source bytes). Suite and capture source
+maps are identical (3,103 rows), tool identities are unchanged, all 280 live
+unit hashes were verified, and all 55 diagnostics are untruncated. The first
+remaining diagnostic is pinned `src/set.cr` line 429, bytes [10255,10256), in
+`join io, ", ", &.inspect(io)`: `method expression token is outside the
+SourceSpan slice`. The nominal command-call focused spec passed 186 examples
+with zero failures, errors, or pending examples. This census did not invoke
 ProductCompiler or NativeSlice and does not establish full source closure,
 native compilation, or an `S1` artifact.
 
@@ -37,13 +37,13 @@ The shared syntax-frontier gate requires an unfiltered pinned suite and
 formatter pass, preservation of all prior `Complete` units, and unchanged
 suite/capture source maps and tool identities.
 
-Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/suite/logs/stdout.raw>),
-[suite completion](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/suite/logs/completion.json>),
-[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/logs/stdout.raw>),
-[capture completion](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/logs/completion.json>),
-[capture source map](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/sources-after.tsv>),
-[tool identities](</opt/mldata_ssd/adamas-v2/receiver-property-compound-final-run-20261025-02/capture/tools-after.json>),
-and the focused [argv](</opt/mldata_ssd/adamas-v2/receiver-property-op-focused-20261025-05/argv.json>) / [formatter status](</opt/mldata_ssd/adamas-v2/receiver-property-op-focused-20261025-05/format-check.status.txt>).
+Evidence: [unfiltered suite stdout](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/suite/logs/stdout.raw>),
+[suite completion](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/suite/logs/completion.json>),
+[parse-only capture stdout](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/capture/logs/stdout.raw>),
+[capture completion](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/capture/logs/completion.json>),
+[capture source map](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/capture/sources-after.tsv>),
+[tool identities](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/capture/tools-after.json>),
+and the focused [stdout](</opt/mldata_ssd/adamas-v2/nominal-command-call-focused-20261025-05/focused.stdout.raw>) / [natural status](</opt/mldata_ssd/adamas-v2/nominal-command-call-focused-20261025-05/focused.status.txt>) / [stable source-hash status](</opt/mldata_ssd/adamas-v2/nominal-command-call-focused-20261025-05/source-hashes.stable.status.txt>).
 
 ## Stage vocabulary and invariant inputs
 

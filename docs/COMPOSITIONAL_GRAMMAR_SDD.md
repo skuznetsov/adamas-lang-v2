@@ -2603,6 +2603,26 @@ makes no native/runtime support claim.
 
 Status: **VERIFIED on this frozen candidate within shared-assignment parser, source-shape, inventory-barrier, focused, and unfiltered regression scope.** This slice admits direct nominal-body `@ivar = expression` through the shared plain-assignment production. The shared-RHS composition passed the 169-example focused gate and the 4,027-example unfiltered suite recorded below. No scanner or specialized initializer grammar is added.
 
+Adjacent nominal-body command Calls are **VERIFIED** within the parser,
+focused-spec, unfiltered-suite, and parse-only-capture scope. The shared path
+admits calls such as `def_hash @hash`, arbitrary names with local or
+instance-variable arguments, nested/composed arguments, and typed-local
+arguments, preserving source-owned names, child order, spans, and binding
+replay. Pin represents a typed command argument as `TypeDeclaration(Var,
+Path)`; the candidate normalizes it to `TypedLocalDeclaration(Var, Path)`.
+Both trees leave the following bare name as an implicit Call after
+`emit_value declared_only : Int32`, but as a Var after the grouped form
+`emit_value (declared_only : Int32)`. Do not infer a fresh binding from an
+unparenthesized typed argument. Trailing-comma command forms remain outside
+the slice; diagnostic parity is not claimed. No macro expansion, lowering,
+native, or runtime behavior is established. See
+[`nominal_command_call_spec.cr`](../spec/frontend/nominal_command_call_spec.cr),
+the [focused run](</opt/mldata_ssd/adamas-v2/nominal-command-call-focused-20261025-05/focused.stdout.raw>),
+the [typed-target Pin/candidate trees](</opt/mldata_ssd/adamas-v2/nominal-command-typed-target-probe-20261025-01/argv.json>),
+and the [final capture](</opt/mldata_ssd/adamas-v2/nominal-command-final-run-20261025-01/capture/logs/stdout.raw>).
+Rollback the call admission and focused tests together to pre-slice
+`43c76d5`.
+
 ### Problem and source anchor
 
 In `NominalMemberParser.parse_statement`, a leading instance-variable token

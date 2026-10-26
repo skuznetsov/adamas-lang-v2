@@ -227,6 +227,27 @@ private def property_nominal_assert_ordinary_call(row : JSON::Any, tree : Adamas
   end
 end
 
+private def property_nominal_assert_predicate_command(tree : AdamasV2::SyntaxTree) : Nil
+  calls = tree.nodes.select { |node| node.kind.call? && node.name == "property?" }
+  calls.size.should eq(1)
+  call = calls.first
+  call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+  call.children.size.should eq(1)
+  call.span.validate_for!(tree.revision)
+  call.name_span.should_not be_nil
+  call.name_span.not_nil!.validate_for!(tree.revision)
+  property_nominal_source_slice(tree, call.span).should eq("property? active")
+  property_nominal_source_slice(tree, call.name_span.not_nil!).should eq("property?")
+
+  argument = tree.resolve(call.children.first)
+  argument.kind.call?.should be_true
+  argument.call_form.should eq(AdamasV2::CallForm::Implicit)
+  argument.name.should eq("active")
+  argument.span.validate_for!(tree.revision)
+  property_nominal_source_slice(tree, argument.span).should eq("active")
+  property_nominal_assert_owner(tree, call, property_nominal_parent_indices(tree), "property_predicate_macro")
+end
+
 private def property_nominal_assert_method_body_local_binding(
   row : JSON::Any,
   result : AdamasV2::ParseResult,
@@ -259,11 +280,11 @@ end
 describe "property as a direct nominal member" do
   property_nominal_main_rows.each do |row|
     name = row["name"].as_s
-    it "matches the reviewed candidate status for #{name}" do
+    it "matches the current scoped status for #{name}" do
       source = row["source"].as_s
       Digest::SHA256.hexdigest(source).should eq(row["source_sha256"].as_s), name
       result = property_nominal_parse(source, name)
-      expected = if name == "default_local_binding"
+      expected = if name == "default_local_binding" || name == "property_predicate_macro"
                    AdamasV2::ParseStatus::Complete
                  else
                    property_nominal_expected_status(row["candidate_status"].as_s)
@@ -274,6 +295,8 @@ describe "property as a direct nominal member" do
         tree = result.tree.not_nil!
         if name == "default_local_binding"
           property_nominal_assert_method_body_local_binding(row, result, tree)
+        elsif name == "property_predicate_macro"
+          property_nominal_assert_predicate_command(tree)
         elsif row["classification"].as_s == "ordinary-call-preservation"
           property_nominal_assert_ordinary_call(row, tree)
         else
