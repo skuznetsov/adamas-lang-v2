@@ -415,12 +415,12 @@ describe "public Proc-literal parser slice" do
     block.children.size.should eq(1)
     proc_literal_public_span_text(result, tree.resolve(block.children.first).span).should eq("1")
 
-    rejected_bodies = [
+    nested_proc_bodies = [
       "combine(x, y) { consume(->(nested : Int32) { nested }) }",
       "consume(->(nested : Int32) { nested })",
     ]
 
-    rejected_bodies.each do |body|
+    nested_proc_bodies.each do |body|
       source = <<-CRYSTAL
         class ProcBodyCallGuard
           def run
@@ -428,7 +428,48 @@ describe "public Proc-literal parser slice" do
           end
         end
       CRYSTAL
-      proc_literal_public_expect_unsupported(source)
+      result = proc_literal_public_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      proc_literals = tree.nodes.select(&.kind.proc_literal?)
+      proc_literals.size.should eq(2)
+
+      outer_start = source.index("->(x : Int32").not_nil!.to_i64
+      outer = proc_literal_public_node_at(tree, outer_start, outer_start + "->(x : Int32, y : Int32) { #{body} }".bytesize.to_i64)
+      outer.children.map { |ref| tree.resolve(ref).kind.to_s }
+        .should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralParameter", "ProcLiteralBody"])
+      outer_body = tree.resolve(outer.children.last)
+      outer_body.children.size.should eq(1)
+
+      inner = if body.starts_with?("combine")
+                wrapper = tree.resolve(outer_body.children.first)
+                wrapper.kind.call_with_block?.should be_true
+                block = tree.resolve(wrapper.children.last)
+                block.children.size.should eq(1)
+                consume = tree.resolve(block.children.first)
+                consume.kind.call?.should be_true
+                consume.name.should eq("consume")
+                consume.children.size.should eq(1)
+                tree.resolve(consume.children.first)
+              else
+                consume = tree.resolve(outer_body.children.first)
+                consume.kind.call?.should be_true
+                consume.name.should eq("consume")
+                consume.children.size.should eq(1)
+                tree.resolve(consume.children.first)
+              end
+      inner.kind.proc_literal?.should be_true
+      inner.children.map { |ref| tree.resolve(ref).kind.to_s }
+        .should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+      inner_parameter = tree.resolve(inner.children[1])
+      inner_parameter.name.should eq("nested")
+      proc_literal_public_span_text(result, inner_parameter.span).should eq("nested : Int32")
+      inner_body = tree.resolve(inner.children.last)
+      inner_body.children.size.should eq(1)
+      inner_read = tree.resolve(inner_body.children.first)
+      inner_read.kind.var?.should be_true
+      inner_read.name.should eq("nested")
+      proc_literal_public_span_text(result, inner_read.span).should eq("nested")
     end
   end
 
@@ -511,11 +552,35 @@ describe "public Proc-literal parser slice" do
     captured.name.should eq("outer")
   end
 
-  it "refuses a Proc argument wrapped by a call block before publication" do
-    source = <<-CRYSTAL
-      consume(->(x:Int32){x}) { 1 }
-    CRYSTAL
-    proc_literal_public_expect_unsupported(source)
+  it "admits a Proc argument wrapped by a call block with separate body ownership" do
+    source = "consume(->(x:Int32){x}) { 1 }"
+    result = proc_literal_public_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    wrapper = tree.resolve(tree.root)
+    wrapper.kind.call_with_block?.should be_true
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("consume")
+    call.children.size.should eq(1)
+
+    literal = tree.resolve(call.children.first)
+    literal.kind.proc_literal?.should be_true
+    literal.children.map { |ref| tree.resolve(ref).kind.to_s }
+      .should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+    body = tree.resolve(literal.children.last)
+    value = tree.resolve(body.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("x")
+    proc_literal_public_span_text(result, value.span).should eq("x")
+
+    block = tree.resolve(wrapper.children.last)
+    block.children.size.should eq(1)
+    number = tree.resolve(block.children.first)
+    number.kind.number_literal?.should be_true
+    proc_literal_public_span_text(result, wrapper.span).should eq(source)
   end
 
   it "charges Proc entry to the existing nesting budget after an ordinary call control" do

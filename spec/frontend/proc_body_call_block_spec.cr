@@ -12,12 +12,27 @@ private def proc_body_call_block_text(result : AdamasV2::ParseResult, span : Ada
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def proc_body_call_block_outer_literal(
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+) : AdamasV2::SyntaxNode?
+  return node if node.kind.proc_literal?
+
+  node.children.each do |child_ref|
+    found = proc_body_call_block_outer_literal(tree, tree.resolve(child_ref))
+    return found unless found.nil?
+  end
+
+  nil
+end
+
 private def proc_body_call_block_root(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
-  tree.nodes.find(&.kind.proc_literal?).not_nil!
+  proc_body_call_block_outer_literal(tree, tree.resolve(tree.root)).not_nil!
 end
 
 private def proc_body_call_block_body(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
-  tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+  literal = proc_body_call_block_root(tree)
+  tree.resolve(literal.children.last)
 end
 
 private def proc_body_call_block_complete!(
@@ -932,11 +947,141 @@ describe "brace call blocks in typed Proc bodies" do
     )
   end
 
-  it "keeps a nested Proc inside a brace block tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |item| ->(nested : Int32) { nested } } }",
-      "nested-proc-call-block-body"
-    )
+  it "admits a nested typed Proc in a brace block and restores the callback parameter" do
+    source = "->(seed : Int32) { receiver.try { |item| ->(item : Int32) { seed + item }; item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "nested-proc-call-block-body")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(2)
+
+    nested = tree.resolve(block.children.first)
+    nested.kind.proc_literal?.should be_true
+    nested.children.map { |ref| tree.resolve(ref).kind.to_s }
+      .should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+    proc_body_call_block_text(result, tree.resolve(nested.children[1]).span).should eq("item : Int32")
+    nested_body = tree.resolve(nested.children.last)
+    expression = tree.resolve(nested_body.children.first)
+    expression.kind.call?.should be_true
+    expression.call_form.should eq(AdamasV2::CallForm::Operator)
+    expression.name.should eq("+")
+    expression.children.map { |ref| tree.resolve(ref).name }.should eq(["seed", "item"])
+    expression.children.each { |ref| tree.resolve(ref).kind.var?.should be_true }
+
+    restored_item = tree.resolve(block.children.last)
+    restored_item.kind.var?.should be_true
+    restored_item.name.should eq("item")
+    proc_body_call_block_text(result, restored_item.span).should eq("item")
+  end
+
+  it "continues a do call block from a Proc-body expression" do
+    source = "->(value : Int32) { identity(value) do\n  1\nend }"
+    result, tree, body = proc_body_call_block_complete!(source, "proc-body-attached-do-call")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    proc_body_call_block_text(result, wrapper.span).should eq("identity(value) do\n  1\nend")
+
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("identity")
+    call.children.size.should eq(1)
+    argument = tree.resolve(call.children.first)
+    argument.kind.var?.should be_true
+    argument.name.should eq("value")
+
+    block = tree.resolve(wrapper.children.last)
+    block.children.size.should eq(1)
+    number = tree.resolve(block.children.first)
+    number.kind.number_literal?.should be_true
+    proc_body_call_block_text(result, block.end_span.not_nil!).should eq("end")
+  end
+
+  it "admits empty-formal Proc literals in callback assignment and argument positions" do
+    source = "->(seed : Int32) { receiver.try { |item| assigned = ->() { local = seed + item; local }; consume(->() { assigned }); local } }"
+    result, tree, body = proc_body_call_block_complete!(source, "nested-proc-callback-value-positions")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(3)
+
+    assignment = tree.resolve(block.children.first)
+    assignment.kind.assign?.should be_true
+    assigned_name = tree.resolve(assignment.children.first)
+    assigned_name.kind.var?.should be_true
+    assigned_name.name.should eq("assigned")
+    first_proc = tree.resolve(assignment.children.last)
+    first_proc.kind.proc_literal?.should be_true
+    first_proc.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["ProcLiteralArrow", "ProcLiteralBody"])
+    first_body = tree.resolve(first_proc.children.last)
+    first_body.children.size.should eq(2)
+    local_assignment = tree.resolve(first_body.children.first)
+    local_assignment.kind.assign?.should be_true
+    local_target = tree.resolve(local_assignment.children.first)
+    local_target.kind.var?.should be_true
+    local_target.name.should eq("local")
+    addition = tree.resolve(local_assignment.children.last)
+    addition.kind.call?.should be_true
+    addition.name.should eq("+")
+    addition.children.map { |ref| tree.resolve(ref).name }.should eq(["seed", "item"])
+    addition.children.each { |ref| tree.resolve(ref).kind.var?.should be_true }
+    local_read = tree.resolve(first_body.children.last)
+    local_read.kind.var?.should be_true
+    local_read.name.should eq("local")
+
+    consume = tree.resolve(block.children[1])
+    consume.kind.call?.should be_true
+    consume.name.should eq("consume")
+    consume.children.size.should eq(1)
+    second_proc = tree.resolve(consume.children.first)
+    second_proc.kind.proc_literal?.should be_true
+    second_proc.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["ProcLiteralArrow", "ProcLiteralBody"])
+    second_body = tree.resolve(second_proc.children.last)
+    second_body.children.size.should eq(1)
+    assigned_read = tree.resolve(second_body.children.first)
+    assigned_read.kind.var?.should be_true
+    assigned_read.name.should eq("assigned")
+
+    nonleaked_local = tree.resolve(block.children.last)
+    nonleaked_local.kind.call?.should be_true
+    nonleaked_local.call_form.should eq(AdamasV2::CallForm::Implicit)
+    nonleaked_local.name.should eq("local")
+    proc_body_call_block_text(result, nonleaked_local.span).should eq("local")
+  end
+
+  it "admits a Proc in the Call child of a call with an attached block" do
+    source = "->(seed : Int32) { consume(->() { seed }) { |item| seed + item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "proc-child-of-attached-block-call")
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("consume")
+    call.children.size.should eq(1)
+
+    literal = tree.resolve(call.children.first)
+    literal.kind.proc_literal?.should be_true
+    literal.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["ProcLiteralArrow", "ProcLiteralBody"])
+    literal_body = tree.resolve(literal.children.last)
+    captured_seed = tree.resolve(literal_body.children.first)
+    captured_seed.kind.var?.should be_true
+    captured_seed.name.should eq("seed")
+    proc_body_call_block_text(result, captured_seed.span).should eq("seed")
+
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    sum = tree.resolve(block.children.first)
+    sum.kind.call?.should be_true
+    sum.name.should eq("+")
+    sum.children.map { |ref| tree.resolve(ref).name }.should eq(["seed", "item"])
+    sum.children.each { |ref| tree.resolve(ref).kind.var?.should be_true }
   end
 
   it "admits nested receiver brace blocks in source order within a Proc body" do

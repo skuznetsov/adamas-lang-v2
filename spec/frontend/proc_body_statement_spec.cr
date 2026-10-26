@@ -16,8 +16,23 @@ private def proc_body_statement_text(
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def proc_body_statement_outer_literal(
+  tree : AdamasV2::SyntaxTree,
+  node : AdamasV2::SyntaxNode,
+) : AdamasV2::SyntaxNode?
+  return node if node.kind.proc_literal?
+
+  node.children.each do |child_ref|
+    found = proc_body_statement_outer_literal(tree, tree.resolve(child_ref))
+    return found unless found.nil?
+  end
+
+  nil
+end
+
 private def proc_body_statement_body(tree : AdamasV2::SyntaxTree) : AdamasV2::SyntaxNode
-  tree.nodes.find(&.kind.proc_literal_body?).not_nil!
+  literal = proc_body_statement_outer_literal(tree, tree.resolve(tree.root)).not_nil!
+  tree.resolve(literal.children.last)
 end
 
 private def proc_body_statement_replace_node(
@@ -1180,12 +1195,134 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { {value: value} }")
   end
 
-  it "refuses nested Proc literals in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { ->(inner : Int32) { inner } }")
+  it "admits a nested Proc with captured bindings and restores its local scope" do
+    source = "->(outer : Int32) { ->(inner : Int32) { local = outer + inner; local }; outer; local }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    outer_body = proc_body_statement_body(tree)
+    outer_body.children.size.should eq(3)
+    nested = tree.resolve(outer_body.children.first)
+    nested.kind.proc_literal?.should be_true
+    nested.children.map { |ref| tree.resolve(ref).kind.to_s }
+      .should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+
+    inner_body = tree.resolve(nested.children.last)
+    inner_body.children.size.should eq(2)
+    assignment = tree.resolve(inner_body.children.first)
+    assignment.kind.assign?.should be_true
+    assignment_call = tree.resolve(assignment.children.last)
+    assignment_call.kind.call?.should be_true
+    assignment_call.call_form.should eq(AdamasV2::CallForm::Operator)
+    assignment_call.name.should eq("+")
+    captured_outer = tree.resolve(assignment_call.children.first)
+    captured_outer.kind.var?.should be_true
+    captured_outer.name.should eq("outer")
+    proc_body_statement_text(result, captured_outer.span).should eq("outer")
+    inner_parameter_read = tree.resolve(assignment_call.children.last)
+    inner_parameter_read.kind.var?.should be_true
+    inner_parameter_read.name.should eq("inner")
+    local_read = tree.resolve(inner_body.children.last)
+    local_read.kind.var?.should be_true
+    local_read.name.should eq("local")
+
+    restored_outer = tree.resolve(outer_body.children[1])
+    restored_outer.kind.var?.should be_true
+    restored_outer.name.should eq("outer")
+    escaped_inner_local = tree.resolve(outer_body.children.last)
+    escaped_inner_local.kind.call?.should be_true
+    escaped_inner_local.call_form.should eq(AdamasV2::CallForm::Implicit)
+    escaped_inner_local.name.should eq("local")
+    proc_body_statement_text(result, escaped_inner_local.span).should eq("local")
+
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "nested-proc-identity") { |node| node }
+    unchanged.nodes.size.should eq(tree.nodes.size)
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "nested-proc-captured-call-forgery") do |node|
+        if node.ref.index == captured_outer.ref.index
+          proc_body_statement_replace_node(
+            node,
+            AdamasV2::SyntaxNodeKind::Call,
+            ([] of AdamasV2::NodeRef),
+            AdamasV2::CallForm::Implicit,
+            node.span
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding")
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "nested-proc-local-leak-forgery") do |node|
+        if node.ref.index == escaped_inner_local.ref.index
+          proc_body_statement_replace_node(
+            node,
+            AdamasV2::SyntaxNodeKind::Var,
+            ([] of AdamasV2::NodeRef),
+            nil,
+            nil
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding")
   end
 
-  it "continues to refuse do/end call blocks in a Proc body" do
-    proc_body_statement_expect_unsupported("->(value : Int32) { identity(value) do\n  1\nend }")
+  it "restores a do-block binding after a nested zero-formal Proc" do
+    source = "->(seed : Int32) { receiver.process do |item| -> { seed + item }; item end }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer_body = proc_body_statement_body(tree)
+    outer_body.children.size.should eq(1)
+    wrapper = tree.resolve(outer_body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.map(&.name).should eq(["item"])
+    proc_body_statement_text(result, block.header_span.not_nil!).should eq("|item|")
+    proc_body_statement_text(result, block.end_span.not_nil!).should eq("end")
+    block.children.size.should eq(2)
+
+    nested = tree.resolve(block.children.first)
+    nested.kind.proc_literal?.should be_true
+    nested.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["ProcLiteralArrow", "ProcLiteralBody"])
+    nested_body = tree.resolve(nested.children.last)
+    nested_expression = tree.resolve(nested_body.children.first)
+    nested_expression.kind.call?.should be_true
+    nested_expression.name.should eq("+")
+    nested_expression.children.map { |ref| tree.resolve(ref).name }.should eq(["seed", "item"])
+    nested_expression.children.each { |ref| tree.resolve(ref).kind.var?.should be_true }
+
+    callback_item = tree.resolve(nested_expression.children.last)
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "proc-do-callback-binding-identity") { |node| node }
+    unchanged.nodes.size.should eq(tree.nodes.size)
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "proc-do-callback-capture-call-forgery") do |node|
+        if node.ref.index == callback_item.ref.index
+          proc_body_statement_replace_node(
+            node,
+            AdamasV2::SyntaxNodeKind::Call,
+            ([] of AdamasV2::NodeRef),
+            AdamasV2::CallForm::Implicit,
+            node.span
+          )
+        else
+          node
+        end
+      end
+    end
+    error.message.not_nil!.should contain("Proc body binding")
+
+    restored_item = tree.resolve(block.children.last)
+    restored_item.kind.var?.should be_true
+    restored_item.name.should eq("item")
+    proc_body_statement_text(result, restored_item.span).should eq("item")
   end
 
   it "admits source-owned self reads beside captured method-local reads in a Proc body" do

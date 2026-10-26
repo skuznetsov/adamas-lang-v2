@@ -21,9 +21,6 @@ module AdamasV2
       statement_continuation : StatementContinuation? = nil,
     ) : NodeRef
       @session.reject(arrow.span, ParseIssueCode::UnexpectedToken, "expected a Proc arrow") unless arrow.kind.proc_arrow?
-      if @session.in_call_block_scope?
-        @session.unsupported(arrow.span, "Proc literals inside call-block bodies are outside the owner slice")
-      end
       @session.consume_item
       @session.with_nesting(arrow.span, "Proc literal") do
         parse_after_arrow(arrow, statement_continuation || @parse_statements)

@@ -417,10 +417,15 @@ module AdamasV2
       # tree before publication, while this keeps command calls and scoped
       # operators from acquiring a duplicate grammar here.
       if context.proc_body?
-        return @expressions.parse(
+        return @expressions.parse_statement(
           context,
-          statement_slot: statement_slot,
+          statement_continuation,
+          allow_specialized_assignments,
+          allow_call_block,
+          allow_class_variable_op_assignments: false,
           root_local_assignment_rhs: root_local_assignment_rhs,
+          statement_slot: statement_slot,
+          call_block_body_context: context,
           expression_parse_context: expression_parse_context
         )
       end

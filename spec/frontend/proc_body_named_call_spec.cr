@@ -323,15 +323,65 @@ describe "source-owned named calls in typed Proc bodies" do
     end
   end
 
-  it "continues to refuse nested Proc ownership under a body named argument" do
+  it "admits a nested Proc as the value of a body named argument" do
     source = <<-CR
-      module ProcBodyNamedCallNestedProcGuard
+      module ProcBodyNamedCallNestedProcProbe
         result = Factory.build(callback: ->(option : Int32) {
           Configure.run(handler: ->(inner : Int32) { inner })
         })
       end
     CR
-    proc_body_named_call_expect_unsupported(source)
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    tree.resolve(tree.root).kind.module_def?.should be_true
+    outer_call = tree.nodes.find { |node| node.kind.call? && node.name == "build" }.not_nil!
+    outer_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    outer_call.children.size.should eq(2)
+    outer_call_text = proc_body_named_call_text(tree, outer_call.span)
+    outer_call_text.starts_with?("Factory.build(callback: ->(option : Int32) {").should be_true
+    outer_call_text.ends_with?("})").should be_true
+
+    factory = tree.resolve(outer_call.children.first)
+    factory.kind.path?.should be_true
+    proc_body_named_call_text(tree, factory.span).should eq("Factory")
+    callback_argument = tree.resolve(outer_call.children.last)
+    callback_argument.kind.named_argument?.should be_true
+    callback_argument.name.should eq("callback")
+    tree.named_call_argument_member?(callback_argument.ref).should be_true
+    proc_body_named_call_text(tree, callback_argument.name_span.not_nil!).should eq("callback")
+    outer_proc = tree.resolve(callback_argument.children.first)
+    outer_proc.kind.proc_literal?.should be_true
+    outer_parameter = tree.resolve(outer_proc.children[1])
+    outer_parameter.name.should eq("option")
+    outer_body = tree.resolve(outer_proc.children.last)
+    inner_call = tree.resolve(outer_body.children.first)
+    inner_call.kind.call?.should be_true
+    inner_call.name.should eq("run")
+    inner_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    inner_call.children.size.should eq(2)
+    proc_body_named_call_text(tree, inner_call.span).should eq("Configure.run(handler: ->(inner : Int32) { inner })")
+
+    configure = tree.resolve(inner_call.children.first)
+    configure.kind.path?.should be_true
+    proc_body_named_call_text(tree, configure.span).should eq("Configure")
+    handler_argument = tree.resolve(inner_call.children.last)
+    handler_argument.kind.named_argument?.should be_true
+    handler_argument.name.should eq("handler")
+    tree.named_call_argument_member?(handler_argument.ref).should be_true
+    proc_body_named_call_text(tree, handler_argument.name_span.not_nil!).should eq("handler")
+    inner_proc = tree.resolve(handler_argument.children.first)
+    inner_proc.kind.proc_literal?.should be_true
+    proc_body_named_call_text(tree, inner_proc.span).should eq("->(inner : Int32) { inner }")
+    inner_parameter = tree.resolve(inner_proc.children[1])
+    inner_parameter.kind.proc_literal_parameter?.should be_true
+    inner_parameter.name.should eq("inner")
+    inner_body = tree.resolve(inner_proc.children.last)
+    inner_value = tree.resolve(inner_body.children.first)
+    inner_value.kind.var?.should be_true
+    inner_value.name.should eq("inner")
+    proc_body_named_call_text(tree, inner_value.span).should eq("inner")
   end
 
   it "continues to refuse a named call attached to a Proc-body block" do

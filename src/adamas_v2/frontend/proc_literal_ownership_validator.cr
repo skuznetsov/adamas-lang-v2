@@ -167,7 +167,6 @@ module AdamasV2
 
     private def admitted_owner?(index : Int32, parents : Array(Int32), slots : Array(Int32)) : Bool
       return false if index < 0 || index >= @nodes.size
-      return false if has_proc_ancestor?(index, parents) || has_call_block_ancestor?(index, parents)
 
       current_index = index
       remaining = @nodes.size
@@ -216,6 +215,40 @@ module AdamasV2
         return true if parent.kind.nominal_body? && parent.children[slot]? == current.ref
         return true if parent.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
                        direct_method_body_expression?(parent_index, slot, current_index, parents)
+
+        # A Proc nested in another Proc body is authorized by the exact final
+        # ProcLiteralBody edge. The enclosing Proc is independently visited by
+        # this validator's global node pass, so do not recursively revalidate
+        # its body here.
+        if parent.kind.proc_literal_body?
+          return admitted_proc_literal_body_statement?(parent_index, slot, current, parents, slots)
+        end
+
+        # Call-block statements are not owners by themselves. Cross the Block
+        # only through its authenticated common CallWithBlock wrapper, then
+        # keep walking until the existing expression/root/method owner is
+        # reached.
+        if parent.kind.block?
+          wrapper_index = common_call_block_wrapper_for_statement(
+            parent_index, slot, current.ref, parents, slots
+          )
+          return false unless wrapper_index
+          current_index = wrapper_index
+          remaining -= 1
+          next
+        end
+
+        # A nested Proc may also occur in the Call side of an authenticated
+        # CallWithBlock expression (for example, a Proc argument before the
+        # attached block). Keep the wrapper in the parent chain so its outer
+        # expression owner is still authenticated below.
+        if parent.kind.call_with_block?
+          return false unless slot == 0 && parent.children.first? == current.ref &&
+                              authenticated_common_call_block_wrapper?(parent)
+          current_index = parent_index
+          remaining -= 1
+          next
+        end
 
         if parent.kind.named_argument?
           return false unless slot == 0 && parent.children.size == 1 &&
@@ -266,23 +299,41 @@ module AdamasV2
       slot >= 0 && slot < call.children.size
     end
 
-    private def has_proc_ancestor?(index : Int32, parents : Array(Int32)) : Bool
-      ancestor = parents[index]?
-      while ancestor && ancestor >= 0
-        return true if @nodes[ancestor].kind.proc_literal?
-        ancestor = parents[ancestor]?
-      end
-      false
+    private def admitted_proc_literal_body_statement?(
+      body_index : Int32,
+      slot : Int32,
+      statement : SyntaxNode,
+      parents : Array(Int32),
+      slots : Array(Int32),
+    ) : Bool
+      body = @nodes[body_index]?
+      return false unless body && body.kind.proc_literal_body? && body.children[slot]? == statement.ref
+
+      proc_index = parents[body_index]?
+      proc_slot = slots[body_index]?
+      proc_literal = proc_index.try { |value| @nodes[value]? }
+      !!(proc_index && proc_index >= 0 && proc_slot && proc_slot >= 0 && proc_literal &&
+        proc_literal.kind.proc_literal? && proc_slot == proc_literal.children.size - 1 &&
+        proc_literal.children.last? == body.ref)
     end
 
-    private def has_call_block_ancestor?(index : Int32, parents : Array(Int32)) : Bool
-      ancestor = parents[index]?
-      while ancestor && ancestor >= 0
-        kind = @nodes[ancestor].kind
-        return true if kind.call_with_block? || kind.block?
-        ancestor = parents[ancestor]?
-      end
-      false
+    private def common_call_block_wrapper_for_statement(
+      block_index : Int32,
+      slot : Int32,
+      statement : NodeRef,
+      parents : Array(Int32),
+      slots : Array(Int32),
+    ) : Int32?
+      block = @nodes[block_index]?
+      return nil unless block && block.kind.block? && block.children[slot]? == statement
+
+      wrapper_index = parents[block_index]?
+      wrapper_slot = slots[block_index]?
+      wrapper = wrapper_index.try { |value| @nodes[value]? }
+      return nil unless wrapper_index && wrapper_index >= 0 && wrapper_slot == 1 && wrapper &&
+                        wrapper.children.last? == block.ref && authenticated_common_call_block_wrapper?(wrapper)
+
+      wrapper_index
     end
 
     private def method_body_expressions?(expressions_index : Int32, parents : Array(Int32)) : Bool
@@ -518,6 +569,12 @@ module AdamasV2
     end
 
     private def admitted_common_call_block?(wrapper : SyntaxNode) : Bool
+      return false unless authenticated_common_call_block_wrapper?(wrapper)
+      block = resolve_ref(wrapper.children.last)
+      !!(block && block.children.all? { |statement| valid_body_statement_tree?(statement) })
+    end
+
+    private def authenticated_common_call_block_wrapper?(wrapper : SyntaxNode) : Bool
       index = wrapper.ref.index.to_i32
       return false unless index >= 0 && index < @common_call_block_routes.size &&
                           @common_call_block_routes[index] && wrapper.kind.call_with_block? &&
@@ -525,9 +582,8 @@ module AdamasV2
       call = resolve_ref(wrapper.children[0])
       block = resolve_ref(wrapper.children[1])
       return false unless call && block && call.kind.call? && block.kind.block? &&
-                          @call_block_source_shape_validator.brace_block?(block) &&
                           @call_block_source_shape_validator.valid_wrapper?(wrapper, call, block) &&
-                          block.children.all? { |statement| valid_body_statement_tree?(statement) }
+                          wrapper.children[0] == call.ref && wrapper.children[1] == block.ref
 
       true
     end
@@ -629,6 +685,10 @@ module AdamasV2
           # statement. Re-walking them as expressions would reject admitted
           # local assignments and bypass their statement-specific authority.
           call.children.each { |child| pending << child }
+        when .proc_literal?
+          # The global Proc node pass authenticates this literal's child shape,
+          # body, and owner exactly once. Treat it as an expression leaf here
+          # so enclosing bodies compose without recursively revisiting it.
         when .named_argument?
           return false unless admitted_proc_body_named_argument?(node)
           pending << node.children.first

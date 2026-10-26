@@ -16,22 +16,25 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The pinned Crystal 1.21.1 unfiltered suite passed 4,449 examples with zero
+The pinned Crystal 1.21.1 unfiltered suite passed 4,451 examples with zero
 failures, errors, or pending examples (natural exit 0). The parse-only capture
 completed naturally with `Stable / Rejected / NotReady`: 281 units, comprising
-270 Adamas units (247 `Complete`, 23 `Unsupported`) and 11 directly captured
+270 Adamas units (248 `Complete`, 22 `Unsupported`) and 11 directly captured
 Pin units (8 `Complete`, 3 `Unsupported`), with no `Rejected` units. All 255
-prior `Complete` units remain `Complete`; 251 have identical source bytes, and
-four changed-source units remain `Complete`. All 343 local and 52 pinned
-require edges resolved; all 26 diagnostics are untruncated. Suite and capture
+prior `Complete` units remain `Complete`; 253 have identical source bytes, and
+two changed-source units remain `Complete`. The newly `Complete` unit is
+`src/adamas_v2/frontend/expression_parser.cr`; the two changed-source retained
+units are `proc_literal_parser.cr` and
+`proc_literal_ownership_validator.cr`. All 343 local and 52 pinned require
+edges resolved; all 25 diagnostics are untruncated. Suite and capture
 source maps match (3,104 rows), all six tool identities are unchanged, and all
 281 captured unit hashes match.
 
 The first remaining diagnostic is local
-`src/adamas_v2/frontend/expression_parser.cr`, bytes `[10519,10521)`, reporting
-that Proc literals inside call-block bodies are outside the owner slice.
+`src/adamas_v2/frontend/bare_method_keyword_separator_parser.cr`, bytes
+`[307,308)`, where tuple type syntax is outside the parser slice.
 ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-14/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-14/capture/logs/stdout.raw>).
+[suite output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-16/suite/logs/stdout.raw>) and [capture output](</opt/mldata_ssd/adamas-v2/call-block-ampersand-final-run-20261026-16/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

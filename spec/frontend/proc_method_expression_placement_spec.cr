@@ -24,6 +24,13 @@ private def proc_method_placement_child(
   tree.resolve(node.children[slot])
 end
 
+private def proc_method_placement_text(
+  tree : AdamasV2::SyntaxTree,
+  span : AdamasV2::SourceSpan,
+) : String
+  String.new(tree.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
 describe "Proc literals as method expression values" do
   it "admits a root assignment value and binds its Proc parameter" do
     source = "value = ->(seed : Int32) { seed }\nvalue"
@@ -209,11 +216,44 @@ describe "Proc literals as method expression values" do
     proc_method_placement_var(tree, "seed").kind.var?.should be_true
   end
 
-  it "keeps a nested Proc boundary tree-free" do
+  it "admits a nested Proc value in a method assignment and preserves captures" do
     source = "def run(seed : Int32)\n  value = ->(item : Int32) { ->(inner : Int32) { seed + item + inner } }\n  value\nend"
     result = proc_method_placement_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    result.root.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    assignment = tree.nodes.find do |node|
+      node.kind.assign? && tree.resolve(node.children.first).name == "value"
+    end.not_nil!
+    outer_proc = tree.resolve(assignment.children.last)
+    outer_proc.kind.proc_literal?.should be_true
+    proc_method_placement_text(tree, outer_proc.span).should eq(
+      "->(item : Int32) { ->(inner : Int32) { seed + item + inner } }"
+    )
+    outer_proc.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody",
+    ])
+    outer_parameter = tree.resolve(outer_proc.children[1])
+    outer_parameter.name.should eq("item")
+    outer_body = tree.resolve(outer_proc.children.last)
+    outer_body.children.size.should eq(1)
+
+    inner_proc = tree.resolve(outer_body.children.first)
+    inner_proc.kind.proc_literal?.should be_true
+    proc_method_placement_text(tree, inner_proc.span).should eq(
+      "->(inner : Int32) { seed + item + inner }"
+    )
+    inner_parameter = tree.resolve(inner_proc.children[1])
+    inner_parameter.name.should eq("inner")
+    inner_body = tree.resolve(inner_proc.children.last)
+    proc_method_placement_text(tree, inner_body.span).should eq("{ seed + item + inner }")
+    captured_reads = tree.nodes.select do |node|
+      node.kind.var? && node.span.start_byte >= inner_body.span.start_byte &&
+        node.span.end_byte <= inner_body.span.end_byte
+    end.sort_by(&.span.start_byte)
+    captured_reads.map(&.name).should eq(["seed", "item", "inner"])
+    captured_reads.each do |read|
+      proc_method_placement_text(tree, read.span).should eq(read.name.not_nil!)
+    end
   end
 end

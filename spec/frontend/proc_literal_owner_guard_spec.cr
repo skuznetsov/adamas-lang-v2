@@ -147,139 +147,6 @@ private class ProcOwnerForgedTreeBuilder
   end
 end
 
-private def proc_owner_guard_nested_proc_tree : AdamasV2::SyntaxTree
-  source = "->(outer : Int32) { consume(->(inner : Int32) { inner }) }"
-  builder = ProcOwnerForgedTreeBuilder.new(source, "nested-proc")
-
-  inner_segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, builder.span("Int32", 1), name: "Int32")
-  inner_type = builder.append(AdamasV2::SyntaxNodeKind::Path, builder.span("Int32", 1), [inner_segment])
-  inner_parameter_span = builder.span("inner : Int32")
-  inner_parameter_name = builder.span("inner")
-  inner_parameter = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteralParameter,
-    inner_parameter_span,
-    [inner_type],
-    name: "inner",
-    name_span: inner_parameter_name
-  )
-  inner_arrow = builder.append(AdamasV2::SyntaxNodeKind::ProcLiteralArrow, builder.span("->", 1))
-  inner_var = builder.append(AdamasV2::SyntaxNodeKind::Var, builder.span("inner", 1), name: "inner")
-  inner_body_open = source.index("{ inner }").not_nil!
-  inner_body_span = builder.span_between(inner_body_open, inner_body_open + "{ inner }".bytesize)
-  inner_body = builder.append(AdamasV2::SyntaxNodeKind::ProcLiteralBody, inner_body_span, [inner_var])
-  inner_proc_span = builder.span_between(builder.span("->", 1).start_byte.to_i, inner_body_span.end_byte.to_i)
-  inner_proc = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteral,
-    inner_proc_span,
-    [inner_arrow, inner_parameter, inner_body]
-  )
-
-  call_name = builder.span("consume")
-  call_start = call_name.start_byte.to_i
-  call_end = source.rindex(')').not_nil! + 1
-  call = builder.append(
-    AdamasV2::SyntaxNodeKind::Call,
-    builder.span_between(call_start, call_end),
-    [inner_proc],
-    name: "consume",
-    call_form: AdamasV2::CallForm::ParenthesizedDirect,
-    name_span: call_name
-  )
-  outer_body_open = source.index("{ consume(").not_nil!
-  outer_body_close = source.rindex('}').not_nil! + 1
-  outer_body = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteralBody,
-    builder.span_between(outer_body_open, outer_body_close),
-    [call]
-  )
-  outer_segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, builder.span("Int32", 0), name: "Int32")
-  outer_type = builder.append(AdamasV2::SyntaxNodeKind::Path, builder.span("Int32", 0), [outer_segment])
-  outer_parameter_name = builder.span("outer")
-  outer_parameter_span = builder.span("outer : Int32")
-  outer_parameter = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteralParameter,
-    outer_parameter_span,
-    [outer_type],
-    name: "outer",
-    name_span: outer_parameter_name
-  )
-  outer_arrow = builder.append(AdamasV2::SyntaxNodeKind::ProcLiteralArrow, builder.span("->", 0))
-  outer = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteral,
-    builder.span_between(0, source.bytesize),
-    [outer_arrow, outer_parameter, outer_body]
-  )
-  builder.finish(outer)
-end
-
-private def proc_owner_guard_call_block_tree : AdamasV2::SyntaxTree
-  source = "receiver.process do\n  consume(->(value : Int32) { value })\nend"
-  builder = ProcOwnerForgedTreeBuilder.new(source, "call-block-argument")
-
-  type_span = builder.span("Int32")
-  type_segment = builder.append(AdamasV2::SyntaxNodeKind::PathSegment, type_span, name: "Int32")
-  type_path = builder.append(AdamasV2::SyntaxNodeKind::Path, type_span, [type_segment])
-  parameter_name = builder.span("value")
-  parameter_span = builder.span("value : Int32")
-  parameter = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteralParameter,
-    parameter_span,
-    [type_path],
-    name: "value",
-    name_span: parameter_name
-  )
-  arrow = builder.append(AdamasV2::SyntaxNodeKind::ProcLiteralArrow, builder.span("->"))
-  value = builder.append(AdamasV2::SyntaxNodeKind::Var, builder.span("value", 1), name: "value")
-  body_text = builder.span("{ value }")
-  body = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteralBody,
-    body_text,
-    [value]
-  )
-  proc_span = builder.span_between(builder.span("->").start_byte.to_i, body_text.end_byte.to_i)
-  proc_literal = builder.append(
-    AdamasV2::SyntaxNodeKind::ProcLiteral,
-    proc_span,
-    [arrow, parameter, body]
-  )
-
-  consume_name = builder.span("consume")
-  consume_close = builder.source.index(")", body_text.end_byte.to_i32).not_nil!.to_i64
-  consume_call = builder.append(
-    AdamasV2::SyntaxNodeKind::Call,
-    builder.span_between(consume_name.start_byte.to_i, (consume_close + 1).to_i),
-    [proc_literal],
-    name: "consume",
-    call_form: AdamasV2::CallForm::ParenthesizedDirect,
-    name_span: consume_name
-  )
-
-  outer_receiver_span = builder.span("receiver")
-  outer_receiver = builder.append(AdamasV2::SyntaxNodeKind::Var, outer_receiver_span, name: "receiver")
-  process_name = builder.span("process")
-  receiver_call = builder.append(
-    AdamasV2::SyntaxNodeKind::Call,
-    builder.span_between(outer_receiver_span.start_byte.to_i, process_name.end_byte.to_i),
-    [outer_receiver],
-    name: "process",
-    call_form: AdamasV2::CallForm::Receiver,
-    name_span: process_name
-  )
-  ending = builder.span("end")
-  block = builder.append(
-    AdamasV2::SyntaxNodeKind::Block,
-    builder.span_between(builder.span("do").start_byte.to_i, ending.end_byte.to_i),
-    [consume_call],
-    end_span: ending
-  )
-  call_with_block = builder.append(
-    AdamasV2::SyntaxNodeKind::CallWithBlock,
-    builder.span_between(outer_receiver_span.start_byte.to_i, ending.end_byte.to_i),
-    [receiver_call, block]
-  )
-  builder.finish(call_with_block)
-end
-
 describe "Proc-literal source shape and ownership validators" do
   it "admits a source-authentic typed parameter without whitespace after the colon" do
     parsed = proc_owner_guard_parse("->(value:Int32){value}")
@@ -342,27 +209,55 @@ describe "Proc-literal source shape and ownership validators" do
     error.message.not_nil!.should contain("ProcLiteral helper nodes require their exact ProcLiteral parent and slot")
   end
 
-  it "rejects a nested Proc whose inner call and argument spans are source-authentic" do
-    error = expect_raises(ArgumentError) { proc_owner_guard_nested_proc_tree }
-    error.message.not_nil!.should contain("ProcLiteral is outside an admitted expression owner")
+  it "admits a source-authentic Proc call argument inside a method-owned do block" do
+    source = "class ProcOwnerCallBlockProbe\n  def run\n    @receiver.process() do\n      consume(->(value : Int32) { value })\n    end\n  end\nend\n"
+    parsed = proc_owner_guard_parse(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    block = tree.resolve(wrapper.children.last)
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    call = tree.resolve(block.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("consume")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.size.should eq(1)
+
+    literal = tree.resolve(call.children.first)
+    literal.kind.proc_literal?.should be_true
+    literal.children.map { |ref| tree.resolve(ref).kind.to_s }
+      .should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+    parameter = tree.resolve(literal.children[1])
+    parameter.name.should eq("value")
+    body = tree.resolve(literal.children.last)
+    body.children.size.should eq(1)
+    read = tree.resolve(body.children.first)
+    read.kind.var?.should be_true
+    read.name.should eq("value")
+    String.new(tree.revision.bytes[wrapper.span.start_byte.to_i...wrapper.span.end_byte.to_i]).should eq(
+      "@receiver.process() do\n      consume(->(value : Int32) { value })\n    end"
+    )
   end
 
-  it "refuses a source-authentic Proc call argument inside a call-block body" do
-    source = "class ProcOwnerCallBlockProbe\n  def run\n    @receiver.process() do\n      consume(->(value : Int32) { value })\n    end\n  end\nend\n"
+  it "keeps nested Proc literals outside typed declaration initializer ownership" do
+    source = <<-CRYSTAL
+      class ProcLiteralInitializerFence
+        @callback : Proc(Int32, Int32) = @receiver.process { ->(value : Int32) { value } }
+      end
+    CRYSTAL
     parsed = proc_owner_guard_parse(source)
     parsed.status.should eq(AdamasV2::ParseStatus::Unsupported), parsed.issue.try(&.message)
     parsed.tree.should be_nil
     parsed.root.should be_nil
     issue = parsed.issue.not_nil!
     issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    issue.message.should eq("Proc literals inside call-block bodies are outside the owner slice")
+    issue.message.should eq("ProcLiteral is outside an admitted expression owner")
     span = issue.range.as(AdamasV2::SourceSpan)
     span.validate_for!(parsed.revision)
     span.start_byte.should eq(source.index("->").not_nil!.to_i64)
-  end
-
-  it "rejects a forged otherwise-valid parenthesized argument below CallWithBlock and Block" do
-    error = expect_raises(ArgumentError) { proc_owner_guard_call_block_tree }
-    error.message.not_nil!.should eq("ProcLiteral is outside an admitted expression owner")
+    String.new(parsed.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+      .should eq("->(value : Int32) { value }")
   end
 end
