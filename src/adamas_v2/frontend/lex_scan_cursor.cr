@@ -146,6 +146,37 @@ module AdamasV2
       clear_cache
     end
 
+    # Standalone template controls finish at a scanner-authenticated `%}`
+    # token, rather than at the special bare-end event used by MacroDef.
+    # Keep the MacroDef exit contract above unchanged.
+    def leave_macro_template_control(close_span : SourceSpan) : Nil
+      raise ArgumentError.new("macro template mode requires parser-demand scanning") unless @use.parser_demand?
+      state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
+      close_span.validate_for!(@revision)
+      raise ArgumentError.new("macro template control close must be exactly two bytes") unless close_span.end_byte - close_span.start_byte == 2
+      raise ArgumentError.new("macro template control close does not match the source spelling") unless @revision.byte_at(close_span.start_byte) == 0x25_u8 && @revision.byte_at(close_span.start_byte + 1) == 0x7d_u8
+      raise ArgumentError.new("macro template control close was not the last committed token") unless @checkpoint.position.to_i64 == close_span.end_byte
+
+      previous = @checkpoint.history.try(&.candidate) || raise ArgumentError.new("macro template control close has no scanner history")
+      raise ArgumentError.new("macro template control close was not scanner-authenticated") unless previous.event_kind.token? && previous.token_kind.try(&.macro_control_close?) == true &&
+                                                                                                   previous.start_byte.to_i64 == close_span.start_byte && previous.finish_byte.to_i64 == close_span.end_byte
+      raise ArgumentError.new("macro template control stack is not empty") unless state.controls_empty?
+      raise ArgumentError.new("macro declaration end cannot exit a template control") if state.end_seen
+      if expected_end = state.expected_end_end_byte
+        raise ArgumentError.new("macro template control close does not match its expected boundary") unless close_span.end_byte == expected_end.to_i64
+      end
+      if limit = state.scan_limit_end_byte
+        raise ArgumentError.new("macro template control close exceeds its scan limit") if close_span.end_byte > limit.to_i64
+      end
+      raise ArgumentError.new("macro template lexical mode is not balanced") unless state.lexical.mode.code? && !state.lexical.host_interpolation_active?
+      raise ArgumentError.new("macro template string stack is not balanced") unless @checkpoint.string_frames.same?(state.entry_string_frames)
+      raise ArgumentError.new("macro template wrapper stack is not balanced") unless @checkpoint.macro_frames.same?(state.entry_macro_frames)
+      raise ArgumentError.new("macro template scan is not complete") unless @checkpoint.status.complete? && !@checkpoint.terminal_string_error?
+
+      @checkpoint = @checkpoint.with_macro_template_state(nil, state.entry_string_frames, state.entry_macro_frames)
+      clear_cache
+    end
+
     # Error recovery must preserve the original parser failure. This operation
     # is deliberately total and cannot raise while unwinding a typed abort.
     def abort_macro_template : Nil

@@ -106,7 +106,7 @@ module AdamasV2
       @prefix_code_end_byte = @complete ? @revision.byte_size : 0_i64
       return unless @complete
 
-      if macro_nodes && macro_nodes.any?(&.kind.macro_def?)
+      if macro_nodes && macro_nodes.any? { |node| node.kind.macro_def? || node.kind.macro_template_begin? }
         macro_index = MacroMarkerSourceIndex.new(@revision, macro_nodes)
         unless macro_index.complete?
           invalidate_facts!
@@ -296,10 +296,9 @@ module AdamasV2
       @prefix_code_end_byte = 0_i64
     end
 
-    # A macro declaration is one source-authenticated opaque atom in the
-    # surrounding scope. Its wrapper expressions are ordinary child scopes,
-    # so the existing lexical checks continue to see operators and calls in
-    # those expressions without reading template text as Crystal code.
+    # An authenticated macro template wrapper is one opaque atom in the
+    # surrounding scope. Its embedded expressions remain child scopes, so
+    # lexical checks see their calls without reading template text as code.
     private def lexical_atoms(
       inventory : NamedCallArgumentsInterpolationInventory,
       start_byte : Int64,
@@ -309,7 +308,7 @@ module AdamasV2
       macro_index = @macro_marker_source_index
       return inventory.lexical_atoms(start_byte, end_byte, include_code_tokens) unless macro_index
 
-      ranges = macro_index.macro_definition_ranges
+      ranges = macro_index.macro_template_ranges
       expressions = macro_index.macro_expression_ranges
       contained = ranges.select { |range| range[0] >= start_byte && range[1] <= end_byte }
       if contained.empty? && expressions.any? do |expression|

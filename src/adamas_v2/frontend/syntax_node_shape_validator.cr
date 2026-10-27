@@ -142,7 +142,7 @@ module AdamasV2
            SyntaxNodeKind::MacroTemplateBody, SyntaxNodeKind::MacroTemplateText,
            SyntaxNodeKind::MacroTemplateOutput, SyntaxNodeKind::MacroTemplateExpression,
            SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateFor,
-           SyntaxNodeKind::MacroTemplateElse, SyntaxNodeKind::MacroVar,
+           SyntaxNodeKind::MacroTemplateElse, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar,
            SyntaxNodeKind::MacroTemplateForVariable
         @macro_expression_source_shape_validator.validate_template!(node, input.children)
       when SyntaxNodeKind::MultiAssign

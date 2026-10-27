@@ -128,6 +128,40 @@ describe "macro expressions in the common parser" do
     end
   end
 
+  it "publishes begin-body assignments to later root and method expressions" do
+    {
+      {"{% begin %}{% x = 1 %}{{ x }}{% end %}\nx\n", "root-begin-scope"},
+      {"def probe\n{% begin %}{% x = 1 %}{{ x }}{% end %}\nx\nend\n", "method-begin-scope"},
+    }.each do |row|
+      source, label = row
+      result = common_macro_expression_complete(source, label)
+      tree = result.tree.not_nil!
+      begin_node = tree.nodes.find { |node| node.kind.to_s == "MacroTemplateBegin" }
+      begin_node.should_not be_nil, label
+      begin_node = begin_node.not_nil!
+      begin_node.children.size.should eq(1), label
+      body = tree.resolve(begin_node.children.first)
+      body.kind.to_s.should eq("MacroTemplateBody"), label
+
+      body_nodes = tree.nodes.select do |node|
+        body.span.start_byte <= node.span.start_byte && node.span.end_byte <= body.span.end_byte
+      end
+      assignment = body_nodes.find { |node| node.kind.to_s == "Assign" }
+      assignment.should_not be_nil, label
+      common_macro_expression_text(result.revision, assignment.not_nil!).should eq("x = 1"), label
+      output = body_nodes.find { |node| node.kind.to_s == "MacroTemplateOutput" }
+      output.should_not be_nil, label
+      common_macro_expression_text(result.revision, output.not_nil!).should eq("{{ x }}"), label
+
+      sibling_start = source.rindex("\nx\n").not_nil!.to_i64 + 1_i64
+      sibling = tree.nodes.find do |node|
+        node.kind.to_s == "Var" && node.name == "x" && node.span.start_byte == sibling_start
+      end
+      sibling.should_not be_nil, label
+      sibling.not_nil!.span.end_byte.should eq(sibling_start + 1_i64), label
+    end
+  end
+
   it "keeps control-body sequences and empty bodies explicit while rejecting invalid output bodies" do
     sequence_source = "{% x = 1\nx %}\nx\n"
     sequence_result = common_macro_expression_complete(sequence_source, "control-sequence")
@@ -777,6 +811,94 @@ describe "macro expressions in the common parser" do
       sibling.span.start_byte.should eq(sibling_start)
       sibling.span.end_byte.should eq(sibling_end)
     end
+  end
+
+  it "parses source-faithful begin controls at root, nominal, and method positions" do
+    {
+      {"{% begin %}body{% end %}\nsibling\n", "root-begin", true},
+      {"{%\nbegin %}body{% end %}\nsibling\n", "root-begin-leading-newline", true},
+      {"module Probe\n  {% begin %}body{% end %}\nend\n", "nominal-begin", false},
+      {"def run\n  {% begin %}body{% end %}\nend\n", "method-begin", false},
+    }.each do |row|
+      source, label, has_sibling = row
+      result = common_macro_expression_complete(source, label)
+      tree = result.tree.not_nil!
+      begin_nodes = tree.nodes.select { |node| node.kind.to_s == "MacroTemplateBegin" }
+      begin_nodes.size.should eq(1), label
+      begin_node = begin_nodes.first
+      open_start = source.index("{").not_nil!.to_i64
+      opener_end = source.index("%}", open_start).not_nil!.to_i64 + 2_i64
+      close_start = source.rindex("{% end %}").not_nil!.to_i64
+      begin_end = close_start + "{% end %}".bytesize.to_i64
+
+      begin_node.span.start_byte.should eq(open_start), label
+      begin_node.span.end_byte.should eq(begin_end), label
+      begin_node.name.should be_nil, label
+      begin_node.name_span.should be_nil, label
+      common_macro_expression_text(result.revision, begin_node).should eq(source[open_start.to_i...begin_end.to_i]), label
+      begin_node.children.size.should eq(1), label
+      begin_body = tree.resolve(begin_node.children.first)
+      begin_body.kind.to_s.should eq("MacroTemplateBody"), label
+      begin_body.span.start_byte.should eq(opener_end), label
+      begin_body.span.end_byte.should eq(close_start), label
+      common_macro_expression_text(result.revision, begin_body).should eq("body"), label
+      begin_node.end_span.should_not be_nil, label
+      begin_node.end_span.not_nil!.start_byte.should eq(close_start + "{% end ".bytesize), label
+      begin_node.end_span.not_nil!.end_byte.should eq(begin_end), label
+
+      if has_sibling
+        sibling = common_macro_expression_sibling(result, begin_node, "sibling")
+        sibling.name.should eq("sibling")
+      end
+    end
+  end
+
+  it "keeps the begin keyword boundary horizontal and rejects malformed headers" do
+    common_macro_expression_rejected("{% begin\n%}body{% end %}", "begin-keyword-newline")
+    common_macro_expression_rejected("{% begin # comment\n%}body{% end %}", "begin-keyword-comment-newline")
+    common_macro_expression_rejected("{% begin 1 %}body{% end %}", "begin-header-expression")
+    common_macro_expression_rejected("{% begin %}body{% end\n%}", "begin-end-keyword-newline")
+  end
+
+  it "composes nested begin, if, and for controls with the following sibling" do
+    source = "{% begin %}a{% begin %}b{% end %}{% if flag %}yes{% else %}no{% end %}" +
+             "{% for item in items %}{{ item }}{% end %}z{% end %}\nsibling\n"
+    result = common_macro_expression_complete(source, "nested-begin-controls")
+    tree = result.tree.not_nil!
+    begin_nodes = tree.nodes.select { |node| node.kind.to_s == "MacroTemplateBegin" }
+    begin_nodes.size.should eq(2)
+    outer_begin = begin_nodes.min_by(&.span.start_byte).not_nil!
+    outer_begin.span.start_byte.should eq(0_i64)
+    outer_begin.children.size.should eq(1)
+    outer_body = tree.resolve(outer_begin.children.first)
+    outer_body.kind.to_s.should eq("MacroTemplateBody")
+    tree.nodes.count { |node| node.kind.to_s == "MacroTemplateIf" }.should eq(1)
+    tree.nodes.count { |node| node.kind.to_s == "MacroTemplateFor" }.should eq(1)
+    tree.nodes.count { |node| node.kind.to_s == "MacroTemplateOutput" }.should eq(1)
+    common_macro_expression_sibling(result, outer_begin, "sibling").name.should eq("sibling")
+  end
+
+  it "keeps ordinary begin-rescue handlers distinct around a macro begin control" do
+    source = "def run\n" +
+             "  begin\n    before_work\n  rescue BeforeFault\n    before_recover\n  end\n" +
+             "  {% begin %}macro_body{% end %}\n" +
+             "  begin\n    after_work\n  rescue AfterFault\n    after_recover\n  end\n" +
+             "end\n"
+    result = common_macro_expression_complete(source, "macro-begin-with-ordinary-rescue")
+    tree = result.tree.not_nil!
+
+    handlers = tree.nodes.select { |node| node.kind.to_s == "ExceptionHandler" }
+    handlers.size.should eq(2)
+    rescue_headers = tree.nodes.select { |node| node.kind.to_s == "RescueArm" }.map do |arm|
+      header = arm.header_span.not_nil!
+      String.new(result.revision.bytes[header.start_byte.to_i...header.end_byte.to_i])
+    end.sort
+    rescue_headers.should eq(["rescue AfterFault", "rescue BeforeFault"])
+
+    macro_begins = tree.nodes.select { |node| node.kind.to_s == "MacroTemplateBegin" }
+    macro_begins.size.should eq(1)
+    macro_begin = macro_begins.first
+    common_macro_expression_text(result.revision, macro_begin).should eq("{% begin %}macro_body{% end %}")
   end
 
   it "keeps dedicated control macros outside the expression-body slice" do

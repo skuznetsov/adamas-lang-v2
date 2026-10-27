@@ -1,5 +1,6 @@
 module AdamasV2
   private alias MacroExpressionContinuation = Proc(StatementContext, ExpressionParseContext, NodeRef)
+  private alias MacroTemplateBeginContinuation = Proc(ParseToken, StatementContext, ExpressionParseContext, NodeRef)
 
   # Produces the two source-owned expression wrappers while leaving expression
   # precedence and statement separators with their ordinary shared parsers.
@@ -7,6 +8,7 @@ module AdamasV2
     @session : ParseSession
     @parse_expression : MacroExpressionContinuation
     @parse_statement : ContextualStatementContinuation
+    @parse_template_begin : MacroTemplateBeginContinuation?
     @statement_bodies : StatementBodyParser
 
     def initialize(
@@ -14,7 +16,12 @@ module AdamasV2
       @parse_expression : MacroExpressionContinuation,
       @parse_statement : ContextualStatementContinuation,
     )
+      @parse_template_begin = nil
       @statement_bodies = StatementBodyParser.new(@session)
+    end
+
+    def template_begin_parser=(parser : MacroTemplateBeginContinuation) : Nil
+      @parse_template_begin = parser
     end
 
     def parse(
@@ -28,6 +35,11 @@ module AdamasV2
 
       unless opening.kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroOutputOpen)
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro expression opener")
+      end
+
+      if opening.kind.macro_control_open? && macro_control_word_after_open(opening) == "begin"
+        parser = @parse_template_begin || @session.unsupported(opening.span, "macro template begin is outside the parser slice")
+        return parser.call(opening, context, enclosing_context)
       end
 
       @session.consume_item
@@ -143,6 +155,23 @@ module AdamasV2
           break
         end
       end
+    end
+
+    private def macro_control_word_after_open(opening : ParseToken) : String?
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        case item
+        when ParseTrivia
+          return nil unless item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+          offset += 1
+        when ParseToken
+          return item.value if item.kind.keyword?
+          return nil
+        else
+          return nil
+        end
+      end
+      nil
     end
   end
 end

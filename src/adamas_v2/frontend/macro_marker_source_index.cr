@@ -8,6 +8,8 @@ module AdamasV2
     NextIf
     PopIf
     PopFor
+    PushBegin
+    PopBegin
   end
 
   private struct MacroTemplateControlAction
@@ -33,6 +35,7 @@ module AdamasV2
     getter role : MacroTemplateMarkerRole
     getter first_token_kind : LexTokenKind?
     getter first_token_value : String?
+    getter first_token_finish_byte : Int32?
 
     def initialize(
       @open_start : Int32,
@@ -40,11 +43,58 @@ module AdamasV2
       @role : MacroTemplateMarkerRole,
       @first_token_kind : LexTokenKind? = nil,
       @first_token_value : String? = nil,
+      @first_token_finish_byte : Int32? = nil,
     )
     end
 
-    def with_first_token(kind : LexTokenKind, value : String) : self
-      MacroTemplateMarkerFrame.new(@open_start, @open_kind, @role, kind, value)
+    def with_first_token(kind : LexTokenKind, value : String, finish_byte : Int32) : self
+      MacroTemplateMarkerFrame.new(@open_start, @open_kind, @role, kind, value, finish_byte)
+    end
+  end
+
+  # Expected node identity and spans for a Begin control. The scanner replay
+  # separately proves the opener, empty header, matching end marker, and body
+  # boundary before this fact can be returned to a validator.
+  private struct MacroTemplateBeginSourceFact
+    getter node_ref : NodeRef
+    getter body_ref : NodeRef
+    getter node_start : Int64
+    getter node_end : Int64
+    getter body_start : Int64
+    getter body_end : Int64
+    getter header_close_start : Int64
+    getter header_close_end : Int64
+    getter end_open_start : Int64
+    getter end_close_start : Int64
+    getter end_close_end : Int64
+
+    def initialize(node : SyntaxNode, body : SyntaxNode, ending : SourceSpan)
+      @node_ref = node.ref
+      @body_ref = body.ref
+      @node_start = node.span.start_byte
+      @node_end = node.span.end_byte
+      @body_start = body.span.start_byte
+      @body_end = body.span.end_byte
+      @header_close_start = body.span.start_byte - 2
+      @header_close_end = body.span.start_byte
+      @end_open_start = body.span.end_byte
+      @end_close_start = ending.start_byte
+      @end_close_end = ending.end_byte
+    end
+
+    def valid_shape?(node : SyntaxNode, body : SyntaxNode) : Bool
+      ending = node.end_span
+      node.kind.macro_template_begin? && node.ref == @node_ref && body.ref == @body_ref &&
+        node.children.size == 1 && node.children.first? == body.ref && body.kind.macro_template_body? &&
+        node.span.start_byte == @node_start && node.span.end_byte == @node_end &&
+        body.span.start_byte == @body_start && body.span.end_byte == @body_end &&
+        node.span.start_byte >= 0 && node.span.end_byte > node.span.start_byte &&
+        body.span.start_byte >= node.span.start_byte + 4 && body.span.end_byte >= body.span.start_byte &&
+        @header_close_start >= node.span.start_byte + 2 && @header_close_end == body.span.start_byte &&
+        @end_open_start == body.span.end_byte && @end_close_start >= @end_open_start + 2 &&
+        @end_close_end == @end_close_start + 2 &&
+        node.span.end_byte == @end_close_end && ending.try(&.start_byte) == @end_close_start &&
+        ending.try(&.end_byte) == @end_close_end
     end
   end
 
@@ -245,11 +295,16 @@ module AdamasV2
     @opening_parent_indices : Array(Int32)
     @opening_ancestor_jumps : Array(Array(Int32))
     @macro_definition_spans : Array(Tuple(Int64, Int64))
+    @macro_template_spans : Array(Tuple(Int64, Int64))
     @macro_expression_spans : Array(Tuple(Int64, Int64))
     @macro_signature_star_names : Hash(Tuple(Int32, Int32), Tuple(Int32, Int32))
     @macro_variables : Array(MacroVariableSourceFact)
     @macro_template_for_facts : Hash(Int32, MacroTemplateForSourceFact)
     @macro_template_for_variables : Hash(Tuple(Int32, Int32), MacroTemplateForVariableSourceFact)
+    @macro_template_begin_facts : Hash(Int32, MacroTemplateBeginSourceFact)
+    @macro_template_begin_close_owners : Hash(Int32, Int32)
+    @observed_macro_template_begin_starts : Set(Int32)
+    @macro_template_begin_end_openers : Hash(Int32, Int32)
     @multiplicative_operator_starts : Set(Int64)
     @complete : Bool
 
@@ -262,11 +317,16 @@ module AdamasV2
       @opening_parent_indices = [] of Int32
       @opening_ancestor_jumps = [] of Array(Int32)
       @macro_definition_spans = [] of Tuple(Int64, Int64)
+      @macro_template_spans = [] of Tuple(Int64, Int64)
       @macro_expression_spans = [] of Tuple(Int64, Int64)
       @macro_signature_star_names = {} of Tuple(Int32, Int32) => Tuple(Int32, Int32)
       @macro_variables = [] of MacroVariableSourceFact
       @macro_template_for_facts = {} of Int32 => MacroTemplateForSourceFact
       @macro_template_for_variables = {} of Tuple(Int32, Int32) => MacroTemplateForVariableSourceFact
+      @macro_template_begin_facts = {} of Int32 => MacroTemplateBeginSourceFact
+      @macro_template_begin_close_owners = {} of Int32 => Int32
+      @observed_macro_template_begin_starts = Set(Int32).new
+      @macro_template_begin_end_openers = {} of Int32 => Int32
       # Provisional operator spans narrow scanner demand only; each Call must
       # still pass the independent source spelling and layout validators.
       @multiplicative_operator_starts = Set(Int64).new
@@ -282,13 +342,23 @@ module AdamasV2
       end
       @complete = false
       return unless revision.valid_utf8?
+      if nodes = macro_nodes
+        return unless register_macro_template_begin_nodes!(nodes)
+      end
       macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
       macro_definitions = macro_definitions.sort_by(&.span.start_byte)
       macro_definitions.each do |macro_node|
         @macro_definition_spans << {macro_node.span.start_byte, macro_node.span.end_byte}
-        collect_macro_expression_spans(macro_node, macro_nodes.not_nil!) if macro_nodes
       end
-      if macro_definitions.empty? && macro_opener_bytes_absent?(revision.bytes)
+      if macro_nodes
+        visited_macro_nodes = Set(Int32).new
+        macro_nodes.each do |node|
+          if node.kind.macro_def? || node.kind.macro_template_begin?
+            collect_macro_expression_spans(node, macro_nodes, visited_macro_nodes)
+          end
+        end
+      end
+      if macro_definitions.empty? && @macro_template_begin_facts.empty? && macro_opener_bytes_absent?(revision.bytes)
         @complete = true
         return
       end
@@ -323,6 +393,16 @@ module AdamasV2
           end
         end
 
+        if begin_fact = @macro_template_begin_facts[candidate.start_byte]?
+          unless scan_standalone_macro_template_begin!(
+                   revision, cursor, context, candidate, begin_fact, macro_nodes.not_nil!, open_markers
+                 )
+            clear_facts!
+            return
+          end
+          next
+        end
+
         next unless candidate.event_kind.token?
         kind = candidate.token_kind
         next unless kind && macro_marker_kind?(kind)
@@ -333,8 +413,17 @@ module AdamasV2
       checkpoint = cursor.checkpoint
       @complete = macro_index == macro_definitions.size && checkpoint.position == revision.byte_size && checkpoint.status.complete? &&
                   checkpoint.string_frames.empty? && checkpoint.macro_frames.empty? &&
-                  !checkpoint.terminal_string_error? && open_markers.empty?
-      build_opening_ancestor_jumps if @complete
+                  !checkpoint.terminal_string_error? && open_markers.empty? &&
+                  @observed_macro_template_begin_starts.size == @macro_template_begin_facts.size &&
+                  @macro_template_begin_end_openers.size == @macro_template_begin_facts.size
+      if @complete
+        if ranges = authenticated_macro_template_ranges
+          @macro_template_spans = ranges
+          build_opening_ancestor_jumps
+        else
+          @complete = false
+        end
+      end
     end
 
     private def consume_source_candidate(cursor : LexScanCursor, context : LexScanContext) : LexScanCandidate?
@@ -390,18 +479,57 @@ module AdamasV2
       @opening_parent_indices.clear
       @opening_ancestor_jumps.clear
       @macro_definition_spans.clear
+      @macro_template_spans.clear
       @macro_expression_spans.clear
       @macro_signature_star_names.clear
       @macro_variables.clear
       @macro_template_for_facts.clear
       @macro_template_for_variables.clear
+      @macro_template_begin_facts.clear
+      @macro_template_begin_close_owners.clear
+      @observed_macro_template_begin_starts.clear
+      @macro_template_begin_end_openers.clear
       @complete = false
     end
 
-    private def collect_macro_expression_spans(macro_node : SyntaxNode, nodes : Array(SyntaxNode)) : Nil
+    private def register_macro_template_begin_nodes!(nodes : Array(SyntaxNode)) : Bool
+      nodes.each do |node|
+        next unless node.kind.macro_template_begin?
+        return false unless node.ref.index >= 0 && node.ref.index < nodes.size &&
+                            nodes[node.ref.index.to_i32]?.try(&.ref) == node.ref && node.children.size == 1
+        body = source_node(node.children.first, nodes) || return false
+        ending = node.end_span || return false
+        begin
+          node.span.validate_for!(@revision)
+          body.span.validate_for!(@revision)
+          ending.validate_for!(@revision)
+        rescue ArgumentError
+          return false
+        end
+        return false if node.span.start_byte > Int32::MAX || node.span.end_byte > Int32::MAX ||
+                        body.span.start_byte > Int32::MAX || body.span.end_byte > Int32::MAX ||
+                        ending.start_byte > Int32::MAX || ending.end_byte > Int32::MAX
+        fact = MacroTemplateBeginSourceFact.new(node, body, ending)
+        return false unless fact.valid_shape?(node, body)
+        start = node.span.start_byte.to_i32
+        close_start = ending.start_byte.to_i32
+        return false if @macro_template_begin_facts.has_key?(start) ||
+                        @macro_template_begin_close_owners.has_key?(close_start)
+        @macro_template_begin_facts[start] = fact
+        @macro_template_begin_close_owners[close_start] = start
+      end
+      true
+    end
+
+    private def collect_macro_expression_spans(
+      macro_node : SyntaxNode,
+      nodes : Array(SyntaxNode),
+      visited : Set(Int32),
+    ) : Nil
       pending = [macro_node.ref.index.to_i32]
       until pending.empty?
         index = pending.pop
+        next unless visited.add?(index)
         node = nodes[index]?
         next unless node && node.ref.index == index.to_i64
         node.children.each { |child| pending << child.index.to_i32 }
@@ -468,15 +596,75 @@ module AdamasV2
       end
       return false unless signature.span.end_byte == actual_signature_end && body.span.start_byte == actual_body_start
 
-      roles, closing_actions = macro_template_control_facts(macro_node, nodes)
+      roles, closing_actions = macro_template_control_facts(body, nodes)
       return false unless roles && closing_actions
 
       cursor.enter_macro_template
-      actual_end = scan_macro_template!(revision, cursor, context, body, macro_node, roles.not_nil!, closing_actions.not_nil!, open_markers)
+      actual_end = scan_macro_template!(
+        revision, cursor, context, body, roles.not_nil!, closing_actions.not_nil!, open_markers,
+        macro_node: macro_node
+      )
       return false unless actual_end
 
       macro_end = macro_node.end_span.not_nil!
       actual_end.not_nil! == {macro_end.start_byte, macro_end.end_byte} && body.span.end_byte == macro_end.start_byte
+    end
+
+    private def scan_standalone_macro_template_begin!(
+      revision : SourceRevision,
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      opening : LexScanCandidate,
+      fact : MacroTemplateBeginSourceFact,
+      nodes : Array(SyntaxNode),
+      open_markers : Array(Int32),
+    ) : Bool
+      node = source_node(fact.node_ref, nodes) || return false
+      body = source_node(fact.body_ref, nodes) || return false
+      return false unless fact.valid_shape?(node, body) && opening.event_kind.token? &&
+                          opening.token_kind.try(&.macro_control_open?) == true &&
+                          opening.start_byte.to_i64 == fact.node_start && opening.finish_byte == opening.start_byte + 2
+      return false unless record_marker(opening, LexTokenKind::MacroControlOpen, open_markers)
+
+      first = consume_header_token(cursor, context, allow_newlines: true) || return false
+      return false unless first.event_kind.token? && first.token_kind.try(&.keyword?) == true && first.token_value == "begin"
+
+      header_close : LexScanCandidate? = nil
+      while candidate = consume_source_candidate(cursor, context)
+        if candidate.event_kind.trivia?
+          return false unless candidate.trivia_kind.try(&.horizontal_space?) == true
+          next
+        end
+        return false unless candidate.event_kind.token? && candidate.token_kind.try(&.macro_control_close?) == true
+        header_close = candidate
+        break
+      end
+      closing_header = header_close || return false
+      return false unless closing_header.start_byte.to_i64 == fact.header_close_start &&
+                          closing_header.finish_byte.to_i64 == fact.header_close_end &&
+                          horizontal_source_gap?(revision, first.finish_byte, closing_header.start_byte) &&
+                          record_marker(closing_header, LexTokenKind::MacroControlClose, open_markers) &&
+                          @matching_closes[{opening.start_byte, opening.finish_byte}]? ==
+                            {closing_header.start_byte, closing_header.finish_byte}
+
+      ending = node.end_span || return false
+      expected_end = ending.end_byte.to_i32
+      cursor.enter_macro_template(expected_end, expected_end)
+      cursor.push_macro_template_control(LexMacroTemplateControlKind::Begin)
+      return false unless @observed_macro_template_begin_starts.add?(node.span.start_byte.to_i32)
+
+      roles, closing_actions = macro_template_control_facts(body, nodes)
+      return false unless roles && closing_actions
+      end_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopBegin)
+      return false unless add_close_action(closing_actions.not_nil!, ending, end_action)
+
+      actual_end = scan_macro_template!(
+        revision, cursor, context, body, roles.not_nil!, closing_actions.not_nil!, open_markers,
+        standalone_begin: fact
+      ) || return false
+      actual_end == {ending.start_byte, ending.end_byte} && body.span.end_byte == fact.end_open_start
+    rescue ArgumentError
+      false
     end
 
     private def consume_header_token(
@@ -600,11 +788,10 @@ module AdamasV2
     end
 
     private def macro_template_control_facts(
-      macro_node : SyntaxNode,
+      body : SyntaxNode,
       nodes : Array(SyntaxNode),
     ) : Tuple(Hash(Int32, MacroTemplateMarkerRole)?, Hash(Int32, MacroTemplateControlAction)?)
-      body = source_node(macro_node.children[1], nodes)
-      return {nil, nil} unless body
+      return {nil, nil} unless body.kind.macro_template_body?
 
       parent_index = Array(Int32).new(nodes.size, -1)
       nodes.each_with_index do |parent, parent_id|
@@ -659,6 +846,19 @@ module AdamasV2
           )
           close_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopFor)
           return {nil, nil} unless add_close_action(closing_actions, ending.not_nil!, close_action.not_nil!)
+        when SyntaxNodeKind::MacroTemplateBegin
+          ending = node.end_span
+          return {nil, nil} unless ending
+          fact = @macro_template_begin_facts[node.span.start_byte.to_i32]?
+          begin_body = source_node(node.children.first, nodes) || return {nil, nil}
+          return {nil, nil} unless fact && fact.valid_shape?(node, begin_body)
+          role = MacroTemplateMarkerRole.new(
+            LexTokenKind::MacroControlOpen,
+            fact.header_close_end.to_i32,
+            MacroTemplateControlAction.new("begin", MacroTemplateControlActionKind::PushBegin),
+          )
+          close_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopBegin)
+          return {nil, nil} unless add_close_action(closing_actions, ending.not_nil!, close_action.not_nil!)
         when SyntaxNodeKind::MacroTemplateElse
           alternate = node.children.first?.try { |ref| source_node(ref, nodes) }
           return {nil, nil} unless alternate
@@ -699,10 +899,11 @@ module AdamasV2
       cursor : LexScanCursor,
       context : LexScanContext,
       body : SyntaxNode,
-      macro_node : SyntaxNode,
       roles : Hash(Int32, MacroTemplateMarkerRole),
       closing_actions : Hash(Int32, MacroTemplateControlAction),
       open_markers : Array(Int32),
+      macro_node : SyntaxNode? = nil,
+      standalone_begin : MacroTemplateBeginSourceFact? = nil,
     ) : Tuple(Int64, Int64)?
       frames = [] of MacroTemplateMarkerFrame
       seen_roles = Set(Int32).new
@@ -731,11 +932,13 @@ module AdamasV2
           return nil unless frames.empty?
         when .macro_template_end?
           state = cursor.checkpoint.macro_template_state
+          macro_end = macro_node.try(&.end_span)
           return nil unless frames.empty? && state && state.controls_empty? &&
                             cursor.checkpoint.macro_frames.empty? && seen_roles.size == roles.size &&
                             seen_closes.size == closing_actions.size && header_replays.empty? &&
+                            standalone_begin.nil? && macro_node && macro_end &&
                             candidate.start_byte.to_i64 == body.span.end_byte &&
-                            candidate.finish_byte.to_i64 == macro_node.end_span.try(&.end_byte)
+                            candidate.finish_byte.to_i64 == macro_end.not_nil!.end_byte
           cursor.leave_macro_template
           return {candidate.start_byte.to_i64, candidate.finish_byte.to_i64}
         when .token?
@@ -760,21 +963,48 @@ module AdamasV2
               if expected_finish = frame.role.close_finish
                 return nil unless candidate.finish_byte == expected_finish
               end
+              applied_action : MacroTemplateControlAction? = nil
               if action = frame.role.action
                 return nil unless valid_control_word?(frame, action.word)
+                if action.kind.push_begin?
+                  return nil unless valid_macro_template_begin_header?(revision, frame, candidate)
+                  return nil unless @observed_macro_template_begin_starts.add?(frame.open_start)
+                end
+                applied_action = action
                 return nil unless apply_control_action(cursor, action)
               elsif closing_actions.has_key?(candidate.start_byte)
                 action = closing_actions[candidate.start_byte]
                 return nil unless valid_control_word?(frame, action.word) && seen_closes.add?(candidate.start_byte)
+                if action.kind.pop_begin?
+                  return nil unless valid_macro_template_begin_end?(revision, frame, candidate)
+                end
+                applied_action = action
                 return nil unless apply_control_action(cursor, action)
               elsif frame.role.close_finish.nil?
                 return nil
+              end
+
+              if fact = standalone_begin
+                if candidate.start_byte.to_i64 == fact.end_close_start
+                  return nil unless candidate.finish_byte.to_i64 == fact.end_close_end &&
+                                    frame.open_start.to_i64 == fact.end_open_start &&
+                                    applied_action.try(&.kind.pop_begin?) == true && frames.empty? &&
+                                    seen_roles.size == roles.size && seen_closes.size == closing_actions.size &&
+                                    header_replays.empty?
+                  state = cursor.checkpoint.macro_template_state || return nil
+                  return nil unless state.controls_empty? && body.span.end_byte == fact.end_open_start &&
+                                    @matching_closes[{fact.end_open_start.to_i32, fact.end_open_start.to_i32 + 2}]? ==
+                                      {candidate.start_byte, candidate.finish_byte}
+                  close_span = SourceSpan.new(revision, candidate.start_byte.to_i64, candidate.finish_byte.to_i64)
+                  cursor.leave_macro_template_control(close_span)
+                  return {candidate.start_byte.to_i64, candidate.finish_byte.to_i64}
+                end
               end
             end
           elsif frame = frames.last?
             if frame.open_kind.macro_control_open? && frame.first_token_kind.nil?
               token_value = candidate.token_value || ""
-              frames[-1] = frame.with_first_token(kind, token_value)
+              frames[-1] = frame.with_first_token(kind, token_value, candidate.finish_byte)
               if kind.keyword? && token_value == "for"
                 header = MacroTemplateForHeaderReplay.new(frame.open_start)
                 return nil unless header.consume(candidate)
@@ -793,6 +1023,62 @@ module AdamasV2
         end
       end
       nil
+    end
+
+    private def valid_macro_template_begin_header?(
+      revision : SourceRevision,
+      frame : MacroTemplateMarkerFrame,
+      close_candidate : LexScanCandidate,
+    ) : Bool
+      fact = @macro_template_begin_facts[frame.open_start]?
+      return false unless fact
+      finish = frame.first_token_finish_byte
+      return false unless finish
+      matching_close = @matching_closes[{frame.open_start, frame.open_start + 2}]?
+      return false unless matching_close == {close_candidate.start_byte, close_candidate.finish_byte}
+      return false unless frame.first_token_kind.try(&.keyword?) == true &&
+                          frame.first_token_value == "begin" &&
+                          frame.open_start.to_i64 == fact.node_start &&
+                          close_candidate.start_byte.to_i64 == fact.header_close_start &&
+                          close_candidate.finish_byte.to_i64 == fact.header_close_end &&
+                          close_candidate.finish_byte.to_i64 == fact.body_start &&
+                          horizontal_source_gap?(revision, finish, close_candidate.start_byte)
+      true
+    end
+
+    private def valid_macro_template_begin_end?(
+      revision : SourceRevision,
+      frame : MacroTemplateMarkerFrame,
+      close_candidate : LexScanCandidate,
+    ) : Bool
+      owner = @macro_template_begin_close_owners[close_candidate.start_byte]?
+      fact = owner.try { |start| @macro_template_begin_facts[start]? }
+      return false unless fact
+      finish = frame.first_token_finish_byte
+      return false unless finish
+      return false unless frame.first_token_kind.try(&.keyword?) == true &&
+                          frame.first_token_value == "end" &&
+                          frame.open_start.to_i64 == fact.end_open_start &&
+                          close_candidate.start_byte.to_i64 == fact.end_close_start &&
+                          close_candidate.finish_byte.to_i64 == fact.end_close_end &&
+                          horizontal_source_gap?(revision, finish, close_candidate.start_byte) &&
+                          @matching_closes[{frame.open_start, frame.open_start + 2}]? ==
+                            {close_candidate.start_byte, close_candidate.finish_byte}
+      existing = @macro_template_begin_end_openers[fact.end_open_start.to_i32]?
+      return false if existing
+      @macro_template_begin_end_openers[fact.end_open_start.to_i32] = fact.node_start.to_i32
+      true
+    end
+
+    private def horizontal_source_gap?(revision : SourceRevision, start_byte : Int32, end_byte : Int32) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte.to_i64
+      finish = end_byte.to_i64
+      while cursor < finish
+        return false unless revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
     end
 
     private def record_macro_template_for_fact(fact : MacroTemplateForSourceFact) : Bool
@@ -909,6 +1195,10 @@ module AdamasV2
         cursor.pop_macro_template_control(LexMacroTemplateControlKind::If)
       when .pop_for?
         cursor.pop_macro_template_control(LexMacroTemplateControlKind::For)
+      when .push_begin?
+        cursor.push_macro_template_control(LexMacroTemplateControlKind::Begin)
+      when .pop_begin?
+        cursor.pop_macro_template_control(LexMacroTemplateControlKind::Begin)
       end
       true
     rescue ArgumentError
@@ -919,6 +1209,32 @@ module AdamasV2
       @complete
     end
 
+    def valid_macro_template_begin_source?(node : SyntaxNode, body : SyntaxNode) : Bool
+      return false unless @complete && node.kind.macro_template_begin? &&
+                          node.span.start_byte >= 0 && node.span.start_byte <= Int32::MAX &&
+                          body.span.start_byte >= 0 && body.span.start_byte <= Int32::MAX
+      fact = @macro_template_begin_facts[node.span.start_byte.to_i32]?
+      return false unless fact && fact.valid_shape?(node, body)
+      return false unless @observed_macro_template_begin_starts.includes?(node.span.start_byte.to_i32) &&
+                          @macro_template_begin_end_openers[fact.end_open_start.to_i32]? == node.span.start_byte.to_i32
+
+      matching_macro_pair?(
+        node.span.start_byte,
+        node.span.start_byte + 2,
+        fact.header_close_start,
+        fact.header_close_end,
+        LexTokenKind::MacroControlOpen,
+        LexTokenKind::MacroControlClose,
+      ) && matching_macro_pair?(
+        fact.end_open_start,
+        fact.end_open_start + 2,
+        fact.end_close_start,
+        fact.end_close_end,
+        LexTokenKind::MacroControlOpen,
+        LexTokenKind::MacroControlClose,
+      )
+    end
+
     # Source ranges for the macro declarations authenticated by the ordinary
     # source scan. Consumers use these only as opaque literal atoms; the
     # scanner still owns macro header and template framing.
@@ -926,10 +1242,50 @@ module AdamasV2
       @complete ? @macro_definition_spans.dup : [] of Tuple(Int64, Int64)
     end
 
+    # Complete, source-authenticated opaque macro/template wrappers. Nested
+    # wrappers are represented by their outer owner; crossing or duplicate
+    # ranges make the whole index incomplete instead of hiding source bytes.
+    def macro_template_ranges : Array(Tuple(Int64, Int64))
+      @complete ? @macro_template_spans.dup : [] of Tuple(Int64, Int64)
+    end
+
     # Ordinary expressions admitted by the macro wrapper nodes. These become
-    # child lexical scopes of the opaque macro declaration atom.
+    # child lexical scopes of the opaque template wrapper atom.
     def macro_expression_ranges : Array(Tuple(Int64, Int64))
       @complete ? @macro_expression_spans.dup : [] of Tuple(Int64, Int64)
+    end
+
+    private def authenticated_macro_template_ranges : Array(Tuple(Int64, Int64))?
+      ranges = @macro_definition_spans.dup
+      @macro_template_begin_facts.each_value do |fact|
+        ranges << {fact.node_start, fact.node_end}
+      end
+      ranges.sort_by! { |range| {range[0], -range[1]} }
+
+      outermost = [] of Tuple(Int64, Int64)
+      nesting = [] of Tuple(Int64, Int64)
+      ranges.each do |range|
+        start_byte, end_byte = range
+        return nil unless start_byte >= 0 && end_byte > start_byte
+
+        while parent = nesting.last?
+          if start_byte >= parent[1]
+            nesting.pop
+          else
+            break
+          end
+        end
+
+        if parent = nesting.last?
+          # Proper containment is required. Equal starts/ends and partial
+          # overlaps can otherwise make one candidate silently hide another.
+          return nil unless start_byte > parent[0] && end_byte < parent[1]
+        else
+          outermost << range
+        end
+        nesting << range
+      end
+      outermost
     end
 
     def token_at(start_byte : Int64, end_byte : Int64) : LexTokenKind?

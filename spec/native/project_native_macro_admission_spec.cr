@@ -297,6 +297,47 @@ describe "native macro admission boundary" do
       CRYSTAL
   end
 
+  it "refuses a standalone macro begin without publishing its template calls or declarations" do
+    project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "standalone-macro-begin", nil)
+      {% begin %}{{ hidden_template_call() }}
+      def generated_from_template
+        generated_template_call()
+      end
+      {% end %}
+
+      42
+      CRYSTAL
+  end
+
+  it "refuses a macro begin inside an uncalled root function before native publication" do
+    source = <<-CRYSTAL
+      def dormant : Int32
+        {% begin %}{{ hidden_template_call() }}
+        def generated_from_template
+          generated_template_call()
+        end
+        {% end %}
+        1
+      end
+
+      42
+      CRYSTAL
+
+    revision = project_native_macro_revision(source, "uncalled-function-macro-begin")
+    parsed = AdamasV2::Parser.new(revision).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    function = tree.nodes.find { |node|
+      (node.kind.function_def? || node.kind.method_def?) && node.name == "dormant"
+    }.not_nil!
+    template_begin = tree.nodes.find(&.kind.macro_template_begin?).not_nil!
+    template_begin.span.start_byte.should be >= function.span.start_byte
+    template_begin.span.end_byte.should be <= function.span.end_byte
+    tree.nodes.any? { |node| node.kind.call? && node.name == "hidden_template_call" }.should be_true
+
+    project_native_macro_expect_snapshot_refusal(source, "uncalled-function-macro-begin", nil)
+  end
+
   it "refuses the root record macro collision in the SourceRevision overload" do
     project_native_macro_expect_revision_refusal(<<-CRYSTAL, "root-record-revision", "record")
       def record(value : Int32) : Int32

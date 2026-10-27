@@ -12,6 +12,8 @@ module AdamasV2
 
       nearest_macro_ancestor = Array(Int32).new(@nodes.size, -1)
       nearest_macro_definition = Array(Int32).new(@nodes.size, -1)
+      nearest_template_begin = Array(Int32).new(@nodes.size, -1)
+      valid_template_begin = Array(Bool).new(@nodes.size, false)
       (@nodes.size - 1).downto(0) do |index|
         parent = parent_index[index]
         if parent >= 0
@@ -25,9 +27,33 @@ module AdamasV2
                                             else
                                               nearest_macro_definition[parent]
                                             end
+          nearest_template_begin[index] = if @nodes[parent].kind.macro_template_begin?
+                                            parent
+                                          else
+                                            nearest_template_begin[parent]
+                                          end
         end
 
         node = @nodes[index]
+        if node.kind.macro_template_begin?
+          valid_template_begin[index] = valid_template_begin_source?(node)
+          unless valid_template_begin[index]
+            raise ArgumentError.new("MacroTemplateBegin requires source-authenticated template ownership")
+          end
+          next
+        end
+
+        begin_index = nearest_template_begin[index]
+        if begin_index >= 0
+          begin_node = @nodes[begin_index]
+          body = begin_node.children.first?.try { |ref| node_for(ref) }
+          unless valid_template_begin[begin_index] && body &&
+                 node.span.start_byte >= body.span.start_byte && node.span.end_byte <= body.span.end_byte
+            raise ArgumentError.new("macro template descendants must remain inside their authenticated begin body")
+          end
+          next
+        end
+
         # Macro declarations have their own framed template source grammar.
         # Their embedded expressions are still validated by the ordinary
         # node-shape pass; the old expression-wrapper ancestry rule applies
@@ -63,6 +89,22 @@ module AdamasV2
 
     private def macro_wrapper?(node : SyntaxNode) : Bool
       node.kind.macro_expression? || node.kind.macro_output_expression?
+    end
+
+    private def valid_template_begin_source?(node : SyntaxNode) : Bool
+      return false unless node.children.size == 1
+
+      body = node_for(node.children.first)
+      if body && body.kind.macro_template_body?
+        @layout.valid_macro_template_begin_source?(node, body)
+      else
+        false
+      end
+    end
+
+    private def node_for(ref : NodeRef) : SyntaxNode?
+      node = @nodes[ref.index.to_i32]?
+      node if node && node.ref == ref
     end
   end
 end

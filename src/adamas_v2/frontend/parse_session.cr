@@ -325,6 +325,10 @@ module AdamasV2
       @cursor.leave_macro_template
     end
 
+    def leave_macro_template_control(close_span : SourceSpan) : Nil
+      @cursor.leave_macro_template_control(close_span)
+    end
+
     def abort_macro_template : Nil
       @cursor.abort_macro_template
     end

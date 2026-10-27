@@ -105,6 +105,11 @@ module AdamasV2
       )
     end
 
+    def valid_macro_template_begin_source?(node : SyntaxNode, body : SyntaxNode) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      index.valid_macro_template_begin_source?(node, body)
+    end
+
     def enclosing_macro_marker_interval(start_byte : Int64, end_byte : Int64) : MacroMarkerSourceInterval?
       index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.enclosing_macro_interval(start_byte, end_byte)

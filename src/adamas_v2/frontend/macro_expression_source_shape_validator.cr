@@ -36,7 +36,7 @@ module AdamasV2
                allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
                  SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateForVariable, SyntaxNodeKind::MacroVar),
                allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf,
-                 SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar))
+                 SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar))
         raise ArgumentError.new("macro syntax nodes cannot carry unrelated metadata")
       end
 
@@ -99,7 +99,7 @@ module AdamasV2
         template_children = children.all? do |child|
           child.kind.in?(SyntaxNodeKind::MacroTemplateText, SyntaxNodeKind::MacroTemplateOutput,
             SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
-            SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar)
+            SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar)
         end
         unless node.children.size == children.size && template_children
           raise ArgumentError.new("MacroTemplateBody contains only ordered template pieces")
@@ -148,6 +148,15 @@ module AdamasV2
                SyntaxNodeExpressionValidator.ordinary_expression_kind?(iterable.kind) && body.kind.macro_template_body? &&
                node.end_span.not_nil!.end_byte == node.span.end_byte && @layout.valid_macro_template_for_source?(node, children)
           raise ArgumentError.new("MacroTemplateFor requires ordered source-authenticated binders, an iterable, body, and closing end")
+        end
+      when SyntaxNodeKind::MacroTemplateBegin
+        body = children.first?
+        unless children.size == 1 && node.children.size == 1 && body && body.kind.macro_template_body? &&
+               node.children.first == body.ref && node.end_span && node.span.start_byte < node.span.end_byte &&
+               body.span.start_byte >= node.span.start_byte && body.span.end_byte <= node.end_span.not_nil!.start_byte &&
+               node.end_span.not_nil!.end_byte == node.span.end_byte &&
+               @layout.valid_macro_template_begin_source?(node, body)
+          raise ArgumentError.new("MacroTemplateBegin requires one source-authenticated body and closing end")
         end
       when SyntaxNodeKind::MacroTemplateElse
         unless children.size == 1 && node.children.size == 1 && node.children.first == children.first.ref &&

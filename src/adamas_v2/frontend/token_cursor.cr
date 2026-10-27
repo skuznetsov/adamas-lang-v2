@@ -243,6 +243,12 @@ module AdamasV2
       @committed = @scan.checkpoint
     end
 
+    def leave_macro_template_control(close_span : SourceSpan) : Nil
+      prepare_checkpoint_transition
+      @scan.leave_macro_template_control(close_span)
+      @committed = @scan.checkpoint
+    end
+
     # Keep typed parser failures intact even if an internal cursor invariant is
     # already damaged while unwinding.
     def abort_macro_template : Nil

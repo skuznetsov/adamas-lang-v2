@@ -76,6 +76,14 @@ module AdamasV2
         with_macro_name_mode do
           node.children.each { |child| walk_source(node_for(child)) }
         end
+      when .macro_template_begin?
+        with_macro_name_mode do
+          node.children.each { |child| walk_source(node_for(child)) }
+        end
+      when .macro_def?
+        # Macro declarations are compile-time templates with their own name
+        # and local-binding scope; they do not mutate the enclosing runtime
+        # binding environment.
       when .proc_literal?
         walk_proc_literal(node)
       when .multi_assign?

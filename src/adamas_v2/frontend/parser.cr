@@ -65,7 +65,11 @@ module AdamasV2
         end
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
-      @macro_declarations = MacroDeclarationParser.new(@session, @expressions, proc_body_statements)
+      macro_templates = MacroTemplateParser.new(@session, @expressions, proc_body_statements)
+      @expressions.macro_template_begin_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
+        macro_templates.parse_standalone_begin(opening, context, expression_context)
+      end
+      @macro_declarations = MacroDeclarationParser.new(@session, @expressions, macro_templates)
       @method_parser = MethodParser.new(@session, @expressions)
       @function_definition_parser = FunctionDefinitionParser.new(
         @session,

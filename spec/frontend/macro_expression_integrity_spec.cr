@@ -108,6 +108,7 @@ private def macro_expression_copy(
   value : String? = node.value,
   call_form : AdamasV2::CallForm? = node.call_form,
   name_span : AdamasV2::SourceSpan? = node.name_span,
+  end_span : AdamasV2::SourceSpan? = node.end_span,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
     node.ref,
@@ -122,7 +123,7 @@ private def macro_expression_copy(
     node.is_struct,
     node.is_abstract,
     node.visibility,
-    node.end_span,
+    end_span,
     node.integer_literal,
     node.block_parameters,
     node.header_span,
@@ -137,6 +138,69 @@ private def macro_expression_tree_nodes_with(
   nodes = tree.nodes
   nodes[replacement.ref.index.to_i32] = replacement
   nodes
+end
+
+private def macro_expression_shifted_byte(byte : Int64, threshold : Int64, delta : Int64) : Int64
+  byte >= threshold ? byte + delta : byte
+end
+
+private def macro_expression_shifted_span(
+  span : AdamasV2::SourceSpan?,
+  revision : AdamasV2::SourceRevision,
+  threshold : Int64,
+  delta : Int64,
+) : AdamasV2::SourceSpan?
+  return nil unless span
+  AdamasV2::SourceSpan.new(
+    revision,
+    macro_expression_shifted_byte(span.not_nil!.start_byte, threshold, delta),
+    macro_expression_shifted_byte(span.not_nil!.end_byte, threshold, delta)
+  )
+end
+
+private def macro_expression_rebase_with_inserted_bytes(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  insertion_offset : Int64,
+  inserted_bytes : Int64,
+) : AdamasV2::SyntaxTree
+  (source.bytesize.to_i64 - tree.revision.bytes.size.to_i64).should eq(inserted_bytes)
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/rebased/#{label}", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "rebased-#{label}")
+  refs = {} of Int32 => AdamasV2::NodeRef
+  tree.nodes.each do |node|
+    refs[node.ref.index.to_i32] = AdamasV2::NodeRef.new(arena, node.ref.index)
+  end
+  nodes = tree.nodes.map do |node|
+    AdamasV2::SyntaxNode.new(
+      refs[node.ref.index.to_i32],
+      node.kind,
+      AdamasV2::SourceSpan.new(
+        revision,
+        macro_expression_shifted_byte(node.span.start_byte, insertion_offset, inserted_bytes),
+        macro_expression_shifted_byte(node.span.end_byte, insertion_offset, inserted_bytes)
+      ),
+      node.name,
+      node.value,
+      node.children.map { |child| refs[child.index.to_i32] },
+      node.call_form,
+      macro_expression_shifted_span(node.name_span, revision, insertion_offset, inserted_bytes),
+      node.path_is_absolute,
+      node.is_struct,
+      node.is_abstract,
+      node.visibility,
+      macro_expression_shifted_span(node.end_span, revision, insertion_offset, inserted_bytes),
+      node.integer_literal,
+      node.block_parameters,
+      macro_expression_shifted_span(node.header_span, revision, insertion_offset, inserted_bytes),
+      node.multi_assignment_layout
+    )
+  end
+  AdamasV2::SyntaxTree.new(revision, arena, refs[tree.root.index.to_i32], nodes)
 end
 
 private def macro_expression_subtree_tree(
@@ -603,5 +667,74 @@ describe "macro expression wrapper source integrity" do
       macro_expression_tree_nodes_with(sibling_tree, swallowed_sibling),
       "wrapper cannot extend across a following sibling"
     )
+  end
+
+  it "source-owns a standalone macro begin body and its exact close marker" do
+    source = "{% begin %}{{ hidden_call() }}\ndef generated_from_template\n  generated_call()\nend\n{% end %}\n1\n"
+    tree = macro_expression_complete!(source, "standalone-macro-begin")
+    begin_node = macro_expression_find!(tree, "MacroTemplateBegin")
+    begin_node.children.size.should eq(1)
+    body = tree.resolve(begin_node.children.first)
+    body.kind.macro_template_body?.should be_true
+    begin_node.span.start_byte.should eq(0_i64)
+    begin_node.span.end_byte.should eq(begin_node.end_span.not_nil!.end_byte)
+    closing_marker_start = source.index("{% end %}").not_nil!.to_i64
+    closing_token = begin_node.end_span.not_nil!
+    closing_token.start_byte.should eq(closing_marker_start + 7)
+    closing_token.end_byte.should eq(closing_marker_start + 9)
+    String.new(tree.revision.bytes[closing_token.start_byte.to_i...closing_token.end_byte.to_i]).should eq("%}")
+    macro_expression_text(tree, body).should contain("def generated_from_template")
+    tree.nodes.any? { |node| node.kind.to_s == "MacroTemplateOutput" }.should be_true
+    tree.nodes.any? do |node|
+      node.kind.in?(AdamasV2::SyntaxNodeKind::FunctionDef, AdamasV2::SyntaxNodeKind::MethodDef) &&
+        node.name == "generated_from_template"
+    end.should be_false
+
+    # A body subtree cannot stand in for its standalone begin/end owner.
+    expect_raises(ArgumentError) do
+      macro_expression_subtree_tree(tree, body, "standalone-begin-body-without-owner")
+    end
+
+    two_blocks = "{% begin %}first{% end %}\n{% begin %}second{% end %}\n1\n"
+    paired_tree = macro_expression_complete!(two_blocks, "standalone-begin-close-donor")
+    begin_nodes = paired_tree.nodes.select { |node| node.kind.to_s == "MacroTemplateBegin" }.sort_by(&.span.start_byte)
+    begin_nodes.size.should eq(2)
+    first = begin_nodes.first
+    second = begin_nodes.last
+    stolen_close = macro_expression_copy(
+      first,
+      span: AdamasV2::SourceSpan.new(paired_tree.revision, first.span.start_byte, second.span.end_byte),
+      end_span: second.end_span
+    )
+    macro_expression_reject_forged_tree(
+      paired_tree,
+      macro_expression_tree_nodes_with(paired_tree, stolen_close),
+      "standalone begin cannot borrow a later sibling's close or hide the intervening body"
+    )
+
+    donor = macro_expression_complete!("{% begin %}raw{% end %}\n1\n", "standalone-begin-source-donor")
+    rebased_positive = macro_expression_rebase_with_inserted_bytes(
+      donor,
+      "{% begin  %}raw{% end %}\n1\n",
+      "standalone-begin-horizontal-header-gap",
+      8_i64,
+      1_i64
+    )
+    macro_expression_find!(rebased_positive, "MacroTemplateBegin").kind.to_s.should eq("MacroTemplateBegin")
+
+    [
+      {"begin-header-expression", "{% begin 1 %}raw{% end %}\n1\n", 8_i64},
+      {"if-control-word", "{% if true %}raw{% end %}\n1\n", 11_i64},
+    ].each do |label, forged_source, insertion_offset|
+      expect_raises(ArgumentError) do
+        macro_expression_rebase_with_inserted_bytes(
+          donor,
+          forged_source,
+          label,
+          insertion_offset,
+          2_i64
+        )
+      end
+    end
   end
 end

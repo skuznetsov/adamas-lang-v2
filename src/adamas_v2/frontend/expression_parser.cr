@@ -138,6 +138,10 @@ module AdamasV2
       )
     end
 
+    def macro_template_begin_parser=(parser : MacroTemplateBeginContinuation) : Nil
+      @macro_expressions.template_begin_parser = parser
+    end
+
     def validated_class_variable_name(token : ParseToken) : String
       unless token.kind.class_variable? && SyntaxSourceLayout.new(@session.revision).valid_class_variable_spelling?(token.value)
         @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a class-variable identifier")

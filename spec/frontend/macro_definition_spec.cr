@@ -162,6 +162,34 @@ describe "macro declarations" do
     (siblings.index(macro_node.ref).not_nil! + 1).should eq(siblings.index(following.ref).not_nil!)
   end
 
+  it "preserves begin controls inside both macro template branches" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "begin-controls-in-template-branches")
+      macro choose(flag)
+        {% if flag %}
+          {% begin %}then{% end %}
+        {% else %}
+          {% begin %}else{% end %}
+        {% end %}
+      end
+    CRYSTAL
+
+    begins = tree.nodes.select { |node| node.kind.to_s == "MacroTemplateBegin" }
+      .sort_by(&.span.start_byte)
+    begins.size.should eq(2)
+    {"{% begin %}then{% end %}", "{% begin %}else{% end %}"}.each_with_index do |expected, index|
+      begin_node = begins[index]
+      macro_definition_node_text(tree, begin_node).should eq(expected)
+      begin_node.children.size.should eq(1)
+      begin_body = tree.resolve(begin_node.children.first)
+      begin_body.kind.to_s.should eq("MacroTemplateBody")
+      body_start = "{% begin %}".bytesize
+      body_end = expected.bytesize - "{% end %}".bytesize
+      macro_definition_node_text(tree, begin_body).should eq(expected[body_start...body_end])
+      begin_node.end_span.should_not be_nil
+      begin_node.end_span.not_nil!.end_byte.should eq(begin_node.span.end_byte)
+    end
+  end
+
   it "does not treat one plain end after a template branch as a shared generated-definition end" do
     macro_definition_rejected!(<<-CRYSTAL, "branch-shared-generated-end")
       module Probe

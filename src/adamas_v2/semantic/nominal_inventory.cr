@@ -395,7 +395,7 @@ module AdamasV2
               record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
               push_children(stack, children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
             end
-          when .macro_def?
+          when .macro_def?, .macro_template_begin?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
@@ -445,7 +445,7 @@ module AdamasV2
           end
         else
           case node.kind
-          when .macro_def?
+          when .macro_def?, .macro_template_begin?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
@@ -505,7 +505,7 @@ module AdamasV2
       @nodes.each do |node|
         next if visited.includes?(node.ref)
         next unless declaration_bearing_or_hook?(node.kind) || !source_inventory_kind_classified?(node.kind)
-        reason = node.kind.macro_def? || node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
+        reason = node.kind.macro_def? || node.kind.macro_template_begin? || node.kind.macro_expression? || node.kind.macro_output_expression? ? ProjectDeclarationUnknownReason::UnexpandedMacro : ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax
         record_unknown(node.ref, reason, nil)
       end
     end
@@ -681,6 +681,7 @@ module AdamasV2
         SyntaxNodeKind::Include,
         SyntaxNodeKind::Extend,
         SyntaxNodeKind::MacroDef,
+        SyntaxNodeKind::MacroTemplateBegin,
         SyntaxNodeKind::Annotation,
         SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::Require,
@@ -830,6 +831,7 @@ module AdamasV2
         SyntaxNodeKind::MultiAssign,
         SyntaxNodeKind::PointerOf,
         SyntaxNodeKind::MacroDef,
+        SyntaxNodeKind::MacroTemplateBegin,
         SyntaxNodeKind::Annotation,
         SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::MacroSignature,
