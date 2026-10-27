@@ -250,6 +250,7 @@ module AdamasV2
     @macro_variables : Array(MacroVariableSourceFact)
     @macro_template_for_facts : Hash(Int32, MacroTemplateForSourceFact)
     @macro_template_for_variables : Hash(Tuple(Int32, Int32), MacroTemplateForVariableSourceFact)
+    @multiplicative_operator_starts : Set(Int64)
     @complete : Bool
 
     def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
@@ -266,6 +267,19 @@ module AdamasV2
       @macro_variables = [] of MacroVariableSourceFact
       @macro_template_for_facts = {} of Int32 => MacroTemplateForSourceFact
       @macro_template_for_variables = {} of Tuple(Int32, Int32) => MacroTemplateForVariableSourceFact
+      # Provisional operator spans narrow scanner demand only; each Call must
+      # still pass the independent source spelling and layout validators.
+      @multiplicative_operator_starts = Set(Int64).new
+      if nodes = macro_nodes
+        nodes.each do |node|
+          name = node.name
+          next unless node.kind.call? && node.call_form.try(&.operator?) == true && name && name.in?("/", "%")
+          next unless span = node.name_span
+          next unless span.end_byte - span.start_byte == name.bytesize.to_i64
+          next if name == "/" && command_regex_candidate_at?(span.start_byte)
+          @multiplicative_operator_starts << span.start_byte
+        end
+      end
       @complete = false
       return unless revision.valid_utf8?
       macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
@@ -292,7 +306,7 @@ module AdamasV2
         common_brace_fat_arrow_tokens_enabled: true,
       )
 
-      while candidate = cursor.consume(context)
+      while candidate = consume_source_candidate(cursor, context)
         if macro_node = macro_definitions[macro_index]?
           if macro_node.span.start_byte < candidate.start_byte.to_i64 ||
              (macro_node.span.start_byte > candidate.start_byte.to_i64 && macro_node.span.start_byte < candidate.finish_byte.to_i64)
@@ -321,6 +335,26 @@ module AdamasV2
                   checkpoint.string_frames.empty? && checkpoint.macro_frames.empty? &&
                   !checkpoint.terminal_string_error? && open_markers.empty?
       build_opening_ancestor_jumps if @complete
+    end
+
+    private def consume_source_candidate(cursor : LexScanCursor, context : LexScanContext) : LexScanCandidate?
+      scan_context = if @multiplicative_operator_starts.includes?(cursor.checkpoint.position.to_i64)
+                       context.with_multiplicative_tokens
+                     else
+                       context
+                     end
+      cursor.consume(scan_context)
+    end
+
+    private def command_regex_candidate_at?(slash_start : Int64) : Bool
+      return false if slash_start <= 0 || slash_start + 1 >= @revision.byte_size
+
+      before = @revision.byte_at(slash_start - 1)
+      after = @revision.byte_at(slash_start + 1)
+      # Tree-seeded operator spans cannot disambiguate Pin's command regex.
+      # Fail closed on its immediate source-byte candidate shape.
+      before.in?(0x00_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8) &&
+        !after.in?(0x00_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
     end
 
     private def record_marker(candidate : LexScanCandidate, kind : LexTokenKind, open_markers : Array(Int32)) : Bool
@@ -428,7 +462,7 @@ module AdamasV2
       elsif opening
         return false
       else
-        separator = cursor.consume(context)
+        separator = consume_source_candidate(cursor, context)
         return false unless separator && separator.event_kind.trivia? && separator.trivia_kind.try(&.newline?) == true
         actual_body_start = separator.finish_byte.to_i64
       end
@@ -452,7 +486,7 @@ module AdamasV2
     ) : LexScanCandidate?
       loop do
         before_candidate = cursor.checkpoint
-        candidate = cursor.consume(context)
+        candidate = consume_source_candidate(cursor, context)
         return nil unless candidate
         if candidate.event_kind.trivia?
           if !allow_newlines && candidate.trivia_kind.try(&.newline?) == true
@@ -476,7 +510,7 @@ module AdamasV2
       formal_start = true
       pending_splat_start : Tuple(Int32, Int32)? = nil
       pending_splat_name_span : Tuple(Int32, Int32)? = nil
-      while candidate = cursor.consume(context)
+      while candidate = consume_source_candidate(cursor, context)
         if candidate.event_kind.interpolation_open?
           if interpolation_depth == 0 && stack.size == 1
             pending_splat_start = nil
@@ -675,7 +709,7 @@ module AdamasV2
       seen_closes = Set(Int32).new
       header_replays = {} of Int32 => MacroTemplateForHeaderReplay
 
-      while candidate = cursor.consume(context)
+      while candidate = consume_source_candidate(cursor, context)
         if frame = frames.last?
           if header = header_replays[frame.open_start]?
             if header.complete?

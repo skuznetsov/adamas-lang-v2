@@ -199,6 +199,41 @@ private def macro_ownership_quoted_variable_claim(
 end
 
 describe "macro declaration source ownership" do
+  it "replays shared multiplicative operators before a later macro declaration" do
+    source_for = ->(expression : String) {
+      "module Probe\n  private def prior\n    #{expression}\n  end\n  macro emit(value)\n    {{value}}\n  end\nend\n"
+    }
+
+    baseline_source = source_for.call("8")
+    baseline_tree = macro_ownership_complete!(baseline_source, "macro-after-baseline-expression")
+    macro_ownership_macro!(baseline_tree)
+
+    {
+      {"spaced-slash", "/", "8 / 2"},
+      {"spaced-modulo", "%", "8 % 2"},
+      {"compact-slash", "/", "8/2"},
+      {"slash-before-space", "/", "8/ 2"},
+    }.each do |label, operator, expression|
+      source = source_for.call(expression)
+      tree = macro_ownership_complete!(source, "macro-after-#{label}")
+
+      operator_call = tree.nodes.find do |node|
+        node.call_form == AdamasV2::CallForm::Operator && node.name == operator
+      end.not_nil!
+      operator_call.span.start_byte.should eq(source.byte_index(expression).not_nil!.to_i64)
+      operator_call.span.end_byte.should eq(operator_call.span.start_byte + expression.bytesize)
+      String.new(source.to_slice[operator_call.span.start_byte.to_i...operator_call.span.end_byte.to_i]).should eq(expression)
+
+      macro_node = macro_ownership_macro!(tree)
+      macro_node.kind.should eq(AdamasV2::SyntaxNodeKind::MacroDef)
+      macro_node.span.start_byte.should eq(source.byte_index("macro emit(value)").not_nil!.to_i64)
+      macro_node.name.should be_nil
+      signature = tree.resolve(macro_node.children[0])
+      signature.name.should eq("emit")
+      signature.name_span.not_nil!.start_byte.should eq(source.byte_index("emit").not_nil!.to_i64)
+    end
+  end
+
   it "rejects dropped or duplicated template intervals" do
     source = "macro intervals(value)\n  literal\n  {{value}}\n  trailing\nend\n"
     tree = macro_ownership_complete!(source, "template-intervals")

@@ -425,6 +425,101 @@ describe "macro expression wrapper source integrity" do
     macro_expression_expect_forged_wrapper_without_openers("no-opener-source")
   end
 
+  it "does not authorize a macro wrapper from regex-literal marker bytes" do
+    source = "/{{ item }}/\n"
+    macro_expression_expect_incomplete_marker_scan(source, "regex-marker-decoy")
+
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/forged/regex-marker-decoy", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "forged-regex-marker-decoy")
+    child_ref = AdamasV2::NodeRef.new(arena, 0_i64)
+    root = AdamasV2::NodeRef.new(arena, 1_i64)
+    child_span = AdamasV2::SourceSpan.new(revision, 4_i64, 8_i64)
+    child = AdamasV2::SyntaxNode.new(
+      child_ref,
+      AdamasV2::SyntaxNodeKind.parse("Var"),
+      child_span,
+      "item",
+      nil,
+      [] of AdamasV2::NodeRef,
+      nil,
+      nil
+    )
+    wrapper = AdamasV2::SyntaxNode.new(
+      root,
+      AdamasV2::SyntaxNodeKind.parse("MacroOutputExpression"),
+      AdamasV2::SourceSpan.new(revision, 1_i64, 11_i64),
+      nil,
+      nil,
+      [child_ref]
+    )
+
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, root, [child, wrapper])
+    end
+  end
+
+  it "does not let candidate division calls seed both regex delimiters" do
+    source = "receiver /{{ item }}/ + 2\n"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/forged/regex-operator-seeds", "root"),
+      source.to_slice
+    )
+    arena = AdamasV2::ArenaId.create(revision, "forged-regex-operator-seeds")
+    refs = (0_i64...7_i64).map { |index| AdamasV2::NodeRef.new(arena, index) }
+    item = AdamasV2::SyntaxNode.new(
+      refs[1], AdamasV2::SyntaxNodeKind::Var, AdamasV2::SourceSpan.new(revision, 13_i64, 17_i64),
+      "item", nil, [] of AdamasV2::NodeRef
+    )
+    wrapper = AdamasV2::SyntaxNode.new(
+      refs[2], AdamasV2::SyntaxNodeKind::MacroOutputExpression,
+      AdamasV2::SourceSpan.new(revision, 10_i64, 20_i64), nil, nil, [refs[1]]
+    )
+    inner_division = AdamasV2::SyntaxNode.new(
+      refs[3], AdamasV2::SyntaxNodeKind::Call, AdamasV2::SourceSpan.new(revision, 0_i64, 20_i64),
+      "/", nil, [refs[0], refs[2]],
+      call_form: AdamasV2::CallForm::Operator,
+      name_span: AdamasV2::SourceSpan.new(revision, 9_i64, 10_i64)
+    )
+    number = AdamasV2::SyntaxNode.new(
+      refs[4], AdamasV2::SyntaxNodeKind::NumberLiteral,
+      AdamasV2::SourceSpan.new(revision, 24_i64, 25_i64), nil, "2", [] of AdamasV2::NodeRef,
+      integer_literal: AdamasV2::IntegerLiteralPayload.new("2", 2_i64, AdamasV2::IntegerLiteralKind::Decimal)
+    )
+    unary_plus = AdamasV2::SyntaxNode.new(
+      refs[5], AdamasV2::SyntaxNodeKind::Call, AdamasV2::SourceSpan.new(revision, 22_i64, 25_i64),
+      "+", nil, [refs[4]], call_form: AdamasV2::CallForm::Operator
+    )
+    outer_division = AdamasV2::SyntaxNode.new(
+      refs[6], AdamasV2::SyntaxNodeKind::Call, AdamasV2::SourceSpan.new(revision, 0_i64, 25_i64),
+      "/", nil, [refs[3], refs[5]],
+      call_form: AdamasV2::CallForm::Operator,
+      name_span: AdamasV2::SourceSpan.new(revision, 20_i64, 21_i64)
+    )
+
+    # Pin parses this source as a receiver call whose RegexLiteral argument is
+    # the receiver of binary + 2. These forged operator Calls try to reinterpret
+    # both regex slashes as division and use the braces inside the regex as a
+    # macro wrapper. Exercise both the ordinary Var span and a forged Var that
+    # absorbs the preceding source space; the scanner must consult that byte
+    # even when the candidate Call claims it as part of the left operand.
+    [{"receiver", 8_i64}, {"receiver ", 9_i64}].each do |variant|
+      receiver = AdamasV2::SyntaxNode.new(
+        refs[0], AdamasV2::SyntaxNodeKind::Var,
+        AdamasV2::SourceSpan.new(revision, 0_i64, variant[1]),
+        variant[0], nil, [] of AdamasV2::NodeRef
+      )
+      error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(
+          revision, arena, refs[6], [receiver, item, wrapper, inner_division, number, unary_plus, outer_division]
+        )
+      end
+      error.message.should eq("macro expression wrapper requires one mode-correct, source-owned body")
+    end
+  end
+
   it "rejects forged wrapper modes, child ownership, source bounds, and metadata" do
     control_tree = macro_expression_complete!("{% item %}\n", "forged-control-donor")
     control = macro_expression_find!(control_tree, "MacroExpression")
