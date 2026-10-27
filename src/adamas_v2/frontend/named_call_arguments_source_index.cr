@@ -366,6 +366,7 @@ module AdamasV2
     PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
     CONTROL_WORDS = {"begin", "break", "case", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "macro", "next", "rescue", "return", "select", "then", "unless", "until", "when", "while", "yield"}
     @revision : SourceRevision
+    @source_bytes : Bytes
     @tokens : Array(NamedCallArgumentsToken)
     @matching_delimiter : Hash(Int32, Int32)
     @declaration_parameter_openings : Set(Int32)
@@ -396,6 +397,10 @@ module AdamasV2
       candidate_nodes : Array(SyntaxNode)? = nil,
       layout : SyntaxSourceLayout? = nil,
     )
+      # SourceRevision#bytes returns a defensive copy. Keep one snapshot for
+      # tokenization and exact symbol-shape checks instead of copying the
+      # entire revision again for each command-call head.
+      @source_bytes = @revision.bytes
       @tokens = [] of NamedCallArgumentsToken
       @matching_delimiter = {} of Int32 => Int32
       @declaration_parameter_openings = Set(Int32).new
@@ -478,9 +483,12 @@ module AdamasV2
         discover_declaration_parameter_openings
         discover_do_body_ranges
         break unless @complete
-        discover_calls
-        break unless @complete
+        # A parenthesized call can contain a command call whose own named
+        # arguments are comma-separated. Discover those spans first so the
+        # parent scan does not claim the nested commas.
         discover_command_calls(candidate_nodes)
+        break unless @complete
+        discover_calls
         break unless @complete
       end
 
@@ -642,7 +650,7 @@ module AdamasV2
           cursor += 1
         elsif byte == 0x23_u8
           separator = true
-          cursor = skip_comment(@revision.bytes, cursor, end_byte)
+          cursor = skip_comment(@source_bytes, cursor, end_byte)
           return false if cursor > end_byte
         elsif byte == 0x2c_u8 && comma_allowed && commas == 0
           commas += 1
@@ -700,7 +708,7 @@ module AdamasV2
     end
 
     private def lex_scope(scope : RevisionLexicalScope) : Bool
-      bytes = @revision.bytes
+      bytes = @source_bytes
       cursor = scope.start_byte
       line_before = scope.root
       atoms_by_start = {} of Int64 => NamedCallArgumentsLexicalAtomFact
@@ -1281,6 +1289,7 @@ module AdamasV2
 
     private def command_argument_start_after?(index : Int32, following : NamedCallArgumentsToken) : Bool
       return true if following.text == "<literal>" || following.text == "("
+      return command_symbol_argument_after?(index, following) if following.text == ":"
 
       if following.identifier && following.text == "pointerof"
         opening = @tokens[index + 2]?
@@ -1299,6 +1308,16 @@ module AdamasV2
       end
 
       false
+    end
+
+    private def command_symbol_argument_after?(index : Int32, colon : NamedCallArgumentsToken) : Bool
+      return false unless colon.end_byte == colon.start_byte + 1
+      name = @tokens[index + 2]?
+      return false unless name && name.identifier && colon.end_byte == name.start_byte
+      return false if colon.start_byte < 0 || colon.start_byte > Int32::MAX.to_i64
+
+      symbol = SymbolLiteralSourceShape.read(@source_bytes, colon.start_byte.to_i32)
+      !!(symbol && symbol[0] == name.text && symbol[1].to_i64 == name.end_byte)
     end
 
     private def command_delimiter_depths : Array(Int32)
@@ -1503,7 +1522,7 @@ module AdamasV2
           cursor = nested_close.not_nil! + 1
           next
         end
-        if token.text == ","
+        if token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           append_named_segment(
             result,
             segment_start,
@@ -1548,7 +1567,7 @@ module AdamasV2
           cursor = nested_close.not_nil! + 1
           next
         end
-        if token.text == ","
+        if token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           if segment_start == cursor
             @complete = false
             return count
@@ -1570,6 +1589,19 @@ module AdamasV2
       count
     end
 
+    private def command_call_owns_comma?(index : Int32, opening_index : Int32, closing_index : Int32) : Bool
+      token = @tokens[index]?
+      return false unless token && token.text == ","
+      opening = @tokens[opening_index]?
+      closing = @tokens[closing_index]?
+      return false unless opening && opening.text == "(" && closing && closing.text == ")"
+
+      @command_calls.any? do |call|
+        opening.end_byte <= call.call_span.start_byte && call.call_span.end_byte <= closing.start_byte &&
+          call.call_span.start_byte < token.start_byte && token.end_byte <= call.call_span.end_byte
+      end
+    end
+
     # A named-argument call may have one final shorthand block after its
     # contiguous named suffix. Record only a top-level final segment whose
     # first token is the lexed adjacent `&.` pair. The ShorthandBlock owner
@@ -1586,7 +1618,7 @@ module AdamasV2
           return nil unless nested_close
           cursor = nested_close.not_nil! + 1
           next
-        elsif token.text == ","
+        elsif token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           return nil if cursor == segment_start
           segment_start = cursor + 1
         end
@@ -1618,7 +1650,7 @@ module AdamasV2
           return nil unless nested_close
           cursor = nested_close.not_nil! + 1
           next
-        elsif token.text == ","
+        elsif token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           return nil if cursor == segment_start
           segment_start = cursor + 1
         end

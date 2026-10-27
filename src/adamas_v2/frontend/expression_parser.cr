@@ -1048,6 +1048,14 @@ module AdamasV2
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?, .double_colon?
+        if token.kind.double_colon?
+          if following = absolute_root_method_name_ahead?
+            # Absolute-root method calls are valid Crystal syntax, but the
+            # current Call representation does not retain their global owner.
+            # Keep them distinct from malformed paths and absolute constants.
+            @session.unsupported(following.span, "absolute-root method calls are outside the expression slice")
+          end
+        end
         path = parse_path("expression", yield_before_multiplicative: true)
         head = @generic_applications.after_path(path, context, expression_parse_context)
         parse_custom_collection_literal_after(head, context, expression_parse_context)
@@ -1175,6 +1183,24 @@ module AdamasV2
         item = @session.current_item
         item.is_a?(ParseRegexOpen)
       end
+    end
+
+    private def absolute_root_method_name_ahead? : ParseToken?
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          unless trivia.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+            return nil
+          end
+          offset += 1
+          next
+        end
+
+        following = item.as?(ParseToken)
+        return following if following.try(&.kind.identifier?) == true
+        return nil
+      end
+      nil
     end
 
     private def parse_custom_collection_literal_after(
@@ -2331,8 +2357,18 @@ module AdamasV2
       allow_parenthesized_argument : Bool = true,
       allow_signed_numeric_argument : Bool = true,
     ) : Bool
+      horizontal_gap = @session.raw_item_at(1).as?(ParseTrivia)
+      return false unless horizontal_gap && horizontal_gap.kind.horizontal_space?
+
+      symbol_start = horizontal_gap.span.end_byte
+      if symbol_start + 1 < @session.revision.byte_size &&
+         @session.revision.byte_at(symbol_start) == ':'.ord.to_u8 &&
+         SymbolLiteralSourceShape.ascii_start_byte?(@session.revision.byte_at(symbol_start + 1))
+        symbol_argument = @session.with_symbol_literals { @session.peek_after_ignored(1) }
+        return true if symbol_argument.as?(ParseToken).try(&.kind.symbol_literal?)
+      end
+
       return false if respect_binding && @session.binding_state(name.value).try(&.bound?)
-      return false unless @session.raw_item_at(1).try(&.as?(ParseTrivia)).try(&.kind.horizontal_space?)
       return true if command_shorthand_argument_ahead?
       return true if command_block_argument_ahead?
 

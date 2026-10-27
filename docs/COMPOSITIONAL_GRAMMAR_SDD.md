@@ -2951,3 +2951,20 @@ and interpolation guards are covered by the [regex specs](../spec/frontend/regex
 [projection spec](../spec/frontend/regex_literal_projection_spec.cr). Pin AST,
 option, escape, delimiter, and interpolation measurements are in the
 [AST/options receipt](</opt/mldata_ssd/adamas-v2/regex-literal-20261027-ast-02/stdout.raw>) and [paired-delimiter/interpolation receipt](</opt/mldata_ssd/adamas-v2/regex-literal-20261027-ast-08/stdout.raw>). Full-suite and capture results are kept in the [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
+
+## Command-form symbol arguments
+
+**Status: implemented and measured.** Shared command-call parsing admits a bare
+ASCII `:identifier` as an ordinary `SymbolLiteral` first argument after
+horizontal separation in root, receiver, and nested calls, including bound,
+initializing, and formal-parameter heads. Existing named suffixes compose, as in
+`check :EOF, limit: 1`; `check:foo` and a newline-separated symbol remain outside
+the command argument. Quoted and operator-shaped symbols remain outside this
+slice.
+
+Valid global calls such as `::raise(...)` remain `Unsupported` with no tree;
+absolute constant `Path`s and malformed `::` forms retain their existing
+routes. The [command-symbol argument spec](../spec/frontend/command_symbol_argument_spec.cr)
+covers source ownership and nested named-argument composition. Rollback reverts
+the command-symbol lookahead, its source-index comma-ownership adjustment and
+global-call guard, and the associated tests.

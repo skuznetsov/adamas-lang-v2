@@ -58,7 +58,7 @@ describe "typed local declarations" do
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
   end
 
-  it "requires horizontal whitespace after the type colon, as Pin does" do
+  it "rejects an unspaced type colon before an assignment" do
     [
       {"value : Int32 = 1", "colon-space-control"},
       {"value :\tInt32 = 1", "colon-tab-control"},
@@ -71,15 +71,16 @@ describe "typed local declarations" do
 
     source = "class TypedLocalSpacingProbe\n  def value\n    value :Int32 = 1\n    value\n  end\nend\n"
     revision, result = typed_local_public_result(source, "missing-post-colon-space")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
     result.tree.should be_nil
+    result.root.should be_nil
     issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    colon_start = source.index(":Int32").not_nil!.to_i64
+    issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    equal_start = source.index("=").not_nil!.to_i64
     range = issue.range.as(AdamasV2::SourceSpan)
-    range.start_byte.should eq(colon_start)
-    range.end_byte.should eq(colon_start + 1)
-    typed_local_text(revision, range).should eq(":")
+    range.start_byte.should eq(equal_start)
+    range.end_byte.should eq(equal_start + 1)
+    typed_local_text(revision, range).should eq("=")
   end
 
   it "admits a source-owned IsAPredicate as a typed-local initializer" do

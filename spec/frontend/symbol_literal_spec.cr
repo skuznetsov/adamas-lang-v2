@@ -220,7 +220,7 @@ describe "symbol literals" do
     symbol_literal_assert_exact_nodes(result, tree, ["ready"])
   end
 
-  it "does not consume the ternary separator as an unspaced symbol false arm" do
+  it "rejects an unspaced symbol command that consumes the ternary separator" do
     source = <<-CRYSTAL
       class SymbolTernaryBoundary
         def value(condition : Bool, value : String)
@@ -230,9 +230,16 @@ describe "symbol literals" do
       CRYSTAL
 
     result = symbol_literal_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
     result.tree.should be_nil
     result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    range = issue.range.as(AdamasV2::SourceSpan)
+    method_end_start = source.index("end").not_nil!.to_i64
+    range.start_byte.should eq(method_end_start)
+    range.end_byte.should eq(method_end_start + 3)
+    symbol_literal_source(result, range).should eq("end")
   end
 
   it "keeps symbol case subjects and when conditions within the public parser" do
