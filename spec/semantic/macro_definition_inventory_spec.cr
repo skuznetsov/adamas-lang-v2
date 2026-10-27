@@ -51,6 +51,9 @@ describe "macro declaration inventory barrier" do
         private macro build(value)
           %buffer
           %buffer{index_probe(0)}
+          {% for byte, i in values %}
+            {{loop_template_call(byte, i)}}
+          {% end %}
           def generated
             generated_call(value)
           end
@@ -81,6 +84,11 @@ describe "macro declaration inventory barrier" do
 
         def visible
           visible_call(1)
+        end
+
+        def macro_for_binder_probes
+          byte
+          i
         end
       CR
       provider = AdamasV2::FileSourceProvider.new(
@@ -124,6 +132,19 @@ describe "macro declaration inventory barrier" do
       bare_macro = macro_nodes.find { |node| tree.resolve(node.children[0]).name == "bare_build" }.not_nil!
       member_macro = macro_nodes.find { |node| tree.resolve(node.children[0]).name == "build_member" }.not_nil!
       container = tree.nodes.find(&.kind.class_def?).not_nil!
+
+      template_for_nodes = tree.nodes.select(&.kind.macro_template_for?)
+      template_for_nodes.size.should eq(1)
+      template_for = template_for_nodes.first
+      template_for.children.size.should eq(4)
+      binders = template_for.children[0, 2].map { |ref| tree.resolve(ref) }
+      binders.map(&.name).should eq(["byte", "i"])
+      binders.each { |binder| binder.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateForVariable) }
+      iterable = tree.resolve(template_for.children[2])
+      iterable.kind.var?.should be_true
+      iterable.name.should eq("values")
+      tree.nodes.any? { |node| node.kind.call? && node.name == "loop_template_call" }.should be_true
+      tree.nodes.select(&.kind.macro_template_for_variable?).size.should eq(2)
 
       macro_vars = tree.nodes.select { |node| node.kind.macro_var? && node.name == "buffer" }
       macro_vars.size.should eq(2)
@@ -170,7 +191,7 @@ describe "macro declaration inventory barrier" do
       member_arg_unknown.lexical_owner.not_nil!.source_ref.node_ref.should eq(container.ref)
 
       event_names = inventory.events.map(&.name)
-      ["MacroContainer", "visible_method", "visible"].each do |name|
+      ["MacroContainer", "visible_method", "visible", "macro_for_binder_probes"].each do |name|
         event_names.should contain(name)
       end
       ["build", "bare_build", "build_member", "generated", "bare_generated", "generated_member"].each do |name|
@@ -182,10 +203,11 @@ describe "macro declaration inventory barrier" do
         call_names.should contain(name)
       end
       ["generated_call", "template_call", "bare_generated_call", "bare_template_call",
-       "generated_member_call", "template_member_call"].each do |name|
+       "generated_member_call", "template_member_call", "loop_template_call", "values"].each do |name|
         call_names.should_not contain(name)
       end
       call_names.should_not contain("index_probe")
+      ["byte", "i"].each { |name| call_names.should contain(name) }
       inventory.unknowns.any? { |item| item.reason == AdamasV2::ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax }.should be_false
       call_names.should contain("member_arg")
     ensure

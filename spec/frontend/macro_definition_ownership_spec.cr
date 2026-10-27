@@ -120,6 +120,11 @@ private def macro_ownership_nodes(tree : AdamasV2::SyntaxTree) : Array(AdamasV2:
   tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroVar }
 end
 
+private def macro_ownership_node_text(tree : AdamasV2::SyntaxTree, node : AdamasV2::SyntaxNode) : String
+  node.span.validate_for!(tree.revision)
+  String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+end
+
 private def macro_ownership_quoted_variable_claim(
   tree : AdamasV2::SyntaxTree,
   source : String,
@@ -438,6 +443,219 @@ describe "macro declaration source ownership" do
           macro_ownership_copy(node, end_span: nil)
         else
           node
+        end
+      end
+    end
+  end
+
+  it "authenticates ordered template-for binders against their complete header slots" do
+    source = <<-CR
+      macro each(values, other)
+        {% for byte, i in values + other %}
+          raw-prefix
+          # byte
+          "byte"
+          {{byte}}
+        {% end %}
+        {% for other in values %}
+          {{other}}
+        {% end %}
+      end
+    CR
+    tree = macro_ownership_complete!(source, "macro-for-binder-ownership")
+    loops = tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateFor }
+      .sort_by(&.span.start_byte)
+    loops.size.should eq(2)
+    first_for = loops.first
+    second_for = loops.last
+    first_for.name.should be_nil
+    first_for.name_span.should be_nil
+    first_for.child_count.should eq(4)
+    first_binder = tree.resolve(first_for.children[0])
+    second_binder = tree.resolve(first_for.children[1])
+    first_binder.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateForVariable)
+    second_binder.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateForVariable)
+    first_binder.name.should eq("byte")
+    second_binder.name.should eq("i")
+    first_binder.span.should eq(first_binder.name_span.not_nil!)
+    second_binder.span.should eq(second_binder.name_span.not_nil!)
+    iterable = tree.resolve(first_for.children[2])
+    iterable.call_form.should eq(AdamasV2::CallForm::Operator)
+    iterable.name.should eq("+")
+    tree.resolve(iterable.children[0]).name.should eq("values")
+    tree.resolve(iterable.children[1]).name.should eq("other")
+    tree.resolve(first_for.children[3]).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-valid-rebase") { |node| node }
+    unchanged_loops = unchanged.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateFor }
+      .sort_by(&.span.start_byte)
+    unchanged_loops.map { |node| node.children.size }.should eq([4, 3])
+
+    original_children = first_for.children
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-omission") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(node, children: original_children[1, original_children.size - 1])
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-reorder") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(node, children: [original_children[1], original_children[0], original_children[2], original_children[3]])
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-duplicate") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(node, children: [original_children[0], original_children[0], original_children[2], original_children[3]])
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-role-swap") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(node, children: [original_children[0], original_children[2], original_children[1], original_children[3]])
+        else
+          node
+        end
+      end
+    end
+
+    body = tree.resolve(first_for.children[3])
+    discarded_prefix = body.children.map { |ref| tree.resolve(ref) }
+      .find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText && macro_ownership_node_text(tree, node).includes?("raw-prefix") }.not_nil!
+    first_output = body.children.map { |ref| tree.resolve(ref) }
+      .find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }.not_nil!
+    shortened_body_span = AdamasV2::SourceSpan.new(tree.revision, first_output.span.start_byte, body.span.end_byte)
+    prefix_omission_error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-body-prefix-omission") do |node|
+        if node.ref == body.ref
+          macro_ownership_copy(
+            node,
+            span: shortened_body_span,
+            children: node.children.reject { |ref| ref == discarded_prefix.ref }
+          )
+        else
+          node
+        end
+      end
+    end
+    prefix_omission_error.message.to_s.downcase.should contain("macrotemplatefor requires ordered source-authenticated")
+
+    discarded_suffix = body.children.map { |ref| tree.resolve(ref) }
+      .find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText && node.span.start_byte >= first_output.span.end_byte }.not_nil!
+    shortened_body_end = first_output.span.end_byte
+    suffix_omission_error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-body-suffix-omission") do |node|
+        if node.ref == body.ref
+          macro_ownership_copy(
+            node,
+            span: AdamasV2::SourceSpan.new(tree.revision, body.span.start_byte, shortened_body_end),
+            children: node.children.reject { |ref| ref == discarded_suffix.ref }
+          )
+        else
+          node
+        end
+      end
+    end
+    suffix_omission_error.message.to_s.downcase.should contain("macrotemplatefor requires ordered source-authenticated")
+
+    iterable_left = tree.resolve(iterable.children[0])
+    iterable_suffix_omission_error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-iterable-suffix-omission") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(
+            node,
+            children: [first_for.children[0], first_for.children[1], iterable_left.ref, first_for.children[3]]
+          )
+        else
+          node
+        end
+      end
+    end
+    iterable_suffix_omission_error.message.to_s.downcase.should contain("macrotemplatefor requires ordered source-authenticated")
+
+    iterable_right = tree.resolve(iterable.children[1])
+    iterable_prefix_omission_error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-iterable-prefix-omission") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(
+            node,
+            children: [first_for.children[0], first_for.children[1], iterable_right.ref, first_for.children[3]]
+          )
+        else
+          node
+        end
+      end
+    end
+    iterable_prefix_omission_error.message.to_s.downcase.should contain("macrotemplatefor requires ordered source-authenticated")
+
+    prefix_span = AdamasV2::SourceSpan.new(
+      tree.revision,
+      first_binder.span.start_byte,
+      first_binder.span.start_byte + "by".bytesize
+    )
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-prefix-truncation") do |node|
+        if node.ref == first_binder.ref
+          macro_ownership_copy(node, span: prefix_span, name: "by", name_span: prefix_span)
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-renamed-metadata") do |node|
+        if node.ref == first_binder.ref
+          macro_ownership_copy(node, name: "other")
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-parent-binder-metadata") do |node|
+        if node.ref == first_for.ref
+          macro_ownership_copy(node, name: "byte", name_span: first_binder.name_span)
+        else
+          node
+        end
+      end
+    end
+
+    first_header = source.index("{% for byte, i in values + other %}").not_nil!
+    second_header = source.index("{% for other in values %}").not_nil!
+    borrowed_tokens = [
+      {"iterable", "values", source.index("values", first_header).not_nil!},
+      {"comment", "byte", source.index("# byte").not_nil! + 2},
+      {"string", "byte", source.index("\"byte\"").not_nil! + 1},
+      {"body-output", "byte", source.index("{{byte}}").not_nil! + 2},
+      {"other-loop", "other", source.index("other", second_header).not_nil!},
+    ]
+
+    borrowed_tokens.each do |label, claimed_name, start|
+      start_byte = start.to_i64
+      claimed_span = AdamasV2::SourceSpan.new(tree.revision, start_byte, start_byte + claimed_name.bytesize)
+      expect_raises(ArgumentError) do
+        SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-for-binder-borrow-#{label}") do |node|
+          if node.ref == first_binder.ref
+            macro_ownership_copy(node, span: claimed_span, name: claimed_name, name_span: claimed_span)
+          else
+            node
+          end
         end
       end
     end

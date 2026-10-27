@@ -59,6 +59,9 @@ describe "MacroDef native guard" do
       macro generated
         %buffer
         %buffer{index_probe(0)}
+        {% for byte, i in values %}
+          {{template_loop_call(byte, i)}}
+        {% end %}
         {{template_call(1)}}
       end
 
@@ -73,6 +76,11 @@ describe "MacroDef native guard" do
     macro_vars.size.should eq(2)
     indexed_macro_var = macro_vars.find { |node| !node.children.empty? }.not_nil!
     tree.resolve(indexed_macro_var.children.first).name.should eq("index_probe")
+    template_for = tree.nodes.find(&.kind.macro_template_for?).not_nil!
+    template_for.children.size.should eq(4)
+    template_for.children[0, 2].map { |ref| tree.resolve(ref).name }.should eq(["byte", "i"])
+    loop_output = tree.nodes.find { |node| node.kind.macro_template_output? && node.span.start_byte > template_for.span.start_byte }.not_nil!
+    tree.resolve(loop_output.children.first).name.should eq("template_loop_call")
     output = tree.nodes.find(&.kind.macro_template_output?).not_nil!
     tree.resolve(output.children.first).kind.call?.should be_true
 

@@ -1,4 +1,5 @@
 require "set"
+require "./macro_template_for_source_fact"
 
 module AdamasV2
   private enum MacroTemplateControlActionKind
@@ -247,6 +248,8 @@ module AdamasV2
     @macro_expression_spans : Array(Tuple(Int64, Int64))
     @macro_signature_star_names : Hash(Tuple(Int32, Int32), Tuple(Int32, Int32))
     @macro_variables : Array(MacroVariableSourceFact)
+    @macro_template_for_facts : Hash(Int32, MacroTemplateForSourceFact)
+    @macro_template_for_variables : Hash(Tuple(Int32, Int32), MacroTemplateForVariableSourceFact)
     @complete : Bool
 
     def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
@@ -261,6 +264,8 @@ module AdamasV2
       @macro_expression_spans = [] of Tuple(Int64, Int64)
       @macro_signature_star_names = {} of Tuple(Int32, Int32) => Tuple(Int32, Int32)
       @macro_variables = [] of MacroVariableSourceFact
+      @macro_template_for_facts = {} of Int32 => MacroTemplateForSourceFact
+      @macro_template_for_variables = {} of Tuple(Int32, Int32) => MacroTemplateForVariableSourceFact
       @complete = false
       return unless revision.valid_utf8?
       macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
@@ -354,6 +359,8 @@ module AdamasV2
       @macro_expression_spans.clear
       @macro_signature_star_names.clear
       @macro_variables.clear
+      @macro_template_for_facts.clear
+      @macro_template_for_variables.clear
       @complete = false
     end
 
@@ -367,9 +374,10 @@ module AdamasV2
 
         expression_refs = if node.kind.macro_var?
                             node.children
+                          elsif node.kind.macro_template_for?
+                            node.children.size >= 2 ? [node.children[node.children.size - 2]] : [] of NodeRef
                           elsif node.kind.in?(SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateOutput,
-                                  SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
-                                  SyntaxNodeKind::MacroTemplateFor)
+                                  SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf)
                             node.children.first?.try { |ref| [ref] } || [] of NodeRef
                           else
                             [] of NodeRef
@@ -665,8 +673,25 @@ module AdamasV2
       frames = [] of MacroTemplateMarkerFrame
       seen_roles = Set(Int32).new
       seen_closes = Set(Int32).new
+      header_replays = {} of Int32 => MacroTemplateForHeaderReplay
 
       while candidate = cursor.consume(context)
+        if frame = frames.last?
+          if header = header_replays[frame.open_start]?
+            if header.complete?
+              if candidate.event_kind.token? && candidate.token_kind.try(&.macro_control_close?) == true
+                fact = header.source_fact(candidate) || return nil
+                return nil unless record_macro_template_for_fact(fact)
+                header_replays.delete(frame.open_start)
+              else
+                return nil unless header.observe_iterable_event(candidate)
+              end
+            else
+              return nil unless header.consume(candidate)
+            end
+          end
+        end
+
         case candidate.event_kind
         when .macro_template_text?
           return nil unless frames.empty?
@@ -674,7 +699,8 @@ module AdamasV2
           state = cursor.checkpoint.macro_template_state
           return nil unless frames.empty? && state && state.controls_empty? &&
                             cursor.checkpoint.macro_frames.empty? && seen_roles.size == roles.size &&
-                            seen_closes.size == closing_actions.size && candidate.start_byte.to_i64 == body.span.end_byte &&
+                            seen_closes.size == closing_actions.size && header_replays.empty? &&
+                            candidate.start_byte.to_i64 == body.span.end_byte &&
                             candidate.finish_byte.to_i64 == macro_node.end_span.try(&.end_byte)
           cursor.leave_macro_template
           return {candidate.start_byte.to_i64, candidate.finish_byte.to_i64}
@@ -713,7 +739,13 @@ module AdamasV2
             end
           elsif frame = frames.last?
             if frame.open_kind.macro_control_open? && frame.first_token_kind.nil?
-              frames[-1] = frame.with_first_token(kind, candidate.token_value || "")
+              token_value = candidate.token_value || ""
+              frames[-1] = frame.with_first_token(kind, token_value)
+              if kind.keyword? && token_value == "for"
+                header = MacroTemplateForHeaderReplay.new(frame.open_start)
+                return nil unless header.consume(candidate)
+                header_replays[frame.open_start] = header
+              end
             end
           end
         when .macro_variable?
@@ -727,6 +759,18 @@ module AdamasV2
         end
       end
       nil
+    end
+
+    private def record_macro_template_for_fact(fact : MacroTemplateForSourceFact) : Bool
+      return false if @macro_template_for_facts.has_key?(fact.open_start)
+      fact.variables.each do |variable|
+        return false if @macro_template_for_variables.has_key?({variable.start_byte, variable.end_byte})
+      end
+      @macro_template_for_facts[fact.open_start] = fact
+      fact.variables.each do |variable|
+        @macro_template_for_variables[{variable.start_byte, variable.end_byte}] = variable
+      end
+      true
     end
 
     private def record_macro_variable_event!(
@@ -885,6 +929,25 @@ module AdamasV2
 
       fact = macro_variable_fact_at(node.span.start_byte.to_i32)
       fact.try(&.validates?(@revision, node, children)) == true
+    end
+
+    def valid_macro_template_for_variable_source?(node : SyntaxNode) : Bool
+      return false unless @complete && node.kind.macro_template_for_variable? &&
+                          node.span.start_byte >= 0 && node.span.end_byte > node.span.start_byte &&
+                          node.span.end_byte <= Int32::MAX
+      fact = @macro_template_for_variables[{node.span.start_byte.to_i32, node.span.end_byte.to_i32}]?
+      fact.try(&.validates?(node)) == true
+    end
+
+    def valid_macro_template_for_source?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      iterable_consumed_end : Int64?,
+    ) : Bool
+      return false unless @complete && node.kind.macro_template_for? && node.span.start_byte >= 0 &&
+                          node.span.start_byte <= Int32::MAX && node.children.size == children.size
+      fact = @macro_template_for_facts[node.span.start_byte.to_i32]?
+      fact.try { |source_fact| source_fact.validates?(node, children, iterable_consumed_end) } == true
     end
 
     def contains_macro_variable?(start_byte : Int64, end_byte : Int64) : Bool

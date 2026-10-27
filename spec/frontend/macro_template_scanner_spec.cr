@@ -115,6 +115,56 @@ module AdamasV2
       end
     end
 
+    it "replays a CRLF line continuation inside a template-for header" do
+      source = "{% for \\\r\nbyte, i in values %}end\n"
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(source, "for-header-continuation")
+
+      opening = cursor.consume(context).not_nil!
+      opening.token_kind.should eq(LexTokenKind::MacroControlOpen)
+      opening.start_byte.should eq(0)
+      opening.finish_byte.should eq(2)
+
+      horizontal = cursor.consume(context).not_nil!
+      horizontal.event_kind.trivia?.should be_true
+      horizontal.trivia_kind.should eq(TriviaKind::HorizontalSpace)
+      horizontal.start_byte.should eq(2)
+      horizontal.finish_byte.should eq(3)
+
+      for_keyword = cursor.consume(context).not_nil!
+      for_keyword.token_kind.should eq(LexTokenKind::Keyword)
+      for_keyword.token_value.should eq("for")
+
+      horizontal = cursor.consume(context).not_nil!
+      horizontal.event_kind.trivia?.should be_true
+      horizontal.trivia_kind.should eq(TriviaKind::HorizontalSpace)
+
+      continuation_start = source.index("\\\r\n").not_nil!.to_i32
+      continuation_finish = continuation_start + 3
+      before = cursor.checkpoint
+      first = cursor.peek(context).not_nil!
+      first.event_kind.trivia?.should be_true
+      first.trivia_kind.should eq(TriviaKind::LineContinuation)
+      first.start_byte.should eq(continuation_start)
+      first.finish_byte.should eq(continuation_finish)
+      cursor.checkpoint.same?(before).should be_true
+
+      cursor.restore(before)
+      replay = cursor.peek(context).not_nil!
+      replay.event_kind.should eq(first.event_kind)
+      replay.trivia_kind.should eq(first.trivia_kind)
+      replay.start_byte.should eq(first.start_byte)
+      replay.finish_byte.should eq(first.finish_byte)
+      consumed = cursor.consume(context).not_nil!
+      consumed.finish_byte.should eq(continuation_finish)
+      cursor.checkpoint.position.should eq(continuation_finish)
+
+      binder = cursor.peek(context).not_nil!
+      binder.token_kind.should eq(LexTokenKind::Identifier)
+      binder.token_value.should eq("byte")
+      binder.start_byte.should eq(continuation_finish)
+      binder.finish_byte.should eq(continuation_finish + "byte".bytesize)
+    end
+
     it "reports the earliest real end even when the authenticated boundary is later" do
       source = "end\nend\n"
       later_end_start = MacroTemplateScannerSpecHelpers.last_end_start(source)

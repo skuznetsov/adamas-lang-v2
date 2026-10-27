@@ -842,6 +842,7 @@ module AdamasV2
         SyntaxNodeKind::MacroTemplateExpression,
         SyntaxNodeKind::MacroTemplateIf,
         SyntaxNodeKind::MacroTemplateFor,
+        SyntaxNodeKind::MacroTemplateForVariable,
         SyntaxNodeKind::MacroTemplateElse,
         SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression

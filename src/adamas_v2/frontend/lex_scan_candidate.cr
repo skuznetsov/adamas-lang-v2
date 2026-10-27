@@ -153,6 +153,7 @@ module AdamasV2
     HorizontalSpace
     Newline
     Comment
+    LineContinuation
   end
 
   enum LexUnsupportedKind

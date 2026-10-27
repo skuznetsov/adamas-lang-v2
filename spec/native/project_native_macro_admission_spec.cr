@@ -265,6 +265,9 @@ describe "native macro admission boundary" do
   it "refuses private root and protected nominal macros before native publication" do
     private_source = <<-CRYSTAL
       private macro private_marker(*values)
+        {% for byte, i in values %}
+          {{template_loop_call(byte, i)}}
+        {% end %}
         %buffer
         %buffer{index_probe(0)}
       end
@@ -278,6 +281,10 @@ describe "native macro admission boundary" do
     macro_vars.size.should eq(2)
     indexed_macro_var = macro_vars.find { |node| !node.children.empty? }.not_nil!
     private_tree.resolve(indexed_macro_var.children.first).name.should eq("index_probe")
+    template_for = private_tree.nodes.find(&.kind.macro_template_for?).not_nil!
+    template_for.children.size.should eq(4)
+    template_for.children[0, 2].map { |ref| private_tree.resolve(ref).name }.should eq(["byte", "i"])
+    private_tree.nodes.any? { |node| node.kind.call? && node.name == "template_loop_call" }.should be_true
     project_native_macro_expect_snapshot_refusal(private_source, "private-root-macro", nil)
 
     project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "protected-nominal-macro", nil)

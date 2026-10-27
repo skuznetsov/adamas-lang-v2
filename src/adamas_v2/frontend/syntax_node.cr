@@ -132,6 +132,7 @@ module AdamasV2
     PointerType
     MacroSplatParameter
     MacroVar
+    MacroTemplateForVariable
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

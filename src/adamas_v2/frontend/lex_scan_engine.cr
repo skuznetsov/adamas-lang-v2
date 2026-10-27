@@ -109,6 +109,19 @@ module AdamasV2
         else
           scan_bare_carriage_return
         end
+      when 0x5c_u8
+        if @use.parser_demand? && @position + 1 < @bytes.size && @bytes[@position + 1] == 0x0a_u8
+          start = @position
+          @position += 2
+          add_trivia(TriviaKind::LineContinuation, start, @position)
+        elsif @use.parser_demand? && @position + 2 < @bytes.size && @bytes[@position + 1] == 0x0d_u8 &&
+              @bytes[@position + 2] == 0x0a_u8
+          start = @position
+          @position += 3
+          add_trivia(TriviaKind::LineContinuation, start, @position)
+        else
+          scan_unsupported(LexUnsupportedKind::Syntax)
+        end
       when 0x23_u8
         if matches_ascii?(@position, "#<loc:")
           scan_unsupported(LexUnsupportedKind::Context)
@@ -458,7 +471,7 @@ module AdamasV2
           add_token(LexTokenKind::RightBrace, "}", start, @position)
           return true
         elsif macro_close_belongs_to_current_host?(macro_frame) && macro_frame.delimiters_empty? &&
-           macro_frame.kind.control? && matches_ascii?(@position, "%}")
+              macro_frame.kind.control? && matches_ascii?(@position, "%}")
           start = @position
           @position += 2
           @macro_frames = @macro_frames.pop

@@ -427,22 +427,36 @@ module AdamasV2
 
     private def parse_template_for_in_scope : NodeRef
       marker = consume_control_marker("for")
-      variable = @session.current_token
-      unless variable && (variable.kind.identifier? || variable.kind.underscore?)
-        item = @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected one template for variable")
+      variables = [] of NodeRef
+      loop do
+        variable = current_macro_for_header_token
+        unless variable && macro_template_for_variable_token?(variable)
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a template for variable")
+        end
+        variable = @session.consume_item.as(ParseToken)
+        variables << @session.append(
+          SyntaxNodeKind::MacroTemplateForVariable,
+          variable.span,
+          name: variable.value,
+          name_span: variable.span
+        )
+
+        following = current_macro_for_header_token
+        if following && following.kind.comma?
+          @session.consume_item
+          next
+        end
+        unless following && following.kind.keyword? && following.value == "in"
+          @session.reject(following ? following.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'in' after template for variables")
+        end
+        @session.consume_item
+        skip_macro_for_header_line_continuations
+        break
       end
-      @session.consume_item
-      following = @session.current_token
-      if following && following.kind.comma?
-        @session.unsupported(following.span, "multiple template for variables are not represented")
-      end
-      unless following && following.value == "in"
-        @session.reject(following ? following.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected 'in' after template for variable")
-      end
-      @session.consume_item
+
       iterable = parse_control_condition
-      expect_control_close!(marker.opening.span)
+      expect_control_close!(marker.opening.span, allow_line_continuation: true)
       @session.push_macro_template_control(LexMacroTemplateControlKind::For)
       body, boundary = parse_template_body(Set{"end"})
       unless boundary.as?(ParseToken)
@@ -452,14 +466,42 @@ module AdamasV2
       ending = consume_control_marker("end")
       ending_close = expect_control_close!(ending.opening.span)
       @session.pop_macro_template_control(LexMacroTemplateControlKind::For)
+      children = variables
+      children << iterable
+      children << body
       @session.append(
         SyntaxNodeKind::MacroTemplateFor,
         @session.source_span(marker.opening.span.start_byte, ending_close.span.end_byte),
-        name: variable.value,
-        name_span: variable.span,
-        children: [iterable, body],
+        children: children,
         end_span: ending_close.span
       )
+    end
+
+    private def macro_template_for_variable_token?(token : ParseToken) : Bool
+      token.kind.in?(LexTokenKind::Identifier, LexTokenKind::Keyword, LexTokenKind::Underscore)
+    end
+
+    private def current_macro_for_header_token : ParseToken?
+      loop do
+        item = @session.current_item
+        case item
+        when ParseTrivia
+          return nil unless item.kind.line_continuation?
+          @session.consume_item
+        when ParseToken
+          return item
+        else
+          return nil
+        end
+      end
+    end
+
+    private def skip_macro_for_header_line_continuations : Nil
+      loop do
+        item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.line_continuation?
+        @session.consume_item
+      end
     end
 
     private def parse_control_condition : NodeRef
@@ -485,16 +527,21 @@ module AdamasV2
       MacroTemplateControlMarker.new(opening, keyword)
     end
 
-    private def expect_control_close!(opening_span : SourceSpan) : ParseToken
-      expect_macro_close!(LexTokenKind::MacroControlClose, opening_span)
+    private def expect_control_close!(opening_span : SourceSpan, allow_line_continuation : Bool = false) : ParseToken
+      expect_macro_close!(LexTokenKind::MacroControlClose, opening_span, allow_line_continuation)
     end
 
-    private def expect_macro_close!(kind : LexTokenKind, opening_span : SourceSpan) : ParseToken
+    private def expect_macro_close!(
+      kind : LexTokenKind,
+      opening_span : SourceSpan,
+      allow_line_continuation : Bool = false,
+    ) : ParseToken
       loop do
         item = @session.current_item
         case item
         when ParseTrivia
-          if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+          if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment) ||
+             (allow_line_continuation && item.kind.line_continuation?)
             @session.consume_item
           else
             @session.unsupported(item.span, "macro control header trivia is outside the parser slice")

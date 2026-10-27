@@ -32,9 +32,9 @@ module AdamasV2
     # existing macro ownership pass after every node shape is known.
     def validate_template!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       unless no_template_metadata?(node, allow_name: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
-               SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar),
+               SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateForVariable, SyntaxNodeKind::MacroVar),
                allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
-                 SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar),
+                 SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateForVariable, SyntaxNodeKind::MacroVar),
                allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf,
                  SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar))
         raise ArgumentError.new("macro syntax nodes cannot carry unrelated metadata")
@@ -77,6 +77,15 @@ module AdamasV2
                node.span.end_byte == name_span.not_nil!.end_byte &&
                valid_macro_splat_parameter_source?(node, name_span.not_nil!, name)
           raise ArgumentError.new("MacroSplatParameter requires one source-authenticated named splat without a default")
+        end
+      when SyntaxNodeKind::MacroTemplateForVariable
+        name = node.name
+        name_span = node.name_span
+        unless name && !name.empty? && name_span && children.empty? && node.children.empty? &&
+               node.span.start_byte == name_span.not_nil!.start_byte &&
+               node.span.end_byte == name_span.not_nil!.end_byte &&
+               @layout.valid_macro_template_for_variable_source?(node)
+          raise ArgumentError.new("MacroTemplateForVariable requires one source-authenticated name token")
         end
       when SyntaxNodeKind::MacroVar
         name = node.name
@@ -128,13 +137,17 @@ module AdamasV2
           raise ArgumentError.new("MacroTemplateIf requires a condition, body, and optional else branch")
         end
       when SyntaxNodeKind::MacroTemplateFor
-        name = node.name
-        name_span = node.name_span
-        unless name && !name.empty? && name_span && node.end_span && children.size == 2 && node.children.size == 2 &&
-               SyntaxNodeExpressionValidator.ordinary_expression_kind?(children[0].kind) &&
-               children[1].kind.macro_template_body? && name_span.not_nil!.start_byte >= node.span.start_byte &&
-               name_span.not_nil!.end_byte <= children[0].span.start_byte && node.end_span.not_nil!.end_byte == node.span.end_byte
-          raise ArgumentError.new("MacroTemplateFor requires one variable, iterable expression, body, and closing end")
+        unless children.size >= 3
+          raise ArgumentError.new("MacroTemplateFor requires at least one binder, an iterable, a body, and closing end")
+        end
+        binder_count = children.size - 2
+        binders_valid = (0...binder_count).all? { |index| children[index].kind.macro_template_for_variable? }
+        iterable = children[binder_count]
+        body = children[binder_count + 1]
+        unless node.children == children.map(&.ref) && node.end_span && binders_valid &&
+               SyntaxNodeExpressionValidator.ordinary_expression_kind?(iterable.kind) && body.kind.macro_template_body? &&
+               node.end_span.not_nil!.end_byte == node.span.end_byte && @layout.valid_macro_template_for_source?(node, children)
+          raise ArgumentError.new("MacroTemplateFor requires ordered source-authenticated binders, an iterable, body, and closing end")
         end
       when SyntaxNodeKind::MacroTemplateElse
         unless children.size == 1 && node.children.size == 1 && node.children.first == children.first.ref &&

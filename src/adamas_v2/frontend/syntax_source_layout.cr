@@ -78,6 +78,33 @@ module AdamasV2
       index.contains_macro_variable?(start_byte, end_byte)
     end
 
+    # Authenticates each MacroTemplateFor binder and the complete ordered
+    # header against the same finished macro-template scanner replay.
+    def valid_macro_template_for_variable_source?(node : SyntaxNode) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      index.valid_macro_template_for_variable_source?(node)
+    end
+
+    def valid_macro_template_for_source?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      return false unless children.size >= 3
+      nodes = @macro_nodes || return false
+      iterable = children[children.size - 2]
+      body = children[children.size - 1]
+      consumed_end = expression_consumed_end(iterable, nodes)
+      return false unless index.valid_macro_template_for_source?(node, children, consumed_end)
+
+      ending = node.end_span || return false
+      index.matching_macro_pair?(
+        body.span.end_byte,
+        body.span.end_byte + 2,
+        ending.start_byte,
+        ending.end_byte,
+        LexTokenKind::MacroControlOpen,
+        LexTokenKind::MacroControlClose,
+      )
+    end
+
     def enclosing_macro_marker_interval(start_byte : Int64, end_byte : Int64) : MacroMarkerSourceInterval?
       index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.enclosing_macro_interval(start_byte, end_byte)

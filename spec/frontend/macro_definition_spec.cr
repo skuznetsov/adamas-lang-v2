@@ -42,6 +42,10 @@ private def macro_definition_parent_with_children!(
   end.not_nil!
 end
 
+private def macro_template_for_source(header : String) : String
+  "macro each(values)\n  {% for#{header} %}\n    {{values}}\n  {% end %}\nend\n"
+end
+
 describe "macro declarations" do
   it "isolates root macro parameters and template variables from the following sibling" do
     tree = macro_definition_complete!(<<-CRYSTAL, "root-macro-scope")
@@ -443,7 +447,7 @@ describe "macro declarations" do
           {% if flag %}
             {{values}}
           {% else %}
-            {% for value in values %}
+            {% for value, index in values %}
               {{value}}
             {% end %}
           {% end %}
@@ -457,11 +461,113 @@ describe "macro declarations" do
     template_if = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateIf).first
     template_if.child_count.should eq(3)
     template_for = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateFor).first
-    template_for.name.should eq("value")
-    template_for.child_count.should eq(2)
-    tree.resolve(template_for.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Var)
-    tree.resolve(template_for.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    template_for.name.should be_nil
+    template_for.name_span.should be_nil
+    template_for.child_count.should eq(4)
+    template_binder = tree.resolve(template_for.children[0])
+    template_binder.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateForVariable)
+    template_binder.name.should eq("value")
+    template_binder.span.should eq(template_binder.name_span.not_nil!)
+    template_binder.name_span.not_nil!.validate_for!(tree.revision)
+    macro_definition_node_text(tree, template_binder).should eq("value")
+    second_binder = tree.resolve(template_for.children[1])
+    second_binder.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateForVariable)
+    second_binder.name.should eq("index")
+    second_binder.span.should eq(second_binder.name_span.not_nil!)
+    macro_definition_node_text(tree, second_binder).should eq("index")
+    iterable = tree.resolve(template_for.children[2])
+    iterable.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    iterable.name.should eq("values")
+    tree.resolve(template_for.children[3]).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
     macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput).size.should eq(2)
+
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    following = tree.nodes.find { |node| node.kind.method_def? && node.name == "after" }.not_nil!
+    siblings = macro_definition_parent_with_children!(tree, [macro_node.ref, following.ref]).children
+    (siblings.index(macro_node.ref).not_nil! + 1).should eq(siblings.index(following.ref).not_nil!)
+  end
+
+  it "preserves exact ordered binder tokens and accepts the pinned header separators" do
+    positives = [
+      {"single", " byte in values", ["byte"]},
+      {"multiple", " byte, i in values", ["byte", "i"]},
+      {"three", " byte, i, value in values", ["byte", "i", "value"]},
+      {"duplicates", " byte, byte in values", ["byte", "byte"]},
+      {"underscore", " _, i in values", ["_", "i"]},
+      {"keywords", " if, in, end, self, true, nil, for in values", ["if", "in", "end", "self", "true", "nil", "for"]},
+      {"suffixes", " byte?, byte! in values", ["byte?", "byte!"]},
+      {"unicode", " café, ítem in values", ["café", "ítem"]},
+      {"horizontal", "\tbyte \t,\ti\tin\tvalues", ["byte", "i"]},
+      {"backslash-lf-after-for", " \\\n  byte, i in values", ["byte", "i"]},
+      {"backslash-crlf-after-for", " \\\r\n  byte, i in values", ["byte", "i"]},
+      {"backslash-lf-after-comma", " byte, \\\n  i in values", ["byte", "i"]},
+      {"backslash-crlf-after-comma", " byte, \\\r\n  i in values", ["byte", "i"]},
+      {"backslash-lf-before-in", " byte, i \\\n in values", ["byte", "i"]},
+      {"backslash-crlf-before-in", " byte, i \\\r\n in values", ["byte", "i"]},
+      {"backslash-lf-after-in", " byte, i in \\\n  values", ["byte", "i"]},
+      {"backslash-crlf-after-in", " byte, i in \\\r\n  values", ["byte", "i"]},
+      {"backslash-lf-before-close", " byte, i in values \\\n", ["byte", "i"]},
+      {"backslash-crlf-before-close", " byte, i in values \\\r\n", ["byte", "i"]},
+      {"comment-lf-before-close", " byte, i in values # note\n", ["byte", "i"]},
+    ]
+
+    positives.each do |label, header, expected_names|
+      source = macro_template_for_source(header)
+      tree = macro_definition_complete!(source, "template-for-#{label}")
+      template_for = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroTemplateFor).first
+      template_for.name.should be_nil
+      template_for.name_span.should be_nil
+      template_for.child_count.should eq(expected_names.size + 2)
+
+      binders = template_for.children[0, expected_names.size].map { |ref| tree.resolve(ref) }
+      binders.map(&.kind).should eq(Array.new(expected_names.size, AdamasV2::SyntaxNodeKind::MacroTemplateForVariable))
+      binders.map { |binder| binder.name.not_nil! }.should eq(expected_names)
+
+      cursor = source.index("{% for").not_nil! + "{% for".bytesize
+      binders.each_with_index do |binder, index|
+        name = expected_names[index]
+        span = binder.name_span.not_nil!
+        binder.span.should eq(span)
+        span.validate_for!(tree.revision)
+        macro_definition_node_text(tree, binder).should eq(name)
+        authored_start = source.byte_index(name, cursor).not_nil!.to_i64
+        span.start_byte.should eq(authored_start)
+        span.end_byte.should eq(authored_start + name.bytesize)
+        cursor = span.end_byte.to_i
+      end
+
+      iterable = tree.resolve(template_for.children[expected_names.size])
+      iterable.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      iterable.name.should eq("values")
+      body = tree.resolve(template_for.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    end
+  end
+
+  it "rejects malformed multi-binder headers and plain newline boundaries" do
+    negatives = [
+      {"missing-comma", " byte i in values"},
+      {"missing-in", " byte, i values"},
+      {"trailing-comma", " byte, i, "},
+      {"uppercase-in", " byte, i IN values"},
+      {"uppercase-binder", " Byte, i in values"},
+      {"uppercase-unicode-binder", " Δ, i in values"},
+      {"newline-after-for", "\n    byte, i in values"},
+      {"comment-newline-after-for", " # comment\n    byte, i in values"},
+      {"newline-after-comma", " byte,\n    i in values"},
+      {"comment-newline-after-comma", " byte, # comment\n    i in values"},
+      {"newline-before-in", " byte, i\n    in values"},
+      {"comment-newline-before-in", " byte, i # comment\n    in values"},
+      {"newline-after-in", " byte, i in\n    values"},
+      {"comment-newline-after-in", " byte, i in # comment\n    values"},
+    ]
+
+    negatives.each do |label, header|
+      result = macro_definition_parse(macro_template_for_source(header), "template-for-#{label}")
+      detail = result.issue.try { |issue| "#{issue.code}: #{issue.message} at #{issue.range.inspect}" }
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{label}: #{detail}"
+      result.tree.should be_nil, label
+    end
   end
 
   it "keeps a close marker inside an embedded line comment from ending the expression" do
