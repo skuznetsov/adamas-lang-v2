@@ -28,12 +28,9 @@ module AdamasV2
         @session.with_brace_call_block_tokens do
           @session.with_nesting(opening.span, "nonempty array literal") do
             parsed = @elements.parse_nonempty(opening, context, expression_parse_context)
-            if token = @session.current_token
-              if token.kind.keyword? && token.value == "of"
-                @typed_suffix.parse(opening, parsed.closing, parsed.children)
-              else
-                ordinary_array_node(opening, parsed)
-              end
+            suffix = @session.peek_after_ignored(0).as?(ParseToken)
+            if suffix && suffix.kind.keyword? && suffix.value == "of"
+              @typed_suffix.parse(opening, parsed.closing, parsed.children)
             else
               ordinary_array_node(opening, parsed)
             end

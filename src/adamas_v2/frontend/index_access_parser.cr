@@ -46,7 +46,7 @@ module AdamasV2
 
     def parse_after(
       receiver : NodeRef,
-      yield_before_floor_division : Bool = false,
+      yield_before_multiplicative : Bool = false,
       shorthand_dot_span : SourceSpan? = nil,
       &parse_index : -> NodeRef
     ) : ParsedIndexAccess?
@@ -130,9 +130,9 @@ module AdamasV2
         end
         @session.consume_item
 
-        yield_to_floor_division = yield_before_floor_division &&
-                                  @session.floor_division_candidate_after?(closing.not_nil!.span.end_byte)
-        suffix = yield_to_floor_division ? nil : @session.current_token
+        yield_to_multiplicative = yield_before_multiplicative &&
+                                  @session.multiplicative_operator_source_candidate_after?(closing.not_nil!.span.end_byte)
+        suffix = yield_to_multiplicative ? nil : @session.current_token
         safe = suffix.try { |token| token.kind.question? && token.span.start_byte == closing.not_nil!.span.end_byte } == true
         # Pin lexes contiguous []? as a single operator, not empty safe brackets.
         # Require whitespace or another separator between the bracket tokens.

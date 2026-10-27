@@ -178,6 +178,65 @@ module AdamasV2
       !@revision.byte_at(operator_start + 2).in?(0x2f_u8, 0x3d_u8)
     end
 
+    # Observe a source-authentic product-tier operator or literal boundary
+    # without demanding it. The expression parser uses this before asking for
+    # a token so the scoped operator context can reclassify its scanner event.
+    def multiplicative_operator_source_candidate_after?(left_end_byte : Int64) : Bool
+      return true if floor_division_candidate_after?(left_end_byte)
+
+      unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
+      return false unless unsupported
+
+      operator_start = unsupported.span.start_byte
+      return false unless @source_layout.skip_horizontal_only(left_end_byte, operator_start) == operator_start
+      return false if operator_start < 0 || operator_start >= @revision.byte_size
+
+      case @revision.byte_at(operator_start)
+      when 0x2f_u8
+        return false unless unsupported.kind.context?
+        return false if operator_start + 1 < @revision.byte_size &&
+                        @revision.byte_at(operator_start + 1).in?(0x2f_u8, 0x3d_u8)
+        true
+      when 0x25_u8
+        return false unless unsupported.kind.context? || unsupported.kind.syntax?
+        !PercentLiteralSourceShape.candidate?(@revision.bytes, operator_start.to_i32)
+      else
+        false
+      end
+    end
+
+    # Resolve the left call form only when Pin's slash lookahead could be a
+    # command Regex. Pending assignment targets are materialized lazily through
+    # the caller so ordinary writes do not publish speculative reads.
+    def multiplicative_operator_candidate_after?(
+      left_end_byte : Int64,
+      left : NodeRef?,
+      &materialize_left : -> NodeRef
+    ) : Bool
+      return false unless multiplicative_operator_source_candidate_after?(left_end_byte)
+
+      unsupported = @cursor.peek_after_ignored(0).as?(ParseUnsupported)
+      return true unless unsupported && unsupported.span.start_byte < @revision.byte_size &&
+                         @revision.byte_at(unsupported.span.start_byte) == 0x2f_u8
+
+      slash_start = unsupported.span.start_byte
+      return true if slash_start + 1 < @revision.byte_size && @revision.byte_at(slash_start + 1) == 0x2f_u8
+      return true unless command_regex_argument_shape_after?(left_end_byte, slash_start)
+
+      left_ref = left || yield
+      !unparenthesized_command_call?(left_ref)
+    end
+
+    private def command_regex_argument_shape_after?(left_end_byte : Int64, slash_start : Int64) : Bool
+      return false unless slash_start > left_end_byte
+
+      following_byte = slash_start + 1
+      return false if following_byte >= @revision.byte_size
+
+      byte = @revision.byte_at(following_byte)
+      !byte.in?(0x00_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
+    end
+
     def nominal_constant_compound_assignment_ahead?(after_byte : Int64) : ParseToken?
       token = @cursor.peek_after_ignored(0).as?(ParseToken)
       return nil unless token && token.kind.compound_assignment?
@@ -217,6 +276,12 @@ module AdamasV2
 
     def with_floor_division_tokens(&block : -> T) : T forall T
       @cursor.with_floor_division_tokens do
+        yield
+      end
+    end
+
+    def with_multiplicative_tokens(&block : -> T) : T forall T
+      @cursor.with_multiplicative_tokens do
         yield
       end
     end

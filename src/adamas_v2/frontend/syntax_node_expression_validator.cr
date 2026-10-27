@@ -693,7 +693,7 @@ module AdamasV2
       end
 
       wrapping_operator = name.in?("&+", "&-")
-      operator = name.in?("+", "-", "*", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "<<", ">>") ||
+      operator = name.in?("+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "<<", ">>") ||
                  name.in?("~", "&+", "&-")
       operator_form = operator && form.operator?
       tilde_receiver_shorthand_form = name == "~" &&
@@ -953,8 +953,9 @@ module AdamasV2
       return false unless name_span.end_byte == name_span.start_byte + 2 &&
                           @layout.span_matches?(name_span, "//") &&
                           name_span.start_byte >= left_end && name_span.end_byte <= right.start_byte
+      return false unless @layout.operator_token_at?(name_span.start_byte, name_span.end_byte, "//")
       return false unless @layout.skip_horizontal_only(left_end, name_span.start_byte) == name_span.start_byte &&
-                          @layout.skip_horizontal_only(name_span.end_byte, right.start_byte) == right.start_byte
+                          @layout.skip_complete_syntax_trivia(name_span.end_byte, right.start_byte) == right.start_byte
 
       # `//=` and `///` are separate lexer spellings. A forged operand span
       # must not hide the continuation byte outside this two-byte token.
@@ -1191,7 +1192,11 @@ module AdamasV2
       return false unless operator_end <= right.span.start_byte
       return false unless @layout.operator_token_at?(operator_start, operator_end, operator)
 
-      right_start = if operator.in?("+", "-", "==", "!=", "<", "<=", ">", ">=")
+      # Percent literal openers have priority over modulo in Pin even when the
+      # shared lexical inventory classifies the leading percent as an operator.
+      return false if operator == "%" && PercentLiteralSourceShape.candidate?(@revision.bytes, operator_start.to_i32)
+
+      right_start = if operator.in?("+", "-", "==", "!=", "<", "<=", ">", ">=", "*", "/", "%")
                       @layout.skip_complete_syntax_trivia(operator_end, right.span.start_byte)
                     else
                       @layout.skip_horizontal_only(operator_end, right.span.start_byte)

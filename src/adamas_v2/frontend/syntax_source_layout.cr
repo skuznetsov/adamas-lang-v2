@@ -332,7 +332,7 @@ module AdamasV2
         return false unless form
 
         if form.operator?
-          return node.name.in?("*", "//") && node.children.size == 2
+          return node.name.in?("*", "/", "//", "%") && node.children.size == 2
         end
 
         return node.children.size == 1 if form.receiver?

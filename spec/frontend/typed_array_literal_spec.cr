@@ -141,6 +141,20 @@ describe "nonempty typed array literal grammar" do
     tree.resolve(typed.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
   end
 
+  it "authenticates typed-array delimiters after a source-owned multiplicative operator" do
+    sources = {
+      {"value = 1 / 2\n[] of Int32\n", "division-before-typed-empty-array"},
+      {"value = 10 % 3\n[] of Int32\n", "modulo-before-typed-empty-array"},
+    }
+    sources.each do |source, label|
+      _revision, result = typed_array_literal_parse(source, label)
+      issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: status=#{result.status}, issue=#{issue}"
+      result.tree.not_nil!.nodes.count(&.kind.array_literal?).should eq(1)
+    end
+  end
+
   it "preserves the measured typed Property initializer shape" do
     source = "class TypedArrayPropertyProbe\n  property values : Array(Int32) = [1, 2] of Int32\nend\n"
     revision, result = typed_array_literal_parse(source, "typed-property-initializer")

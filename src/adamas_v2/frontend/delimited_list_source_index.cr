@@ -1,3 +1,5 @@
+require "set"
+
 module AdamasV2
   # Source-origin cache shared by tuple and nonempty-array validators. It scans
   # once per revision in parser-demand mode and stops at opaque or crossed
@@ -9,13 +11,24 @@ module AdamasV2
     @events_by_start : Hash(Int64, LexScanCandidate)
     @matching_delimiters : Hash(Int64, Int64)
     @delimiter_stack : Array(Tuple(Int64, LexTokenKind))
+    @multiplicative_operator_starts : Set(Int64)
     @stopped : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode))
       @cursor = LexScanCursor.new(@revision, LexScanUse::ParserDemand)
       @events_by_start = {} of Int64 => LexScanCandidate
       @matching_delimiters = {} of Int64 => Int64
       @delimiter_stack = [] of Tuple(Int64, LexTokenKind)
+      # These provisional spans only narrow scanner demand; declaring Calls
+      # must independently pass source spelling/layout validation before the
+      # tree is published.
+      @multiplicative_operator_starts = nodes.each_with_object(Set(Int64).new) do |node, starts|
+        name = node.name
+        next unless node.kind.call? && node.call_form.try(&.operator?) == true && name && name.in?("/", "%")
+        next unless span = node.name_span
+        next unless span.end_byte - span.start_byte == name.bytesize.to_i64
+        starts << span.start_byte
+      end
       @stopped = !@revision.valid_utf8?
     end
 
@@ -162,7 +175,8 @@ module AdamasV2
     private def index_through(finish_byte : Int64) : Nil
       return if @stopped || finish_byte <= 0
       while @cursor.checkpoint.position.to_i64 < finish_byte && @cursor.checkpoint.position < @revision.byte_size
-        context = scanner_context
+        position = @cursor.checkpoint.position.to_i64
+        context = scanner_context(position)
         candidate = @cursor.consume(context)
         break unless candidate
         @events_by_start[candidate.start_byte.to_i64] = candidate
@@ -199,12 +213,13 @@ module AdamasV2
       end
     end
 
-    private def scanner_context : LexScanContext
+    private def scanner_context(position : Int64) : LexScanContext
       LexScanContext.new(
         LexScanDecision::DelimitedListIndex,
         ternary_delimiters_enabled: true,
         brace_call_block_tokens_enabled: true,
         floor_division_tokens_enabled: true,
+        multiplicative_tokens_enabled: @multiplicative_operator_starts.includes?(position),
         symbol_literals_enabled: true,
         common_brace_fat_arrow_tokens_enabled: true,
       )

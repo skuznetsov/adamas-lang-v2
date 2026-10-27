@@ -131,27 +131,32 @@ describe "bounded integer floor-division syntax" do
       {"compound assignment", ["value//=other"]},
       {"malformed member continuation", ["value.//other"]},
       {"newline before operator", ["value", "// other"]},
-      {"newline after operator", ["value //", "other"]},
       {"comment before operator", ["value # comment", "// other"]},
-      {"comment after operator crosses newline", ["value // # comment", "other"]},
-      {"ordinary division remains outside the slice", ["value / other"]},
     ].each do |label, lines|
       result = floor_division_parse(lines)
       result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
       result.tree.should be_nil, label
     end
+
+    [
+      {"newline after operator", ["value //", "other"]},
+      {"comment after operator crosses newline", ["value // # comment", "other"]},
+    ].each do |label, lines|
+      result = floor_division_parse(lines)
+      operator = floor_division_expect_binary!(result)
+      right = floor_division_resolve(result, operator, 1)
+      right.name.should eq("other"), label
+      floor_division_source_text(result, right.span).should eq("other"), label
+    end
   end
 
-  it "refuses comments after the operator at the comment boundary" do
+  it "accepts comment trivia after the operator and binds the following expression as RHS" do
     result = floor_division_parse(["value // # comment", "other"])
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.message.should eq("comment trivia after // is outside the SourceSpan slice")
-    issue.range.should be_a(AdamasV2::SourceSpan)
-    span = issue.range.as(AdamasV2::SourceSpan)
-    span.start_byte.should eq(result.revision.bytes.index('#'.ord.to_u8).not_nil!.to_i64)
-    floor_division_source_text(result, span).should eq("# comment")
+    operator = floor_division_expect_binary!(result)
+    floor_division_resolve(result, operator, 0).name.should eq("value")
+    right = floor_division_resolve(result, operator, 1)
+    right.name.should eq("other")
+    floor_division_source_text(result, right.span).should eq("other")
   end
 
   it "composes a source-owned receiver-shorthand call on the left of floor division" do

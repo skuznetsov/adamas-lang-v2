@@ -92,43 +92,39 @@ module AdamasV2
     private def parse_product_tail(initial : ExpressionValue, context : StatementContext, expression_context : ExpressionParseContext) : ExpressionValue
       expression = initial
       loop do
-        if @session.floor_division_candidate_after?(expression.span(@session).end_byte)
-          operator = @session.with_floor_division_tokens do
-            token = @session.current_token
-            unless token && token.kind.floor_division?
-              @session.unsupported(expression.span(@session), "expected the scoped floor-division token")
-            end
-            @session.consume_item.as(ParseToken)
-          end
-          @session.skip_horizontal_space
-          if trivia = @session.raw_item_at(0).as?(ParseTrivia)
-            if trivia.kind.comment?
-              @session.unsupported(trivia.span, "comment trivia after // is outside the SourceSpan slice")
-            end
-          end
-          ensure_operand_after!(operator)
-          left = @materialize.call(expression, expression_context)
-          @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-          right = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
-          expression = ExpressionValue.node(append_operator_call(operator.value, operator.span, left, right))
-          next
-        end
+        operator = if @session.multiplicative_operator_candidate_after?(
+                        expression.span(@session).end_byte,
+                        expression.materialized_ref
+                      ) do
+                        @materialize.call(expression, expression_context)
+                      end
+                     @session.with_multiplicative_tokens do
+                       token = @session.current_token
+                       unless token && token.kind.in?(LexTokenKind::Division, LexTokenKind::FloorDivision, LexTokenKind::Modulo)
+                         @session.unsupported(expression.span(@session), "expected a scoped multiplicative operator token")
+                       end
+                       @session.consume_item.as(ParseToken)
+                     end
+                   else
+                     token = @session.current_token
+                     break unless token && token.kind.star?
 
-        operator = @session.current_token
-        break unless operator && operator.kind.star?
+                     @session.consume_item.as(ParseToken)
+                   end
 
-        @session.consume_item
-        @session.skip_horizontal_and_comments
+        skip_operator_continuation_trivia!
         ensure_operand_after!(operator)
         left = @materialize.call(expression, expression_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         right = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
-        left_span = @session.span_for(left)
-        right_span = @session.span_for(right)
-        splat_call_receiver = @session.unparenthesized_command_call?(left) || @session.local_variable?(left)
-        if splat_call_receiver && !@session.parenthesized_expression?(left) &&
-           left_span.end_byte < operator.span.start_byte && operator.span.end_byte == right_span.start_byte
-          @session.unsupported(operator.span, "splat argument call syntax is outside the method expression slice")
+        if operator.kind.star?
+          left_span = @session.span_for(left)
+          right_span = @session.span_for(right)
+          splat_call_receiver = @session.unparenthesized_command_call?(left) || @session.local_variable?(left)
+          if splat_call_receiver && !@session.parenthesized_expression?(left) &&
+             left_span.end_byte < operator.span.start_byte && operator.span.end_byte == right_span.start_byte
+            @session.unsupported(operator.span, "splat argument call syntax is outside the method expression slice")
+          end
         end
         expression = ExpressionValue.node(append_operator_call(operator.value, operator.span, left, right))
       end

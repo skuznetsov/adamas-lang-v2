@@ -608,17 +608,31 @@ describe "shared binary operator tiers" do
         )
       end
     end
+  end
 
-    expect_raises(ArgumentError) do
-      binary_operator_tier_rebased_operator_tree(
-        "1 * 2",
-        "*",
-        "1 *\n2",
-        0_i64,
-        2_i64,
-        3_i64,
-        4_i64,
-      )
-    end
+  it "authenticates a rebased multiplication continuation after its operator" do
+    tree = binary_operator_tier_rebased_operator_tree(
+      "1 * 2",
+      "*",
+      "1 *\n2",
+      0_i64,
+      2_i64,
+      3_i64,
+      4_i64,
+    )
+    root = tree.resolve(tree.root)
+    root.call_form.should eq(AdamasV2::CallForm::Operator)
+    root.name.should eq("*")
+    root.span.start_byte.should eq(0_i64)
+    root.span.end_byte.should eq(5_i64)
+    root.name_span.not_nil!.start_byte.should eq(2_i64)
+    root.name_span.not_nil!.end_byte.should eq(3_i64)
+    left, right = root.children.map { |ref| tree.resolve(ref) }
+    left.value.should eq("1")
+    left.span.start_byte.should eq(0_i64)
+    left.span.end_byte.should eq(1_i64)
+    right.value.should eq("2")
+    right.span.start_byte.should eq(4_i64)
+    right.span.end_byte.should eq(5_i64)
   end
 end

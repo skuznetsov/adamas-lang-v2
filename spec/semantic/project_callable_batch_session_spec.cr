@@ -217,7 +217,7 @@ describe "ProjectCallableBatchSession reconciliation" do
   it "blocks wrong primitive children, types, results, and unsupported operators" do
     workspace = ProjectCallableBatchSessionSpecWorkspace.new
     begin
-      workspace.write("1 + 2\n3 * 4\n5 > 1\n9 - 2\n")
+      workspace.write("1 + 2\n3 * 4\n5 > 1\n9 - 2\n10 / 2\n11 % 3\n")
       parsed = callable_batch_capture(workspace)
       snapshot = callable_batch_snapshot(parsed)
       index = AdamasV2::ProjectCallableIndex.from_snapshot(snapshot)
@@ -226,6 +226,8 @@ describe "ProjectCallableBatchSession reconciliation" do
       multiply = callable_batch_operator_site(index, snapshot, "*")
       greater = callable_batch_operator_site(index, snapshot, ">")
       minus = callable_batch_operator_site(index, snapshot, "-")
+      division = callable_batch_operator_site(index, snapshot, "/")
+      modulo = callable_batch_operator_site(index, snapshot, "%")
 
       plus_children = plus.call_children
       session.record_primitive(
@@ -269,18 +271,22 @@ describe "ProjectCallableBatchSession reconciliation" do
         AdamasV2::ProjectCallableScalarType::Bool
       ).should be_a(AdamasV2::ProjectCallableBatchPrimitiveRecorded)
 
-      minus_children = minus.call_children
-      rejected = session.record_primitive(
-        minus,
-        minus_children,
-        [AdamasV2::ProjectCallableScalarType::Int32, AdamasV2::ProjectCallableScalarType::Int32],
-        AdamasV2::ProjectCallableScalarType::Int32
-      )
-      rejected.should be_a(AdamasV2::ProjectCallableBatchPrimitiveRejected)
-      rejected.as(AdamasV2::ProjectCallableBatchPrimitiveRejected).reason.should eq(
-        AdamasV2::ProjectCallableBatchUnknownReason::UnsupportedPrimitiveSite
-      )
-      callable_batch_blockers(session.finish).should eq([minus.invocation.source_ref])
+      unsupported_sites = [minus, division, modulo]
+      unsupported_sites.each do |site|
+        children = site.call_children
+        children.size.should eq(2)
+        rejected = session.record_primitive(
+          site,
+          children,
+          [AdamasV2::ProjectCallableScalarType::Int32, AdamasV2::ProjectCallableScalarType::Int32],
+          AdamasV2::ProjectCallableScalarType::Int32
+        )
+        rejected.should be_a(AdamasV2::ProjectCallableBatchPrimitiveRejected)
+        rejected.as(AdamasV2::ProjectCallableBatchPrimitiveRejected).reason.should eq(
+          AdamasV2::ProjectCallableBatchUnknownReason::UnsupportedPrimitiveSite
+        )
+      end
+      callable_batch_blockers(session.finish).should eq(unsupported_sites.map { |site| site.invocation.source_ref })
     ensure
       workspace.remove
     end

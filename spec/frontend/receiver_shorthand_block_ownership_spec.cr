@@ -613,7 +613,7 @@ describe "independent receiver shorthand owner validation" do
     end
   end
 
-  it "authenticates additive newline continuations and keeps non-additive gaps horizontal" do
+  it "authenticates + and * continuations after operators while rejecting leading *" do
     plus_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) + 0)\n  end\nend\n"
 
     receiver_shorthand_rejects_rebound_gap(plus_source, "+", -1, "plus-before")
@@ -627,7 +627,14 @@ describe "independent receiver shorthand owner validation" do
     plus_rebound.nodes.count(&.kind.shorthand_block?).should eq(1)
 
     multiply_source = "class Owner\n  def work : Int32\n    (@values.map(&.positive?) * 0)\n  end\nend\n"
-    receiver_shorthand_rejects_rebound_gap(multiply_source, "*", 1, "multiply-after")
+    receiver_shorthand_rejects_rebound_gap(multiply_source, "*", -1, "multiply-before")
+    multiply_tree = receiver_shorthand_complete_tree(multiply_source, "multiply-before-continuation")
+    multiply_changed = receiver_shorthand_line_break_gap(multiply_source, "*", 1)
+    multiply_changed_tree = receiver_shorthand_complete_tree(multiply_changed, "multiply-after-continuation")
+    multiply_changed_tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    multiply_rebound = receiver_shorthand_rebound_tree(multiply_tree, multiply_changed)
+    String.new(multiply_rebound.revision.bytes).should eq(multiply_changed)
+    multiply_rebound.nodes.count(&.kind.shorthand_block?).should eq(1)
   end
 
   it "keeps && horizontal before its token and permits the existing newline continuation after it" do

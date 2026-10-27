@@ -84,7 +84,7 @@ describe "source-authenticated floor-division syntax tree" do
     expect_raises(ArgumentError) { floor_division_wire_tree(name_end: 8_i64) }
   end
 
-  it "requires horizontal-only gaps around the operator" do
+  it "requires a same-line gap before // and accepts continuation trivia after it" do
     comment_gap = "left # note\n// right"
     comment_token = comment_gap.index("//").not_nil!.to_i64
     comment_right = comment_gap.index("right").not_nil!.to_i64
@@ -95,9 +95,16 @@ describe "source-authenticated floor-division syntax tree" do
     newline_gap = "left //\nright"
     newline_token = newline_gap.index("//").not_nil!.to_i64
     newline_right = newline_gap.index("right").not_nil!.to_i64
-    expect_raises(ArgumentError) do
-      floor_division_wire_tree(source: newline_gap, name_start: newline_token, right_start: newline_right)
-    end
+    tree = floor_division_wire_tree(source: newline_gap, name_start: newline_token, right_start: newline_right)
+    root = tree.resolve(tree.root)
+    root.name.should eq("//")
+    root.call_form.should eq(AdamasV2::CallForm::Operator)
+    root.name_span.not_nil!.start_byte.should eq(newline_token)
+    root.name_span.not_nil!.end_byte.should eq(newline_token + 2)
+    root.span.end_byte.should eq(newline_gap.bytesize.to_i64)
+    right = tree.resolve(root.children.last)
+    right.span.start_byte.should eq(newline_right)
+    right.span.end_byte.should eq(newline_gap.bytesize.to_i64)
   end
 
   it "rejects slash and assignment continuations outside the exact // token" do

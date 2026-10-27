@@ -645,9 +645,9 @@ module AdamasV2
     def parse_path(
       description : String,
       stop_at_nominal_compound_assignment : Bool = false,
-      yield_before_floor_division : Bool = false,
+      yield_before_multiplicative : Bool = false,
     ) : NodeRef
-      @paths.parse(description, stop_at_nominal_compound_assignment, yield_before_floor_division)
+      @paths.parse(description, stop_at_nominal_compound_assignment, yield_before_multiplicative)
     end
 
     private def parse_annotation_arguments(
@@ -1012,7 +1012,7 @@ module AdamasV2
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
       when .constant?, .double_colon?
-        path = parse_path("expression", yield_before_floor_division: true)
+        path = parse_path("expression", yield_before_multiplicative: true)
         head = @generic_applications.after_path(path, context, expression_parse_context)
         parse_custom_collection_literal_after(head, context, expression_parse_context)
       when .identifier?, .underscore?
@@ -1178,7 +1178,14 @@ module AdamasV2
     ) : ExpressionValue
       expression = initial
       loop do
-        return expression if @session.floor_division_candidate_after?(expression.span(@session).end_byte)
+        if @session.multiplicative_operator_candidate_after?(
+             expression.span(@session).end_byte,
+             expression.materialized_ref
+           ) do
+             materialize_expression_value(expression, expression_parse_context)
+           end
+          return expression
+        end
         consume_receiver_postfix_line_break_before_dot!(expression)
 
         expression_ref = expression.materialized_ref
@@ -1342,6 +1349,21 @@ module AdamasV2
           next
         end
 
+        if @session.multiplicative_operator_source_candidate_after?(name.span.end_byte)
+          receiver_span = @session.span_for(expression_ref)
+          receiver_call = @session.append(
+            SyntaxNodeKind::Call,
+            @session.source_span(receiver_span.start_byte, name.span.end_byte),
+            name: name.value,
+            children: [expression_ref],
+            call_form: CallForm::Receiver,
+            name_span: name.span
+          )
+          if @session.multiplicative_operator_candidate_after?(name.span.end_byte, receiver_call) { receiver_call }
+            return ExpressionValue.node(receiver_call)
+          end
+        end
+
         unless @session.floor_division_candidate_after?(name.span.end_byte)
           if opening = @session.current_token
             if opening.kind.left_paren?
@@ -1416,7 +1438,7 @@ module AdamasV2
     end
 
     private def index_access_value(receiver : NodeRef, access : ParsedIndexAccess) : ExpressionValue
-      unless @session.floor_division_candidate_after?(access.span.end_byte)
+      unless @session.multiplicative_operator_source_candidate_after?(access.span.end_byte)
         if assignment = @session.current_token
           if assignment.kind.assign?
             if receiver_shorthand_marker_on_receiver_spine?(receiver)

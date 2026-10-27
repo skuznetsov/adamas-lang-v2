@@ -35,7 +35,7 @@ module AdamasV2
       @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
                                             PrefixLoopSourceShapeValidator.new(revision, layout, nodes, IfChainSourceIndex.new(revision, nodes))
       @macro_expression_source_shape_validator = MacroExpressionSourceShapeValidator.new(revision, layout, nodes)
-      typed_literal_source_index = TypedLiteralSourceIndex.new(revision)
+      typed_literal_source_index = TypedLiteralSourceIndex.new(revision, nodes)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
       @proc_literal_validator = ProcLiteralShapeValidator.new(revision, nodes)
@@ -50,7 +50,7 @@ module AdamasV2
       @ternary_validator = TernaryShapeValidator.new(revision, layout, nodes)
       @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
-      delimited_list_source_index = DelimitedListSourceIndex.new(revision)
+      delimited_list_source_index = DelimitedListSourceIndex.new(revision, nodes)
       @typeof_source_validator = TypeOfSourceValidator.new(revision, delimited_list_source_index, layout, nodes)
       @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)

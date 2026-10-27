@@ -2,7 +2,7 @@
 
 This document records the shared grammar contracts and their measured limits.
 The [feature inventory](../FEATURES.md) summarizes the current capabilities;
-the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26) records
+the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27) records
 the latest full-suite and source-capture results. Parser admission alone does
 not establish semantic/native support, full Crystal compatibility, or S0–S3
 bootstrap.
@@ -11,6 +11,30 @@ The initial comparison-fold extraction and its superseded scalar/nominal
 caller contracts remain in Git at `14ea864`. Their historical run receipts
 remain under `/opt/mldata_ssd/adamas-v2/repro-test-runner-20261019-01/`.
 The common ordinary-expression contract below supersedes that pilot.
+
+## Shared multiplicative operators
+
+**Status: VERIFIED within the shared syntax contract.** Binary `/` and `%` join
+`*` and `//` in the existing left-associative product tier across shared
+ordinary-expression owners. Operator Calls retain ordered operands and exact
+name spans. All four operators admit LF, CRLF, and comment continuation after
+the operator; a newline before it remains a statement boundary.
+
+Scoped parser-demand scanning preserves `/=`, `//=`, and `%=`. The Parser
+distinguishes bound values from command-regex arguments and leaves unsupported
+regex and percent literals without a tree. Array suffix lookahead leaves an
+unrelated operator for the enclosing expression tier. Delimiter and typed
+literal indexes enable `/` and `%` only at candidate Operator Call spans; those
+Calls must also pass source validation before publication. These structural
+checks do not independently prove local-variable versus command binding.
+Semantic/native consumers retain their narrower admission contracts.
+
+The [operator regression](../spec/frontend/common_multiplicative_operators_spec.cr)
+covers precedence, shared owners, literal roles, exact spans, array operands,
+and context restoration. Refresh that spec, the unfiltered pinned suite, and
+the source capture after changing these paths; every prior `Complete` unit
+must remain `Complete`. Results live only in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
+Rollback removes the shared scanner/parser/validator integration together.
 
 ## Statement-sequence grammar migration
 

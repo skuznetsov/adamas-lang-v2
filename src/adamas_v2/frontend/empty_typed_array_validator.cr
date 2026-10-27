@@ -140,16 +140,24 @@ module AdamasV2
     @type_syntax_context : LexScanContext
     @lexical_roles : EmptyTypedArrayLexicalRoles
     @string_scopes : Array(TypedLiteralStringScope)
+    @multiplicative_operator_starts : Set(Int64)
     @stopped : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode) = [] of SyntaxNode)
       @bytes = @revision.bytes
       @open_brackets = Set(Int64).new
       @open_braces = Set(Int64).new
       @lexical_roles = EmptyTypedArrayLexicalRoles.new
       @string_scopes = [] of TypedLiteralStringScope
+      @multiplicative_operator_starts = nodes.each_with_object(Set(Int64).new) do |node, starts|
+        name = node.name
+        next unless node.kind.call? && node.call_form.try(&.operator?) == true && name && name.in?("/", "%")
+        next unless span = node.name_span
+        next unless span.end_byte - span.start_byte == name.bytesize.to_i64
+        starts << span.start_byte
+      end
       @stopped = !@revision.valid_utf8?
-      @cursor = LexScanCursor.new(@revision) unless @stopped
+      @cursor = LexScanCursor.new(@revision, LexScanUse::ParserDemand) unless @stopped
 
       # These contexts recognize lexical provenance only; parser grammar and
       # the array shape/owner checks still control admission.
@@ -314,11 +322,12 @@ module AdamasV2
 
     private def scan_context_at(position : Int32) : LexScanContext
       byte = @bytes[position]
-      if byte == 0x7c_u8 && !pipe_is_compound_at?(position)
-        @type_syntax_context
-      else
-        @ordinary_context
-      end
+      context = if byte == 0x7c_u8 && !pipe_is_compound_at?(position)
+                  @type_syntax_context
+                else
+                  @ordinary_context
+                end
+      @multiplicative_operator_starts.includes?(position.to_i64) ? context.with_multiplicative_tokens : context
     end
 
     private def pipe_is_compound_at?(position : Int32) : Bool
@@ -343,7 +352,7 @@ module AdamasV2
         return !@lexical_roles.source_colon_allowed?
       end
 
-      return true if byte.in?(0x25_u8, 0x5c_u8, 0x60_u8)
+      return true if (byte == 0x25_u8 && !@multiplicative_operator_starts.includes?(position.to_i64)) || byte.in?(0x5c_u8, 0x60_u8)
       return false unless byte == 0x3c_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x3c_u8
       shift_operand = position + 2
       shift_operand >= @bytes.size || !@bytes[shift_operand].in?(0x20_u8, 0x09_u8)

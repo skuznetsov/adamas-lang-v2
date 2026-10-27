@@ -346,12 +346,30 @@ describe "nominal arithmetic expressions" do
     continued_tree.resolve(continued_root.children.last).value.should eq("2")
     nominal_arithmetic_source_text(continued_addition, continued_root.name_span.not_nil!).should eq("+")
 
-    ["1 / 2", "1 % 2", "1 *\n2", "1."].each do |expression|
+    {
+      {"1 / 2", "/"},
+      {"1 % 2", "%"},
+      {"1 *\n2", "*"},
+    }.each do |expression, operator|
       source = "class Arithmetic\n  def value\n    #{expression}\n  end\nend\n"
       result = nominal_arithmetic_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), expression
-      result.tree.should be_nil, expression
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      call = nominal_arithmetic_method_expression(result)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.call_form.should eq(AdamasV2::CallForm::Operator)
+      call.name.should eq(operator)
+      call.children.size.should eq(2)
+      nominal_arithmetic_source_text(result, call.span).should eq(expression)
+      nominal_arithmetic_source_text(result, call.name_span.not_nil!).should eq(operator)
+      operands = call.children.map { |ref| tree.resolve(ref) }
+      nominal_arithmetic_source_text(result, operands.first.span).should eq("1")
+      nominal_arithmetic_source_text(result, operands.last.span).should eq("2")
     end
+
+    unsupported_float = nominal_arithmetic_result("class Arithmetic\n  def value\n    1.\n  end\nend\n")
+    unsupported_float.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    unsupported_float.tree.should be_nil
 
     numeric_nil_predicate = nominal_arithmetic_result("class Arithmetic\n  def value\n    2.nil?\n  end\nend\n")
     numeric_nil_predicate.status.should eq(AdamasV2::ParseStatus::Unsupported)

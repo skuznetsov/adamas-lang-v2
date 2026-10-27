@@ -69,6 +69,8 @@ module AdamasV2
     WrappingMinus
     AnnotationOpen
     TripleEqual
+    Division
+    Modulo
 
     def compound_assignment? : Bool
       self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)
@@ -123,6 +125,27 @@ module AdamasV2
         index += 1
       end
       true
+    end
+  end
+
+  # Crystal gives percent literals priority over modulo whenever the source
+  # begins one of the pinned delimiter forms. The scanner keeps these forms
+  # explicitly Unsupported until their literal grammar is admitted.
+  private module PercentLiteralSourceShape
+    def self.candidate?(bytes : Bytes, position : Int32) : Bool
+      return false if position < 0 || position >= bytes.size || bytes[position] != 0x25_u8
+      return false if position + 1 >= bytes.size
+
+      next_byte = bytes[position + 1]
+      return true if opener?(next_byte)
+      return false unless next_byte.in?(0x69_u8, 0x72_u8, 0x77_u8, 0x57_u8, 0x78_u8, 0x71_u8, 0x51_u8)
+      return false if position + 2 >= bytes.size
+
+      opener?(bytes[position + 2])
+    end
+
+    private def self.opener?(byte : UInt8) : Bool
+      byte.in?(0x28_u8, 0x3c_u8, 0x5b_u8, 0x7b_u8, 0x7c_u8)
     end
   end
 
@@ -303,6 +326,7 @@ module AdamasV2
     getter ternary_delimiters_enabled : Bool
     getter brace_call_block_tokens_enabled : Bool
     getter floor_division_tokens_enabled : Bool
+    getter multiplicative_tokens_enabled : Bool
     getter symbol_literals_enabled : Bool
     getter common_brace_fat_arrow_tokens_enabled : Bool
 
@@ -311,6 +335,7 @@ module AdamasV2
       @ternary_delimiters_enabled : Bool = false,
       @brace_call_block_tokens_enabled : Bool = false,
       @floor_division_tokens_enabled : Bool = false,
+      @multiplicative_tokens_enabled : Bool = false,
       @symbol_literals_enabled : Bool = false,
       @common_brace_fat_arrow_tokens_enabled : Bool = false,
     )
@@ -328,6 +353,10 @@ module AdamasV2
       @floor_division_tokens_enabled
     end
 
+    def multiplicative_tokens_enabled? : Bool
+      @multiplicative_tokens_enabled
+    end
+
     def symbol_literals_enabled? : Bool
       @symbol_literals_enabled
     end
@@ -341,27 +370,31 @@ module AdamasV2
     end
 
     def with_base_decision(decision : LexScanDecision) : self
-      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_ternary_delimiters(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_brace_call_block_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_floor_division_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+    end
+
+    def with_multiplicative_tokens(enabled : Bool = true) : self
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_symbol_literals(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, enabled, @common_brace_fat_arrow_tokens_enabled)
     end
 
     def with_common_brace_fat_arrow_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @symbol_literals_enabled, enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, enabled)
     end
 
     def ==(other : self) : Bool
@@ -369,6 +402,7 @@ module AdamasV2
         @ternary_delimiters_enabled == other.ternary_delimiters_enabled &&
         @brace_call_block_tokens_enabled == other.brace_call_block_tokens_enabled &&
         @floor_division_tokens_enabled == other.floor_division_tokens_enabled &&
+        @multiplicative_tokens_enabled == other.multiplicative_tokens_enabled &&
         @symbol_literals_enabled == other.symbol_literals_enabled &&
         @common_brace_fat_arrow_tokens_enabled == other.common_brace_fat_arrow_tokens_enabled
     end

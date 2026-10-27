@@ -1804,8 +1804,21 @@ describe AdamasV2::Parser do
     addition_tree.resolve(addition.children.last).value.should eq("2")
     parser_span_text(addition.name_span.not_nil!, continued_addition.revision).should eq("+")
 
+    continued_multiplication = parser_slice_result("1 *\n2")
+    continued_multiplication.status.should eq(AdamasV2::ParseStatus::Complete), continued_multiplication.issue.try(&.message)
+    multiplication_tree = continued_multiplication.tree.not_nil!
+    multiplication = multiplication_tree.resolve(multiplication_tree.root)
+    multiplication.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    multiplication.call_form.should eq(AdamasV2::CallForm::Operator)
+    multiplication.name.should eq("*")
+    multiplication.children.size.should eq(2)
+    multiplication_tree.resolve(multiplication.children.first).value.should eq("1")
+    multiplication_tree.resolve(multiplication.children.last).value.should eq("2")
+    parser_span_text(multiplication.name_span.not_nil!, continued_multiplication.revision).should eq("*")
+    parser_span_text(multiplication.span, continued_multiplication.revision).should eq("1 *\n2")
+
     {
-      "(1; 2)", "(1\n2)", "1 *\n2",
+      "(1; 2)", "(1\n2)",
       "2 ** 3", "1 === 1",
     }.each do |source|
       result = parser_slice_result(source)

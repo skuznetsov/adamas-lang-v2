@@ -176,6 +176,12 @@ module AdamasV2
       end
     end
 
+    def with_multiplicative_tokens(&block : -> T) : T forall T
+      with_context(@context.with_multiplicative_tokens) do
+        yield
+      end
+    end
+
     def with_symbol_literals(&block : -> T) : T forall T
       with_context(@context.with_symbol_literals) do
         yield

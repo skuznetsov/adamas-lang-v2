@@ -70,15 +70,15 @@ private def floor_division_native_no_artifacts(workspace : FloorDivisionNativeWo
 end
 
 describe AdamasV2::NativeSliceCompiler do
-  it "refuses native lowering for a parsed floor-division call at its exact source span" do
+  it "refuses native lowering for parsed division operators outside the scalar slice at exact spans" do
     workspace = FloorDivisionNativeWorkspace.new
     begin
-      {"2_i64", "2_u64"}.each_with_index do |literal, index|
+      { {"//", "2_i64"}, {"//", "2_u64"}, {"/", "2"}, {"%", "3"} }.each_with_index do |(operator, literal), index|
         output = workspace.absolute("floor-division-output-#{index}")
         source = <<-CRYSTAL
           class FloorDivisionNativeProbe
             def self.answer : Int32
-              8 // #{literal}
+              8 #{operator} #{literal}
             end
           end
           FloorDivisionNativeProbe.answer()
@@ -88,11 +88,13 @@ describe AdamasV2::NativeSliceCompiler do
         parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
 
         tree = parsed.tree.not_nil!
-        call = tree.nodes.find { |node| node.kind.call? && node.name == "//" }.not_nil!
+        call = tree.nodes.find { |node| node.kind.call? && node.name == operator }.not_nil!
         call.call_form.should eq(AdamasV2::CallForm::Operator)
         call.children.size.should eq(2)
+        name_span = call.name_span.not_nil!
+        String.new(revision.bytes[name_span.start_byte.to_i...name_span.end_byte.to_i]).should eq(operator)
         text = String.new(revision.bytes[call.span.start_byte.to_i...call.span.end_byte.to_i])
-        text.should eq("8 // #{literal}")
+        text.should eq("8 #{operator} #{literal}")
 
         result = AdamasV2::NativeSliceCompiler.new(FLOOR_DIVISION_NATIVE_MANIFEST).compile(
           revision,

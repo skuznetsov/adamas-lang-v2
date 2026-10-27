@@ -9,7 +9,7 @@ module AdamasV2
     def parse(
       description : String,
       stop_at_nominal_compound_assignment : Bool = false,
-      yield_before_floor_division : Bool = false,
+      yield_before_multiplicative : Bool = false,
     ) : NodeRef
       @session.skip_horizontal_and_comments
       first = @session.current_item
@@ -46,7 +46,10 @@ module AdamasV2
           break
         end
 
-        if yield_before_floor_division && @session.floor_division_candidate_after?(@session.span_for(segments.last).end_byte)
+        if yield_before_multiplicative && @session.multiplicative_operator_candidate_after?(
+             @session.span_for(segments.last).end_byte,
+             segments.last
+           ) { segments.last }
           break
         end
 
