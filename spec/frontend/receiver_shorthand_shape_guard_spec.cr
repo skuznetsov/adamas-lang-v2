@@ -613,30 +613,43 @@ describe "receiver shorthand immutable shape guards" do
     end
   end
 
-  it "authenticates the direct-call name before publishing a shorthand form" do
-    source = "class DirectOwner\n  def call : Bool\n    apply(1, &.positive?)\n  end\nend\n"
-    result = receiver_shorthand_shape_parse(source, "direct-call-name")
-    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
-    tree = result.tree.not_nil!
-    call = receiver_shorthand_shape_assert_call!(
-      tree,
-      source,
+  it "authenticates shorthand names for ordinary calls and super" do
+    apply_source = "class DirectOwner\n  def call : Bool\n    apply(1, &.positive?)\n  end\nend\n"
+    apply_result = receiver_shorthand_shape_parse(apply_source, "direct-call-name")
+    apply_result.status.should eq(AdamasV2::ParseStatus::Complete), apply_result.issue.try(&.message)
+    apply_tree = apply_result.tree.not_nil!
+    apply_call = receiver_shorthand_shape_assert_call!(
+      apply_tree,
+      apply_source,
       "apply(1, &.positive?)",
       AdamasV2::CallForm::ParenthesizedDirectShorthand,
       "apply"
     )
-    receiver_shorthand_shape_rehome(tree, source, "direct-call-name-control", call.ref)
+    receiver_shorthand_shape_rehome(apply_tree, apply_source, "direct-call-name-control", apply_call.ref)
 
-    forged_source = source.sub("apply", "super")
-    forged_source.should_not eq(source)
-    forged_source.bytesize.should eq(source.bytesize)
-    forged_parse = receiver_shorthand_shape_parse(forged_source, "direct-super-source")
-    forged_parse.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    forged_parse.tree.should be_nil
-    forged_parse.root.should be_nil
+    super_source = apply_source.sub("apply", "super")
+    super_source.should_not eq(apply_source)
+    super_source.bytesize.should eq(apply_source.bytesize)
+    super_result = receiver_shorthand_shape_parse(super_source, "direct-super-source")
+    super_result.status.should eq(AdamasV2::ParseStatus::Complete), super_result.issue.try(&.message)
+    super_tree = super_result.tree.not_nil!
+    super_call = receiver_shorthand_shape_assert_call!(
+      super_tree,
+      super_source,
+      "super(1, &.positive?)",
+      AdamasV2::CallForm::ParenthesizedDirectShorthand,
+      "super"
+    )
+    receiver_shorthand_shape_rehome(super_tree, super_source, "direct-super-name-control", super_call.ref)
 
+    # An unchanged ordinary-call tree cannot claim source spelling `super`.
     expect_raises(ArgumentError) do
-      receiver_shorthand_shape_rehome(tree, forged_source, "direct-super-name-forgery", call.ref, :super_name)
+      receiver_shorthand_shape_rehome(apply_tree, super_source, "apply-tree-over-super-source", apply_call.ref)
+    end
+
+    # Retagging a call node cannot claim the source spelling `apply`.
+    expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(apply_tree, apply_source, "super-name-over-apply-source", apply_call.ref, :super_name)
     end
   end
 

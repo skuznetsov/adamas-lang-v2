@@ -346,6 +346,14 @@ module AdamasV2
     end
 
     private def lower_call(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
+      if syntax_node.name == "super" && syntax_node.receiver_argument_children.nil?
+        fail_lowering(
+          NativeDiagnosticCode::UnsupportedSyntax,
+          "direct super calls are outside the native scalar lowering slice",
+          syntax_node.span
+        )
+      end
+
       if syntax_node.children.any? { |child| syntax_tree.resolve(child).kind.block_argument? }
         fail_lowering(
           NativeDiagnosticCode::UnsupportedSyntax,
@@ -360,13 +368,6 @@ module AdamasV2
         end
       end
 
-      if syntax_node.name == "super" && syntax_node.call_form.try(&.parenthesized_direct?) == true
-        fail_lowering(
-          NativeDiagnosticCode::UnsupportedSyntax,
-          "super calls are outside the native scalar lowering slice",
-          syntax_node.span
-        )
-      end
       if @nominal_method_reservation
         if budget = @budget
           child_count = syntax_node.child_count

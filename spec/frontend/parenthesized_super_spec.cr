@@ -94,7 +94,7 @@ describe "parenthesized super direct statements" do
         end
 
         def positional
-          super (1, 2,)
+          super(1, 2,)
         end
       end
       CRYSTAL
@@ -112,7 +112,60 @@ describe "parenthesized super direct statements" do
     positional.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
     positional.children.size.should eq(2)
     positional.children.map { |ref| tree.resolve(ref).value.not_nil! }.should eq(["1", "2"])
-    positional.span.end_byte.should eq(source.index("super (1, 2,)").not_nil!.to_i64 + "super (1, 2,)".bytesize)
+    positional.span.end_byte.should eq(source.index("super(1, 2,)").not_nil!.to_i64 + "super(1, 2,)".bytesize)
+  end
+
+  it "keeps a spaced grouped super operand in command-call form" do
+    source = "class Parent\n  def f\n    super (1)\n  end\nend\n"
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+    call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    call.children.size.should eq(1)
+    grouped = tree.resolve(call.children.first)
+    grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+    parenthesized_super_text(result.revision, grouped.span).should eq("(1)")
+    parenthesized_super_text(result.revision, call.span).should eq("super (1)")
+  end
+
+  it "keeps empty or comma-list spaced operands tree-free" do
+    sources = [
+      {"class Parent\n  def f\n    super ()\n  end\nend\n", "empty grouped operand"},
+      {"class Parent\n  def f\n    super (1, 2,)\n  end\nend\n", "comma-list grouped operand"},
+    ]
+    sources.each do |test_case|
+      result = parenthesized_super_parse(test_case[0])
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), test_case[1]
+      result.tree.should be_nil
+    end
+  end
+
+  it "keeps a newline or comment before grouped syntax as a separate expression" do
+    sources = [
+      "class Parent < Base\n  def f\n    super\n    (1)\n  end\nend\n",
+      "class Parent < Base\n  def f\n    super # comment\n    (1)\n  end\nend\n",
+    ]
+    sources.each do |source|
+      result = parenthesized_super_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      method = tree.nodes.find! { |node| node.kind.method_def? && node.name == "f" }
+      body = tree.resolve(method.children.last)
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+      body.children.size.should eq(1)
+      expressions = tree.resolve(body.children.first)
+      expressions.kind.should eq(AdamasV2::SyntaxNodeKind::Expressions)
+      expressions.children.size.should eq(2)
+      call = tree.resolve(expressions.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.name.should eq("super")
+      call.call_form.should eq(AdamasV2::CallForm::Implicit)
+      grouped = tree.resolve(expressions.children.last)
+      grouped.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
+      parenthesized_super_text(result.revision, grouped.span).should eq("(1)")
+    end
   end
 
   it "accepts repeated LexItem-style constructor forwarding in one nominal owner" do
@@ -274,6 +327,240 @@ describe "parenthesized super direct statements" do
     operand.span.end_byte.should eq(marker_start + "&handler".bytesize)
   end
 
+  it "parses bare, nested, and command super forms through the common Call grammar" do
+    source = <<-CRYSTAL
+      class Child < Parent
+        def forward
+          super
+        end
+
+        def nested(value)
+          result = outer(super(value))
+          result
+        end
+
+        def command(value)
+          super value
+        end
+      end
+      CRYSTAL
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    calls = tree.nodes.select { |node| node.kind.call? && node.name == "super" }
+    calls.size.should eq(3)
+    expected = [
+      {"super", AdamasV2::CallForm::Implicit, 0},
+      {"super(value)", AdamasV2::CallForm::ParenthesizedDirect, 1},
+      {"super value", AdamasV2::CallForm::ImplicitArguments, 1},
+    ]
+    calls.sort_by(&.span.start_byte).each_with_index do |call, index|
+      spelling, form, child_count = expected[index]
+      call.call_form.should eq(form)
+      call.children.size.should eq(child_count)
+      start = source.index(spelling).not_nil!.to_i64
+      call.span.start_byte.should eq(start)
+      call.span.end_byte.should eq(start + spelling.bytesize)
+      parenthesized_super_text(result.revision, call.span).should eq(spelling)
+      call.name_span.should_not be_nil
+      parenthesized_super_text(result.revision, call.name_span.not_nil!).should eq("super")
+    end
+  end
+
+  it "distinguishes tight signed super arguments from spaced binary operators" do
+    source = <<-CRYSTAL
+      class Child < Parent
+        def signed
+          super +1
+          super -1
+          super + 1
+          super - 1
+        end
+      end
+      CRYSTAL
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    tight = [
+      {"super +1", "+1"},
+      {"super -1", "-1"},
+    ]
+    tight.each do |spelling, signed_value|
+      call_start = source.index(spelling).not_nil!.to_i64
+      call = tree.nodes.find! do |node|
+        node.kind.call? && node.name == "super" && node.span.start_byte == call_start
+      end
+      call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      call.children.size.should eq(1)
+      argument = tree.resolve(call.children.first)
+      argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      argument.value.should eq(signed_value)
+      argument.span.start_byte.should eq(call_start + "super ".bytesize)
+      argument.span.end_byte.should eq(call_start + spelling.bytesize)
+      parenthesized_super_text(result.revision, argument.span).should eq(signed_value)
+    end
+
+    [{"+", "super + 1"}, {"-", "super - 1"}].each do |operator, spelling|
+      expression_start = source.index(spelling).not_nil!.to_i64
+      expression = tree.nodes.find! do |node|
+        node.kind.call? && node.name == operator && node.span.start_byte == expression_start
+      end
+      expression.children.size.should eq(2)
+      receiver = tree.resolve(expression.children.first)
+      receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      receiver.name.should eq("super")
+      receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+      receiver.children.should be_empty
+      right = tree.resolve(expression.children.last)
+      right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      right.value.should eq("1")
+      parenthesized_super_text(result.revision, expression.span).should eq(spelling)
+    end
+  end
+
+  it "keeps tight super signs as binary operators in macro expressions" do
+    [{"+", "super +1", "1"}, {"-", "super -1", "1"}, {"+", "super +1.25", "1.25"}].each do |operator, spelling, value|
+      source = "macro probe\n  {% #{spelling} %}\nend\n"
+      result = parenthesized_super_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+      tree = result.tree.not_nil!
+      expression_start = source.index(spelling).not_nil!.to_i64
+      expression = tree.nodes.find do |node|
+        node.kind.call? && node.name == operator && node.span.start_byte == expression_start
+      end
+      node_summary = tree.nodes.map do |node|
+        "#{node.kind}/#{node.name || "-"}@#{node.span.start_byte}..#{node.span.end_byte}"
+      end.join(" | ")
+      expression.should_not be_nil, node_summary
+      expression = expression.not_nil!
+      expression.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      expression.name.should eq(operator)
+      expression.children.size.should eq(2)
+      left = tree.resolve(expression.children.first)
+      left.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      left.name.should eq("super")
+      right = tree.resolve(expression.children.last)
+      right.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+      right.value.should eq(value)
+      parenthesized_super_text(result.revision, expression.span).should eq(spelling)
+    end
+  end
+
+  it "preserves super named and block arguments as ordinary Call children" do
+    cases = [
+      {"named plus block argument", "class Child < Parent\n  def forward(block)\n    super(key: 1, &block)\n  end\nend\n", AdamasV2::CallForm::ParenthesizedDirect, ["NamedArgument", "BlockArgument"] of String},
+    ]
+
+    cases.each do |label, source, form, child_kinds|
+      result = parenthesized_super_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+      call.call_form.should eq(form), label
+      call.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(child_kinds), label
+      spelling = "super(key: 1, &block)"
+      start = source.index(spelling).not_nil!.to_i64
+      call.span.start_byte.should eq(start), label
+      call.span.end_byte.should eq(start + spelling.bytesize), label
+      parenthesized_super_text(result.revision, call.span).should eq(spelling), label
+    end
+  end
+
+  it "keeps attached brace, do, and shorthand blocks on the super Call" do
+    cases = [
+      {"brace", "class Child < Parent\n  def forward\n    super() { 1 }\n  end\nend\n", "super() { 1 }"},
+      {"do", "class Child < Parent\n  def forward\n    super do\n      1\n    end\n  end\nend\n", "super do\n      1\n    end"},
+      {"shorthand", "class Child < Parent\n  def forward\n    super(&.foo)\n  end\nend\n", "super(&.foo)"},
+    ]
+
+    cases.each do |label, source, spelling|
+      result = parenthesized_super_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+      call.name.should eq("super")
+      if label != "shorthand"
+        wrapper = tree.nodes.find! do |node|
+          node.kind.call_with_block? && node.children.size == 2 &&
+            tree.resolve(node.children.first).ref == call.ref
+        end
+        block = tree.resolve(wrapper.children.last)
+        block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+        block.children.size.should eq(1)
+        body = tree.resolve(block.children.first)
+        body.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        body.value.should eq("1")
+        parenthesized_super_text(result.revision, wrapper.span).should eq(spelling), label
+        parenthesized_super_text(result.revision, block.span).should eq(
+          label == "brace" ? "{ 1 }" : "do\n      1\n    end"
+        ), label
+      else
+        call.children.size.should eq(1)
+      end
+      start = source.index(spelling).not_nil!.to_i64
+      call.span.start_byte.should eq(start), label
+    end
+  end
+
+  it "distinguishes syntax-only root and self super calls from dispatch semantics" do
+    root_source = "super()\n"
+    root_result = parenthesized_super_parse(root_source)
+    root_result.status.should eq(AdamasV2::ParseStatus::Complete), root_result.issue.try(&.message)
+    root_call = root_result.tree.not_nil!.nodes.find! { |node| node.kind.call? && node.name == "super" }
+    root_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    parenthesized_super_text(root_result.revision, root_call.span).should eq("super()")
+
+    self_source = "class Child < Parent\n  def forward\n    self.super()\n  end\nend\n"
+    self_result = parenthesized_super_parse(self_source)
+    self_result.status.should eq(AdamasV2::ParseStatus::Complete), self_result.issue.try(&.message)
+    self_tree = self_result.tree.not_nil!
+    self_call = self_tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+    self_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    self_call.children.size.should eq(1)
+    receiver = self_tree.resolve(self_call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("self")
+    parenthesized_super_text(self_result.revision, self_call.span).should eq("self.super()")
+
+    self_method_source = "class Child < Parent\n  def self.forward\n    super()\n  end\nend\n"
+    self_method_result = parenthesized_super_parse(self_method_source)
+    self_method_result.status.should eq(AdamasV2::ParseStatus::Complete), self_method_result.issue.try(&.message)
+    self_method_call = self_method_result.tree.not_nil!.nodes.find! do |node|
+      node.kind.call? && node.name == "super"
+    end
+    self_method_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    parenthesized_super_text(self_method_result.revision, self_method_call.span).should eq("super()")
+
+    top_level_method_source = "def forward\n  super()\nend\n"
+    top_level_method_result = parenthesized_super_parse(top_level_method_source)
+    top_level_method_result.status.should eq(AdamasV2::ParseStatus::Complete), top_level_method_result.issue.try(&.message)
+    top_level_method_call = top_level_method_result.tree.not_nil!.nodes.find! do |node|
+      node.kind.call? && node.name == "super"
+    end
+    top_level_method_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    parenthesized_super_text(top_level_method_result.revision, top_level_method_call.span).should eq("super()")
+  end
+
+  it "preserves macro super as Var when bare and Call when explicit" do
+    source = "macro probe(value)\n  {% super %}\n  {% super() %}\n  {% super value %}\nend\n"
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    calls = tree.nodes.select { |node| node.kind.call? && node.name == "super" }.sort_by(&.span.start_byte)
+    calls.size.should eq(2)
+    calls[0].call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    calls[0].children.should be_empty
+    calls[1].call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    calls[1].children.size.should eq(1)
+    argument = tree.resolve(calls[1].children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument.name.should eq("value")
+    tree.nodes.any? { |node| node.kind.var? && node.name == "super" }.should be_true
+  end
+
   it "admits direct super statements in private and protected nominal methods" do
     cases = [
       {
@@ -366,31 +653,50 @@ describe "parenthesized super direct statements" do
     end
   end
 
-  it "keeps unsupported super forms tree-free" do
-    sources = [
-      {"class C\n  def f\n    super\n  end\nend\n", "bare forwarding"},
-      {"class C\n  def f\n    super 1\n  end\nend\n", "command form"},
-      {"class C\n  def f(*args)\n    super(*args)\n  end\nend\n", "splat argument"},
-      {"class C\n  def f(&block)\n    super(&block)\n  end\nend\n", "untyped method block formal"},
-      {"class C\n  def f\n    super() { 1 }\n  end\nend\n", "attached block"},
-      {"class C\n  def f(value = super())\n  end\nend\n", "default-argument context"},
-      {"class C\n  def f\n    1\n    super()\n  end\nend\n", "sibling statement"},
-      {"class C\n  def f\n    x = super()\n  end\nend\n", "value context"},
-      {"class C\n  def f\n    outer(super())\n  end\nend\n", "nested argument"},
-      {"class C\n  def f\n    super(key: 1)\n  end\nend\n", "named argument"},
-      {"class C\n  def f\n    super # comment\n    ()\n  end\nend\n", "comment between name and paren"},
-      {"class C\n  def f\n    super\n    ()\n  end\nend\n", "newline between name and paren"},
-      {"class C\n  def self.f\n    super()\n  end\nend\n", "receiver-qualified method"},
-      {"class C\n  def f\n    callback = -> { super() }\n  end\nend\n", "Proc body"},
-      {"def f\n  super()\nend\n", "top-level method"},
-      {"class C\n  def f\n    if true\n      super()\n    end\n  end\nend\n", "control body"},
-      {"super()\n", "top-level call"},
-    ]
+  it "keeps explicit super calls source-owned inside Proc literal bodies" do
+    source = "class C\n  def f\n    callback = -> { super() }\n  end\nend\n"
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
 
-    sources.each do |source, label|
-      result = parenthesized_super_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-      result.tree.should be_nil
-    end
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find!(&.kind.proc_literal?)
+    call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.should be_empty
+    call.span.start_byte.should be >= proc_literal.span.start_byte
+    call.span.end_byte.should be <= proc_literal.span.end_byte
+    parenthesized_super_text(result.revision, call.span).should eq("super()")
+  end
+
+  it "keeps parenthesized super source-owned inside control-body statements" do
+    source = "class C\n  def f\n    if true\n      super()\n    end\n  end\nend\n"
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    control = tree.nodes.find!(&.kind.if?)
+    control.children.size.should eq(3)
+    tree.resolve(control.children.first).kind.bool_literal?.should be_true
+    call = tree.resolve(control.children[1])
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("super")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    parenthesized_super_text(result.revision, call.span).should eq("super()")
+    call.span.start_byte.should eq(source.index("super()").not_nil!.to_i64)
+    parenthesized_super_text(result.revision, control.span).should eq("if true\n      super()\n    end")
+  end
+
+  it "keeps untyped block formals tree-free" do
+    source = "class C\n  def f(&block)\n    super(&block)\n  end\nend\n"
+    result = parenthesized_super_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+  end
+
+  it "keeps Pin-valid splat arguments outside the current super argument slice" do
+    source = "class C\n  def f(args : Array(Int32))\n    super(*args)\n  end\nend\n"
+    result = parenthesized_super_parse(source)
+    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    result.tree.should be_nil
   end
 end

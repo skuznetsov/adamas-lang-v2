@@ -437,8 +437,32 @@ module AdamasV2
       @proc_literals.parse(token, context, expression_parse_context.statement_continuation_or(@statement_continuation))
     end
 
-    def parse_admitted_super_call(token : ParseToken, context : StatementContext) : NodeRef
-      parse_direct_call(token, context, ExpressionParseContext.new)
+    private def parse_super_call(
+      token : ParseToken,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
+      if parenthesized_call_ahead?
+        parse_direct_call(token, context, expression_parse_context)
+      elsif command_arguments_ahead?(
+              token,
+              respect_binding: false,
+              allow_signed_numeric_argument: !expression_parse_context.macro_names?
+            )
+        parse_command_call(token, context, expression_parse_context)
+      elsif expression_parse_context.macro_names?
+        @session.consume_item
+        parse_name(token, expression_parse_context)
+      else
+        @session.consume_item
+        @session.append(
+          SyntaxNodeKind::Call,
+          token.span,
+          name: token.value,
+          call_form: CallForm::Implicit,
+          name_span: token.span
+        )
+      end
     end
 
     private def parse_macro_statement(
@@ -1042,6 +1066,8 @@ module AdamasV2
         end
       when .keyword?
         case token.value
+        when "super"
+          parse_super_call(token, context, expression_parse_context)
         when "annotation"
           @annotations.parse_definition(token)
         when "typeof"
@@ -1693,7 +1719,7 @@ module AdamasV2
     ) : NodeRef
       @session.consume_item
       opening = @session.current_token || @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected '(' after method name")
-      slot = name.value == "super" ? nil : @shorthand_blocks.direct_argument_slot(name, opening)
+      slot = @shorthand_blocks.direct_argument_slot(name, opening)
       arguments, closing, shorthand = parse_arguments(
         opening,
         context,
@@ -2270,6 +2296,7 @@ module AdamasV2
       name : ParseToken,
       respect_binding : Bool = true,
       allow_parenthesized_argument : Bool = true,
+      allow_signed_numeric_argument : Bool = true,
     ) : Bool
       return false if respect_binding && @session.binding_state(name.value).try(&.bound?)
       return false unless @session.raw_item_at(1).try(&.as?(ParseTrivia)).try(&.kind.horizontal_space?)
@@ -2283,6 +2310,10 @@ module AdamasV2
       if following
         return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"
         return false if !allow_parenthesized_argument && following.kind.left_paren?
+        if !allow_signed_numeric_argument && following.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) &&
+           following.value.bytesize > 1 && following.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
+          return false
+        end
         following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
           LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
           LexTokenKind::LeftParen)

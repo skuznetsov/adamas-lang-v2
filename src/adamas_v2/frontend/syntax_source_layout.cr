@@ -1375,11 +1375,35 @@ module AdamasV2
           # a spaced sign belongs to the transfer's signed payload.
           return token_end == sign_start
         end
+        return true if token == "super" && macro_super_binary_operator_at?(token_start, token_end, sign_start)
         return token.in?("true", "false", "nil", "self", "end") if Lexer::KEYWORDS.includes?(token)
         return true
       end
 
       byte.in?(0x29_u8, 0x5d_u8, 0x7d_u8, 0x22_u8, 0x27_u8)
+    end
+
+    private def macro_super_binary_operator_at?(token_start : Int64, token_end : Int64, sign_start : Int64) : Bool
+      return false if sign_start < token_end || sign_start >= @revision.byte_size
+      sign = @revision.byte_at(sign_start)
+      sign_text = case sign
+                  when 0x2b_u8 then "+"
+                  when 0x2d_u8 then "-"
+                  else              return false
+                  end
+
+      lexical_facts = @range_lexical_facts ||= RevisionLexicalFacts.new(
+        @revision,
+        include_code_tokens: true,
+        macro_nodes: @macro_nodes,
+      )
+      return false unless lexical_facts.code_token_at(token_start, token_end).try(&.text) == "super" &&
+                          lexical_facts.code_token_at(sign_start, sign_start + 1).try(&.text) == sign_text
+
+      macro_index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      macro_index.complete? && macro_index.macro_expression_ranges.any? do |range|
+        range[0] <= token_start && range[1] >= sign_start + 1
+      end
     end
 
     def valid_int64_literal?(value : String?) : Bool

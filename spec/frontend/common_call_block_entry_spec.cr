@@ -254,18 +254,23 @@ describe "common call-block statement entry" do
     common_call_block_entry_text(result, yield_node.span).should eq("yield")
   end
 
-  controls = [
-    {"super", "super()", "super"},
-  ] of Tuple(String, String, String)
-
-  controls.each do |label, body, diagnostic_text|
-    it "retains the candidate-profile refusal for #{label}, without claiming Pin syntax invalidity" do
-      source = "work do\n  #{body}\nend\n"
-      result = common_call_block_entry_tree_free!(source, "root-callback-#{label}-profile")
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-      issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), label
-      common_call_block_entry_text(result, issue.range).should eq(diagnostic_text), label
+  it "admits bare and explicit super calls inside an ordinary callback block" do
+    [
+      {"bare", "work do\n  super\nend\n", AdamasV2::CallForm::Implicit},
+      {"parenthesized", "work do\n  super()\nend\n", AdamasV2::CallForm::ParenthesizedDirect},
+    ].each do |label, source, form|
+      result = common_call_block_entry_complete!(source, "root-callback-super-#{label}")
+      tree = result.tree.not_nil!
+      wrapper = common_call_block_entry_wrapper!(tree, "work")
+      block = tree.resolve(wrapper.children.last)
+      block.children.size.should eq(1), label
+      call = tree.resolve(block.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call), label
+      call.name.should eq("super"), label
+      call.call_form.should eq(form), label
+      call.children.should be_empty, label
+      spelling = label == "bare" ? "super" : "super()"
+      common_call_block_entry_text(result, call.span).should eq(spelling), label
     end
   end
 

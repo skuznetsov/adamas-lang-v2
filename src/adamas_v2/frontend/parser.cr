@@ -233,18 +233,6 @@ module AdamasV2
         reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected token #{token.value}")
       end
 
-      if token.kind.keyword? && token.value == "super"
-        unless context.method_body? && slot.in?(StatementSlot::DirectMethodBody, StatementSlot::DirectVisibilityMethodBody)
-          unsupported(token.span, "super is admitted only as a direct nominal method-body statement")
-        end
-        opening = @session.peek_after_ignored(1).as?(ParseToken)
-        unless opening && opening.kind.left_paren? &&
-               SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(token.span.end_byte, opening.span.start_byte) == opening.span.start_byte
-          unsupported(token.span, "only parenthesized super calls with a horizontal name-to-parenthesis gap are admitted")
-        end
-        return @expressions.parse_admitted_super_call(token, context)
-      end
-
       if context.method_body? && token.kind.keyword? && token.value.in?("if", "unless")
         return parse_expression(
           context,

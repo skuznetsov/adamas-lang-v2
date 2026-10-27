@@ -371,6 +371,81 @@ describe "parenthesized super source ownership" do
     end
   end
 
+  it "rejects a bare super name borrowed from a comment after a valid bare control" do
+    source = "class C\n  def f()\n    other\n  end\nend"
+    baseline, original_call = parenthesized_super_ownership_parse_baseline(source)
+    original_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+    super_source = source.sub("other\n", "super\n")
+    super_source.bytesize.should eq(source.bytesize)
+    real_control = parenthesized_super_ownership_rebase(
+      baseline,
+      super_source,
+      "bare-super-real-control",
+      [] of Tuple(Int64, String),
+      original_call.ref
+    )
+    direct_call = real_control.nodes.find! { |node| node.kind.call? && node.name == "super" }
+    direct_call.call_form.should eq(AdamasV2::CallForm::Implicit)
+
+    insertions = [{original_call.span.start_byte, "# "}]
+    comment_source = parenthesized_super_ownership_apply_insertions(super_source, insertions)
+    comment_source.should eq("class C\n  def f()\n    # super\n  end\nend")
+    expect_raises(ArgumentError) do
+      parenthesized_super_ownership_rebase(real_control, comment_source, "bare-comment-super", insertions)
+    end
+  end
+
+  it "rejects a command super name borrowed from a comment after a valid command control" do
+    source = "class C\n  def f()\n    other 1\n  end\nend"
+    baseline, original_call = parenthesized_super_ownership_parse_baseline(source)
+    original_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    super_source = source.sub("other 1", "super 1")
+    super_source.bytesize.should eq(source.bytesize)
+    real_control = parenthesized_super_ownership_rebase(
+      baseline,
+      super_source,
+      "command-super-real-control",
+      [] of Tuple(Int64, String),
+      original_call.ref
+    )
+    direct_call = real_control.nodes.find! { |node| node.kind.call? && node.name == "super" }
+    direct_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+
+    insertions = [{original_call.span.start_byte, "# "}]
+    comment_source = parenthesized_super_ownership_apply_insertions(super_source, insertions)
+    comment_source.should eq("class C\n  def f()\n    # super 1\n  end\nend")
+    expect_raises(ArgumentError) do
+      parenthesized_super_ownership_rebase(real_control, comment_source, "command-comment-super", insertions)
+    end
+  end
+
+  it "rejects a command super call flattened from a nested ordinary call" do
+    source = "class C\n  def f()\n    other 1\n  end\nend"
+    baseline, original_call = parenthesized_super_ownership_parse_baseline(source)
+    original_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    super_source = source.sub("other 1", "super 1")
+    super_source.bytesize.should eq(source.bytesize)
+    real_control = parenthesized_super_ownership_rebase(
+      baseline,
+      super_source,
+      "nested-command-super-real-control",
+      [] of Tuple(Int64, String),
+      original_call.ref
+    )
+
+    insertions = [] of Tuple(Int64, String)
+    insertions << {original_call.span.start_byte, "outer("}
+    insertions << {original_call.span.end_byte, ")"}
+    nested_ordinary_source = parenthesized_super_ownership_apply_insertions(source, insertions)
+    nested_parse = parenthesized_super_ownership_parse(nested_ordinary_source)
+    nested_parse.status.should eq(AdamasV2::ParseStatus::Complete), nested_parse.issue.try(&.message)
+    nested_super_source = parenthesized_super_ownership_apply_insertions(super_source, insertions)
+    nested_super_source.should eq("class C\n  def f()\n    outer(super 1)\n  end\nend")
+    expect_raises(ArgumentError) do
+      parenthesized_super_ownership_rebase(real_control, nested_super_source, "flattened-command-super", insertions)
+    end
+  end
+
   it "rejects an authentic super call grafted beneath a comment-only method header" do
     source = "class C\n  def f()\n    other()\n  end\nend"
     baseline, original_call = parenthesized_super_ownership_parse_baseline(source)
@@ -427,13 +502,18 @@ describe "parenthesized super source ownership" do
     end
   end
 
-  it "rejects a super candidate that is not the sole direct MethodBody child" do
+  it "accepts a direct super call alongside sibling method statements" do
     source = "class C\n  def f()\n    other()\n    tail()\n  end\nend"
     baseline, original_call = parenthesized_super_ownership_parse_baseline(source)
     super_source = parenthesized_super_ownership_super_source(source)
-    expect_raises(ArgumentError) do
-      parenthesized_super_ownership_rebase(baseline, super_source, "non-sole-super-owner", [] of Tuple(Int64, String), original_call.ref)
-    end
+    tree = parenthesized_super_ownership_rebase(
+      baseline,
+      super_source,
+      "sibling-super-owner",
+      [] of Tuple(Int64, String),
+      original_call.ref,
+    )
+    tree.nodes.any? { |node| node.kind.call? && node.name == "super" }.should be_true
   end
 
   it "rejects a super spelling with ordinary implicit-call metadata" do

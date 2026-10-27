@@ -25,21 +25,24 @@ private class ParenthesizedSuperResolverSpy < AdamasV2::ScalarCallResolver
   end
 end
 
-describe "parenthesized super native refusal" do
-  it "refuses direct super Calls before resolver lookup in ordinary and visibility-wrapped methods" do
-    sources = [
-      "class C\n  def f\n    super(1)\n  end\nend\n",
-      "class C\n  private def f\n    super(1)\n  end\nend\n",
-      "class C\n  protected def f\n    super(1)\n  end\nend\n",
+describe "direct super native refusal" do
+  it "refuses every direct call form before argument lowering or resolver lookup" do
+    cases = [
+      {"class C\n  def f\n    super\n  end\nend\n", AdamasV2::CallForm::Implicit},
+      {"class C\n  private def f\n    super()\n  end\nend\n", AdamasV2::CallForm::ParenthesizedDirect},
+      {"class C\n  protected def f\n    super 1\n  end\nend\n", AdamasV2::CallForm::ImplicitArguments},
+      {"class C\n  def f\n    super(ordinary())\n  end\nend\n", AdamasV2::CallForm::ParenthesizedDirect},
+      {"class C\n  def f\n    super(&.foo)\n  end\nend\n", AdamasV2::CallForm::ParenthesizedDirectShorthand},
     ]
 
-    sources.each_with_index do |source, index|
+    cases.each_with_index do |(source, expected_form), index|
       revision = parenthesized_super_native_revision(source, "super-refusal-#{index}")
       parsed = AdamasV2::Parser.new(revision).parse
       parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
       tree = parsed.tree.not_nil!
       call = tree.nodes.find! { |node| node.kind.call? && node.name == "super" }
-      call.call_form.try(&.parenthesized_direct?).should eq(true)
+      call.call_form.should eq(expected_form)
+      call.receiver_argument_children.should be_nil
 
       resolver = ParenthesizedSuperResolverSpy.new
       lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
@@ -53,6 +56,7 @@ describe "parenthesized super native refusal" do
       lowered.tree.should be_nil
       diagnostic = lowered.diagnostic.not_nil!
       diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("direct super calls are outside the native scalar lowering slice")
       diagnostic.range.should be_a(AdamasV2::SourceSpan)
       range = diagnostic.range.as(AdamasV2::SourceSpan)
       range.start_byte.should eq(call.span.start_byte)

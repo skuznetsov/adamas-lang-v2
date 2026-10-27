@@ -147,7 +147,12 @@ module AdamasV2
           .validate_ownership!(parent_index)
       end
       if @nodes.any? { |node| node.kind.call? && node.name == "super" }
-        ParenthesizedSuperOwnerFact.new(@revision, @nodes, named_call_source_index)
+        ParenthesizedSuperOwnerFact.new(
+          @revision,
+          @nodes,
+          named_call_source_index,
+          nominal_body_source_owner_fact,
+        )
           .validate_ownership!(parent_index)
       end
       exception_handler_source_index = ExceptionHandlerSourceIndex.new(@revision, named_call_source_index)

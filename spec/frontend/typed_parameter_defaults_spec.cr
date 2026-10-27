@@ -402,16 +402,30 @@ describe "typed method parameter defaults" do
     end
   end
 
-  it "keeps valid but unadmitted conditional and super defaults tree-free" do
-    sources = [
-      "class Probe\n  def value(item : Int32 = if true\n    1\n  else\n    2\n  end)\n  end\nend\n",
-      "class Probe\n  def value(item : Int32 = super)\n  end\nend\n",
-    ]
+  it "keeps an unadmitted conditional default tree-free" do
+    source = "class Probe\n  def value(item : Int32 = if true\n    1\n  else\n    2\n  end)\n  end\nend\n"
+    result = typed_parameter_default_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+  end
 
-    sources.each_with_index do |source, index|
+  it "admits bare and parenthesized super calls in typed parameter defaults" do
+    [
+      {"bare", "super", AdamasV2::CallForm::Implicit},
+      {"parenthesized", "super()", AdamasV2::CallForm::ParenthesizedDirect},
+    ].each do |label, expression_source, call_form|
+      source = "class Probe\n  def value(item : Int32 = #{expression_source})\n  end\nend\n"
       result = typed_parameter_default_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "case #{index}: #{result.issue.try(&.message)}"
-      result.tree.should be_nil
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      parameter = tree.nodes.find! { |node| node.kind.method_parameter? && node.name == "item" }
+      default = tree.resolve(parameter.children.last)
+      default.kind.should eq(AdamasV2::SyntaxNodeKind::ParameterDefault), label
+      call = tree.resolve(default.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call), label
+      call.name.should eq("super"), label
+      call.call_form.should eq(call_form), label
+      typed_parameter_default_text(result, call.span).should eq(expression_source), label
     end
   end
 

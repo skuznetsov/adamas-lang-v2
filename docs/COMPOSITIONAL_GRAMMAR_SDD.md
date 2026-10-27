@@ -1984,8 +1984,7 @@ omitted wrappers, rehomed arguments, shared placeholders and receiver-wrapper
 forgeries remain negative. The measured Pin matrix produced nine ASTs and three
 SyntaxExceptions; an additional eight-case capture covered free-function
 default/body, Proc, `do/end`, Hash value and nested call cases. This is selected
-syntax classification, not normalized AST parity. The observed
-`super(&.upcase)` remains outside candidate support.
+syntax classification, not normalized AST parity.
 
 The prior 2,664-test gate, capture counts, raw-digest lists, RED chronology,
 cleanup totals and adversary receipts refer to earlier source bytes and remain
@@ -1995,6 +1994,21 @@ Refresh focused, format, full-suite and capture evidence after relevant parser,
 validator, source, fixture, runner or pinned-toolchain changes. This parser
 slice does not establish normalized Pin AST parity, general binding, native
 execution or S0–S3 bootstrap.
+
+## Common `super` calls
+
+The shared expression grammar admits bare `super` as a childless implicit
+`Call`, adjacent `super(...)` as `ParenthesizedDirect`, and measured command
+arguments as `ImplicitArguments`. These forms compose in the tested root,
+method, control, and Proc positions; macro-name parsing retains its `Var`
+interpretation for bare `super`. Parentheses separated from `super` by a gap
+do not become a direct-call bridge. Source validation binds each form to its
+authored owner and argument spans. This is syntax admission only: it does not
+establish superclass lookup, forwarding behavior, dispatch, or native
+execution. See the [super syntax SDD](PARENTHESIZED_SUPER_SDD.md),
+[super regressions](../spec/frontend/parenthesized_super_spec.cr),
+[ownership guards](../spec/frontend/parenthesized_super_ownership_spec.cr), and
+[native refusal](../spec/native/parenthesized_super_guard_spec.cr).
 
 ## Ordinary `&expr` block arguments
 
@@ -2013,16 +2027,6 @@ restricted to a known block-variable spelling. Pin's distinctions among bound lo
 implicit calls, instance variables, paths, calls, conditionals, Proc literals,
 assignments, and ordinary binary expressions are part of the source-
 authentication contract.
-
-The candidate admits a sole-statement `ParenthesizedDirect` `super(...)` call
-in a receiver-free nominal method body, including exact `private` and
-`protected` wrappers around class or module methods. The complete nominal
-source corridor must contain the matching wrapper around that `MethodDef`;
-omitted or mismatched wrapper trees are rejected. Command, named, attached-
-block, receiver-qualified, singleton, root, control, value, and Proc-body
-forms remain outside this candidate route. Pin accepts several of those forms,
-so these are candidate ownership/shape gaps rather than Crystal syntax bans
-([Pin AST matrix](</opt/mldata_ssd/adamas-v2/visibility-super-pin-20261026-01/stdout.raw>)). Scalar lowering still refuses `super` calls. Admission requires an actual call-argument slot; annotation and `When` slots remain excluded.
 
 Recognize the block-argument role only at the measured call-argument boundary.
 Command-call spacing that parses `& handler` as an operator expression remains
