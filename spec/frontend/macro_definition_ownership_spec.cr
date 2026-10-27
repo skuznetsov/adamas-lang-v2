@@ -20,7 +20,11 @@ end
 
 private def macro_ownership_copy(
   node : AdamasV2::SyntaxNode,
+  ref : AdamasV2::NodeRef = node.ref,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
   span : AdamasV2::SourceSpan = node.span,
+  name : String? = node.name,
+  value : String? = node.value,
   children : Array(AdamasV2::NodeRef) = node.children,
   name_span : AdamasV2::SourceSpan? = node.name_span,
   end_span : AdamasV2::SourceSpan? = node.end_span,
@@ -30,11 +34,11 @@ private def macro_ownership_copy(
   multi_assignment_layout : AdamasV2::MultiAssignmentLayout? = node.multi_assignment_layout,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
-    node.ref,
-    node.kind,
+    ref,
+    kind,
     span,
-    node.name,
-    node.value,
+    name,
+    value,
     children,
     node.call_form,
     name_span,
@@ -110,6 +114,83 @@ private def macro_ownership_macro!(tree : AdamasV2::SyntaxTree) : AdamasV2::Synt
   matches = tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroDef }
   matches.size.should eq(1)
   matches.first
+end
+
+private def macro_ownership_nodes(tree : AdamasV2::SyntaxTree) : Array(AdamasV2::SyntaxNode)
+  tree.nodes.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroVar }
+end
+
+private def macro_ownership_quoted_variable_claim(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+) : AdamasV2::SyntaxTree
+  macro_node = macro_ownership_macro!(tree)
+  body = tree.resolve(macro_node.children[1])
+  quoted_text = body.children.map { |ref| tree.resolve(ref) }.find do |node|
+    node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText &&
+      source[node.span.start_byte.to_i...node.span.end_byte.to_i] == "\"%buffer\""
+  end.not_nil!
+
+  variable_start = source.index("%buffer", quoted_text.span.start_byte.to_i).not_nil!.to_i64
+  variable_end = variable_start + "%buffer".bytesize
+  prefix_span = AdamasV2::SourceSpan.new(tree.revision, quoted_text.span.start_byte, variable_start)
+  variable_span = AdamasV2::SourceSpan.new(tree.revision, variable_start, variable_end)
+  name_span = AdamasV2::SourceSpan.new(tree.revision, variable_start + 1, variable_end)
+  suffix_span = AdamasV2::SourceSpan.new(tree.revision, variable_end, quoted_text.span.end_byte)
+
+  original_nodes = tree.nodes
+  arena = AdamasV2::ArenaId.create(tree.revision, label)
+  remapped = Hash(Int64, AdamasV2::NodeRef).new
+  original_nodes.each_with_index do |node, index|
+    inserted_after_text = node.ref.index > quoted_text.ref.index
+    offset = inserted_after_text ? 2_i64 : 0_i64
+    remapped[node.ref.index] = AdamasV2::NodeRef.new(arena, node.ref.index + offset)
+  end
+  variable_ref = AdamasV2::NodeRef.new(arena, quoted_text.ref.index + 1)
+  suffix_ref = AdamasV2::NodeRef.new(arena, quoted_text.ref.index + 2)
+
+  variable = macro_ownership_copy(
+    quoted_text,
+    ref: variable_ref,
+    kind: AdamasV2::SyntaxNodeKind::MacroVar,
+    span: variable_span,
+    name: "buffer",
+    value: nil,
+    children: [] of AdamasV2::NodeRef,
+    name_span: name_span,
+    end_span: nil
+  )
+  suffix = macro_ownership_copy(
+    quoted_text,
+    ref: suffix_ref,
+    span: suffix_span
+  )
+
+  rebuilt = [] of AdamasV2::SyntaxNode
+  original_nodes.each do |node|
+    children = [] of AdamasV2::NodeRef
+    node.children.each do |child|
+      if node.ref == body.ref && child == quoted_text.ref
+        children << remapped.fetch(child.index) { raise "missing remapped child" }
+        children << variable_ref
+        children << suffix_ref
+      else
+        children << remapped.fetch(child.index) { raise "missing remapped child" }
+      end
+    end
+    ref = remapped.fetch(node.ref.index) { raise "missing remapped node" }
+    if node.ref == quoted_text.ref
+      rebuilt << macro_ownership_copy(node, ref: ref, span: prefix_span)
+      rebuilt << variable
+      rebuilt << suffix
+    else
+      rebuilt << macro_ownership_copy(node, ref: ref, children: children)
+    end
+  end
+
+  root = remapped.fetch(tree.root.index) { raise "missing remapped root" }
+  AdamasV2::SyntaxTree.new(tree.revision, arena, root, rebuilt)
 end
 
 describe "macro declaration source ownership" do
@@ -245,5 +326,120 @@ describe "macro declaration source ownership" do
       end
     end
     error.message.to_s.downcase.should contain("macro")
+  end
+
+  it "authenticates the entire macro-variable name token" do
+    source = "macro copy(bufferExtra)\n%bufferExtra\nend\n"
+    tree = macro_ownership_complete!(source, "macro-variable-name-endpoint")
+    variable = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroVar }.not_nil!
+    variable.name.should eq("bufferExtra")
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-name-valid-rebase") { |node| node }
+    unchanged.nodes.any? { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroVar && node.name == "bufferExtra" }.should be_true
+
+    prefix_end = variable.name_span.not_nil!.start_byte + "buffer".bytesize
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-name-prefix-forgery") do |node|
+        if node.ref == variable.ref
+          macro_ownership_copy(
+            node,
+            name: "buffer",
+            name_span: AdamasV2::SourceSpan.new(tree.revision, variable.name_span.not_nil!.start_byte, prefix_end)
+          )
+        else
+          node
+        end
+      end
+    end
+  end
+
+  it "does not replay a variable marker from quoted raw macro text" do
+    source = "macro copy(buffer)\n{{1}}\"%buffer\"{{2}}\nend\n"
+    tree = macro_ownership_complete!(source, "macro-variable-quoted-context")
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-quoted-context-valid-rebase") { |node| node }
+    macro_ownership_macro!(unchanged)
+
+    error = expect_raises(ArgumentError) do
+      macro_ownership_quoted_variable_claim(tree, source, "macro-variable-quoted-context-forgery")
+    end
+    error.message.to_s.downcase.should contain("macrovar")
+  end
+
+  it "rejects omission or text relabelling of an authored macro variable" do
+    source = "macro copy(buffer)\n%buffer\nend\n"
+    tree = macro_ownership_complete!(source, "macro-variable-omission")
+    macro_node = macro_ownership_macro!(tree)
+    body = tree.resolve(macro_node.children[1])
+    variable = macro_ownership_nodes(tree).first
+    text = body.children.map { |ref| tree.resolve(ref) }
+      .find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }.not_nil!
+
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-ownership-valid-rebase") { |node| node }
+    unchanged.nodes.any? { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroVar }.should be_true
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-omitted") do |node|
+        if node.ref == body.ref
+          macro_ownership_copy(node, children: node.children.reject { |ref| ref == variable.ref })
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-relabelled-as-text") do |node|
+        if node.ref == variable.ref
+          macro_ownership_copy(
+            node,
+            kind: AdamasV2::SyntaxNodeKind::MacroTemplateText,
+            name: nil,
+            value: source[variable.span.start_byte.to_i...variable.span.end_byte.to_i],
+            name_span: nil
+          )
+        else
+          node
+        end
+      end
+    end
+    text.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateText)
+  end
+
+  it "binds index children and the closing brace to the source-authored macro variable" do
+    source = "macro copy(buffer)\n%buffer{0, 1}\nend\n"
+    tree = macro_ownership_complete!(source, "macro-variable-index-ownership")
+    variable = macro_ownership_nodes(tree).first
+    variable.children.size.should eq(2)
+    unchanged = SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-index-valid-rebase") { |node| node }
+    unchanged.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroVar }.not_nil!.end_span.should eq(variable.end_span)
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-index-order-forgery") do |node|
+        if node.ref == variable.ref
+          macro_ownership_copy(node, children: node.children.reverse)
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-index-child-omission") do |node|
+        if node.ref == variable.ref
+          macro_ownership_copy(node, children: node.children[0, 1])
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "macro-variable-index-close-forgery") do |node|
+        if node.ref == variable.ref
+          macro_ownership_copy(node, end_span: nil)
+        else
+          node
+        end
+      end
+    end
   end
 end

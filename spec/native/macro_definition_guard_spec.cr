@@ -57,6 +57,8 @@ describe "MacroDef native guard" do
   it "refuses a whole macro before resolving a template call or publishing partial IR" do
     source = <<-CR
       macro generated
+        %buffer
+        %buffer{index_probe(0)}
         {{template_call(1)}}
       end
 
@@ -67,6 +69,10 @@ describe "MacroDef native guard" do
     revision, tree = macro_definition_guard_parse(source, "macro-template-call")
     macro_node = tree.nodes.find(&.kind.macro_def?).not_nil!
     tree.resolve(macro_node.children[0]).name.should eq("generated")
+    macro_vars = tree.nodes.select { |node| node.kind.macro_var? && node.name == "buffer" }
+    macro_vars.size.should eq(2)
+    indexed_macro_var = macro_vars.find { |node| !node.children.empty? }.not_nil!
+    tree.resolve(indexed_macro_var.children.first).name.should eq("index_probe")
     output = tree.nodes.find(&.kind.macro_template_output?).not_nil!
     tree.resolve(output.children.first).kind.call?.should be_true
 

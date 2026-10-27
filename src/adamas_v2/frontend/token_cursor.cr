@@ -104,10 +104,20 @@ module AdamasV2
     end
   end
 
+  private class ParseMacroVariable
+    getter span : SourceSpan
+    getter name : String
+    getter name_span : SourceSpan
+    getter indexed : Bool
+
+    def initialize(@span : SourceSpan, @name : String, @name_span : SourceSpan, @indexed : Bool)
+    end
+  end
+
   private alias ParseEvent = ParseToken | ParseTrivia | ParseUnsupported | ParseLexError |
                              ParseStringOpen | ParseStringText | ParseInterpolationOpen |
                              ParseInterpolationClose | ParseStringClose |
-                             ParseMacroTemplateText | ParseMacroTemplateEnd
+                             ParseMacroTemplateText | ParseMacroTemplateEnd | ParseMacroVariable
 
   private struct ParseBufferedEvent
     getter event : ParseEvent
@@ -218,6 +228,12 @@ module AdamasV2
     def pop_macro_template_control(kind : LexMacroTemplateControlKind) : Nil
       prepare_checkpoint_transition
       @scan.pop_macro_template_control(kind)
+      @committed = @scan.checkpoint
+    end
+
+    def push_macro_template_variable(open_byte : Int32) : Nil
+      prepare_checkpoint_transition
+      @scan.push_macro_template_variable(open_byte)
       @committed = @scan.checkpoint
     end
 
@@ -349,6 +365,12 @@ module AdamasV2
         ParseMacroTemplateText.new(span)
       when .macro_template_end?
         ParseMacroTemplateEnd.new(span)
+      when .macro_variable?
+        name = candidate.token_value || raise ArgumentError.new("macro variable event has no name")
+        name_start = candidate.start_byte + 1
+        name_end = name_start + name.bytesize
+        name_span = SourceSpan.new(@revision, name_start.to_i64, name_end.to_i64)
+        ParseMacroVariable.new(span, name, name_span, candidate.finish_byte > name_end)
       else
         raise ArgumentError.new("unknown private scan candidate kind")
       end

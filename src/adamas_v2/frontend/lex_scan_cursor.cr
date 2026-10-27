@@ -111,6 +111,15 @@ module AdamasV2
       clear_cache
     end
 
+    def push_macro_template_variable(open_byte : Int32) : Nil
+      state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
+      raise ArgumentError.new("macro variable opener is not the committed source position") unless open_byte + 1 == @checkpoint.position
+      raise ArgumentError.new("macro variable frame requires an empty wrapper stack") unless @checkpoint.macro_frames.empty?
+      frames = @checkpoint.macro_frames.push(LexMacroFrameKind::Variable, open_byte, current_interpolation_opening_byte)
+      @checkpoint = @checkpoint.with_macro_template_state(state, macro_frames: frames)
+      clear_cache
+    end
+
     def next_macro_template_arm(kind : LexMacroTemplateControlKind) : Nil
       state = @checkpoint.macro_template_state || raise ArgumentError.new("macro template mode is not active")
       frame = state.active_control(kind)
@@ -161,6 +170,12 @@ module AdamasV2
       @cached_step = nil
       @cached_context = nil
       @cached_base = nil
+    end
+
+    private def current_interpolation_opening_byte : Int32?
+      if frame = @checkpoint.string_frames.top?
+        frame.opening_byte if frame.mode.interpolation_code?
+      end
     end
   end
 end

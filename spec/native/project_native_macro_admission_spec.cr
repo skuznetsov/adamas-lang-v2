@@ -162,8 +162,24 @@ private def project_native_macro_expect_snapshot_refusal(
       root_calls = root_parse.tree.not_nil!.nodes.select { |node| node.kind.call? && node.name == name }
       root_calls.size.should eq(1), "#{label} must preserve its call in the captured root unit"
     else
-      root_calls = root_parse.tree.not_nil!.nodes.select { |node| node.kind.call? }
-      root_calls.should be_empty, "#{label} must exercise a project effect without a root call"
+      hir_result = AdamasV2::ProjectHirSourceSnapshot.capture(
+        parsed,
+        AdamasV2::ProjectNominalIndexBudget.new(
+          max_units: 8,
+          max_nodes: 20_000_i64,
+          max_require_edges: 16,
+          max_events: 20_000_i64,
+          max_unit_depth: 4,
+          max_ast_depth: 256,
+          max_total_source_bytes: 65_536_i64,
+        ),
+      )
+      hir_result.should be_a(AdamasV2::ProjectHirSourceSnapshot), "#{label} must produce an exact source inventory"
+      inventory = AdamasV2::ProjectDeclarationInventory.from_snapshot(
+        hir_result.as(AdamasV2::ProjectHirSourceSnapshot),
+      )
+      root_calls = inventory.call_sites.select { |site| site.source_ref.unit_key == parsed.sources.root }
+      root_calls.should be_empty, "#{label} must exercise a project effect without a root runtime call"
     end
     if expected_project_call
       project_calls = parsed.parses.values.flat_map do |parse_result|
@@ -247,12 +263,22 @@ end
 
 describe "native macro admission boundary" do
   it "refuses private root and protected nominal macros before native publication" do
-    project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "private-root-macro", nil)
+    private_source = <<-CRYSTAL
       private macro private_marker(*values)
+        %buffer
+        %buffer{index_probe(0)}
       end
 
       42
       CRYSTAL
+    parsed = AdamasV2::Parser.new(project_native_macro_revision(private_source, "private-root-macro")).parse
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    private_tree = parsed.tree.not_nil!
+    macro_vars = private_tree.nodes.select { |node| node.kind.macro_var? && node.name == "buffer" }
+    macro_vars.size.should eq(2)
+    indexed_macro_var = macro_vars.find { |node| !node.children.empty? }.not_nil!
+    private_tree.resolve(indexed_macro_var.children.first).name.should eq("index_probe")
+    project_native_macro_expect_snapshot_refusal(private_source, "private-root-macro", nil)
 
     project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "protected-nominal-macro", nil)
       class ProtectedMacroContainer

@@ -12,6 +12,7 @@ module AdamasV2
   private class MacroDeclarationParser
     @session : ParseSession
     @expressions : ExpressionParser
+    @macro_variables : MacroVariableParser
     @statements : StatementContinuation
     @macro_statements : ContextualStatementContinuation
     @statement_bodies : StatementBodyParser
@@ -22,6 +23,7 @@ module AdamasV2
       @statements : StatementContinuation,
     )
       @statement_bodies = StatementBodyParser.new(@session)
+      @macro_variables = MacroVariableParser.new(@session, @expressions)
       @macro_statements = ->(context : StatementContext, slot : StatementSlot, expression_context : ExpressionParseContext) do
         @expressions.parse_statement(
           context,
@@ -197,6 +199,8 @@ module AdamasV2
           @session.consume_item
         when ParseMacroTemplateEnd
           return {build_template_body(body_start, item.span.start_byte, pieces), item}
+        when ParseMacroVariable
+          pieces << @macro_variables.parse(item, macro_expression_context)
         when ParseToken
           if item.kind.macro_output_open?
             pieces << parse_template_output

@@ -49,6 +49,8 @@ describe "macro declaration inventory barrier" do
     begin
       workspace.write(<<-CR)
         private macro build(value)
+          %buffer
+          %buffer{index_probe(0)}
           def generated
             generated_call(value)
           end
@@ -123,6 +125,11 @@ describe "macro declaration inventory barrier" do
       member_macro = macro_nodes.find { |node| tree.resolve(node.children[0]).name == "build_member" }.not_nil!
       container = tree.nodes.find(&.kind.class_def?).not_nil!
 
+      macro_vars = tree.nodes.select { |node| node.kind.macro_var? && node.name == "buffer" }
+      macro_vars.size.should eq(2)
+      indexed_macro_var = macro_vars.find { |node| !node.children.empty? }.not_nil!
+      tree.resolve(indexed_macro_var.children.first).name.should eq("index_probe")
+
       root_wrapper = tree.nodes.find do |node|
         node.kind.visibility_modifier? && node.children == [root_macro.ref]
       end.not_nil!
@@ -178,6 +185,7 @@ describe "macro declaration inventory barrier" do
        "generated_member_call", "template_member_call"].each do |name|
         call_names.should_not contain(name)
       end
+      call_names.should_not contain("index_probe")
       inventory.unknowns.any? { |item| item.reason == AdamasV2::ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax }.should be_false
       call_names.should contain("member_arg")
     ensure

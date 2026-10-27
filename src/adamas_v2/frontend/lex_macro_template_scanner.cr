@@ -3,14 +3,21 @@ module AdamasV2
     Text
     End
     Unsupported
+    MacroVariable
   end
 
   private struct LexMacroTemplateScanResult
     getter kind : LexMacroTemplateScanKind
     getter finish_byte : Int32
     getter lexical : LexMacroTemplateLexicalState
+    getter name : String?
 
-    def initialize(@kind : LexMacroTemplateScanKind, @finish_byte : Int32, @lexical : LexMacroTemplateLexicalState)
+    def initialize(
+      @kind : LexMacroTemplateScanKind,
+      @finish_byte : Int32,
+      @lexical : LexMacroTemplateLexicalState,
+      @name : String? = nil,
+    )
     end
   end
 
@@ -68,10 +75,25 @@ module AdamasV2
           if position > start_byte
             return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Text, position, lexical)
           end
-          finish = macro_variable_finish(bytes, position, limit_byte)
-          unsupported_lexical = lexical.with(line_prefix_is_space: false,
+          name_finish = macro_variable_finish(bytes, position, limit_byte)
+          name = String.new(bytes[(position + 1)...name_finish])
+          if suffix = macro_identifier_scalar_at(bytes, name_finish, limit_byte)
+            if suffix[0].in?(0x80..0x9f)
+              return LexMacroTemplateScanResult.new(
+                LexMacroTemplateScanKind::Unsupported,
+                name_finish + suffix[1],
+                lexical
+              )
+            end
+          end
+          finish = if name_finish < limit_byte && bytes[name_finish] == 0x7b_u8
+                     name_finish + 1
+                   else
+                     name_finish
+                   end
+          variable_lexical = lexical.with(line_prefix_is_space: false,
             whitespace: false, beginning_of_line: false)
-          return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Unsupported, finish, unsupported_lexical)
+          return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::MacroVariable, finish, variable_lexical, name)
         end
 
         if lexical.mode.code?
@@ -156,15 +178,58 @@ module AdamasV2
       lexical : LexMacroTemplateLexicalState,
     ) : Bool
       lexical.mode.code? && position + 1 < limit_byte && bytes[position] == 0x25_u8 &&
-        identifier_start_byte?(bytes[position + 1]) && !percent_literal_start?(bytes, position, limit_byte)
+        macro_identifier_start_at?(bytes, position + 1, limit_byte) && !percent_literal_start?(bytes, position, limit_byte)
     end
 
     private def self.macro_variable_finish(bytes : Bytes, position : Int32, limit_byte : Int32) : Int32
-      cursor = position + 2
-      while cursor < limit_byte && identifier_byte?(bytes[cursor])
-        cursor += 1
+      cursor = position + 1
+      scalar = macro_identifier_scalar_at(bytes, cursor, limit_byte) || return cursor
+      cursor += scalar[1]
+      while cursor < limit_byte
+        scalar = macro_identifier_scalar_at(bytes, cursor, limit_byte) || break
+        break unless macro_identifier_part?(scalar[0])
+        cursor += scalar[1]
       end
       cursor
+    end
+
+    private def self.macro_identifier_start_at?(bytes : Bytes, position : Int32, limit_byte : Int32) : Bool
+      scalar = macro_identifier_scalar_at(bytes, position, limit_byte)
+      scalar ? macro_identifier_start?(scalar[0]) : false
+    end
+
+    private def self.macro_identifier_start?(codepoint : Int32) : Bool
+      codepoint == 0x5f || codepoint.in?(0x41..0x5a) || codepoint.in?(0x61..0x7a) || codepoint > 0x9f
+    end
+
+    private def self.macro_identifier_part?(codepoint : Int32) : Bool
+      macro_identifier_start?(codepoint) || codepoint.in?(0x30..0x39)
+    end
+
+    # Macro-variable identifiers follow Crystal's codepoint predicate rather
+    # than the raw-template byte scanner's broader keyword suffix predicate.
+    private def self.macro_identifier_scalar_at(bytes : Bytes, position : Int32, limit_byte : Int32) : Tuple(Int32, Int32)?
+      return nil if position < 0 || position >= limit_byte
+      first = bytes[position]
+      if first < 0x80_u8
+        {first.to_i, 1}
+      elsif first.in?(0xc2_u8..0xdf_u8) && position + 2 <= limit_byte
+        codepoint = ((first & 0x1f_u8).to_i << 6) | (bytes[position + 1] & 0x3f_u8).to_i
+        {codepoint, 2}
+      elsif first.in?(0xe0_u8..0xef_u8) && position + 3 <= limit_byte
+        codepoint = ((first & 0x0f_u8).to_i << 12) |
+                    ((bytes[position + 1] & 0x3f_u8).to_i << 6) |
+                    (bytes[position + 2] & 0x3f_u8).to_i
+        {codepoint, 3}
+      elsif first.in?(0xf0_u8..0xf4_u8) && position + 4 <= limit_byte
+        codepoint = ((first & 0x07_u8).to_i << 18) |
+                    ((bytes[position + 1] & 0x3f_u8).to_i << 12) |
+                    ((bytes[position + 2] & 0x3f_u8).to_i << 6) |
+                    (bytes[position + 3] & 0x3f_u8).to_i
+        {codepoint, 4}
+      else
+        nil
+      end
     end
 
     private def self.escaped_marker_finish(bytes : Bytes, position : Int32, limit_byte : Int32) : Int32

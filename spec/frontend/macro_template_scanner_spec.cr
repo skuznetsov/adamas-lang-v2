@@ -82,6 +82,39 @@ module AdamasV2
       cursor.checkpoint.macro_template_state.should be_nil
     end
 
+    it "replays bare and indexed macro-variable events from the same checkpoint" do
+      cases = {
+        "bare-variable"    => {"%buffer\nend\n", false},
+        "indexed-variable" => {"%buffer{0}\nend\n", true},
+      }
+
+      cases.each do |label, options|
+        source = options[0]
+        indexed = options[1]
+        _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(source, label)
+        initial = cursor.checkpoint
+
+        first = cursor.peek(context).not_nil!
+        first.event_kind.macro_variable?.should be_true
+        first.token_value.should eq("buffer")
+        first.start_byte.should eq(0)
+        first.finish_byte.should eq(indexed ? "%buffer{".bytesize : "%buffer".bytesize)
+        cursor.checkpoint.same?(initial).should be_true
+
+        cursor.restore(initial)
+        replay = cursor.peek(context).not_nil!
+        replay.event_kind.should eq(first.event_kind)
+        replay.token_value.should eq(first.token_value)
+        replay.start_byte.should eq(first.start_byte)
+        replay.finish_byte.should eq(first.finish_byte)
+
+        consumed = cursor.consume(context).not_nil!
+        consumed.event_kind.macro_variable?.should be_true
+        consumed.finish_byte.should eq(first.finish_byte)
+        cursor.checkpoint.position.should eq(first.finish_byte)
+      end
+    end
+
     it "reports the earliest real end even when the authenticated boundary is later" do
       source = "end\nend\n"
       later_end_start = MacroTemplateScannerSpecHelpers.last_end_start(source)

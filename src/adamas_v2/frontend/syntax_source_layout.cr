@@ -63,6 +63,21 @@ module AdamasV2
       index.complete?
     end
 
+    # Authenticates a MacroVar against the complete macro-template replay,
+    # including its exact name event and (when indexed) scanner-popped brace
+    # pair and top-level index separators.
+    def valid_macro_variable_source?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      index.valid_macro_variable_source?(node, children)
+    end
+
+    # A raw template-text node cannot borrow bytes from an authenticated
+    # MacroVar, including the contents of its indexed expression frame.
+    def contains_macro_variable?(start_byte : Int64, end_byte : Int64) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      index.contains_macro_variable?(start_byte, end_byte)
+    end
+
     def enclosing_macro_marker_interval(start_byte : Int64, end_byte : Int64) : MacroMarkerSourceInterval?
       index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.enclosing_macro_interval(start_byte, end_byte)

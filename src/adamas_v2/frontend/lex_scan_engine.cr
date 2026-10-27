@@ -446,7 +446,18 @@ module AdamasV2
       return false unless @use.parser_demand?
 
       if macro_frame = @macro_frames.top?
-        if macro_close_belongs_to_current_host?(macro_frame) && macro_frame.delimiters_empty? &&
+        if macro_frame.kind.variable? && macro_close_belongs_to_current_host?(macro_frame) &&
+           macro_frame.delimiters_empty? && @bytes[@position] == 0x7d_u8
+          start = @position
+          @position += 1
+          @macro_frames = @macro_frames.pop
+          if template = @macro_template_state
+            @macro_template_state = template.with_lexical(template.lexical.with(
+              line_prefix_is_space: false, whitespace: false, beginning_of_line: false))
+          end
+          add_token(LexTokenKind::RightBrace, "}", start, @position)
+          return true
+        elsif macro_close_belongs_to_current_host?(macro_frame) && macro_frame.delimiters_empty? &&
            macro_frame.kind.control? && matches_ascii?(@position, "%}")
           start = @position
           @position += 2
@@ -506,6 +517,11 @@ module AdamasV2
         @position = result.finish_byte
         @status = LexStatus::UnsupportedSyntax
         append_candidate(LexScanCandidate.unsupported(LexUnsupportedKind::Syntax, start, @position))
+      when .macro_variable?
+        start = @position
+        @position = result.finish_byte
+        name = result.name || raise ArgumentError.new("macro variable event has no name")
+        append_candidate(LexScanCandidate.macro_variable(name, start, @position))
       end
     end
 

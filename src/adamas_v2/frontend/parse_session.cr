@@ -317,6 +317,10 @@ module AdamasV2
       @cursor.pop_macro_template_control(kind)
     end
 
+    def push_macro_template_variable(open_byte : Int32) : Nil
+      @cursor.push_macro_template_variable(open_byte)
+    end
+
     def leave_macro_template : Nil
       @cursor.leave_macro_template
     end

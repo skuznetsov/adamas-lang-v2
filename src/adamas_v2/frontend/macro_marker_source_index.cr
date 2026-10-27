@@ -66,11 +66,177 @@ module AdamasV2
     end
   end
 
+  # Scanner replay facts for one `%name` template event. An indexed variable
+  # owns its adjacent `{`, its automatically popped `}`, and only the commas
+  # observed at the top level of that Variable frame.
+  private struct MacroVariableSourceFact
+    getter name : String
+    getter event_start : Int32
+    getter event_end : Int32
+    getter name_start : Int32
+    getter name_end : Int32
+    getter open_span : Tuple(Int32, Int32)?
+    getter close_span : Tuple(Int32, Int32)?
+    getter comma_spans : Array(Tuple(Int32, Int32))
+
+    def initialize(
+      @name : String,
+      @event_start : Int32,
+      @event_end : Int32,
+      @name_start : Int32,
+      @name_end : Int32,
+      @open_span : Tuple(Int32, Int32)?,
+      @close_span : Tuple(Int32, Int32)?,
+      @comma_spans : Array(Tuple(Int32, Int32)),
+    )
+    end
+
+    def indexed? : Bool
+      !@open_span.nil? && !@close_span.nil?
+    end
+
+    def overlaps?(start_byte : Int64, end_byte : Int64) : Bool
+      @event_start.to_i64 < end_byte && @event_end.to_i64 > start_byte
+    end
+
+    def validates?(revision : SourceRevision, node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      return false unless node.kind.macro_var? && node.span.start_byte == @event_start.to_i64 &&
+                          node.children.size == children.size && node.name == @name
+      name_span = node.name_span
+      return false unless name_span && name_span.not_nil!.start_byte == @name_start.to_i64 &&
+                          name_span.not_nil!.end_byte == @name_end.to_i64
+      children.each_with_index do |child, index|
+        return false unless node.children[index]? == child.ref && child.span.start_byte < child.span.end_byte
+      end
+
+      if open_span = @open_span
+        close_span = @close_span || return false
+        ending = node.end_span || return false
+        return false unless node.span.end_byte == close_span[1].to_i64 &&
+                            ending.start_byte == close_span[0].to_i64 && ending.end_byte == close_span[1].to_i64 &&
+                            open_span[0] == @name_end && open_span[1] == open_span[0] + 1
+        valid_children?(revision, children, open_span[1], close_span[0])
+      else
+        node.end_span.nil? && children.empty? && @comma_spans.empty? &&
+          @event_end == @name_end && node.span.end_byte == @name_end.to_i64
+      end
+    end
+
+    private def valid_children?(
+      revision : SourceRevision,
+      children : Array(SyntaxNode),
+      open_end : Int32,
+      close_start : Int32,
+    ) : Bool
+      return @comma_spans.empty? && open_end == close_start if children.empty?
+
+      previous_end = open_end.to_i64
+      children.each_with_index do |child, index|
+        return false unless child.span.start_byte >= previous_end &&
+                            child.span.start_byte < child.span.end_byte &&
+                            child.span.end_byte <= close_start.to_i64
+        return false if index == 0 && child.span.start_byte != open_end.to_i64
+        previous_end = child.span.end_byte
+      end
+
+      # A command-call child may own a depth-zero comma (`pick 0, 1`). Such
+      # commas belong to the child expression, not the MacroVar index list.
+      # Keep them only when the complete scanner comma token lies within one
+      # already source-authenticated child span; separators are then checked
+      # solely in the gaps between siblings and before the matching close.
+      separators = [] of Tuple(Int32, Int32)
+      child_index = 0
+      previous_comma_end = -1_i64
+      @comma_spans.each do |comma|
+        comma_start = comma[0].to_i64
+        comma_end = comma[1].to_i64
+        return false unless previous_comma_end <= comma_start && comma_start < comma_end
+        previous_comma_end = comma_end
+
+        while child = children[child_index]?
+          break unless child.span.end_byte <= comma_start
+          child_index += 1
+        end
+
+        if child = children[child_index]?
+          intersects = child.span.start_byte < comma_end && comma_start < child.span.end_byte
+          contained = child.span.start_byte <= comma_start && comma_end <= child.span.end_byte
+          return false if intersects && !contained
+          next if contained
+        end
+        separators << comma
+      end
+
+      comma_index = 0
+      children.each_with_index do |child, index|
+        if index > 0
+          comma = separators[comma_index]?
+          prior_end = children[index - 1].span.end_byte
+          return false unless comma && prior_end <= comma[0].to_i64 && comma[0].to_i64 < comma[1].to_i64 &&
+                              comma[1].to_i64 <= child.span.start_byte &&
+                              syntax_trivia_gap?(revision, prior_end, comma[0].to_i64) &&
+                              horizontal_gap?(revision, comma[1].to_i64, child.span.start_byte)
+          comma_index += 1
+        end
+      end
+
+      last_end = children.last.span.end_byte
+      if comma = separators[comma_index]?
+        return false unless last_end <= comma[0].to_i64 && comma[0].to_i64 < comma[1].to_i64 &&
+                            comma[1].to_i64 <= close_start.to_i64 &&
+                            syntax_trivia_gap?(revision, last_end, comma[0].to_i64) &&
+                            horizontal_gap?(revision, comma[1].to_i64, close_start.to_i64)
+        comma_index += 1
+      else
+        return false unless syntax_trivia_gap?(revision, last_end, close_start.to_i64)
+      end
+
+      comma_index == separators.size
+    end
+
+    private def horizontal_gap?(revision : SourceRevision, start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte
+      while cursor < end_byte
+        return false unless revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
+    end
+
+    # This recognizes only the permitted trivia gap between already
+    # scanner-authenticated expression and delimiter tokens. It does not
+    # establish token authority; semicolons and every other source byte fail.
+    private def syntax_trivia_gap?(revision : SourceRevision, start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte > end_byte
+      cursor = start_byte
+      while cursor < end_byte
+        byte = revision.byte_at(cursor)
+        case byte
+        when 0x20_u8, 0x09_u8, 0x0a_u8
+          cursor += 1
+        when 0x0d_u8
+          return false if cursor + 1 >= end_byte || revision.byte_at(cursor + 1) != 0x0a_u8
+          cursor += 2
+        when 0x23_u8
+          cursor += 1
+          while cursor < end_byte && revision.byte_at(cursor) != 0x0a_u8
+            cursor += 1
+          end
+        else
+          return false
+        end
+      end
+      true
+    end
+  end
+
   # A revision-bound index of macro delimiters emitted by the shared scanner.
   # Raw marker-looking bytes in strings/comments are deliberately absent. When
   # the revision has no macro opener byte pair, the macro-marker inventory is
   # complete even if unrelated source syntax is not understood.
   private class MacroMarkerSourceIndex
+    @revision : SourceRevision
     @marker_kinds : Hash(Tuple(Int32, Int32), LexTokenKind)
     @matching_closes : Hash(Tuple(Int32, Int32), Tuple(Int32, Int32))
     @marker_spans : Array(Tuple(Int32, Int32))
@@ -80,9 +246,11 @@ module AdamasV2
     @macro_definition_spans : Array(Tuple(Int64, Int64))
     @macro_expression_spans : Array(Tuple(Int64, Int64))
     @macro_signature_star_names : Hash(Tuple(Int32, Int32), Tuple(Int32, Int32))
+    @macro_variables : Array(MacroVariableSourceFact)
     @complete : Bool
 
     def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
+      @revision = revision
       @marker_kinds = {} of Tuple(Int32, Int32) => LexTokenKind
       @matching_closes = {} of Tuple(Int32, Int32) => Tuple(Int32, Int32)
       @marker_spans = [] of Tuple(Int32, Int32)
@@ -92,6 +260,7 @@ module AdamasV2
       @macro_definition_spans = [] of Tuple(Int64, Int64)
       @macro_expression_spans = [] of Tuple(Int64, Int64)
       @macro_signature_star_names = {} of Tuple(Int32, Int32) => Tuple(Int32, Int32)
+      @macro_variables = [] of MacroVariableSourceFact
       @complete = false
       return unless revision.valid_utf8?
       macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
@@ -184,6 +353,7 @@ module AdamasV2
       @macro_definition_spans.clear
       @macro_expression_spans.clear
       @macro_signature_star_names.clear
+      @macro_variables.clear
       @complete = false
     end
 
@@ -195,18 +365,21 @@ module AdamasV2
         next unless node && node.ref.index == index.to_i64
         node.children.each { |child| pending << child.index.to_i32 }
 
-        expression_ref = case node.kind
-                         when .macro_parameter?, .macro_template_output?, .macro_template_expression?,
-                              .macro_template_if?, .macro_template_for?
-                           node.children.first?
-                         else
-                           nil
-                         end
-        next unless expression_ref
-        expression = source_node(expression_ref.not_nil!, nodes)
-        next unless expression
-        range = {expression.span.start_byte, expression.span.end_byte}
-        @macro_expression_spans << range unless @macro_expression_spans.includes?(range)
+        expression_refs = if node.kind.macro_var?
+                            node.children
+                          elsif node.kind.in?(SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateOutput,
+                                  SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
+                                  SyntaxNodeKind::MacroTemplateFor)
+                            node.children.first?.try { |ref| [ref] } || [] of NodeRef
+                          else
+                            [] of NodeRef
+                          end
+        expression_refs.each do |expression_ref|
+          expression = source_node(expression_ref, nodes)
+          next unless expression
+          range = {expression.span.start_byte, expression.span.end_byte}
+          @macro_expression_spans << range unless @macro_expression_spans.includes?(range)
+        end
       end
     end
 
@@ -543,6 +716,8 @@ module AdamasV2
               frames[-1] = frame.with_first_token(kind, candidate.token_value || "")
             end
           end
+        when .macro_variable?
+          return nil unless record_macro_variable_event!(cursor, context, candidate)
         when .trivia?
           nil
         when .string_open?, .string_text?, .interpolation_open?, .interpolation_close?, .string_close?
@@ -552,6 +727,92 @@ module AdamasV2
         end
       end
       nil
+    end
+
+    private def record_macro_variable_event!(
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      candidate : LexScanCandidate,
+    ) : Bool
+      name = candidate.token_value
+      return false unless name && !name.empty? && candidate.start_byte >= 0
+
+      name_start = candidate.start_byte + 1
+      name_end = name_start + name.not_nil!.bytesize
+      return false unless candidate.finish_byte == name_end || candidate.finish_byte == name_end + 1
+
+      if candidate.finish_byte == name_end
+        fact = MacroVariableSourceFact.new(
+          name.not_nil!, candidate.start_byte, candidate.finish_byte,
+          name_start, name_end, nil, nil, [] of Tuple(Int32, Int32)
+        )
+        return record_macro_variable_fact(fact)
+      end
+
+      open_span = {name_end, candidate.finish_byte}
+      return false unless open_span[1] == open_span[0] + 1
+      begin
+        cursor.push_macro_template_variable(candidate.finish_byte - 1)
+      rescue ArgumentError
+        return false
+      end
+
+      replay = scan_macro_variable_index!(cursor, context)
+      return false unless replay
+      close_span, commas = replay.not_nil!
+      fact = MacroVariableSourceFact.new(
+        name.not_nil!, candidate.start_byte, close_span[1],
+        name_start, name_end, open_span, close_span, commas
+      )
+      record_macro_variable_fact(fact)
+    end
+
+    private def record_macro_variable_fact(fact : MacroVariableSourceFact) : Bool
+      previous = @macro_variables.last?
+      return false if previous && previous.event_start >= fact.event_start
+      @macro_variables << fact
+      true
+    end
+
+    # Replays only the source inside an already scanner-emitted indexed
+    # Variable frame. The shared cursor owns nested delimiters and the
+    # auto-popped close; multiplicative token admission is scoped to this
+    # frame. Commas are recorded only at delimiter depth zero and outside
+    # nested string interpolation, then classified against child spans so a
+    # command-call comma remains owned by its expression.
+    private def scan_macro_variable_index!(
+      cursor : LexScanCursor,
+      context : LexScanContext,
+    ) : Tuple(Tuple(Int32, Int32), Array(Tuple(Int32, Int32)))?
+      commas = [] of Tuple(Int32, Int32)
+      interpolation_depth = 0
+
+      loop do
+        before = cursor.checkpoint
+        frame = before.macro_frames.top?
+        return nil unless frame && frame.kind.variable?
+
+        candidate = cursor.consume(context.with_multiplicative_tokens) || return nil
+        case candidate.event_kind
+        when .interpolation_open?
+          interpolation_depth += 1
+        when .interpolation_close?
+          return nil if interpolation_depth == 0
+          interpolation_depth -= 1
+        when .token?
+          kind = candidate.token_kind || return nil
+          if kind.right_brace? && frame.delimiters_empty? && interpolation_depth == 0
+            return { {candidate.start_byte, candidate.finish_byte}, commas }
+          end
+          if kind.comma? && frame.delimiters_empty? && interpolation_depth == 0
+            commas << {candidate.start_byte, candidate.finish_byte}
+          end
+        when .trivia?, .string_open?, .string_text?, .string_close?
+          nil
+        else
+          return nil
+        end
+      end
     end
 
     private def valid_control_word?(frame : MacroTemplateMarkerFrame, word : String) : Bool
@@ -616,6 +877,55 @@ module AdamasV2
 
       @macro_signature_star_names[{start_byte.to_i32, end_byte.to_i32}]? ==
         {name_start_byte.to_i32, name_end_byte.to_i32}
+    end
+
+    def valid_macro_variable_source?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      return false unless @complete && node.kind.macro_var? && node.span.start_byte >= 0 &&
+                          node.span.start_byte <= Int32::MAX && node.children.size == children.size
+
+      fact = macro_variable_fact_at(node.span.start_byte.to_i32)
+      fact.try(&.validates?(@revision, node, children)) == true
+    end
+
+    def contains_macro_variable?(start_byte : Int64, end_byte : Int64) : Bool
+      return true unless @complete
+      return false unless start_byte < end_byte
+
+      low = 0
+      high = @macro_variables.size
+      while low < high
+        middle = low + (high - low) // 2
+        if @macro_variables[middle].event_start.to_i64 < start_byte
+          low = middle + 1
+        else
+          high = middle
+        end
+      end
+
+      if fact = @macro_variables[low]?
+        return true if fact.overlaps?(start_byte, end_byte)
+      end
+      if low > 0
+        fact = @macro_variables[low - 1]
+        return true if fact.overlaps?(start_byte, end_byte)
+      end
+      false
+    end
+
+    private def macro_variable_fact_at(start_byte : Int32) : MacroVariableSourceFact?
+      low = 0
+      high = @macro_variables.size
+      while low < high
+        middle = low + (high - low) // 2
+        current = @macro_variables[middle].event_start
+        if current < start_byte
+          low = middle + 1
+        else
+          high = middle
+        end
+      end
+      fact = @macro_variables[low]?
+      fact if fact && fact.event_start == start_byte
     end
 
     def matching_macro_pair?(

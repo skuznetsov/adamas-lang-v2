@@ -420,6 +420,7 @@ module AdamasV2
     StringClose
     MacroTemplateText
     MacroTemplateEnd
+    MacroVariable
   end
 
   # Macro delimiters are part of parser-demand scanning only. The stack is
@@ -428,6 +429,7 @@ module AdamasV2
   private enum LexMacroFrameKind
     Control
     Output
+    Variable
   end
 
   private enum LexMacroDelimiterKind
@@ -599,6 +601,10 @@ module AdamasV2
 
     def self.macro_template_end(start_byte : Int32, finish_byte : Int32) : self
       new(LexScanCandidateKind::MacroTemplateEnd, start_byte, finish_byte)
+    end
+
+    def self.macro_variable(name : String, start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::MacroVariable, start_byte, finish_byte, token_value: name)
     end
   end
 

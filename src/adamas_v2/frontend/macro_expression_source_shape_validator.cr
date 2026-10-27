@@ -32,10 +32,11 @@ module AdamasV2
     # existing macro ownership pass after every node shape is known.
     def validate_template!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       unless no_template_metadata?(node, allow_name: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
-               SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor),
+               SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar),
                allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
-                 SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor),
-               allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateFor))
+                 SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar),
+               allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf,
+                 SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar))
         raise ArgumentError.new("macro syntax nodes cannot carry unrelated metadata")
       end
 
@@ -77,11 +78,19 @@ module AdamasV2
                valid_macro_splat_parameter_source?(node, name_span.not_nil!, name)
           raise ArgumentError.new("MacroSplatParameter requires one source-authenticated named splat without a default")
         end
+      when SyntaxNodeKind::MacroVar
+        name = node.name
+        name_span = node.name_span
+        unless name && !name.empty? && name_span && node.children.size == children.size &&
+               children.all? { |child| SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind) } &&
+               @layout.valid_macro_variable_source?(node, children)
+          raise ArgumentError.new("MacroVar requires one source-authenticated name and optional ordered index expressions")
+        end
       when SyntaxNodeKind::MacroTemplateBody
         template_children = children.all? do |child|
           child.kind.in?(SyntaxNodeKind::MacroTemplateText, SyntaxNodeKind::MacroTemplateOutput,
             SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
-            SyntaxNodeKind::MacroTemplateFor)
+            SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroVar)
         end
         unless node.children.size == children.size && template_children
           raise ArgumentError.new("MacroTemplateBody contains only ordered template pieces")
@@ -95,7 +104,8 @@ module AdamasV2
         end
         raise ArgumentError.new("MacroTemplateBody must extend exactly to its closing boundary") unless cursor == node.span.end_byte
       when SyntaxNodeKind::MacroTemplateText
-        unless children.empty? && node.children.empty? && node.span.start_byte <= node.span.end_byte
+        unless children.empty? && node.children.empty? && node.span.start_byte <= node.span.end_byte &&
+               !@layout.contains_macro_variable?(node.span.start_byte, node.span.end_byte)
           raise ArgumentError.new("MacroTemplateText is an exact source leaf")
         end
       when SyntaxNodeKind::MacroTemplateOutput
