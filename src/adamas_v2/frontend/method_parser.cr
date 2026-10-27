@@ -271,6 +271,7 @@ module AdamasV2
 
     private def method_name_token?(name : DefinitionNameParts) : Bool
       return MethodDefinitionNameGrammar.valid_composite_spelling?(name.value) if name.composite?
+      return true if MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value)
 
       name.kind.identifier? || ContextualNameGrammar.definition_keyword_name?(name.kind, name.value) ||
         MethodDefinitionNameGrammar.matches_token?(name.kind, name.value)

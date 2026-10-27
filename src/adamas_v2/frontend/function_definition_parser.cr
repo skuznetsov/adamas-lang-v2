@@ -42,7 +42,8 @@ module AdamasV2
         @session.unsupported(name.span, "function name form is outside the parser slice")
       end
 
-      typed_profile = header.forall_type_parameters.nil? && !header.opening.nil? && !header.result_type.nil? &&
+      typed_profile = !MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value) &&
+                      header.forall_type_parameters.nil? && !header.opening.nil? && !header.result_type.nil? &&
                       header.parameters.all? do |parameter|
                         parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
                           parameter.default_value.nil? && parameter.special_node.nil? &&

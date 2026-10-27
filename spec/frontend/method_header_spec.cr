@@ -494,6 +494,166 @@ private def method_header_forged_receiver_parts(
 end
 
 describe "parenthesized nominal method headers" do
+  it "preserves an unannotated setter header control" do
+    source = "class Probe\n  def callback=(value : Int32)\n    @callback = value\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method.name.should eq("callback=")
+    method_header_text(result, method.name_span.not_nil!).should eq("callback=")
+    signature = tree.resolve(method.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+    signature.children.size.should eq(1)
+    parameter = tree.resolve(signature.children.first)
+    parameter.name.should eq("value")
+    method_header_text(result, tree.resolve(parameter.children.first).span).should eq("Int32")
+  end
+
+  it "admits typed setter results without stealing the following method" do
+    source = "class Probe\n  def template_begin_parser=(parser : MacroTemplateBeginContinuation) : Nil\n    @template_begin_parser = parser\n  end\n\n  def self.forwarded=(parser : AdamasV2::MacroExpressionParser) : Nil\n    @expression_parser = parser\n  end\n\n  def after : Nil\n    nil\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    methods = tree.nodes.select(&.kind.method_def?)
+    methods.map(&.name).should eq(["template_begin_parser=", "forwarded=", "after"])
+
+    methods.each do |method|
+      signature_index = method.children.any? { |child| tree.resolve(child).kind.method_self_receiver? } ? 1 : 0
+      signature = tree.resolve(method.children[signature_index])
+      signature.kind.should eq(AdamasV2::SyntaxNodeKind::MethodSignature)
+      result_type = tree.resolve(signature.children.last)
+      result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      method_header_text(result, result_type.span).should eq("Nil")
+      result_type.span.start_byte.should eq(source.byte_index("Nil", method.span.start_byte.to_i).not_nil!.to_i64)
+      method_header_text(result, method.name_span.not_nil!).should eq(method.name)
+    end
+
+    direct = methods[0]
+    direct.children.size.should eq(2)
+    direct_signature = tree.resolve(direct.children.first)
+    direct_parameter = tree.resolve(direct_signature.children.first)
+    direct_parameter.name.should eq("parser")
+    method_header_text(result, tree.resolve(direct_parameter.children.first).span).should eq("MacroTemplateBeginContinuation")
+    direct_body = tree.resolve(direct.children.last)
+    direct_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_header_text(result, direct_body.span).should eq("@template_begin_parser = parser")
+
+    receiver = methods[1]
+    receiver.children.size.should eq(3)
+    tree.resolve(receiver.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MethodSelfReceiver)
+    receiver_signature = tree.resolve(receiver.children[1])
+    receiver_parameter = tree.resolve(receiver_signature.children.first)
+    method_header_text(result, tree.resolve(receiver_parameter.children.first).span).should eq("AdamasV2::MacroExpressionParser")
+    receiver_body = tree.resolve(receiver.children.last)
+    receiver_body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    method_header_text(result, receiver_body.span).should eq("@expression_parser = parser")
+
+    after = methods[2]
+    after.span.start_byte.should be > receiver.span.end_byte
+    method_header_text(result, tree.resolve(after.children.last).span).should eq("nil")
+
+    method_header_assert_rejected(
+      "class Probe\n  def callback=(parser : Int32) : )\n    parser\n  end\nend\n"
+    )
+  end
+
+  it "admits contextual keyword setter names with typed results" do
+    source = "class Probe\n  def type=(arg : Int32) : Nil\n    @value = arg\n  end\n\n  def if=(arg : Int32) : Nil\n    @value = arg\n  end\n\n  def end=(arg : Int32) : Nil\n    @value = arg\n  end\nend\n"
+    result = method_header_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    methods = tree.nodes.select(&.kind.method_def?)
+    methods.map(&.name).should eq(["type=", "if=", "end="])
+    methods.each do |method|
+      method_header_text(result, method.name_span.not_nil!).should eq(method.name)
+      signature = tree.resolve(method.children.first)
+      method_header_text(result, tree.resolve(signature.children.last).span).should eq("Nil")
+      method_header_text(result, tree.resolve(method.children.last).span).should eq("@value = arg")
+    end
+  end
+
+  it "keeps a typed root setter in the MethodDef profile" do
+    source = "def callback=(value : Int32) : Int32\n  value\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    tree.nodes.count { |node| node.kind.to_s == "MethodDef" && node.name == "callback=" }.should eq(1)
+    tree.nodes.any? { |node| node.kind.to_s == "FunctionDef" && node.name == "callback=" }.should be_false
+    method = tree.nodes.find { |node| node.kind.to_s == "MethodDef" && node.name == "callback=" }.not_nil!
+    method_header_text(parsed, method.name_span.not_nil!).should eq("callback=")
+    signature = tree.resolve(method.children.first)
+    method_header_text(parsed, tree.resolve(signature.children.last).span).should eq("Int32")
+    method_header_text(parsed, tree.resolve(method.children.last).span).should eq("value")
+  end
+
+  it "rejects a forged root FunctionDef setter projection" do
+    source = "def callbackx(value : Int32) : Int32\n  value\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    function = tree.nodes.find { |node| node.kind.to_s == "FunctionDef" && node.name == "callbackx" }.not_nil!
+    AdamasV2::SyntaxTree.new(parsed.revision, tree.arena_id, tree.root, tree.nodes)
+
+    forged_source = source.sub("callbackx", "callback=")
+    revision, arena, nodes, root = method_header_rebase_tree(tree, forged_source, "root-function-setter")
+    original = nodes[function.ref.index.to_i32]
+    nodes[function.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
+      original.ref,
+      AdamasV2::SyntaxNodeKind::FunctionDef,
+      original.span,
+      "callback=",
+      original.value,
+      original.children,
+      original.call_form,
+      original.name_span,
+      original.path_is_absolute,
+      original.is_struct,
+      original.is_abstract,
+      original.visibility,
+      original.end_span,
+      original.integer_literal
+    )
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should contain("FunctionDef")
+  end
+
+  it "rejects setter suffix lookalikes and gaps before the assignment token" do
+    {
+      "question-suffix" => "class Probe\n  def value?=(arg : Int32) : Nil\n    arg\n  end\nend\n",
+      "bang-suffix"     => "class Probe\n  def value!=(arg : Int32) : Nil\n    arg\n  end\nend\n",
+      "horizontal-gap"  => "class Probe\n  def value =(arg : Int32) : Nil\n    arg\n  end\nend\n",
+      "newline-gap"     => "class Probe\n  def value\n    =(arg : Int32) : Nil\n    arg\n  end\nend\n",
+      "comment-gap"     => "class Probe\n  def value # gap\n    =(arg : Int32) : Nil\n    arg\n  end\nend\n",
+    }.each do |_label, source|
+      result = method_header_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), "#{_label}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+
+  it "binds the setter equals byte to the authored MethodDef name" do
+    source = "class Probe\n  def callback=(value : Int32)\n    value\n  end\nend\n"
+    parsed = method_header_result(source)
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    method_header_text(parsed, method.name_span.not_nil!).should eq("callback=")
+    AdamasV2::SyntaxTree.new(parsed.revision, tree.arena_id, tree.root, tree.nodes)
+
+    forged_source = source.sub("callback=", "callback ")
+    revision, arena, nodes, root = method_header_rebase_tree(tree, forged_source, "setter-equals-span")
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(revision, arena, root, nodes)
+    end
+    error.message.not_nil!.should contain("MethodDef requires its exact name")
+  end
+
   it "preserves a single-line ordinary control" do
     method_header_assert_complete(
       "class Box\n  def f(value : Int32) : Int32\n    value\n  end\nend\n",

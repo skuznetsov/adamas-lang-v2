@@ -17,7 +17,7 @@ module AdamasV2
       when .function_def?
         name = node.name
         name_span = node.name_span
-        unless children.size == 2 && node.value.nil? && node.call_form.nil? && no_declaration_metadata && name && !name.empty? && name_span &&
+        unless children.size == 2 && node.value.nil? && node.call_form.nil? && no_declaration_metadata && name && !name.empty? && !name.ends_with?('=') && name_span &&
                @layout.span_matches?(name_span, name) && @layout.span_matches_at?(node.span.start_byte, "def") &&
                @layout.span_matches_at?(node.span.end_byte - 3, "end") &&
                children[0].kind.function_signature? && children[1].kind.function_body? &&
@@ -156,7 +156,19 @@ module AdamasV2
 
     private def valid_method_definition_name?(name : String) : Bool
       MethodDefinitionNameGrammar.valid_operator_spelling?(name) ||
-        MethodDefinitionNameGrammar.valid_composite_spelling?(name) || @layout.valid_identifier_spelling?(name)
+        MethodDefinitionNameGrammar.valid_composite_spelling?(name) || @layout.valid_identifier_spelling?(name) ||
+        valid_method_setter_name?(name)
+    end
+
+    private def valid_method_setter_name?(name : String) : Bool
+      return false unless name.ends_with?('=') && name.bytesize > 1
+
+      base = name.byte_slice(0, name.bytesize - 1)
+      if Lexer::KEYWORDS.includes?(base)
+        ContextualNameGrammar.definition_keyword_spelling?(base)
+      else
+        @layout.valid_identifier_spelling?(base, allow_suffix: false)
+      end
     end
 
     private def valid_abstract_method_definition_layout?(

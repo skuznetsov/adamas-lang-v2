@@ -56,5 +56,19 @@ module AdamasV2
     def self.valid_composite_spelling?(spelling : String) : Bool
       COMPOSITE_SPELLINGS.includes?(spelling)
     end
+
+    def self.setter_base_name_token?(kind : LexTokenKind, spelling : String) : Bool
+      if kind.identifier?
+        !spelling.ends_with?('?') && !spelling.ends_with?('!')
+      else
+        ContextualNameGrammar.definition_keyword_name?(kind, spelling)
+      end
+    end
+
+    def self.setter_spelling?(kind : LexTokenKind, spelling : String) : Bool
+      return false unless spelling.ends_with?('=') && spelling.bytesize > 1
+
+      setter_base_name_token?(kind, spelling.byte_slice(0, spelling.bytesize - 1))
+    end
   end
 end

@@ -229,26 +229,43 @@ module AdamasV2
         end
       end
 
-      parsed_name = parse_definition_name!(name_description)
+      parsed_name = parse_definition_name!(name_description, allow_setter: keyword.value == "def")
       if parsed_name.kind.compound_assignment?
         @session.reject(parsed_name.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment operator cannot be a method name")
       end
       DefinitionPrefixParts.new(keyword, receiver, parsed_name)
     end
 
-    private def parse_definition_name!(name_description : String) : DefinitionNameParts
+    private def parse_definition_name!(name_description : String, allow_setter : Bool) : DefinitionNameParts
+      first = @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
+        @session.current_token
+      end
+      unless first
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
+      end
+
+      unless first.kind.left_bracket?
+        @session.consume_item
+        reject_suffixed_setter_name!(first) if allow_setter
+        reject_spaced_setter_name!(first) if allow_setter
+        if allow_setter && MethodDefinitionNameGrammar.setter_base_name_token?(first.kind, first.value) &&
+           first.span.end_byte < @session.revision.byte_size &&
+           @session.revision.byte_at(first.span.end_byte) == '='.ord.to_u8
+          suffix = @session.current_token
+          if suffix && suffix.kind.assign? && first.span.end_byte == suffix.span.start_byte
+            @session.consume_item
+            return DefinitionNameParts.new(
+              first.kind,
+              first.value + suffix.value,
+              @session.source_span(first.span.start_byte, suffix.span.end_byte)
+            )
+          end
+        end
+        return DefinitionNameParts.new(first.kind, first.value, first.span)
+      end
+
       @session.with_scan_decision(LexScanDecision::MethodDefinitionName) do
-        first = @session.current_token
-        unless first
-          item = @session.current_item
-          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
-        end
-
-        unless first.kind.left_bracket?
-          @session.consume_item
-          next DefinitionNameParts.new(first.kind, first.value, first.span)
-        end
-
         @session.consume_item
         closing = @session.current_token
         unless closing && closing.kind.right_bracket? && first.span.end_byte == closing.span.start_byte
@@ -277,6 +294,48 @@ module AdamasV2
           composite: true
         )
       end
+    end
+
+    private def reject_suffixed_setter_name!(name : ParseToken) : Nil
+      suffix_start = name.span.end_byte
+      return if suffix_start >= @session.revision.byte_size
+
+      first_suffix = @session.revision.byte_at(suffix_start)
+      invalid_end = if (name.value.ends_with?('?') || name.value.ends_with?('!')) && first_suffix == '='.ord.to_u8
+                      suffix_start + 1
+                    elsif first_suffix.in?('!'.ord.to_u8, '?'.ord.to_u8) &&
+                          suffix_start + 1 < @session.revision.byte_size &&
+                          @session.revision.byte_at(suffix_start + 1) == '='.ord.to_u8
+                      suffix_start + 2
+                    else
+                      nil
+                    end
+      return unless invalid_end
+
+      @session.reject(
+        @session.source_span(name.span.start_byte, invalid_end),
+        ParseIssueCode::UnexpectedToken,
+        "setter method names cannot end in '?' or '!'",
+      )
+    end
+
+    private def reject_spaced_setter_name!(name : ParseToken) : Nil
+      return unless MethodDefinitionNameGrammar.setter_base_name_token?(name.kind, name.value)
+
+      byte = name.span.end_byte
+      return if byte >= @session.revision.byte_size
+      return unless @session.revision.byte_at(byte).in?(0x20_u8, 0x09_u8)
+
+      while byte < @session.revision.byte_size && @session.revision.byte_at(byte).in?(0x20_u8, 0x09_u8)
+        byte += 1
+      end
+      return if byte >= @session.revision.byte_size || @session.revision.byte_at(byte) != '='.ord.to_u8
+
+      @session.reject(
+        @session.source_span(name.span.start_byte, byte + 1),
+        ParseIssueCode::UnexpectedToken,
+        "setter method names must place '=' directly after the name",
+      )
     end
 
     def consume_optional_opening_paren : ParseToken?
