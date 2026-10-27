@@ -53,13 +53,31 @@ module AdamasV2
           next
         end
 
-        if unsupported_interpolation_at?(bytes, position, limit_byte, lexical)
-          if position > start_byte
-            return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Text, position, lexical)
+        if host_interpolation_at?(bytes, position, limit_byte, lexical)
+          lexical = lexical.push_host_interpolation
+          position += 2
+          next
+        end
+
+        if lexical.mode.code? && lexical.host_interpolation_active?
+          if bytes[position] == 0x7d_u8
+            depth = lexical.host_interpolation_brace_depth
+            if depth == 0
+              lexical = code_byte_state(bytes, position, lexical, limit_byte)
+                .pop_host_interpolation
+            else
+              lexical = code_byte_state(bytes, position, lexical, limit_byte)
+                .with_host_interpolation_brace_depth(depth - 1)
+            end
+            position += 1
+            next
+          elsif bytes[position] == 0x7b_u8
+            depth = lexical.host_interpolation_brace_depth
+            lexical = code_byte_state(bytes, position, lexical, limit_byte)
+              .with_host_interpolation_brace_depth(depth + 1)
+            position += 1
+            next
           end
-          return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Unsupported,
-            position + 2, lexical.with(line_prefix_is_space: false, whitespace: false,
-            beginning_of_line: false))
         end
 
         # The host lexer emits `\%` as a literal percent in template mode.
@@ -110,7 +128,22 @@ module AdamasV2
         end
 
         if bare_end_at?(bytes, position, lexical, limit_byte)
-          if lexical.nest_depth > 0
+          if lexical.host_interpolation_active?
+            if lexical.nest_depth > 0
+              lexical = lexical.with(nest_depth: lexical.nest_depth - 1,
+                line_prefix_is_space: false, whitespace: false, beginning_of_line: false)
+            else
+              if position > start_byte
+                return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Text,
+                  position, lexical)
+              end
+              return LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Unsupported,
+                position + 3, lexical.with(line_prefix_is_space: false, whitespace: false,
+                beginning_of_line: false))
+            end
+            position += 3
+            next
+          elsif lexical.nest_depth > 0
             lexical = lexical.with(nest_depth: lexical.nest_depth - 1, line_prefix_is_space: false)
             position += 3
             next
@@ -133,7 +166,10 @@ module AdamasV2
         end
       end
 
-      if position > start_byte
+      if lexical.host_interpolation_active?
+        LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Unsupported,
+          limit_byte, lexical)
+      elsif position > start_byte
         LexMacroTemplateScanResult.new(LexMacroTemplateScanKind::Text, position, lexical)
       else
         nil
@@ -159,16 +195,16 @@ module AdamasV2
         bytes[position] == 0x5c_u8 && bytes[position + 1] == 0x25_u8
     end
 
-    private def self.unsupported_interpolation_at?(
+    private def self.host_interpolation_at?(
       bytes : Bytes,
       position : Int32,
       limit_byte : Int32,
       lexical : LexMacroTemplateLexicalState,
     ) : Bool
-      return false if lexical.escaped || position + 2 > limit_byte ||
+      return false if position + 2 > limit_byte ||
                       bytes[position] != 0x23_u8 || bytes[position + 1] != 0x7b_u8
-      lexical.mode.double_quoted? || lexical.mode.heredoc? ||
-        (lexical.mode.percent_literal? && lexical.percent_allow_interpolation)
+      lexical.mode.double_quoted? || lexical.mode.single_quoted? ||
+        lexical.mode.percent_literal? || lexical.mode.heredoc?
     end
 
     private def self.macro_variable_at?(
@@ -335,7 +371,7 @@ module AdamasV2
         elsif lexical.delimiter == lexical.closing_delimiter && byte == lexical.closing_delimiter
           {lexical.with(mode: LexMacroTemplateLexicalMode::Code,
             delimiter: nil, closing_delimiter: nil, delimiter_depth: 0,
-            percent_allow_escapes: false, percent_allow_interpolation: false, escaped: false,
+            percent_allow_escapes: false, escaped: false,
             line_prefix_is_space: false, whitespace: false, beginning_of_line: false), position + 1}
         elsif byte == lexical.delimiter
           {lexical.with(delimiter_depth: lexical.delimiter_depth + 1, line_prefix_is_space: false), position + 1}
@@ -344,7 +380,7 @@ module AdamasV2
           if depth <= 0
             {lexical.with(mode: LexMacroTemplateLexicalMode::Code,
               delimiter: nil, closing_delimiter: nil, delimiter_depth: 0,
-              percent_allow_escapes: false, percent_allow_interpolation: false, escaped: false,
+              percent_allow_escapes: false, escaped: false,
               line_prefix_is_space: false, whitespace: false, beginning_of_line: false), position + 1}
           else
             {lexical.with(delimiter_depth: depth, line_prefix_is_space: false), position + 1}
@@ -379,7 +415,6 @@ module AdamasV2
           {lexical.with(mode: LexMacroTemplateLexicalMode::PercentLiteral,
             delimiter: opening, closing_delimiter: closing, delimiter_depth: 1,
             percent_allow_escapes: percent_literal_allows_escapes?(bytes, position, limit_byte),
-            percent_allow_interpolation: percent_literal_allows_interpolation?(bytes, position, limit_byte),
             escaped: false,
             line_prefix_is_space: false, whitespace: false, beginning_of_line: false),
            position + percent_prefix_length(bytes, position, limit_byte)}
@@ -512,11 +547,6 @@ module AdamasV2
       return true if position + 1 >= limit_byte
       type = bytes[position + 1]
       !type.in?('q'.ord.to_u8, 'w'.ord.to_u8, 'i'.ord.to_u8)
-    end
-
-    private def self.percent_literal_allows_interpolation?(bytes : Bytes, position : Int32, limit_byte : Int32) : Bool
-      return true if position + 1 >= limit_byte || delimiter_byte?(bytes[position + 1])
-      bytes[position + 1].in?('Q'.ord.to_u8, 'W'.ord.to_u8, 'r'.ord.to_u8, 'x'.ord.to_u8)
     end
 
     private def self.percent_opening_byte(bytes : Bytes, position : Int32, limit_byte : Int32) : UInt8

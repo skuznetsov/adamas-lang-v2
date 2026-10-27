@@ -115,6 +115,59 @@ module AdamasV2
       end
     end
 
+    it "keeps raw host interpolation as template text around a nested output marker" do
+      host_open = "#" + "{"
+      macro_open = "{" + "{"
+      source = "text = \"raw " + host_open + " " + macro_open + "byte}}.to_s} tail\"\nend\n"
+      marker_start = source.byte_index("{{byte}}").not_nil!
+      closing_start = MacroTemplateScannerSpecHelpers.last_end_start(source)
+      revision, cursor, context = MacroTemplateScannerSpecHelpers.open(
+        source, "raw-host-interpolation-output", closing_start + "end".bytesize
+      )
+
+      initial = cursor.checkpoint
+      prefix = cursor.peek(context).not_nil!
+      prefix.event_kind.macro_template_text?.should be_true
+      prefix.start_byte.should eq(0)
+      prefix.finish_byte.should eq(marker_start)
+      String.new(revision.bytes[prefix.start_byte.to_i...prefix.finish_byte.to_i])
+        .should eq(String.new(source.to_slice[0...marker_start]))
+      String.new(revision.bytes[prefix.start_byte.to_i...prefix.finish_byte.to_i]).should contain("#{host_open} ")
+      cursor.checkpoint.same?(initial).should be_true
+      cursor.consume(context).not_nil!.finish_byte.should eq(marker_start)
+
+      output_open = cursor.peek(context).not_nil!
+      output_open.token_kind.should eq(LexTokenKind::MacroOutputOpen)
+      output_open.start_byte.should eq(marker_start)
+      output_open.finish_byte.should eq(marker_start + "{{".bytesize)
+      cursor.checkpoint.position.should eq(marker_start)
+      cursor.consume(context).not_nil!.token_kind.should eq(LexTokenKind::MacroOutputOpen)
+
+      expression = cursor.peek(context).not_nil!
+      expression.token_kind.should eq(LexTokenKind::Identifier)
+      expression.token_value.should eq("byte")
+      cursor.consume(context).not_nil!.token_value.should eq("byte")
+      output_close = cursor.peek(context).not_nil!
+      output_close.token_kind.should eq(LexTokenKind::MacroOutputClose)
+      cursor.consume(context).not_nil!.finish_byte.should eq(marker_start + "{{byte}}".bytesize)
+
+      suffix = cursor.peek(context).not_nil!
+      suffix.event_kind.macro_template_text?.should be_true
+      suffix.start_byte.should eq(marker_start + "{{byte}}".bytesize)
+      suffix.finish_byte.should eq(closing_start)
+      String.new(revision.bytes[suffix.start_byte.to_i...suffix.finish_byte.to_i])
+        .should eq(String.new(source.to_slice[suffix.start_byte.to_i...suffix.finish_byte.to_i]))
+      String.new(revision.bytes[suffix.start_byte.to_i...suffix.finish_byte.to_i]).should contain(".to_s} tail\"")
+      cursor.consume(context).not_nil!.finish_byte.should eq(closing_start)
+
+      ending = cursor.peek(context).not_nil!
+      ending.event_kind.macro_template_end?.should be_true
+      ending.start_byte.should eq(closing_start)
+      cursor.consume(context).not_nil!.finish_byte.should eq(closing_start + "end".bytesize)
+      cursor.leave_macro_template
+      cursor.checkpoint.macro_template_state.should be_nil
+    end
+
     it "replays a CRLF line continuation inside a template-for header" do
       source = "{% for \\\r\nbyte, i in values %}end\n"
       _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(source, "for-header-continuation")
@@ -245,20 +298,17 @@ module AdamasV2
       cursor.leave_macro_template
     end
 
-    it "fails closed on raw interpolation and multiple queued heredocs" do
-      interpolation = "\"" + "#" + "{value}\"\nend\n"
+    it "fails closed on multiple queued heredocs" do
       heredocs = "call(<<-FIRST, <<-SECOND)\nfirst\nFIRST\nsecond\nSECOND\nend\n"
 
-      {"raw-interpolation" => interpolation, "multiple-heredocs" => heredocs}.each do |label, source|
-        _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(source, label)
-        first = cursor.consume(context).not_nil!
-        first.event_kind.macro_template_text?.should be_true
+      _revision, cursor, context = MacroTemplateScannerSpecHelpers.open(heredocs, "multiple-heredocs")
+      first = cursor.consume(context).not_nil!
+      first.event_kind.macro_template_text?.should be_true
 
-        unsupported = cursor.consume(context).not_nil!
-        unsupported.event_kind.unsupported?.should be_true
-        unsupported.unsupported_kind.should eq(LexUnsupportedKind::Syntax)
-        cursor.checkpoint.status.should eq(LexStatus::UnsupportedSyntax)
-      end
+      unsupported = cursor.consume(context).not_nil!
+      unsupported.event_kind.unsupported?.should be_true
+      unsupported.unsupported_kind.should eq(LexUnsupportedKind::Syntax)
+      cursor.checkpoint.status.should eq(LexStatus::UnsupportedSyntax)
     end
   end
 end

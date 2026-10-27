@@ -440,6 +440,162 @@ describe "macro declarations" do
     value.name.should eq("value")
   end
 
+  it "preserves raw host interpolation around nested macro output in the pinned base64 shape" do
+    host_open = "#" + "{"
+    macro_open = "{" + "{"
+    macro_close = "}" + "}"
+    simple_body = "\n  text = \"before " + host_open + "value} after\"\n"
+    simple_source = "macro simple(value)" + simple_body + "end\n"
+    simple_tree = macro_definition_complete!(simple_source, "raw-host-interpolation")
+    simple_macro = macro_definition_nodes(simple_tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    simple_body_node = simple_tree.resolve(simple_macro.children[1])
+    simple_body_node.children.map { |ref| simple_tree.resolve(ref) }
+      .select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(simple_tree, node) }.join.should eq(simple_body)
+    macro_definition_nodes(simple_tree, AdamasV2::SyntaxNodeKind::MacroTemplateOutput).should be_empty
+
+    base64_body = "\n  raise Base64::Error.new(\"Unexpected byte 0x" +
+                  host_open + macro_open + "byte" + macro_close + ".to_s(16)} at " +
+                  host_open + macro_open + "chunk_pos" + macro_close + " + " +
+                  macro_open + "i" + macro_close + "}" + "\") if %decoded == 255_u8\n"
+    base64_source = "macro decode(byte, chunk_pos, i, decoded)" + base64_body + "end\n"
+    tree = macro_definition_complete!(base64_source, "base64-host-interpolation")
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body = tree.resolve(macro_node.children[1])
+    parts = body.children.map { |ref| tree.resolve(ref) }
+    outputs = parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }
+    outputs.size.should eq(3)
+    outputs.map do |output|
+      output.child_count.should eq(1)
+      expression = tree.resolve(output.children[0])
+      expression.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      expression.name
+    end.should eq(["byte", "chunk_pos", "i"])
+    macro_vars = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroVar)
+    macro_vars.map { |node| node.name.not_nil! }.should eq(["decoded"])
+    raw_text = parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(tree, node) }.join
+    raw_text.should eq(
+      base64_body.gsub(macro_open + "byte" + macro_close, "")
+        .gsub(macro_open + "chunk_pos" + macro_close, "")
+        .gsub(macro_open + "i" + macro_close, "")
+        .gsub("%decoded", "")
+    )
+  end
+
+  it "keeps nested macro output markers visible in raw quote and heredoc modes" do
+    host_open = "#" + "{"
+    macro_open = "{" + "{"
+    modes = [
+      {"double-quoted", "\n  text = \"raw " + host_open + macro_open + "byte}}.to_s}\"\n"},
+      {"percent-q", "\n  text = %q{raw " + host_open + macro_open + "byte}}.to_s}}\n"},
+      {"percent-Q", "\n  text = %Q{raw " + host_open + macro_open + "byte}}.to_s}}\n"},
+      {"single-quoted", "\n  text = 'raw " + host_open + macro_open + "byte}}.to_s}'\n"},
+      {"single-quoted-heredoc", "\n  text = <<-'TEXT'\n    raw " + host_open + macro_open + "byte}}.to_s}\n  TEXT\n"},
+      {"escaped-marker", "\n  text = \"raw \\" + host_open + macro_open + "byte}}.to_s}\"\n"},
+    ]
+
+    modes.each do |label, body_source|
+      source = "macro quote(byte)" + body_source + "end\n"
+      tree = macro_definition_complete!(source, "host-quote-#{label}")
+      macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+      body = tree.resolve(macro_node.children[1])
+      parts = body.children.map { |ref| tree.resolve(ref) }
+      outputs = parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }
+      outputs.size.should eq(1), label
+      output = outputs.first
+      marker_start = source.byte_index("{{byte}}").not_nil!.to_i64
+      output.span.start_byte.should eq(marker_start)
+      output.span.end_byte.should eq(marker_start + "{{byte}}".bytesize)
+      expression = tree.resolve(output.children.first)
+      expression.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      expression.name.should eq("byte")
+      parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+        .map { |node| macro_definition_node_text(tree, node) }.join
+        .should eq(body_source.gsub("{{byte}}", "")), label
+    end
+  end
+
+  it "keeps nested host braces, comments, newlines, and a later macro marker in raw text" do
+    host_open = "#" + "{"
+    macro_open = "{" + "{"
+    nested_body = "  text = \"outer " + host_open +
+                  "call({\"key\" => \"}\", \"inner\" => \"x" + host_open + "value}\"})} after " +
+                  host_open + macro_open + "byte}}.to_s} end\"\n"
+    nested_source = "macro nested(value, byte)\n" + nested_body + "end\n"
+    nested_tree = macro_definition_complete!(nested_source, "nested-host-before-macro-output")
+    nested_macro = macro_definition_nodes(nested_tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    nested_template = nested_tree.resolve(nested_macro.children[1])
+    nested_parts = nested_template.children.map { |ref| nested_tree.resolve(ref) }
+    nested_outputs = nested_parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }
+    nested_outputs.size.should eq(1)
+    nested_tree.resolve(nested_outputs.first.children.first).name.should eq("byte")
+    nested_parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(nested_tree, node) }.join
+      .should eq(("\n" + nested_body).gsub("{{byte}}", ""))
+
+    comment_body = "  text = \"before " + host_open +
+                   "begin # host comment\n  call({\"key\" => \"}\"})\nend} after\"\n"
+    comment_source = "macro comment\n" + comment_body + "end\n"
+    comment_tree = macro_definition_complete!(comment_source, "host-comment-newline-brace")
+    comment_macro = macro_definition_nodes(comment_tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    comment_template = comment_tree.resolve(comment_macro.children[1])
+    comment_parts = comment_template.children.map { |ref| comment_tree.resolve(ref) }
+    comment_parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(comment_tree, node) }.join.should eq(comment_body)
+    comment_parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }.should be_empty
+
+    regex_body = "\n  text = \"raw " + host_open + " /}/ + %buffer } after " +
+                 host_open + macro_open + "byte" + "}" + "}" + ".to_s} end\"\n"
+    regex_source = "macro regex(byte)" + regex_body + "end\n"
+    regex_tree = macro_definition_complete!(regex_source, "host-regex-brace-before-output")
+    regex_macro = macro_definition_nodes(regex_tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    regex_template = regex_tree.resolve(regex_macro.children[1])
+    regex_parts = regex_template.children.map { |ref| regex_tree.resolve(ref) }
+    regex_outputs = regex_parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateOutput }
+    regex_outputs.size.should eq(1)
+    regex_marker = regex_source.byte_index("{{byte}}").not_nil!.to_i64
+    regex_outputs.first.span.start_byte.should eq(regex_marker)
+    regex_outputs.first.span.end_byte.should eq(regex_marker + "{{byte}}".bytesize)
+    regex_parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map { |node| macro_definition_node_text(regex_tree, node) }.join
+      .should eq(regex_body.gsub(macro_open + "byte" + "}" + "}", ""))
+  end
+
+  it "rejects unterminated host and nested macro interpolation without publishing a tree" do
+    host_open = "#" + "{"
+    macro_open = "{" + "{"
+    malformed = {
+      {"missing-host-close", "macro bad(value)\n  text = \"before " + host_open + "value\"\nend\n"},
+      {"missing-outer-quote", "macro bad(value)\n  text = \"before " + host_open + "value}\nend\n"},
+      {"missing-macro-output-close", "macro bad(byte)\n  text = \"raw " + host_open + macro_open + "byte}.to_s}\"\nend\n"},
+      {"bare-end-at-host-depth-zero", "macro bad\n  text = \"" + host_open + " end}\"\nend\n"},
+    }
+
+    malformed.each do |label, source|
+      result = macro_definition_parse(source, "unterminated-#{label}")
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+      result.issue.should_not be_nil, label
+      result.tree.should be_nil, label
+    end
+  end
+
+  it "does not accept heredoc text after a host close as a terminator on the same line" do
+    host_open = "#" + "{"
+    malformed_source = "macro probe\n  text = <<-'TEXT'\n" + host_open + "\n}TEXT\nend\n"
+    malformed = macro_definition_parse(malformed_source, "heredoc-terminator-after-host-close")
+    malformed.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    malformed.issue.should_not be_nil
+    malformed.tree.should be_nil
+
+    valid_source = "macro probe\n  text = <<-'TEXT'\n" + host_open + "value}\nTEXT\nend\n"
+    tree = macro_definition_complete!(valid_source, "heredoc-terminator-on-next-line")
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    body = tree.resolve(macro_node.children[1])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    macro_definition_node_text(tree, body).should contain("TEXT\n")
+  end
+
   it "accepts nested template if/else and for controls" do
     tree = macro_definition_complete!(<<-CRYSTAL, "template-controls")
       module Probe

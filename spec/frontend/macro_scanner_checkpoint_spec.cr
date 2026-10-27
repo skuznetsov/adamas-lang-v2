@@ -20,6 +20,29 @@ module AdamasV2
       "#{candidate.event_kind}|#{token_kind}|#{candidate.start_byte}|#{candidate.finish_byte}|#{token_value}"
     end
 
+    def self.consume_output_identifier(
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      name : String,
+    ) : Array(String)
+      signatures = [] of String
+      expected = [LexTokenKind::MacroOutputOpen, LexTokenKind::Identifier, LexTokenKind::MacroOutputClose]
+      expected.each_with_index do |kind, index|
+        before = cursor.checkpoint
+        candidate = cursor.peek(context).not_nil!
+        cursor.checkpoint.same?(before).should be_true
+        candidate.token_kind.should eq(kind)
+        if index == 1
+          candidate.token_value.should eq(name)
+        end
+        consumed = cursor.consume(context).not_nil!
+        signature(consumed).should eq(signature(candidate))
+        signatures << signature(consumed)
+      end
+      cursor.checkpoint.macro_frames.empty?.should be_true
+      signatures
+    end
+
     def self.consume_through_output_close(cursor : LexScanCursor, context : LexScanContext) : Array(String)
       signatures = [] of String
       right_brace_count = 0
@@ -120,6 +143,57 @@ module AdamasV2
   end
 
   describe "macro scanner checkpoints" do
+    it "replays nested macro output and the raw host suffix from an active host checkpoint" do
+      host_open = "#" + "{"
+      macro_open = "{" + "{"
+      macro_close = "}" + "}"
+      source = "text = \"raw " + host_open + " " + macro_open + "byte" + macro_close + ".to_s} tail\"\nend\n"
+      final_end = source.byte_index("end\n").not_nil!
+      marker = source.byte_index("{{byte}}").not_nil!
+      revision = MacroScannerCheckpointSpecHelpers.revision(source, "raw-host-active-replay")
+      cursor = LexScanCursor.new(revision, LexScanUse::ParserDemand)
+      context = LexScanContext.new(LexScanDecision::Legacy)
+      cursor.enter_macro_template(final_end + "end".bytesize)
+
+      raw_prefix = cursor.peek(context).not_nil!
+      raw_prefix.event_kind.macro_template_text?.should be_true
+      raw_prefix.finish_byte.should eq(marker)
+      cursor.checkpoint.position.should eq(0)
+      cursor.consume(context).not_nil!.finish_byte.should eq(marker)
+      active_host = cursor.checkpoint
+      active_host.position.should eq(marker)
+      active_host.macro_template_state.should_not be_nil
+
+      first_output = MacroScannerCheckpointSpecHelpers.consume_output_identifier(cursor, context, "byte")
+      before_suffix = cursor.checkpoint
+      raw_suffix = cursor.peek(context).not_nil!
+      raw_suffix.event_kind.macro_template_text?.should be_true
+      raw_suffix_sig = MacroScannerCheckpointSpecHelpers.signature(raw_suffix)
+      suffix_text = String.new(revision.bytes[raw_suffix.start_byte.to_i...raw_suffix.finish_byte.to_i])
+      suffix_text.should contain(".to_s} tail\"")
+      raw_suffix.finish_byte.should eq(final_end)
+      cursor.checkpoint.same?(before_suffix).should be_true
+      cursor.consume(context).not_nil!
+
+      cursor.restore(active_host)
+      cursor.checkpoint.same?(active_host).should be_true
+      replayed_output = MacroScannerCheckpointSpecHelpers.consume_output_identifier(cursor, context, "byte")
+      replayed_output.should eq(first_output)
+      before_replayed_suffix = cursor.checkpoint
+      replayed_suffix = cursor.peek(context).not_nil!
+      replayed_suffix.event_kind.macro_template_text?.should be_true
+      MacroScannerCheckpointSpecHelpers.signature(replayed_suffix).should eq(raw_suffix_sig)
+      cursor.checkpoint.same?(before_replayed_suffix).should be_true
+      cursor.consume(context).not_nil!.finish_byte.should eq(final_end)
+
+      macro_end = cursor.consume(context).not_nil!
+      macro_end.event_kind.macro_template_end?.should be_true
+      macro_end.start_byte.should eq(final_end)
+      cursor.leave_macro_template
+      cursor.checkpoint.macro_template_state.should be_nil
+      first_output.size.should eq(3)
+    end
+
     it "keeps parser-demand lookahead reversible and restores nested scan modes after abort" do
       revision = MacroScannerCheckpointSpecHelpers.revision("{{ x }}", "lookahead")
       cursor = TokenCursor.new(revision)

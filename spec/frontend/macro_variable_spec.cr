@@ -201,10 +201,38 @@ describe "macro variables" do
     end
   end
 
-  it "keeps raw string interpolation outside this admitted parser profile" do
-    source = "macro expand(buffer)\n\"" + "#" + "{%buffer}\"\nend\n"
+  it "recognizes MacroVar inside a raw host-string interpolation" do
+    host_open = "#" + "{"
+    source = "macro expand(buffer)\n\"" + host_open + "%buffer}\"\nend\n"
     result = macro_variable_parse(source, "raw-string-interpolation")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+
+    variables = macro_variable_nodes(tree)
+    variables.size.should eq(1)
+    variable = variables.first
+    variable.name.should eq("buffer")
+    variable_start = source.byte_index("%buffer").not_nil!.to_i64
+    variable_end = variable_start + "%buffer".bytesize
+    macro_variable_span!(variable.span, variable_start, variable_end)
+    macro_variable_span!(variable.name_span.not_nil!, variable_start + 1, variable_end)
+    variable.children.should be_empty
+    variable.end_span.should be_nil
+
+    macro_node = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroDef }.not_nil!
+    body = tree.resolve(macro_node.children[1])
+    parts = body.children.map { |ref| tree.resolve(ref) }
+    parts.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::MacroTemplateText,
+      AdamasV2::SyntaxNodeKind::MacroVar,
+      AdamasV2::SyntaxNodeKind::MacroTemplateText,
+    ])
+    raw_text = parts.select { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateText }
+      .map do |node|
+        node.span.validate_for!(tree.revision)
+        String.new(tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i])
+      end
+    raw_text.should eq(["\n\"" + host_open, "}\"\n"])
   end
 end
