@@ -830,6 +830,8 @@ for RHS grammar; this does not establish a general public-AST value-role or
 binding-authenticity contract. No new declaration context or keyword-expression
 capability is implied.
 
+**Nominal constant RHS attached call blocks (VERIFIED within measured syntax, source ownership, and native-refusal scope).** Expression RHSs (leaving the existing direct leading `::Path` route intact) use shared statement parsing with specialized root assignments disabled, admitting existing `do ... end` and brace call-block grammar through nested controls and grouped/suffix composition. Attached block bodies use `ControlBody` inside the fresh constant-RHS binding scope, restoring parameters and locals before following members; existing target/layout/visibility and consumer guards remain. See the [frontend shape/scope spec](../spec/frontend/nominal_constant_expression_spec.cr), [semantic inventory guard](../spec/semantic/nominal_plain_assignment_rhs_inventory_spec.cr), and [native refusal spec](../spec/native/nominal_declaration_guard_spec.cr).
+
 Risk: **CAUTION**, because more initializer syntax reaches consumers. The
 strongest failure is silently discarding an initializer while compiling a
 following scalar expression. The existing native nominal index rejects a

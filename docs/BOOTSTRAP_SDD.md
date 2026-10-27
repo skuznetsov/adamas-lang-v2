@@ -17,22 +17,22 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 ### Current parser capture, 2026-10-27
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,612 examples with
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,619 examples with
 zero failures, errors, or pending examples (natural exit 0). The canonical
 parse-only capture completed naturally as `Stable / Rejected / NotReady`: 293
 units, 279 `Complete`, 14 `Unsupported`, and no `Rejected`. All 279 previously
-`Complete` units remain so; 277 have identical source bytes. The capture has
+`Complete` units remain so; 278 have identical source bytes. The capture has
 358 resolved local plus 60 resolved pinned `require` edges, and all 14
-diagnostics are untruncated. Suite and capture source maps are identical
-across 3,115 rows, and tool identities are unchanged.
+diagnostics are untruncated. All four source maps match across 3,115 rows, and
+tool identities are unchanged.
 
 The first remaining diagnostic is `ParseFailure` on pinned `src/base64.cr`,
-line 308, bytes `[9593,9595)`: `nominal body declarations require a
-statement separator`.
+bytes `[531,9854)`: `exception-handler source occurrence is outside the
+admitted syntax slice`.
 The capture is parse-only and remains `NotReady`; ProductCompiler and
 NativeSlice were not invoked, and no `S1` exists. Evidence: [pinned suite
-output](</opt/mldata_ssd/adamas-v2/macro-host-interpolation-integrated-20261027-02/suite/logs/stdout.raw>) and [parse-only
-capture](</opt/mldata_ssd/adamas-v2/macro-host-interpolation-integrated-20261027-02/capture/logs/stdout.raw>).
+output](</opt/mldata_ssd/adamas-v2/nominal-constant-call-block-integrated-20261027-01/suite/logs/stdout.raw>) and [parse-only
+capture](</opt/mldata_ssd/adamas-v2/nominal-constant-call-block-integrated-20261027-01/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

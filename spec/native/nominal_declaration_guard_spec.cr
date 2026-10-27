@@ -68,6 +68,18 @@ describe AdamasV2::NativeSliceCompiler do
     assert_nominal_guard(source, "constant-call-before-scalar")
   end
 
+  it "does not silently skip a nominal constant call-block initializer before a scalar expression" do
+    source = <<-CR
+      class CallBlockRhsReuseGuardProbe
+        private DECODE_TABLE = Array(UInt8).new(size: 256) do |i|
+          i
+        end
+      end
+      1
+      CR
+    assert_nominal_guard(source, "constant-call-block-before-scalar")
+  end
+
   it "fails closed on a standalone ClassVariable read without publishing artifacts" do
     assert_nominal_guard("@@value\n", "standalone-class-variable")
   end

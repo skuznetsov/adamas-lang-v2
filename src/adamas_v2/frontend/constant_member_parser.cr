@@ -6,8 +6,10 @@ module AdamasV2
     @expressions : ExpressionParser
     @layout : SyntaxSourceLayout
     @transfer_entry_guard : CommonTransferEntryGuard
+    @proc_body_statements : StatementContinuation
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
+      @proc_body_statements = proc_body_statements
       @expressions = ExpressionParser.new(@session, proc_body_statements)
       @layout = SyntaxSourceLayout.new(@session.revision)
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
@@ -42,7 +44,13 @@ module AdamasV2
             @expressions.parse_path("nominal constant value")
           else
             @transfer_entry_guard.reject_leading_transfer!(StatementContext::NominalBody, "nominal constant initializer")
-            @expressions.parse(StatementContext::NominalBody)
+            @expressions.parse_statement(
+              StatementContext::NominalBody,
+              @proc_body_statements,
+              allow_specialized_assignments: false,
+              allow_call_block: true,
+              call_block_body_context: StatementContext::ControlBody
+            )
           end
         end
       end

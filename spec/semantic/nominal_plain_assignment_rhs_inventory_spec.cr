@@ -127,6 +127,50 @@ describe "nominal plain-assignment RHS inventory barrier" do
     end
   end
 
+  it "keeps a nominal constant call-block initializer Unknown while observing its bounded call site" do
+    workspace = NominalPlainAssignmentRhsInventoryWorkspace.new
+    begin
+      parsed, snapshot, inventory = nominal_plain_assignment_rhs_inventory(
+        "class Holder\n  private TABLE = Array(UInt8).new(size: 256) do |i|\n    i\n  end\nend\n",
+        workspace
+      )
+      tree = snapshot.tree_for(parsed.sources.root)
+      assignment = tree.nodes.find(&.kind.assign?).not_nil!
+      assignment.children.size.should eq(2)
+      tree.resolve(assignment.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      wrapper = tree.resolve(assignment.children.last)
+      wrapper.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      wrapper.children.size.should eq(2)
+      call = tree.resolve(wrapper.children.first)
+      call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      call.name.should eq("new")
+
+      inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
+      assignment_unknowns = inventory.unknowns.select { |unknown| unknown.node.source_ref.node_ref == assignment.ref }
+      assignment_unknowns.size.should eq(1)
+      unknown = assignment_unknowns.first
+      unknown.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+      unknown.node.source_ref.unit_key.should eq(parsed.sources.root)
+      unknown.node.source_ref.source_revision.id.should eq(parsed.sources.units[parsed.sources.root].revision.id)
+      inventory.events.map(&.name).should eq(["Holder"])
+      inventory.events.map(&.syntax_kind).should eq([AdamasV2::SyntaxNodeKind::ClassDef])
+
+      call_sites = inventory.call_sites.select do |site|
+        site.name == "new" && site.invocation_kind.call_with_block?
+      end
+      call_sites.size.should eq(1)
+      call_site = call_sites.first
+      call_site.scope.should eq(AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan)
+      call_site.hook_barrier.should be_nil
+      snapshot.resolve(call_site.invocation).ref.should eq(wrapper.ref)
+      snapshot.resolve(call_site.call).ref.should eq(call.ref)
+      call_site.block.should_not be_nil
+      snapshot.resolve(call_site.block.not_nil!).ref.should eq(tree.resolve(wrapper.children.last).ref)
+    ensure
+      workspace.remove
+    end
+  end
+
   it "keeps a nominal command invocation as an Unknown while observing its call site" do
     workspace = NominalPlainAssignmentRhsInventoryWorkspace.new
     begin
