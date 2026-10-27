@@ -130,6 +130,12 @@ module AdamasV2
         end
       when 0x22_u8
         scan_string_literal
+      when 0x60_u8
+        if @use.parser_demand? && !@context.base_decision.method_definition_name?
+          scan_command_literal
+        else
+          scan_unsupported(LexUnsupportedKind::Context)
+        end
       when 0x27_u8
         scan_character_literal
       when 0x40_u8
@@ -678,6 +684,16 @@ module AdamasV2
       append_candidate(LexScanCandidate.string_open(start, @position))
     end
 
+    # Command literals share the framed string/interpolation event stream in
+    # parser-demand mode. The eager token projection and method-name decision
+    # keep their existing, non-command policies.
+    private def scan_command_literal : Nil
+      start = @position
+      @position += 1
+      @string_frames = @string_frames.push_string(start, 0x60_u8)
+      append_candidate(LexScanCandidate.string_open(start, @position))
+    end
+
     private def plain_string_text?(start : Int32, finish : Int32) : Bool
       cursor = start
       while cursor < finish
@@ -688,7 +704,8 @@ module AdamasV2
     end
 
     private def scan_string_text : Nil
-      run = LexStringInterpolationKernel.scan_text_run(@revision, @position)
+      frame = @string_frames.top? || raise ArgumentError.new("string text scan has no active frame")
+      run = LexStringInterpolationKernel.scan_text_run(@revision, @position, frame.delimiter_byte)
       unless run.empty?
         @position = run.finish_byte
         append_candidate(LexScanCandidate.string_text(run.start_byte, run.finish_byte))

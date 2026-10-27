@@ -140,12 +140,12 @@ module AdamasV2
       triple = quote == 0x22_u8 && triple_quote_at?(bytes, start, quote, end_byte)
       frames = [] of NamedCallArgumentsInterpolationFrame
       frames << NamedCallArgumentsInterpolationFrame.new(
-        QUOTED_FRAME, quote, quote, false, triple, 0, -1_i64, false, quote == 0x22_u8
+        QUOTED_FRAME, quote, quote, false, triple, 0, -1_i64, false, quote.in?(0x22_u8, 0x60_u8)
       )
       finish, ranges, complete = scan_frames(
         frames,
         start + (triple ? 3 : 1),
-        LexStringFrameStack.new.push_string(start.to_i32),
+        LexStringFrameStack.new.push_string(start.to_i32, quote),
         end_byte,
       )
       NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete)
@@ -254,11 +254,11 @@ module AdamasV2
         frame = frames.last
         byte = bytes[cursor.to_i32]
         if frame.kind == QUOTED_FRAME
-          if !frame.triple && frame.opener == 0x22_u8
+          if !frame.triple
             if cursor > Int32::MAX.to_i64
               return {cursor, ranges, false}
             end
-            run = LexStringInterpolationKernel.scan_text_run(@revision, cursor.to_i32)
+            run = LexStringInterpolationKernel.scan_text_run(@revision, cursor.to_i32, frame.opener)
             return {run.finish_byte.to_i64, ranges, false} if run.finish_byte.to_i64 > scope_end
             case run.boundary
             when LexStringTextBoundaryKind::InterpolationOpen
@@ -407,9 +407,9 @@ module AdamasV2
             # Heredoc bodies are not framed by this bounded inventory. Do not
             # let their contents contribute source-owner facts.
             return {cursor, ranges, false}
-          elsif byte == 0x22_u8
-            nested_triple = triple_quote_at?(bytes, cursor, byte, scope_end)
-            lexical_stack = lexical_stack.push_string(cursor.to_i32)
+          elsif byte.in?(0x22_u8, 0x60_u8)
+            nested_triple = byte == 0x22_u8 && triple_quote_at?(bytes, cursor, byte, scope_end)
+            lexical_stack = lexical_stack.push_string(cursor.to_i32, byte)
             frames << NamedCallArgumentsInterpolationFrame.new(
               QUOTED_FRAME, byte, byte, false, nested_triple, 0, -1_i64, false, true
             )
@@ -545,6 +545,13 @@ module AdamasV2
           return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
           atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "string", fact.interpolation_ranges)
+          cursor = fact.finish_byte
+          text = "<literal>"
+        elsif byte == 0x60_u8
+          fact = scan_quoted(cursor, byte, end_byte)
+          return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
+          nested_ranges.concat(fact.interpolation_ranges)
+          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "command", fact.interpolation_ranges)
           cursor = fact.finish_byte
           text = "<literal>"
         elsif byte == 0x27_u8

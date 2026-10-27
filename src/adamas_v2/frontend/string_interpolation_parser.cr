@@ -15,6 +15,7 @@ module AdamasV2
         item = @session.current_item
         @session.reject(item.try(&.span) || @session.eof_span, ParseIssueCode::ExpectedExpression, "expected a string expression")
       end
+      command = @session.revision.byte_at(opening.span.start_byte) == 0x60_u8
       @session.consume_item
 
       pending_text = [] of Tuple(SourceSpan, String)
@@ -26,13 +27,17 @@ module AdamasV2
         case item
         when ParseStringText
           @session.consume_item
-          decoded = LexStringInterpolationKernel.decode_string_text(@session.revision, item.span)
+          decoded = LexStringInterpolationKernel.decode_string_text(
+            @session.revision,
+            item.span,
+            command ? 0x60_u8 : 0x22_u8,
+          )
           unless decoded.complete? && decoded.value
             @session.unsupported(item.span, "string text contains an unsupported escape or source byte")
           end
           value = decoded.value.not_nil!
           plain_value << value
-          if interpolated
+          if command || interpolated
             pieces << append_text(item.span, value)
           else
             pending_text << {item.span, value}
@@ -79,6 +84,9 @@ module AdamasV2
         when ParseStringClose
           @session.consume_item
           span = @session.source_span(opening.span.start_byte, item.span.end_byte)
+          if command
+            return @session.append(SyntaxNodeKind::CommandLiteral, span, children: pieces)
+          end
           if interpolated
             return @session.append(SyntaxNodeKind::InterpolatedString, span, children: pieces)
           end

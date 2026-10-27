@@ -235,6 +235,48 @@ describe "candidate schema v5 bridge envelope" do
       end
     end
   end
+
+  it "refuses a complete command literal in both frozen v4/v5 projections" do
+    source = "`echo adamas`\n"
+    member_path = "src/adamas_v2/frontend/command_literal.cr"
+    member = CandidateSourceClosureTree::Member.new(
+      0,
+      member_path,
+      source.bytesize.to_i32,
+      Digest::SHA256.hexdigest(source),
+    )
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new(
+        "adamas-v2-source-closure",
+        "source-closure://#{"a" * 64}/#{member_path}",
+        "closure:#{"b" * 64}",
+      ),
+      source.to_slice,
+    )
+    parsed = AdamasV2::Parser.new(revision).parse
+    detail = parsed.issue.try { |issue| "#{issue.code}: #{issue.message}" }
+    parsed.status.should eq(AdamasV2::ParseStatus::Complete), detail
+    command_tree = parsed.tree.not_nil!
+    command = command_tree.resolve(command_tree.root)
+    command.kind.to_s.should eq("CommandLiteral")
+    command.span.start_byte.should eq(0)
+    command.span.end_byte.should eq(source.bytesize.to_i32 - 1)
+
+    identities = {
+      {"v4", candidate_v5_bridge_identity},
+      {"v5", candidate_v5_bridge_identity(CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID)},
+    }
+    identities.each do |(version, identity)|
+      serialized = CandidateSourceClosureTree::MemberSerializer.new(identity, member, revision).serialize(parsed)
+      serialized.parse_status.should eq("Complete"), version
+      serialized.projection_status.should eq("Rejected"), version
+      document = JSON.parse(String.new(serialized.bytes)).as_h
+      projection = document["projection"].as_h
+      projection["status"].as_s.should eq("Rejected"), version
+      projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree"), version
+      document["tree"].should eq(JSON::Any.new(nil)), version
+    end
+  end
 end
 
 describe "candidate schema v5 verified-view identity boundary" do

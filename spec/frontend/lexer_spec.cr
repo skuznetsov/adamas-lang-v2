@@ -351,6 +351,17 @@ describe AdamasV2::Lexer do
     result.reconstruct(revision).should eq(source.to_slice)
   end
 
+  it "does not project a backtick command as a public string literal" do
+    source = "`echo hi`"
+    unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://backtick-command", "root")
+    revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+    result = AdamasV2::Lexer.new(revision).lex
+
+    result.status.should_not eq(AdamasV2::LexStatus::Complete)
+    result.items.select(AdamasV2::LexToken).any?(&.kind.string_literal?).should be_false
+    result.reconstruct(revision).should eq(source.to_slice)
+  end
+
   it "keeps raw multiline strings outside the plain slice" do
     source = String.new(Bytes[0x22_u8, 0x61_u8, 0x0a_u8, 0x62_u8, 0x22_u8])
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://unsupported-string", "root")

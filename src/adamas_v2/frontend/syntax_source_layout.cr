@@ -1177,15 +1177,37 @@ module AdamasV2
     end
 
     def valid_interpolated_string_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      valid_interpolated_literal_layout?(span, children, '"'.ord.to_u8, require_expression: true)
+    end
+
+    # Backtick commands share the ordered interpolation-piece layout, but
+    # their source root is additionally required to be a complete scanner
+    # atom of the command-literal role. Empty commands have no text piece.
+    def valid_command_literal_layout?(span : SourceSpan, children : Array(SyntaxNode)) : Bool
+      return false if span.start_byte < 0 || span.end_byte - span.start_byte < 2 || span.end_byte > @revision.byte_size
+      return false unless @revision.byte_at(span.start_byte) == '`'.ord.to_u8 &&
+                          @revision.byte_at(span.end_byte - 1) == '`'.ord.to_u8 &&
+                          command_literal_atom?(span.start_byte, span.end_byte)
+      return span.end_byte - span.start_byte == 2 if children.empty?
+
+      valid_interpolated_literal_layout?(span, children, '`'.ord.to_u8, require_expression: false)
+    end
+
+    private def valid_interpolated_literal_layout?(
+      span : SourceSpan,
+      children : Array(SyntaxNode),
+      delimiter_byte : UInt8,
+      require_expression : Bool,
+    ) : Bool
       return false if children.empty? || span.end_byte - span.start_byte < 2 ||
-                      @revision.byte_at(span.start_byte) != '"'.ord.to_u8 ||
-                      @revision.byte_at(span.end_byte - 1) != '"'.ord.to_u8
+                      @revision.byte_at(span.start_byte) != delimiter_byte ||
+                      @revision.byte_at(span.end_byte - 1) != delimiter_byte
 
       cursor = span.start_byte + 1
-      close_quote = span.end_byte - 1
+      close_delimiter = span.end_byte - 1
       has_expression = false
       children.each_with_index do |piece, index|
-        return false unless piece.span.start_byte == cursor && piece.span.end_byte > cursor && piece.span.end_byte <= close_quote
+        return false unless piece.span.start_byte == cursor && piece.span.end_byte > cursor && piece.span.end_byte <= close_delimiter
 
         case piece.kind
         when .string_interpolation_text?
@@ -1202,7 +1224,7 @@ module AdamasV2
                      else
                        return false
                      end
-          return false unless valid_string_text_run?(piece.span, value, boundary)
+          return false unless valid_string_text_run?(piece.span, value, boundary, delimiter_byte)
         when .string_interpolation_expression?
           has_expression = true
           return false unless valid_string_interpolation_piece_layout?(piece)
@@ -1212,7 +1234,16 @@ module AdamasV2
         cursor = piece.span.end_byte
       end
 
-      has_expression && cursor == close_quote
+      (!require_expression || has_expression) && cursor == close_delimiter
+    end
+
+    def valid_command_literal_text_source?(span : SourceSpan, value : String) : Bool
+      valid_string_interpolation_text_source?(span, value, '`'.ord.to_u8)
+    end
+
+    private def command_literal_atom?(start_byte : Int64, end_byte : Int64) : Bool
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      facts.command_literal_atom?(start_byte, end_byte)
     end
 
     def valid_string_interpolation_expression_layout?(node : SyntaxNode, children : Array(SyntaxNode), nodes : Array(SyntaxNode)) : Bool
@@ -1249,24 +1280,29 @@ module AdamasV2
       span : SourceSpan,
       value : String,
       expected_boundary : LexStringTextBoundaryKind,
+      delimiter_byte : UInt8 = '"'.ord.to_u8,
     ) : Bool
       return false if span.start_byte >= span.end_byte
 
-      run = LexStringInterpolationKernel.scan_text_run(@revision, span.start_byte.to_i32)
+      run = LexStringInterpolationKernel.scan_text_run(@revision, span.start_byte.to_i32, delimiter_byte)
       return false unless run.finish_byte.to_i64 == span.end_byte && run.boundary == expected_boundary
 
-      decoded = LexStringInterpolationKernel.decode_string_text(@revision, span)
+      decoded = LexStringInterpolationKernel.decode_string_text(@revision, span, delimiter_byte)
       decoded.complete? && decoded.value == value
     end
 
-    def valid_string_interpolation_text_source?(span : SourceSpan, value : String) : Bool
+    def valid_string_interpolation_text_source?(
+      span : SourceSpan,
+      value : String,
+      delimiter_byte : UInt8 = '"'.ord.to_u8,
+    ) : Bool
       return false if span.start_byte >= span.end_byte
 
-      run = LexStringInterpolationKernel.scan_text_run(@revision, span.start_byte.to_i32)
+      run = LexStringInterpolationKernel.scan_text_run(@revision, span.start_byte.to_i32, delimiter_byte)
       return false unless run.finish_byte.to_i64 == span.end_byte &&
                           run.boundary.in?(LexStringTextBoundaryKind::InterpolationOpen, LexStringTextBoundaryKind::StringClose)
 
-      decoded = LexStringInterpolationKernel.decode_string_text(@revision, span)
+      decoded = LexStringInterpolationKernel.decode_string_text(@revision, span, delimiter_byte)
       decoded.complete? && decoded.value == value
     end
 

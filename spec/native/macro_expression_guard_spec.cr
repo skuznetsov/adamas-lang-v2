@@ -41,6 +41,7 @@ private def macro_native_assert_whole_wrapper_refused(
   label : String,
   wrapper_kind : String,
   child_kind : String,
+  nested_call_name : String? = nil,
 ) : Nil
   output = macro_native_output(label)
   owns_output = false
@@ -55,6 +56,13 @@ private def macro_native_assert_whole_wrapper_refused(
   wrapper.children.size.should eq(1), label
   child = tree.resolve(wrapper.children.first)
   child.kind.to_s.should eq(child_kind), label
+  if nested_call_name
+    nested_calls = tree.nodes.select do |node|
+      node.kind.call? && node.name == nested_call_name &&
+        node.span.start_byte >= wrapper.span.start_byte && node.span.end_byte <= wrapper.span.end_byte
+    end
+    nested_calls.size.should eq(1), label
+  end
 
   resolver = MacroNativeResolverSpy.new
   lowered = AdamasV2::ScalarLowerer.new(revision).lower_roots(
@@ -114,6 +122,13 @@ describe "macro expression native fail-closed guard" do
       "output-call-wrapper",
       "MacroOutputExpression",
       "Call"
+    )
+    macro_native_assert_whole_wrapper_refused(
+      "`\#{nested_call()}`\n",
+      "command-literal-interpolation",
+      "CommandLiteral",
+      "StringInterpolationExpression",
+      "nested_call"
     )
   end
 end

@@ -291,6 +291,21 @@ module AdamasV2
       @code_tokens_by_span[{start_byte, end_byte}]?
     end
 
+    # A command literal is source-owned only when the complete lexical walk
+    # in the supplied macro-owner context found one atom with these bounds;
+    # this check does not discover omitted MacroDef owners independently.
+    def command_literal_atom?(start_byte : Int64, end_byte : Int64) : Bool
+      return false unless @complete && start_byte < end_byte
+
+      matches = 0
+      @scopes.each do |scope|
+        scope.atoms.each do |atom|
+          matches += 1 if atom.kind == "command" && atom.start_byte == start_byte && atom.finish_byte == end_byte
+        end
+      end
+      matches == 1
+    end
+
     private def invalidate_facts! : Nil
       @complete = false
       @scopes.clear

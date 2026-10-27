@@ -172,6 +172,31 @@ module AdamasV2
       end_spans.first.start_byte.should eq(source.index("end").not_nil!.to_i64)
     end
 
+    it "excludes raw macro backticks from command atoms while retaining real command atoms" do
+      source = "macro ignored\n  raw = `hidden`\nend\nvalue = `actual`\n"
+      revision = AdamasV2.revision_lexical_facts_scope_revision(source, "macro-command-atom")
+      parsed = Parser.new(revision).parse
+
+      parsed.status.should eq(ParseStatus::Complete), parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      command_nodes = tree.nodes.select(&.kind.command_literal?)
+      command_nodes.size.should eq(1)
+      command = command_nodes.first
+      actual_start = source.index("`actual`").not_nil!.to_i64
+      command.span.start_byte.should eq(actual_start)
+      command.span.end_byte.should eq(actual_start + "`actual`".bytesize.to_i64)
+
+      facts = RevisionLexicalFacts.new(
+        revision,
+        include_code_tokens: true,
+        macro_nodes: tree.nodes,
+      )
+      facts.complete.should be_true
+      hidden_start = source.index("`hidden`").not_nil!.to_i64
+      facts.command_literal_atom?(hidden_start, hidden_start + "`hidden`".bytesize.to_i64).should be_false
+      facts.command_literal_atom?(command.span.start_byte, command.span.end_byte).should be_true
+    end
+
     it "keeps prefix facts separate from strict all-or-nothing revision facts" do
       marker = AdamasV2.revision_lexical_facts_scope_marker
       source = "!before\nvalue = \"" + marker + "!inside}\"\n!after\n\"unfinished " + marker + "!hidden"

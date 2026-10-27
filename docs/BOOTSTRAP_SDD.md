@@ -17,23 +17,24 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 ### Current parser capture, 2026-10-27
 
-The complete Adamas v2 suite, run with pinned Crystal 1.21.1, passed 4,667
+The complete Adamas v2 suite, run with pinned Crystal 1.21.1, passed 4,679
 examples with zero failures, errors, or pending examples (natural exit 0).
 The canonical parse-only capture completed naturally as
 `Stable / Rejected / NotReady`: 295 units, 283 `Complete`, 12 `Unsupported`,
-and no `Rejected` parse units. All 281 previously `Complete` units remain
-`Complete` (274 with exact source and 7 after production-file changes). The
+and no `Rejected` parse units. All 283 previously `Complete` units remain
+`Complete` (273 with exact source and 10 after production-file changes). The
 capture reports 359 resolved local `require` edges and 64 pinned edges (63
 resolved, one refused); its 13 diagnostics are untruncated. Four source maps
 agree with the fresh live source map across 3,116 rows, and tool identities
 match.
 
-The first remaining diagnostic covers source suffix `[848,17001)`, starting
-at a backtick command in the macro assignment in pinned
-`src/openssl/lib_crypto.cr`. Discovery also refuses `./json/*` at
+The first remaining parse barriers are at `src/openssl/lib_crypto.cr` byte
+1463 (line 27) and `src/openssl/lib_ssl.cr` byte 1605 (line 33), at regex
+arguments to `.gsub` following accepted backtick command expressions; neither
+unit advanced to `Complete`. Discovery also refuses `./json/*` at
 `src/json.cr` `[4564,4582)`. This capture remains parse-only and `NotReady`;
 ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/common-super-integrated-20261027-02/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/common-super-integrated-20261027-02/capture/logs/stdout.raw>).
+[Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/command-literal-integrated-20261027-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/command-literal-integrated-20261027-01/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

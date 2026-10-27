@@ -38,6 +38,7 @@ module AdamasV2
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
     @not_validator : NotNodeShapeValidator
     @property_write_source_layout_validator : PropertyWriteSourceLayoutValidator
+    @command_interpolation_text_refs : Set(NodeRef)
 
     def initialize(
       @revision : SourceRevision,
@@ -52,6 +53,14 @@ module AdamasV2
                                             PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision, @nodes))
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
       @property_write_source_layout_validator = PropertyWriteSourceLayoutValidator.new(@revision, @layout, @nodes)
+      @command_interpolation_text_refs = Set(NodeRef).new
+      @nodes.each do |candidate|
+        next unless candidate.kind.command_literal?
+        candidate.children.each do |child_ref|
+          child = @nodes[child_ref.index.to_i32]?
+          @command_interpolation_text_refs << child_ref if child.try(&.kind.string_interpolation_text?) == true
+        end
+      end
     end
 
     def self.postfix_control_node?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
@@ -347,12 +356,24 @@ module AdamasV2
                @layout.valid_interpolated_string_layout?(node.span, children)
           raise ArgumentError.new("InterpolatedString requires ordered, source-authentic text and expression pieces")
         end
+      when .command_literal?
+        unless facts.no_payload && facts.no_call_metadata && node.header_span.nil? &&
+               node.multi_assignment_layout.nil? && node.external_parameter_name.nil? && node.block_parameters.empty? &&
+               @layout.valid_command_literal_layout?(node.span, children)
+          raise ArgumentError.new("CommandLiteral requires an exact backtick source atom and ordered interpolation pieces")
+        end
       when .string_interpolation_text?
         value = node.value
+        valid_source = if value
+                         @layout.valid_string_interpolation_text_source?(node.span, value) ||
+                           (@command_interpolation_text_refs.includes?(node.ref) && @layout.valid_command_literal_text_source?(node.span, value))
+                       else
+                         false
+                       end
         unless children.empty? && node.name.nil? && value && node.call_form.nil? && node.name_span.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&
                node.end_span.nil? && node.header_span.nil? && node.integer_literal.nil? &&
-               @layout.valid_string_interpolation_text_source?(node.span, value)
+               valid_source
           raise ArgumentError.new("StringInterpolationText requires one decoded value and a raw source span")
         end
       when .string_interpolation_expression?

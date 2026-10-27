@@ -15,6 +15,14 @@ module AdamasV2
     def self.signature(candidate : LexScanCandidate) : Tuple(String, Int32, Int32, LexTokenKind?, String?)
       {candidate.event_kind.to_s, candidate.start_byte, candidate.finish_byte, candidate.token_kind, candidate.token_value}
     end
+
+    def self.drain_signatures(cursor : LexScanCursor, context : LexScanContext) : Array(Tuple(String, Int32, Int32, LexTokenKind?, String?))
+      signatures = [] of Tuple(String, Int32, Int32, LexTokenKind?, String?)
+      while candidate = cursor.consume(context)
+        signatures << signature(candidate)
+      end
+      signatures
+    end
   end
 
   describe LexScanCursor do
@@ -649,6 +657,36 @@ module AdamasV2
       lexed.status.should eq(LexStatus::Complete)
       lexed.items.map(&.id.node_ref.index).should eq([0_i64])
       lexed.reconstruct(revision).should eq(revision.bytes)
+    end
+
+    it "replays command delimiters through the existing string event frame" do
+      source = "`prefix " + "#" + "{nested_call()} suffix`"
+      revision = LexScanCursorSpecHelpers.revision(source)
+      cursor = LexScanCursor.new(revision, LexScanUse::ParserDemand)
+      context = LexScanContext.new(LexScanDecision::Legacy)
+
+      opening = cursor.consume(context).not_nil!
+      opening.event_kind.to_s.should eq("StringOpen")
+      opening.start_byte.should eq(0)
+      opening.finish_byte.should eq(1)
+      cursor.checkpoint.string_frames.empty?.should be_false
+      cursor.checkpoint.string_frames.top?.not_nil!.opening_byte.should eq(0)
+      active_command_frame = cursor.checkpoint
+
+      peeked = cursor.peek(context).not_nil!
+      peeked.event_kind.to_s.should eq("StringText")
+      cursor.checkpoint.same?(active_command_frame).should be_true
+      first_pass = LexScanCursorSpecHelpers.drain_signatures(cursor, context)
+      first_pass.any? { |event| event[0] == "InterpolationOpen" }.should be_true
+      first_pass.any? { |event| event[0] == "InterpolationClose" }.should be_true
+      first_pass.last[0].should eq("StringClose")
+      first_pass.last[2].should eq(source.bytesize)
+
+      cursor.restore(active_command_frame)
+      cursor.checkpoint.same?(active_command_frame).should be_true
+      replay = LexScanCursorSpecHelpers.drain_signatures(cursor, context)
+      replay.should eq(first_pass)
+      cursor.checkpoint.string_frames.empty?.should be_true
     end
 
     it "restores and projects an unterminated nested quote as one outer string error" do

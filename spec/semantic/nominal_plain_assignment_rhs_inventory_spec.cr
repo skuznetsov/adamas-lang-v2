@@ -204,4 +204,33 @@ describe "nominal plain-assignment RHS inventory barrier" do
       workspace.remove
     end
   end
+
+  it "records a command literal as Unknown while retaining calls in its interpolation" do
+    workspace = NominalPlainAssignmentRhsInventoryWorkspace.new
+    begin
+      source = "class Holder\n  @command = `echo \#{nested_call()}`\nend\n"
+      parsed, snapshot, inventory = nominal_plain_assignment_rhs_inventory(source, workspace)
+      tree = snapshot.tree_for(parsed.sources.root)
+
+      command = tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+      nested_call = tree.nodes.find do |node|
+        node.kind.call? && node.name == "nested_call" &&
+          node.span.start_byte >= command.span.start_byte && node.span.end_byte <= command.span.end_byte
+      end.not_nil!
+      command_unknowns = inventory.unknowns.select do |unknown|
+        unknown.node.source_ref.node_ref == command.ref
+      end
+      command_unknowns.size.should eq(1)
+      command_unknowns.first.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+
+      call_site = inventory.call_sites.find { |site| site.name == "nested_call" }.not_nil!
+      call_site.scope.should eq(AdamasV2::ProjectDeclarationCallSiteScope::NonDeclarationScan)
+      call_site.hook_barrier.should be_nil
+      snapshot.resolve(call_site.call).ref.should eq(nested_call.ref)
+      inventory.call_sites.map(&.name).should eq(["nested_call"])
+      inventory.call_sites.map(&.name).should_not contain("echo")
+    ensure
+      workspace.remove
+    end
+  end
 end

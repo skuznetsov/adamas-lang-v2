@@ -13,6 +13,7 @@ end
 
 private def interpolation_copy_node(
   node : AdamasV2::SyntaxNode,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
   span : AdamasV2::SourceSpan = node.span,
   value : String? = node.value,
   children : Array(AdamasV2::NodeRef) = node.children,
@@ -20,7 +21,7 @@ private def interpolation_copy_node(
   end_span : AdamasV2::SourceSpan? = node.end_span,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
-    node.ref, node.kind, span, node.name, value, children,
+    node.ref, kind, span, node.name, value, children,
     node.call_form, node.name_span, node.path_is_absolute, node.is_struct,
     node.is_abstract, node.visibility, end_span, node.integer_literal,
     node.block_parameters, header_span
@@ -312,5 +313,280 @@ describe AdamasV2::Parser do
     expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes)
     end
+  end
+
+  it "admits a bare command literal at the common expression boundary" do
+    source = "`echo hi`"
+    result = interpolation_expression_result(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    command = tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    command.span.start_byte.should eq(0_i64)
+    command.span.end_byte.should eq(source.bytesize.to_i64)
+    interpolation_span_text(tree.revision, command.span).should eq(source)
+    command.name.should be_nil
+    command.name_span.should be_nil
+    command.value.should be_nil
+    command.header_span.should be_nil
+    command.end_span.should be_nil
+    command.children.size.should eq(1)
+    text = tree.resolve(command.children.first)
+    text.kind.should eq(AdamasV2::SyntaxNodeKind::StringInterpolationText)
+    text.value.should eq("echo hi")
+    interpolation_span_text(tree.revision, text.span).should eq("echo hi")
+
+    empty_result = interpolation_expression_result("``")
+    empty_result.status.should eq(AdamasV2::ParseStatus::Complete), empty_result.issue.try(&.message)
+    empty_tree = empty_result.tree.not_nil!
+    empty_command = empty_tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    empty_command.children.should be_empty
+    interpolation_span_text(empty_tree.revision, empty_command.span).should eq("``")
+
+    multiline_source = "`echo\nhi`"
+    multiline_result = interpolation_expression_result(multiline_source)
+    multiline_result.status.should eq(AdamasV2::ParseStatus::Complete), multiline_result.issue.try(&.message)
+    multiline_tree = multiline_result.tree.not_nil!
+    multiline_command = multiline_tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    multiline_command.children.size.should eq(1)
+    multiline_text = multiline_tree.resolve(multiline_command.children.first)
+    multiline_text.value.should eq("echo\nhi")
+    interpolation_span_text(multiline_tree.revision, multiline_text.span).should eq("echo\nhi")
+  end
+
+  it "keeps command text and interpolation pieces ordered with exact delimiter spans" do
+    source = "`echo \#{nested_call()} tail`"
+    result = interpolation_expression_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    command = tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    command.span.start_byte.should eq(0_i64)
+    command.span.end_byte.should eq(source.bytesize.to_i64)
+    pieces = command.children.map { |child| tree.resolve(child) }
+    pieces.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::StringInterpolationText,
+      AdamasV2::SyntaxNodeKind::StringInterpolationExpression,
+      AdamasV2::SyntaxNodeKind::StringInterpolationText,
+    ])
+    pieces[0].value.should eq("echo ")
+    pieces[2].value.should eq(" tail")
+    interpolation_span_text(tree.revision, pieces[0].span).should eq("echo ")
+    interpolation_span_text(tree.revision, pieces[1].span).should eq("\#{nested_call()}")
+    interpolation_span_text(tree.revision, pieces[1].header_span.not_nil!).should eq("\#{")
+    interpolation_span_text(tree.revision, pieces[1].end_span.not_nil!).should eq("}")
+    interpolation_span_text(tree.revision, pieces[2].span).should eq(" tail")
+    pieces[1].children.size.should eq(1)
+    call = tree.resolve(pieces[1].children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("nested_call")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+
+    interpolation_only = interpolation_expression_result("`\#{nested_call()}`")
+    interpolation_only.status.should eq(AdamasV2::ParseStatus::Complete), interpolation_only.issue.try(&.message)
+    interpolation_only_command = interpolation_only.tree.not_nil!.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    interpolation_only_command.children.size.should eq(1)
+    interpolation_only.tree.not_nil!.resolve(interpolation_only_command.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::StringInterpolationExpression)
+  end
+
+  it "keeps unsupported command escapes out of published command trees" do
+    [
+      "\\q",
+      "\\x41",
+      "\\u{03BB}",
+    ].each do |raw_escape|
+      source = "value = `" + raw_escape + "`"
+      result = interpolation_expression_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{raw_escape}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil
+    end
+
+    escaped_grave_source = "value = `left \\` right`"
+    escaped_grave_result = interpolation_expression_result(escaped_grave_source)
+    escaped_grave_result.status.should eq(AdamasV2::ParseStatus::Complete), escaped_grave_result.issue.try(&.message)
+    escaped_grave_tree = escaped_grave_result.tree.not_nil!
+    escaped_grave = escaped_grave_tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    escaped_grave_text = escaped_grave_tree.resolve(escaped_grave.children.first)
+    escaped_grave_text.value.should eq("left ` right")
+    escaped_grave.span.end_byte.should eq(escaped_grave_source.bytesize.to_i64)
+
+    marker = "#" + "{" + "ghost}"
+    escaped_marker_source = "value = `literal \\" + marker + "`"
+    escaped_marker_result = interpolation_expression_result(escaped_marker_source)
+    escaped_marker_result.status.should eq(AdamasV2::ParseStatus::Complete), escaped_marker_result.issue.try(&.message)
+    escaped_marker_tree = escaped_marker_result.tree.not_nil!
+    escaped_marker = escaped_marker_tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    escaped_marker.children.size.should eq(1)
+    escaped_marker_text = escaped_marker_tree.resolve(escaped_marker.children.first)
+    escaped_marker_text.kind.should eq(AdamasV2::SyntaxNodeKind::StringInterpolationText)
+    escaped_marker_tree.nodes.any?(&.kind.string_interpolation_expression?).should be_false
+    escaped_marker_text.value.should eq("literal " + marker)
+
+    ordinary_string = interpolation_expression_result("value = \"\\q\"")
+    ordinary_string.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    ordinary_string.tree.should be_nil
+  end
+
+  it "composes command literals in ordinary expressions and inside command interpolation" do
+    [
+      {"`root command`", "CommandLiteral"},
+      {"consume(`argument`)", "CommandLiteral"},
+      {"value = (`grouped`)", "CommandLiteral"},
+      {"value = {{ `macro command` }}", "CommandLiteral"},
+      {"value = `command` && true", "CommandLiteral"},
+      {"value = `command`.size", "CommandLiteral"},
+    ].each do |source, kind_name|
+      result = interpolation_expression_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      tree.nodes.any? { |node| node.kind.to_s == kind_name }.should be_true
+    end
+
+    marker = "#" + "{"
+    source = "value = `echo " + marker + "\"quoted " + marker + "nested_call()}\"}" + "`"
+    result = interpolation_expression_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    command = tree.nodes.find { |node| node.kind.to_s == "CommandLiteral" }.not_nil!
+    command.span.end_byte.should eq(source.bytesize.to_i64)
+    command.children.size.should eq(2)
+    tree.resolve(command.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::StringInterpolationText)
+    outer_piece = tree.resolve(command.children[1])
+    outer_piece.kind.should eq(AdamasV2::SyntaxNodeKind::StringInterpolationExpression)
+    nested_string = tree.resolve(outer_piece.children.first)
+    nested_string.kind.interpolated_string?.should be_true
+    tree.nodes.count(&.kind.string_interpolation_expression?).should eq(2)
+    nested_call = tree.nodes.find { |node| node.kind.call? && node.name == "nested_call" }.not_nil!
+    interpolation_span_text(tree.revision, nested_call.span).should eq("nested_call()")
+
+    marker = "#" + "{"
+    nested_command_source = "value = `outer " + marker + "`inner`}" + "`"
+    nested_command_result = interpolation_expression_result(nested_command_source)
+    nested_command_result.status.should eq(AdamasV2::ParseStatus::Complete), nested_command_result.issue.try(&.message)
+    nested_command_tree = nested_command_result.tree.not_nil!
+    commands = nested_command_tree.nodes.select { |node| node.kind.to_s == "CommandLiteral" }.sort_by(&.span.start_byte)
+    commands.size.should eq(2)
+    outer_command, inner_command = commands
+    interpolation_span_text(nested_command_tree.revision, outer_command.span).should eq("`outer " + marker + "`inner`}`")
+    outer_pieces = outer_command.children.map { |child| nested_command_tree.resolve(child) }
+    outer_pieces.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::StringInterpolationText,
+      AdamasV2::SyntaxNodeKind::StringInterpolationExpression,
+    ])
+    outer_pieces.first.value.should eq("outer ")
+    interpolation_span_text(nested_command_tree.revision, inner_command.span).should eq("`inner`")
+    inner_command.children.size.should eq(1)
+    nested_command_tree.resolve(inner_command.children.first).value.should eq("inner")
+    nested_command_tree.resolve(outer_pieces.last.children.first).ref.should eq(inner_command.ref)
+  end
+
+  it "refuses malformed and unterminated command delimiters without a tree" do
+    [
+      "value = `unterminated",
+      "value = `dangling\\",
+      "value = `\\u{}`",
+      "value = `" + "#" + "{" + "missing`",
+    ].each do |source|
+      result = interpolation_expression_result(source)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+      result.tree.should be_nil
+    end
+  end
+
+  it "authenticates command closes, decoded pieces, and the backtick delimiter" do
+    source = "first = `one`\nsecond = `two`"
+    result = interpolation_expression_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    commands = tree.nodes.select { |node| node.kind.to_s == "CommandLiteral" }.sort_by(&.span.start_byte)
+    commands.size.should eq(2)
+    first, second = commands
+
+    borrowed_close = AdamasV2::SourceSpan.new(tree.revision, first.span.start_byte, second.span.end_byte)
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "borrowed-command-close") do |node|
+        if node.ref == first.ref
+          interpolation_copy_node(node, span: borrowed_close)
+        else
+          node
+        end
+      end
+    end
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "forged-command-text") do |node|
+        if node.kind.string_interpolation_text? && node.value == "one"
+          interpolation_copy_node(node, value: "won")
+        else
+          node
+        end
+      end
+    end
+
+    ordinary = interpolation_expression_result("\"echo\"")
+    ordinary.status.should eq(AdamasV2::ParseStatus::Complete), ordinary.issue.try(&.message)
+    ordinary_tree = ordinary.tree.not_nil!
+    ordinary_root = ordinary_tree.resolve(ordinary_tree.root)
+    command_kind = first.kind
+    forged = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(ordinary_tree, "ordinary-string-as-command") do |node|
+        if node.ref == ordinary_root.ref
+          interpolation_copy_node(node, kind: command_kind, value: nil)
+        else
+          node
+        end
+      end
+    end
+    forged.message.not_nil!.should contain("CommandLiteral")
+  end
+
+  it "does not treat backticks inside comments, quoted text, or macro text as command delimiters" do
+    sources = [
+      {"comment", "# ignored `real`\nvalue = `real`"},
+      {"quoted string", "literal = \"ignored `real`\"\nvalue = `real`"},
+    ]
+
+    sources.each do |label, source|
+      result = interpolation_expression_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      commands = tree.nodes.select { |node| node.kind.to_s == "CommandLiteral" }
+      commands.size.should eq(1), label
+      command = commands.first
+      command_start = source.byte_index("`real`").not_nil!
+      forged_command_span = AdamasV2::SourceSpan.new(
+        tree.revision, command_start.to_i64, (command_start + "`real`".bytesize).to_i64
+      )
+      forged_text_span = AdamasV2::SourceSpan.new(
+        tree.revision, (command_start + 1).to_i64, (command_start + 5).to_i64
+      )
+
+      forged_message = nil.as(String?)
+      begin
+        SyntaxTreeMutationHelpers.rebase_reachable(tree, command.ref, "hidden-command-delimiter-#{label}") do |node|
+          if node.ref == command.ref
+            interpolation_copy_node(node, span: forged_command_span)
+          elsif node.kind.string_interpolation_text?
+            interpolation_copy_node(node, span: forged_text_span)
+          else
+            node
+          end
+        end
+      rescue error : ArgumentError
+        forged_message = error.message
+      end
+      forged_message.should_not be_nil, label
+      forged_message.not_nil!.should contain("CommandLiteral")
+    end
+
+    macro_source = "macro ignored\n  raw = `real`\nend\nvalue = `real`"
+    macro_result = interpolation_expression_result(macro_source)
+    macro_result.status.should eq(AdamasV2::ParseStatus::Complete), macro_result.issue.try(&.message)
+    macro_tree = macro_result.tree.not_nil!
+    macro_commands = macro_tree.nodes.select { |node| node.kind.to_s == "CommandLiteral" }
+    macro_commands.size.should eq(1)
+    actual_command_start = macro_source.byte_index("value = `real`").not_nil! + "value = ".bytesize
+    macro_commands.first.span.start_byte.should eq(actual_command_start.to_i64)
+    interpolation_span_text(macro_tree.revision, macro_commands.first.span).should eq("`real`")
   end
 end
