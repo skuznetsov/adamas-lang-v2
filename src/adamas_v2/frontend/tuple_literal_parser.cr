@@ -56,8 +56,8 @@ module AdamasV2
         end
 
         @session.consume_item
-        skip_newlines!
-        next_item = @session.current_item
+        skip_expression_newlines!(context)
+        next_item = @session.expression_start_item(context)
         next_token = next_item.as?(ParseToken)
         if next_token && next_token.kind.right_brace?
           @session.consume_item
@@ -71,13 +71,21 @@ module AdamasV2
     end
 
     private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
-      if token = @session.current_token
+      if token = @session.expression_start_item(context).as?(ParseToken)
         if token.kind.star?
           @session.unsupported(token.span, "tuple splat elements are outside this slice")
         end
       end
       @transfer_entry_guard.reject_leading_transfer!(context, "tuple element")
       @parse_expression.call(context, expression_parse_context)
+    end
+
+    private def skip_expression_newlines!(context : StatementContext) : Nil
+      while item = @session.expression_start_item(context)
+        trivia = item.as?(ParseTrivia)
+        break unless trivia && trivia.kind.newline?
+        @session.consume_item
+      end
     end
 
     private def skip_newlines! : Nil

@@ -441,6 +441,11 @@ module AdamasV2
     @observed_macro_template_else_starts : Set(Int32)
     @macro_template_conditional_end_openers : Hash(Int32, Int32)
     @multiplicative_operator_starts : Set(Int64)
+    @regex_literal_candidates : Hash(Int32, Tuple(Int32, String))
+    @opened_regex_literal_starts : Set(Int32)
+    @closed_regex_literal_starts : Set(Int32)
+    @regex_literal_stack : Array(Int32)
+    @regex_replay_valid : Bool
     @complete : Bool
 
     def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
@@ -471,6 +476,11 @@ module AdamasV2
       # Provisional operator spans narrow scanner demand only; each Call must
       # still pass the independent source spelling and layout validators.
       @multiplicative_operator_starts = Set(Int64).new
+      @regex_literal_candidates = {} of Int32 => Tuple(Int32, String)
+      @opened_regex_literal_starts = Set(Int32).new
+      @closed_regex_literal_starts = Set(Int32).new
+      @regex_literal_stack = [] of Int32
+      @regex_replay_valid = true
       if nodes = macro_nodes
         nodes.each do |node|
           name = node.name
@@ -484,6 +494,7 @@ module AdamasV2
       @complete = false
       return unless revision.valid_utf8?
       if nodes = macro_nodes
+        return unless register_regex_literal_nodes!(nodes)
         return unless register_macro_template_begin_nodes!(nodes)
         return unless register_macro_template_conditional_nodes!(nodes)
       end
@@ -502,6 +513,7 @@ module AdamasV2
         end
       end
       if macro_definitions.empty? && @macro_template_begin_facts.empty? && @macro_template_conditional_facts.empty? &&
+         @regex_literal_candidates.empty? &&
          macro_opener_bytes_absent?(revision.bytes)
         @complete = true
         return
@@ -509,6 +521,9 @@ module AdamasV2
 
       open_markers = [] of Int32
       macro_index = 0
+      previous_token : LexScanCandidate? = nil
+      previous_token_at_statement_start = false
+      statement_start = true
 
       cursor = LexScanCursor.new(revision, LexScanUse::ParserDemand)
       context = LexScanContext.new(
@@ -521,6 +536,19 @@ module AdamasV2
       )
 
       while candidate = consume_source_candidate(cursor, context)
+        candidate_previous_token = previous_token
+        candidate_previous_token_at_statement_start = previous_token_at_statement_start
+        candidate_statement_start = statement_start
+        if candidate.event_kind.token?
+          previous_token = candidate
+          previous_token_at_statement_start = candidate_statement_start
+          statement_start = candidate.token_kind.try(&.semicolon?) == true
+        elsif candidate.event_kind.trivia?
+          statement_start = true if candidate.trivia_kind.try(&.newline?) == true
+        else
+          statement_start = false
+        end
+
         if macro_node = macro_definitions[macro_index]?
           if macro_node.span.start_byte < candidate.start_byte.to_i64 ||
              (macro_node.span.start_byte > candidate.start_byte.to_i64 && macro_node.span.start_byte < candidate.finish_byte.to_i64)
@@ -535,6 +563,16 @@ module AdamasV2
             macro_index += 1
             next
           end
+        end
+
+        if unowned_macro_declaration_keyword?(
+             candidate,
+             candidate_previous_token,
+             candidate_previous_token_at_statement_start,
+             candidate_statement_start,
+           )
+          clear_facts!
+          return
         end
 
         if begin_fact = @macro_template_begin_facts[candidate.start_byte]?
@@ -571,6 +609,8 @@ module AdamasV2
       @complete = macro_index == macro_definitions.size && checkpoint.position == revision.byte_size && checkpoint.status.complete? &&
                   checkpoint.string_frames.empty? && checkpoint.macro_frames.empty? &&
                   !checkpoint.terminal_string_error? && open_markers.empty? &&
+                  @regex_replay_valid && @regex_literal_stack.empty? &&
+                  @closed_regex_literal_starts.size == @regex_literal_candidates.size &&
                   @observed_macro_template_begin_starts.size == @macro_template_begin_facts.size &&
                   @macro_template_begin_end_openers.size == @macro_template_begin_facts.size &&
                   @macro_template_conditional_replay_ends.size == @macro_template_conditional_facts.size &&
@@ -587,12 +627,86 @@ module AdamasV2
     end
 
     private def consume_source_candidate(cursor : LexScanCursor, context : LexScanContext) : LexScanCandidate?
-      scan_context = if @multiplicative_operator_starts.includes?(cursor.checkpoint.position.to_i64)
+      position = cursor.checkpoint.position
+      scan_context = if @regex_literal_candidates.has_key?(position)
+                       # The node selects only the candidate opener. The
+                       # scanner and later source-layout validation still
+                       # authenticate its full extent and source role.
+                       if @revision.byte_at(position.to_i64) == 0x2f_u8
+                         context.with_regex_operand
+                       else
+                         context
+                       end
+                     elsif @multiplicative_operator_starts.includes?(position.to_i64)
                        context.with_multiplicative_tokens
                      else
                        context
                      end
-      cursor.consume(scan_context)
+      candidate = cursor.consume(scan_context) || return nil
+      @regex_replay_valid = false unless observe_regex_literal_event!(candidate)
+      candidate
+    end
+
+    private def register_regex_literal_nodes!(nodes : Array(SyntaxNode)) : Bool
+      nodes.each do |node|
+        next unless node.kind.regex_literal?
+        options = node.regex_options || return false
+        begin
+          node.span.validate_for!(@revision)
+        rescue ArgumentError
+          return false
+        end
+        start_byte = node.span.start_byte
+        finish_byte = node.span.end_byte
+        return false unless start_byte >= 0 && start_byte < finish_byte &&
+                            finish_byte <= Int32::MAX && start_byte <= Int32::MAX
+        start = start_byte.to_i32
+        finish = finish_byte.to_i32
+        return false if @regex_literal_candidates.has_key?(start) ||
+                        (@revision.byte_at(start_byte) == 0x2f_u8 && @multiplicative_operator_starts.includes?(start_byte))
+        @regex_literal_candidates[start] = {finish, options}
+      end
+      true
+    end
+
+    private def observe_regex_literal_event!(candidate : LexScanCandidate) : Bool
+      case candidate.event_kind
+      when .regex_open?
+        expected = @regex_literal_candidates[candidate.start_byte]?
+        return false unless expected && @opened_regex_literal_starts.add?(candidate.start_byte)
+        expected_finish, _options = expected
+        opener_finish = if @revision.byte_at(candidate.start_byte.to_i64) == 0x2f_u8
+                          candidate.start_byte + 1
+                        elsif @revision.byte_at(candidate.start_byte.to_i64) == 0x25_u8 &&
+                              candidate.start_byte + 2 < expected_finish &&
+                              @revision.byte_at(candidate.start_byte.to_i64 + 1) == 0x72_u8
+                          candidate.start_byte + 3
+                        else
+                          return false
+                        end
+        return false unless candidate.finish_byte == opener_finish && candidate.finish_byte < expected_finish
+        if parent_start = @regex_literal_stack.last?
+          parent = @regex_literal_candidates[parent_start]? || return false
+          return false unless candidate.start_byte > parent_start && expected_finish < parent[0]
+        end
+        @regex_literal_stack << candidate.start_byte
+        true
+      when .regex_text?
+        opening_start = @regex_literal_stack.last? || return false
+        expected = @regex_literal_candidates[opening_start]? || return false
+        candidate.start_byte < candidate.finish_byte && candidate.start_byte >= opening_start + 1 &&
+          candidate.finish_byte < expected[0]
+      when .regex_close?
+        opening_start = @regex_literal_stack.pop? || return false
+        expected = @regex_literal_candidates[opening_start]? || return false
+        options = candidate.token_value || ""
+        return false unless candidate.start_byte < candidate.finish_byte &&
+                            candidate.finish_byte == expected[0] && options == expected[1] &&
+                            @closed_regex_literal_starts.add?(opening_start)
+        true
+      else
+        true
+      end
     end
 
     private def command_regex_candidate_at?(slash_start : Int64) : Bool
@@ -604,6 +718,46 @@ module AdamasV2
       # Fail closed on its immediate source-byte candidate shape.
       before.in?(0x00_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8) &&
         !after.in?(0x00_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
+    end
+
+    private def unowned_macro_declaration_keyword?(
+      candidate : LexScanCandidate,
+      previous_token : LexScanCandidate?,
+      previous_token_at_statement_start : Bool,
+      statement_start : Bool,
+    ) : Bool
+      return false unless candidate.event_kind.token? && candidate.token_kind.try(&.keyword?) == true &&
+                          candidate.token_value == "macro"
+
+      visibility_prefix = false
+      if previous = previous_token
+        previous_value = previous.token_value
+        visibility_prefix = previous_token_at_statement_start &&
+                            previous_value.try(&.in?("private", "protected")) == true &&
+                            horizontal_source_gap?(@revision, previous.finish_byte, candidate.start_byte)
+      end
+      return false unless statement_start || visibility_prefix
+
+      if previous = previous_token
+        # The same keyword is admitted as a method/FFI name in these exact
+        # source roles. Require the spelling to be adjacent on one line so a
+        # keyword from an earlier statement cannot lend it that role.
+        same_line_gap = horizontal_source_gap?(@revision, previous.finish_byte, candidate.start_byte)
+        return false if same_line_gap && previous.token_value.try(&.in?("def", "fun", ".", "&.", "::")) == true
+      end
+
+      # A keyword spelling followed by a named-argument colon is not a
+      # declaration. Keep this byte check local to the already-authenticated
+      # keyword token; comments, strings, and identifier substrings never
+      # reach this branch.
+      cursor = candidate.finish_byte
+      bytes = @revision.bytes
+      while cursor < bytes.size && bytes[cursor].in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      return false if cursor < bytes.size && bytes[cursor] == 0x3a_u8
+
+      true
     end
 
     private def record_marker(candidate : LexScanCandidate, kind : LexTokenKind, open_markers : Array(Int32)) : Bool
@@ -655,6 +809,11 @@ module AdamasV2
       @observed_macro_template_else_starts.clear
       @macro_template_conditional_end_openers.clear
       @macro_template_conditional_replay_ends.clear
+      @regex_literal_candidates.clear
+      @opened_regex_literal_starts.clear
+      @closed_regex_literal_starts.clear
+      @regex_literal_stack.clear
+      @regex_replay_valid = false
       @complete = false
     end
 
@@ -1040,7 +1199,7 @@ module AdamasV2
           next
         end
 
-        if candidate.event_kind.string_open?
+        if candidate.event_kind.string_open? || candidate.event_kind.regex_open?
           if interpolation_depth == 0 && stack.size == 1
             pending_splat_start = nil
             pending_splat_name_span = nil
@@ -1048,7 +1207,8 @@ module AdamasV2
           end
           next
         end
-        next if candidate.event_kind.trivia? || candidate.event_kind.string_text? || candidate.event_kind.string_close?
+        next if candidate.event_kind.trivia? || candidate.event_kind.string_text? || candidate.event_kind.string_close? ||
+                candidate.event_kind.regex_text? || candidate.event_kind.regex_close?
         return nil unless candidate.event_kind.token?
         kind = candidate.token_kind || return nil
         return nil if macro_marker_kind?(kind)
@@ -1406,7 +1566,8 @@ module AdamasV2
           return nil unless record_macro_variable_event!(cursor, context, candidate)
         when .trivia?
           nil
-        when .string_open?, .string_text?, .interpolation_open?, .interpolation_close?, .string_close?
+        when .string_open?, .string_text?, .interpolation_open?, .interpolation_close?, .string_close?,
+             .regex_open?, .regex_text?, .regex_close?
           return nil if frames.empty?
         else
           return nil
@@ -1634,7 +1795,7 @@ module AdamasV2
         frame = before.macro_frames.top?
         return nil unless frame && frame.kind.variable?
 
-        candidate = cursor.consume(context.with_multiplicative_tokens) || return nil
+        candidate = consume_source_candidate(cursor, context.with_multiplicative_tokens) || return nil
         case candidate.event_kind
         when .interpolation_open?
           interpolation_depth += 1
@@ -1649,7 +1810,7 @@ module AdamasV2
           if kind.comma? && frame.delimiters_empty? && interpolation_depth == 0
             commas << {candidate.start_byte, candidate.finish_byte}
           end
-        when .trivia?, .string_open?, .string_text?, .string_close?
+        when .trivia?, .string_open?, .string_text?, .string_close?, .regex_open?, .regex_text?, .regex_close?
           nil
         else
           return nil

@@ -16,7 +16,10 @@ module AdamasV2
       expression_context : ExpressionParseContext,
       &parse_endpoint : -> ExpressionValue
     ) : ExpressionValue
-      initial_operator = range_operator?(@session.current_token)
+      # The first token is still at an expression boundary. A leading slash
+      # must be classified in operand position before the default scanner can
+      # demand it as division or an unsupported token.
+      initial_operator = range_operator?(@session.expression_start_item(context).as?(ParseToken))
       endpoint = if initial_operator
                    nil
                  else

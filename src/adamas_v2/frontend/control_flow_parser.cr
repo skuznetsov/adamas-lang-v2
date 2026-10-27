@@ -60,7 +60,7 @@ module AdamasV2
         ->(stop_words : Array(String), body_statements : StatementContinuation, body_context : StatementContext, body_slot : StatementSlot) do
           parse_body(stop_words, body_statements, body_slot, body_context)
         end,
-        -> { consume_separators }
+        -> { consume_separators(context) }
       )
     end
 
@@ -130,7 +130,7 @@ module AdamasV2
         StatementContext::MethodBody,
         body_slot,
         expressions,
-        -> { consume_separators },
+        -> { consume_separators(StatementContext::MethodBody) },
         ->(body_context : StatementContext, parsed_slot : StatementSlot) do
           @session.with_loop_transfer_body_scope do
             parse_body(["end"], statements, parsed_slot, body_context)
@@ -162,15 +162,15 @@ module AdamasV2
         "same-line method control body is outside the SourceSpan slice",
         "method control body form is outside the SourceSpan slice"
       ) do
-        consume_separators
+        consume_separators(context)
       end
     end
 
-    private def consume_separators : Bool
+    private def consume_separators(context : StatementContext) : Bool
       separated = false
       loop do
         @session.skip_horizontal_and_comments
-        case item = @session.current_item
+        case item = @session.expression_start_item(context)
         when ParseTrivia
           if item.kind.newline?
             @session.consume_item

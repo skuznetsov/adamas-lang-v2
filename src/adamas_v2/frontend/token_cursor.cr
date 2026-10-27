@@ -90,6 +90,28 @@ module AdamasV2
     end
   end
 
+  private class ParseRegexOpen
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseRegexText
+    getter span : SourceSpan
+
+    def initialize(@span : SourceSpan)
+    end
+  end
+
+  private class ParseRegexClose
+    getter span : SourceSpan
+    getter options : String
+
+    def initialize(@span : SourceSpan, @options : String)
+    end
+  end
+
   private class ParseMacroTemplateText
     getter span : SourceSpan
 
@@ -117,6 +139,7 @@ module AdamasV2
   private alias ParseEvent = ParseToken | ParseTrivia | ParseUnsupported | ParseLexError |
                              ParseStringOpen | ParseStringText | ParseInterpolationOpen |
                              ParseInterpolationClose | ParseStringClose |
+                             ParseRegexOpen | ParseRegexText | ParseRegexClose |
                              ParseMacroTemplateText | ParseMacroTemplateEnd | ParseMacroVariable
 
   private struct ParseBufferedEvent
@@ -200,6 +223,12 @@ module AdamasV2
 
     def with_common_brace_fat_arrow_tokens(&block : -> T) : T forall T
       with_context(@context.with_common_brace_fat_arrow_tokens) do
+        yield
+      end
+    end
+
+    def with_regex_operand(&block : -> T) : T forall T
+      with_context(@context.with_regex_operand) do
         yield
       end
     end
@@ -367,6 +396,13 @@ module AdamasV2
         ParseInterpolationClose.new(span)
       when .string_close?
         ParseStringClose.new(span)
+      when .regex_open?
+        ParseRegexOpen.new(span)
+      when .regex_text?
+        ParseRegexText.new(span)
+      when .regex_close?
+        options = candidate.token_value || raise ArgumentError.new("regex close event has no option sequence")
+        ParseRegexClose.new(span, options)
       when .macro_template_text?
         ParseMacroTemplateText.new(span)
       when .macro_template_end?

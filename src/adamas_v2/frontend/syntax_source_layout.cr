@@ -1193,6 +1193,95 @@ module AdamasV2
       valid_interpolated_literal_layout?(span, children, '`'.ord.to_u8, require_expression: false)
     end
 
+    # Regex literals use the same ordered interpolation pieces, but derive
+    # their delimiter, paired-nesting and option suffix from the shared regex
+    # scanner and require one complete revision-wide regex atom.
+    def valid_regex_literal_layout?(node : SyntaxNode, children : Array(SyntaxNode), nodes : Array(SyntaxNode)) : Bool
+      span = node.span
+      options = node.regex_options
+      return false unless options && span.start_byte >= 0 && span.start_byte < span.end_byte &&
+                          span.end_byte <= @revision.byte_size && regex_literal_atom?(span.start_byte, span.end_byte)
+
+      opening_byte : UInt8? = nil
+      if @revision.byte_at(span.start_byte) == '/'.ord.to_u8
+        delimiter_byte = '/'.ord.to_u8
+        content_start = span.start_byte + 1
+      elsif span.start_byte + 2 < span.end_byte && @revision.byte_at(span.start_byte) == '%'.ord.to_u8 &&
+            @revision.byte_at(span.start_byte + 1) == 'r'.ord.to_u8
+        opening_byte = @revision.byte_at(span.start_byte + 2)
+        return false unless LexStringInterpolationKernel.regex_opening_delimiter?(opening_byte.not_nil!)
+        delimiter_byte = LexStringInterpolationKernel.regex_closing_delimiter(opening_byte.not_nil!)
+        content_start = span.start_byte + 3
+      else
+        return false
+      end
+
+      paired_opening = opening_byte == delimiter_byte ? nil : opening_byte
+      nesting_depth = paired_opening ? 1 : 0
+      cursor = content_start
+      child_index = 0
+
+      loop do
+        run = LexStringInterpolationKernel.scan_regex_text_run(
+          @revision,
+          cursor.to_i32,
+          delimiter_byte,
+          paired_opening,
+          nesting_depth,
+        )
+        return false if run.boundary.in?(LexStringTextBoundaryKind::Guarded, LexStringTextBoundaryKind::EndOfInput)
+
+        if run.finish_byte.to_i64 > cursor
+          piece = children[child_index]?
+          return false unless piece && piece.kind.string_interpolation_text? &&
+                              piece.span.start_byte == cursor && piece.span.end_byte == run.finish_byte
+          value = piece.value
+          return false unless value && regex_text_piece_metadata?(piece) &&
+                              valid_regex_literal_text_source?(piece.span, value)
+          child_index += 1
+        end
+
+        case run.boundary
+        when .interpolation_open?
+          expression_piece = children[child_index]?
+          return false unless expression_piece && expression_piece.kind.string_interpolation_expression? &&
+                              expression_piece.span.start_byte == run.finish_byte
+          piece_children = expression_piece.children.map { |ref| nodes[ref.index.to_i32] }
+          return false unless valid_string_interpolation_expression_layout?(expression_piece, piece_children, nodes)
+          child_index += 1
+          cursor = expression_piece.span.end_byte
+          nesting_depth = run.nesting_depth
+        when .string_close?
+          return false unless child_index == children.size
+          suffix = LexStringInterpolationKernel.scan_regex_options(@revision, (run.finish_byte + 1).to_i32)
+          return suffix.valid? && suffix.options == options && suffix.finish_byte.to_i64 == span.end_byte
+        else
+          return false
+        end
+      end
+    rescue ArgumentError
+      false
+    end
+
+    def valid_regex_literal_text_source?(span : SourceSpan, value : String) : Bool
+      return false if span.start_byte >= span.end_byte
+
+      decoded = LexStringInterpolationKernel.decode_regex_text(@revision, span)
+      decoded.complete? && decoded.value == value
+    end
+
+    private def regex_literal_atom?(start_byte : Int64, end_byte : Int64) : Bool
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      facts.regex_literal_atom?(start_byte, end_byte)
+    end
+
+    private def regex_text_piece_metadata?(piece : SyntaxNode) : Bool
+      piece.name.nil? && piece.children.empty? && piece.call_form.nil? && piece.name_span.nil? &&
+        !piece.path_is_absolute && !piece.is_struct && !piece.is_abstract && piece.visibility.nil? &&
+        piece.end_span.nil? && piece.header_span.nil? && piece.integer_literal.nil? &&
+        piece.multi_assignment_layout.nil? && piece.external_parameter_name.nil? && piece.block_parameters.empty?
+    end
+
     private def valid_interpolated_literal_layout?(
       span : SourceSpan,
       children : Array(SyntaxNode),

@@ -138,6 +138,7 @@ module AdamasV2
     CommandLiteral
     TuplePattern
     WildcardPattern
+    RegexLiteral
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
@@ -223,6 +224,7 @@ module AdamasV2
     getter multi_assignment_layout : MultiAssignmentLayout?
     getter external_parameter_name : ExternalParameterNameMetadata?
     getter float_literal : FloatLiteralPayload?
+    @regex_options : String?
 
     @children : Array(NodeRef)
     @block_parameters : Array(BlockParameterMetadata)
@@ -247,13 +249,21 @@ module AdamasV2
       @multi_assignment_layout : MultiAssignmentLayout? = nil,
       @external_parameter_name : ExternalParameterNameMetadata? = nil,
       @float_literal : FloatLiteralPayload? = nil,
+      regex_options : String? = nil,
     )
       @children = children.dup
       @block_parameters = block_parameters.map(&.deep_copy)
+      @regex_options = regex_options.try { |options| String.new(options.to_slice) }
     end
 
     def children : Array(NodeRef)
       @children.dup
+    end
+
+    # The authored regex option sequence is immutable source metadata. Return
+    # a copy so callers cannot mutate the node's payload through String APIs.
+    def regex_options : String?
+      @regex_options.try { |options| String.new(options.to_slice) }
     end
 
     def child_count : Int32

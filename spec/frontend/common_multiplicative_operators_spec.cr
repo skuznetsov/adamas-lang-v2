@@ -12,6 +12,19 @@ private def common_multiplicative_text(result : AdamasV2::ParseResult, span : Ad
   String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
 end
 
+private def common_multiplicative_assert_unterminated_regex!(result : AdamasV2::ParseResult, slash_start : Int64)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected)
+  result.tree.should be_nil
+  result.root.should be_nil
+  issue = result.issue.not_nil!
+  issue.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+  issue.range.should be_a(AdamasV2::RawByteRange)
+  range = issue.range.as(AdamasV2::RawByteRange)
+  range.validate_for!(result.revision)
+  range.start_byte.should eq(slash_start)
+  range.end_byte.should eq(slash_start + 1_i64)
+end
+
 private def common_multiplicative_operator_call(
   result : AdamasV2::ParseResult,
   operator : String,
@@ -261,7 +274,10 @@ describe "common multiplicative operators" do
       common_multiplicative_assert_binary!(result, operator, source, "8", "2")
     end
 
-    {"*", "//", "/", "%"}.each do |operator|
+    leading_regex = common_multiplicative_parse("8\n/ 2")
+    common_multiplicative_assert_unterminated_regex!(leading_regex, 2_i64)
+
+    {"*", "//", "%"}.each do |operator|
       leading_operator = common_multiplicative_parse("8\n#{operator} 2")
       leading_operator.status.should eq(AdamasV2::ParseStatus::Unsupported), operator
       leading_operator.tree.should be_nil, operator
@@ -307,15 +323,26 @@ describe "common multiplicative operators" do
     end
   end
 
-  it "resolves slash and percent literal roles without publishing a partial tree" do
+  it "admits measured regex atoms at expression and command-argument starts" do
     {
-      {"root regex", "/pattern/"},
-      {"bare command regex argument", "consume /pattern/"},
-      {"unbound spaced slash regex argument", "foo /bar/"},
-      {"unbound command regex with brackets", "foo /[1, 2]/"},
-      {"unclosed unbound slash regex argument", "foo /bar"},
-      {"receiver no-argument command regex argument", "account.amount /bar/"},
-      {"unclosed receiver command regex argument", "account.amount /bar"},
+      {"root regex", "/pattern/", "/pattern/"},
+      {"bare command regex argument", "consume /pattern/", "/pattern/"},
+      {"unbound command regex argument", "foo /bar/", "/bar/"},
+      {"receiver command regex argument", "account.amount /bar/", "/bar/"},
+      {"unbound command regex with brackets", "foo /[1, 2]/", "/[1, 2]/"},
+      {"percent regex argument", "consume %r{pattern}", "%r{pattern}"},
+    }.each do |label, source, literal_source|
+      result = common_multiplicative_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      regexes = tree.nodes.select { |node| node.kind.to_s == "RegexLiteral" }
+      regexes.size.should eq(1), label
+      common_multiplicative_text(result, regexes.first.span).should eq(literal_source), label
+    end
+  end
+
+  it "resolves unsupported slash and percent literal roles without publishing a partial tree" do
+    {
       {"percent string array", "%w(words)"},
       {"percent string literal", "%(words)"},
       {"percent symbol array", "%i[words]"},
@@ -323,7 +350,6 @@ describe "common multiplicative operators" do
       {"percent command literal", "%x{echo words}"},
       {"percent delimited string", "%q|words|"},
       {"percent slash-delimited string", "%/words/"},
-      {"percent regex argument", "consume %r{pattern}"},
       {"percent literal after a command", "foo %w(words)"},
       {"bound local percent literal", "a = 1\na %w(words)"},
     }.each do |label, source|
@@ -331,6 +357,14 @@ describe "common multiplicative operators" do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
       result.tree.should be_nil, label
       result.root.should be_nil, label
+    end
+
+    {
+      {"unclosed unbound slash regex argument", "foo /bar", 4_i64},
+      {"unclosed receiver command regex argument", "account.amount /bar", 15_i64},
+    }.each do |label, source, slash_start|
+      result = common_multiplicative_parse(source)
+      common_multiplicative_assert_unterminated_regex!(result, slash_start)
     end
 
     bound_local = common_multiplicative_parse("def quotient(value : Int32)\n  value / 2\nend\n")

@@ -386,6 +386,7 @@ module AdamasV2
     @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @macro_marker_source_index : MacroMarkerSourceIndex?
+    @candidate_nodes : Array(SyntaxNode)?
     @layout : SyntaxSourceLayout
     @keyword_inventory_complete : Bool
     @complete : Bool
@@ -413,6 +414,7 @@ module AdamasV2
       @root_tokens = [] of NamedCallArgumentsToken
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
+      @candidate_nodes = candidate_nodes.try(&.dup)
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
       @layout = layout || SyntaxSourceLayout.new(@revision, candidate_nodes)
       @macro_marker_source_index = nil
@@ -803,7 +805,7 @@ module AdamasV2
       return nil unless (first == 0x7b_u8 && second == 0x25_u8) ||
                         (first == 0x25_u8 && second == 0x7d_u8)
 
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @candidate_nodes)
       kind = index.token_at(start_byte, end_byte)
       kind if kind.try(&.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroControlClose))
     end

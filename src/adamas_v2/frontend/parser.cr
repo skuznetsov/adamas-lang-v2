@@ -114,8 +114,8 @@ module AdamasV2
 
       loop do
         statement = @session.with_empty_typed_hash_preflight do
-          skip_separators
-          if current_item
+          skip_separators(StatementContext::TopLevel)
+          if @session.expression_start_item(StatementContext::TopLevel)
             parse_statement(StatementContext::TopLevel, StatementSlot::TopLevel)
           else
             nil
@@ -204,7 +204,7 @@ module AdamasV2
     ) : NodeRef
       skip_horizontal_and_comments
       item = @session.expression_start_item(context)
-      if item.is_a?(ParseStringOpen)
+      if item.is_a?(ParseStringOpen) || item.is_a?(ParseRegexOpen)
         if !context.method_body? &&
            (context.top_level? || context.control_body? || context.function_body?)
           return parse_non_method_statement_expression(context, allow_specialized_assignments, slot)
@@ -797,7 +797,7 @@ module AdamasV2
         ->(stop_words : Array(String), body_statements : StatementContinuation, body_context : StatementContext, body_statement_slot : StatementSlot) do
           parse_control_body(stop_words, body_context, body_statements, body_statement_slot)
         end,
-        -> { consume_control_separators }
+        -> { consume_control_separators(context) }
       )
     end
 
@@ -834,18 +834,18 @@ module AdamasV2
         else
           expression_continuation(expression_parse_context)
         end,
-        -> { consume_control_separators },
+        -> { consume_control_separators(body_context) },
         ->(parse_context : StatementContext, slot : StatementSlot) do
           parse_control_body(["end"], parse_context, statements, slot)
         end
       )
     end
 
-    private def consume_control_separators : Bool
+    private def consume_control_separators(context : StatementContext) : Bool
       separated = false
       loop do
         skip_horizontal_and_comments
-        item = current_item
+        item = @session.expression_start_item(context)
         case item
         when ParseTrivia
           if item.kind.newline?
@@ -866,7 +866,7 @@ module AdamasV2
         end
       end
 
-      if token = current_token
+      if token = @session.expression_start_item(context).as?(ParseToken)
         if token.kind.keyword? && token.value == "then"
           reject(token.span, ParseIssueCode::UnexpectedToken, "unexpected keyword then")
         end
@@ -884,7 +884,7 @@ module AdamasV2
       statements : StatementContinuation,
       slot : StatementSlot,
     ) : Array(NodeRef)
-      skip_separators
+      skip_separators(context)
       @statement_body_parser.parse_control_sequence(
         stop_words,
         statements,
@@ -894,7 +894,7 @@ module AdamasV2
         "valid same-line control-body syntax is outside the parser slice",
         "control-body syntax is outside the parser slice"
       ) do
-        skip_separators
+        skip_separators(context)
         true
       end
     end
@@ -923,10 +923,10 @@ module AdamasV2
       )
     end
 
-    private def skip_separators : Nil
+    private def skip_separators(context : StatementContext) : Nil
       loop do
         skip_horizontal_and_comments
-        item = current_item
+        item = @session.expression_start_item(context)
         case item
         when ParseTrivia
           if item.kind.newline?

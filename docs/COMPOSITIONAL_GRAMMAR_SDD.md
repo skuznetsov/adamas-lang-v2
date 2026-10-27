@@ -2908,3 +2908,46 @@ remain unsupported. See the [functional spec](../spec/frontend/block_parameter_d
 and [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
 Full-suite and capture results belong in the Bootstrap section. Rollback removes
 unpack parsing, metadata ownership, and binding changes together.
+
+## Regex literal expressions
+
+**Status: Implemented and measured for syntax/source ownership.** `RegexLiteral`
+is an ordinary expression kind. Its span covers the delimiter pair and option
+suffix; `regex_options : String?` is present only on this kind and preserves the
+exact authored sequence of lowercase `i`, `m`, and `x` flags (`""` means none).
+Ordered direct children are nonempty `StringInterpolationText` and
+`StringInterpolationExpression` pieces covering the pattern interior; an empty
+pattern has no children.
+
+One source-owned path must admit slash literals and `%r` literals, including
+Pin's paired `%r` delimiters `()`, `[]`, `{}`, and `<>`, plus the symmetric
+`|...|` form; paired delimiters nest and use existing interpolation framing.
+An unescaped slash closes a slash literal even inside a character class.
+Slash-vs-operator classification follows scanner operand context, not
+adjacency: `/`, `//`, and `/=` remain operators where Pin classifies them as
+such, while regex forms such as `/=x/` and operand-context `//` remain literals.
+
+Keep raw source spans separate from Pin's decoded pattern: remove a backslash
+only before `/` or ASCII whitespace, and preserve it before other characters.
+Source validation requires one complete `regex` atom with the exact root span,
+delimiter pair, flag suffix, and ordered contiguous interpolation/text
+children. It must reject lookalikes in comments, quoted strings, raw template
+text, or division operands. Static pattern engine validity is unresolved here:
+structural completion does not validate `Regex.error?` or establish runtime
+engine parity, and this syntax node does not authorize regex execution.
+
+For an ambiguous slash regex in a receiverless command argument, exact atom
+framing is not precedence authority: the existing binding validators must
+prove that receiverless call head is unbound, and command-argument source
+geometry must reject Pin's `//`, `/=`, and slash-followed-whitespace
+boundaries. Receiver-command arguments do not require that unbound-head proof.
+
+Legacy Lexer, frozen V4/V5 projections, and native lowering remain closed to the
+appended kind. Other percent-literal forms and broader contextual-symbol
+classification remain outside this admission. Ownership, cursor, projection,
+and interpolation guards are covered by the [regex specs](../spec/frontend/regex_literal_spec.cr),
+[cursor spec](../spec/frontend/regex_literal_cursor_spec.cr),
+[ownership spec](../spec/frontend/regex_literal_ownership_spec.cr), and
+[projection spec](../spec/frontend/regex_literal_projection_spec.cr). Pin AST,
+option, escape, delimiter, and interpolation measurements are in the
+[AST/options receipt](</opt/mldata_ssd/adamas-v2/regex-literal-20261027-ast-02/stdout.raw>) and [paired-delimiter/interpolation receipt](</opt/mldata_ssd/adamas-v2/regex-literal-20261027-ast-08/stdout.raw>). Full-suite and capture results are kept in the [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).

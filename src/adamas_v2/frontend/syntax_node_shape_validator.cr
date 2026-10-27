@@ -91,6 +91,11 @@ module AdamasV2
       if node.kind.number_literal? && node.integer_literal && node.float_literal
         raise ArgumentError.new("NumberLiteral nodes cannot carry both integer and float spelling metadata")
       end
+      if node.kind.regex_literal?
+        raise ArgumentError.new("RegexLiteral nodes require authored regex option metadata") if node.regex_options.nil?
+      elsif !node.regex_options.nil?
+        raise ArgumentError.new("regex option metadata is only valid on RegexLiteral nodes")
+      end
 
       facts = SyntaxNodeShapeFacts.new(node)
       case node.kind
@@ -163,7 +168,7 @@ module AdamasV2
         @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
         raise ArgumentError.new("legacy exception syntax nodes do not carry common handler authority")
-      when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::CommandLiteral, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::PointerOf, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
+      when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::CommandLiteral, SyntaxNodeKind::RegexLiteral, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::PointerOf, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
         @expression_validator.validate!(input, facts)
       when SyntaxNodeKind::TypeName, SyntaxNodeKind::Path, SyntaxNodeKind::PathSegment, SyntaxNodeKind::NilableType, SyntaxNodeKind::PointerType, SyntaxNodeKind::GenericType, SyntaxNodeKind::UnionType, SyntaxNodeKind::GroupedType, SyntaxNodeKind::TupleType, SyntaxNodeKind::TypeParameter, SyntaxNodeKind::TypeParameterList, SyntaxNodeKind::ForallTypeParameterList, SyntaxNodeKind::EnumMember, SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody, SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef, SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::TypeDeclaration, SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::TypeAlias, SyntaxNodeKind::Include, SyntaxNodeKind::Extend, SyntaxNodeKind::AnnotationDef
         @declaration_validator.validate!(input, facts)

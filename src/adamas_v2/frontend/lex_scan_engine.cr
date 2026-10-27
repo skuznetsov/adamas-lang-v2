@@ -74,6 +74,9 @@ module AdamasV2
         if frame.mode.string_text?
           scan_string_text
           return
+        elsif frame.mode.regex_text?
+          scan_regex_text
+          return
         end
       end
 
@@ -164,7 +167,9 @@ module AdamasV2
           @position += 1
         end
       when 0x2f_u8
-        if spelling = CompoundAssignmentGrammar.spelling_at(@bytes, @position)
+        if @use.parser_demand? && @context.regex_operand_enabled?
+          scan_regex_open
+        elsif spelling = CompoundAssignmentGrammar.spelling_at(@bytes, @position)
           kind = CompoundAssignmentGrammar.token_kind(spelling)
           add_token(kind, spelling, @position, @position + spelling.bytesize)
           @position += spelling.bytesize
@@ -186,7 +191,9 @@ module AdamasV2
           scan_unsupported(LexUnsupportedKind::Context)
         end
       when 0x25_u8
-        if @use.parser_demand? && @context.multiplicative_tokens_enabled?
+        if @use.parser_demand? && percent_regex_delimiter_at?(@position)
+          scan_regex_open
+        elsif @use.parser_demand? && @context.multiplicative_tokens_enabled?
           if spelling = CompoundAssignmentGrammar.spelling_at(@bytes, @position)
             kind = CompoundAssignmentGrammar.token_kind(spelling)
             add_token(kind, spelling, @position, @position + spelling.bytesize)
@@ -694,6 +701,26 @@ module AdamasV2
       append_candidate(LexScanCandidate.string_open(start, @position))
     end
 
+    private def scan_regex_open : Nil
+      start = @position
+      opening_delimiter = nil.as(UInt8?)
+      delimiter = 0x2f_u8
+      if @bytes[start] == 0x25_u8
+        opening_delimiter = @bytes[start + 2]
+        delimiter = LexStringInterpolationKernel.regex_closing_delimiter(opening_delimiter.not_nil!)
+        @position += 3
+      else
+        @position += 1
+      end
+      @string_frames = @string_frames.push_regex(start, delimiter, opening_delimiter, opening_delimiter ? 1 : 0)
+      append_candidate(LexScanCandidate.regex_open(start, @position))
+    end
+
+    private def percent_regex_delimiter_at?(position : Int32) : Bool
+      position + 2 < @bytes.size && @bytes[position] == 0x25_u8 && @bytes[position + 1] == 0x72_u8 &&
+        LexStringInterpolationKernel.regex_opening_delimiter?(@bytes[position + 2])
+    end
+
     private def plain_string_text?(start : Int32, finish : Int32) : Bool
       cursor = start
       while cursor < finish
@@ -738,6 +765,58 @@ module AdamasV2
         add_unterminated_open_string_error
       else
         raise ArgumentError.new("unknown string text boundary")
+      end
+    end
+
+    private def scan_regex_text : Nil
+      frame = @string_frames.top? || raise ArgumentError.new("regex text scan has no active frame")
+      run = LexStringInterpolationKernel.scan_regex_text_run(
+        @revision,
+        @position,
+        frame.delimiter_byte,
+        frame.regex_opening_delimiter_byte,
+        frame.regex_depth,
+      )
+      if run.nesting_depth != frame.regex_depth
+        @string_frames = @string_frames.with_top_regex_depth(run.nesting_depth)
+      end
+      unless run.empty?
+        @position = run.finish_byte
+        append_candidate(LexScanCandidate.regex_text(run.start_byte, run.finish_byte))
+        return
+      end
+
+      case run.boundary
+      when .interpolation_open?
+        start = @position
+        @position += 2
+        @string_frames = @string_frames.push_interpolation(start)
+        append_candidate(LexScanCandidate.interpolation_open(start, @position))
+      when .string_close?
+        start = @position
+        @position += 1
+        options = LexStringInterpolationKernel.scan_regex_options(@revision, @position)
+        unless options.valid?
+          @position = start
+          scan_unsupported(LexUnsupportedKind::Syntax)
+          return
+        end
+        @position = options.finish_byte
+        @string_frames = @string_frames.pop
+        append_candidate(LexScanCandidate.regex_close(start, @position, options.options))
+      when .guarded?
+        guard = run.guard || raise ArgumentError.new("guarded regex boundary has no guard kind")
+        case guard
+        when .nul_byte?
+          add_unterminated_string_error(@position, @position)
+          @terminal_string_error = true
+        else
+          scan_unsupported(LexUnsupportedKind::Context)
+        end
+      when .end_of_input?
+        add_unterminated_open_string_error
+      else
+        raise ArgumentError.new("unknown regex text boundary")
       end
     end
 

@@ -39,6 +39,7 @@ module AdamasV2
     @block_parameter_parser : BlockParameterParser
     @brace_call_blocks : BraceCallBlockSyntaxParser
     @string_interpolations : StringInterpolationParser
+    @regex_literals : RegexLiteralParser
     @proc_literals : ProcLiteralParser
     @statement_continuation : StatementContinuation
     @begin_rescue_parser : BeginRescueParser
@@ -113,6 +114,7 @@ module AdamasV2
         @session,
         parse_expression
       )
+      @regex_literals = RegexLiteralParser.new(@session, parse_expression)
       @proc_literals = ProcLiteralParser.new(@session, @types, @statement_continuation)
       @begin_rescue_parser = BeginRescueParser.new(@session)
       @yield_expressions = YieldExpressionParser.new(
@@ -164,7 +166,8 @@ module AdamasV2
       previous_statement_context = @statement_context
       previous_expression_parse_context = @active_expression_parse_context
       active_expression_parse_context = expression_parse_context || ExpressionParseContext.new
-      root_token = @session.expression_start_item(context).as?(ParseToken)
+      root_item = @session.expression_start_item(context)
+      root_token = root_item.as?(ParseToken)
       invocation_start_byte = root_token.try(&.span.start_byte)
       @statement_slot = statement_slot
       @statement_start_byte = invocation_start_byte
@@ -748,7 +751,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.or?
         @session.consume_item
-        skip_logical_continuation_trivia!
+        skip_logical_continuation_trivia!(context)
         ensure_logical_operand_after!(operator, context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
@@ -773,7 +776,7 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.and?
         @session.consume_item
-        skip_logical_continuation_trivia!
+        skip_logical_continuation_trivia!(context)
         ensure_logical_operand_after!(operator, context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
@@ -789,8 +792,8 @@ module AdamasV2
       expression
     end
 
-    private def skip_logical_continuation_trivia! : Nil
-      while item = @session.current_item
+    private def skip_logical_continuation_trivia!(context : StatementContext) : Nil
+      while item = @session.expression_start_item(context)
         break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.consume_item
       end
@@ -828,10 +831,10 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
         @session.consume_item
-        skip_binary_continuation_trivia!
+        skip_binary_continuation_trivia!(context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-        ensure_operand_after!(operator)
+        ensure_operand_after!(operator, context)
         right = materialize_expression_value(parse_equality(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
@@ -847,10 +850,10 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
         @session.consume_item
-        skip_binary_continuation_trivia!
+        skip_binary_continuation_trivia!(context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-        ensure_operand_after!(operator)
+        ensure_operand_after!(operator, context)
         right = materialize_expression_value(parse_bitwise_or_xor(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
@@ -866,8 +869,8 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::Pipe, LexTokenKind::BitwiseXor)
         @session.consume_item
-        skip_binary_continuation_trivia!
-        ensure_operand_after!(operator)
+        skip_binary_continuation_trivia!(context)
+        ensure_operand_after!(operator, context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         right = materialize_expression_value(parse_bitwise_and(context, expression_parse_context), expression_parse_context)
@@ -885,10 +888,10 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.bitwise_and?
         @session.consume_item
-        skip_binary_continuation_trivia!
+        skip_binary_continuation_trivia!(context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-        ensure_operand_after!(operator)
+        ensure_operand_after!(operator, context)
         right = materialize_expression_value(parse_shift_left(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
@@ -904,18 +907,18 @@ module AdamasV2
       while operator = @session.current_token
         break unless operator.kind.in?(LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight)
         @session.consume_item
-        skip_binary_continuation_trivia!
+        skip_binary_continuation_trivia!(context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
-        ensure_operand_after!(operator)
+        ensure_operand_after!(operator, context)
         right = materialize_expression_value(@arithmetic.parse(context, expression_parse_context), expression_parse_context)
         expression = ExpressionValue.node(append_operator_call(operator, left, right))
       end
       expression
     end
 
-    private def skip_binary_continuation_trivia! : Nil
-      while item = @session.current_item
+    private def skip_binary_continuation_trivia!(context : StatementContext) : Nil
+      while item = @session.expression_start_item(context)
         break unless item.is_a?(ParseTrivia) &&
                      item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
         @session.consume_item
@@ -933,7 +936,7 @@ module AdamasV2
       end
 
       expression = @session.with_scan_decision(LexScanDecision::EmptyTypedHash) do
-        parse_symbol_literal_atom || parse_atom(context, expression_parse_context)
+        parse_symbol_literal_atom(context) || parse_atom(context, expression_parse_context)
       end
       if node = @session.node_for(expression)
         if node.kind.control_transfer?
@@ -979,10 +982,9 @@ module AdamasV2
     # Symbol scanning is enabled only while classifying this primary atom.
     # Restore the cursor context before the ordinary atom parser can descend
     # into arguments, parenthesized expressions, or type-sensitive postfixes.
-    private def parse_symbol_literal_atom : NodeRef?
+    private def parse_symbol_literal_atom(context : StatementContext) : NodeRef?
       @session.with_symbol_literals do
-        @session.skip_horizontal_and_comments
-        if token = @session.current_token
+        if token = @session.expression_start_item(context).as?(ParseToken)
           if token.kind.symbol_literal?
             @session.consume_item
             @session.append(SyntaxNodeKind::SymbolLiteral, token.span, value: token.value)
@@ -992,6 +994,12 @@ module AdamasV2
     end
 
     private def parse_atom(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
+      # Classify and consume a possible regex opener before any default-mode
+      # lookup can demand its provisional unsupported slash event.
+      if opening = consume_regex_literal_open
+        return @regex_literals.parse(opening, context, expression_parse_context)
+      end
+
       @session.skip_horizontal_and_comments
       item = @session.current_item
       if item.is_a?(ParseStringOpen)
@@ -1147,6 +1155,25 @@ module AdamasV2
         end
       else
         @session.unsupported(token.span, "method expression token is outside the SourceSpan slice")
+      end
+    end
+
+    # A slash is a regex opener only at an expression operand boundary. Consume
+    # it while the overlay is active so later interpolation code and postfix
+    # parsing resume the ordinary slash decision.
+    private def consume_regex_literal_open : ParseRegexOpen?
+      @session.with_regex_operand do
+        item = @session.current_item
+        if item.is_a?(ParseRegexOpen)
+          @session.consume_item.as(ParseRegexOpen)
+        end
+      end
+    end
+
+    private def regex_literal_open_ahead? : Bool
+      @session.with_regex_operand do
+        item = @session.current_item
+        item.is_a?(ParseRegexOpen)
       end
     end
 
@@ -1379,22 +1406,24 @@ module AdamasV2
           next
         end
 
-        if @session.multiplicative_operator_source_candidate_after?(name.span.end_byte)
-          receiver_span = @session.span_for(expression_ref)
-          receiver_call = @session.append(
-            SyntaxNodeKind::Call,
-            @session.source_span(receiver_span.start_byte, name.span.end_byte),
-            name: name.value,
-            children: [expression_ref],
-            call_form: CallForm::Receiver,
-            name_span: name.span
-          )
-          if @session.multiplicative_operator_candidate_after?(name.span.end_byte, receiver_call) { receiver_call }
-            return ExpressionValue.node(receiver_call)
+        unless receiver_command_arguments
+          if @session.multiplicative_operator_source_candidate_after?(name.span.end_byte)
+            receiver_span = @session.span_for(expression_ref)
+            receiver_call = @session.append(
+              SyntaxNodeKind::Call,
+              @session.source_span(receiver_span.start_byte, name.span.end_byte),
+              name: name.value,
+              children: [expression_ref],
+              call_form: CallForm::Receiver,
+              name_span: name.span
+            )
+            if @session.multiplicative_operator_candidate_after?(name.span.end_byte, receiver_call) { receiver_call }
+              return ExpressionValue.node(receiver_call)
+            end
           end
         end
 
-        unless @session.floor_division_candidate_after?(name.span.end_byte)
+        unless receiver_command_arguments || @session.floor_division_candidate_after?(name.span.end_byte)
           if opening = @session.current_token
             if opening.kind.left_paren?
               slot = @shorthand_blocks.receiver_argument_slot(expression_ref, name, opening)
@@ -1765,7 +1794,8 @@ module AdamasV2
       named_arguments = NamedCallArgumentParser.new(@session)
       arguments = [] of NodeRef
       loop do
-        if @shorthand_blocks.marker_at_argument_start?
+        argument_start = @session.expression_start_item(context)
+        if argument_start.is_a?(ParseToken) && @shorthand_blocks.marker_at_argument_start?
           slot = shorthand_slot || @session.unsupported(
             @session.current_token.try(&.span) || @session.eof_span,
             "command-call shorthand is outside an authorized call-argument slot"
@@ -1782,7 +1812,7 @@ module AdamasV2
           break
         end
 
-        if block_argument_marker_at_argument_start?
+        if argument_start.is_a?(ParseToken) && block_argument_marker_at_argument_start?
           arguments << parse_block_argument(
             context,
             with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
@@ -1796,7 +1826,7 @@ module AdamasV2
           break
         end
 
-        if named_arguments.named_argument_ahead?
+        if argument_start.is_a?(ParseToken) && named_arguments.named_argument_ahead?
           arguments << named_arguments.parse do
             reject_missing_command_argument_value!
             parse_value_required(
@@ -1901,7 +1931,7 @@ module AdamasV2
         skip_argument_layout
         arguments = [] of NodeRef
         shorthand = false
-        unless @session.current_token.try(&.kind.right_paren?)
+        unless @session.expression_start_item(context).as?(ParseToken).try(&.kind.right_paren?)
           shorthand = parse_regular_arguments(
             arguments,
             context,
@@ -1932,7 +1962,8 @@ module AdamasV2
     ) : Bool
       shorthand = false
       loop do
-        if @shorthand_blocks.marker_at_argument_start?
+        argument_start = @session.expression_start_item(context)
+        if argument_start.is_a?(ParseToken) && @shorthand_blocks.marker_at_argument_start?
           slot = shorthand_slot || @session.unsupported(
             @session.current_token.try(&.span) || @session.eof_span,
             "receiver shorthand is outside an authorized receiver-call argument slot"
@@ -1954,7 +1985,7 @@ module AdamasV2
           break
         end
 
-        if block_argument_marker_at_argument_start?
+        if argument_start.is_a?(ParseToken) && block_argument_marker_at_argument_start?
           @session.unsupported(@session.current_token.not_nil!.span,
             "explicit block arguments are outside this parenthesized call slot") unless allow_block_argument
           arguments << parse_block_argument(
@@ -1969,7 +2000,7 @@ module AdamasV2
           break
         end
 
-        if token = @session.current_token
+        if token = argument_start.as?(ParseToken)
           if token.kind.comma? || token.kind.right_paren?
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
           end
@@ -1993,8 +2024,8 @@ module AdamasV2
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
           end
-        elsif item = @session.current_item
-          if item.is_a?(ParseStringOpen)
+        elsif item = argument_start
+          if item.is_a?(ParseStringOpen) || item.is_a?(ParseRegexOpen)
             if named_argument_parser.saw_named_arguments?
               @session.unsupported(item.span, "positional argument cannot follow a named call argument")
             end
@@ -2066,7 +2097,9 @@ module AdamasV2
       return false unless allow_annotation_whitespace_separators
       return false if arguments.empty?
       return false if @session.node_for(arguments.last).kind.named_argument?
-      return false unless following.is_a?(ParseToken) || following.is_a?(ParseStringOpen)
+      return false unless following
+      return false unless following.is_a?(ParseToken) || following.is_a?(ParseStringOpen) ||
+                          following.is_a?(ParseRegexOpen) || regex_literal_open_ahead?
 
       previous_end = @session.span_for(arguments.last).end_byte
       previous_end < following.span.start_byte
@@ -2078,7 +2111,7 @@ module AdamasV2
     private def skip_argument_layout : Nil
       loop do
         @session.skip_horizontal_and_comments
-        item = @session.current_item
+        item = @session.raw_item_at(0)
         break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.consume_item
       end
@@ -2092,7 +2125,7 @@ module AdamasV2
       @session.consume_item
       @session.with_nesting(opening.span, "parenthesized expression") do
         @session.skip_horizontal_and_comments
-        while item = @session.current_item
+        while item = @session.raw_item_at(0)
           break unless item.is_a?(ParseTrivia) && item.kind.newline?
           @session.consume_item
           @session.skip_horizontal_and_comments
@@ -2219,8 +2252,8 @@ module AdamasV2
       )
     end
 
-    private def ensure_operand_after!(operator : ParseToken) : Nil
-      if item = @session.current_item
+    private def ensure_operand_after!(operator : ParseToken, context : StatementContext) : Nil
+      if item = @session.expression_start_item(context)
         if item.is_a?(ParseTrivia) && item.kind.newline?
           @session.unsupported(item.span, "line continuation after #{operator.value} is outside the SourceSpan slice")
         end
@@ -2252,7 +2285,7 @@ module AdamasV2
       @session.with_nesting(opening.span, "call block") do
         parameters, header_span = @block_parameter_parser.parse_after_do
         body_parser = StatementBodyParser.new(@session)
-        body_parser.consume_opening_separators
+        body_parser.consume_opening_separators(body_context)
         body_refs = @session.with_call_block_binding_scope(parameters, opening.span.start_byte) do
           @session.with_loop_transfer_callback_scope do
             body_parser.parse_until_end(statements, "call block", body_context, StatementSlot::CallBlockBody)
@@ -2305,6 +2338,10 @@ module AdamasV2
 
       following_item = @session.peek_after_ignored(1)
       return true if following_item.is_a?(ParseStringOpen)
+      regex_item = @session.with_regex_operand { @session.peek_after_ignored(1) }
+      if regex_item = regex_item.as?(ParseRegexOpen)
+        return command_regex_argument_prefix?(regex_item)
+      end
 
       following = following_item.as?(ParseToken)
       if following
@@ -2320,6 +2357,19 @@ module AdamasV2
       else
         false
       end
+    end
+
+    # In command-first-argument context Pin keeps `/=`, `//`, and slash
+    # followed by ASCII whitespace in their operator roles. Later expression
+    # operands are parsed through the regular forced-operand path.
+    private def command_regex_argument_prefix?(opening : ParseRegexOpen) : Bool
+      return true unless @session.revision.byte_at(opening.span.start_byte) == 0x2f_u8
+
+      next_byte = opening.span.end_byte
+      return true if next_byte >= @session.revision.byte_size
+
+      byte = @session.revision.byte_at(next_byte)
+      !byte.in?(0x2f_u8, 0x3d_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
     end
 
     private def command_shorthand_argument_ahead? : Bool

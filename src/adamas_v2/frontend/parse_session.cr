@@ -90,12 +90,15 @@ module AdamasV2
     # Inspect the first token of an expression without consuming it. Nominal
     # and method expressions may start with a bare SymbolLiteral; callers use
     # this only at expression-entry points, so delimiter and label peeks keep
-    # their ordinary scan context.
-    def expression_start_item(context : StatementContext) : ParseEvent?
-      if context.in?(StatementContext::NominalBody, StatementContext::MethodBody)
-        with_symbol_literals { current_item }
-      else
-        current_item
+    # their ordinary scan context. A leading slash is classified in operand
+    # position here, before the default scanner can reject it as unsupported.
+    def expression_start_item(context : StatementContext, allow_symbol_literals : Bool = true) : ParseEvent?
+      with_regex_operand do
+        if allow_symbol_literals && context.in?(StatementContext::NominalBody, StatementContext::MethodBody)
+          with_symbol_literals { current_item }
+        else
+          current_item
+        end
       end
     end
 
@@ -298,6 +301,12 @@ module AdamasV2
       end
     end
 
+    def with_regex_operand(&block : -> T) : T forall T
+      @cursor.with_regex_operand do
+        yield
+      end
+    end
+
     def enter_macro_template(
       expected_end_end_byte : Int32? = nil,
       scan_limit_end_byte : Int32? = nil,
@@ -416,8 +425,9 @@ module AdamasV2
       multi_assignment_layout : MultiAssignmentLayout? = nil,
       external_parameter_name : ExternalParameterNameMetadata? = nil,
       float_literal : FloatLiteralPayload? = nil,
+      regex_options : String? = nil,
     ) : NodeRef
-      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name, float_literal)
+      ref = @arena.append(kind, span, name, value, children, call_form, name_span, path_is_absolute, is_struct, is_abstract, visibility, end_span, integer_literal, block_parameters, header_span, multi_assignment_layout, external_parameter_name, float_literal, regex_options)
       @has_is_a_predicate = true if kind.is_a_predicate?
       @has_proc_literal_node = true if kind.in?(SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::ProcLiteralArrow,
                                          SyntaxNodeKind::ProcLiteralParameter, SyntaxNodeKind::ProcLiteralBody)

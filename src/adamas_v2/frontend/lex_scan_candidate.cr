@@ -330,6 +330,7 @@ module AdamasV2
     getter multiplicative_tokens_enabled : Bool
     getter symbol_literals_enabled : Bool
     getter common_brace_fat_arrow_tokens_enabled : Bool
+    getter regex_operand_enabled : Bool
 
     def initialize(
       @base_decision : LexScanDecision,
@@ -339,6 +340,7 @@ module AdamasV2
       @multiplicative_tokens_enabled : Bool = false,
       @symbol_literals_enabled : Bool = false,
       @common_brace_fat_arrow_tokens_enabled : Bool = false,
+      @regex_operand_enabled : Bool = false,
     )
     end
 
@@ -370,32 +372,40 @@ module AdamasV2
       @common_brace_fat_arrow_tokens_enabled
     end
 
+    def regex_operand_enabled? : Bool
+      @regex_operand_enabled
+    end
+
     def with_base_decision(decision : LexScanDecision) : self
-      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled, @regex_operand_enabled)
     end
 
     def with_ternary_delimiters(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled, @regex_operand_enabled)
     end
 
     def with_brace_call_block_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled, @regex_operand_enabled)
     end
 
     def with_floor_division_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled, @regex_operand_enabled)
     end
 
     def with_multiplicative_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled, @regex_operand_enabled)
     end
 
     def with_symbol_literals(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, enabled, @common_brace_fat_arrow_tokens_enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, enabled, @common_brace_fat_arrow_tokens_enabled, @regex_operand_enabled)
     end
 
     def with_common_brace_fat_arrow_tokens(enabled : Bool = true) : self
-      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, enabled)
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, enabled, @regex_operand_enabled)
+    end
+
+    def with_regex_operand(enabled : Bool = true) : self
+      LexScanContext.new(@base_decision, @ternary_delimiters_enabled, @brace_call_block_tokens_enabled, @floor_division_tokens_enabled, @multiplicative_tokens_enabled, @symbol_literals_enabled, @common_brace_fat_arrow_tokens_enabled, enabled)
     end
 
     def ==(other : self) : Bool
@@ -405,7 +415,8 @@ module AdamasV2
         @floor_division_tokens_enabled == other.floor_division_tokens_enabled &&
         @multiplicative_tokens_enabled == other.multiplicative_tokens_enabled &&
         @symbol_literals_enabled == other.symbol_literals_enabled &&
-        @common_brace_fat_arrow_tokens_enabled == other.common_brace_fat_arrow_tokens_enabled
+        @common_brace_fat_arrow_tokens_enabled == other.common_brace_fat_arrow_tokens_enabled &&
+        @regex_operand_enabled == other.regex_operand_enabled
     end
   end
 
@@ -422,6 +433,9 @@ module AdamasV2
     MacroTemplateText
     MacroTemplateEnd
     MacroVariable
+    RegexOpen
+    RegexText
+    RegexClose
   end
 
   # Macro delimiters are part of parser-demand scanning only. The stack is
@@ -606,6 +620,18 @@ module AdamasV2
 
     def self.macro_variable(name : String, start_byte : Int32, finish_byte : Int32) : self
       new(LexScanCandidateKind::MacroVariable, start_byte, finish_byte, token_value: name)
+    end
+
+    def self.regex_open(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::RegexOpen, start_byte, finish_byte)
+    end
+
+    def self.regex_text(start_byte : Int32, finish_byte : Int32) : self
+      new(LexScanCandidateKind::RegexText, start_byte, finish_byte)
+    end
+
+    def self.regex_close(start_byte : Int32, finish_byte : Int32, options : String) : self
+      new(LexScanCandidateKind::RegexClose, start_byte, finish_byte, token_value: options)
     end
   end
 

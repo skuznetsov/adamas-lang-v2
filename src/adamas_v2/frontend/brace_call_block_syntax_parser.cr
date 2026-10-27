@@ -21,7 +21,7 @@ module AdamasV2
         body_refs, ending = @session.with_call_block_binding_scope(parameters, opening.span.start_byte) do
           @session.with_loop_transfer_callback_scope do
             body_parser = StatementBodyParser.new(@session)
-            body_parser.consume_opening_separators
+            body_parser.consume_opening_separators(context)
             body_refs = body_parser.parse_until_right_brace(
               statements,
               "brace call block",

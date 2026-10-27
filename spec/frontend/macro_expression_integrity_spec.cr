@@ -518,7 +518,13 @@ describe "macro expression wrapper source integrity" do
 
   it "does not authorize a macro wrapper from regex-literal marker bytes" do
     source = "/{{ item }}/\n"
-    macro_expression_expect_incomplete_marker_scan(source, "regex-marker-decoy")
+    parsed = macro_expression_complete!(source, "regex-marker-decoy")
+    regexes = parsed.nodes.select { |node| node.kind.to_s == "RegexLiteral" }
+    regexes.size.should eq(1)
+    macro_expression_text(parsed, regexes.first).should eq("/{{ item }}/")
+    parsed.nodes.any? do |node|
+      node.kind.macro_expression? || node.kind.macro_output_expression?
+    end.should be_false
 
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("macro-expression-integrity", "mem://macro-expression-integrity/forged/regex-marker-decoy", "root"),
@@ -550,6 +556,35 @@ describe "macro expression wrapper source integrity" do
     expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, root, [child, wrapper])
     end
+  end
+
+  it "scans live macro output inside regex interpolation but ignores regex text markers" do
+    interpolation_open = String.build do |builder|
+      builder << '#' << '{'
+    end
+    live_macro = "{{ item }}"
+    source = "pattern = /text{{ item }}" + interpolation_open + live_macro + "}/\n"
+
+    tree = macro_expression_complete!(source, "regex-text-decoy-and-live-interpolation")
+    regex = macro_expression_find!(tree, "RegexLiteral")
+    macro_expression_text(tree, regex).should eq("/text{{ item }}" + interpolation_open + live_macro + "}/")
+    pieces = regex.children.map { |child| tree.resolve(child) }
+    pieces.map(&.kind.to_s).should eq(["StringInterpolationText", "StringInterpolationExpression"])
+    pieces.first.value.should eq("text{{ item }}")
+
+    interpolation = pieces.last
+    interpolation.children.size.should eq(1)
+    wrapper = tree.resolve(interpolation.children.first)
+    wrapper.kind.macro_output_expression?.should be_true
+    macro_expression_text(tree, wrapper).should eq(live_macro)
+    wrapper.span.start_byte.should eq(source.rindex(live_macro).not_nil!.to_i64)
+    wrapper.children.size.should eq(1)
+    value = tree.resolve(wrapper.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("item")
+    tree.nodes.count(&.kind.macro_output_expression?).should eq(1)
+
+    macro_expression_expect_incomplete_marker_scan(source, "regex-live-interpolation-owner-omitted")
   end
 
   it "does not let candidate division calls seed both regex delimiters" do

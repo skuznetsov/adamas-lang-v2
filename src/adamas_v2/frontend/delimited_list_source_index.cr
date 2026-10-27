@@ -13,6 +13,7 @@ module AdamasV2
     @delimiter_stack : Array(Tuple(Int64, LexTokenKind))
     @multiplicative_operator_starts : Set(Int64)
     @pointer_type_suffix_offsets : Set(Int64)
+    @regex_operand_starts : Set(Int64)
     @stopped : Bool
 
     def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode))
@@ -37,6 +38,16 @@ module AdamasV2
         suffix = span.end_byte - 1
         next unless suffix < @revision.byte_size && @revision.bytes[suffix.to_i32] == 0x2a_u8
         offsets << suffix
+      end
+      # This span is only a scanner-demand hint. RegexLiteral source ownership
+      # and complete delimiter/options framing are authenticated separately by
+      # the syntax validators before the tree is published.
+      @regex_operand_starts = nodes.each_with_object(Set(Int64).new) do |node, starts|
+        next unless node.kind.regex_literal?
+        span = node.span
+        next unless span.start_byte >= 0 && span.end_byte > span.start_byte && span.end_byte <= @revision.byte_size
+        next unless @revision.bytes[span.start_byte.to_i32] == 0x2f_u8
+        starts << span.start_byte
       end
       @stopped = !@revision.valid_utf8?
     end
@@ -236,6 +247,7 @@ module AdamasV2
         multiplicative_tokens_enabled: @multiplicative_operator_starts.includes?(position),
         symbol_literals_enabled: true,
         common_brace_fat_arrow_tokens_enabled: true,
+        regex_operand_enabled: @regex_operand_starts.includes?(position),
       )
     end
   end

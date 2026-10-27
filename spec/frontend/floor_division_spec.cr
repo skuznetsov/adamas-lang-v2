@@ -121,12 +121,31 @@ describe "bounded integer floor-division syntax" do
     floor_division_source_text(chained, outer_division.name_span.not_nil!).should eq("//")
   end
 
-  it "keeps slash-shaped starts, regex-shaped operands, and line continuation outside the slice" do
+  it "preserves empty regex atoms and the following sibling expression" do
+    result = floor_division_parse(["value = //", "value"])
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    regexes = tree.nodes.select { |node| node.kind.to_s == "RegexLiteral" }
+    regexes.size.should eq(1)
+    regex = regexes.first
+    floor_division_source_text(result, regex.span).should eq("//")
+    regex.children.should be_empty
+    following = tree.nodes.find do |node|
+      node.kind.var? && node.name == "value" && node.span.start_byte > regex.span.end_byte
+    end.not_nil!
+    floor_division_source_text(result, following.span).should eq("value")
+  end
+
+  it "accepts a regex atom as the RHS of floor division" do
+    result = floor_division_parse(["value // /pattern/"])
+    operator = floor_division_expect_binary!(result)
+    rhs = floor_division_resolve(result, operator, 1)
+    rhs.kind.to_s.should eq("RegexLiteral")
+    floor_division_source_text(result, rhs.span).should eq("/pattern/")
+  end
+
+  it "keeps malformed slash-shaped starts and line continuation outside the slice" do
     [
-      {"naked slash pair", ["//"]},
-      {"slash pair at call argument start", ["consume(//)"]},
-      {"regex-shaped right operand", ["value // /pattern/"]},
-      {"regex-shaped expression start", ["value = //", "value"]},
       {"triple slash", ["value///other"]},
       {"compound assignment", ["value//=other"]},
       {"malformed member continuation", ["value.//other"]},

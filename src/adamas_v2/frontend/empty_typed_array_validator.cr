@@ -99,9 +99,9 @@ module AdamasV2
     end
   end
 
-  # Delimiters found inside an interpolated string remain provisional until
-  # every enclosing interpolation and string frame has closed. A nested
-  # string contributes to its parent scope, never directly to the root index.
+  # Delimiters found inside an interpolated literal remain provisional until
+  # every enclosing interpolation and literal frame has closed. A nested
+  # literal contributes to its parent scope, never directly to the root index.
   private class TypedLiteralStringScope
     getter parent_roles : EmptyTypedArrayLexicalRoles
     getter open_brackets : Set(Int64)
@@ -141,6 +141,7 @@ module AdamasV2
     @lexical_roles : EmptyTypedArrayLexicalRoles
     @string_scopes : Array(TypedLiteralStringScope)
     @multiplicative_operator_starts : Set(Int64)
+    @regex_literal_starts : Set(Int64)
     @pointer_type_suffix_offsets : Set(Int64)
     @stopped : Bool
 
@@ -155,6 +156,15 @@ module AdamasV2
         next unless node.kind.call? && node.call_form.try(&.operator?) == true && name && name.in?("/", "%")
         next unless span = node.name_span
         next unless span.end_byte - span.start_byte == name.bytesize.to_i64
+        starts << span.start_byte
+      end
+      # Candidate starts select scanner framing only. Regex source and layout
+      # validators authenticate the literal before the tree is published.
+      @regex_literal_starts = nodes.each_with_object(Set(Int64).new) do |node, starts|
+        next unless node.kind.regex_literal?
+        span = node.span
+        next unless span.start_byte >= 0 && span.end_byte > span.start_byte && span.end_byte <= @revision.byte_size
+        next unless @bytes[span.start_byte.to_i32].in?(0x2f_u8, 0x25_u8)
         starts << span.start_byte
       end
       @pointer_type_suffix_offsets = nodes.each_with_object(Set(Int64).new) do |node, offsets|
@@ -221,7 +231,8 @@ module AdamasV2
         unless candidate.event_kind.in?(LexScanCandidateKind::Token, LexScanCandidateKind::Trivia,
                  LexScanCandidateKind::StringOpen, LexScanCandidateKind::StringText,
                  LexScanCandidateKind::InterpolationOpen, LexScanCandidateKind::InterpolationClose,
-                 LexScanCandidateKind::StringClose)
+                 LexScanCandidateKind::StringClose, LexScanCandidateKind::RegexOpen,
+                 LexScanCandidateKind::RegexText, LexScanCandidateKind::RegexClose)
           stop_and_discard_provisional
           return
         end
@@ -259,10 +270,18 @@ module AdamasV2
           return false unless parent.interpolation_active
         end
         @string_scopes << TypedLiteralStringScope.new(@lexical_roles)
+      when .regex_open?
+        return false unless code_scope?(frames) && @regex_literal_starts.includes?(candidate.start_byte.to_i64)
+        if parent = @string_scopes.last?
+          return false unless parent.interpolation_active
+        end
+        @string_scopes << TypedLiteralStringScope.new(@lexical_roles)
       when .string_text?
         return false unless string_text_scope?(frames)
+      when .regex_text?
+        return false unless regex_text_scope?(frames)
       when .interpolation_open?
-        return false unless string_text_scope?(frames)
+        return false unless string_text_scope?(frames) || regex_text_scope?(frames)
         scope = @string_scopes.last?
         return false unless scope && !scope.interpolation_active
         scope.interpolation_active = true
@@ -275,21 +294,29 @@ module AdamasV2
         @lexical_roles = scope.parent_roles
       when .string_close?
         return false unless string_text_scope?(frames)
-        scope = @string_scopes.last?
-        return false unless scope && !scope.interpolation_active
-        @string_scopes.pop
-        if parent = @string_scopes.last?
-          return false unless parent.interpolation_active
-          scope.merge_into(parent)
-        else
-          scope.open_brackets.each { |offset| @open_brackets << offset }
-          scope.open_braces.each { |offset| @open_braces << offset }
-        end
-        @lexical_roles = scope.parent_roles
-        @lexical_roles.consume(LexScanCandidate.token(LexTokenKind::StringLiteral, "", candidate.start_byte, candidate.finish_byte))
+        return close_literal_scope(candidate)
+      when .regex_close?
+        return false unless regex_text_scope?(frames)
+        return close_literal_scope(candidate)
       else
         return false
       end
+      true
+    end
+
+    private def close_literal_scope(candidate : LexScanCandidate) : Bool
+      scope = @string_scopes.last?
+      return false unless scope && !scope.interpolation_active
+      @string_scopes.pop
+      if parent = @string_scopes.last?
+        return false unless parent.interpolation_active
+        scope.merge_into(parent)
+      else
+        scope.open_brackets.each { |offset| @open_brackets << offset }
+        scope.open_braces.each { |offset| @open_braces << offset }
+      end
+      @lexical_roles = scope.parent_roles
+      @lexical_roles.consume(LexScanCandidate.token(LexTokenKind::StringLiteral, "", candidate.start_byte, candidate.finish_byte))
       true
     end
 
@@ -324,6 +351,11 @@ module AdamasV2
       !frame.nil? && frame.not_nil!.mode.string_text?
     end
 
+    private def regex_text_scope?(frames : LexStringFrameStack) : Bool
+      frame = frames.top?
+      !frame.nil? && frame.not_nil!.mode.regex_text?
+    end
+
     private def interpolation_code_scope?(frames : LexStringFrameStack) : Bool
       frame = frames.top?
       !frame.nil? && frame.not_nil!.mode.interpolation_code?
@@ -337,7 +369,9 @@ module AdamasV2
                 else
                   @ordinary_context
                 end
-      @multiplicative_operator_starts.includes?(position.to_i64) ? context.with_multiplicative_tokens : context
+      context = context.with_multiplicative_tokens if @multiplicative_operator_starts.includes?(position.to_i64)
+      context = context.with_regex_operand if @regex_literal_starts.includes?(position.to_i64)
+      context
     end
 
     private def pipe_is_compound_at?(position : Int32) : Bool
@@ -362,7 +396,8 @@ module AdamasV2
         return !@lexical_roles.source_colon_allowed?
       end
 
-      return true if (byte == 0x25_u8 && !@multiplicative_operator_starts.includes?(position.to_i64)) || byte.in?(0x5c_u8, 0x60_u8)
+      return true if (byte == 0x25_u8 && !@multiplicative_operator_starts.includes?(position.to_i64) &&
+                     !@regex_literal_starts.includes?(position.to_i64)) || byte.in?(0x5c_u8, 0x60_u8)
       return false unless byte == 0x3c_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x3c_u8
       shift_operand = position + 2
       shift_operand >= @bytes.size || !@bytes[shift_operand].in?(0x20_u8, 0x09_u8)

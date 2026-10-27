@@ -39,6 +39,7 @@ module AdamasV2
     @not_validator : NotNodeShapeValidator
     @property_write_source_layout_validator : PropertyWriteSourceLayoutValidator
     @command_interpolation_text_refs : Set(NodeRef)
+    @regex_interpolation_text_refs : Set(NodeRef)
 
     def initialize(
       @revision : SourceRevision,
@@ -54,11 +55,18 @@ module AdamasV2
       @not_validator = NotNodeShapeValidator.new(@revision, @layout)
       @property_write_source_layout_validator = PropertyWriteSourceLayoutValidator.new(@revision, @layout, @nodes)
       @command_interpolation_text_refs = Set(NodeRef).new
+      @regex_interpolation_text_refs = Set(NodeRef).new
       @nodes.each do |candidate|
-        next unless candidate.kind.command_literal?
+        next unless candidate.kind.command_literal? || candidate.kind.regex_literal?
         candidate.children.each do |child_ref|
           child = @nodes[child_ref.index.to_i32]?
-          @command_interpolation_text_refs << child_ref if child.try(&.kind.string_interpolation_text?) == true
+          if child.try(&.kind.string_interpolation_text?) == true
+            if candidate.kind.command_literal?
+              @command_interpolation_text_refs << child_ref
+            else
+              @regex_interpolation_text_refs << child_ref
+            end
+          end
         end
       end
     end
@@ -362,11 +370,18 @@ module AdamasV2
                @layout.valid_command_literal_layout?(node.span, children)
           raise ArgumentError.new("CommandLiteral requires an exact backtick source atom and ordered interpolation pieces")
         end
+      when .regex_literal?
+        unless facts.no_payload && facts.no_call_metadata && node.regex_options && node.header_span.nil? &&
+               node.multi_assignment_layout.nil? && node.external_parameter_name.nil? && node.block_parameters.empty? &&
+               @layout.valid_regex_literal_layout?(node, children, @nodes)
+          raise ArgumentError.new("RegexLiteral requires an exact source atom, authored options, and ordered interpolation pieces")
+        end
       when .string_interpolation_text?
         value = node.value
         valid_source = if value
                          @layout.valid_string_interpolation_text_source?(node.span, value) ||
-                           (@command_interpolation_text_refs.includes?(node.ref) && @layout.valid_command_literal_text_source?(node.span, value))
+                           (@command_interpolation_text_refs.includes?(node.ref) && @layout.valid_command_literal_text_source?(node.span, value)) ||
+                           (@regex_interpolation_text_refs.includes?(node.ref) && @layout.valid_regex_literal_text_source?(node.span, value))
                        else
                          false
                        end

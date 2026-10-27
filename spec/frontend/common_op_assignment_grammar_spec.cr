@@ -87,40 +87,28 @@ private def common_op_assignment_refused(
   span.end_byte.should eq(start_byte + marker.bytesize.to_i64), "#{label}: diagnostic ends at the wrong byte"
 end
 
-private def common_op_assignment_regex_unsupported(source : String, label : String) : Nil
+private def common_op_assignment_regex_literal!(source : String, label : String) : Nil
   result = common_op_assignment_parse(source, "regex-prefix-#{label}")
-  result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{label}: #{result.issue.try(&.message)}"
-  result.tree.should be_nil, "#{label}: unsupported source published a tree"
-  result.root.should be_nil, "#{label}: unsupported source published a root"
-  issue = result.issue.not_nil!
-  issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), "#{label}: #{issue.message}"
-  span = issue.range.as(AdamasV2::SourceSpan)
-  span.validate_for!(result.revision)
-  slash_start = source.index("/=").not_nil!.to_i64
-  span.start_byte.should eq(slash_start), "#{label}: diagnostic does not begin at the regex prefix"
-  (span.end_byte > span.start_byte).should be_true, "#{label}: empty diagnostic span"
-  (span.end_byte <= result.revision.byte_size).should be_true, "#{label}: diagnostic exceeds this revision"
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+  tree = result.tree.not_nil!
+  literals = tree.nodes.select { |node| node.kind.to_s == "RegexLiteral" }
+  literals.size.should eq(1), label
+  literal = literals.first
+  literal.regex_options.should eq("")
+  common_op_assignment_text(result, literal.span).should eq("/=abc/")
 end
 
 describe "common compound assignment grammar" do
-  it "keeps a root regex prefix tree-free and unsupported" do
-    common_op_assignment_regex_unsupported("/=abc/\n", "root")
-  end
-
-  it "keeps an assignment-RHS regex prefix tree-free and unsupported" do
-    common_op_assignment_regex_unsupported("pattern = /=abc/\n", "assignment-rhs")
-  end
-
-  it "keeps a parenthesized call-argument regex prefix tree-free and unsupported" do
-    common_op_assignment_regex_unsupported("consume(/=abc/)\n", "call-argument")
-  end
-
-  it "keeps a comma-delimited call-argument regex prefix tree-free and unsupported" do
-    common_op_assignment_regex_unsupported("consume(1, /=abc/, 3)\n", "call-argument-after-comma")
-  end
-
-  it "keeps a grouped regex prefix tree-free and unsupported" do
-    common_op_assignment_regex_unsupported("(/=abc/)\n", "grouped")
+  it "recognizes slash-equals regex atoms at measured expression boundaries" do
+    {
+      {"root", "/=abc/\n"},
+      {"assignment-rhs", "pattern = /=abc/\n"},
+      {"call-argument", "consume(/=abc/)\n"},
+      {"call-argument-after-comma", "consume(1, /=abc/, 3)\n"},
+      {"grouped", "(/=abc/)\n"},
+    }.each do |label, source|
+      common_op_assignment_regex_literal!(source, label)
+    end
   end
 
   it "does not mistake completed literal atoms or command names for regex-prefix positions" do
@@ -129,6 +117,7 @@ describe "common compound assignment grammar" do
       {"false /= 1", "false-slash-target"},
       {"nil /= 1", "nil-slash-target"},
       {"consume /=abc/", "command-call-ambiguity"},
+      {"consume /=x/", "slash-equals-command-ambiguity"},
     }.each do |source, label|
       common_op_assignment_refused(
         source,
@@ -736,7 +725,7 @@ describe "common compound assignment grammar" do
       {"^= 1", "targetless-xor", "^="}, {"**= 1", "targetless-power", "**="},
       {"<<= 1", "targetless-shift-left", "<<="}, {">>= 1", "targetless-shift-right", ">>="},
       {"||= 1", "targetless-logical-or", "||="}, {"&&= 1", "targetless-logical-and", "&&="},
-      {"//= 1", "targetless-floor-division", "//="}, {"&+= 1", "targetless-wrapping-plus", "&+="},
+      {"&+= 1", "targetless-wrapping-plus", "&+="},
       {"&-= 1", "targetless-wrapping-minus", "&-="}, {"&*= 1", "targetless-wrapping-times", "&*="},
     }.each do |source, label, marker|
       common_op_assignment_refused(
@@ -748,12 +737,24 @@ describe "common compound assignment grammar" do
       )
     end
 
+    unterminated_regex = common_op_assignment_parse("/= 1", "unterminated-root-regex")
+    unterminated_regex.status.should eq(AdamasV2::ParseStatus::Rejected)
+    unterminated_regex.tree.should be_nil
+    unterminated_regex.root.should be_nil
+    issue = unterminated_regex.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::LexicalError)
+    issue.range.should be_a(AdamasV2::RawByteRange)
+    offending = issue.range.as(AdamasV2::RawByteRange)
+    offending.validate_for!(unterminated_regex.revision)
+    offending.start_byte.should eq(0_i64)
+    offending.end_byte.should eq(1_i64)
+
     common_op_assignment_refused(
-      "/= 1",
-      "targetless-slash-prefix",
-      "/=",
-      AdamasV2::ParseStatus::Unsupported,
-      AdamasV2::ParseIssueCode::UnsupportedSyntax
+      "//= 1",
+      "empty-regex-followed-by-targetless-assignment",
+      "=",
+      AdamasV2::ParseStatus::Rejected,
+      AdamasV2::ParseIssueCode::InvalidAssignmentTarget
     )
   end
 

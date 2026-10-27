@@ -33,8 +33,8 @@ module AdamasV2
       end
 
       @session.consume_item
-      skip_newlines!
-      if token = @session.current_token
+      skip_newlines!(context)
+      if token = @session.expression_start_item(context).as?(ParseToken)
         if token.kind.right_bracket?
           @session.unsupported(token.span, "empty ordinary arrays are outside the nonempty array slice")
         end
@@ -47,7 +47,7 @@ module AdamasV2
         item = @session.current_item
         if trivia = item.as?(ParseTrivia)
           if trivia.kind.newline?
-            skip_newlines!
+            skip_newlines!(context)
             closing = current_token
             unless closing.kind.right_bracket?
               @session.unsupported(closing.span, "newline before an array comma or another element is outside the array slice")
@@ -77,8 +77,8 @@ module AdamasV2
         end
 
         @session.consume_item
-        skip_newlines!
-        next_item = @session.current_item
+        skip_newlines!(context)
+        next_item = @session.expression_start_item(context)
         next_token = next_item.as?(ParseToken)
         if next_token && next_token.kind.right_bracket?
           @session.consume_item
@@ -92,7 +92,7 @@ module AdamasV2
     end
 
     private def parse_element(context : StatementContext, expression_parse_context : ExpressionParseContext) : NodeRef
-      if token = @session.current_token
+      if token = @session.expression_start_item(context).as?(ParseToken)
         if token.kind.star?
           @session.unsupported(token.span, "array splat elements are outside the nonempty array slice")
         end
@@ -101,8 +101,8 @@ module AdamasV2
       @parse_expression.call(context, expression_parse_context)
     end
 
-    private def skip_newlines! : Nil
-      while item = @session.current_item
+    private def skip_newlines!(context : StatementContext) : Nil
+      while item = @session.expression_start_item(context)
         trivia = item.as?(ParseTrivia)
         break unless trivia && trivia.kind.newline?
         @session.consume_item

@@ -16,6 +16,18 @@ module AdamasV2
     end
   end
 
+  # A candidate span only tells the inventory where a RegexLiteral node asks
+  # for framing. The scanner still has to derive the opener, closer, options,
+  # and interpolation ranges from source before publishing a lexical atom.
+  private struct NamedCallArgumentsRegexCandidate
+    getter start_byte : Int64
+    getter finish_byte : Int64
+    getter options : String
+
+    def initialize(@start_byte : Int64, @finish_byte : Int64, @options : String)
+    end
+  end
+
   # One literal token encountered at the current interpolation-code depth.
   # Child interpolation ranges belong to this opaque source atom and are
   # scanned as independent expression scopes by RevisionLexicalFacts.
@@ -93,6 +105,7 @@ module AdamasV2
     property interpolation_start : Int64
     property last_can_end : Bool
     property interpolates : Bool
+    property regex_candidate : NamedCallArgumentsRegexCandidate?
 
     def initialize(
       @kind : Int32,
@@ -104,6 +117,7 @@ module AdamasV2
       @interpolation_start : Int64,
       @last_can_end : Bool,
       @interpolates : Bool,
+      @regex_candidate : NamedCallArgumentsRegexCandidate? = nil,
     )
     end
   end
@@ -129,10 +143,36 @@ module AdamasV2
     PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&-=", "&-", "&+", "=>", "->", "===", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
 
     @revision : SourceRevision
+    @macro_nodes : Array(SyntaxNode)
     @macro_marker_source_index : MacroMarkerSourceIndex?
+    @regex_candidates_by_start : Hash(Int64, NamedCallArgumentsRegexCandidate)
+    @invalid_regex_candidates : Bool
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, macro_nodes : Array(SyntaxNode) = [] of SyntaxNode)
+      @macro_nodes = macro_nodes.dup
       @macro_marker_source_index = nil
+      @regex_candidates_by_start = {} of Int64 => NamedCallArgumentsRegexCandidate
+      @invalid_regex_candidates = false
+      macro_nodes.each do |node|
+        next unless node.kind.regex_literal?
+        options = node.regex_options
+        unless options
+          @invalid_regex_candidates = true
+          next
+        end
+        begin
+          node.span.validate_for!(@revision)
+        rescue ArgumentError
+          @invalid_regex_candidates = true
+          next
+        end
+        candidate = NamedCallArgumentsRegexCandidate.new(node.span.start_byte, node.span.end_byte, options)
+        if @regex_candidates_by_start.has_key?(candidate.start_byte)
+          @invalid_regex_candidates = true
+        else
+          @regex_candidates_by_start[candidate.start_byte] = candidate
+        end
+      end
     end
 
     def scan_quoted(start : Int64, quote : UInt8, end_byte : Int64) : NamedCallArgumentsLiteralScanFact
@@ -172,17 +212,39 @@ module AdamasV2
     end
 
     def scan_regex(start : Int64, end_byte : Int64) : NamedCallArgumentsLiteralScanFact
+      candidate = @regex_candidates_by_start[start]?
+      return NamedCallArgumentsLiteralScanFact.new(start, [] of Tuple(Int64, Int64), false) if candidate && @invalid_regex_candidates
+      return NamedCallArgumentsLiteralScanFact.new(start, [] of Tuple(Int64, Int64), false) unless opening = regex_opening_at(start, end_byte)
+      opening_end, opener, delimiter, paired, nesting_depth = opening
+      return NamedCallArgumentsLiteralScanFact.new(start, [] of Tuple(Int64, Int64), false) if start > Int32::MAX.to_i64
+
       frames = [] of NamedCallArgumentsInterpolationFrame
       frames << NamedCallArgumentsInterpolationFrame.new(
-        REGEX_FRAME, 0x2f_u8, 0x2f_u8, false, false, 0, -1_i64, false, true
+        REGEX_FRAME, opener, delimiter, paired, false, nesting_depth, -1_i64, false, true, candidate
       )
-      finish, ranges, complete = scan_frames(
-        frames,
-        start + 1,
-        LexStringFrameStack.new.push_string(start.to_i32),
-        end_byte,
+      lexical_stack = LexStringFrameStack.new.push_regex(
+        start.to_i32, delimiter, paired ? opener : nil, nesting_depth
       )
-      NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete)
+      finish, ranges, complete = scan_frames(frames, opening_end, lexical_stack, end_byte)
+      candidate_matches = !candidate || finish == candidate.finish_byte
+      NamedCallArgumentsLiteralScanFact.new(finish, ranges, complete && candidate_matches)
+    end
+
+    private def regex_opening_at(start_byte : Int64, end_byte : Int64) : Tuple(Int64, UInt8, UInt8, Bool, Int32)?
+      return nil unless start_byte >= 0 && start_byte < end_byte && end_byte <= @revision.byte_size &&
+                        start_byte <= Int32::MAX.to_i64
+      bytes = @revision.bytes
+      if bytes[start_byte.to_i32] == 0x2f_u8
+        return {start_byte + 1, 0x2f_u8, 0x2f_u8, false, 0}
+      end
+      return nil unless bytes[start_byte.to_i32] == 0x25_u8 && start_byte + 2 < end_byte &&
+                        bytes[(start_byte + 1).to_i32] == 0x72_u8
+
+      opener = bytes[(start_byte + 2).to_i32]
+      return nil unless LexStringInterpolationKernel.regex_opening_delimiter?(opener)
+      delimiter = LexStringInterpolationKernel.regex_closing_delimiter(opener)
+      paired = delimiter != opener
+      {start_byte + 3, opener, delimiter, paired, paired ? 1 : 0}
     end
 
     # Returns code tokens and opaque literal atoms from the same requested
@@ -343,40 +405,40 @@ module AdamasV2
             cursor += width
           end
         elsif frame.kind == REGEX_FRAME
-          if byte == 0x5c_u8
-            cursor += 1
-            if cursor < scope_end
-              cursor += codepoint_width(bytes, cursor.to_i32)
-            else
-              return {cursor, ranges, false}
-            end
-          elsif byte == 0x5b_u8
-            frame.paired = true
-            cursor += 1
-          elsif byte == 0x5d_u8
-            frame.paired = false
-            cursor += 1
-            # Pinned Crystal's string-mode lexer recognizes interpolation even
-            # while a regex character class is open (for example `/[#{...}]/`).
-          elsif frame.interpolates && byte == 0x23_u8 && interpolation_opener_at?(bytes, cursor, scope_end)
-            lexical_stack = lexical_stack.push_interpolation(cursor.to_i32)
-            frames << code_frame(cursor + 2)
-            cursor += 2
-          elsif !frame.paired && byte == 0x2f_u8
-            cursor += 1
-            while cursor < scope_end && bytes[cursor.to_i32].in?(0x69_u8, 0x6d_u8, 0x78_u8)
-              cursor += 1
+          return {cursor, ranges, false} if cursor > Int32::MAX.to_i64
+          opening_delimiter : UInt8? = frame.paired ? frame.opener : nil
+          run = LexStringInterpolationKernel.scan_regex_text_run(
+            @revision, cursor.to_i32, frame.closer, opening_delimiter, frame.depth
+          )
+          return {run.finish_byte.to_i64, ranges, false} if run.finish_byte.to_i64 > scope_end || run.guard
+          frame.depth = run.nesting_depth
+          case run.boundary
+          when LexStringTextBoundaryKind::InterpolationOpen
+            interpolation_start = run.finish_byte.to_i64
+            lexical_stack = lexical_stack.push_interpolation(interpolation_start.to_i32)
+            frames << code_frame(interpolation_start + 2)
+            cursor = interpolation_start + 2
+          when LexStringTextBoundaryKind::StringClose
+            close_start = run.finish_byte.to_i64
+            close_after_delimiter = close_start + 1
+            return {close_start, ranges, false} if close_after_delimiter > scope_end || close_after_delimiter > Int32::MAX.to_i64
+            options = LexStringInterpolationKernel.scan_regex_options(@revision, close_after_delimiter.to_i32)
+            candidate = frame.regex_candidate
+            finish = options.finish_byte.to_i64
+            candidate_matches = !candidate ||
+                                (candidate.finish_byte == finish && candidate.options == options.options)
+            unless options.valid? && finish <= scope_end && candidate_matches
+              return {finish, ranges, false}
             end
             lexical_stack = LexStringInterpolationKernel.observe_code_item(
               lexical_stack,
-              LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, cursor.to_i32),
+              LexStringFrameItem.new(LexStringFrameItemKind::NestedStringClose, close_start.to_i32),
             ).stack
             frames.pop
+            cursor = finish
             mark_literal_closed(frames)
           else
-            width = codepoint_width(bytes, cursor.to_i32)
-            return {cursor, ranges, false} if cursor + width > scope_end
-            cursor += width
+            return {run.finish_byte.to_i64, ranges, false}
           end
         else
           marker_kind = if byte.in?(0x7b_u8, 0x25_u8)
@@ -388,6 +450,21 @@ module AdamasV2
             return {cursor, ranges, false} if cursor + 2 > scope_end
             cursor += 2
             frame.last_can_end = !marker_kind.macro_control_open?
+          elsif @regex_candidates_by_start.has_key?(cursor) ||
+                (opening = regex_opening_at(cursor, scope_end)) &&
+                (opening[1] != 0x2f_u8 || !frame.last_can_end)
+            candidate = @regex_candidates_by_start[cursor]?
+            return {cursor, ranges, false} if candidate && @invalid_regex_candidates
+            opening = regex_opening_at(cursor, scope_end)
+            return {cursor, ranges, false} unless opening
+            opening_end, opener, delimiter, paired, depth = opening
+            return {cursor, ranges, false} if opening_end > scope_end || cursor > Int32::MAX.to_i64
+            frames << NamedCallArgumentsInterpolationFrame.new(
+              REGEX_FRAME, opener, delimiter, paired, false, depth, -1_i64, false, true, candidate
+            )
+            nested_regex_opener : UInt8? = paired ? opener : nil
+            lexical_stack = lexical_stack.push_regex(cursor.to_i32, delimiter, nested_regex_opener, depth)
+            cursor = opening_end
           elsif byte.in?(0x20_u8, 0x09_u8, 0x0c_u8, 0x0a_u8, 0x0d_u8)
             if byte.in?(0x0a_u8, 0x0d_u8)
               if byte == 0x0d_u8 && cursor + 1 < bytes.size && bytes[(cursor + 1).to_i32] == 0x0a_u8
@@ -431,12 +508,6 @@ module AdamasV2
               cursor += 1
               frame.last_can_end = false
             end
-          elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//", scope_end) && !frame.last_can_end
-            lexical_stack = lexical_stack.push_string(cursor.to_i32)
-            frames << NamedCallArgumentsInterpolationFrame.new(
-              REGEX_FRAME, 0x2f_u8, 0x2f_u8, false, false, 0, -1_i64, false, true
-            )
-            cursor += 1
           elsif byte == 0x40_u8 && cursor + 1 < scope_end && bytes[(cursor + 1).to_i32] == 0x5b_u8
             cursor += 2
             frame.last_can_end = false
@@ -560,18 +631,20 @@ module AdamasV2
           cursor = next_cursor
           atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, cursor, "character", [] of Tuple(Int64, Int64))
           text = "<literal>"
+        elsif @regex_candidates_by_start.has_key?(cursor) ||
+              (opening = regex_opening_at(cursor, end_byte)) &&
+              (opening[1] != 0x2f_u8 || !can_end_expression?(tokens.last?) || line_before)
+          fact = scan_regex(cursor, end_byte)
+          return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
+          nested_ranges.concat(fact.interpolation_ranges)
+          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "regex", fact.interpolation_ranges)
+          cursor = fact.finish_byte
+          text = "<literal>"
         elsif byte == 0x25_u8 && (!can_end_expression?(tokens.last?) || line_before)
           fact = scan_percent(cursor, end_byte)
           return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
           atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "percent", fact.interpolation_ranges)
-          cursor = fact.finish_byte
-          text = "<literal>"
-        elsif byte == 0x2f_u8 && !pair_at?(bytes, cursor, "//", end_byte) && (!can_end_expression?(tokens.last?) || line_before)
-          fact = scan_regex(cursor, end_byte)
-          return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
-          nested_ranges.concat(fact.interpolation_ranges)
-          atoms << NamedCallArgumentsLexicalAtomFact.new(token_start, fact.finish_byte, "regex", fact.interpolation_ranges)
           cursor = fact.finish_byte
           text = "<literal>"
         elsif byte == 0x40_u8 && cursor + 1 < end_byte && bytes[(cursor + 1).to_i32] == 0x5b_u8
@@ -626,7 +699,12 @@ module AdamasV2
       return nil unless (first == 0x7b_u8 && second == 0x25_u8) ||
                         (first == 0x25_u8 && second == 0x7d_u8)
 
-      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision)
+      # Keep marker replay in the same candidate arena as the literal scan.
+      # In particular, a regex expression between `{%` and `%}` needs its
+      # authored RegexLiteral span to make the macro-control source pass
+      # complete; dropping candidates here turns those markers back into
+      # ordinary `%`/brace bytes and invalidates the whole lexical scope.
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       kind = index.token_at(start_byte, end_byte)
       kind if kind.try(&.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroControlClose))
     end

@@ -38,8 +38,8 @@ module AdamasV2
 
         if operator.kind.in?(LexTokenKind::Plus, LexTokenKind::Minus, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus)
           @session.consume_item
-          skip_operator_continuation_trivia!
-          ensure_operand_after!(operator)
+          skip_operator_continuation_trivia!(context)
+          ensure_operand_after!(operator, context)
           left = @materialize.call(expression, expression_context)
           @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
           right = @materialize.call(parse_product(context, expression_context), expression_context)
@@ -112,8 +112,8 @@ module AdamasV2
                      @session.consume_item.as(ParseToken)
                    end
 
-        skip_operator_continuation_trivia!
-        ensure_operand_after!(operator)
+        skip_operator_continuation_trivia!(context)
+        ensure_operand_after!(operator, context)
         left = @materialize.call(expression, expression_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "operator receiver")
         right = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
@@ -161,7 +161,7 @@ module AdamasV2
     ) : ExpressionValue
       @session.with_nesting(operator.span, "unary not") do
         @session.consume_item
-        skip_not_operand_gap
+        skip_not_operand_gap(context)
         ensure_not_operand_after!(operator, context)
         @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand_value = parse_unary_or_atom(context, expression_context, not_operand_finisher, true)
@@ -175,9 +175,9 @@ module AdamasV2
       end
     end
 
-    private def skip_not_operand_gap : Nil
+    private def skip_not_operand_gap(context : StatementContext) : Nil
       loop do
-        item = @session.current_item
+        item = @session.expression_start_item(context)
         break unless item
         if trivia = item.as?(ParseTrivia)
           if trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?
@@ -208,9 +208,9 @@ module AdamasV2
 
     # Pin permits continuation trivia after an explicit operator.
     # Semicolons remain statement separators and are deliberately not consumed.
-    private def skip_operator_continuation_trivia! : Nil
+    private def skip_operator_continuation_trivia!(context : StatementContext) : Nil
       loop do
-        item = @session.current_item
+        item = @session.expression_start_item(context)
         break unless item
         if trivia = item.as?(ParseTrivia)
           if trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?
@@ -225,8 +225,8 @@ module AdamasV2
     private def parse_unary(operator : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) : ExpressionValue
       @session.with_nesting(operator.span, "unary") do
         @session.consume_item
-        skip_operator_continuation_trivia!
-        ensure_operand_after!(operator)
+        skip_operator_continuation_trivia!(context)
+        ensure_operand_after!(operator, context)
         @transfer_entry_guard.reject_leading_transfer!(context, "unary operand")
         operand = @materialize.call(parse_unary_or_atom(context, expression_context), expression_context)
         if @session.contains_receiver_shorthand_marker?(operand)
@@ -308,8 +308,8 @@ module AdamasV2
       @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: spelling, integer_literal: payload)
     end
 
-    private def ensure_operand_after!(operator : ParseToken) : Nil
-      if item = @session.current_item
+    private def ensure_operand_after!(operator : ParseToken, context : StatementContext) : Nil
+      if item = @session.expression_start_item(context)
         if item.is_a?(ParseTrivia) && item.kind.newline?
           @session.unsupported(item.span, "line continuation after #{operator.value} is outside the SourceSpan slice")
         end

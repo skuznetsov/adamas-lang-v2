@@ -108,7 +108,7 @@ module AdamasV2
 
       if macro_nodes && macro_nodes.any? do |node|
            node.kind.macro_def? || node.kind.macro_template_begin? ||
-           node.kind.macro_template_if? || node.kind.macro_template_unless?
+           node.kind.macro_template_if? || node.kind.macro_template_unless? || node.kind.regex_literal?
          end
         macro_index = MacroMarkerSourceIndex.new(@revision, macro_nodes)
         unless macro_index.complete?
@@ -118,7 +118,8 @@ module AdamasV2
         @macro_marker_source_index = macro_index
       end
 
-      inventory = NamedCallArgumentsInterpolationInventory.new(@revision)
+      source_nodes = macro_nodes || [] of SyntaxNode
+      inventory = NamedCallArgumentsInterpolationInventory.new(@revision, source_nodes)
       pending = [{0_i64, @revision.byte_size, true, nil, nil, nil}] of Tuple(Int64, Int64, Bool, Int32?, Int64?, String?)
       seen = Set(Tuple(Int64, Int64)).new
       enqueued = Set(Tuple(Int64, Int64)).new
@@ -226,14 +227,14 @@ module AdamasV2
       if include_prefix_code_tokens
         @prefix_code_end_byte = first_incomplete_end || @revision.byte_size
         admitted_scopes = Set(Int32).new
-        admitted_string_atoms = {} of Int32 => Set(Int64)
+        admitted_literal_atoms = {} of Int32 => Set(Int64)
         prefix_candidates.each do |scope|
           unless scope.root
             parent_id = scope.parent_scope_id
             parent_literal_start = scope.parent_literal_start_byte
-            next unless parent_id && parent_literal_start && scope.parent_literal_kind == "string"
+            next unless parent_id && parent_literal_start && scope.parent_literal_kind.in?("string", "regex")
             next unless admitted_scopes.includes?(parent_id)
-            next unless admitted_string_atoms[parent_id]?.try(&.includes?(parent_literal_start)) == true
+            next unless admitted_literal_atoms[parent_id]?.try(&.includes?(parent_literal_start)) == true
           end
           next if !scope.root && scope.start_byte >= @prefix_code_end_byte
 
@@ -247,8 +248,8 @@ module AdamasV2
             scope.start_byte, bounded_end, scope.root, tokens, atoms
           )
           admitted_scopes << scope.scope_id
-          admitted_string_atoms[scope.scope_id] = atoms.each_with_object(Set(Int64).new) do |atom, starts|
-            starts << atom.start_byte if atom.kind == "string"
+          admitted_literal_atoms[scope.scope_id] = atoms.each_with_object(Set(Int64).new) do |atom, starts|
+            starts << atom.start_byte if atom.kind.in?("string", "regex")
           end
         end
       end
@@ -301,6 +302,20 @@ module AdamasV2
       @scopes.each do |scope|
         scope.atoms.each do |atom|
           matches += 1 if atom.kind == "command" && atom.start_byte == start_byte && atom.finish_byte == end_byte
+        end
+      end
+      matches == 1
+    end
+
+    # A regex literal is source-owned only when the complete lexical walk in
+    # the supplied macro-owner context found one atom with these exact bounds.
+    def regex_literal_atom?(start_byte : Int64, end_byte : Int64) : Bool
+      return false unless @complete && start_byte < end_byte
+
+      matches = 0
+      @scopes.each do |scope|
+        scope.atoms.each do |atom|
+          matches += 1 if atom.kind == "regex" && atom.start_byte == start_byte && atom.finish_byte == end_byte
         end
       end
       matches == 1

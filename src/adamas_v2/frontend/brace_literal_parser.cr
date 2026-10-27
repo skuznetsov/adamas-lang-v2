@@ -32,7 +32,7 @@ module AdamasV2
         @session.with_brace_call_block_tokens do
           @session.with_nesting(opening.span, "brace literal") do
             @session.consume_item
-            skip_newlines!
+            skip_newlines!(context)
             @session.skip_horizontal_and_comments
             first = parse_element(context, expression_parse_context, type_headed_collection)
             dispatch_after_first(opening, first, context, expression_parse_context, type_headed_collection)
@@ -90,7 +90,7 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext,
       type_headed_collection : Bool,
     ) : NodeRef
-      if token = @session.current_token
+      if token = @session.expression_start_item(context).as?(ParseToken)
         reject_adjacent_named_tuple_label!(token, type_headed_collection)
         if token.kind.right_brace?
           if type_headed_collection
@@ -128,8 +128,8 @@ module AdamasV2
       @session.unsupported(@session.source_span(colon_start, colon_end), "named tuples are outside the ordinary brace-literal slice")
     end
 
-    private def skip_newlines! : Nil
-      while item = @session.current_item
+    private def skip_newlines!(context : StatementContext) : Nil
+      while item = @session.expression_start_item(context)
         trivia = item.as?(ParseTrivia)
         break unless trivia && trivia.kind.newline?
         @session.consume_item

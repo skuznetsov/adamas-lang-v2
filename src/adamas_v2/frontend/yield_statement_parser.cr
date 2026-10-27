@@ -22,9 +22,10 @@ module AdamasV2
       end
 
       @session.consume_item
-      opening = @session.current_item.as?(ParseToken)
+      first_item = @session.expression_start_item(context)
+      opening = first_item.as?(ParseToken)
       unless opening && opening.kind.left_paren? && opening.span.start_byte == keyword.span.end_byte
-        if command_argument = command_argument_after?(keyword)
+        if command_argument = command_argument_after?(keyword, first_item)
           return parse_command_arguments(keyword, context, expression_context, command_argument)
         end
         return @session.append(SyntaxNodeKind::Yield, keyword.span)
@@ -34,9 +35,10 @@ module AdamasV2
       children = [] of NodeRef
       closing = @session.with_nesting(opening.span, "yield arguments") do
         skip_argument_layout
-        unless @session.current_token.try(&.kind.right_paren?)
+        argument_start = @session.expression_start_item(context)
+        unless argument_start.as?(ParseToken).try(&.kind.right_paren?)
           loop do
-            token = @session.current_token
+            token = argument_start.as?(ParseToken)
             if token && (token.kind.comma? || token.kind.right_paren?)
               @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a positional yield argument")
             end
@@ -45,7 +47,7 @@ module AdamasV2
             end
 
             argument_context = expression_context.fresh_expression_boundary
-            if root = @session.current_item
+            if root = argument_start
               argument_context = argument_context.with_argument_root_byte(root.span.start_byte)
             end
             children << @parse_argument.call(context, argument_context)
@@ -55,7 +57,8 @@ module AdamasV2
               if separator.kind.comma?
                 @session.consume_item
                 skip_argument_layout
-                break if @session.current_token.try(&.kind.right_paren?)
+                argument_start = @session.expression_start_item(context)
+                break if argument_start.as?(ParseToken).try(&.kind.right_paren?)
                 next
               elsif separator.kind.right_paren?
                 break
@@ -99,7 +102,7 @@ module AdamasV2
 
       loop do
         @session.skip_horizontal_space
-        item = @session.current_item
+        item = @session.expression_start_item(context)
         unless item
           @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected a command Yield argument")
         end
@@ -116,9 +119,7 @@ module AdamasV2
         end
 
         argument_context = expression_context.fresh_expression_boundary
-        if root = @session.expression_start_item(context)
-          argument_context = argument_context.with_argument_root_byte(root.span.start_byte)
-        end
+        argument_context = argument_context.with_argument_root_byte(item.span.start_byte)
         argument = @parse_argument.call(context, argument_context)
         children << argument
 
@@ -130,7 +131,7 @@ module AdamasV2
         if separator.as?(ParseToken).try(&.kind.comma?)
           @session.consume_item
           skip_argument_layout
-          next_item = @session.current_item
+          next_item = @session.expression_start_item(context)
           unless next_item
             @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected a command Yield argument after ','")
           end
@@ -164,14 +165,13 @@ module AdamasV2
     private def skip_argument_layout : Nil
       loop do
         @session.skip_horizontal_and_comments
-        item = @session.current_item
+        item = @session.raw_item_at(0)
         break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.consume_item
       end
     end
 
-    private def command_argument_after?(keyword : ParseToken) : ParseEvent?
-      following = @session.current_item
+    private def command_argument_after?(keyword : ParseToken, following : ParseEvent?) : ParseEvent?
       return nil unless following
       return nil unless following.span.start_byte > keyword.span.end_byte
 
@@ -183,7 +183,7 @@ module AdamasV2
         following.span.start_byte,
       )
       return nil unless gap_end == following.span.start_byte
-      return following if following.is_a?(ParseStringOpen)
+      return following if following.is_a?(ParseStringOpen) || following.is_a?(ParseRegexOpen)
 
       token = following.as?(ParseToken)
       return nil unless token

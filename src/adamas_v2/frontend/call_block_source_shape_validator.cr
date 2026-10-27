@@ -121,6 +121,9 @@ module AdamasV2
                             !argument.kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) &&
                             valid_deferred_do_boundary?(argument, true)
                           end
+      if first_argument = prefix.first?
+        return false unless valid_command_regex_argument_prefix?(first_argument)
+      end
 
       named_suffix = false
       prefix.each do |argument|
@@ -158,6 +161,17 @@ module AdamasV2
                             @layout.skip_complete_syntax_trivia(comma + 1, next_start) == next_start
       end
       true
+    end
+
+    private def valid_command_regex_argument_prefix?(argument : SyntaxNode) : Bool
+      return true unless argument.kind.regex_literal?
+
+      start_byte = argument.span.start_byte
+      return false if start_byte < 0 || start_byte + 1 >= @revision.byte_size
+      return true unless @revision.byte_at(start_byte) == 0x2f_u8
+
+      byte = @revision.byte_at(start_byte + 1)
+      !byte.in?(0x2f_u8, 0x3d_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
     end
 
     private def valid_deferred_do_boundary?(node : SyntaxNode, deferred : Bool) : Bool

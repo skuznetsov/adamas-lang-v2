@@ -130,6 +130,7 @@ module AdamasV2
           walk_call_with_block(node)
         end
       when .call?
+        validate_command_regex_argument_binding!(node)
         if multi_assignment_rhs_local_candidate?(node)
           validate_implicit_name!(node, "Multi-assignment binding: ")
         elsif node.call_form == CallForm::Implicit && projected_method_body_brace_name?(node.name)
@@ -230,6 +231,7 @@ module AdamasV2
       when .op_assign?
         walk_source_op_assignment(member)
       when .call?
+        validate_command_regex_argument_binding!(member)
         case member.call_form
         when CallForm::NominalProperty
           walk_property_arguments(member)
@@ -678,6 +680,7 @@ module AdamasV2
       when .var?
         validate_local_read!(node, diagnostic_prefix)
       when .call?
+        validate_command_regex_argument_binding!(node, diagnostic_prefix)
         if node.call_form == CallForm::Implicit
           validate_implicit_name!(node, diagnostic_prefix)
         else
@@ -828,6 +831,7 @@ module AdamasV2
 
       # Receiver and positional arguments are evaluated before the block's
       # parameter scope is installed.
+      validate_command_regex_argument_binding!(call, diagnostic_prefix)
       call.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
 
       outer = @bindings
@@ -874,6 +878,35 @@ module AdamasV2
         raise ArgumentError.new("#{diagnostic_prefix}local #{name} is still initializing")
       else
         # An unbound bare name is the source representation of an implicit call.
+      end
+    end
+
+    private def validate_command_regex_argument_binding!(
+      call : SyntaxNode,
+      diagnostic_prefix : String = "Proc body binding: ",
+    ) : Nil
+      return if @macro_name_mode_depth > 0 || call.call_form != CallForm::ImplicitArguments
+      first_argument = call.children.first?
+      return unless first_argument
+
+      regex = node_for(first_argument)
+      return unless regex.kind.regex_literal? && regex.span.start_byte < @revision.byte_size &&
+                    @revision.byte_at(regex.span.start_byte) == '/'.ord.to_u8
+
+      name = call.name
+      name_span = call.name_span
+      unless name && name_span && name != "_" && @layout.valid_identifier_spelling?(name) &&
+             @layout.span_matches?(name_span, name) && call.span.start_byte == name_span.start_byte &&
+             name_span.end_byte <= regex.span.start_byte
+        raise ArgumentError.new("#{diagnostic_prefix}command regex call head is not source-owned")
+      end
+
+      return unless ContextualNameGrammar.local_binding_name?(name) &&
+                    !name.ends_with?('?') && !name.ends_with?('!')
+
+      case @bindings[name]?
+      when ProcLiteralBindingState::Bound, ProcLiteralBindingState::Initializing
+        raise ArgumentError.new("command regex argument follows a bound local")
       end
     end
 

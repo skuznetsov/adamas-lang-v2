@@ -7,8 +7,8 @@ module AdamasV2
     def initialize(@session : ParseSession)
     end
 
-    def consume_opening_separators : Nil
-      consume_separators(false)
+    def consume_opening_separators(context : StatementContext = StatementContext::MethodBody) : Nil
+      consume_separators(context, false)
     end
 
     def parse_until_end(
@@ -118,7 +118,7 @@ module AdamasV2
       # MethodParser has already consumed the required header separator before
       # entering this loop. Call-block opening separators are handled by the
       # separate, ordinary-scan path above.
-      consume_separators(symbol_expression_entry, initial_entry: true)
+      consume_separators(context, symbol_expression_entry)
       parse_sequence(
         statements,
         context,
@@ -130,7 +130,7 @@ module AdamasV2
         "same-line #{construct} body syntax is outside the SourceSpan slice",
         "#{construct} body syntax is outside the SourceSpan slice"
       ) do
-        consume_separators(symbol_expression_entry)
+        consume_separators(context, symbol_expression_entry)
         true
       end
     end
@@ -152,11 +152,7 @@ module AdamasV2
         if symbol_expression_entry
           @session.skip_horizontal_and_comments
         end
-        item = if symbol_expression_entry
-                 statement_entry_item(context, slot)
-               else
-                 @session.current_item
-               end
+        item = statement_entry_item(context, slot)
         break unless item
         if token = item.as?(ParseToken)
           break if terminates?(token, terminator, stop_words)
@@ -216,38 +212,30 @@ module AdamasV2
     end
 
     private def statement_entry_item(context : StatementContext, slot : StatementSlot) : ParseEvent?
-      if symbol_expression_entry?(context, slot)
-        @session.expression_start_item(context)
-      else
-        @session.current_item
-      end
+      @session.expression_start_item(context, symbol_expression_entry?(context, slot))
     end
 
     private def symbol_expression_entry?(context : StatementContext, slot : StatementSlot) : Bool
       context.method_body? && slot != StatementSlot::CallBlockBody
     end
 
-    private def consume_separators(symbol_expression_entry : Bool, initial_entry : Bool = false) : Nil
-      separated = false
+    private def consume_separators(
+      context : StatementContext,
+      symbol_expression_entry : Bool,
+    ) : Nil
       loop do
         @session.skip_horizontal_and_comments
-        item = if symbol_expression_entry && (separated || initial_entry)
-                 @session.expression_start_item(StatementContext::MethodBody)
-               else
-                 @session.current_item
-               end
+        item = @session.expression_start_item(context, symbol_expression_entry)
         case item
         when ParseTrivia
           if item.kind.newline?
             @session.consume_item
-            separated = true
           else
             break
           end
         when ParseToken
           if item.kind.semicolon?
             @session.consume_item
-            separated = true
           else
             break
           end

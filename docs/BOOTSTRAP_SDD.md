@@ -17,21 +17,27 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 ### Current parser capture, 2026-10-27
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,723 examples with zero
-failures, errors, or pending examples (natural exit 0). The canonical
-parse-only capture is `Stable / Rejected / NotReady`: 305 units, 286
-`Complete`, 19 `Unsupported`, and zero `Rejected`. All 284 previously
-`Complete` units remain `Complete` (276 byte-identical and 8 changed but still
-complete). All 365 local and 72 pinned require edges are `Resolved`; all 19
-diagnostics are untruncated Parse diagnostics. Four source maps match the live
-3,129-row inventory (SHA-256
-`f09fe650de6bf56f66d5b951180cade76cb8c8b3df6a731585ce6a9d71041244`). The
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,768 examples with zero
+failures, errors, or pending examples (natural exit 0; 319.106 seconds). The
+canonical parse-only capture is `Stable / Rejected / NotReady`: 306 units, 289
+`Complete`, 17 `Unsupported`, and zero `Rejected` (natural exit 0; 74.083
+seconds). All 286 previously `Complete` units remain `Complete` (249
+byte-identical and 37 changed but still complete). All 368 local and 77 pinned
+require edges are `Resolved`; all 17 diagnostics are untruncated Parse
+diagnostics. Four source maps match the live 3,134-row inventory (SHA-256
+`3278c88bb1e1d50eedd1519e8f732864b8eabe323958e8d275d5115b7986018b`). The
 pinned Crystal compiler binary SHA-256 is
 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`; probe
 source SHA-256 is
 `fc2a5bc4a25e8ff897b234fbda99c4db3ccec96e858467b49df212225302d23e`.
 
-Compared with the prior capture, `src/adamas_v2/compiler/pinned_crystal_candidate_expansion.cr` is a newly captured `Complete` unit and `src/adamas_v2/compiler/pinned_crystal_require_resolver.cr` advanced from `Unsupported` to `Complete`. The first remaining global diagnostic is in `src/openssl/lib_crypto.cr` at byte 1463. Capture remains parse-only and `NotReady`; ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence: [Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/block-parameter-destructure-integrated-20261027-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/block-parameter-destructure-integrated-20261027-01/capture/logs/stdout.raw>).
+Compared with the prior capture, `src/adamas_v2/frontend/regex_literal_parser.cr`
+is newly `Complete`, and `src/adamas_v2/native/llvm_native_instance_backend.cr`
+plus `src/adamas_v2/native/native_instance_runtime_facts.cr` advanced from
+`Unsupported` to `Complete`. The first remaining diagnostic is in
+`src/openssl/lib_crypto.cr` at bytes 2273–2276 (`keyword-expression`). Capture
+remains parse-only and `NotReady`; ProductCompiler and NativeSlice were not
+invoked, and no `S1` exists. Evidence: [Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/regex-literal-integrated-20261027-03/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/regex-literal-integrated-20261027-03/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

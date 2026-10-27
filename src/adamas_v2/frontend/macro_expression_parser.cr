@@ -62,15 +62,19 @@ module AdamasV2
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : NodeRef
-      skip_leading_layout
-      if separator = @session.current_token
-        if separator.kind.semicolon?
-          @session.reject(separator.span, ParseIssueCode::UnexpectedToken, "macro control bodies cannot begin with a separator")
+      # Demand the first body expression in operand context while skipping its
+      # leading layout and checking the control-only boundaries.
+      @session.with_regex_operand do
+        skip_leading_layout
+        if separator = @session.current_token
+          if separator.kind.semicolon?
+            @session.reject(separator.span, ParseIssueCode::UnexpectedToken, "macro control bodies cannot begin with a separator")
+          end
         end
-      end
-      if token = @session.current_token
-        if token.kind.keyword? && token.value.in?("if", "unless", "for", "begin", "verbatim", "else", "elsif", "end")
-          @session.unsupported(token.span, "dedicated macro control syntax is outside the expression-wrapper slice")
+        if token = @session.current_token
+          if token.kind.keyword? && token.value.in?("if", "unless", "for", "begin", "verbatim", "else", "elsif", "end")
+            @session.unsupported(token.span, "dedicated macro control syntax is outside the expression-wrapper slice")
+          end
         end
       end
 
@@ -108,10 +112,15 @@ module AdamasV2
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : NodeRef
-      skip_leading_layout
-      if closing = @session.current_token
-        if closing.kind.macro_output_close?
-          @session.reject(closing.span, ParseIssueCode::ExpectedExpression, "output macro requires one expression")
+      # The first expression byte must be demanded in operand context. Without
+      # this, a leading slash is cached as an unsupported token while checking
+      # for an empty output after its leading layout.
+      @session.with_regex_operand do
+        skip_leading_layout
+        if closing = @session.current_token
+          if closing.kind.macro_output_close?
+            @session.reject(closing.span, ParseIssueCode::ExpectedExpression, "output macro requires one expression")
+          end
         end
       end
 

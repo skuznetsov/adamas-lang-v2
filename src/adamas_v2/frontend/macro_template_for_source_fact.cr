@@ -166,7 +166,8 @@ module AdamasV2
         kind = candidate.token_kind || return false
         return false if kind.macro_control_open? || kind.macro_control_close? ||
                         kind.macro_output_open? || kind.macro_output_close?
-      when .string_open?, .string_text?, .string_close?, .interpolation_open?, .interpolation_close?, .macro_variable?
+      when .string_open?, .string_text?, .string_close?, .interpolation_open?, .interpolation_close?, .macro_variable?,
+           .regex_open?, .regex_text?, .regex_close?
         nil
       else
         return false

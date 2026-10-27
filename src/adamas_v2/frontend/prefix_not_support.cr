@@ -38,16 +38,16 @@ module AdamasV2
       source_end = facts.prefix_code_end_byte
       candidates = [] of Int64
       admitted_scopes = Set(Int32).new
-      admitted_string_atoms = {} of Int32 => Set(Int64)
+      admitted_literal_atoms = {} of Int32 => Set(Int64)
 
       facts.prefix_code_scopes.each do |scope|
         unless scope.root
-          next if scope.parent_literal_kind != "string"
+          next unless scope.parent_literal_kind.in?("string", "regex")
           parent_scope_id = scope.parent_scope_id
           parent_literal_start = scope.parent_literal_start_byte
           next unless parent_scope_id && parent_literal_start
           next unless admitted_scopes.includes?(parent_scope_id)
-          next unless admitted_string_atoms[parent_scope_id]?.try(&.includes?(parent_literal_start)) == true
+          next unless admitted_literal_atoms[parent_scope_id]?.try(&.includes?(parent_literal_start)) == true
         end
         next if scope.start_byte >= source_end
 
@@ -93,7 +93,7 @@ module AdamasV2
           end
 
           atom = atoms_by_span[{token.start_byte, token.end_byte}]?
-          if atom && atom.kind.in?("percent", "regex")
+          if atom && atom.kind == "percent"
             scope_context_end = Math.min(scope_context_end, token.start_byte)
             break
           end
@@ -122,11 +122,13 @@ module AdamasV2
         end
 
         admitted_scopes << scope.scope_id
-        string_atoms = Set(Int64).new
+        literal_atoms = Set(Int64).new
         scope.atoms.each do |atom|
-          string_atoms << atom.start_byte if atom.kind == "string" && atom.finish_byte <= scope_context_end
+          if atom.kind.in?("string", "regex") && atom.finish_byte <= scope_context_end
+            literal_atoms << atom.start_byte
+          end
         end
-        admitted_string_atoms[scope.scope_id] = string_atoms
+        admitted_literal_atoms[scope.scope_id] = literal_atoms
       end
 
       candidates.each do |offset|
@@ -142,7 +144,7 @@ module AdamasV2
       text = token.text
 
       if atom
-        return PreviousToken::Other if atom.kind.in?("string", "character")
+        return PreviousToken::Other if atom.kind.in?("string", "character", "regex")
         return nil
       end
 

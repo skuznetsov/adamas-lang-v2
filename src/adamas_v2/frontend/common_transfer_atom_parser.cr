@@ -30,8 +30,8 @@ module AdamasV2
               else
                 has_horizontal_gap = @session.raw_item_at(0).as?(ParseTrivia).try(&.kind.horizontal_space?) == true
                 @session.skip_horizontal_and_comments
-                if has_horizontal_gap && payload_follows?(keyword, stop_before_ternary_separator)
-                  if token = @session.current_token
+                if has_horizontal_gap && (payload = payload_follows?(keyword, context, stop_before_ternary_separator))
+                  if token = payload.as?(ParseToken)
                     if token.kind.star?
                       @session.unsupported(token.span, "splat control-transfer payloads are outside the current transfer syntax slice")
                     end
@@ -77,13 +77,17 @@ module AdamasV2
 
       # The close belongs to this atom's consumed extent, not the transfer's
       # Pin-compatible node span; parent expressions continue from after it.
-      value = if closing = @session.current_token
-                if closing.kind.right_paren?
-                  nil
-                else
-                  if closing.kind.star?
-                    @session.unsupported(closing.span, "splat control-transfer payloads are outside the current transfer syntax slice")
+      value = if item = @session.expression_start_item(context)
+                if token = item.as?(ParseToken)
+                  if token.kind.right_paren?
+                    nil
+                  else
+                    if token.kind.star?
+                      @session.unsupported(token.span, "splat control-transfer payloads are outside the current transfer syntax slice")
+                    end
+                    parse_payload.call(context)
                   end
+                else
                   parse_payload.call(context)
                 end
               else
@@ -105,36 +109,36 @@ module AdamasV2
       value
     end
 
-    private def payload_follows?(keyword : ParseToken, stop_before_ternary_separator : Bool) : Bool
-      item = @session.current_item
-      return false unless item
-      return true if item.is_a?(ParseStringOpen)
-      return false if item.is_a?(ParseTrivia) && item.kind.newline?
+    private def payload_follows?(keyword : ParseToken, context : StatementContext, stop_before_ternary_separator : Bool) : ParseEvent?
+      item = @session.expression_start_item(context)
+      return nil unless item
+      return item if item.is_a?(ParseStringOpen) || item.is_a?(ParseRegexOpen)
+      return nil if item.is_a?(ParseTrivia) && item.kind.newline?
 
       token = item.as?(ParseToken)
-      return false unless token
-      return false if stop_before_ternary_separator && token.value == ":"
-      return false if token.kind.compound_assignment?
-      return false if token.kind.in?(
-                        LexTokenKind::Semicolon,
-                        LexTokenKind::MacroControlClose,
-                        LexTokenKind::MacroOutputClose,
-                        LexTokenKind::RightParen,
-                        LexTokenKind::RightBracket,
-                        LexTokenKind::RightBrace,
-                        LexTokenKind::Comma,
-                        LexTokenKind::FatArrow,
-                        LexTokenKind::Plus,
-                        LexTokenKind::Minus,
-                        LexTokenKind::WrappingPlus,
-                        LexTokenKind::Dot,
-                        LexTokenKind::InclusiveRangeDelimiter,
-                        LexTokenKind::ExclusiveRangeDelimiter,
-                      )
-      return false if signed_numeric_token?(token) && token.span.start_byte == keyword.span.end_byte
-      return false if token.kind.keyword? && token.value.in?("if", "unless", "while", "until", "else", "elsif", "end", "when", "rescue", "ensure")
+      return nil unless token
+      return nil if stop_before_ternary_separator && token.value == ":"
+      return nil if token.kind.compound_assignment?
+      return nil if token.kind.in?(
+                      LexTokenKind::Semicolon,
+                      LexTokenKind::MacroControlClose,
+                      LexTokenKind::MacroOutputClose,
+                      LexTokenKind::RightParen,
+                      LexTokenKind::RightBracket,
+                      LexTokenKind::RightBrace,
+                      LexTokenKind::Comma,
+                      LexTokenKind::FatArrow,
+                      LexTokenKind::Plus,
+                      LexTokenKind::Minus,
+                      LexTokenKind::WrappingPlus,
+                      LexTokenKind::Dot,
+                      LexTokenKind::InclusiveRangeDelimiter,
+                      LexTokenKind::ExclusiveRangeDelimiter,
+                    )
+      return nil if signed_numeric_token?(token) && token.span.start_byte == keyword.span.end_byte
+      return nil if token.kind.keyword? && token.value.in?("if", "unless", "while", "until", "else", "elsif", "end", "when", "rescue", "ensure")
 
-      true
+      item
     end
 
     private def signed_numeric_token?(token : ParseToken) : Bool

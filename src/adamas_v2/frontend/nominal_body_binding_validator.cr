@@ -53,6 +53,9 @@ module AdamasV2
       when .op_assign?
         target = first_child(node)
         walk_top_level(node_for(node.children.last)) if node.children.size == 2 && target.kind.var?
+      when .call?
+        validate_command_regex_argument_binding!(node)
+        node.children.each { |child| walk_top_level(node_for(child)) }
       when .if?, .unless?
         children = node.children.map { |child| node_for(child) }
         if SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
@@ -192,6 +195,7 @@ module AdamasV2
       when .var?
         validate_local_read!(node) unless macro_names
       when .call?
+        validate_command_regex_argument_binding!(node, macro_names)
         case node.call_form
         when CallForm::Implicit
           validate_implicit_name!(node)
@@ -261,6 +265,7 @@ module AdamasV2
     end
 
     private def walk_implicit_arguments(call : SyntaxNode) : Nil
+      validate_command_regex_argument_binding!(call)
       call.children.each do |argument_ref|
         argument = node_for(argument_ref)
         if argument.kind.type_declaration? && argument.children.size >= 2
@@ -268,6 +273,32 @@ module AdamasV2
         else
           walk_expression(argument)
         end
+      end
+    end
+
+    private def validate_command_regex_argument_binding!(call : SyntaxNode, macro_names : Bool = false) : Nil
+      return if macro_names || call.call_form != CallForm::ImplicitArguments
+      first_argument = call.children.first?
+      return unless first_argument
+
+      regex = node_for(first_argument)
+      return unless regex.kind.regex_literal? && regex.span.start_byte < @revision.byte_size &&
+                    @revision.byte_at(regex.span.start_byte) == '/'.ord.to_u8
+
+      name = call.name
+      name_span = call.name_span
+      unless name && name_span && name != "_" && @layout.valid_identifier_spelling?(name) &&
+             @layout.span_matches?(name_span, name) && call.span.start_byte == name_span.start_byte &&
+             name_span.end_byte <= regex.span.start_byte
+        raise ArgumentError.new("command regex call head is not source-owned")
+      end
+
+      return unless ContextualNameGrammar.local_binding_name?(name) &&
+                    !name.ends_with?('?') && !name.ends_with?('!')
+
+      case @bindings[name]?
+      when NominalBodyBindingState::Bound, NominalBodyBindingState::Initializing
+        raise ArgumentError.new("command regex argument follows a bound local")
       end
     end
 
