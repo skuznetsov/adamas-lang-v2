@@ -2311,10 +2311,21 @@ module AdamasV2
       @session.with_nesting(opening.span, "call block") do
         parameters, header_span = @block_parameter_parser.parse_after_do
         body_parser = StatementBodyParser.new(@session)
+        exception_clauses = ExceptionClauseParser.new(@session)
         body_parser.consume_opening_separators(body_context)
         body_refs = @session.with_call_block_binding_scope(parameters, opening.span.start_byte) do
           @session.with_loop_transfer_callback_scope do
-            body_parser.parse_until_end(statements, "call block", body_context, StatementSlot::CallBlockBody)
+            sequence = body_parser.parse_until_exception_boundary(
+              statements,
+              "call block",
+              body_context,
+              StatementSlot::CallBlockBody
+            )
+            if exception_clauses.clause_starts?(sequence)
+              [exception_clauses.parse_implicit(sequence, statements, body_context)]
+            else
+              sequence.statements
+            end
           end
         end
         ending = consume_call_block_end!

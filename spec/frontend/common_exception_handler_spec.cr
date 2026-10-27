@@ -1214,4 +1214,47 @@ describe "common explicit and implicit exception handlers" do
     outer.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["ExceptionHandler", "RescueArm"])
     tree.nodes.count { |node| node.kind.to_s == "ExceptionHandler" }.should eq(2)
   end
+
+  it "authenticates typed rescue-binder reads in an implicit do-block handler" do
+    source = <<-CR
+      class CommonExceptionHandlerDoBlockBinder
+        def run
+          consume do |item|
+            work(item)
+          rescue error : Exception
+            recover(error, item)
+          end
+        end
+      end
+      CR
+    tree = common_exception_handler_tree!(common_exception_handler_parse(source, "do-block-binder"))
+    tree.nodes.count { |node| node.kind.to_s == "ExceptionHandler" }.should eq(1)
+    binder_read = tree.nodes.find do |node|
+      node.kind.var? && node.name == "error"
+    end.not_nil!
+    common_exception_handler_source_text(tree.revision, binder_read.span).should eq("error")
+
+    common_exception_handler_rebuild_tree(tree, "do-block-binder-valid-control", expected_changes: 0) do |node|
+      node
+    end
+
+    expect_raises(ArgumentError) do
+      common_exception_handler_rebuild_tree(tree, "do-block-binder-read-as-call") do |node|
+        if node.ref == binder_read.ref
+          AdamasV2::SyntaxNode.new(
+            node.ref,
+            AdamasV2::SyntaxNodeKind::Call,
+            node.span,
+            node.name,
+            nil,
+            ([] of AdamasV2::NodeRef),
+            AdamasV2::CallForm::Implicit,
+            node.span
+          )
+        else
+          node
+        end
+      end
+    end
+  end
 end

@@ -413,4 +413,189 @@ describe "common call-block owner source geometry" do
     block.kind.block?.should be_true
     block.block_parameters.map(&.name).should eq(["parameter"])
   end
+
+  it "keeps do-block rescue, else, and ensure clauses inside the block scope" do
+    source = <<-CR
+      class ImplicitDoHandlerProbe
+        def run
+          seed = 1
+          consume do |item|
+            if ready
+              begin
+                work(item)
+              end
+            end
+          rescue error : Exception
+            recover(error, item)
+          else
+            succeed(item)
+          ensure
+            cleanup(item)
+          end
+          seed
+          item
+        end
+      end
+      CR
+
+    tree = common_call_block_ownership_complete!(source, "do-rescue-else-ensure")
+    call_with_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    call = tree.resolve(call_with_block.children.first)
+    call.kind.call?.should be_true
+    call.name.should eq("consume")
+
+    block = tree.resolve(call_with_block.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    handler = tree.resolve(block.children.first)
+    handler.kind.to_s.should eq("ExceptionHandler")
+    handler.header_span.should be_nil
+    handler.end_span.should be_nil
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "If",
+      "RescueArm",
+      "ExceptionElseArm",
+      "ExceptionEnsureArm",
+    ])
+
+    block_end = block.end_span.not_nil!
+    (block_end.end_byte - block_end.start_byte).should eq(3)
+    block.span.end_byte.should eq(block_end.end_byte)
+    handler.span.end_byte.should eq(block_end.start_byte)
+    trailing_seed_index = source.rindex("seed").not_nil!
+    source[0...trailing_seed_index].rindex("end").not_nil!.to_i64.should eq(block_end.start_byte)
+
+    rescue_arm = tree.resolve(handler.children[1])
+    rescue_arm.name.should eq("error")
+    rescue_arm.children.size.should eq(2)
+    rescue_body = tree.resolve(rescue_arm.children.last)
+    rescue_body.kind.call?.should be_true
+    protected_if = tree.resolve(handler.children.first)
+    protected_if.kind.if?.should be_true
+    tree.nodes.count { |node| node.kind.var? && node.name == "item" }.should eq(4)
+    tree.nodes.count { |node| node.kind.var? && node.name == "error" }.should eq(1)
+
+    trailing_seed = trailing_seed_index.to_i64
+    tree.nodes.any? do |node|
+      node.kind.var? && node.name == "seed" && node.span.start_byte == trailing_seed
+    end.should be_true
+
+    trailing_item = source.rindex("item").not_nil!.to_i64
+    tree.nodes.find { |node| node.span.start_byte == trailing_item }.not_nil!.kind.call?.should be_true
+  end
+
+  it "admits an ensure-only do-block handler and keeps the block end on Block" do
+    source = <<-CR
+      class EnsureOnlyDoHandlerProbe
+        def run
+          consume do |entry|
+            work(entry)
+          ensure
+            cleanup(entry)
+          end
+        end
+      end
+      CR
+
+    tree = common_call_block_ownership_complete!(source, "do-ensure-only")
+    call_with_block = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    block = tree.resolve(call_with_block.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["entry"])
+    block.children.size.should eq(1)
+    handler = tree.resolve(block.children.first)
+    handler.kind.to_s.should eq("ExceptionHandler")
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Call", "ExceptionEnsureArm"])
+    block.end_span.should_not be_nil
+    handler.end_span.should be_nil
+    tree.nodes.count { |node| node.kind.var? && node.name == "entry" }.should eq(2)
+  end
+
+  it "rejects direct brace rescue and ensure suffixes while preserving explicit begin inside braces" do
+    brace_suffixes = {
+      "rescue" => "receiver.work(item) { |item|\n  work(item)\nrescue error : Exception\n  recover(error, item)\n}\n",
+      "ensure" => "receiver.work(item) { |item|\n  work(item)\nensure\n  cleanup(item)\n}\n",
+    }
+    brace_suffixes.each do |label, source|
+      result = common_call_block_ownership_parse(source, "brace-implicit-#{label}")
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+      result.issue.should_not be_nil, label
+      result.root.should be_nil, label
+      result.tree.should be_nil, label
+    end
+
+    explicit_source = <<-CR
+      class ExplicitBeginInsideBraceProbe
+        def run
+          receiver.work(item) { |item|
+            begin
+              work(item)
+            rescue error : Exception
+              recover(error, item)
+            ensure
+              cleanup(item)
+            end
+          }
+        end
+      end
+      CR
+    tree = common_call_block_ownership_complete!(explicit_source, "explicit-begin-inside-brace")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    block.children.size.should eq(1)
+    handler = tree.resolve(block.children.first)
+    handler.kind.to_s.should eq("ExceptionHandler")
+    header = handler.header_span.not_nil!
+    String.new(explicit_source.to_slice[header.start_byte.to_i...header.end_byte.to_i]).should eq("begin")
+    ending = handler.end_span.not_nil!
+    String.new(explicit_source.to_slice[ending.start_byte.to_i...ending.end_byte.to_i]).should eq("end")
+    handler.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq([
+      "Call",
+      "RescueArm",
+      "ExceptionEnsureArm",
+    ])
+  end
+
+  it "rejects a detached do-block handler and a block end borrowed from its nested If" do
+    source = <<-CR
+      class DoHandlerOwnerForgeryProbe
+        def run
+          receiver.work do |item|
+            work(item)
+          rescue error : Exception
+            if ready
+              recover(error, item)
+            end
+          end
+        end
+      end
+      CR
+    tree = common_call_block_ownership_complete!(source, "do-handler-owner-forgery")
+    block = tree.nodes.find(&.kind.block?).not_nil!
+    block.children.size.should eq(1)
+    tree.resolve(block.children.first).kind.to_s.should eq("ExceptionHandler")
+    nested_if_end = tree.nodes.find(&.kind.if?).not_nil!.end_span.not_nil!
+    block_end = block.end_span.not_nil!
+    nested_if_end.start_byte.should_not eq(block_end.start_byte)
+
+    ForgedCallBlockBodyMutation.new(tree, source, "do-handler-owner-control", block.ref).build
+    expect_raises(ArgumentError) do
+      ForgedCallBlockBodyMutation.new(
+        tree,
+        source,
+        "do-handler-detached",
+        block.ref,
+        [] of AdamasV2::NodeRef
+      ).build
+    end
+    expect_raises(ArgumentError) do
+      ForgedCallBlockBodyMutation.new(
+        tree,
+        source,
+        "do-handler-borrowed-end",
+        block.ref,
+        end_span_override: nested_if_end
+      ).build
+    end
+  end
 end

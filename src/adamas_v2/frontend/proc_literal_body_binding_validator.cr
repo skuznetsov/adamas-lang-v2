@@ -21,6 +21,7 @@ module AdamasV2
     @method_body_brace_parameter_names : Hash(Int32, Set(String))
     @method_body_brace_routes : Array(Bool)
     @active_method_body_brace_parameter_names : Set(String)?
+    @active_call_block_index : Int32?
     @argument_value_roots : ArgumentValueRootIndex
     @parent_index : Array(Int32)
     @postfix_control_source_edges : PostfixControlSourceEdgeFact
@@ -45,6 +46,7 @@ module AdamasV2
       @multi_assignment_rhs_depth = 0
       @macro_name_mode_depth = 0
       @active_method_body_brace_parameter_names = nil
+      @active_call_block_index = nil
       @argument_value_roots = ArgumentValueRootIndex.new(@nodes)
       @parent_index = build_parent_index
       @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(@nodes, @layout)
@@ -139,7 +141,9 @@ module AdamasV2
           node.children.each { |child| walk_source(node_for(child)) }
         end
       when .exception_handler?
-        if active_method_body_brace_projection?
+        if block_index = @active_call_block_index
+          walk_proc_exception_handler(node, "CallWithBlock binding: ")
+        elsif active_method_body_brace_projection?
           unless authenticated_exception_handler?(node)
             raise ArgumentError.new("MethodBody brace CallWithBlock binding: exception handler owner is not admitted")
           end
@@ -360,10 +364,12 @@ module AdamasV2
     private def walk_method(method : SyntaxNode) : Nil
       outer = @bindings
       outer_projection = @active_method_body_brace_parameter_names
+      outer_call_block_index = @active_call_block_index
       outer_rhs_depth = @multi_assignment_rhs_depth
       @bindings = {} of String => ProcLiteralBindingState
       @multi_assignment_rhs_depth = 0
       @active_method_body_brace_parameter_names = @method_body_brace_parameter_names[method.ref.index.to_i32]?
+      @active_call_block_index = nil
       @method_depth += 1
       begin
         signature = method.children.find { |ref| node_for(ref).kind.method_signature? }
@@ -404,16 +410,19 @@ module AdamasV2
         @bindings = outer
         @multi_assignment_rhs_depth = outer_rhs_depth
         @active_method_body_brace_parameter_names = outer_projection
+        @active_call_block_index = outer_call_block_index
       end
     end
 
     private def walk_function(function : SyntaxNode) : Nil
       outer = @bindings
       outer_projection = @active_method_body_brace_parameter_names
+      outer_call_block_index = @active_call_block_index
       outer_rhs_depth = @multi_assignment_rhs_depth
       @bindings = {} of String => ProcLiteralBindingState
       @multi_assignment_rhs_depth = 0
       @active_method_body_brace_parameter_names = nil
+      @active_call_block_index = nil
       @function_depth += 1
       begin
         signature = function.children.first?
@@ -440,6 +449,7 @@ module AdamasV2
         @bindings = outer
         @multi_assignment_rhs_depth = outer_rhs_depth
         @active_method_body_brace_parameter_names = outer_projection
+        @active_call_block_index = outer_call_block_index
       end
     end
 
@@ -478,6 +488,62 @@ module AdamasV2
         else
           raise ArgumentError.new("MethodBody brace CallWithBlock binding: unknown exception clause")
         end
+      end
+    end
+
+    private def callback_block_contains_node?(node_index : Int32, block_index : Int32) : Bool
+      return false unless node_index >= 0 && node_index < @parent_index.size &&
+                          block_index >= 0 && block_index < @nodes.size && node_index != block_index
+
+      cursor = node_index
+      seen = Set(Int32).new
+      loop do
+        return false unless seen.add?(cursor)
+        parent_index = @parent_index[cursor]?
+        return false unless parent_index && parent_index >= 0
+        return true if parent_index == block_index
+
+        parent = @nodes[parent_index]?
+        return false unless parent
+        return false if callback_scope_boundary?(parent.kind)
+        cursor = parent_index
+      end
+    end
+
+    private def callback_scope_boundary?(kind : SyntaxNodeKind) : Bool
+      kind.in?(SyntaxNodeKind::Block, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::ProcLiteral,
+        SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::MethodDef,
+        SyntaxNodeKind::FunctionDef, SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody)
+    end
+
+    private def with_call_block_handler_context(block : SyntaxNode, &body : -> T) : T forall T
+      outer = @active_call_block_index
+      @active_call_block_index = block.ref.index.to_i32
+      begin
+        yield
+      ensure
+        @active_call_block_index = outer
+      end
+    end
+
+    private def bind_call_block_parameters(block : SyntaxNode) : Nil
+      block.block_parameters.each do |parameter|
+        parameter.named_leaves.each do |leaf|
+          @bindings[leaf.name] = ProcLiteralBindingState::Bound
+        end
+      end
+    end
+
+    private def exception_handler_body_edge?(
+      owner : ExceptionHandlerOwnershipValidator,
+      parent_index : Int32,
+      child_slot : Int32,
+      callback_owned : Bool,
+    ) : Bool
+      if callback_owned
+        owner.handler_body_expression_edge?(parent_index, child_slot)
+      else
+        owner.proc_body_expression_edge?(parent_index, child_slot)
       end
     end
 
@@ -523,23 +589,21 @@ module AdamasV2
     end
 
     private def walk_call_with_block(call : SyntaxNode) : Nil
-      return if call.children.empty?
-      walk_source(node_for(call.children.first))
-      if block_ref = call.children.last?
-        block = node_for(block_ref)
-        if block.kind.block?
-          outer = @bindings
-          @bindings = @bindings.dup
-          begin
-            block.block_parameters.each do |parameter|
-              parameter.named_leaves.each do |leaf|
-                @bindings[leaf.name] = ProcLiteralBindingState::Bound
-              end
-            end
-            block.children.each { |child| walk_source(node_for(child)) }
-          ensure
-            @bindings = outer
-          end
+      unless call.children.size == 2
+        raise ArgumentError.new("CallWithBlock binding: wrapper must have one Call and one Block")
+      end
+      call_node = node_for(call.children[0])
+      block = node_for(call.children[1])
+      unless call_node.kind.call? && block.kind.block? &&
+             @call_block_source_shape_validator.valid_wrapper?(call, call_node, block)
+        raise ArgumentError.new("CallWithBlock binding: wrapper is outside the authenticated source form")
+      end
+
+      walk_source(call_node)
+      with_copied_bindings do
+        with_call_block_handler_context(block) do
+          bind_call_block_parameters(block)
+          block.children.each { |child| walk_source(node_for(child)) }
         end
       end
     end
@@ -551,7 +615,9 @@ module AdamasV2
       return unless body.kind.proc_literal_body?
 
       outer = @bindings
+      outer_call_block_index = @active_call_block_index
       @bindings = @bindings.dup
+      @active_call_block_index = nil
       begin
         proc_literal.children[1...-1].each do |parameter_ref|
           parameter = node_for(parameter_ref)
@@ -563,6 +629,7 @@ module AdamasV2
         body.children.each { |statement_ref| walk_proc_statement(node_for(statement_ref)) }
       ensure
         @bindings = outer
+        @active_call_block_index = outer_call_block_index
       end
     end
 
@@ -630,9 +697,20 @@ module AdamasV2
     ) : Nil
       owner = @exception_handler_owner
       handler_index = handler.ref.index.to_i32
-      unless owner && owner.authenticated_handler?(handler_index) && handler.children.size >= 2 &&
-             owner.proc_body_expression_edge?(handler_index, 0)
+      callback_block_index = @active_call_block_index
+      callback_owned = false
+      if block_index = callback_block_index
+        unless callback_block_contains_node?(handler_index, block_index)
+          raise ArgumentError.new("#{diagnostic_prefix}exception handler is outside its authenticated callback Block")
+        end
+        callback_owned = true
+      end
+      unless owner && owner.authenticated_handler?(handler_index) && handler.children.size >= 2
         raise ArgumentError.new("#{diagnostic_prefix}exception handler has no exact Proc body owner")
+      end
+      unless exception_handler_body_edge?(owner, handler_index, 0, callback_owned)
+        message = callback_owned ? "exception handler has no exact callback Block body owner" : "exception handler has no exact Proc body owner"
+        raise ArgumentError.new("#{diagnostic_prefix}#{message}")
       end
 
       walk_proc_handler_body(node_for(handler.children.first), diagnostic_prefix)
@@ -641,14 +719,14 @@ module AdamasV2
         case arm.kind
         when .rescue_arm?
           body_slot = rescue_body_slot(arm)
-          unless body_slot && owner.proc_body_expression_edge?(arm.ref.index.to_i32, body_slot)
+          unless body_slot && exception_handler_body_edge?(owner, arm.ref.index.to_i32, body_slot, callback_owned)
             raise ArgumentError.new("#{diagnostic_prefix}RescueArm has no owned body")
           end
           bind_rescue_name!(arm, diagnostic_prefix)
           walk_proc_handler_body(node_for(arm.children[body_slot]), diagnostic_prefix)
         when .exception_else_arm?, .exception_ensure_arm?
           body_ref = arm.children.first?
-          unless arm.children.size == 1 && body_ref && owner.proc_body_expression_edge?(arm.ref.index.to_i32, 0)
+          unless arm.children.size == 1 && body_ref && exception_handler_body_edge?(owner, arm.ref.index.to_i32, 0, callback_owned)
             raise ArgumentError.new("#{diagnostic_prefix}exception clause has no owned body")
           end
           walk_proc_handler_body(node_for(body_ref), diagnostic_prefix)
@@ -808,7 +886,15 @@ module AdamasV2
       begin_index = begin_node.ref.index.to_i32
       body_ref = begin_node.children.first?
       unless owner && begin_node.kind.begin_expression? && begin_node.children.size == 1 && body_ref &&
-             owner.authenticated_begin_expression?(begin_index) && owner.proc_body_begin_expression?(begin_index)
+             owner.authenticated_begin_expression?(begin_index)
+        raise ArgumentError.new("#{diagnostic_prefix}BeginExpression has no exact Proc expression owner")
+      end
+
+      if block_index = @active_call_block_index
+        unless callback_block_contains_node?(begin_index, block_index)
+          raise ArgumentError.new("#{diagnostic_prefix}BeginExpression is outside its authenticated callback Block")
+        end
+      elsif !owner.proc_body_begin_expression?(begin_index)
         raise ArgumentError.new("#{diagnostic_prefix}BeginExpression has no exact Proc expression owner")
       end
 
@@ -836,13 +922,11 @@ module AdamasV2
 
       outer = @bindings
       @bindings = @bindings.dup
-      block.block_parameters.each do |parameter|
-        parameter.named_leaves.each do |leaf|
-          @bindings[leaf.name] = ProcLiteralBindingState::Bound
-        end
-      end
       begin
-        block.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
+        with_call_block_handler_context(block) do
+          bind_call_block_parameters(block)
+          block.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }
+        end
       ensure
         @bindings = outer
       end

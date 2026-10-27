@@ -1213,6 +1213,25 @@ parse-only census are summarized in the [Bootstrap SDD](BOOTSTRAP_SDD.md#current
 Refresh those checks after parser, owner, source, test, or pinned-tool changes.
 Roll back the parser/owner integration, regressions, and this contract together.
 
+## Implicit exception suffixes on `do/end` call blocks
+
+**Implemented, measured syntax, source ownership, and binding support.** Pin
+accepts an implicit `rescue`/`else`/`ensure` suffix in a `do...end` call block,
+including `rescue error : Fault`, ensure-only, and rescue+else+ensure forms.
+Parsing reuses `ExceptionClauseParser.parse_implicit`. The `Block` has one
+`ExceptionHandler` body child and owns the exact closing `end`; the handler
+owns the protected body and source-ordered clause arms. Source ownership and
+binding checks authenticate clause keywords, header/body boundaries, arm
+order, and direct block ownership, then preserve callback parameters, loop
+scopes, and the owned `RescueArm` binding across protected and clause bodies.
+Direct brace-block suffixes remain refused; explicit `begin...end` inside
+braces keeps its existing route. This adds no exception runtime, native
+lowering, or V4/V5 wire support. See the [Pin probe](</opt/mldata_ssd/adamas-v2/implicit-block-rescue-pin-20261027-01/logs/stdout.raw>),
+[frontend regressions](../spec/frontend/common_exception_handler_spec.cr), and
+[current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
+Rollback parser, owner, binding, and regression changes together; refresh the
+capture after source or pinned-tool changes.
+
 ### Historical verification pointer
 
 Earlier attachment receipts are preserved in Git history. The current

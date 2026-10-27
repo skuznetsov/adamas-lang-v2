@@ -12,6 +12,7 @@ module AdamasV2
     @root : NodeRef
     @source_index : ExceptionHandlerSourceIndex
     @layout : SyntaxSourceLayout
+    @call_block_source_shape_validator : CallBlockSourceShapeValidator?
     @parents : Array(Int32)
     @slots : Array(Int32)
     @routes_complete : Bool
@@ -30,6 +31,7 @@ module AdamasV2
       @source_index : ExceptionHandlerSourceIndex,
     )
       @layout = SyntaxSourceLayout.new(@revision, @nodes)
+      @call_block_source_shape_validator = nil
       @parents = Array(Int32).new(@nodes.size, -1)
       @slots = Array(Int32).new(@nodes.size, -1)
       @family_indices = Set(Int32).new
@@ -381,17 +383,19 @@ module AdamasV2
 
       explicit = !handler.header_span.nil?
       return false if explicit != !handler.end_span.nil?
+      implicit_owner : Tuple(SyntaxNode, SourceSpan, Int64, SourceSpan, String)? = nil
+      implicit_owner = implicit_owner_details(handler_index, parents, slots) unless explicit
+      return false unless explicit || implicit_owner
       closing_span = handler.end_span
+      closing_span = implicit_owner.not_nil![1] unless explicit
       delimiter_start = if explicit
                           header = handler.header_span.not_nil!
                           return false unless @source_index.keyword_fact_at?(header, "begin") &&
                                               @layout.keyword_span_matches?(header, "begin")
                           header.end_byte
                         else
-                          definition = implicit_definition_details(handler_index, parents)
-                          return false unless definition
-                          closing_span = definition[1]
-                          definition[2]
+                          return false unless implicit_owner
+                          implicit_owner.not_nil![2]
                         end
       return false unless closing_span
       end_fact = @source_index.keyword_fact_at?(closing_span, "end")
@@ -399,10 +403,10 @@ module AdamasV2
       scope_anchor = if explicit
                        handler.header_span.not_nil!
                      else
-                       definition_keyword_span(handler_index, parents)
+                       implicit_owner.not_nil![3]
                      end
       return false unless scope_anchor
-      scope_spelling = explicit ? "begin" : "def"
+      scope_spelling = explicit ? "begin" : implicit_owner.not_nil![4]
       scope_fact = @source_index.keyword_fact_at?(scope_anchor, scope_spelling)
       return false unless scope_fact && scope_fact.code_scope_id == end_fact.code_scope_id
 
@@ -413,11 +417,16 @@ module AdamasV2
       else
         return false unless handler.span.start_byte == protected_body.span.start_byte &&
                             handler.span.end_byte == closing_span.start_byte
-        definition = implicit_definition_details(handler_index, parents)
-        return false unless definition && definition[0].span.end_byte == closing_span.end_byte
-        body = @nodes[parents[handler_index]? || -1]?
-        return false unless body && body.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
-                            body.children.size == 1 && body.children.first == handler.ref && same_span?(body.span, handler.span)
+        owner = implicit_owner.not_nil![0]
+        return false unless owner.span.end_byte == closing_span.end_byte
+        if scope_spelling == "def"
+          body = @nodes[parents[handler_index]? || -1]?
+          return false unless body && body.kind.in?(SyntaxNodeKind::MethodBody, SyntaxNodeKind::FunctionBody) &&
+                              body.children.size == 1 && body.children.first == handler.ref && same_span?(body.span, handler.span)
+        else
+          return false unless scope_spelling == "do" && owner.kind.block? && owner.children.size == 1 &&
+                              owner.children.first == handler.ref
+        end
       end
 
       rescue_count = 0
@@ -628,11 +637,78 @@ module AdamasV2
       nil
     end
 
+    private def implicit_owner_details(
+      handler_index : Int32,
+      parents : Array(Int32),
+      slots : Array(Int32),
+    ) : Tuple(SyntaxNode, SourceSpan, Int64, SourceSpan, String)?
+      if definition = implicit_definition_details(handler_index, parents)
+        anchor = definition_keyword_span(handler_index, parents)
+        return {definition[0], definition[1], definition[2], anchor, "def"} if anchor
+        return nil
+      end
+
+      if call_block = implicit_call_block_details(handler_index, parents, slots)
+        block, ending, body_start, anchor = call_block
+        return {block, ending, body_start, anchor, "do"}
+      end
+
+      nil
+    rescue ArgumentError
+      nil
+    end
+
+    private def implicit_call_block_details(
+      handler_index : Int32,
+      parents : Array(Int32),
+      slots : Array(Int32),
+    ) : Tuple(SyntaxNode, SourceSpan, Int64, SourceSpan)?
+      handler = @nodes[handler_index]?
+      return nil unless handler && handler.kind.exception_handler? && handler.header_span.nil? && handler.end_span.nil?
+      return nil unless handler.children.size >= 2
+
+      block_index = parents[handler_index]?
+      return nil unless block_index && block_index >= 0 && slots[handler_index]? == 0
+      block = @nodes[block_index]?
+      return nil unless block && block.kind.block? && block.children.size == 1 && block.children.first == handler.ref
+
+      wrapper_index = parents[block_index]?
+      return nil unless wrapper_index && wrapper_index >= 0 && slots[block_index]? == 1
+      wrapper = @nodes[wrapper_index]?
+      return nil unless wrapper && wrapper.kind.call_with_block? && wrapper.children.size == 2 &&
+                        wrapper.children[1] == block.ref
+      call = @nodes[wrapper.children[0].index.to_i32]?
+      return nil unless call && call.kind.call?
+
+      validator = @call_block_source_shape_validator ||= CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
+      return nil unless validator.valid_wrapper?(wrapper, call, block)
+
+      ending = block.end_span
+      return nil unless ending && block.span.start_byte + 2 <= ending.start_byte &&
+                        block.span.end_byte == ending.end_byte &&
+                        @source_index.keyword_fact_at?(ending, "end") &&
+                        @layout.keyword_span_matches?(ending, "end")
+      do_keyword = SourceSpan.new(@revision, block.span.start_byte, block.span.start_byte + "do".bytesize.to_i64)
+      return nil unless @source_index.keyword_fact_at?(do_keyword, "do") &&
+                        @layout.keyword_span_matches?(do_keyword, "do") &&
+                        @source_index.same_code_scope?(do_keyword, "do", ending, "end")
+
+      protected_body = @nodes[handler.children.first.index.to_i32]?
+      return nil unless protected_body && handler.span.start_byte == protected_body.span.start_byte &&
+                        handler.span.end_byte == ending.start_byte &&
+                        @source_index.do_block_owns_body_span?(block.span, handler.span)
+
+      body_start = block.header_span.try(&.end_byte) || block.span.start_byte + "do".bytesize.to_i64
+      {block, ending, body_start, do_keyword}
+    rescue ArgumentError
+      nil
+    end
+
     private def source_owned_handler?(handler_index : Int32, parents : Array(Int32)) : Bool
       return false unless @family_indices.includes?(handler_index)
       return true unless @implicit_handler_indices.includes?(handler_index)
 
-      !implicit_definition_details(handler_index, parents).nil?
+      !implicit_owner_details(handler_index, parents, @slots).nil?
     end
 
     private def handler_descends_through_body?(
