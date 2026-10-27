@@ -158,4 +158,61 @@ describe "nonempty array candidate wire boundary" do
     tuple_tree.resolve(custom_collection.children[0]).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
     tuple_tree.resolve(custom_collection.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::TupleLiteral)
   end
+
+  it "keeps numeric GenericType arguments out of frozen V4/V5 while preserving type-only generics" do
+    schemas = [
+      {"V4", nil.as(String?)},
+      {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)},
+    ]
+    type_only_source = <<-CR
+      class GenericWireProbe
+        def value(item : Array(Int32))
+          item
+        end
+      end
+      CR
+    numeric_source = <<-CR
+      class NumericGenericWireProbe
+        def value(item : Array(StaticArray(UInt8, 128)))
+          item
+        end
+      end
+      CR
+
+    schemas.each do |schema_label, schema_id|
+      control_result, control_serialized, control_document = nonempty_array_wire_attempt(
+        type_only_source,
+        "#{schema_label.downcase}-type-only-generic-control",
+        schema_id
+      )
+      control_result.status.should eq(AdamasV2::ParseStatus::Complete), control_result.issue.try(&.message)
+      control_serialized.parse_status.should eq("Complete")
+      control_serialized.projection_status.should eq("Complete")
+      control_document.as_h["tree"].raw.should_not be_nil
+
+      numeric_result, numeric_serialized, numeric_document = nonempty_array_wire_attempt(
+        numeric_source,
+        "#{schema_label.downcase}-nested-numeric-generic-refusal",
+        schema_id
+      )
+      numeric_result.status.should eq(AdamasV2::ParseStatus::Complete), numeric_result.issue.try(&.message)
+      numeric_serialized.parse_status.should eq("Complete")
+
+      tree = numeric_result.tree.not_nil!
+      generics = tree.nodes.select(&.kind.generic_type?)
+      generics.size.should eq(2)
+      numeric_generic = generics.find do |node|
+        node.children.any? { |child| tree.resolve(child).kind.number_literal? }
+      end.not_nil!
+      String.new(tree.revision.bytes[numeric_generic.span.start_byte.to_i...numeric_generic.span.end_byte.to_i])
+        .should eq("StaticArray(UInt8, 128)")
+
+      numeric_serialized.projection_status.should eq("Rejected")
+      projection = numeric_document.as_h["projection"].as_h
+      projection["status"].as_s.should eq("Rejected")
+      projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree")
+      projection["issue"].as_h["message"].as_s.should contain("numeric GenericType arguments")
+      numeric_document.as_h["tree"].raw.should be_nil
+    end
+  end
 end

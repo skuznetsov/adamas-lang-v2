@@ -58,7 +58,7 @@ module AdamasV2
         named_arguments = arguments ? arguments.select(&.kind.named_type_argument?) : [] of SyntaxNode
         positional_arguments = arguments ? arguments.reject(&.kind.named_type_argument?) : [] of SyntaxNode
         valid_arguments = if named_arguments.empty?
-                            arguments && arguments.all?(&.kind.common_type_root?)
+                            arguments && arguments.all?(&.kind.generic_argument_root?)
                           else
                             positional_arguments.empty? && named_arguments.map(&.name).all? { |name| !name.nil? } &&
                               named_arguments.map(&.name).uniq.size == named_arguments.size

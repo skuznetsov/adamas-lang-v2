@@ -16,19 +16,20 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,520 examples with
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,524 examples with
 zero failures, errors, or pending examples (natural exit 0). The canonical
-parse-only capture completed naturally as `Stable / Rejected / NotReady`: 287
-units, 271 `Complete` and 16 `Unsupported`. All 266 `Complete` units from the
-accepted baseline remain `Complete`; 259 retain identical source bytes and
-seven changed-source units also remain `Complete`. All four source maps matched
-before and after (3,104 inputs), all tool identities were stable, and all 407
-require edges resolved; 16 diagnostics were untruncated.
+parse-only capture completed naturally as `Stable / Rejected / NotReady`: 289
+units, 273 `Complete` and 16 `Unsupported`. All 271 `Complete` units from the
+accepted baseline remain `Complete`; 265 retain identical source bytes and six
+changed-source units also remain `Complete`. All four source maps matched
+before and after (3,105 inputs), all tool identities were stable, and all 350
+local plus 59 pinned `require` edges resolved; all 16 diagnostics were
+untruncated.
 
-The first remaining diagnostic is pinned `src/digest/digest.cr`, line 200,
-bytes `[5850,5853)`, at `StaticArray(UInt8, 128)`: numeric generic arguments
-remain outside the parser slice. ProductCompiler and NativeSlice were not
-invoked, and no `S1` exists. Evidence: [suite output](</opt/mldata_ssd/adamas-v2/receiver-shorthand-composition-integrated-20261026-02/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/receiver-shorthand-composition-integrated-20261026-02/capture/logs/stdout.raw>).
+`src/digest/digest.cr` at `StaticArray(UInt8, 128)` is now `Complete`. The first
+remaining diagnostic is the pinned `src/base64.cr` `do` block at bytes
+`[2177,2179)`. ProductCompiler and NativeSlice were not invoked; capture remains
+`NotReady`, and no `S1` exists. Evidence: [suite output](</opt/mldata_ssd/adamas-v2/generic-numeric-arguments-integrated-20261026-02/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/generic-numeric-arguments-integrated-20261026-02/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

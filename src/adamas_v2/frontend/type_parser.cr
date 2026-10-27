@@ -6,6 +6,7 @@ module AdamasV2
     @session : ParseSession
     @paths : PathParser
     @type_of : TypeOfParser
+    @numeric_literals : NumericLiteralParser
     @statement_context_provider : Proc(StatementContext)
     @expression_context_provider : Proc(ExpressionParseContext)
     @active_statement_context : StatementContext?
@@ -22,6 +23,7 @@ module AdamasV2
       @active_statement_context = nil
       @active_expression_parse_context = nil
       @layout = SyntaxSourceLayout.new(@session.revision)
+      @numeric_literals = NumericLiteralParser.new(@session)
     end
 
     def parse(
@@ -422,9 +424,7 @@ module AdamasV2
         named_names = [] of String
         loop do
           if argument_start = @session.current_token
-            if argument_start.kind.integer_literal? || argument_start.kind.float_literal?
-              @session.unsupported(argument_start.span, "numeric generic arguments are outside the parser slice")
-            elsif argument_start.kind.star?
+            if argument_start.kind.star?
               # Only the measured trailing bare-splat form is rejected here.
               # Keep other splat forms outside this slice until pin behavior is
               # captured rather than extrapolating from one malformed row.
@@ -452,7 +452,19 @@ module AdamasV2
               key = @session.current_token.not_nil!
               @session.reject(key.span, ParseIssueCode::UnexpectedToken, "cannot mix positional and named generic type arguments")
             end
-            argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia)
+            if argument_start = @session.current_token
+              if argument_start.kind.integer_literal?
+                @session.consume_item
+                argument = @numeric_literals.parse_integer(argument_start)
+              elsif argument_start.kind.float_literal?
+                @session.consume_item
+                argument = @numeric_literals.parse_float(argument_start)
+              else
+                argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia)
+              end
+            else
+              argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia)
+            end
           end
           children << argument
           skip_generic_trivia(type_trivia)

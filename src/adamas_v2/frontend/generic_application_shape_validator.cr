@@ -17,9 +17,9 @@ module AdamasV2
              node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute &&
              !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
              base && base.kind.path? && !base.path_is_absolute && children.size >= 2 &&
-             arguments.all? { |argument| argument.kind.common_type_root? } &&
+             arguments.all? { |argument| argument.kind.generic_argument_root? } &&
              @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
-        raise ArgumentError.new("GenericApplication requires one relative Path base, ordered type arguments, and exact generic delimiters")
+        raise ArgumentError.new("GenericApplication requires one relative Path base, ordered generic arguments, and exact generic delimiters")
       end
     end
   end

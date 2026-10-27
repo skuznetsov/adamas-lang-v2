@@ -106,6 +106,7 @@ module CandidateSourceClosureTree
     TUPLE_LITERAL_SUCCESSOR_SCHEMA_SHA256         = "1c65fd0292f09014f6f25e6591e3b725800b0bb1dd4cd495ab0ffa8620140578".as(String?)
     TUPLE_LITERAL_GUARD_MESSAGE                   = "TupleLiteral transport requires the exact tuple-full-ast-v1 successor map"
     TUPLE_LITERAL_SYNTAX_NODE_KINDS               = %w(TupleLiteral)
+    NUMERIC_GENERIC_ARGUMENT_GUARD_MESSAGE        = "numeric GenericType arguments are guard-only in the frozen V4/V5 wire profiles"
 
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end
@@ -198,6 +199,14 @@ module CandidateSourceClosureTree
       end
       if has_tuple && !tuple_authorized
         raise ProjectionRejected.new(TUPLE_LITERAL_GUARD_MESSAGE)
+      end
+      has_numeric_generic_argument = tree.nodes.any? do |node|
+        node.kind.generic_type? && node.children.size > 1 && node.children[1..].any? do |ref|
+          tree.resolve(ref).kind.number_literal?
+        end
+      end
+      if has_numeric_generic_argument
+        raise ProjectionRejected.new(NUMERIC_GENERIC_ARGUMENT_GUARD_MESSAGE)
       end
       allowed_kinds = case @capture.schema_identity.candidate_schema_version
                       when 4

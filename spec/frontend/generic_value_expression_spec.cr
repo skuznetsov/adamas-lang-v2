@@ -63,6 +63,34 @@ describe "generic applications as value expressions" do
     tree.resolve(value_application.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
   end
 
+  it "keeps a numeric user-type application in a value slot distinct from its type root" do
+    source = <<-CR
+      class ValueBox
+      end
+      class Probe
+        def value
+          ValueBox(128)
+        end
+      end
+      CR
+    result = generic_value_expression_parse(source)
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    application = tree.nodes.find do |node|
+      node.kind.generic_application? && generic_value_expression_text(source, node) == "ValueBox(128)"
+    end.not_nil!
+    application.children.size.should eq(2)
+    base = tree.resolve(application.children.first)
+    base.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    generic_value_expression_text(source, base).should eq("ValueBox")
+    number = tree.resolve(application.children.last)
+    number.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    number.value.should eq("128")
+    number.integer_literal.not_nil!.raw_spelling.should eq("128")
+    generic_value_expression_text(source, number).should eq("128")
+  end
+
   it "uses a generic application as the receiver of an ordinary postfix call" do
     source = "class Probe\n  def build : Set(Int64)\n    Set(Int64).new\n  end\nend\n"
     result = generic_value_expression_parse(source)

@@ -76,6 +76,26 @@ private def generic_type_guard_forged_spaced_generic : AdamasV2::SyntaxTree
 end
 
 describe "generic type syntax guards" do
+  it "admits positional numeric type arguments but rejects named and mixed numeric forms" do
+    positional_source = "class Box\n  def take(value : StaticArray(UInt8, 128))\n    128\n  end\nend\n"
+    positional = generic_type_guard_parse(positional_source)
+    positional.status.should eq(AdamasV2::ParseStatus::Complete), positional.issue.try(&.message)
+    positional_tree = positional.tree.not_nil!
+    positional_tree.nodes.count(&.kind.number_literal?).should eq(2)
+
+    rejected_sources = [
+      {"standalone numeric type", "class Box\n  def take(value : 128)\n    value\n  end\nend\n"},
+      {"named numeric argument", "class Box\n  def take(value : Box(size: 128))\n    value\n  end\nend\n"},
+      {"mixed named and positional arguments", "class Box\n  def take(value : Box(size: Int32, 128))\n    value\n  end\nend\n"},
+    ]
+    rejected_sources.each do |label, source|
+      result = generic_type_guard_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Rejected), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+    end
+  end
+
   it "preserves recursive Path, GenericType, and NilableType ownership and source spans" do
     source = "class Box\n  def take(value : Hash(String, Array(Int32?))?) : Array(String)\n    value\n  end\nend\n"
     result = generic_type_guard_parse(source)

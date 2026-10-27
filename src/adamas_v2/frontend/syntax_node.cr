@@ -146,6 +146,12 @@ module AdamasV2
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType)
     end
+
+    # Numeric literals are permitted only as positional generic arguments;
+    # they are not type roots and named type values remain type-only.
+    def generic_argument_root? : Bool
+      common_type_root? || number_literal?
+    end
   end
 
   enum CallForm

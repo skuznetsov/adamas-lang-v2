@@ -703,10 +703,25 @@ logical-expression grammar includes `IsA`; its operand and source guards remain
 in force. `NilableCast` still accepts a Path optionally wrapped in
 `NilableType`.
 
-Numeric, splat, and other unimplemented type forms remain unsupported;
-malformed measured forms are rejected. Semantic and native support for
-`SelfType` remains unchanged. `typeof` has a separate shared-grammar contract
-below.
+**VERIFIED parser contract — numeric generic arguments.** Shared numeric-literal
+construction preserves the literal spelling and typed payload. In generic
+argument lists, `NumberLiteral` is admitted only as a positional child of
+`GenericType` or `GenericApplication`; ordinary numeric expression roots are
+unaffected, and numeric literals remain outside common type roots and
+standalone type expressions. Named type arguments require a type value, named
+`GenericApplication` arguments remain unsupported, and mixed named/positional
+forms reject. Frozen V4/V5
+candidate transport refuses `GenericType` values with numeric arguments. This
+is parser and transport-boundary evidence only; it makes no semantic or native
+support claim. Regressions are in
+[`generic_type_syntax_spec.cr`](../spec/frontend/generic_type_syntax_spec.cr),
+[`generic_value_expression_spec.cr`](../spec/frontend/generic_value_expression_spec.cr),
+[`generic_type_guard_spec.cr`](../spec/frontend/generic_type_guard_spec.cr),
+and [`nonempty_array_candidate_wire_guard_spec.cr`](../spec/frontend/nonempty_array_candidate_wire_guard_spec.cr).
+
+Other unimplemented type forms remain unsupported; malformed measured forms
+are rejected. Semantic and native support for `SelfType` remains unchanged.
+`typeof` has a separate shared-grammar contract below.
 Standalone `GenericType`, `GroupedType`, `UnionType`, and `TupleType` roots
 remain unsupported.
 Nominal/property ownership, typed-local/default value roles, and exact source

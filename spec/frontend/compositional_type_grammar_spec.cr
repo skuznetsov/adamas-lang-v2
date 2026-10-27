@@ -280,7 +280,7 @@ describe "context-independent recursive type grammar" do
     typeof_operand.name.should eq("value")
   end
 
-  it "keeps malformed and non-type generic arguments tree-free" do
+  it "admits positional numeric generic arguments and keeps malformed or splat forms tree-free" do
     malformed = "def malformed(value : Envelope(path: String?, payload: Array((Int32 | Symbol)) : Int32\n  1\nend\n"
     _revision, malformed_result = compositional_type_grammar_parse(malformed, "malformed-recursive-type")
     malformed_result.status.complete?.should be_false
@@ -288,8 +288,27 @@ describe "context-independent recursive type grammar" do
     malformed_result.root.should be_nil
     malformed_result.issue.should_not be_nil
 
+    numeric_source = "def numeric(value : Array(1)) : Int32\n  1\nend\n"
+    numeric_revision, numeric_tree = compositional_type_grammar_expect_complete(
+      numeric_source,
+      "numeric-generic-argument"
+    )
+    numeric_generic = numeric_tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::GenericType &&
+        compositional_type_grammar_text(numeric_revision, node.span) == "Array(1)"
+    end.not_nil!
+    numeric_generic.children.size.should eq(2)
+    array_name = numeric_tree.resolve(numeric_generic.children.first)
+    array_name.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    compositional_type_grammar_text(numeric_revision, array_name.span).should eq("Array")
+    numeric_argument = numeric_tree.resolve(numeric_generic.children.last)
+    numeric_argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    numeric_argument.value.should eq("1")
+    numeric_argument.span.start_byte.should eq(numeric_generic.span.start_byte + "Array(".bytesize)
+    numeric_argument.span.end_byte.should eq(numeric_argument.span.start_byte + 1)
+    compositional_type_grammar_text(numeric_revision, numeric_argument.span).should eq("1")
+
     {
-      {"numeric", "Array(1)"},
       {"splat", "Array(*Item)"},
     }.each do |label, type_source|
       source = "def unsupported(value : #{type_source}) : Int32\n  1\nend\n"
