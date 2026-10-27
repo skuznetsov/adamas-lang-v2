@@ -17,24 +17,27 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 ### Current parser capture, 2026-10-27
 
-The complete Adamas v2 suite, run with pinned Crystal 1.21.1, passed 4,679
-examples with zero failures, errors, or pending examples (natural exit 0).
-The canonical parse-only capture completed naturally as
-`Stable / Rejected / NotReady`: 295 units, 283 `Complete`, 12 `Unsupported`,
-and no `Rejected` parse units. All 283 previously `Complete` units remain
-`Complete` (273 with exact source and 10 after production-file changes). The
-capture reports 359 resolved local `require` edges and 64 pinned edges (63
-resolved, one refused); its 13 diagnostics are untruncated. Four source maps
-agree with the fresh live source map across 3,116 rows, and tool identities
-match.
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,691 examples with zero
+failures, errors, or pending examples (natural exit 0). The canonical
+parse-only capture completed as `Stable / Rejected / NotReady`: 304 units,
+284 `Complete`, 19 `Unsupported`, and one `Rejected`. All 283 previously
+`Complete` units remain `Complete` (278 byte-identical and 5 changed but still
+complete). There are 359 resolved local require edges and 72 resolved pinned
+edges; all 20 diagnostics are untruncated Parse diagnostics. Four source maps
+match the live 3,124-row inventory (SHA-256
+`15463d3763c4ef449d97747fbf4844998e0015dd001f51f039473d3b29efd955`), and tool
+identities are stable.
 
-The first remaining parse barriers are at `src/openssl/lib_crypto.cr` byte
-1463 (line 27) and `src/openssl/lib_ssl.cr` byte 1605 (line 33), at regex
-arguments to `.gsub` following accepted backtick command expressions; neither
-unit advanced to `Complete`. Discovery also refuses `./json/*` at
-`src/json.cr` `[4564,4582)`. This capture remains parse-only and `NotReady`;
-ProductCompiler and NativeSlice were not invoked, and no `S1` exists. Evidence:
-[Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/command-literal-integrated-20261027-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/command-literal-integrated-20261027-01/capture/logs/stdout.raw>).
+The `src/json.cr` `./json/*` require now resolves. Nine JSON units were newly
+captured: one is `Complete` and eight are `Unsupported`. A newly exposed
+own-source parser barrier is in
+`src/adamas_v2/compiler/pinned_crystal_require_resolver.cr` `[12544,12545)`:
+`InvalidAssignmentTarget`,
+“discard target is not readable as an expression,” on the Pin-valid tuple
+case pattern `when {PinnedCrystalProfile::EntryKind::Symlink, _}`. This is a
+remaining parser gap, not a wildcard-resolution refusal. Capture remains
+parse-only and `NotReady`; ProductCompiler and NativeSlice were not invoked,
+and no `S1` exists. Evidence: [Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/pinned-wildcard-integrated-20261027-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/pinned-wildcard-integrated-20261027-01/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

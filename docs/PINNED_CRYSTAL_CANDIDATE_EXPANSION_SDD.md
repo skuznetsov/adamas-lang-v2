@@ -1,29 +1,25 @@
-# Pinned Crystal candidate expansion foundation
+# Pinned Crystal source expansion
 
-**Status: VERIFIED within the bounded pure-helper scope at precommit HEAD `b433f729fa8da3a9b26606307b7459b09c7eec32`.** The gate tested these three source/spec paths at that recorded precommit state. Repository gate -02 passed the exact three-file format check, the focused 17-example spec, and the dynamically discovered full suite (145 spec files / 1,779 examples), all with zero failures, errors, or pending examples. Root independently audited the actual receipts, streams, source/spec pins, unchanged inputs, and cleanup; the scoped verdict was ROBUST. This claim covers the helper behavior below, not a product require consumer.
+**Status:** Implemented and verified for bounded, lock-bound wildcard selection and `CompileSession` capture. This does not establish a complete Crystal standard-library closure or an Adamas compiler stage.
 
-## Admitted behavior
+## Admitted surface
 
-The helper ports the non-wildcard bare-literal branch of pinned Crystal 1.21.1 `CrystalPath#each_file_expansion`, preserving the returned candidate order. `CandidateResolver.resolve` checks roots in vector order and, within each root, candidates in expansion order. A regular-file state returns a match. A directory or explicit absence continues; symlink shadows, blocked ancestors, and unknown/incomplete inventory refuse. `append_target_root_once` checks target candidates in base-root order, appends the first present target directory once, and refuses unknown, blocked, or mismatched profiles.
+The existing pure candidate helper remains a value-level operation over caller-supplied inventory. The current product path is separate: `PinnedCrystalRequireResolver` resolves through the loaded pinned source environment, and `CompileSession` captures each selected file under its existing closure budgets.
 
-Inventory values are immutable and structurally checked, but the helper does not authenticate their origin or completeness. A caller-supplied complete-root set is only an input to this pure calculation. The helper performs no filesystem access, authority decoding, source capture, or provider lookup.
+The directory portion is `.` or `..`, or starts with `./` or `../` followed by one or more safe ASCII path components (`[A-Za-z0-9_-]+`). The only wildcard forms are a terminal `/*` or `/**`, including `./*`, `../**`, and nested forms such as `./policy/*`. Additional parent traversals, empty or unsafe components, absolute paths, internal wildcards, and other glob syntax are refused. Existing non-wildcard require behavior remains separate.
 
-## Pinned source anchor
+`*` selects sorted direct `.cr` files. `**` visits each directory by selecting its sorted direct `.cr` files, then traversing sorted subdirectories depth-first. Selection ordinals follow that expansion order; `CompileSession` assigns capture ordinals as the closure is visited. A present directory with no matching files yields an empty expansion (`ExpandedEmpty` at the session edge); an absent directory yields `NotFound`.
 
-The reference behavior is in the pinned Crystal 1.21.1 `src/compiler/crystal/crystal_path.cr`: `add_target_path` begins at line 80 and appends the first existing target directory before returning; `each_file_expansion` begins at line 134 and yields the direct `.cr` candidate followed by shard and nested candidates in a defined order. This port covers the non-wildcard bare-literal branch and represents path state through the supplied inventory. It does not port the relative-to-directory or wildcard lookup branches.
+This ordering follows pinned Crystal 1.21.1 `crystal_path.cr`: relative lookup at lines 109–123 and directory gathering at lines 176–204. Directory gathering is not recursive package discovery beyond the admitted terminal `**` form.
 
-## Product boundary and continuation
+## Authority and refusal
 
-This is a compiler foundation, not a require consumer. It does not change existing local or relative require behavior and is not called by CompileSession or ProductCompiler. It establishes no standard-library source resolution, parser support, semantic result, native lowering, runtime, full-source compatibility, or S1 stage.
+Selection is bound to the configured source root and locked inventory. At resolution, the resolver compares each visited directory's live child names with the locked names and checks candidate path type, size, symlink state, and confinement. Unknown, added, missing, stale, type-changed, symlinked, or escaping entries refuse the entire expansion before its selection list is published. Resolution checks locked namespace/type/size; capture and final revalidation verify content digests. A same-size content change therefore fails capture or revalidation rather than being treated as a resolver-time namespace mismatch.
 
-After this bounded result is committed, consume the pure foundation promptly in the separately specified CompileSession pinned-stdlib require path. That consumer must bind an authenticated source inventory and target profile before using these value-level operations; structured rows and matching hashes alone do not establish that authority.
+Before capturing a wildcard batch, `CompileSession` checks the currently known edge, unit, depth, per-file, and aggregate-byte capacity. If that batch cannot fit, it records a budget failure without capturing its selected leaves. Later dependencies can exhaust a budget after earlier files were captured; partial evidence may remain, but the closure must remain failed or incomplete and cannot be reported complete. There is no separate resolver-wide expansion budget.
 
-## Verification and current evidence
+The feature captures and parses source only. It does not execute requires, expand packages, or claim runtime, native, ProductCompiler, or S1 support.
 
-Gate -02 ran pinned Crystal 1.21.1 against the three bound source/spec paths. The exact format command passed for `pinned_crystal_candidate_state.cr`, `pinned_crystal_candidate_expansion.cr`, and `pinned_crystal_candidate_expansion_spec.cr`; the focused spec passed 17 examples; the dynamic repository roster passed 145 spec files / 1,779 examples, with zero failures, errors, or pending examples. Each supervised child exited 0. Prepared, before, and after input snapshots were byte-identical (3,412,209 bytes; raw SHA-256 `0e54a1f70e8fb33937ff0ab0067fb1ae49188fa3bdc642be2510457ec00a2a79`; canonical SHA-256 `164f7d9327107419f4f85c9c3b915e60c978a6ce7bf575f7349e744706514d11`). The dynamic roster contained 145 spec files (SHA-256 `e9f7828743876b44cb734b98c0a2cd78363866972608cd9abb06361722d2cfe3`). Root's independent review was ROBUST within the declared helper and tested-refusal scope. The durable packet links the aggregate result, each step receipt and stream, snapshots, and source pins.
+## Verification and next signal
 
-Gate -01 failed its exact-three-file format step because the spec had an extra final blank line; it stopped before focused and full specs. Gate -02 corrected that formatting issue and completed all three steps. An earlier private 17-example synthetic run used copied inputs and remains historical; it is not repository verification or a product require test.
-
-## Refresh and rollback
-
-Refresh this record if the helper, its spec, the pinned Crystal version or CrystalPath source, or the gate runner changes. The source-authority inventory and target-profile binding are separate inputs to the future consumer and must be independently refreshed there. If the helper is rejected, remove or revert the isolated foundation commit before integrating a consumer; do not broaden the claim to preserve the work.
+The focused resolver and session coverage is in `spec/compiler/pinned_crystal_source_environment_spec.cr` and `spec/frontend/compile_session_spec.cr`. The canonical parse-only capture census and its current parser barrier are recorded in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27). The next closure signal is a refreshed capture after the current Pin-valid tuple case-pattern parser gap is addressed; wildcard resolution itself is no longer the blocking require edge.

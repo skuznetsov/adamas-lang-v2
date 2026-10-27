@@ -63,6 +63,10 @@ module AdamasV2
       @units.size
     end
 
+    def aggregate_bytes : Int64
+      @aggregate_bytes
+    end
+
     def origin_root_id_for(key : SourceUnitKey) : String?
       value = @pinned_origins[key]?
       value.try { |origin| String.new(origin.to_slice) }

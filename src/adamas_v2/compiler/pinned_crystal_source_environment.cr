@@ -192,6 +192,15 @@ module AdamasV2
       entry.try { |value| copy_entry(value) }
     end
 
+    def authority_entries(origin_root_id : String) : Array(PinnedCrystalProfile::AuthorityEntry)?
+      root = case origin_root_id
+             when "pin-src" then @document.pin_src
+             when "pin-lib" then @document.pin_lib
+             else                return nil
+             end
+      root.entries.map { |entry| copy_entry(entry) }
+    end
+
     def provider_resolution_root_id(origin_root_id : String) : String?
       provider = @providers[origin_root_id]?
       provider.try { |value| String.new(value.context.resolution_root_id.to_slice) }

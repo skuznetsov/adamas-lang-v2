@@ -216,6 +216,7 @@ module AdamasV2
     Refused
     BudgetExceeded
     CaptureFailure
+    ExpandedEmpty
   end
 
   # A separately owned edge inventory for the configured pinned-source route.

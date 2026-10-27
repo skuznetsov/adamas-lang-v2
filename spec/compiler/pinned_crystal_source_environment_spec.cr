@@ -2,17 +2,50 @@ require "spec"
 require "digest/sha256"
 require "../support/pinned_crystal_source_workspace"
 
-private PINNED_CRYSTAL_FIXTURE_ROOT     = AdamasV2::SpecSupport::PINNED_CRYSTAL_FIXTURE_ROOT
-private PINNED_CRYSTAL_AUTHORITY        = AdamasV2::SpecSupport::PINNED_CRYSTAL_AUTHORITY
-private PINNED_CRYSTAL_MUTEX            = AdamasV2::SpecSupport::PINNED_CRYSTAL_MUTEX
-private PINNED_CRYSTAL_MU               = AdamasV2::SpecSupport::PINNED_CRYSTAL_MU
-private PINNED_CRYSTAL_TARGET           = AdamasV2::SpecSupport::PINNED_CRYSTAL_TARGET
-private PINNED_CRYSTAL_AUTHORITY_SHA256 = AdamasV2::SpecSupport::PINNED_CRYSTAL_AUTHORITY_SHA256
-private PINNED_CRYSTAL_MUTEX_SHA256     = AdamasV2::SpecSupport::PINNED_CRYSTAL_MUTEX_SHA256
-private PINNED_CRYSTAL_MU_SHA256        = AdamasV2::SpecSupport::PINNED_CRYSTAL_MU_SHA256
+private PINNED_CRYSTAL_FIXTURE_ROOT               = AdamasV2::SpecSupport::PINNED_CRYSTAL_FIXTURE_ROOT
+private PINNED_CRYSTAL_AUTHORITY                  = AdamasV2::SpecSupport::PINNED_CRYSTAL_AUTHORITY
+private PINNED_CRYSTAL_MUTEX                      = AdamasV2::SpecSupport::PINNED_CRYSTAL_MUTEX
+private PINNED_CRYSTAL_MU                         = AdamasV2::SpecSupport::PINNED_CRYSTAL_MU
+private PINNED_CRYSTAL_NETINET_IN                 = AdamasV2::SpecSupport::PINNED_CRYSTAL_NETINET_IN
+private PINNED_CRYSTAL_NETINET_TCP                = AdamasV2::SpecSupport::PINNED_CRYSTAL_NETINET_TCP
+private PINNED_CRYSTAL_NETINET_IN_SHA256          = AdamasV2::SpecSupport::PINNED_CRYSTAL_NETINET_IN_SHA256
+private PINNED_CRYSTAL_NETINET_TCP_SHA256         = AdamasV2::SpecSupport::PINNED_CRYSTAL_NETINET_TCP_SHA256
+private PINNED_CRYSTAL_SANITIZE_SOURCE            = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_SOURCE
+private PINNED_CRYSTAL_SANITIZE_HTML              = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_HTML
+private PINNED_CRYSTAL_SANITIZE_TEXT              = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_TEXT
+private PINNED_CRYSTAL_SANITIZE_WHITELIST         = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_WHITELIST
+private PINNED_CRYSTAL_SANITIZE_SAFELIST          = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_SAFELIST
+private PINNED_CRYSTAL_SANITIZE_PROCESSOR         = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_PROCESSOR
+private PINNED_CRYSTAL_SANITIZE_EMPTY_GLOB        = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_EMPTY_GLOB
+private PINNED_CRYSTAL_SANITIZE_SOURCE_SHA256     = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_SOURCE_SHA256
+private PINNED_CRYSTAL_SANITIZE_HTML_SHA256       = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_HTML_SHA256
+private PINNED_CRYSTAL_SANITIZE_TEXT_SHA256       = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_TEXT_SHA256
+private PINNED_CRYSTAL_SANITIZE_WHITELIST_SHA256  = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_WHITELIST_SHA256
+private PINNED_CRYSTAL_SANITIZE_SAFELIST_SHA256   = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_SAFELIST_SHA256
+private PINNED_CRYSTAL_SANITIZE_PROCESSOR_SHA256  = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_PROCESSOR_SHA256
+private PINNED_CRYSTAL_SANITIZE_EMPTY_GLOB_SHA256 = AdamasV2::SpecSupport::PINNED_CRYSTAL_SANITIZE_EMPTY_GLOB_SHA256
+private PINNED_CRYSTAL_TARGET                     = AdamasV2::SpecSupport::PINNED_CRYSTAL_TARGET
+private PINNED_CRYSTAL_AUTHORITY_SHA256           = AdamasV2::SpecSupport::PINNED_CRYSTAL_AUTHORITY_SHA256
+private PINNED_CRYSTAL_MUTEX_SHA256               = AdamasV2::SpecSupport::PINNED_CRYSTAL_MUTEX_SHA256
+private PINNED_CRYSTAL_MU_SHA256                  = AdamasV2::SpecSupport::PINNED_CRYSTAL_MU_SHA256
 alias PinnedCrystalSourceWorkspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace
 
 describe AdamasV2::PinnedCrystalSourceEnvironment do
+  it "preserves the exact locked Sanitize wildcard fixtures" do
+    {
+      {PINNED_CRYSTAL_SANITIZE_SOURCE, 64_i64, PINNED_CRYSTAL_SANITIZE_SOURCE_SHA256},
+      {PINNED_CRYSTAL_SANITIZE_HTML, 11_405_i64, PINNED_CRYSTAL_SANITIZE_HTML_SHA256},
+      {PINNED_CRYSTAL_SANITIZE_TEXT, 759_i64, PINNED_CRYSTAL_SANITIZE_TEXT_SHA256},
+      {PINNED_CRYSTAL_SANITIZE_WHITELIST, 1_804_i64, PINNED_CRYSTAL_SANITIZE_WHITELIST_SHA256},
+      {PINNED_CRYSTAL_SANITIZE_SAFELIST, 2_269_i64, PINNED_CRYSTAL_SANITIZE_SAFELIST_SHA256},
+      {PINNED_CRYSTAL_SANITIZE_PROCESSOR, 3_190_i64, PINNED_CRYSTAL_SANITIZE_PROCESSOR_SHA256},
+      {PINNED_CRYSTAL_SANITIZE_EMPTY_GLOB, 496_i64, PINNED_CRYSTAL_SANITIZE_EMPTY_GLOB_SHA256},
+    }.each do |path, bytes, sha256|
+      File.size(path).should eq(bytes)
+      Digest::SHA256.hexdigest(File.read(path)).should eq(sha256)
+    end
+  end
+
   it "issues a lock-bound environment from the exact authority and sparse canonical roots" do
     File.size(PINNED_CRYSTAL_AUTHORITY).should eq(274_410_i64)
     Digest::SHA256.hexdigest(File.read(PINNED_CRYSTAL_AUTHORITY)).should eq(PINNED_CRYSTAL_AUTHORITY_SHA256)
@@ -20,6 +53,10 @@ describe AdamasV2::PinnedCrystalSourceEnvironment do
     Digest::SHA256.hexdigest(File.read(PINNED_CRYSTAL_MUTEX)).should eq(PINNED_CRYSTAL_MUTEX_SHA256)
     File.size(PINNED_CRYSTAL_MU).should eq(12_561_i64)
     Digest::SHA256.hexdigest(File.read(PINNED_CRYSTAL_MU)).should eq(PINNED_CRYSTAL_MU_SHA256)
+    File.size(PINNED_CRYSTAL_NETINET_IN).should eq(1_037_i64)
+    Digest::SHA256.hexdigest(File.read(PINNED_CRYSTAL_NETINET_IN)).should eq(PINNED_CRYSTAL_NETINET_IN_SHA256)
+    File.size(PINNED_CRYSTAL_NETINET_TCP).should eq(93_i64)
+    Digest::SHA256.hexdigest(File.read(PINNED_CRYSTAL_NETINET_TCP)).should eq(PINNED_CRYSTAL_NETINET_TCP_SHA256)
 
     workspace = PinnedCrystalSourceWorkspace.new
     begin
@@ -87,6 +124,167 @@ describe AdamasV2::PinnedCrystalSourceEnvironment do
       capture_after_change = loaded.capture(selected_before_content_change, 8_u64, 16_777_216_i64)
       capture_after_change.should be_a(AdamasV2::PinnedRequireCaptureRefusal)
       capture_after_change.as(AdamasV2::PinnedRequireCaptureRefusal).code.should eq(AdamasV2::PinnedRequireRefusalCode::CaptureMismatch)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "expands a relative wildcard in locked path order, independent of creation order" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      environment = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      consumer = File.join(workspace.pin_src_root, "sync", "mutex.cr")
+      result = AdamasV2::PinnedCrystalRequireResolver.new(environment).resolve(
+        PINNED_CRYSTAL_TARGET,
+        "pin-src",
+        consumer,
+        "../lib_c/wasm32-wasi/c/netinet/*",
+      )
+
+      result.should be_a(AdamasV2::PinnedRequireExpansion)
+      expansion = result.as(AdamasV2::PinnedRequireExpansion)
+      selections = expansion.selections
+      selections.map(&.canonical_path).should eq([
+        File.join(workspace.pin_src_root, "lib_c", "wasm32-wasi", "c", "netinet", "in.cr"),
+        File.join(workspace.pin_src_root, "lib_c", "wasm32-wasi", "c", "netinet", "tcp.cr"),
+      ])
+      selections.each_with_index do |selection, index|
+        selection.origin_root_id.should eq("pin-src")
+        selection.expansion_ordinal.should eq(index)
+      end
+
+      selections.clear
+      expansion.selections.size.should eq(2)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "expands locked direct and recursive Sanitize wildcards and distinguishes empty from absent" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      environment = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      resolver = AdamasV2::PinnedCrystalRequireResolver.new(environment)
+      consumer = File.join(workspace.pin_lib_root, "sanitize", "src", "sanitize.cr")
+      policy_dir = File.join(workspace.pin_lib_root, "sanitize", "src", "policy")
+
+      direct = resolver.resolve(PINNED_CRYSTAL_TARGET, "pin-lib", consumer, "./policy/*")
+      direct.should be_a(AdamasV2::PinnedRequireExpansion)
+      direct_expansion = direct.as(AdamasV2::PinnedRequireExpansion)
+      direct_expansion.selections.map(&.canonical_path).should eq([
+        File.join(policy_dir, "html_sanitizer.cr"),
+        File.join(policy_dir, "text.cr"),
+        File.join(policy_dir, "whitelist.cr"),
+      ])
+      direct_expansion.selections.each_with_index do |selection, index|
+        selection.origin_root_id.should eq("pin-lib")
+        selection.expansion_ordinal.should eq(index)
+      end
+
+      recursive = resolver.resolve(PINNED_CRYSTAL_TARGET, "pin-lib", consumer, "./policy/**")
+      recursive.should be_a(AdamasV2::PinnedRequireExpansion)
+      recursive.as(AdamasV2::PinnedRequireExpansion).selections.map(&.canonical_path).should eq([
+        File.join(policy_dir, "html_sanitizer.cr"),
+        File.join(policy_dir, "text.cr"),
+        File.join(policy_dir, "whitelist.cr"),
+        File.join(policy_dir, "html_sanitizer", "safelist.cr"),
+      ])
+
+      empty = resolver.resolve(PINNED_CRYSTAL_TARGET, "pin-lib", consumer, "../scripts/*")
+      empty.should be_a(AdamasV2::PinnedRequireExpansion)
+      empty.as(AdamasV2::PinnedRequireExpansion).selections.empty?.should be_true
+
+      absent = resolver.resolve(PINNED_CRYSTAL_TARGET, "pin-lib", consumer, "../missing/*")
+      absent.should be_a(AdamasV2::PinnedRequireNotFound)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "refuses a live unlisted source in a locked wildcard directory" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      environment = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      consumer = File.join(workspace.pin_lib_root, "sanitize", "src", "sanitize.cr")
+      unlisted = File.join(workspace.pin_lib_root, "sanitize", "src", "policy", "unlisted.cr")
+      File.write(unlisted, "1\n")
+
+      result = AdamasV2::PinnedCrystalRequireResolver.new(environment).resolve(
+        PINNED_CRYSTAL_TARGET,
+        "pin-lib",
+        consumer,
+        "./policy/*",
+      )
+      result.should be_a(AdamasV2::PinnedRequireRefusal)
+      result.as(AdamasV2::PinnedRequireRefusal).code.should eq(AdamasV2::PinnedRequireRefusalCode::StaleProfile)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "blocks a symlinked member of a locked wildcard directory" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      environment = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      policy_dir = File.join(workspace.pin_lib_root, "sanitize", "src", "policy")
+      text_path = File.join(policy_dir, "text.cr")
+      whitelist_path = File.join(policy_dir, "whitelist.cr")
+      File.delete(text_path)
+      File.symlink(whitelist_path, text_path)
+
+      result = AdamasV2::PinnedCrystalRequireResolver.new(environment).resolve(
+        PINNED_CRYSTAL_TARGET,
+        "pin-lib",
+        File.join(workspace.pin_lib_root, "sanitize", "src", "sanitize.cr"),
+        "./policy/*",
+      )
+      result.should be_a(AdamasV2::PinnedRequireRefusal)
+      result.as(AdamasV2::PinnedRequireRefusal).code.should eq(AdamasV2::PinnedRequireRefusalCode::Blocked)
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "rejects wildcard syntax outside the supported terminal forms" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      environment = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      resolver = AdamasV2::PinnedCrystalRequireResolver.new(environment)
+      consumer = File.join(workspace.pin_lib_root, "sanitize", "src", "sanitize.cr")
+
+      {"./policy/*/safelist", "./policy/***"}.each do |literal|
+        result = resolver.resolve(PINNED_CRYSTAL_TARGET, "pin-lib", consumer, literal)
+        result.should be_a(AdamasV2::PinnedRequireRefusal)
+        result.as(AdamasV2::PinnedRequireRefusal).code.should eq(AdamasV2::PinnedRequireRefusalCode::UnsupportedRequire)
+      end
+    ensure
+      workspace.remove
+    end
+  end
+
+  it "revalidates expansion selections against their locked content digests" do
+    workspace = PinnedCrystalSourceWorkspace.new
+    begin
+      environment = workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      consumer = File.join(workspace.pin_lib_root, "sanitize", "src", "sanitize.cr")
+      resolver = AdamasV2::PinnedCrystalRequireResolver.new(environment)
+      expanded = resolver.resolve(PINNED_CRYSTAL_TARGET, "pin-lib", consumer, "./policy/*")
+        .as(AdamasV2::PinnedRequireExpansion)
+      selection = expanded.selections.first
+      captured = environment.capture(selection, 12_u64, 16_777_216_i64)
+        .as(AdamasV2::PinnedRequireCaptureSuccess).captured
+
+      original = File.read(selection.canonical_path)
+      changed = "X" + original.byte_slice(1, original.bytesize - 1)
+      File.write(selection.canonical_path, changed)
+
+      revalidated = environment.revalidate(selection, captured, 16_777_216_i64)
+      revalidated.should be_a(AdamasV2::PinnedRequireRevalidationRefusal)
+      revalidated.as(AdamasV2::PinnedRequireRevalidationRefusal).code.should eq(AdamasV2::PinnedRequireRefusalCode::CaptureMismatch)
+
+      recaptured = environment.capture(selection, 13_u64, 16_777_216_i64)
+      recaptured.should be_a(AdamasV2::PinnedRequireCaptureRefusal)
+      recaptured.as(AdamasV2::PinnedRequireCaptureRefusal).code.should eq(AdamasV2::PinnedRequireRefusalCode::CaptureMismatch)
     ensure
       workspace.remove
     end

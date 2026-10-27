@@ -1,10 +1,22 @@
 module AdamasV2
+  private class CompileSessionPendingPinnedExpansion
+    getter selections : Array(PinnedRequireSelected)
+    getter discovered : DiscoveredLocalRequire
+    getter origin_root_id : String
+    property next_selection : Int32
+
+    def initialize(@selections : Array(PinnedRequireSelected), @discovered : DiscoveredLocalRequire, @origin_root_id : String)
+      @next_selection = 0
+    end
+  end
+
   private class CompileSessionFrame
     getter unit : CapturedUnit
     getter depth : Int32
     getter origin_root_id : String?
     getter requires : Array(DiscoveredLocalRequire)
     property next_require : Int32
+    property pending_pinned_expansion : CompileSessionPendingPinnedExpansion?
 
     def initialize(
       @unit : CapturedUnit,
@@ -13,6 +25,7 @@ module AdamasV2
       @requires : Array(DiscoveredLocalRequire),
     )
       @next_require = 0
+      @pending_pinned_expansion = nil
     end
   end
 
@@ -95,6 +108,49 @@ module AdamasV2
 
       until frames.empty?
         frame = frames.last
+        if pending = frame.pending_pinned_expansion
+          if pending.next_selection >= pending.selections.size
+            frame.pending_pinned_expansion = nil
+            next
+          end
+
+          discovered = pending.discovered
+          edge_ordinal = (local_edges.size + pinned_edges.size).to_u64
+          if local_edges.size + pinned_edges.size >= @budget.max_require_edges
+            pinned_edges << PinnedRequireEdge.new(
+              frame.unit.key,
+              frame.unit.revision,
+              discovered.literal,
+              discovered.source_range,
+              edge_ordinal,
+              pending.origin_root_id,
+              nil,
+              PinnedRequireEdgeResolution::BudgetExceeded,
+              "RequireEdgeBudget"
+            )
+            frame.pending_pinned_expansion = nil
+            closure_status = merge_closure_status(closure_status, SourceClosureStatus::BudgetExceeded)
+            diagnostics << budget_diagnostic("require edge budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+            break
+          end
+
+          selected = pending.selections[pending.next_selection]
+          pending.next_selection += 1
+          closure_status = handle_pinned_selected(
+            selected,
+            pending.origin_root_id,
+            frame,
+            discovered,
+            edge_ordinal,
+            capture,
+            frames,
+            pinned_edges,
+            diagnostics,
+            closure_status
+          )
+          next
+        end
+
         if frame.next_require >= frame.requires.size
           frames.pop
           next
@@ -143,6 +199,7 @@ module AdamasV2
             frame,
             discovered,
             edge_ordinal,
+            local_edges.size + pinned_edges.size,
             capture,
             frames,
             pinned_edges,
@@ -161,6 +218,7 @@ module AdamasV2
                 frame,
                 discovered,
                 edge_ordinal,
+                local_edges.size + pinned_edges.size,
                 capture,
                 frames,
                 pinned_edges,
@@ -269,6 +327,7 @@ module AdamasV2
       frame : CompileSessionFrame,
       discovered : DiscoveredLocalRequire,
       edge_ordinal : UInt64,
+      edge_count : Int32,
       capture : CompileSessionUnitCapture,
       frames : Array(CompileSessionFrame),
       edges : Array(PinnedRequireEdge),
@@ -277,57 +336,43 @@ module AdamasV2
     ) : SourceClosureStatus
       case resolution = environment.resolve(target, origin_root_id, frame.unit.canonical_absolute_path, discovered.literal)
       when PinnedRequireSelected
-        selected = resolution
-        if target_key = capture.captured_key(selected.canonical_path, selected.resolution_root_id)
-          edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, target_key, PinnedRequireEdgeResolution::Resolved)
+        handle_pinned_selected(resolution, origin_root_id || resolution.origin_root_id, frame, discovered, edge_ordinal, capture, frames, edges, diagnostics, current_status)
+      when PinnedRequireExpansion
+        expansion = resolution
+        selections = expansion.selections
+        if reason = pinned_expansion_budget_reason(selections, frame, edge_count, capture)
+          edges << PinnedRequireEdge.new(
+            frame.unit.key,
+            frame.unit.revision,
+            discovered.literal,
+            discovered.source_range,
+            edge_ordinal,
+            origin_root_id || expansion.origin_root_id,
+            nil,
+            PinnedRequireEdgeResolution::BudgetExceeded,
+            reason
+          )
+          message = pinned_expansion_budget_message(reason)
+          diagnostics << budget_diagnostic(message, frame.unit.key, frame.unit.revision, discovered.source_range)
+          return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
+        end
+
+        if selections.empty?
+          edges << PinnedRequireEdge.new(
+            frame.unit.key,
+            frame.unit.revision,
+            discovered.literal,
+            discovered.source_range,
+            edge_ordinal,
+            expansion.origin_root_id,
+            nil,
+            PinnedRequireEdgeResolution::ExpandedEmpty
+          )
           return current_status
         end
 
-        if frame.depth >= @budget.max_dependency_depth
-          edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::BudgetExceeded, "DependencyDepth")
-          diagnostics << budget_diagnostic("dependency depth budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
-          return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
-        end
-        if capture.unit_count >= @budget.max_units
-          edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::BudgetExceeded, "SourceUnitBudget")
-          diagnostics << budget_diagnostic("source unit budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
-          return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
-        end
-
-        child_ordinal = capture.captured_order.size.to_u64
-        outcome = capture.capture_pinned(selected, child_ordinal, frame.unit.key, frame.unit.revision, discovered.source_range)
-        next_status = absorb_outcome(current_status, outcome, diagnostics)
-        if captured = outcome.captured
-          edges << PinnedRequireEdge.new(
-            frame.unit.key,
-            frame.unit.revision,
-            discovered.literal,
-            discovered.source_range,
-            edge_ordinal,
-            origin_root_id || selected.origin_root_id,
-            captured.key,
-            outcome.pinned_resolution || PinnedRequireEdgeResolution::CaptureFailure,
-            outcome.diagnostic.try(&.detail_code)
-          )
-          if outcome.complete?
-            parsed = outcome.parse_result.not_nil!
-            child_origin = capture.origin_root_id_for(captured.key)
-            frames << CompileSessionFrame.new(captured, frame.depth + 1, child_origin, LocalRequireDiscovery.discover(parsed))
-          end
-        else
-          edges << PinnedRequireEdge.new(
-            frame.unit.key,
-            frame.unit.revision,
-            discovered.literal,
-            discovered.source_range,
-            edge_ordinal,
-            origin_root_id || selected.origin_root_id,
-            nil,
-            outcome.pinned_resolution || PinnedRequireEdgeResolution::CaptureFailure,
-            outcome.diagnostic.try(&.detail_code)
-          )
-        end
-        next_status
+        frame.pending_pinned_expansion = CompileSessionPendingPinnedExpansion.new(selections, discovered, origin_root_id || expansion.origin_root_id)
+        current_status
       when PinnedRequireNotFound
         edges << PinnedRequireEdge.new(frame.unit.key, frame.unit.revision, discovered.literal, discovered.source_range, edge_ordinal, origin_root_id, nil, PinnedRequireEdgeResolution::NotFound)
         diagnostics << CompileDiagnostic.new(
@@ -365,6 +410,129 @@ module AdamasV2
           "UnsupportedResolution"
         )
         merge_closure_status(current_status, SourceClosureStatus::Rejected)
+      end
+    end
+
+    private def handle_pinned_selected(
+      selected : PinnedRequireSelected,
+      origin_root_id : String,
+      frame : CompileSessionFrame,
+      discovered : DiscoveredLocalRequire,
+      edge_ordinal : UInt64,
+      capture : CompileSessionUnitCapture,
+      frames : Array(CompileSessionFrame),
+      edges : Array(PinnedRequireEdge),
+      diagnostics : Array(CompileDiagnostic),
+      current_status : SourceClosureStatus,
+    ) : SourceClosureStatus
+      if target_key = capture.captured_key(selected.canonical_path, selected.resolution_root_id)
+        edges << PinnedRequireEdge.new(
+          frame.unit.key,
+          frame.unit.revision,
+          discovered.literal,
+          discovered.source_range,
+          edge_ordinal,
+          origin_root_id,
+          target_key,
+          PinnedRequireEdgeResolution::Resolved
+        )
+        return current_status
+      end
+
+      if frame.depth >= @budget.max_dependency_depth
+        edges << PinnedRequireEdge.new(
+          frame.unit.key,
+          frame.unit.revision,
+          discovered.literal,
+          discovered.source_range,
+          edge_ordinal,
+          origin_root_id,
+          nil,
+          PinnedRequireEdgeResolution::BudgetExceeded,
+          "DependencyDepth"
+        )
+        diagnostics << budget_diagnostic("dependency depth budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+        return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
+      end
+
+      if capture.unit_count >= @budget.max_units
+        edges << PinnedRequireEdge.new(
+          frame.unit.key,
+          frame.unit.revision,
+          discovered.literal,
+          discovered.source_range,
+          edge_ordinal,
+          origin_root_id,
+          nil,
+          PinnedRequireEdgeResolution::BudgetExceeded,
+          "SourceUnitBudget"
+        )
+        diagnostics << budget_diagnostic("source unit budget exceeded", frame.unit.key, frame.unit.revision, discovered.source_range)
+        return merge_closure_status(current_status, SourceClosureStatus::BudgetExceeded)
+      end
+
+      child_ordinal = capture.captured_order.size.to_u64
+      outcome = capture.capture_pinned(selected, child_ordinal, frame.unit.key, frame.unit.revision, discovered.source_range)
+      next_status = absorb_outcome(current_status, outcome, diagnostics)
+      captured = outcome.captured
+      edges << PinnedRequireEdge.new(
+        frame.unit.key,
+        frame.unit.revision,
+        discovered.literal,
+        discovered.source_range,
+        edge_ordinal,
+        origin_root_id,
+        captured.try(&.key),
+        outcome.pinned_resolution || PinnedRequireEdgeResolution::CaptureFailure,
+        outcome.diagnostic.try(&.detail_code)
+      )
+      if captured && outcome.complete?
+        parsed = outcome.parse_result.not_nil!
+        child_origin = capture.origin_root_id_for(captured.key)
+        frames << CompileSessionFrame.new(captured, frame.depth + 1, child_origin, LocalRequireDiscovery.discover(parsed))
+      end
+      next_status
+    end
+
+    private def pinned_expansion_budget_reason(
+      selections : Array(PinnedRequireSelected),
+      frame : CompileSessionFrame,
+      edge_count : Int32,
+      capture : CompileSessionUnitCapture,
+    ) : String?
+      edge_cost = selections.empty? ? 1 : selections.size
+      return "RequireEdgeBudget" if edge_cost > @budget.max_require_edges - edge_count
+
+      unique = {} of Tuple(String, String) => Bool
+      missing_count = 0_i64
+      expected_bytes = 0_i64
+      remaining_bytes = @budget.max_aggregate_bytes - capture.aggregate_bytes
+
+      selections.each do |selected|
+        key = {selected.canonical_path, selected.resolution_root_id}
+        next if capture.captured_key(key[0], key[1])
+        next if unique.has_key?(key)
+        unique[key] = true
+
+        return "SourceByteBudget" if selected.expected_bytes < 0 || selected.expected_bytes > @budget.max_file_bytes
+        return "AggregateByteBudget" if selected.expected_bytes > remaining_bytes - expected_bytes
+        expected_bytes += selected.expected_bytes
+        missing_count += 1
+      end
+
+      return "DependencyDepth" if missing_count > 0 && frame.depth >= @budget.max_dependency_depth
+      return "SourceUnitBudget" if capture.unit_count.to_i64 + missing_count > @budget.max_units
+      nil
+    end
+
+    private def pinned_expansion_budget_message(reason : String) : String
+      case reason
+      when "RequireEdgeBudget"   then "require edge budget exceeded"
+      when "SourceByteBudget"    then "source byte budget exceeded"
+      when "AggregateByteBudget" then "aggregate byte budget exceeded"
+      when "DependencyDepth"     then "dependency depth budget exceeded"
+      when "SourceUnitBudget"    then "source unit budget exceeded"
+      else                            "pinned expansion budget exceeded"
       end
     end
 

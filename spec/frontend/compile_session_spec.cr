@@ -1232,6 +1232,202 @@ describe "AdamasV2::CompileSession" do
     end
   end
 
+  it "walks pinned wildcard leaves in locked order with DFS captures and global edge ordinals" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sanitize\"\n1\n")
+      environment = profile_workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+
+      result, _, _ = run_compile_session(
+        workspace,
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      pin_root = profile_workspace.pin_lib_root
+      sanitize_path = File.join(pin_root, "sanitize", "src", "sanitize.cr")
+      html_path = File.join(pin_root, "sanitize", "src", "policy", "html_sanitizer.cr")
+      text_path = File.join(pin_root, "sanitize", "src", "policy", "text.cr")
+      whitelist_path = File.join(pin_root, "sanitize", "src", "policy", "whitelist.cr")
+      sanitize = result.sources.units.values.find { |unit| unit.canonical_absolute_path == sanitize_path }.not_nil!
+      html = result.sources.units.values.find { |unit| unit.canonical_absolute_path == html_path }.not_nil!
+      text = result.sources.units.values.find { |unit| unit.canonical_absolute_path == text_path }.not_nil!
+      whitelist = result.sources.units.values.find { |unit| unit.canonical_absolute_path == whitelist_path }.not_nil!
+
+      direct_edges = result.sources.pinned_requires.select do |edge|
+        edge.consumer == sanitize.key && edge.literal == "./policy/*"
+      end
+      direct_edges.map { |edge| result.sources.units[edge.target.not_nil!].canonical_absolute_path }.should eq([
+        html_path,
+        text_path,
+        whitelist_path,
+      ])
+      direct_edges.each do |edge|
+        edge.resolution.should eq(AdamasV2::PinnedRequireEdgeResolution::Resolved)
+      end
+
+      # html_sanitizer.cr requires ./whitelist before the remaining wildcard
+      # leaves are visited. The already captured target must be reused.
+      html_whitelist_edge = result.sources.pinned_requires.find do |edge|
+        edge.consumer == html.key && edge.literal == "./whitelist"
+      end.not_nil!
+      text_edge = direct_edges[1]
+      html_whitelist_edge.ordinal.should be < text_edge.ordinal
+      result.sources.units[html_whitelist_edge.target.not_nil!].key.should eq(whitelist.key)
+      ordered_units = result.sources.units.values.to_a.sort_by(&.discovery_ordinal)
+      ordered_paths = ordered_units.map(&.canonical_absolute_path)
+      html.discovery_ordinal.should be < whitelist.discovery_ordinal
+      whitelist.discovery_ordinal.should be < text.discovery_ordinal
+      ordered_paths.count(whitelist_path).should eq(1)
+
+      ordinals = result.sources.local_requires.map(&.ordinal) + result.sources.pinned_requires.map(&.ordinal)
+      ordinals = ordinals.sort
+      ordinals.should eq(Array(UInt64).new(ordinals.size) { |index| index.to_u64 })
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "preflights a wildcard batch before capturing any leaf when the unit budget is short" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sanitize\"\n1\n")
+      environment = profile_workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      result, _, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_units: 4),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      policy_paths = [
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "html_sanitizer.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "text.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "whitelist.cr"),
+      ]
+      policy_paths.each do |path|
+        result.sources.units.values.any? { |unit| unit.canonical_absolute_path == path }.should be_false
+      end
+      result.sources.pinned_requires.any? do |edge|
+        edge.literal == "./policy/*" && edge.resolution == AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded
+      end.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::BudgetExceeded)
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "preflights the complete wildcard leaf batch against the require-edge budget" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sanitize\"\n1\n")
+      environment = profile_workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      result, _, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_require_edges: 3),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      policy_paths = [
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "html_sanitizer.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "text.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "whitelist.cr"),
+      ]
+      policy_paths.each do |path|
+        result.sources.units.values.any? { |unit| unit.canonical_absolute_path == path }.should be_false
+      end
+      result.sources.pinned_requires.any? do |edge|
+        edge.literal == "./policy/*" && edge.resolution == AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded
+      end.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::BudgetExceeded)
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "preflights wildcard leaves against the depth budget without publishing a partial closure" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      workspace.write("root.cr", "require \"sanitize\"\n1\n")
+      environment = profile_workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      result, _, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_dependency_depth: 1),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      policy_paths = [
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "html_sanitizer.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "text.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "whitelist.cr"),
+      ]
+      policy_paths.each do |path|
+        result.sources.units.values.any? { |unit| unit.canonical_absolute_path == path }.should be_false
+      end
+      result.sources.pinned_requires.any? do |edge|
+        edge.literal == "./policy/*" && edge.resolution == AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded
+      end.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::BudgetExceeded)
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
+  it "preflights wildcard leaves against the aggregate-byte budget as one batch" do
+    workspace = CompileSessionSpecWorkspace.new
+    profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      source = "require \"sanitize\"\n1\n"
+      workspace.write("root.cr", source)
+      environment = profile_workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      policy_paths = [
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "html_sanitizer.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "text.cr"),
+        File.join(profile_workspace.pin_lib_root, "sanitize", "src", "policy", "whitelist.cr"),
+      ]
+      sanitize_path = File.join(profile_workspace.pin_lib_root, "sanitize", "src", "sanitize.cr")
+      policy_bytes = policy_paths.sum { |path| File.size(path) }
+      aggregate_limit = source.bytesize.to_i64 + File.size(sanitize_path) + policy_bytes - 1_i64
+      result, _, _ = run_compile_session(
+        workspace,
+        compile_session_budget(max_aggregate_bytes: aggregate_limit),
+        pinned_configuration: environment,
+        target: environment.target
+      )
+
+      policy_paths.each do |path|
+        result.sources.units.values.any? { |unit| unit.canonical_absolute_path == path }.should be_false
+      end
+      result.sources.pinned_requires.any? do |edge|
+        edge.literal == "./policy/*" && edge.resolution == AdamasV2::PinnedRequireEdgeResolution::BudgetExceeded
+      end.should be_true
+      result.sources.closure_status.should eq(AdamasV2::SourceClosureStatus::BudgetExceeded)
+      result.sources.contains_pinned_sources?.should be_true
+      result.readiness.should eq(AdamasV2::CompileReadiness::NotReady)
+    ensure
+      profile_workspace.remove
+      workspace.remove
+    end
+  end
+
   it "shares unit and aggregate byte budgets across local and pinned graph edges" do
     workspace = CompileSessionSpecWorkspace.new
     profile_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new

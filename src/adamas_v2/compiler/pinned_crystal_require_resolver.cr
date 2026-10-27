@@ -22,6 +22,14 @@ module AdamasV2
     end
   end
 
+  private struct PinnedWildcardDirectoryChildren
+    getter files : Array(String)
+    getter directories : Array(String)
+
+    def initialize(@files : Array(String), @directories : Array(String))
+    end
+  end
+
   class PinnedCrystalRequireResolver
     MAX_LITERAL_BYTES = 4_096
 
@@ -65,6 +73,8 @@ module AdamasV2
     end
 
     private def resolve_relative(origin_root_id : String, consumer_path : String, literal : String) : PinnedRequireResolution
+      return resolve_relative_wildcard(origin_root_id, consumer_path, literal) if literal.includes?('*')
+
       context = @environment.local_require_context_for(origin_root_id)
       return refusal(PinnedRequireRefusalCode::InvalidProfile, "relative consumer origin has no provider context", literal, origin_root_id) unless context
 
@@ -93,6 +103,189 @@ module AdamasV2
       else
         refusal(PinnedRequireRefusalCode::UnsupportedRequire, "relative resolver returned an unsupported result", literal, origin_root_id)
       end
+    end
+
+    private def resolve_relative_wildcard(origin_root_id : String, consumer_path : String, literal : String) : PinnedRequireResolution
+      spec = relative_wildcard_spec(literal)
+      return refusal(PinnedRequireRefusalCode::UnsupportedRequire, "relative wildcard spelling is outside the terminal *.cr-directory slice", literal, origin_root_id) unless spec
+
+      directory_spelling, recursive = spec
+      root = @environment.canonical_root_for(origin_root_id)
+      return refusal(PinnedRequireRefusalCode::InvalidProfile, "relative consumer origin has no canonical root", literal, origin_root_id) unless root
+
+      directory_path = Path.new(File.join(File.dirname(consumer_path), directory_spelling)).normalize.to_s
+      directory_relative = relative_to_root_or_root(directory_path, root)
+      return refusal(PinnedRequireRefusalCode::OriginMismatch, "relative wildcard escaped its selected origin", literal, origin_root_id) unless directory_relative
+
+      directory_state = if directory_relative.empty?
+                          inspect_live_path(origin_root_id, directory_relative).state
+                        else
+                          checked = check_candidate(origin_root_id, directory_relative, literal)
+                          return checked if checked.is_a?(PinnedRequireRefusal)
+                          checked.as(PinnedLivePathState)
+                        end
+      case directory_state
+      when PinnedLivePathState::Absent
+        return PinnedRequireNotFound.new(literal, origin_root_id, @environment.target)
+      when PinnedLivePathState::Directory
+      when PinnedLivePathState::RegularFile
+        return refusal(PinnedRequireRefusalCode::NotRegular, "relative wildcard target is not a directory", literal, origin_root_id)
+      else
+        return refusal(PinnedRequireRefusalCode::Blocked, "relative wildcard target is symlinked or could not be inspected", literal, origin_root_id)
+      end
+
+      entries = @environment.authority_entries(origin_root_id)
+      return refusal(PinnedRequireRefusalCode::InvalidProfile, "relative wildcard origin has no complete locked inventory", literal, origin_root_id) unless entries
+      children_by_parent = index_authority_children(entries)
+
+      pending_directories = [directory_relative]
+      selected_paths = [] of String
+      until pending_directories.empty?
+        current_directory = pending_directories.pop
+        children = validate_wildcard_directory(origin_root_id, current_directory, literal, children_by_parent)
+        return children if children.is_a?(PinnedRequireRefusal)
+        validated = children.as(PinnedWildcardDirectoryChildren)
+        selected_paths.concat(validated.files)
+
+        if recursive
+          index = validated.directories.size - 1
+          while index >= 0
+            pending_directories << validated.directories[index]
+            index -= 1
+          end
+        end
+      end
+
+      search_root_id = "origin-relative:#{origin_root_id}"
+      selections = [] of PinnedRequireSelected
+      selected_paths.each_with_index do |relative_path, index|
+        selected = select_locked_file(
+          origin_root_id,
+          search_root_id,
+          index.to_i32,
+          relative_path,
+          literal,
+          origin_root_id,
+        )
+        case selected
+        when PinnedRequireSelected
+          selections << selected
+        when PinnedRequireRefusal
+          return selected
+        else
+          return refusal(PinnedRequireRefusalCode::InvalidProfile, "relative wildcard selection returned an unsupported result", literal, origin_root_id)
+        end
+      end
+
+      PinnedRequireExpansion.new(selections, origin_root_id, @environment.target, search_root_id)
+    end
+
+    private def relative_wildcard_spec(literal : String) : Tuple(String, Bool)?
+      recursive = literal.ends_with?("/**")
+      suffix_bytes = recursive ? 3 : 2
+      return nil unless recursive || literal.ends_with?("/*")
+
+      directory = literal.byte_slice(0, literal.bytesize - suffix_bytes)
+      return nil unless valid_relative_wildcard_directory?(directory)
+      {directory, recursive}
+    end
+
+    private def valid_relative_wildcard_directory?(directory : String) : Bool
+      return true if directory == "." || directory == ".."
+
+      remainder = if directory.starts_with?("./")
+                    directory.byte_slice(2, directory.bytesize - 2)
+                  elsif directory.starts_with?("../")
+                    directory.byte_slice(3, directory.bytesize - 3)
+                  else
+                    return false
+                  end
+      return false if remainder.empty?
+      remainder.split('/').all? { |segment| valid_wildcard_segment?(segment) }
+    end
+
+    private def valid_wildcard_segment?(segment : String) : Bool
+      return false if segment.empty?
+      segment.each_byte.all? do |byte|
+        (byte >= 0x41_u8 && byte <= 0x5a_u8) ||
+          (byte >= 0x61_u8 && byte <= 0x7a_u8) ||
+          (byte >= 0x30_u8 && byte <= 0x39_u8) ||
+          byte.in?(0x5f_u8, 0x2d_u8)
+      end
+    end
+
+    private def index_authority_children(entries : Array(PinnedCrystalProfile::AuthorityEntry)) : Hash(String, Array(PinnedCrystalProfile::AuthorityEntry))
+      result = {} of String => Array(PinnedCrystalProfile::AuthorityEntry)
+      entries.each do |entry|
+        parent = relative_parent(entry.path)
+        siblings = result[parent]? || begin
+          result[parent] = [] of PinnedCrystalProfile::AuthorityEntry
+        end
+        siblings << entry
+      end
+      result.each_value do |siblings|
+        siblings.sort_by! { |entry| relative_basename(entry.path) }
+      end
+      result
+    end
+
+    private def validate_wildcard_directory(
+      origin_root_id : String,
+      relative_directory : String,
+      literal : String,
+      children_by_parent : Hash(String, Array(PinnedCrystalProfile::AuthorityEntry)),
+    ) : PinnedWildcardDirectoryChildren | PinnedRequireRefusal
+      expected_entries = children_by_parent[relative_directory]? || ([] of PinnedCrystalProfile::AuthorityEntry)
+      expected_names = expected_entries.map { |entry| relative_basename(entry.path) }
+      absolute_root = @environment.canonical_root_for(origin_root_id)
+      return refusal(PinnedRequireRefusalCode::InvalidProfile, "relative wildcard origin has no canonical root", literal, origin_root_id) unless absolute_root
+      absolute_directory = relative_directory.empty? ? absolute_root : File.join(absolute_root, relative_directory)
+
+      live_names = [] of String
+      Dir.open(absolute_directory) do |directory|
+        directory.each_child do |name|
+          if live_names.size >= expected_names.size
+            return refusal(PinnedRequireRefusalCode::StaleProfile, "relative wildcard directory contains an unlisted child", literal, origin_root_id)
+          end
+          live_names << name
+        end
+      end
+      expected_names.sort!
+      live_names.sort!
+      unless live_names == expected_names
+        return refusal(PinnedRequireRefusalCode::StaleProfile, "relative wildcard directory differs from its locked inventory", literal, origin_root_id)
+      end
+
+      files = [] of String
+      directories = [] of String
+      expected_entries.each do |entry|
+        relative_path = entry.path
+        state = check_candidate(origin_root_id, relative_path, literal)
+        return state if state.is_a?(PinnedRequireRefusal)
+
+        case {entry.kind, state.as(PinnedLivePathState)}
+        when {PinnedCrystalProfile::EntryKind::File, PinnedLivePathState::RegularFile}
+          files << relative_path if relative_path.ends_with?(".cr")
+        when {PinnedCrystalProfile::EntryKind::Directory, PinnedLivePathState::Directory}
+          directories << relative_path
+        when {PinnedCrystalProfile::EntryKind::Symlink, _}
+          return refusal(PinnedRequireRefusalCode::Blocked, "relative wildcard directory contains a locked symlink", literal, origin_root_id)
+        else
+          return refusal(PinnedRequireRefusalCode::StaleProfile, "relative wildcard child changed type after profile loading", literal, origin_root_id)
+        end
+      end
+
+      PinnedWildcardDirectoryChildren.new(files, directories)
+    end
+
+    private def relative_parent(path : String) : String
+      index = path.rindex('/')
+      index ? path.byte_slice(0, index) : ""
+    end
+
+    private def relative_basename(path : String) : String
+      index = path.rindex('/')
+      index ? path.byte_slice(index + 1, path.bytesize - index - 1) : path
     end
 
     private def resolve_bare(consumer_origin_root_id : String?, literal : String) : PinnedRequireResolution
@@ -208,6 +401,7 @@ module AdamasV2
       root = @environment.canonical_root_for(origin_root_id)
       return PinnedLivePathFact.new(PinnedLivePathState::Unknown) unless root
       return PinnedLivePathFact.new(PinnedLivePathState::Unknown) unless root_still_canonical?(root)
+      return PinnedLivePathFact.new(PinnedLivePathState::Directory) if relative_path.empty?
       return PinnedLivePathFact.new(PinnedLivePathState::Unknown) unless PinnedCrystalCandidate::InventoryRow.safe_relative_path?(relative_path)
 
       parts = relative_path.split('/')
@@ -322,6 +516,11 @@ module AdamasV2
       relative = path.byte_slice(prefix.bytesize, path.bytesize - prefix.bytesize)
       return nil unless PinnedCrystalCandidate::InventoryRow.safe_relative_path?(relative)
       relative
+    end
+
+    private def relative_to_root_or_root(path : String, root : String) : String?
+      return "" if path == root
+      relative_to_root(path, root)
     end
 
     private def join_relative(prefix : String, path : String) : String

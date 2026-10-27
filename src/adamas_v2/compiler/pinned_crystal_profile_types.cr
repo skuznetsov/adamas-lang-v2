@@ -147,7 +147,39 @@ module AdamasV2
     end
   end
 
-  alias PinnedRequireResolution = PinnedRequireSelected | PinnedRequireNotFound | PinnedRequireRefusal
+  # A relative wildcard is one locked, ordered expansion. Empty selections
+  # represent an existing directory with no matching .cr files.
+  class PinnedRequireExpansion
+    @selections : Array(PinnedRequireSelected)
+    @origin_root_id : String
+    @target : String
+    @search_root_id : String
+
+    def initialize(selections : Array(PinnedRequireSelected), origin_root_id : String, target : String, search_root_id : String)
+      @selections = selections.dup
+      @origin_root_id = String.new(origin_root_id.to_slice)
+      @target = String.new(target.to_slice)
+      @search_root_id = String.new(search_root_id.to_slice)
+    end
+
+    def selections : Array(PinnedRequireSelected)
+      @selections.dup
+    end
+
+    def origin_root_id : String
+      String.new(@origin_root_id.to_slice)
+    end
+
+    def target : String
+      String.new(@target.to_slice)
+    end
+
+    def search_root_id : String
+      String.new(@search_root_id.to_slice)
+    end
+  end
+
+  alias PinnedRequireResolution = PinnedRequireSelected | PinnedRequireExpansion | PinnedRequireNotFound | PinnedRequireRefusal
 
   class PinnedRequireCaptureSuccess
     getter captured : CapturedUnit
