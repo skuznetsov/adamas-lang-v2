@@ -1270,10 +1270,10 @@ module AdamasV2
       SyntaxNodeExpressionValidator.parse_or_endpoint_kind?(node.kind)
     end
 
-    # Assignment RHS slots also admit the existing typed-empty hash and range
-    # forms; ArrayLiteral already belongs to the shared expression operand role.
+    # Assignment RHS slots admit the shared ordinary-expression family and the
+    # legacy bounded operands; receiver and operator roles stay narrower.
     private def assignment_value_operand?(node : SyntaxNode) : Bool
-      and_expression_operand?(node) || node.kind.in?(SyntaxNodeKind::HashLiteral, SyntaxNodeKind::RangeLiteral)
+      ExpressionGrammar.ordinary_expression_kind?(node.kind) || and_expression_operand?(node)
     end
 
     # Source-authenticated CallWithBlock is an ordinary expression operand.

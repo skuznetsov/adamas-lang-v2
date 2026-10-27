@@ -237,6 +237,88 @@ describe "source-owned receiver property assignment" do
     String.new(tree.revision.bytes[body.span.start_byte.to_i...body.span.end_byte.to_i]).should eq("7")
   end
 
+  it "admits a zero-parameter proc literal as a property RHS and preserves the next statement" do
+    source = <<-CRYSTAL
+      class Probe
+        def run(state)
+          state.callback = -> { 1 }
+          after = 2
+        end
+      end
+      CRYSTAL
+    tree = receiver_property_assignment_expect_complete(source, "brace-proc-literal-rhs")
+    write = tree.nodes.find { |node| node.kind.call? && node.call_form == AdamasV2::CallForm::PropertyWrite }.not_nil!
+    value = tree.resolve(write.children[1])
+    value.kind.to_s.should eq("ProcLiteral")
+    receiver_property_assignment_text(tree, value).should eq("-> { 1 }")
+    receiver_property_assignment_text(tree, write).should eq("state.callback = -> { 1 }")
+
+    after = tree.nodes.find do |node|
+      node.kind.assign? && receiver_property_assignment_text(tree, node) == "after = 2"
+    end.not_nil!
+    after.span.start_byte.should be > write.span.end_byte
+  end
+
+  it "admits a typed do/end proc literal as a property RHS and preserves the next statement" do
+    source = <<-CRYSTAL
+      class Probe
+        def run(state)
+          state.callback = ->(item : Int32) do
+            item
+          end
+          after = 2
+        end
+      end
+      CRYSTAL
+    proc_start = source.byte_index("->").not_nil!
+    after_start = source.byte_index("\n    after = 2").not_nil!
+    expected_value = String.new(source.to_slice[proc_start...after_start])
+
+    tree = receiver_property_assignment_expect_complete(source, "typed-do-proc-literal-rhs")
+    write = tree.nodes.find { |node| node.kind.call? && node.call_form == AdamasV2::CallForm::PropertyWrite }.not_nil!
+    value = tree.resolve(write.children[1])
+    value.kind.to_s.should eq("ProcLiteral")
+    value.span.start_byte.should eq(proc_start)
+    value.span.end_byte.should eq(after_start)
+    receiver_property_assignment_text(tree, value).should eq(expected_value)
+    receiver_property_assignment_text(tree, write).should eq("state.callback = #{expected_value}")
+
+    after = tree.nodes.find do |node|
+      node.kind.assign? && receiver_property_assignment_text(tree, node) == "after = 2"
+    end.not_nil!
+    after.span.start_byte.should be > write.span.end_byte
+  end
+
+  it "admits the same proc literal category as an index-write RHS" do
+    source = <<-CRYSTAL
+      class Probe
+        def run(items, index)
+          items[index] = -> { 1 }
+          after = 2
+        end
+      end
+      CRYSTAL
+    result = receiver_property_assignment_parse(source, "index-write-proc-literal-rhs")
+    detail = result.issue.try { |issue| "#{issue.code}: #{issue.message}" }
+    result.status.should eq(AdamasV2::ParseStatus::Complete), detail
+    tree = result.tree.not_nil!
+    writes = tree.nodes.select do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::IndexWrite
+    end
+    writes.size.should eq(1)
+    write = writes.first
+    write.children.size.should eq(3)
+    value = tree.resolve(write.children[2])
+    value.kind.to_s.should eq("ProcLiteral")
+    receiver_property_assignment_text(tree, value).should eq("-> { 1 }")
+    receiver_property_assignment_text(tree, write).should eq("items[index] = -> { 1 }")
+
+    after = tree.nodes.find do |node|
+      node.kind.assign? && receiver_property_assignment_text(tree, node) == "after = 2"
+    end.not_nil!
+    after.span.start_byte.should be > write.span.end_byte
+  end
+
   it "keeps a trailing postfix if outside the property write and its block RHS" do
     source = <<-CRYSTAL
       class Probe
