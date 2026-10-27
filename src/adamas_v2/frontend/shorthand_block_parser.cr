@@ -105,29 +105,12 @@ module AdamasV2
       body = @session.with_receiver_shorthand_body do
         yield receiver
       end
-      if explicit_block_span = explicit_block_opening_span(body)
-        @session.unsupported(explicit_block_span, "explicit blocks inside receiver shorthand are outside the method expression slice")
-      end
       body_span = @session.span_for(body)
       @session.append(
         SyntaxNodeKind::ShorthandBlock,
         @session.source_span(amp.span.start_byte, body_span.end_byte),
         children: [body]
       )
-    end
-
-    private def explicit_block_opening_span(root : NodeRef) : SourceSpan?
-      pending = [root]
-      until pending.empty?
-        node = @session.node_for(pending.pop)
-        if node.kind.call_with_block?
-          if block = node.children[1]?
-            return @session.span_for(block)
-          end
-        end
-        node.children.each { |child| pending << child }
-      end
-      nil
     end
 
     private def valid_receiver_name_layout?(receiver_span : SourceSpan, name_span : SourceSpan) : Bool

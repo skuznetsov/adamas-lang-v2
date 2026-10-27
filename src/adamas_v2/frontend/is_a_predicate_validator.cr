@@ -194,7 +194,8 @@ module AdamasV2
       receiver_origin = if receiver_span.start_byte == receiver_span.end_byte
                           @source_index.authored_shorthand_receiver_start?(receiver_span.start_byte)
                         else
-                          @source_index.authored_receiver_start?(receiver_span.start_byte)
+                          @source_index.authored_receiver_start?(receiver_span.start_byte) ||
+                            @source_index.authored_shorthand_receiver_start?(receiver_span.start_byte)
                         end
       return false unless predicate_span.start_byte == receiver_span.start_byte &&
                           receiver_span.end_byte < type_span.start_byte &&
@@ -280,13 +281,28 @@ module AdamasV2
           child = nodes.try { |tree_nodes| resolve(tree_nodes, node.children.first) }
           child.try do |value|
             (value.kind.var? && value.children.empty?) ||
-              (value.kind.call? && value.call_form == CallForm::Implicit && value.children.empty?)
+              (value.kind.call? && value.call_form == CallForm::Implicit && value.children.empty?) ||
+              valid_shorthand_receiver_spine?(node, nodes)
           end == true
         else
           false
         end
       else
         false
+      end
+    end
+
+    private def valid_shorthand_receiver_spine?(node : SyntaxNode, nodes : Array(SyntaxNode)?) : Bool
+      return false unless node.kind.call? && node.call_form == CallForm::Receiver && node.children.size == 1
+      start = node.span.start_byte
+      return false unless @source_index.authored_shorthand_receiver_start?(start)
+
+      child = nodes.try { |tree_nodes| resolve(tree_nodes, node.children.first) }
+      return false unless child && child.span.start_byte == start
+      if child.kind.implicit_block_receiver?
+        child.children.empty? && child.span.start_byte == child.span.end_byte && child.span.start_byte == start
+      else
+        child.kind.call? && child.call_form == CallForm::Receiver && valid_shorthand_receiver_spine?(child, nodes)
       end
     end
 

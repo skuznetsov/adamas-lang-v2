@@ -616,8 +616,8 @@ module AdamasV2
       if call.kind.call? && call.children.any? { |ref| @session.node_for(ref).kind.block_argument? }
         @session.unsupported(opening.span, "an explicit block argument cannot also own an attached call block")
       end
-      if @session.contains_receiver_shorthand_marker?(expression)
-        @session.unsupported(opening.span, "call blocks after receiver shorthand are outside the method expression slice")
+      if call.kind.call? && call.children.any? { |ref| @session.node_for(ref).kind.shorthand_block? }
+        @session.unsupported(opening.span, "a Call cannot own both receiver shorthand and an attached call block")
       end
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
       unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression) ||
@@ -1153,23 +1153,25 @@ module AdamasV2
       materialize_expression_value(parse_receiver_postfix_value(ExpressionValue.node(initial), context, expression_parse_context), expression_parse_context)
     end
 
+    private def parse_receiver_shorthand_body(
+      receiver : NodeRef,
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+    ) : NodeRef
+      body_context = expression_parse_context.fresh_expression_boundary
+      body = parse_receiver_postfix(receiver, context, body_context)
+      body_context.attach_call_block(body)
+    end
+
     private def parse_receiver_postfix_value(
       initial : ExpressionValue,
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
     ) : ExpressionValue
       expression = initial
-      shorthand_is_a_body = false
       loop do
         return expression if @session.floor_division_candidate_after?(expression.span(@session).end_byte)
-        consume_receiver_postfix_line_break_before_dot!
-        if shorthand_is_a_body
-          if token = @session.current_token
-            if token.kind.dot? || token.kind.left_bracket? || token.kind.left_paren? || token.kind.left_brace?
-              @session.unsupported(token.span, "receiver suffixes after shorthand is_a? are outside the admitted expression slice")
-            end
-          end
-        end
+        consume_receiver_postfix_line_break_before_dot!(expression)
 
         expression_ref = expression.materialized_ref
         unless expression_ref
@@ -1250,12 +1252,7 @@ module AdamasV2
           end
         end
         if name && name.kind.keyword? && name.value == "is_a?"
-          if @session.in_receiver_shorthand_body? &&
-             !@session.node_for(expression_ref).kind.implicit_block_receiver?
-            @session.unsupported(name.span, "receiver shorthand IsA is admitted only directly on its marker")
-          end
           expression = ExpressionValue.node(@is_a_predicates.parse_after(expression_ref, dot, name))
-          shorthand_is_a_body = @session.in_receiver_shorthand_body?
           next
         end
         if name && name.kind.bang?
@@ -1440,6 +1437,11 @@ module AdamasV2
                        return false
                      end
                      node.children.first?
+                   when .call_with_block?
+                     return false unless node.children.size == 2 &&
+                                         @session.node_for(node.children[0]).kind.call? &&
+                                         @session.node_for(node.children[1]).kind.block?
+                     node.children.first?
                    when .is_a_predicate?, .nil_predicate?, .nilable_cast?, .cast?, .not?
                      node.children.first?
                    else
@@ -1512,7 +1514,7 @@ module AdamasV2
       end
     end
 
-    private def consume_receiver_postfix_line_break_before_dot! : Nil
+    private def consume_receiver_postfix_line_break_before_dot!(expression : ExpressionValue) : Nil
       item = @session.current_item
       return unless item.is_a?(ParseTrivia) && item.kind.newline?
 
@@ -1531,11 +1533,21 @@ module AdamasV2
         break
       end
       return unless found_dot
+      return if direct_shorthand_is_a_predicate?(expression)
 
       while item = @session.current_item
         break unless item.is_a?(ParseTrivia) && item.kind.newline?
         @session.consume_item
       end
+    end
+
+    private def direct_shorthand_is_a_predicate?(expression : ExpressionValue) : Bool
+      ref = expression.materialized_ref
+      return false unless ref
+
+      predicate = @session.node_for(ref)
+      predicate.kind.is_a_predicate? && predicate.children.size == 2 &&
+        @session.node_for(predicate.children.first).kind.implicit_block_receiver?
     end
 
     private def valid_brace_call_callee?(expression : NodeRef) : Bool
@@ -1669,7 +1681,7 @@ module AdamasV2
             "command-call shorthand is outside an authorized call-argument slot"
           )
           arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
-            parse_receiver_postfix(receiver, context, expression_parse_context.fresh_expression_boundary)
+            parse_receiver_shorthand_body(receiver, context, expression_parse_context)
           end
           @session.skip_horizontal_and_comments
           if delimiter = @session.current_token
@@ -1810,7 +1822,7 @@ module AdamasV2
             "receiver shorthand is outside an authorized receiver-call argument slot"
           )
           arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
-            parse_receiver_postfix(receiver, context, expression_parse_context.fresh_expression_boundary)
+            parse_receiver_shorthand_body(receiver, context, expression_parse_context)
           end
           shorthand = true
           skip_argument_layout

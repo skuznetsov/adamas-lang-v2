@@ -318,18 +318,105 @@ describe "receiver shorthand in ordinary expression grammar" do
     placeholders[0].ref.should_not eq(placeholders[1].ref)
   end
 
-  it "keeps explicit blocks after shorthand bodies outside this slice" do
-    sources = {
-      "brace-after-command-shorthand" => "class ShorthandProbe\n  def self.run(io : IO)\n    join io, \", \", &.inspect(io) { |value| value }\n  end\nend\n",
-      "do-after-command-shorthand"    => "class ShorthandProbe\n  def self.run(io : IO)\n    join io, \", \", &.inspect(io) do |value|\n      value\n    end\n  end\nend\n",
-    }
-    sources.each do |(label, source)|
-      result = receiver_shorthand_grammar_parse(source, label)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-      result.tree.should be_nil, label
-      result.root.should be_nil, label
-      result.issue.should_not be_nil, label
+  it "attaches explicit blocks to calls inside command shorthand" do
+    sources = [
+      {"brace-inner-block", "class ShorthandProbe\n  def self.run(io : IO)\n    join io, \", \", &.inspect(io) { |value| value }\n  end\nend\n", "{ |value| value }"},
+      {"do-inner-block", "class ShorthandProbe\n  def self.run(io : IO)\n    join io, \", \", &.inspect(io) do |value|\n      value\n    end\n  end\nend\n", "do |value|\n      value\n    end"},
+    ]
+    sources.each do |(label, source, block_text)|
+      tree = receiver_shorthand_grammar_complete(source, label)
+      join = tree.nodes.find do |node|
+        node.kind.call? && node.name == "join" && node.call_form == AdamasV2::CallForm::ImplicitArguments
+      end.not_nil!
+      join.children.size.should eq(3)
+      shorthand = tree.resolve(join.children.last)
+      shorthand.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+      receiver_shorthand_grammar_text(tree, shorthand).should eq("&.inspect(io) #{block_text}")
+
+      attached = tree.resolve(shorthand.children.first)
+      attached.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+      attached.children.size.should eq(2)
+      inspect_call = tree.resolve(attached.children.first)
+      inspect_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      inspect_call.name.should eq("inspect")
+      inspect_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+      inspect_call.children.size.should eq(2)
+
+      placeholder = tree.resolve(inspect_call.children.first)
+      placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+      marker_start = source.index("&.").not_nil!.to_i64
+      placeholder.span.start_byte.should eq(marker_start + 1)
+      placeholder.span.end_byte.should eq(marker_start + 1)
+      argument = tree.resolve(inspect_call.children.last)
+      argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      argument.name.should eq("io")
+
+      block = tree.resolve(attached.children.last)
+      block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+      block.block_parameters.map(&.name).should eq(["value"])
+      block_body = tree.resolve(block.children.first)
+      block_body.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+      block_body.name.should eq("value")
+      receiver_shorthand_grammar_text(tree, block).should eq(block_text)
     end
+  end
+
+  it "keeps a same-call explicit block after shorthand tree-free" do
+    source = "class ShorthandProbe\n  def run(values : Array(String))\n    values.select(&.strip) do |value|\n      value\n    end\n  end\nend\n"
+    result = receiver_shorthand_grammar_parse(source, "same-call-shorthand-and-do")
+    [AdamasV2::ParseStatus::Rejected, AdamasV2::ParseStatus::Unsupported].includes?(result.status).should be_true
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.should_not be_nil
+  end
+
+  it "composes a later do block over the completed shorthand receiver chain" do
+    source = "class ScalarProbe\n  def run(nodes : Array(Node))\n    nodes.select(&.kind.require?).sort_by do |node|\n      node.index\n    end\n  end\nend\n"
+    tree = receiver_shorthand_grammar_complete(source, "shorthand-then-outer-do")
+    tree.nodes.count(&.kind.shorthand_block?).should eq(1)
+    tree.nodes.count(&.kind.call_with_block?).should eq(1)
+
+    wrapper = tree.nodes.find(&.kind.call_with_block?).not_nil!
+    wrapper.children.size.should eq(2)
+    wrapper.span.start_byte.should eq(source.index("nodes.select").not_nil!.to_i64)
+    outer_call = tree.resolve(wrapper.children.first)
+    outer_call.kind.call?.should be_true
+    outer_call.name.should eq("sort_by")
+    outer_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    select_call = tree.resolve(outer_call.children.first)
+    select_call.kind.call?.should be_true
+    select_call.name.should eq("select")
+    select_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    select_call.children.size.should eq(2)
+    shorthand = tree.resolve(select_call.children.last)
+    shorthand.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    receiver_shorthand_grammar_text(tree, shorthand).should eq("&.kind.require?")
+    shorthand_body = tree.resolve(shorthand.children.first)
+    shorthand_body.kind.call?.should be_true
+    shorthand_body.name.should eq("require?")
+    kind_call = tree.resolve(shorthand_body.children.first)
+    kind_call.kind.call?.should be_true
+    kind_call.name.should eq("kind")
+    receiver = tree.resolve(kind_call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    marker = source.index("&.").not_nil!.to_i64
+    receiver.span.start_byte.should eq(marker + 1)
+    receiver.span.end_byte.should eq(marker + 1)
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.end_span.should_not be_nil
+    wrapper.span.end_byte.should eq(block.end_span.not_nil!.end_byte)
+    block.block_parameters.map(&.name).should eq(["node"])
+    body = tree.resolve(block.children.first)
+    body.kind.call?.should be_true
+    body.name.should eq("index")
+    body.call_form.should eq(AdamasV2::CallForm::Receiver)
+    node_receiver = tree.resolve(body.children.first)
+    node_receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    node_receiver.name.should eq("node")
+    receiver_shorthand_grammar_text(tree, node_receiver).should eq("node")
+    String.new(tree.revision.bytes[wrapper.span.start_byte.to_i...wrapper.span.end_byte.to_i]).should eq("nodes.select(&.kind.require?).sort_by do |node|\n      node.index\n    end")
   end
 
   it "captures source locals in command shorthand at file, nominal, and typed Proc owners" do
@@ -533,6 +620,8 @@ describe "receiver shorthand in ordinary expression grammar" do
 
   it "does not publish malformed final shorthand layouts" do
     malformed = [
+      {"empty-receiver-shorthand", "values.select(&.)"},
+      {"multiple-receiver-shorthands", "values.select(&.strip, &.size)"},
       {"space-between-amp-and-dot", "values.map(1, & .upcase)"},
       {"newline-without-comma", "values.map(1\n      &.upcase)"},
       {"argument-after-block", "values.map(1, &.upcase, 2)"},

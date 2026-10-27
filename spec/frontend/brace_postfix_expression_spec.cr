@@ -302,6 +302,37 @@ describe "shared brace call-block postfix expressions" do
     body.should_not be_nil
   end
 
+  it "keeps direct shorthand IsA line boundaries while allowing chained IsA suffixes" do
+    same_line_source = "class ReceiverDotIsA\n  def direct(values : Array(Int32))\n    values.map(&.is_a?(Int32).to_s)\n  end\nend\n"
+    same_revision, same_tree = brace_postfix_expression_complete(same_line_source, "shorthand-direct-isa-same-line")
+    same_to_s = same_tree.nodes.select { |node| node.kind.call? && node.name == "to_s" }
+    same_to_s.size.should eq(1)
+    same_predicate = same_tree.resolve(same_to_s.first.children.first)
+    same_predicate.kind.to_s.should eq("IsAPredicate")
+    same_tree.resolve(same_predicate.children.first).kind.to_s.should eq("ImplicitBlockReceiver")
+    brace_postfix_expression_text(same_revision, same_to_s.first.name_span.not_nil!).should eq("to_s")
+
+    { {"lf", "\n"}, {"crlf", "\r\n"} }.each do |label, newline|
+      source = "class ReceiverDotIsA#{newline}  def chained(selection : Selection)#{newline}    selection.try(&.result.is_a?(Int32)#{newline}      .to_s)#{newline}  end#{newline}end#{newline}"
+      revision, tree = brace_postfix_expression_complete(source, "shorthand-chained-isa-#{label}")
+      to_s_nodes = tree.nodes.select { |node| node.kind.call? && node.name == "to_s" }
+      to_s_nodes.size.should eq(1)
+      to_s = to_s_nodes.first
+      to_s.children.size.should eq(1)
+      predicate = tree.resolve(to_s.children.first)
+      predicate.kind.to_s.should eq("IsAPredicate")
+      predicate.children.size.should eq(2)
+      receiver = tree.resolve(predicate.children.first)
+      receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      receiver.name.should eq("result")
+      tree.resolve(receiver.children.first).kind.to_s.should eq("ImplicitBlockReceiver")
+      brace_postfix_expression_text(revision, to_s.name_span.not_nil!).should eq("to_s")
+      brace_postfix_expression_text(revision, to_s.span).should eq(
+        ".result.is_a?(Int32)#{newline}      .to_s"
+      )
+    end
+  end
+
   it "keeps typed literal and shorthand suffix guards when a dot starts a later line" do
     {
       {"typed-hash", "{} of Int32 => String\n      .to_s"},
@@ -311,6 +342,9 @@ describe "shared brace call-block postfix expressions" do
       source = "class ReceiverDotGuard\n  def guarded(values : Array(Int32))\n    #{expression}\n  end\nend\n"
       brace_postfix_expression_not_published(source, "receiver-dot-guard-#{label}")
     end
+
+    crlf_source = "class ReceiverDotGuard\r\n  def guarded(values : Array(Int32))\r\n    values.map(&.is_a?(Int32)\r\n      .to_s)\r\n  end\r\nend\r\n"
+    brace_postfix_expression_not_published(crlf_source, "receiver-dot-guard-shorthand-is-a-suffix-crlf")
   end
 
   it "does not publish a leading, semicolon-separated, or nameless dot" do

@@ -445,7 +445,7 @@ describe "parenthesized receiver call-attached do blocks" do
       source,
       "receiver-shorthand-before-call-form",
       "@receiver.map(&.positive?) ",
-      "call blocks after receiver shorthand are outside the method expression slice"
+      "a Call cannot own both receiver shorthand and an attached call block"
     )
   end
 

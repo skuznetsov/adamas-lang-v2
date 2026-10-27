@@ -233,6 +233,11 @@ module AdamasV2
         # A validated wrapper may carry either its call expression or its
         # block body while an enclosing expression route is being resolved.
         valid_call_with_block_shell?(parent) && slot.in?(0, 1)
+      when .shorthand_block?
+        # The explicit block is attached to a call in the shorthand body's
+        # receiver spine. Shorthand ownership validates the marker and body;
+        # this edge lets the call-block route reach that authenticated host.
+        parent.children.size == 1 && slot == 0
       when .block?
         valid_call_block_body_edge?(parent_index, slot, parents, slots)
       when .and?, .or?

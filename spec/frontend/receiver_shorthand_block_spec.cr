@@ -81,7 +81,7 @@ private def receiver_shorthand_block_assert_positive!(
     receiver.children.should be_empty
 
     direct_suffixes = tree.nodes.select do |node|
-      (node.kind.call? || node.kind.nil_predicate? || node.kind.nilable_cast? || node.kind.to_s == "Cast") &&
+      (node.kind.call? || node.kind.is_a_predicate? || node.kind.nil_predicate? || node.kind.nilable_cast? || node.kind.to_s == "Cast") &&
         node.children.first? == receiver.ref && node.span.start_byte == marker_start + 1
     end
     direct_suffixes.size.should eq(1)
@@ -198,6 +198,75 @@ describe "receiver shorthand block syntax" do
 
     block = tree.nodes.find(&.kind.shorthand_block?).not_nil!
     block.children.should eq([predicate.ref])
+  end
+
+  it "admits a chained IsA predicate on the shorthand receiver spine" do
+    source = "class SelectionProbe\n  def run(selection : Selection) : Bool\n    selection.try(&.result.is_a?(ProjectCallableLookupFound).to_s)\n  end\nend\n"
+    result = receiver_shorthand_block_parse(source, "chained-is-a-receiver-spine")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+
+    owner = tree.nodes.find { |node| node.kind.call? && node.name == "try" }.not_nil!
+    owner.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesizedShorthand)
+    owner.children.size.should eq(2)
+    block = tree.resolve(owner.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    marker_start = source.index("&.").not_nil!.to_i64
+    block.span.start_byte.should eq(marker_start)
+    suffix = tree.resolve(block.children.first)
+    suffix.kind.call?.should be_true
+    suffix.name.should eq("to_s")
+    suffix.call_form.should eq(AdamasV2::CallForm::Receiver)
+    receiver_predicate = tree.resolve(suffix.children.first)
+    receiver_predicate.kind.should eq(AdamasV2::SyntaxNodeKind::IsAPredicate)
+    receiver_predicate.children.size.should eq(2)
+    result_call = tree.resolve(receiver_predicate.children.first)
+    result_call.kind.call?.should be_true
+    result_call.name.should eq("result")
+    result_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    placeholder = tree.resolve(result_call.children.first)
+    placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    placeholder.span.start_byte.should eq(marker_start + 1)
+    placeholder.span.end_byte.should eq(marker_start + 1)
+    type = tree.resolve(receiver_predicate.children.last)
+    type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver_shorthand_block_text(tree, type.span).should eq("ProjectCallableLookupFound")
+    receiver_shorthand_block_text(tree, receiver_predicate.span).should eq(".result.is_a?(ProjectCallableLookupFound)")
+    receiver_shorthand_block_text(tree, owner.name_span.not_nil!).should eq("try")
+  end
+
+  it "allows an explicit inner block in the shorthand body without changing its receiver owner" do
+    source = "class CandidateProbe\n  def run(candidates : Array(Int32), site : Int32) : Bool\n    candidates.try(&.any? { |candidate| candidate.same?(site) }.to_s)\n  end\nend\n"
+    tree = receiver_shorthand_block_assert_positive!(source, "explicit-inner-block-in-shorthand-body", 1)
+    outer_call = tree.nodes.find { |node| node.kind.call? && node.name == "try" }.not_nil!
+    shorthand = tree.resolve(outer_call.children.last)
+    shorthand.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    suffix = tree.resolve(shorthand.children.first)
+    suffix.kind.call?.should be_true
+    suffix.name.should eq("to_s")
+    suffix.call_form.should eq(AdamasV2::CallForm::Receiver)
+    body = tree.resolve(suffix.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    body.children.size.should eq(2)
+    inner_call = tree.resolve(body.children.first)
+    inner_call.kind.call?.should be_true
+    inner_call.name.should eq("any?")
+    inner_call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    inner_block = tree.resolve(body.children.last)
+    inner_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    inner_block.block_parameters.map(&.name).should eq(["candidate"])
+    body_call = tree.resolve(inner_block.children.first)
+    body_call.kind.call?.should be_true
+    body_call.name.should eq("same?")
+    body_call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    candidate = tree.resolve(body_call.children.first)
+    candidate.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    candidate.name.should eq("candidate")
+    site = tree.resolve(body_call.children.last)
+    site.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    site.name.should eq("site")
+    receiver_shorthand_block_text(tree, inner_block.span).should eq("{ |candidate| candidate.same?(site) }")
   end
 
   it "preserves the dedicated nil? suffix node inside a shorthand body" do
@@ -441,16 +510,45 @@ describe "receiver shorthand block syntax" do
     tree.nodes.any? { |node| node.kind.call? && node.name == "as" }.should be_false
   end
 
-  it "keeps responds_to? and chained IsA receiver suffixes tree-free" do
-    controls = [
-      {"responds_to", "@values.select(&.responds_to?(:size)).size"},
-      {"is_a-chained", "@values.select(&.is_a?(String).positive?).size"},
-      {"is_a-nested-argument", "@values.select(&.map(value.is_a?(String))).size"},
-    ]
-    controls.each do |control|
-      source = "class ShorthandProbe\n  def probe : Int32\n    #{control[1]}\n  end\nend\n"
-      receiver_shorthand_block_assert_unsupported!(source, "special-#{control[0]}-guard")
-    end
+  it "keeps responds_to? tree-free while admitting nested IsA arguments" do
+    receiver_shorthand_block_assert_unsupported!(
+      "class ShorthandProbe\n  def probe : Int32\n    @values.select(&.responds_to?(:size)).size\n  end\nend\n",
+      "special-responds-to-guard"
+    )
+
+    source = "class ShorthandProbe\n  def probe : Int32\n    @values.select(&.map(value.is_a?(String))).size\n  end\nend\n"
+    result = receiver_shorthand_block_parse(source, "nested-argument-is-a")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    block = tree.nodes.find(&.kind.shorthand_block?).not_nil!
+    body = tree.resolve(block.children.first)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    body.name.should eq("map")
+    body.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    body.children.size.should eq(2)
+
+    predicate = tree.resolve(body.children.last)
+    predicate.kind.should eq(AdamasV2::SyntaxNodeKind::IsAPredicate)
+    receiver = tree.resolve(predicate.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+    receiver.name.should eq("value")
+    receiver_shorthand_block_text(tree, predicate.span).should eq("value.is_a?(String)")
+    target = tree.resolve(predicate.children.last)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    receiver_shorthand_block_text(tree, target.span).should eq("String")
+  end
+
+  it "admits ordinary suffixes after an IsA predicate in the shorthand receiver spine" do
+    source = "class ShorthandProbe\n  def probe : Int32\n    @values.select(&.is_a?(String).positive?).size\n  end\nend\n"
+    tree = receiver_shorthand_block_assert_positive!(source, "is-a-followed-by-ordinary-suffix", 1)
+
+    predicate = tree.nodes.find(&.kind.is_a_predicate?).not_nil!
+    predicate.span.start_byte.should eq(source.index(".is_a?").not_nil!.to_i64)
+    receiver_shorthand_block_text(tree, predicate.span).should eq(".is_a?(String)")
+    suffix = tree.nodes.find { |node| node.kind.call? && node.name == "positive?" }.not_nil!
+    tree.resolve(suffix.children.first).ref.should eq(predicate.ref)
+    receiver_shorthand_block_text(tree, suffix.span).should eq(".is_a?(String).positive?")
   end
 
   it "admits shorthand on either side of logical operators" do

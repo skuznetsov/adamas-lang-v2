@@ -1932,32 +1932,39 @@ follows from this parser slice.
 
 ## Context-independent receiver shorthand and named-call grammar
 
-Status: **VERIFIED within the measured parser, source-ownership, immutable-tree,
-native-refusal and frozen-wire refusal scope.** A parenthesized direct or
-receiver call accepts an adjacent final `&.` block after a source-ordered
-positional or named prefix; nested calls use the same local grammar. Existing
-CallForms and tree shapes are unchanged: shorthand calls are `Call` nodes and
-explicit `do/end` attachment remains `CallWithBlock` plus a separate `Block`.
-No owner grant, enum ordinal, wire kind, native lowering, or binding semantics
-were added.
+Status: **VERIFIED within the measured parser and source-ownership scope.** A
+parenthesized direct or receiver call accepts an adjacent final `&.` block
+after a source-ordered positional or named prefix; nested calls use the same
+local grammar. Existing CallForms and tree shapes are unchanged: shorthand
+calls are `Call` nodes and explicit `do/end` attachment is `CallWithBlock` plus
+a separate `Block`. The composition below adds no CallForm or wire kind and
+retains authenticated declaration owners and binding replay.
 
 Command-style final-`&.` shorthand is **VERIFIED within the measured
-parser, source-ownership, tree-shape, and native-refusal scope**. The parser
-publishes a final `ShorthandBlock` on existing `ImplicitArguments` or
-`ReceiverCommandArguments`, preserving prefix order, receiver/callee ownership,
-and distinct nested implicit receiver placeholders. Coverage includes no-prefix
-and receiver-command forms, nested/chained bodies, grouped prefixes, and a
-command-prefix newline when a value follows. Separated `&`/`.`, trailing or
-missing values, and non-final shorthand remain tree-free refusals. Pin accepts
-an explicit `do` or brace block after `&.` and attaches it within the inner
-shorthand call; this candidate slice returns tree-free `Unsupported` for that
-shape. Candidate owner checks cover file root, nominal body, and a typed Proc
-inside an admitted receiver-free nominal method body; the Pin
-receiver-qualified self-method observation does not widen the independently
-unsupported self-method Proc owner. Native
-refusal tests publish no output for these calls, and V4/V5 projection refuses
-unsupported whole-call shapes. This adds no call-form or wire schema and
-establishes no macro expansion, runtime, or bootstrap claim.
+parser, source-ownership, and tree-shape scope**. The parser publishes a final
+`ShorthandBlock` on existing `ImplicitArguments` or `ReceiverCommandArguments`,
+preserving prefix order, receiver/callee ownership, and distinct nested
+implicit receiver placeholders. Separated `&`/`.`, trailing or missing values,
+and non-final shorthand remain tree-free refusals.
+
+**VERIFIED composition:** An explicit brace or `do/end` block may belong to a
+call inside the shorthand body or to a later suffix call; the same call cannot
+own both blocks. Postfix and type-test composition stays bounded to measured
+receiver forms: direct `&.is_a?(T)` may take a same-line member suffix, but LF
+or CRLF before that suffix remains refused; chained `&.result.is_a?(T)` may
+continue across LF or CRLF. The authenticated expression route preserves the
+nearest-marker receiver, placeholder, and callback-scope checks and reaches
+existing block-binding replay. Shorthand index writes remain refused; this
+adds no general semantic, native, or wire support. Pin observations are in the
+[composition matrix](</opt/mldata_ssd/adamas-v2/receiver-shorthand-composition-pin-20261026-01/stdout.raw>)
+and [IsA line-break matrix](</opt/mldata_ssd/adamas-v2/receiver-shorthand-is-a-linebreak-pin-20261026-01/stdout.raw>);
+[shorthand grammar](../spec/frontend/receiver_shorthand_grammar_spec.cr),
+[shorthand postfix](../spec/frontend/receiver_shorthand_postfix_spec.cr),
+[shorthand block ownership](../spec/frontend/receiver_shorthand_block_ownership_spec.cr),
+[CallWithBlock grammar](../spec/frontend/common_call_block_grammar_spec.cr),
+[CallWithBlock ownership](../spec/frontend/common_call_block_ownership_spec.cr),
+and [brace postfix](../spec/frontend/brace_postfix_expression_spec.cr) specs
+cover the composition and its source/slot/scope boundaries.
 
 **Shorthand index reads — VERIFIED within parser/source-ownership scope.**
 `&.[i]` and `&.[i]?` reuse the authenticated `IndexRead` and `IndexReadSafe`

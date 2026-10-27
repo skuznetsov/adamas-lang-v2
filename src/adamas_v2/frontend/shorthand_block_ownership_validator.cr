@@ -180,6 +180,13 @@ module AdamasV2
                            end
                            return nil unless node.children.any?
                            node.children.first.index.to_i32
+                         when .call_with_block?
+                           unless node.children.size == 2 &&
+                                  @nodes[node.children[0].index.to_i32].kind.call? &&
+                                  @nodes[node.children[1].index.to_i32].kind.block?
+                             return nil
+                           end
+                           node.children.first.index.to_i32
                          when .nil_predicate?, .nilable_cast?, .cast?
                            return nil unless node.children.any?
                            node.children.first.index.to_i32

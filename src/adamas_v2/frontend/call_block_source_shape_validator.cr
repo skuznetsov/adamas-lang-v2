@@ -219,6 +219,7 @@ module AdamasV2
       form = call.call_form
       return false unless form
       return false if call.children.any? { |ref| node_for(ref).kind.block_argument? }
+      return false if call.children.any? { |ref| node_for(ref).kind.shorthand_block? }
 
       if brace_block?(block)
         case form

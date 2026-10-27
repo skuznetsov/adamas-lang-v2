@@ -263,7 +263,8 @@ module AdamasV2
                @revision.byte_at(node.span.start_byte + 1) == '.'.ord.to_u8 &&
                children.first.span.start_byte < children.first.span.end_byte &&
                children.first.kind.in?(SyntaxNodeKind::Call, SyntaxNodeKind::IsAPredicate,
-                 SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast)
+                 SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
+                 SyntaxNodeKind::CallWithBlock)
           raise ArgumentError.new("ShorthandBlock requires one source-owned receiver suffix body and no metadata")
         end
       when .block_argument?

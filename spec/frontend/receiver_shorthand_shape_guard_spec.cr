@@ -46,6 +46,7 @@ private def receiver_shorthand_shape_rehome(
 
   stolen_named_ref : AdamasV2::NodeRef? = nil
   stolen_inner_call_ref : AdamasV2::NodeRef? = nil
+  nested_block_wrapper_ref : AdamasV2::NodeRef? = nil
   outer_marker_start : Int64? = nil
   inner_marker_start : Int64? = nil
   if mutation == :steal_nested_named
@@ -59,21 +60,40 @@ private def receiver_shorthand_shape_rehome(
     first_marker = source.index("&.").not_nil!.to_i64
     outer_marker_start = first_marker
     inner_marker_start = source.index("&.", first_marker.to_i32 + 2).not_nil!.to_i64
+  elsif mutation == :rehome_inner_do_to_command
+    nested_wrapper = tree.nodes.find do |candidate|
+      next false unless candidate.kind.call_with_block? && candidate.children.size == 2
+
+      nested_call = tree.resolve(candidate.children.first)
+      nested_call.kind.call? && nested_call.name == "inspect"
+    end.not_nil!
+    nested_block_wrapper_ref = nested_wrapper.ref
   end
 
   nodes = [] of AdamasV2::SyntaxNode
   refs = {} of Int64 => AdamasV2::NodeRef
+  stolen_block_ref = nil.as(AdamasV2::NodeRef?)
+  mutated_bound_var_count = 0
+  mutation_target_start = source.index("item.positive?").try(&.to_i64)
   rehome_span = ->(span : AdamasV2::SourceSpan?) {
     span.try { |value| AdamasV2::SourceSpan.new(revision, value.start_byte, value.end_byte) }
   }
 
   ordered.each do |node|
     children = node.children.map { |child| refs[child.index] }
+    kind = node.kind
     call_form = node.call_form
     name = node.name
+    name_span = node.name_span
     if mutation == :steal_nested_named && node.ref == stolen_inner_call_ref
       stolen_child = refs[stolen_named_ref.not_nil!.index]
       children.reject! { |child| child == stolen_child }
+    elsif mutation == :rehome_inner_do_to_command && node.ref == nested_block_wrapper_ref
+      # Remove the inner do wrapper so its exact source-owned Block can be
+      # tested against the outer command call as a separate owner.
+      stolen_block_ref = refs[node.children.last.index]
+      refs[node.ref.index] = refs[node.children.first.index]
+      next
     elsif node.ref == target_call
       case mutation
       when :drop_final_block
@@ -188,11 +208,26 @@ private def receiver_shorthand_shape_rehome(
       next
     end
 
+    if mutation == :method_block_bound_var_to_call && node.kind.var? && node.name == "item" &&
+       node.span.start_byte == mutation_target_start
+      receiver_shorthand_shape_text(revision, node.span).should eq("item")
+      kind = AdamasV2::SyntaxNodeKind::Call
+      call_form = AdamasV2::CallForm::Implicit
+      name_span = AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
+      mutated_bound_var_count += 1
+    end
+
     ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
     span = if mutation == :retarget_nested_placeholder && node.kind.implicit_block_receiver? &&
               node.span.start_byte == inner_marker_start.not_nil! + 1
              point = outer_marker_start.not_nil! + 1
              AdamasV2::SourceSpan.new(revision, point, point)
+           elsif mutation == :rehome_inner_do_to_command && node.kind.shorthand_block?
+             body = nodes[children.first.index.to_i32]
+             AdamasV2::SourceSpan.new(revision, node.span.start_byte, body.span.end_byte)
+           elsif mutation == :rehome_inner_do_to_command && node.ref == target_call
+             last_argument = nodes[children.last.index.to_i32]
+             AdamasV2::SourceSpan.new(revision, node.span.start_byte, last_argument.span.end_byte)
            else
              AdamasV2::SourceSpan.new(revision, node.span.start_byte, node.span.end_byte)
            end
@@ -204,13 +239,13 @@ private def receiver_shorthand_shape_rehome(
     end
     nodes << AdamasV2::SyntaxNode.new(
       ref,
-      node.kind,
+      kind,
       span,
       name,
       node.value,
       children,
       call_form,
-      rehome_span.call(node.name_span),
+      rehome_span.call(name_span),
       node.path_is_absolute,
       node.is_struct,
       node.is_abstract,
@@ -221,6 +256,35 @@ private def receiver_shorthand_shape_rehome(
       rehome_span.call(node.header_span)
     )
     refs[node.ref.index] = ref
+
+    if mutation == :rehome_inner_do_to_command && node.ref == target_call
+      block_ref = stolen_block_ref.not_nil!
+      block = nodes[block_ref.index.to_i32]
+      wrapper_ref = AdamasV2::NodeRef.new(arena, nodes.size.to_i64)
+      nodes << AdamasV2::SyntaxNode.new(
+        wrapper_ref,
+        AdamasV2::SyntaxNodeKind::CallWithBlock,
+        AdamasV2::SourceSpan.new(revision, span.start_byte, block.span.end_byte),
+        nil,
+        nil,
+        [ref, block_ref],
+        nil,
+        nil,
+        false,
+        false,
+        false,
+        nil,
+        nil,
+        nil,
+        ([] of AdamasV2::BlockParameterMetadata),
+        nil
+      )
+      refs[node.ref.index] = wrapper_ref
+    end
+  end
+
+  if mutation == :method_block_bound_var_to_call
+    mutated_bound_var_count.should eq(1)
   end
 
   AdamasV2::SyntaxTree.new(revision, arena, refs[tree.root.index], nodes)
@@ -742,5 +806,99 @@ describe "receiver shorthand immutable shape guards" do
     expect_raises(ArgumentError) do
       receiver_shorthand_shape_rehome(tree, source, "nested-marker-retargeted-forgery", outer.ref, :retarget_nested_placeholder)
     end
+  end
+
+  it "authenticates a method-owned explicit block nested under a shorthand body" do
+    source = "class ShorthandNestedMethodOwner\n  def run(values : Values, item : Int32)\n    values.try(&.any? { |item| item.positive? }.to_s)\n    item\n  end\nend\n"
+    result = receiver_shorthand_shape_parse(source, "method-nested-explicit-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    outer = receiver_shorthand_shape_call(
+      tree,
+      source,
+      "values.try(&.any? { |item| item.positive? }.to_s)",
+      AdamasV2::CallForm::ReceiverParenthesizedShorthand
+    )
+    outer_block = tree.resolve(outer.children.last)
+    outer_block.kind.should eq(AdamasV2::SyntaxNodeKind::ShorthandBlock)
+    receiver_shorthand_shape_text(tree.revision, outer_block.span).should eq("&.any? { |item| item.positive? }.to_s")
+    shorthand_body = tree.resolve(outer_block.children.first)
+    shorthand_body.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    shorthand_body.name.should eq("to_s")
+    shorthand_body.call_form.should eq(AdamasV2::CallForm::Receiver)
+
+    inner = tree.resolve(shorthand_body.children.first)
+    inner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    attached = tree.resolve(inner.children.first)
+    attached.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    attached.name.should eq("any?")
+    attached.call_form.should eq(AdamasV2::CallForm::Receiver)
+    explicit_block = tree.resolve(inner.children.last)
+    explicit_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    explicit_block.block_parameters.map(&.name).should eq(["item"])
+    explicit_block.block_parameters.size.should eq(1)
+    receiver_shorthand_shape_text(tree.revision, explicit_block.block_parameters.first.name_span).should eq("item")
+    placeholder = tree.resolve(attached.children.first)
+    placeholder.kind.should eq(AdamasV2::SyntaxNodeKind::ImplicitBlockReceiver)
+    marker = source.index("&.").not_nil!.to_i64
+    placeholder.span.start_byte.should eq(marker + 1)
+    placeholder.span.end_byte.should eq(marker + 1)
+
+    item_reads = tree.nodes.select { |node| node.kind.var? && node.name == "item" }.sort_by(&.span.start_byte)
+    item_reads.size.should eq(2)
+    item_reads.map { |node| receiver_shorthand_shape_text(tree.revision, node.span) }.should eq(["item", "item"])
+    inner_item_start = source.index("item.positive?").not_nil!.to_i64
+    item_reads.first.span.start_byte.should eq(inner_item_start)
+    outer_item_start = source.rindex("item\n").not_nil!.to_i64
+    item_reads.last.span.start_byte.should eq(outer_item_start)
+
+    receiver_shorthand_shape_rehome(tree, source, "method-nested-explicit-block-control", outer.ref)
+    error = expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(
+        tree,
+        source,
+        "method-nested-explicit-block-bound-local-forgery",
+        outer.ref,
+        :method_block_bound_var_to_call
+      )
+    end
+    error.message.should eq("MethodBody brace CallWithBlock binding: implicit Call for bound local item must be a Var")
+  end
+
+  it "rejects rehoming a shorthand-body do block onto its command call" do
+    source = "class SameCallShorthandBlockOwner\n  def run(io : IO)\n    join io, \", \", &.inspect(io) do |value|\n      value\n    end\n  end\nend\n"
+    result = receiver_shorthand_shape_parse(source, "same-call-shorthand-and-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    outer = tree.nodes.find do |node|
+      node.kind.call? && node.name == "join" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        node.children.last?.try { |ref| tree.resolve(ref).kind.shorthand_block? } == true
+    end.not_nil!
+    receiver_shorthand_shape_text(tree.revision, outer.span).should contain("join io, \", \", &.inspect(io)")
+
+    nested = tree.nodes.find do |node|
+      next false unless node.kind.call_with_block? && node.children.size == 2
+
+      call = tree.resolve(node.children.first)
+      call.kind.call? && call.name == "inspect"
+    end.not_nil!
+    inner_block = tree.resolve(nested.children.last)
+    inner_block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    inner_block.block_parameters.map(&.name).should eq(["value"])
+    receiver_shorthand_shape_text(tree.revision, inner_block.block_parameters.first.name_span).should eq("value")
+
+    receiver_shorthand_shape_rehome(tree, source, "same-call-shorthand-and-do-control", outer.ref)
+    error = expect_raises(ArgumentError) do
+      receiver_shorthand_shape_rehome(
+        tree,
+        source,
+        "same-call-shorthand-and-do-forgery",
+        outer.ref,
+        :rehome_inner_do_to_command
+      )
+    end
+    error.message.should_not be_nil
+    error.message.not_nil!.should contain("CallWithBlock")
   end
 end
