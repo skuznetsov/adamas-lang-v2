@@ -51,31 +51,15 @@ module AdamasV2
           skip_header_spacing
         end
 
-        token = @session.raw_item_at(0)
-        name_token = token.as?(ParseToken)
-        if name_token && name_token.kind.pipe? && after_comma && !parameters.empty?
-          ending = name_token.span
+        item = @session.raw_item_at(0)
+        token = item.as?(ParseToken)
+        if token && token.kind.pipe? && after_comma && !parameters.empty?
+          ending = token.span
           @session.advance_raw(1)
           return {parameters, @session.source_span(start_byte, ending.end_byte)}
         end
-        unless name_token && (name_token.kind.underscore? || ContextualNameGrammar.simple_local_block_parameter_token?(name_token.kind, name_token.value))
-          span = token.try(&.span) || @session.eof_span
-          @session.unsupported(span, "call-block header requires a simple identifier parameter")
-        end
-
-        name = name_token.value
-        unless valid_parameter_name?(name)
-          @session.unsupported(name_token.span, "call-block parameter name is outside the simple identifier slice")
-        end
-        parameter = BlockParameterMetadata.new(name, name_token.span)
-        unless parameter.discard?
-          if seen.includes?(name)
-            @session.unsupported(name_token.span, "duplicate call-block parameter name")
-          end
-          seen << name
-        end
+        parameter = parse_parameter(seen)
         parameters << parameter
-        @session.advance_raw(1)
         after_comma = false
 
         skip_header_spacing
@@ -95,6 +79,95 @@ module AdamasV2
         else
           @session.unsupported(delimiter.span, "expected ',' or '|' in call-block parameter header")
         end
+      end
+    end
+
+    private def parse_parameter(seen : Set(String)) : BlockParameterMetadata
+      item = @session.raw_item_at(0)
+      token = item.as?(ParseToken)
+      if token && token.kind.left_paren?
+        return parse_tuple_parameter(token, seen)
+      end
+
+      unless token && (token.kind.underscore? || ContextualNameGrammar.simple_local_block_parameter_token?(token.kind, token.value))
+        @session.unsupported(item.try(&.span) || @session.eof_span, "call-block header requires a simple identifier or parenthesized tuple parameter")
+      end
+
+      name = token.value
+      unless valid_parameter_name?(name)
+        @session.unsupported(token.span, "call-block parameter name is outside the simple identifier slice")
+      end
+      parameter = BlockParameterMetadata.new(name, token.span)
+      unless parameter.discard?
+        if seen.includes?(name)
+          @session.unsupported(token.span, "duplicate call-block parameter name")
+        end
+        seen << name
+      end
+      @session.advance_raw(1)
+      parameter
+    end
+
+    private def parse_tuple_parameter(opening : ParseToken, seen : Set(String)) : BlockParameterMetadata
+      @session.with_nesting(opening.span, "call-block tuple parameter") do
+        @session.advance_raw(1)
+        children = [] of BlockParameterMetadata
+        skip_tuple_prefix_spacing
+
+        first = @session.raw_item_at(0)
+        first_token = first.as?(ParseToken)
+        if first_token && first_token.kind.right_paren?
+          @session.unsupported(first_token.span, "empty call-block tuple parameters are outside the admitted grammar")
+        end
+
+        loop do
+          children << parse_parameter(seen)
+          skip_header_spacing
+          delimiter_item = @session.raw_item_at(0)
+          delimiter = delimiter_item.as?(ParseToken)
+          unless delimiter
+            @session.unsupported(delimiter_item.try(&.span) || @session.eof_span, "call-block tuple parameter requires ',' or ')'")
+          end
+
+          if delimiter.kind.right_paren?
+            @session.advance_raw(1)
+            return BlockParameterMetadata.tuple(
+              @session.source_span(opening.span.start_byte, delimiter.span.end_byte),
+              children
+            )
+          elsif delimiter.kind.comma?
+            @session.advance_raw(1)
+            skip_tuple_prefix_spacing
+            next_item = @session.raw_item_at(0)
+            next_token = next_item.as?(ParseToken)
+            if next_token && next_token.kind.right_paren?
+              @session.advance_raw(1)
+              return BlockParameterMetadata.tuple(
+                @session.source_span(opening.span.start_byte, next_token.span.end_byte),
+                children
+              )
+            end
+          else
+            @session.unsupported(delimiter.span, "expected ',' or ')' in call-block tuple parameter")
+          end
+        end
+      end
+    end
+
+    # Pin admits line comments/newlines after a tuple opener and comma. Keep
+    # comments out of the parameter token itself and require their terminating
+    # newline before looking for the next recursive element.
+    private def skip_tuple_prefix_spacing : Nil
+      loop do
+        skip_header_spacing
+        comment = @session.raw_item_at(0).as?(ParseTrivia)
+        break unless comment && comment.kind.comment?
+        @session.advance_raw(1)
+        newline = @session.raw_item_at(0).as?(ParseTrivia)
+        unless newline && newline.kind.newline?
+          @session.unsupported(comment.span, "call-block tuple comment must be followed by a newline")
+        end
+        @session.advance_raw(1)
       end
     end
 

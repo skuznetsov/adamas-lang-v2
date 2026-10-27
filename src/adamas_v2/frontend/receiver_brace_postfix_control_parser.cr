@@ -70,7 +70,7 @@ module AdamasV2
       @session.consume_item
       @session.with_nesting(opening.span, "postfix receiver brace condition") do
         parameter_metadata, header_span = @parameters.parse_after_brace
-        unless parameter_metadata.size == 1 && header_span
+        unless parameter_metadata.size == 1 && !parameter_metadata[0].tuple? && header_span
           @session.unsupported(opening.span, "postfix brace condition requires one simple identifier parameter")
         end
 

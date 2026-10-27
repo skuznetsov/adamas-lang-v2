@@ -249,9 +249,7 @@ module AdamasV2
       @float_literal : FloatLiteralPayload? = nil,
     )
       @children = children.dup
-      @block_parameters = block_parameters.map do |parameter|
-        BlockParameterMetadata.new(parameter.name, parameter.name_span)
-      end
+      @block_parameters = block_parameters.map(&.deep_copy)
     end
 
     def children : Array(NodeRef)
@@ -263,7 +261,7 @@ module AdamasV2
     end
 
     def block_parameters : Array(BlockParameterMetadata)
-      @block_parameters.map { |parameter| BlockParameterMetadata.new(parameter.name, parameter.name_span) }
+      @block_parameters.map(&.deep_copy)
     end
 
     def receiver_call_block_owner? : Bool

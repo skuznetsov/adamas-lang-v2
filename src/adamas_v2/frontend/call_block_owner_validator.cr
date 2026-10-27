@@ -118,7 +118,7 @@ module AdamasV2
           method_routes[index] = true
           names = parameter_names[method_index]? || Set(String).new
           block.block_parameters.each do |parameter|
-            names << parameter.name unless parameter.discard?
+            parameter.named_leaves.each { |leaf| names << leaf.name }
           end
           parameter_names[method_index] = names
         elsif call.call_form.try(&.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)) == true

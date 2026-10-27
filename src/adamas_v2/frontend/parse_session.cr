@@ -900,7 +900,9 @@ module AdamasV2
       outer_bindings = @bindings
       @bindings = @bindings.dup
       parameters.each do |parameter|
-        @bindings[parameter.name] = ParseBindingState::Bound unless parameter.discard?
+        parameter.named_leaves.each do |leaf|
+          @bindings[leaf.name] = ParseBindingState::Bound
+        end
       end
       @call_block_depth += 1
       @call_block_body_opening_starts << body_opening_start_byte

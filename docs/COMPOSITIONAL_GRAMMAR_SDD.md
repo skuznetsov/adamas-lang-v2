@@ -2883,3 +2883,28 @@ the [functional spec](../spec/frontend/case_pattern_discard_spec.cr), the
 [ownership spec](../spec/frontend/case_pattern_ownership_spec.cr), and the
 [Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27) for the
 current suite and capture result.
+
+## Recursive parenthesized block formals
+
+**Status: VERIFIED within pinned parser, ownership, regression-suite, and
+parse-only capture scope.** The shared brace and `do/end` block-formal grammar
+admits recursive parenthesized unpacking. Each formal is represented by one
+recursive tagged `BlockParameterMetadata` tree; named bindings are derived
+from named leaves, while `_` is nonbinding. Do not cache a flattened name list
+or reuse Case `TuplePattern`.
+
+The [Pin AST receipt](</opt/mldata_ssd/adamas-v2/block-param-destructure-oracle-20261027-02/ast_fields.stdout.raw>) covers simple and nested groups, nonbinding `_`, one-element groups, nested trailing commas, LF/comments after `(`, and LF before a comma or `)`. Duplicate named leaves across the full tree and empty groups reject. Splat, typed, and default formals remain unsupported.
+
+Authenticate the complete pipe header and each group's and leaf's exact span,
+delimiter, order, and source gaps before binding names. Preserve existing block
+scope creation, captures, and restoration; keep recursion within the parser's
+existing resource budget.
+
+Frozen V4/V5 projections reject the whole tree when unpack metadata is
+present, before reading leaf fields or serializing. Native and HIR execution
+remain unsupported. See the [functional spec](../spec/frontend/block_parameter_destructure_spec.cr),
+[ownership spec](../spec/frontend/block_parameter_destructure_ownership_spec.cr),
+[projection spec](../spec/frontend/block_parameter_destructure_projection_spec.cr),
+and [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
+Full-suite and capture results belong in the Bootstrap section. Rollback removes
+unpack parsing, metadata ownership, and binding changes together.

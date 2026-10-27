@@ -410,7 +410,6 @@ describe "call-attached do-block parameters" do
       {"suffix", "class Bad\n def run\n  @values.each do |item? |\n   1\n  end\n end\nend\n"},
       {"typed", "class Bad\n def run\n  @values.each do |item : Int32|\n   1\n  end\n end\nend\n"},
       {"splat", "class Bad\n def run\n  @values.each do |*items|\n   1\n  end\n end\nend\n"},
-      {"unpack", "class Bad\n def run\n  @values.each do |(item, other)|\n   1\n  end\n end\nend\n"},
       {"unterminated", "class Bad\n def run\n  @values.each do |item\n   1\n  end\n end\nend\n"},
     ].each do |label, source|
       block_parameter_unsupported!(source, "invalid-header-#{label}")

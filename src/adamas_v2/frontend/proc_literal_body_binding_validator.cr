@@ -530,7 +530,9 @@ module AdamasV2
           @bindings = @bindings.dup
           begin
             block.block_parameters.each do |parameter|
-              @bindings[parameter.name] = ProcLiteralBindingState::Bound unless parameter.discard?
+              parameter.named_leaves.each do |leaf|
+                @bindings[leaf.name] = ProcLiteralBindingState::Bound
+              end
             end
             block.children.each { |child| walk_source(node_for(child)) }
           ensure
@@ -831,9 +833,9 @@ module AdamasV2
       outer = @bindings
       @bindings = @bindings.dup
       block.block_parameters.each do |parameter|
-        next if parameter.discard?
-        name = parameter.name
-        @bindings[name] = ProcLiteralBindingState::Bound
+        parameter.named_leaves.each do |leaf|
+          @bindings[leaf.name] = ProcLiteralBindingState::Bound
+        end
       end
       begin
         block.children.each { |child| walk_proc_statement(node_for(child), diagnostic_prefix) }

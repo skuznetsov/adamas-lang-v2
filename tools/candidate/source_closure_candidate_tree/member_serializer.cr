@@ -177,6 +177,10 @@ module CandidateSourceClosureTree
     # derived from AdamasV2::SyntaxNodeKind, whose live enum is allowed to
     # grow for v5.
     private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
+      if tree.nodes.any? { |node| node.block_parameters.any?(&.contains_tuple?) }
+        raise ProjectionRejected.new("recursive block parameter metadata is outside frozen V4/V5 projection")
+      end
+
       has_command_shorthand = tree.nodes.any? do |node|
         form = node.call_form
         node.kind.call? && form.try(&.in?(AdamasV2::CallForm::ImplicitArguments,

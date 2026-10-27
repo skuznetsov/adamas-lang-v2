@@ -1,21 +1,86 @@
 module AdamasV2
-  # Source-owned metadata for a named or discard formal in a do/brace header.
-  # Strings are copied on ingress and egress because Crystal String#dup is self.
+  # Recursive, source-owned metadata for a do/brace block formal. A named or
+  # discard leaf keeps the original flat accessors; tuple groups own only their
+  # delimiters and ordered child metadata. Strings are copied on ingress and
+  # egress because Crystal String#dup is self.
   class BlockParameterMetadata
-    getter name_span : SourceSpan
-
-    @name : String
+    @name : String?
+    @name_span : SourceSpan?
+    @source_span : SourceSpan?
+    @children : Array(BlockParameterMetadata)
 
     def initialize(name : String, @name_span : SourceSpan)
       @name = String.new(name.to_slice)
+      @source_span = nil
+      @children = [] of BlockParameterMetadata
+    end
+
+    private def initialize(@source_span : SourceSpan, children : Array(BlockParameterMetadata))
+      @name = nil
+      @name_span = nil
+      @children = children.dup
+    end
+
+    def self.tuple(source_span : SourceSpan, children : Array(BlockParameterMetadata)) : BlockParameterMetadata
+      new(source_span, children)
     end
 
     def name : String
-      String.new(@name.to_slice)
+      value = @name || raise ArgumentError.new("tuple block parameter has no leaf name")
+      String.new(value.to_slice)
+    end
+
+    def name_span : SourceSpan
+      @name_span || raise ArgumentError.new("tuple block parameter has no leaf name span")
+    end
+
+    def tuple? : Bool
+      @source_span != nil
+    end
+
+    def source_span : SourceSpan
+      @source_span || name_span
+    end
+
+    def children : Array(BlockParameterMetadata)
+      @children.dup
     end
 
     def discard? : Bool
-      @name == "_"
+      !tuple? && @name == "_"
+    end
+
+    # A derived traversal keeps recursive metadata as the only binding source.
+    # Discards remain leaves but never appear in the returned binding list.
+    def named_leaves : Array(BlockParameterMetadata)
+      result = [] of BlockParameterMetadata
+      pending = [self]
+      until pending.empty?
+        parameter = pending.pop
+        if parameter.tuple?
+          children = parameter.children
+          index = children.size - 1
+          while index >= 0
+            pending << children[index]
+            index -= 1
+          end
+        elsif !parameter.discard?
+          result << parameter
+        end
+      end
+      result
+    end
+
+    def contains_tuple? : Bool
+      tuple? || @children.any?(&.contains_tuple?)
+    end
+
+    def deep_copy : BlockParameterMetadata
+      if tuple?
+        BlockParameterMetadata.tuple(source_span, @children)
+      else
+        BlockParameterMetadata.new(name, name_span)
+      end
     end
   end
 
@@ -52,35 +117,7 @@ module AdamasV2
                           code_token_matches?(header.end_byte - 1, header.end_byte, "|")
 
       names = Set(String).new
-      cursor = header.start_byte + 1
-      parameters.each_with_index do |parameter, index|
-        name = parameter.name
-        name_span = parameter.name_span
-        return false unless block_parameter_name_valid?(parameter) &&
-                            (parameter.discard? || !names.includes?(name)) &&
-                            name_span.start_byte >= cursor && name_span.end_byte > name_span.start_byte &&
-                            name_span.end_byte <= header.end_byte - 1 &&
-                            (index == 0 ? skip_header_whitespace(cursor, name_span.start_byte) : skip_header_gap_after_comma(cursor, name_span.start_byte)) == name_span.start_byte &&
-                            code_token_matches?(name_span.start_byte, name_span.end_byte, name) &&
-                            @lexical_facts.code_token_at(name_span.start_byte, name_span.end_byte).try(&.identifier) == true &&
-                            @layout.span_matches?(name_span, name)
-        names << name unless parameter.discard?
-        cursor = name_span.end_byte
-
-        comma = skip_header_whitespace(cursor, header.end_byte - 1)
-        next_parameter = index < parameters.size - 1
-        trailing_comma = comma && comma < header.end_byte - 1 && code_token_matches?(comma, comma + 1, ",")
-        if next_parameter
-          return false unless trailing_comma
-          cursor = comma.not_nil! + 1
-        elsif trailing_comma
-          cursor = comma.not_nil! + 1
-          return false unless skip_header_gap_after_comma(cursor, header.end_byte - 1) == header.end_byte - 1
-        else
-          return false unless comma == header.end_byte - 1
-        end
-      end
-      true
+      valid_parameter_list?(parameters, header.start_byte + 1, header.end_byte - 1, names, initial_gap_allows_comments: false)
     end
 
     private def code_token_matches?(start_byte : Int64, end_byte : Int64, text : String) : Bool
@@ -113,9 +150,9 @@ module AdamasV2
       cursor
     end
 
-    # Pin admits repeated comment/newline trivia after a parameter comma.
-    # Keep that exception scoped to this delimiter gap so comment text cannot
-    # supply a parameter token.
+    # Pin admits repeated comment/newline trivia after a block-header comma,
+    # and after a tuple opener or comma. Keep it scoped to delimiter gaps so
+    # comment text cannot supply a parameter token.
     private def skip_header_gap_after_comma(start_byte : Int64, end_byte : Int64) : Int64?
       cursor = skip_header_whitespace(start_byte, end_byte)
       return nil unless cursor
@@ -154,6 +191,66 @@ module AdamasV2
       end
       return nil unless valid
       cursor
+    end
+
+    private def valid_parameter_list?(
+      parameters : Array(BlockParameterMetadata),
+      list_start : Int64,
+      list_end : Int64,
+      names : Set(String),
+      initial_gap_allows_comments : Bool,
+    ) : Bool
+      return false if parameters.empty?
+      cursor = list_start
+
+      parameters.each_with_index do |parameter, index|
+        span = parameter.source_span
+        gap = if index == 0 && !initial_gap_allows_comments
+                skip_header_whitespace(cursor, span.start_byte)
+              else
+                skip_header_gap_after_comma(cursor, span.start_byte)
+              end
+        return false unless gap == span.start_byte && span.start_byte >= cursor && span.end_byte > span.start_byte && span.end_byte <= list_end
+        return false unless valid_parameter?(parameter, names)
+        cursor = span.end_byte
+
+        separator = skip_header_whitespace(cursor, list_end)
+        has_more = index < parameters.size - 1
+        comma = separator && separator < list_end && code_token_matches?(separator, separator + 1, ",")
+        if has_more
+          return false unless comma
+          cursor = separator.not_nil! + 1
+        elsif comma
+          cursor = separator.not_nil! + 1
+          trailing_gap = skip_header_gap_after_comma(cursor, list_end)
+          return false unless trailing_gap == list_end
+        else
+          return false unless separator == list_end
+        end
+      end
+      true
+    end
+
+    private def valid_parameter?(parameter : BlockParameterMetadata, names : Set(String)) : Bool
+      if parameter.tuple?
+        span = parameter.source_span
+        close_start = span.end_byte - 1
+        return false unless span.end_byte - span.start_byte >= 2 &&
+                            code_token_matches?(span.start_byte, span.start_byte + 1, "(") &&
+                            code_token_matches?(close_start, close_start + 1, ")")
+        return valid_parameter_list?(parameter.children, span.start_byte + 1, close_start, names, initial_gap_allows_comments: true)
+      end
+
+      name = parameter.name
+      name_span = parameter.name_span
+      return false unless parameter.children.empty? && block_parameter_name_valid?(parameter) &&
+                          (parameter.discard? || !names.includes?(name)) &&
+                          name_span.end_byte > name_span.start_byte &&
+                          code_token_matches?(name_span.start_byte, name_span.end_byte, name) &&
+                          @lexical_facts.code_token_at(name_span.start_byte, name_span.end_byte).try(&.identifier) == true &&
+                          @layout.span_matches?(name_span, name)
+      names << name unless parameter.discard?
+      true
     end
 
     private def block_parameter_name_valid?(parameter : BlockParameterMetadata) : Bool

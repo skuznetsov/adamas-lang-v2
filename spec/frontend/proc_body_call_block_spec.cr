@@ -827,11 +827,24 @@ describe "brace call blocks in typed Proc bodies" do
     tree.nodes.any? { |node| node.kind.call? && node.name == "_" }.should be_false
   end
 
-  it "keeps a destructured brace-block parameter tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.try { |(left, right)| left } }",
-      "destructured-block-parameter"
-    )
+  it "binds a destructured brace-block parameter inside a Proc and retains captured parameters" do
+    source = "->(seed : Int32) { receiver.try { |(left, right)| seed; left } }"
+    result, tree, body = proc_body_call_block_complete!(source, "destructured-proc-block-parameter")
+
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.size.should eq(1)
+    block.block_parameters.first.tuple?.should be_true
+    block.block_parameters.first.named_leaves.map(&.name).should eq(["left", "right"])
+
+    captured = tree.nodes.find { |node| node.kind.var? && node.name == "seed" }.not_nil!
+    captured.name.should eq("seed")
+    proc_body_call_block_text(result, captured.span).should eq("seed")
+    destructured = tree.nodes.find { |node| node.kind.var? && node.name == "left" }.not_nil!
+    destructured.name.should eq("left")
+    proc_body_call_block_text(result, destructured.span).should eq("left")
   end
 
   it "admits a named argument and captured Proc value beside a brace block" do

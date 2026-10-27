@@ -32,7 +32,7 @@ module AdamasV2
         node.header_span.try(&.validate_for!(@revision))
         node.multi_assignment_layout.try(&.assignment_span.validate_for!(@revision))
         node.external_parameter_name.try(&.span.validate_for!(@revision))
-        node.block_parameters.each { |parameter| parameter.name_span.validate_for!(@revision) }
+        node.block_parameters.each { |parameter| validate_block_parameter_spans!(parameter) }
         raise ArgumentError.new("syntax node ref index must match its arena slot") unless node.ref.index == index.to_i64
         if !node.kind.block? && !node.block_parameters.empty?
           raise ArgumentError.new("only Block nodes may carry block-parameter metadata")
@@ -1027,6 +1027,15 @@ module AdamasV2
     private def receiver_bearing_method?(node : SyntaxNode) : Bool
       first = node.children.first?
       first ? @nodes[first.index.to_i32].kind.method_self_receiver? : false
+    end
+
+    private def validate_block_parameter_spans!(parameter : BlockParameterMetadata) : Nil
+      if parameter.tuple?
+        parameter.source_span.validate_for!(@revision)
+        parameter.children.each { |child| validate_block_parameter_spans!(child) }
+      else
+        parameter.name_span.validate_for!(@revision)
+      end
     end
   end
 end
