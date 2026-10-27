@@ -79,6 +79,7 @@ module AdamasV2
     @opening_ancestor_jumps : Array(Array(Int32))
     @macro_definition_spans : Array(Tuple(Int64, Int64))
     @macro_expression_spans : Array(Tuple(Int64, Int64))
+    @macro_signature_star_names : Hash(Tuple(Int32, Int32), Tuple(Int32, Int32))
     @complete : Bool
 
     def initialize(revision : SourceRevision, macro_nodes : Array(SyntaxNode)? = nil)
@@ -90,6 +91,7 @@ module AdamasV2
       @opening_ancestor_jumps = [] of Array(Int32)
       @macro_definition_spans = [] of Tuple(Int64, Int64)
       @macro_expression_spans = [] of Tuple(Int64, Int64)
+      @macro_signature_star_names = {} of Tuple(Int32, Int32) => Tuple(Int32, Int32)
       @complete = false
       return unless revision.valid_utf8?
       macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
@@ -181,6 +183,7 @@ module AdamasV2
       @opening_ancestor_jumps.clear
       @macro_definition_spans.clear
       @macro_expression_spans.clear
+      @macro_signature_star_names.clear
       @complete = false
     end
 
@@ -228,7 +231,7 @@ module AdamasV2
       name = signature.name
       name_span = signature.name_span
       return false unless name && !name.empty? && name_span && signature.span.start_byte == name_span.not_nil!.start_byte
-      name_token = consume_header_token(cursor, context)
+      name_token = consume_header_token(cursor, context, allow_newlines: true)
       return false unless name_token && name_token.event_kind.token? && name_token.token_value == name &&
                           name_token.start_byte.to_i64 == name_span.not_nil!.start_byte &&
                           name_token.finish_byte.to_i64 == name_span.not_nil!.end_byte
@@ -261,13 +264,17 @@ module AdamasV2
       actual_end.not_nil! == {macro_end.start_byte, macro_end.end_byte} && body.span.end_byte == macro_end.start_byte
     end
 
-    private def consume_header_token(cursor : LexScanCursor, context : LexScanContext) : LexScanCandidate?
+    private def consume_header_token(
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      allow_newlines : Bool = false,
+    ) : LexScanCandidate?
       loop do
         before_candidate = cursor.checkpoint
         candidate = cursor.consume(context)
         return nil unless candidate
         if candidate.event_kind.trivia?
-          if candidate.trivia_kind.try(&.newline?) == true
+          if !allow_newlines && candidate.trivia_kind.try(&.newline?) == true
             cursor.restore(before_candidate)
             return nil
           end
@@ -284,12 +291,76 @@ module AdamasV2
     ) : Int32?
       return nil unless opening.token_kind.try(&.left_paren?) == true
       stack = [LexTokenKind::LeftParen]
+      interpolation_depth = 0
+      formal_start = true
+      pending_splat_start : Tuple(Int32, Int32)? = nil
+      pending_splat_name_span : Tuple(Int32, Int32)? = nil
       while candidate = cursor.consume(context)
-        next if candidate.event_kind.trivia? || candidate.event_kind.string_open? || candidate.event_kind.string_text? ||
-                candidate.event_kind.string_close? || candidate.event_kind.interpolation_open? || candidate.event_kind.interpolation_close?
+        if candidate.event_kind.interpolation_open?
+          if interpolation_depth == 0 && stack.size == 1
+            pending_splat_start = nil
+            pending_splat_name_span = nil
+            formal_start = false
+          end
+          interpolation_depth += 1
+          next
+        elsif candidate.event_kind.interpolation_close?
+          return nil if interpolation_depth == 0
+          interpolation_depth -= 1
+          next
+        end
+
+        if candidate.event_kind.string_open?
+          if interpolation_depth == 0 && stack.size == 1
+            pending_splat_start = nil
+            pending_splat_name_span = nil
+            formal_start = false
+          end
+          next
+        end
+        next if candidate.event_kind.trivia? || candidate.event_kind.string_text? || candidate.event_kind.string_close?
         return nil unless candidate.event_kind.token?
         kind = candidate.token_kind || return nil
         return nil if macro_marker_kind?(kind)
+
+        at_formal_level = stack.size == 1 && interpolation_depth == 0
+        signature_close = at_formal_level && kind.right_paren?
+        if at_formal_level
+          if star_start = pending_splat_start
+            if name_span = pending_splat_name_span
+              if kind.comma?
+                @macro_signature_star_names[star_start] = name_span
+                pending_splat_start = nil
+                pending_splat_name_span = nil
+                formal_start = true
+              elsif signature_close
+                @macro_signature_star_names[star_start] = name_span
+                pending_splat_start = nil
+                pending_splat_name_span = nil
+              else
+                pending_splat_start = nil
+                pending_splat_name_span = nil
+                formal_start = false
+              end
+            elsif ContextualNameGrammar.parameter_name?(kind, candidate.token_value || "")
+              pending_splat_name_span = {candidate.start_byte, candidate.finish_byte}
+              formal_start = false
+            else
+              pending_splat_start = nil
+              pending_splat_name_span = nil
+              formal_start = kind.comma?
+            end
+          elsif kind.comma?
+            formal_start = true
+          elsif formal_start && kind.star? && candidate.finish_byte - candidate.start_byte == 1
+            pending_splat_start = {candidate.start_byte, candidate.finish_byte}
+            pending_splat_name_span = nil
+            formal_start = false
+          else
+            formal_start = false
+          end
+        end
+
         if kind.left_paren? || kind.left_bracket? || kind.left_brace?
           stack << kind
         elsif kind.right_paren? || kind.right_bracket? || kind.right_brace?
@@ -527,6 +598,24 @@ module AdamasV2
       return nil if start_byte > Int32::MAX || end_byte > Int32::MAX
 
       @marker_kinds[{start_byte.to_i32, end_byte.to_i32}]?
+    end
+
+    # Macro declarations are opaque atoms in ordinary code-token facts. Bind
+    # each exact single-star span to its full scanner-emitted name token so a
+    # forged source span cannot borrow only a prefix of a longer identifier.
+    def signature_star_token_at?(
+      start_byte : Int64,
+      end_byte : Int64,
+      name_start_byte : Int64,
+      name_end_byte : Int64,
+    ) : Bool
+      return false unless @complete && start_byte >= 0 && end_byte > start_byte &&
+                          name_start_byte >= 0 && name_end_byte > name_start_byte
+      return false if start_byte > Int32::MAX || end_byte > Int32::MAX ||
+                      name_start_byte > Int32::MAX || name_end_byte > Int32::MAX
+
+      @macro_signature_star_names[{start_byte.to_i32, end_byte.to_i32}]? ==
+        {name_start_byte.to_i32, name_end_byte.to_i32}
     end
 
     def matching_macro_pair?(

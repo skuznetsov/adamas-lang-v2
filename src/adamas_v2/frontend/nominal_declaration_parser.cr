@@ -83,9 +83,10 @@ module AdamasV2
         )
       end
 
-      if declaration.kind.keyword? && declaration.value == "def"
+      if declaration.kind.keyword? && declaration.value.in?("def", "macro")
         unless context.top_level? || context.nominal_body?
-          @session.unsupported(keyword.span, "visible method wrappers are supported only at the root or in nominal bodies")
+          reason = declaration.value == "def" ? "visible method wrappers are supported only at the root or in nominal bodies" : "visible macro declarations are supported only at the root or in nominal bodies"
+          @session.unsupported(keyword.span, reason)
         end
         return @members.parse_visibility_modifier(
           keyword,

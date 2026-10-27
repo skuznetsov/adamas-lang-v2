@@ -138,6 +138,7 @@ module AdamasV2
       when SyntaxNodeKind::TypeOf
         @typeof_source_validator.validate!(node, input.children, facts)
       when SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
+           SyntaxNodeKind::MacroSplatParameter,
            SyntaxNodeKind::MacroTemplateBody, SyntaxNodeKind::MacroTemplateText,
            SyntaxNodeKind::MacroTemplateOutput, SyntaxNodeKind::MacroTemplateExpression,
            SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateFor,

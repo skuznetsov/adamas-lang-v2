@@ -31,6 +31,16 @@ module AdamasV2
       index.complete? && index.token_at(start_byte, end_byte) == expected_kind
     end
 
+    def valid_macro_signature_star_token?(
+      start_byte : Int64,
+      end_byte : Int64,
+      name_start_byte : Int64,
+      name_end_byte : Int64,
+    ) : Bool
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
+      index.signature_star_token_at?(start_byte, end_byte, name_start_byte, name_end_byte)
+    end
+
     def valid_macro_marker_pair?(
       open_start : Int64,
       open_end : Int64,

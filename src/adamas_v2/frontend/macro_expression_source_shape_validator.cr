@@ -31,8 +31,10 @@ module AdamasV2
     # projection; source framing and marker ownership are checked by the
     # existing macro ownership pass after every node shape is known.
     def validate_template!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      unless no_template_metadata?(node, allow_name: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateFor),
-               allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateFor),
+      unless no_template_metadata?(node, allow_name: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
+               SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor),
+               allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
+                 SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateFor),
                allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateFor))
         raise ArgumentError.new("macro syntax nodes cannot carry unrelated metadata")
       end
@@ -49,13 +51,14 @@ module AdamasV2
       when SyntaxNodeKind::MacroSignature
         name = node.name
         name_span = node.name_span
-        unless name && !name.empty? && name_span && children.all?(&.kind.macro_parameter?) &&
-               node.children.size == children.size && node.span.start_byte == name_span.not_nil!.start_byte &&
+        unless name && !name.empty? && name_span && node.children.size == children.size &&
+               valid_macro_signature_parameters?(children, name_span.not_nil!) &&
+               node.span.start_byte == name_span.not_nil!.start_byte &&
                node.span.end_byte >= name_span.not_nil!.end_byte &&
-               children.all? { |child| child.span.start_byte >= name_span.not_nil!.end_byte && child.span.end_byte <= node.span.end_byte }
+               children.all? { |child| child.span.end_byte <= node.span.end_byte }
           # The framing pass authenticates the signature endpoint as either
           # the name token or the actual matching parenthesis.
-          raise ArgumentError.new("MacroSignature requires a name and ordered named parameters")
+          raise ArgumentError.new("MacroSignature requires a name and ordered ordinary or named-splat parameters")
         end
       when SyntaxNodeKind::MacroParameter
         name = node.name
@@ -65,6 +68,14 @@ module AdamasV2
                (children.empty? ? node.span.end_byte == name_span.not_nil!.end_byte : SyntaxNodeExpressionValidator.ordinary_expression_kind?(children.first.kind) &&
                children.first.span.start_byte >= name_span.not_nil!.end_byte && children.first.span.end_byte == node.span.end_byte)
           raise ArgumentError.new("MacroParameter requires a name and optional source-owned default expression")
+        end
+      when SyntaxNodeKind::MacroSplatParameter
+        name = node.name
+        name_span = node.name_span
+        unless name && !name.empty? && name_span && children.empty? && node.children.empty? &&
+               node.span.end_byte == name_span.not_nil!.end_byte &&
+               valid_macro_splat_parameter_source?(node, name_span.not_nil!, name)
+          raise ArgumentError.new("MacroSplatParameter requires one source-authenticated named splat without a default")
         end
       when SyntaxNodeKind::MacroTemplateBody
         template_children = children.all? do |child|
@@ -124,6 +135,29 @@ module AdamasV2
       else
         raise ArgumentError.new("unknown macro template syntax node kind")
       end
+    end
+
+    private def valid_macro_signature_parameters?(children : Array(SyntaxNode), name_span : SourceSpan) : Bool
+      previous_end = name_span.end_byte
+      splat_seen = false
+      children.each do |child|
+        return false unless child.kind.in?(SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroSplatParameter)
+        return false if child.span.start_byte < previous_end
+        if child.kind.macro_splat_parameter?
+          return false if splat_seen
+          splat_seen = true
+        end
+        previous_end = child.span.end_byte
+      end
+      true
+    end
+
+    private def valid_macro_splat_parameter_source?(node : SyntaxNode, name_span : SourceSpan, name : String) : Bool
+      star_end = node.span.start_byte + 1
+      node.span.start_byte < name_span.start_byte &&
+        @layout.valid_macro_signature_star_token?(node.span.start_byte, star_end, name_span.start_byte, name_span.end_byte) &&
+        @layout.skip_horizontal_only(star_end, name_span.start_byte) == name_span.start_byte &&
+        @layout.span_matches?(name_span, name)
     end
 
     private def no_wrapper_metadata?(node : SyntaxNode) : Bool

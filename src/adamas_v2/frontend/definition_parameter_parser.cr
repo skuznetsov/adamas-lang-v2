@@ -16,6 +16,7 @@ module AdamasV2
     getter default_value : NodeRef?
     getter default_equals_token : ParseToken?
     getter special_node : NodeRef?
+    getter splat_token : ParseToken?
     getter instance_variable : Bool
     getter has_default : Bool
     getter consumed_separator : ParseToken?
@@ -31,6 +32,7 @@ module AdamasV2
       @default_value : NodeRef? = nil,
       @default_equals_token : ParseToken? = nil,
       @special_node : NodeRef? = nil,
+      @splat_token : ParseToken? = nil,
       @instance_variable : Bool = false,
       @has_default : Bool = false,
       @consumed_separator : ParseToken? = nil,
@@ -166,12 +168,29 @@ module AdamasV2
       @has_instance_variable_parameter
     end
 
-    private def parse_parameter(token : ParseToken) : DefinitionParameterParts
+    private def parse_parameter(token : ParseToken, splat_token : ParseToken? = nil) : DefinitionParameterParts
       if token.kind.bitwise_and?
         @session.unsupported(token.span, "macro block parameters are outside the macro signature slice") if @policy.macro?
         return parse_block_parameter(token)
       end
       if token.kind.star?
+        if @policy.macro? && (following = @session.peek_after_ignored(1).as?(ParseToken)) && parameter_token?(following) &&
+           horizontal_gap_only?(token.span.end_byte, following.span.start_byte)
+          @session.unsupported(token.span, "macro signature has more than one splat formal") if @has_keyword_separator
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          current = @session.current_token || @session.reject(
+            token.span,
+            ParseIssueCode::UnexpectedToken,
+            "expected a macro splat parameter name"
+          )
+          unless current.same_occurrence?(following)
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "macro splat parameter lookahead changed")
+          end
+          @has_keyword_separator = true
+          @positional_default_seen = false
+          return parse_parameter(current, token)
+        end
         return parse_keyword_separator(token)
       end
 
@@ -263,8 +282,11 @@ module AdamasV2
       end
 
       previous_default = @positional_default_seen
+      if splat_token && (default_equals = @session.current_token) && default_equals.kind.assign?
+        @session.reject(default_equals.span, ParseIssueCode::UnexpectedToken, "splat parameter can't have a default value")
+      end
       default_ref, default_equals = parse_default_value(internal, restriction, ivar)
-      if previous_default && default_ref.nil?
+      if previous_default && default_ref.nil? && splat_token.nil?
         @session.reject(internal.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
       end
       @positional_default_seen = true if default_ref && !@has_keyword_separator
@@ -278,6 +300,7 @@ module AdamasV2
         type_colon: colon,
         default_value: default_ref,
         default_equals_token: default_equals,
+        splat_token: splat_token,
         instance_variable: ivar,
         has_default: !default_ref.nil?
       )

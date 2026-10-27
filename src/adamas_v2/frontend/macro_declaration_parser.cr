@@ -48,6 +48,7 @@ module AdamasV2
 
     private def parse_in_scope(keyword : ParseToken) : NodeRef
       @session.consume_item
+      skip_macro_keyword_name_separators
       name = @session.current_token
       unless name
         @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a macro name")
@@ -96,7 +97,7 @@ module AdamasV2
         end
         # The shared formal parser records a bare `*` separator as a parse
         # fact without an AST node. Its source remains owned by the complete
-        # signature span, while only named formals become MacroParameter nodes.
+        # signature span; named splats have their own source-authenticated kind.
       end
       signature = @session.append(
         SyntaxNodeKind::MacroSignature,
@@ -129,6 +130,13 @@ module AdamasV2
         )
       ensure
         @session.abort_macro_template unless completed
+      end
+    end
+
+    private def skip_macro_keyword_name_separators : Nil
+      while trivia = @session.current_item.as?(ParseTrivia)
+        break unless trivia.kind.newline?
+        @session.consume_item
       end
     end
 
@@ -165,10 +173,13 @@ module AdamasV2
         children << default
         finish = @session.span_for(default).end_byte
       end
+      splat = parameter.splat_token
+      kind = splat ? SyntaxNodeKind::MacroSplatParameter : SyntaxNodeKind::MacroParameter
+      start = splat.try(&.span.start_byte) || token.span.start_byte
 
       @session.append(
-        SyntaxNodeKind::MacroParameter,
-        @session.source_span(token.span.start_byte, finish),
+        kind,
+        @session.source_span(start, finish),
         name: name,
         name_span: token.span,
         children: children

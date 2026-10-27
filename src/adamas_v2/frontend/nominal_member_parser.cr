@@ -253,6 +253,15 @@ module AdamasV2
           visibility: visibility
         )
       end
+      if declaration && declaration.kind.keyword? && declaration.value == "macro"
+        macro_definition = @macro_declarations.parse(declaration, context)
+        return @session.append(
+          SyntaxNodeKind::VisibilityModifier,
+          @session.source_span(keyword.span.start_byte, @session.span_for(macro_definition).end_byte),
+          children: [macro_definition],
+          visibility: visibility
+        )
+      end
       unless declaration && declaration.kind.keyword? && declaration.value == "def"
         @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
       end

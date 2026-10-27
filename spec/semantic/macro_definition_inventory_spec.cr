@@ -44,15 +44,37 @@ private class MacroDefinitionInventoryWorkspace
 end
 
 describe "macro declaration inventory barrier" do
-  it "marks one whole MacroDef unexpanded without inventing descendant calls or declarations" do
+  it "preserves private and protected MacroDef barriers without inventing runtime declarations or bindings" do
     workspace = MacroDefinitionInventoryWorkspace.new
     begin
       workspace.write(<<-CR)
-        macro build(value)
+        private macro build(value)
           def generated
             generated_call(value)
           end
           {{template_call(value)}}
+        end
+
+        macro bare_build
+          def bare_generated
+            bare_generated_call
+          end
+          {{bare_template_call}}
+        end
+
+        class MacroContainer
+          protected macro build_member(*member_arg)
+            def generated_member
+              generated_member_call(member_arg)
+            end
+            {{template_member_call(member_arg)}}
+          end
+
+          member_arg
+
+          def visible_method
+            visible_method_call(1)
+          end
         end
 
         def visible
@@ -77,7 +99,8 @@ describe "macro declaration inventory barrier" do
         )
       ).run(root_path: workspace.root_path)
 
-      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      parse_diagnostics = parsed.diagnostics.map { |diagnostic| "#{diagnostic.phase}/#{diagnostic.code}: #{diagnostic.message}" }.join("\n")
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase), parse_diagnostics
       parsed.parses.values.each { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
       snapshot = AdamasV2::ProjectHirSourceSnapshot.capture(
         parsed,
@@ -93,17 +116,70 @@ describe "macro declaration inventory barrier" do
       ).as(AdamasV2::ProjectHirSourceSnapshot)
       inventory = AdamasV2::ProjectDeclarationInventory.from_snapshot(snapshot)
       tree = snapshot.tree_for(parsed.sources.root)
-      macro_node = tree.nodes.find(&.kind.macro_def?).not_nil!
+      macro_nodes = tree.nodes.select(&.kind.macro_def?)
+      macro_nodes.size.should eq(3)
+      root_macro = macro_nodes.find { |node| tree.resolve(node.children[0]).name == "build" }.not_nil!
+      bare_macro = macro_nodes.find { |node| tree.resolve(node.children[0]).name == "bare_build" }.not_nil!
+      member_macro = macro_nodes.find { |node| tree.resolve(node.children[0]).name == "build_member" }.not_nil!
+      container = tree.nodes.find(&.kind.class_def?).not_nil!
+
+      root_wrapper = tree.nodes.find do |node|
+        node.kind.visibility_modifier? && node.children == [root_macro.ref]
+      end.not_nil!
+      member_wrapper = tree.nodes.find do |node|
+        node.kind.visibility_modifier? && node.children == [member_macro.ref]
+      end.not_nil!
+      root_wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+      member_wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Protected)
+
+      # A macro parameter must not become a local in its surrounding nominal
+      # body; the same spelling after the macro remains an implicit call.
+      member_arg_probe = tree.nodes.find do |node|
+        node.name == "member_arg" && node.span.start_byte > member_macro.span.end_byte
+      end.not_nil!
+      member_arg_probe.kind.call?.should be_true
+      member_arg_probe.call_form.should eq(AdamasV2::CallForm::Implicit)
 
       inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
-      inventory.unknowns.size.should eq(1)
-      unknown = inventory.unknowns.first
-      unknown.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnexpandedMacro)
-      unknown.node.source_ref.node_ref.should eq(macro_node.ref)
-      inventory.events.map(&.name).should eq(["visible"])
-      inventory.call_sites.map(&.name).should eq(["visible_call"])
-      inventory.call_sites.any? { |site| site.name.in?("generated_call", "template_call") }.should be_false
+      unknowns = inventory.unknowns
+      unknown_details = unknowns.map { |unknown| "#{unknown.reason} node=#{unknown.node.source_ref.node_ref.inspect}" }.join("\n")
+      unknowns.size.should eq(4), unknown_details
+      macro_unknowns = unknowns.select do |unknown|
+        unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedMacro
+      end
+      macro_unknowns.size.should eq(3), unknown_details
+      hook_unknowns = unknowns.select do |unknown|
+        unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedHook
+      end
+      hook_unknowns.size.should eq(1), unknown_details
+      root_unknown = macro_unknowns.find { |unknown| unknown.node.source_ref.node_ref == root_macro.ref }.not_nil!
+      root_unknown.lexical_owner.should be_nil
+      bare_unknown = macro_unknowns.find { |unknown| unknown.node.source_ref.node_ref == bare_macro.ref }.not_nil!
+      bare_unknown.lexical_owner.should be_nil
+      member_unknown = macro_unknowns.find { |unknown| unknown.node.source_ref.node_ref == member_macro.ref }.not_nil!
+      member_unknown.lexical_owner.not_nil!.source_ref.node_ref.should eq(container.ref)
+      member_arg_unknown = hook_unknowns.first
+      member_arg_unknown.node.source_ref.node_ref.should eq(member_arg_probe.ref)
+      member_arg_unknown.lexical_owner.not_nil!.source_ref.node_ref.should eq(container.ref)
+
+      event_names = inventory.events.map(&.name)
+      ["MacroContainer", "visible_method", "visible"].each do |name|
+        event_names.should contain(name)
+      end
+      ["build", "bare_build", "build_member", "generated", "bare_generated", "generated_member"].each do |name|
+        event_names.should_not contain(name)
+      end
+
+      call_names = inventory.call_sites.map(&.name)
+      ["visible_method_call", "visible_call"].each do |name|
+        call_names.should contain(name)
+      end
+      ["generated_call", "template_call", "bare_generated_call", "bare_template_call",
+       "generated_member_call", "template_member_call"].each do |name|
+        call_names.should_not contain(name)
+      end
       inventory.unknowns.any? { |item| item.reason == AdamasV2::ProjectDeclarationUnknownReason::UnvisitedDeclarationSyntax }.should be_false
+      call_names.should contain("member_arg")
     ensure
       workspace.remove
     end

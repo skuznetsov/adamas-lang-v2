@@ -130,6 +130,7 @@ module AdamasV2
     CustomCollectionLiteral
     Extend
     PointerType
+    MacroSplatParameter
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

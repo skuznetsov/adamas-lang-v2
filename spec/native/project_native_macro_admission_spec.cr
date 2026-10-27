@@ -46,7 +46,8 @@ private def project_native_macro_parsed(
     ),
   )
   parsed = session.run(root_path: File.join(project_root, "main.cr"), target: PROJECT_NATIVE_MACRO_TARGET)
-  parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+  parse_diagnostics = parsed.diagnostics.map { |diagnostic| "#{diagnostic.phase}/#{diagnostic.code}: #{diagnostic.message}" }.join("\n")
+  parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase), parse_diagnostics
   parsed.diagnostic_count.should eq(0)
   parsed.parses.each_value { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
   parsed
@@ -245,6 +246,24 @@ private def project_native_macro_assert_snapshot_value(
 end
 
 describe "native macro admission boundary" do
+  it "refuses private root and protected nominal macros before native publication" do
+    project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "private-root-macro", nil)
+      private macro private_marker(*values)
+      end
+
+      42
+      CRYSTAL
+
+    project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "protected-nominal-macro", nil)
+      class ProtectedMacroContainer
+        protected macro protected_marker
+        end
+      end
+
+      42
+      CRYSTAL
+  end
+
   it "refuses the root record macro collision in the SourceRevision overload" do
     project_native_macro_expect_revision_refusal(<<-CRYSTAL, "root-record-revision", "record")
       def record(value : Int32) : Int32

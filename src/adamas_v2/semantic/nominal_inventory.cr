@@ -834,6 +834,7 @@ module AdamasV2
         SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::MacroSignature,
         SyntaxNodeKind::MacroParameter,
+        SyntaxNodeKind::MacroSplatParameter,
         SyntaxNodeKind::MacroTemplateBody,
         SyntaxNodeKind::MacroTemplateText,
         SyntaxNodeKind::MacroTemplateOutput,

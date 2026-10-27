@@ -132,7 +132,8 @@ module AdamasV2
         else
           unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && children.size == 1 &&
                  (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
-                   SyntaxNodeKind::MethodDef, SyntaxNodeKind::AbstractMethodDef, SyntaxNodeKind::TypeAlias) || property_visibility_call?(children.first)) &&
+                   SyntaxNodeKind::MethodDef, SyntaxNodeKind::AbstractMethodDef, SyntaxNodeKind::TypeAlias,
+                   SyntaxNodeKind::MacroDef) || property_visibility_call?(children.first)) &&
                  node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
                  visibility_keyword_matches?(node, children.first, visibility) &&
                  valid_visibility_child_gap?(node, children.first, visibility)
@@ -399,7 +400,7 @@ module AdamasV2
     private def valid_visibility_child_gap?(node : SyntaxNode, child : SyntaxNode, visibility : DeclarationVisibility) : Bool
       keyword = visibility.private? ? "private" : "protected"
       gap_start = node.span.start_byte + keyword.bytesize.to_i64
-      if child.kind.class_def? && child.is_abstract
+      if child.kind.macro_def? || (child.kind.class_def? && child.is_abstract)
         @layout.skip_horizontal_only(gap_start, child.span.start_byte) == child.span.start_byte
       else
         @layout.skip_syntax_trivia(gap_start, child.span.start_byte) == child.span.start_byte
