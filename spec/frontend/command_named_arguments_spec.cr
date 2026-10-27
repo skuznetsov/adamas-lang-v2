@@ -1,0 +1,380 @@
+require "../spec_helper"
+
+private def command_named_parse(source : String, label : String) : AdamasV2::ParseResult
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("command-named-arguments-spec", "mem://command-named-arguments/#{label}", "root"),
+    source.to_slice
+  )
+  AdamasV2::Parser.new(revision).parse
+end
+
+private def command_named_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
+  String.new(result.revision.bytes[span.start_byte.to_i...span.end_byte.to_i])
+end
+
+private def command_named_call(
+  tree : AdamasV2::SyntaxTree,
+  name : String,
+  form : AdamasV2::CallForm,
+) : AdamasV2::SyntaxNode
+  tree.nodes.find { |node| node.kind.call? && node.name == name && node.call_form == form }.not_nil!
+end
+
+private def command_named_child(
+  tree : AdamasV2::SyntaxTree,
+  call : AdamasV2::SyntaxNode,
+  name : String,
+) : AdamasV2::SyntaxNode
+  call.children.map { |ref| tree.resolve(ref) }
+    .find { |node| node.kind.to_s == "NamedArgument" && node.name == name }.not_nil!
+end
+
+private def command_named_assert_owner(
+  tree : AdamasV2::SyntaxTree,
+  named : AdamasV2::SyntaxNode,
+  call : AdamasV2::SyntaxNode,
+) : Nil
+  call.children.should contain(named.ref)
+  tree.named_call_argument_member?(named.ref).should be_true
+  tree.nodes.count { |node| node.kind.call? && node.children.includes?(named.ref) }.should eq(1)
+end
+
+describe "command-call named arguments" do
+  it "preserves direct and receiver command argument order and named source spans" do
+    source = <<-CRYSTAL
+      class CommandNamedArgumentsProbe
+        def direct(data : Int32)
+          encode data, # the next entry remains on this call
+            pad: true
+        end
+
+        def receiver(encoder, data : Int32)
+          encoder.encode data, mode: true
+        end
+
+        def named_only
+          encode pad: true
+        end
+      end
+      CRYSTAL
+    result = command_named_parse(source, "ordered-command-suffix")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    direct = command_named_call(tree, "encode", AdamasV2::CallForm::ImplicitArguments)
+    direct.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "NamedArgument"])
+    direct_named = command_named_child(tree, direct, "pad")
+    command_named_assert_owner(tree, direct_named, direct)
+    command_named_text(result, direct_named.span).should eq("pad: true")
+    command_named_text(result, direct_named.name_span.not_nil!).should eq("pad")
+
+    receiver = command_named_call(tree, "encode", AdamasV2::CallForm::ReceiverCommandArguments)
+    receiver.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "Var", "NamedArgument"])
+    receiver_named = command_named_child(tree, receiver, "mode")
+    command_named_assert_owner(tree, receiver_named, receiver)
+    tree.resolve(receiver.children.first).kind.var?.should be_true
+
+    named_only = tree.nodes.find do |node|
+      node.kind.call? && node.name == "encode" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        node.children.size == 1 && tree.resolve(node.children.first).kind.to_s == "NamedArgument"
+    end.not_nil!
+    command_named_text(result, named_only.span).should eq("encode pad: true")
+    command_named_child(tree, named_only, "pad").name.should eq("pad")
+  end
+
+  it "keeps a binary positional expression and its named suffix on one command call" do
+    source = <<-CRYSTAL
+      class CommandNamedCompoundProbe
+        def binary(data)
+          encode data + 1, pad: true
+        end
+      end
+      CRYSTAL
+    result = command_named_parse(source, "binary-command-prefix")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    binary_call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "encode" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        command_named_text(result, node.span).starts_with?("encode data + 1")
+    end.not_nil!
+    binary_call.children.size.should eq(2)
+    command_named_text(result, tree.resolve(binary_call.children.first).span).should eq("data + 1")
+    binary_named = command_named_child(tree, binary_call, "pad")
+    command_named_assert_owner(tree, binary_named, binary_call)
+    command_named_text(result, binary_named.span).should eq("pad: true")
+  end
+
+  it "keeps a type-declaration positional argument and its named suffix on one call" do
+    source = <<-CRYSTAL
+      class CommandNamedTypeDeclarationProbe
+        def typed(data)
+          encode data : Int32, pad: true
+        end
+      end
+      CRYSTAL
+    result = command_named_parse(source, "typed-command-prefix")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    typed_call = tree.nodes.find do |node|
+      node.kind.call? && node.name == "encode" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        command_named_text(result, node.span).starts_with?("encode data : Int32")
+    end.not_nil!
+    typed_call.children.size.should eq(2)
+    command_named_text(result, tree.resolve(typed_call.children.first).span).should eq("data : Int32")
+    typed_named = command_named_child(tree, typed_call, "pad")
+    command_named_assert_owner(tree, typed_named, typed_call)
+    command_named_text(result, typed_named.span).should eq("pad: true")
+  end
+
+  it "keeps final block arguments and attached blocks in their measured slots" do
+    source = <<-CRYSTAL
+      class CommandNamedBlockProbe
+        def direct(data)
+          encode data, pad: true do |byte|
+            byte
+          end
+        end
+
+        def explicit(data, handler)
+          encode data, pad: true, &handler
+        end
+
+        def shorthand(data)
+          encode data, pad: true, &.to_s
+        end
+
+        def receiver_do(encoder, data)
+          encoder.encode data, pad: true do |byte|
+            byte
+          end
+        end
+
+        def receiver_brace(encoder, data)
+          encoder.encode data, pad: true { |byte| byte }
+        end
+
+        def parenthesized_value_brace
+          outer pad: (true) { |item| item }
+        end
+
+        def parenthesized_value_empty_brace
+          outer pad: (true) {}
+        end
+      end
+      CRYSTAL
+    result = command_named_parse(source, "command-block-slots")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    block_call = command_named_call(tree, "encode", AdamasV2::CallForm::ImplicitArguments)
+    block_wrappers = tree.nodes.select do |node|
+      node.kind.to_s == "CallWithBlock" && node.children.size == 2 && node.children.first == block_call.ref
+    end
+    block_wrapper = block_wrappers.first
+    block_wrapper.children.size.should eq(2)
+    block = tree.resolve(block_wrapper.children[1])
+    block.kind.block?.should be_true
+    command_named_assert_owner(tree, command_named_child(tree, block_call, "pad"), block_call)
+
+    explicit = tree.nodes.find do |node|
+      node.kind.call? && node.name == "encode" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        node.children.any? { |ref| tree.resolve(ref).kind.block_argument? }
+    end.not_nil!
+    explicit.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "NamedArgument", "BlockArgument"])
+
+    shorthand = tree.nodes.find do |node|
+      node.kind.call? && node.name == "encode" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        node.children.any? { |ref| tree.resolve(ref).kind.shorthand_block? }
+    end.not_nil!
+    shorthand.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "NamedArgument", "ShorthandBlock"])
+
+    receiver_do = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" && node.children.size == 2 &&
+        command_named_text(result, tree.resolve(node.children[1]).span).starts_with?("do") &&
+        tree.resolve(node.children.first).kind.call? && tree.resolve(node.children.first).name == "encode" &&
+        tree.resolve(node.children.first).call_form == AdamasV2::CallForm::ReceiverCommandArguments
+    end.not_nil!
+    receiver_do_call = tree.resolve(receiver_do.children.first)
+    receiver_do_call.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "Var", "NamedArgument"])
+    tree.resolve(receiver_do.children[1]).kind.block?.should be_true
+    command_named_assert_owner(tree, command_named_child(tree, receiver_do_call, "pad"), receiver_do_call)
+
+    receiver_brace = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" &&
+        node.children.size == 2 &&
+        command_named_text(result, node.span).includes?("{ |byte|") &&
+        tree.resolve(node.children.first).kind.call? && tree.resolve(node.children.first).name == "encode" &&
+        tree.resolve(node.children.first).call_form == AdamasV2::CallForm::ReceiverCommandArguments
+    end.not_nil!
+    receiver_brace_call = tree.resolve(receiver_brace.children.first)
+    receiver_brace_call.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "Var", "NamedArgument"])
+    command_named_assert_owner(tree, command_named_child(tree, receiver_brace_call, "pad"), receiver_brace_call)
+
+    parenthesized_value_brace = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" && node.children.size == 2 &&
+        command_named_text(result, node.span).includes?("outer pad: (true) {")
+    end.not_nil!
+    parenthesized_value_call = tree.resolve(parenthesized_value_brace.children.first)
+    parenthesized_value_call.name.should eq("outer")
+    parenthesized_value_named = command_named_child(tree, parenthesized_value_call, "pad")
+    command_named_assert_owner(tree, parenthesized_value_named, parenthesized_value_call)
+    tree.resolve(parenthesized_value_named.children.first).kind.to_s.should eq("ExpressionsParen")
+    tree.resolve(parenthesized_value_brace.children[1]).kind.block?.should be_true
+
+    parenthesized_empty_wrapper = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" && node.children.size == 2 &&
+        command_named_text(result, node.span).ends_with?("outer pad: (true) {}")
+    end.not_nil!
+    parenthesized_empty_call = tree.resolve(parenthesized_empty_wrapper.children.first)
+    parenthesized_empty_call.name.should eq("outer")
+    parenthesized_empty_block = tree.resolve(parenthesized_empty_wrapper.children[1])
+    parenthesized_empty_block.kind.block?.should be_true
+    parenthesized_empty_block.children.should be_empty
+  end
+
+  it "assigns nested command commas and blocks to the call selected by Pin" do
+    source = <<-CRYSTAL
+      class CommandNamedNestingProbe
+        def comma(data)
+          outer prefix: inner data, pad: true
+        end
+
+        def comma_inner_do(data)
+          outer prefix: inner data, pad: true do |item|
+            item
+          end
+        end
+
+        def named_value_do
+          outer pad: inner do |item|
+            item
+          end
+        end
+
+        def named_value_brace
+          outer pad: inner { |item| item }
+        end
+
+        def receiver_named_value_do(target)
+          target.outer pad: inner do |item|
+            item
+          end
+        end
+
+        def receiver_named_value_brace(target)
+          target.outer pad: inner { |item| item }
+        end
+      end
+      CRYSTAL
+    result = command_named_parse(source, "nested-command-ownership")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    inner = command_named_call(tree, "inner", AdamasV2::CallForm::ImplicitArguments)
+    comma_named = command_named_child(tree, inner, "pad")
+    command_named_assert_owner(tree, comma_named, inner)
+    outer = command_named_call(tree, "outer", AdamasV2::CallForm::ImplicitArguments)
+    command_named_child(tree, outer, "prefix").children.first.should eq(inner.ref)
+
+    comma_inner_wrapper = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" && node.children.size == 2 &&
+        command_named_text(result, tree.resolve(node.children[1]).span).starts_with?("do") &&
+        tree.resolve(node.children.first).kind.call? && tree.resolve(node.children.first).name == "inner"
+    end.not_nil!
+    comma_inner = tree.resolve(comma_inner_wrapper.children.first)
+    comma_inner.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    comma_inner.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "NamedArgument"])
+    command_named_assert_owner(tree, command_named_child(tree, comma_inner, "pad"), comma_inner)
+    comma_outer = tree.nodes.find do |node|
+      node.kind.call? && node.name == "outer" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        command_named_text(result, node.span).includes?("outer prefix: inner data, pad: true do")
+    end.not_nil!
+    command_named_child(tree, comma_outer, "prefix").children.first.should eq(comma_inner_wrapper.ref)
+
+    do_outer = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" &&
+        node.children.size == 2 &&
+        tree.resolve(node.children.first).kind.call? && tree.resolve(node.children.first).name == "outer" &&
+        command_named_text(result, tree.resolve(node.children[1]).span).starts_with?("do")
+    end.not_nil!
+    do_outer_block = tree.resolve(do_outer.children[1])
+    do_outer_block.kind.block?.should be_true
+    do_outer_call = tree.resolve(do_outer.children.first)
+    do_named = command_named_child(tree, do_outer_call, "pad")
+    command_named_assert_owner(tree, do_named, do_outer_call)
+    command_named_text(result, do_outer_block.span).starts_with?("do").should be_true
+
+    brace_inner_wrapper = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" &&
+        tree.resolve(node.children.first).kind.call? && tree.resolve(node.children.first).name == "inner" &&
+        command_named_text(result, node.span).includes?("{")
+    end.not_nil!
+    brace_inner = tree.resolve(brace_inner_wrapper.children.first)
+    brace_outer = tree.nodes.find do |node|
+      node.kind.call? && node.name == "outer" && node.call_form == AdamasV2::CallForm::ImplicitArguments &&
+        command_named_text(result, node.span).includes?("inner {")
+    end.not_nil!
+    brace_named_value = command_named_child(tree, brace_outer, "pad")
+    brace_named_value.children.first.should eq(brace_inner_wrapper.ref)
+    brace_inner.name.should eq("inner")
+
+    receiver_do_wrapper = tree.nodes.find do |node|
+      node.kind.to_s == "CallWithBlock" && node.children.size == 2 &&
+        command_named_text(result, tree.resolve(node.children[1]).span).starts_with?("do") &&
+        tree.resolve(node.children.first).kind.call? && tree.resolve(node.children.first).name == "outer" &&
+        tree.resolve(node.children.first).call_form == AdamasV2::CallForm::ReceiverCommandArguments
+    end.not_nil!
+    receiver_do_call = tree.resolve(receiver_do_wrapper.children.first)
+    receiver_do_call.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Var", "NamedArgument"])
+    tree.resolve(receiver_do_wrapper.children[1]).kind.block?.should be_true
+    receiver_do_named = command_named_child(tree, receiver_do_call, "pad")
+    tree.resolve(receiver_do_named.children.first).name.should eq("inner")
+
+    receiver_brace_outer = tree.nodes.find do |node|
+      node.kind.call? && node.name == "outer" && node.call_form == AdamasV2::CallForm::ReceiverCommandArguments &&
+        command_named_text(result, node.span).includes?("inner {")
+    end.not_nil!
+    receiver_brace_named = command_named_child(tree, receiver_brace_outer, "pad")
+    receiver_brace_value = tree.resolve(receiver_brace_named.children.first)
+    receiver_brace_value.kind.to_s.should eq("CallWithBlock")
+    tree.resolve(receiver_brace_value.children.first).name.should eq("inner")
+  end
+
+  it "keeps malformed named suffixes tree-free syntax errors" do
+    sources = {
+      {"duplicate", "class BadCommandNamed\n def run\n  encode pad: true, pad: false\n end\nend\n", AdamasV2::ParseStatus::Unsupported},
+      {"positional-after-named", "class BadCommandOrder\n def run\n  encode pad: true, 1\n end\nend\n", AdamasV2::ParseStatus::Unsupported},
+      {"missing-value", "class BadCommandValue\n def run\n  encode pad:\n end\nend\n", AdamasV2::ParseStatus::Rejected},
+      {"trailing-comma", "class BadCommandComma\n def run\n  encode data, pad: true,\n end\nend\n", AdamasV2::ParseStatus::Rejected},
+    }
+
+    observed = [] of Tuple(String, AdamasV2::ParseStatus, String?)
+    sources.each do |label, source, _|
+      result = command_named_parse(source, label)
+      observed << {label, result.status, result.issue.try(&.message)}
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+    observed_statuses = observed.map { |row| {row[0], row[1]} }
+    expected_statuses = [] of Tuple(String, AdamasV2::ParseStatus)
+    sources.each do |row|
+      expected_statuses << {row[0], row[2]}
+    end
+    observed_statuses.should eq(expected_statuses), observed.inspect
+  end
+
+  it "keeps attached braces inside explicit nested value boundaries tree-free" do
+    sources = {
+      {"nested-call-brace-boundary", "def body\n  outer pad: inner(flag: true { |x| x })\nend\n"},
+      {"grouped-value-brace-boundary", "def body\n  outer pad: (true { |x| x })\nend\n"},
+    }
+
+    sources.each do |label, source|
+      result = command_named_parse(source, label)
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+    end
+  end
+end

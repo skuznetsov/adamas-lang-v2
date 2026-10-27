@@ -867,7 +867,7 @@ describe "named call arguments in one attached do block" do
     error = expect_raises(ArgumentError) do
       named_call_block_subtree(tree, direct_call, "detached-path-receiver-call")
     end
-    error.message.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
+    error.message.should eq("NamedArgument must match one source-authenticated method-call argument")
   end
 
   it "rejects visibility pruning and forged self-receiver omission at tree sealing" do
@@ -891,7 +891,7 @@ describe "named call arguments in one attached do block" do
     visibility_error = expect_raises(ArgumentError) do
       named_call_block_without_visibility_wrapper(tree, visibility, "pruned-private-wrapper")
     end
-    visibility_error.message.should eq("NamedArgument must match one source-authenticated parenthesized method-call argument")
+    visibility_error.message.should eq("NamedArgument must match one source-authenticated method-call argument")
 
     receiver_error = expect_raises(ArgumentError) do
       named_call_block_spoof_receiver_free_method(

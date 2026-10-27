@@ -514,10 +514,31 @@ describe "common unary tilde expressions" do
     end
   end
 
-  it "keeps named receiver command calls in the unsupported slice" do
-    result = common_unary_tilde_result("left.~ value: 1", "left : Int32")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
+  it "captures source-authenticated named receiver command tilde calls" do
+    expression = "left.~ value: 1"
+    result = common_unary_tilde_result(expression, "left : Int32")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = common_unary_tilde_method_expression(result)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverCommandArguments)
+    call.name.should eq("~")
+    common_unary_tilde_source_text(result, call.span).should eq(expression)
+    common_unary_tilde_source_text(result, call.name_span.not_nil!).should eq("~")
+
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    receiver.name.should eq("left")
+    common_unary_tilde_source_text(result, receiver.span).should eq("left")
+
+    named_argument = tree.resolve(call.children[1])
+    named_argument.kind.should eq(AdamasV2::SyntaxNodeKind::NamedArgument)
+    named_argument.name.should eq("value")
+    common_unary_tilde_source_text(result, named_argument.span).should eq("value: 1")
+    value = tree.resolve(named_argument.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    value.value.should eq("1")
+    common_unary_tilde_source_text(result, value.span).should eq("1")
   end
 
   it "preserves ordinary bare-decimal and member-suffix shapes" do

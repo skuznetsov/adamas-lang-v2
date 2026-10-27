@@ -80,8 +80,8 @@ module AdamasV2
       block_parameter_validator.valid_for?(block_span, parameters, header)
     end
 
-    # Shared source geometry for ordinary comma-separated command arguments.
-    # Named arguments and block-bearing forms retain their separate grammar.
+    # Shared source geometry for comma-separated command arguments, including
+    # the admitted named-argument suffix and an optional final block marker.
     def valid_implicit_arguments_layout?(
       span : SourceSpan,
       name_span : SourceSpan?,
@@ -118,10 +118,18 @@ module AdamasV2
       prefix = arguments[0, prefix_count]
       return false unless prefix.all? do |argument|
                             argument.span.start_byte < argument.span.end_byte &&
-                            !argument.kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
-                              SyntaxNodeKind::Block) &&
+                            !argument.kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) &&
                             valid_deferred_do_boundary?(argument, true)
                           end
+
+      named_suffix = false
+      prefix.each do |argument|
+        if argument.kind.named_argument?
+          named_suffix = true
+        elsif named_suffix
+          return false
+        end
+      end
 
       if shorthand
         block = arguments.last
@@ -227,8 +235,13 @@ module AdamasV2
           call.children.size == 1 && no_named_arguments?(call)
         when CallForm::ReceiverParenthesized
           !call.children.empty?
+        when CallForm::ReceiverCommandArguments
+          command_call_has_named_arguments?(call) && valid_receiver_command_call_layout?(call)
         when CallForm::Implicit
           call.children.empty?
+        when CallForm::ImplicitArguments
+          command_call_has_named_arguments?(call) &&
+            valid_implicit_arguments_layout?(call.span, call.name_span, call.children.map { |ref| node_for(ref) })
         when CallForm::ParenthesizedDirect
           call.children.none? { |ref| node_for(ref).kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) }
         else
@@ -266,6 +279,18 @@ module AdamasV2
           call.name_span,
           argument_refs.map { |ref| node_for(ref) }
         ))
+    end
+
+    private def command_call_has_named_arguments?(call : SyntaxNode) : Bool
+      case call.call_form
+      when CallForm::ImplicitArguments
+        call.children.any? { |ref| node_for(ref).kind.named_argument? }
+      when CallForm::ReceiverCommandArguments
+        roles = call.receiver_argument_children
+        !!(roles && roles[1].any? { |ref| node_for(ref).kind.named_argument? })
+      else
+        false
+      end
     end
 
     private def valid_parenthesized_direct_layout?(call : SyntaxNode) : Bool

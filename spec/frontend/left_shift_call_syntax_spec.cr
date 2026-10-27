@@ -180,10 +180,31 @@ describe "bounded binary left-shift syntax" do
     end
   end
 
-  it "keeps unparenthesized named-argument composition outside this slice" do
+  it "preserves shift precedence inside an unparenthesized command named argument" do
     result = left_shift_parse("consume value: left + middle << right")
-    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    consume = tree.nodes.find { |node| node.kind.call? && node.name == "consume" }.not_nil!
+    consume.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    consume.children.size.should eq(1)
+
+    named = tree.resolve(consume.children.first)
+    named.kind.should eq(AdamasV2::SyntaxNodeKind::NamedArgument)
+    named.name.should eq("value")
+    value = tree.resolve(named.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    value.name.should eq("<<")
+    value.call_form.should eq(AdamasV2::CallForm::Operator)
+    value_left = tree.resolve(value.children.first)
+    value_left.name.should eq("+")
+    tree.resolve(value_left.children.first).name.should eq("left")
+    tree.resolve(value_left.children.last).name.should eq("middle")
+    tree.resolve(value.children.last).name.should eq("right")
+
+    value_text = "left + middle << right"
+    value_start = String.new(result.revision.bytes).index(value_text).not_nil!.to_i64
+    value.span.start_byte.should eq(value_start)
+    value.span.end_byte.should eq(value_start + value_text.bytesize.to_i64)
   end
 
   it "admits the tokenized shift operator as a method name with its exact span" do

@@ -265,9 +265,42 @@ describe "common call-block public Parser matrix" do
     right_call.call_form.should eq(AdamasV2::CallForm::Implicit)
   end
 
-  it "keeps named, splat, and block arguments outside the command-call do slice" do
+  it "attaches a do block to the source-owned command call with a named argument" do
+    source = "class Owner\n def run\n  execute value: 1 do |item|\n   item\n  end\n end\nend\n"
+    tree = common_call_block_public_complete!(source, "command-named-argument-do-owner")
+    call_text = "execute value: 1"
+    call_start = source.index(call_text).not_nil!.to_i64
+    wrapper = tree.nodes.find do |node|
+      node.kind.call_with_block? && node.span.start_byte == call_start
+    end.not_nil!
+    wrapper.children.size.should eq(2)
+
+    call = tree.resolve(wrapper.children.first)
+    call.name.should eq("execute")
+    call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    call.span.start_byte.should eq(call_start)
+    call.span.end_byte.should eq(call_start + call_text.bytesize.to_i64)
+    call.children.size.should eq(1)
+
+    named = tree.resolve(call.children.first)
+    named.kind.should eq(AdamasV2::SyntaxNodeKind::NamedArgument)
+    named.name.should eq("value")
+    named_text = "value: 1"
+    named_start = source.index(named_text).not_nil!.to_i64
+    named.span.start_byte.should eq(named_start)
+    named.span.end_byte.should eq(named_start + named_text.bytesize.to_i64)
+    value = tree.resolve(named.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    String.new(source.to_slice[value.span.start_byte.to_i...value.span.end_byte.to_i]).should eq("1")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block_text = String.new(source.to_slice[block.span.start_byte.to_i...block.span.end_byte.to_i])
+    block_text.should eq("do |item|\n   item\n  end")
+  end
+
+  it "keeps splat and block arguments outside the command-call do slice" do
     unsupported = [
-      {"named", "class Owner\n def run\n  execute value: 1 do\n   1\n  end\n end\nend\n"},
       {"splat", "class Owner\n def run\n  execute left, *values do\n   1\n  end\n end\nend\n"},
       {"block-argument", "class Owner\n def run\n  execute left, &callback do\n   1\n  end\n end\nend\n"},
     ]

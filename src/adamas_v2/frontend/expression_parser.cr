@@ -928,7 +928,13 @@ module AdamasV2
         expression = value.node_ref
         break unless expression
         cursor_before_attachment = @session.committed_cursor_position
-        attached = expression_parse_context.attach_call_block(expression)
+        attachment_context = if expression_parse_context.defer_noncall_brace_to_enclosing_call? &&
+                                (command_call_with_arguments?(expression) || receiver_command_call_with_arguments?(expression))
+                               expression_parse_context.fresh_expression_boundary
+                             else
+                               expression_parse_context
+                             end
+        attached = attachment_context.attach_call_block(expression)
         break if attached == expression
 
         value = ExpressionValue.node(attached)
@@ -1222,6 +1228,11 @@ module AdamasV2
         if opening = @session.current_token
           if opening.kind.left_brace?
             unless valid_brace_call_callee?(expression_ref)
+              node = @session.node_for(expression_ref)
+              if expression_parse_context.defer_noncall_brace_to_enclosing_call? &&
+                 !node.kind.call? && !node.kind.call_with_block?
+                return expression
+              end
               @session.unsupported(opening.span, "brace CallWithBlock requires an admitted call callee")
             end
 
@@ -1569,6 +1580,12 @@ module AdamasV2
                       when CallForm::ReceiverParenthesized
                         return false if call.children.empty?
                         1
+                      when CallForm::ReceiverCommandArguments
+                        return false unless command_call_has_named_arguments?(call)
+                        1
+                      when CallForm::ImplicitArguments
+                        return false unless command_call_has_named_arguments?(call)
+                        0
                       when CallForm::ParenthesizedDirect
                         return false unless parenthesized_direct_call_without_block_children?(expression)
                         0
@@ -1582,6 +1599,18 @@ module AdamasV2
           SyntaxNodeKind::BlockArgument,
           SyntaxNodeKind::Block
         )
+      end
+    end
+
+    private def command_call_has_named_arguments?(call : SyntaxNode) : Bool
+      case call.call_form
+      when CallForm::ImplicitArguments
+        call.children.any? { |ref| @session.node_for(ref).kind.named_argument? }
+      when CallForm::ReceiverCommandArguments
+        roles = call.receiver_argument_children
+        !!(roles && roles[1].any? { |ref| @session.node_for(ref).kind.named_argument? })
+      else
+        false
       end
     end
 
@@ -1716,14 +1745,28 @@ module AdamasV2
         end
 
         if named_arguments.named_argument_ahead?
-          @session.unsupported(@session.current_token.not_nil!.span, "named arguments are outside the command-call slice")
+          arguments << named_arguments.parse do
+            reject_missing_command_argument_value!
+            parse_value_required(
+              context,
+              "named command-call argument value",
+              with_argument_root(context, expression_parse_context.for_command_named_argument_value)
+            )
+          end
+        else
+          if named_arguments.saw_named_arguments?
+            reject_missing_command_argument_value!
+            span = @session.current_token.try(&.span) || @session.current_item.try(&.span) || @session.eof_span
+            @session.unsupported(span,
+              "positional argument cannot follow a named call argument")
+          end
+          arguments << parse_value_required(
+            context,
+            "command-call argument",
+            with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
+          )
+          named_arguments.record_positional_argument!
         end
-
-        arguments << parse_value_required(
-          context,
-          "command-call argument",
-          with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
-        )
         @session.skip_horizontal_and_comments
         delimiter = @session.current_token
         break unless delimiter && delimiter.kind.comma?
@@ -1732,6 +1775,18 @@ module AdamasV2
         skip_argument_layout
       end
       arguments
+    end
+
+    private def reject_missing_command_argument_value! : Nil
+      item = @session.current_item
+      missing_value = item.nil? || item.is_a?(ParseToken) && item.kind.keyword? && item.value == "end"
+      return unless missing_value
+
+      @session.reject(
+        item.try(&.span) || @session.eof_span,
+        ParseIssueCode::ExpectedExpression,
+        "expected a command-call argument value"
+      )
     end
 
     private def parse_block_argument(
@@ -1764,7 +1819,7 @@ module AdamasV2
     private def command_call_with_arguments?(expression : NodeRef) : Bool
       call = @session.node_for(expression)
       call.kind.call? && call.call_form == CallForm::ImplicitArguments && !call.children.empty? &&
-        call.children.none? { |argument| @session.node_for(argument).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument) }
+        call.children.none? { |argument| @session.node_for(argument).kind.block_argument? }
     end
 
     private def receiver_command_call_with_arguments?(expression : NodeRef) : Bool
@@ -1776,7 +1831,7 @@ module AdamasV2
 
       receiver_ref, arguments = roles
       !receiver_ref.nil? && !arguments.empty? &&
-        arguments.none? { |argument| @session.node_for(argument).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument) }
+        arguments.none? { |argument| @session.node_for(argument).kind.block_argument? }
     end
 
     private def parse_arguments(

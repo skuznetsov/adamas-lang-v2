@@ -2037,11 +2037,11 @@ lexical scope. This is the final block-argument role, separate from positional
 arguments, `NamedArgument` entries, and the existing `ShorthandBlock` used by
 `&.`. Direct and receiver calls admit the measured parenthesized and
 command-style forms; positional arguments may precede the wrapper, and
-existing parenthesized named arguments may also precede it. Command-style
-named arguments remain a separate grammar gap. No positional or named
-argument may follow the wrapper. Its single child uses existing expression and
-lexical-binding rules without a synthetic scope; this is not restricted to a
-known block-variable spelling. Pin's distinctions among bound locals,
+named arguments may also precede it in parenthesized calls and measured command
+suffixes following the admitted positional-prefix grammar. No positional or
+named argument may follow the wrapper. Its single child uses existing
+expression and lexical-binding rules without a synthetic scope; this is not
+restricted to a known block-variable spelling. Pin's distinctions among bound locals,
 implicit calls, instance variables, paths, calls, conditionals, Proc literals,
 assignments, and ordinary binary expressions are part of the source-
 authentication contract.
@@ -2091,13 +2091,16 @@ arguments with a brace or `do/end` block attached to that same Call. Source
 validation authenticates the exact CallWithBlock-to-Call/Block owner edge;
 nested calls retain their own block ownership. Pin accepted the base64 call and
 nested-owner controls in the [AST matrix](</opt/mldata_ssd/adamas-v2/base64-attached-named-pin-20261026-01/stdout.raw>).
-Command-style named calls remain outside this parser slice. Pin accepts some
+Measured direct and receiver command calls also admit named suffixes after the
+existing positional-prefix grammar. Pin accepts some
 receiver forms combining explicit `&expr` with an attached block, so that
 combination remains an open parser gap rather than a syntax-refusal claim.
 Malformed named arguments are rejected. The frozen projection rejects a
 `CallWithBlock` whose callee Call has named arguments and emits no projected
 tree; its existing attached `do/end`-body control remains accepted. This is
-parser/source-shape scope only, with no semantic or native claim; see the
+parser/source-shape scope only, with no semantic or native claim. Frozen V4/V5
+candidate profiles also return `Rejected` without a tree when a command-form
+`Call` directly owns a `NamedArgument`; see the
 [named-call regressions](../spec/frontend/named_call_arguments_call_block_spec.cr),
 [shared CallWithBlock ownership tests](../spec/frontend/common_call_block_ownership_spec.cr),
 and [frozen-profile guard](../spec/frontend/named_call_arguments_call_block_profile_matrix_spec.cr).
@@ -2203,20 +2206,39 @@ The receiver remains the receiver even when its method name matches a local;
 argument identifiers still use normal binding resolution. A signed number such
 as `-1` belongs to the argument, while `- 1` is subtraction from a zero-argument
 call. Newlines after a recognized comma are admitted by the shared argument
-layout; named command arguments remain unsupported, missing/trailing arguments
-remain invalid, and command-call `&.` shorthand must be final. Postfix
-if/unless keeps the completed call in its body.
+layout; missing/trailing arguments remain invalid, and command-call `&.`
+shorthand must be final. Postfix if/unless keeps the completed call in its body.
 
-Block ownership remains syntax-specific: after an unparenthesized receiver
-command, a brace block attaches to its final argument call and direct `do/end`
-attaches to the receiver call. A nested bare command can assign `do/end` to its
-outer call. Parenthesized forms retain their existing direct block ownership.
-Source validation authenticates the receiver member and command extent,
-including consumed expression ends and deferred `do` attachment; it rejects
-source-span or child-role forgeries. `unparenthesized_command_call?` remains
-false for a completed receiver-command call so later signed or splat tokens
-cannot be absorbed as extra arguments. Native projection remains whole-node
-Unsupported.
+For positional-only calls, block ownership remains syntax-specific: after an
+unparenthesized receiver command, a brace block attaches to its final argument
+call and direct `do/end` attaches to the receiver call. Parenthesized forms
+retain their existing direct block ownership. Source validation authenticates
+the receiver member and command extent, including consumed expression ends and
+deferred `do` attachment; it rejects source-span or child-role forgeries.
+`unparenthesized_command_call?` remains false for a completed receiver-command
+call so later signed or splat tokens cannot be absorbed as extra arguments.
+Native projection remains whole-node Unsupported.
+
+**Status: IMPLEMENTED; focused parser and source-ownership regressions pass.**
+Direct and receiver command calls admit identifier-shaped
+named keys after zero or more arguments from the admitted positional-prefix
+grammar; quoted keys are outside the measured grammar. Duplicate keys and positional-after-named remain Unsupported;
+missing values and trailing commas are Rejected without a tree. Newline and
+comment trivia after a comma remain source-authenticated. A final explicit
+`&expression` or shorthand `&.` stays in its existing final slot.
+
+An attached block after a direct or receiver command call with a named suffix
+belongs to that call. In a named value such as `outer pad: inner do ... end`,
+`do/end` belongs to the enclosing call, while `outer pad: inner { ... }` gives
+the brace block to the inner call. A nested command with its own arguments and
+named suffix can own its following `do/end`. These comma-sensitive owners are
+validated from source; named values are not unconditional call boundaries.
+The frozen V4/V5 wire profiles refuse the whole projected tree if it contains
+a command-form call with direct named arguments. This is a parser/source-shape
+claim only; semantic and native support are not established. See
+`spec/frontend/command_named_arguments_spec.cr`,
+`spec/frontend/command_named_arguments_ownership_spec.cr`, and
+`spec/frontend/command_named_arguments_projection_spec.cr`.
 
 The selected WholeAST-v12 projection cannot represent the two measured
 transfer-valued `do` rows' nested binary `+` / Operator calls, so those rows are
@@ -2473,8 +2495,10 @@ containing binary subtraction, with the `UInt32` literal suffix retained.
 
 Receiver method spelling `left.~` and numeric receiver `1.~` use the existing
 source-authenticated receiver-call grammar, including parenthesized positional
-and named arguments. Command-form named receiver arguments remain Unsupported
-in the same way as ordinary receiver calls. Binary `~` remains closed;
+and named arguments. Measured command-form named receiver suffixes follow the
+shared command-call contract above, including `left.~ value: 1`. Frozen V4/V5
+candidate profiles return `Rejected` without a tree when a command-form `Call`
+directly owns a `NamedArgument`. Binary `~` remains closed;
 `=~`/`!~` stay opaque, source-forged named/binary Calls are refused, and
 transfer operands remain outside this slice. Existing unary `+`/`-` behavior
 is unchanged. Native lowering for complement is not implemented; the native

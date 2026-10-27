@@ -16,20 +16,22 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 ### Current parser capture, 2026-10-26
 
-The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,533 examples with
+The direct, unfiltered pinned Crystal 1.21.1 suite passed 4,547 examples with
 zero failures, errors, or pending examples (natural exit 0). The canonical
 parse-only capture completed naturally as `Stable / Rejected / NotReady`: 289
 units, 273 `Complete` and 16 `Unsupported`. All 273 previously `Complete` units
-remain `Complete`: 271 retain identical source bytes, and two changed-source
-units also remain `Complete`. All four source maps match across 3,105 inputs;
-tool identities are stable, all 350 local plus 59 pinned `require` edges
+remain `Complete`: 267 retain identical source bytes, and six changed-source
+units also remain `Complete`. All four 3,108-row source maps match (SHA256
+`deff041cbb235f463bee9dc216de4ed2795e552b9123c47ee6b720bb5c9f2088`) and were
+independently live-rehashed. All four tool inventories match, with six tools
+independently live-rehashed; all 350 local plus 59 pinned `require` edges
 resolved, and all 16 diagnostics are untruncated.
 
 The first remaining diagnostic is pinned `src/base64.cr` at
-`strict_encode data, CHARS_STD, pad: true`, bytes `[2784,2787)`: named
-arguments are outside the command-call slice. ProductCompiler and NativeSlice
-were not invoked; capture remains `NotReady`, and no `S1` exists. Evidence:
-[gate02 suite output](</opt/mldata_ssd/adamas-v2/named-call-attached-block-integrated-20261026-02/suite/logs/stdout.raw>) and [gate02 parse-only capture](</opt/mldata_ssd/adamas-v2/named-call-attached-block-integrated-20261026-02/capture/logs/stdout.raw>).
+bytes `[5886,9855)` in the `encode_size` vicinity: a source suffix is outside
+the parser slice. The previous command-named-argument barrier is gone.
+ProductCompiler and NativeSlice were not invoked; capture remains `NotReady`,
+and no `S1` exists. Evidence: [gate02 suite output](</opt/mldata_ssd/adamas-v2/command-named-integrated-20261026-02/suite/logs/stdout.raw>) and [gate02 parse-only capture](</opt/mldata_ssd/adamas-v2/command-named-integrated-20261026-02/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

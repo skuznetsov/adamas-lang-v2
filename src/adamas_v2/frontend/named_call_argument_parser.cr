@@ -1,8 +1,8 @@
 require "set"
 
 module AdamasV2
-  # Parses one parenthesized direct/receiver call's named argument section.
-  # The caller continues to own expression parsing and argument boundaries.
+  # Parses one call's named argument section. The caller continues to own
+  # expression parsing, value boundaries, and the enclosing argument list.
   private class NamedCallArgumentParser
     @session : ParseSession
     @names : Set(String)

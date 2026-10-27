@@ -5,7 +5,7 @@ module AdamasV2
   # membership is granted only after both source-to-tree and tree-to-source
   # coverage, parent slots, ordering, and exact spans agree.
   private class NamedCallArgumentsOwnerValidator
-    ERROR = "NamedArgument must match one source-authenticated parenthesized method-call argument"
+    ERROR = "NamedArgument must match one source-authenticated method-call argument"
 
     @revision : SourceRevision
     @nodes : Array(SyntaxNode)
@@ -17,6 +17,7 @@ module AdamasV2
     @arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @type_arguments_by_key : Hash(Int64, Array(SyntaxNode))
     @annotations_by_span : Hash(Tuple(Int64, Int64), Array(SyntaxNode))
+    @call_block_source_shape : CallBlockSourceShapeValidator
 
     def initialize(
       @revision : SourceRevision,
@@ -27,6 +28,7 @@ module AdamasV2
     )
       @exception_handler_owner = exception_handler_owner
       @layout = SyntaxSourceLayout.new(@revision)
+      @call_block_source_shape = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       @calls_by_span = Hash(Tuple(Int64, Int64), Array(SyntaxNode)).new do |nodes, span|
         nodes[span] = [] of SyntaxNode
       end
@@ -80,27 +82,10 @@ module AdamasV2
       end
 
       @source_index.calls.each do |call_fact|
-        occurrences = occurrences_by_call[{call_fact.call_span.start_byte, call_fact.call_span.end_byte}]?
-        next unless occurrences && !occurrences.empty?
-
-        type_owned = false
-        expression_owned = false
-        occurrences.each do |occurrence|
-          if type_argument_for_occurrence?(occurrence, parent_index)
-            type_owned = true
-          else
-            expression_owned = true
-          end
-        end
-
-        # The source index intentionally recognizes identifier-shaped keys;
-        # GenericType validation owns the complete type argument list, including
-        # quoted keys that are not method-call occurrences. A single source call
-        # envelope cannot mix type and expression NamedArgument ownership.
-        raise ArgumentError.new(ERROR) if type_owned && expression_owned
-        next if type_owned
-
-        validate_source_argument_order!(call_fact, occurrences)
+        validate_indexed_call_occurrences!(call_fact, occurrences_by_call, parent_index)
+      end
+      @source_index.command_calls.each do |call_fact|
+        validate_indexed_call_occurrences!(call_fact, occurrences_by_call, parent_index)
       end
 
       sealed = Set(NodeRef).new
@@ -214,6 +199,34 @@ module AdamasV2
       end
     end
 
+    private def validate_indexed_call_occurrences!(
+      call_fact : NamedCallArgumentsCallFact | CommandNamedCallFact,
+      occurrences_by_call : Hash(Tuple(Int64, Int64), Array(NamedCallArgumentsOccurrenceFact)),
+      parent_index : Array(Int32),
+    ) : Nil
+      occurrences = occurrences_by_call[{call_fact.call_span.start_byte, call_fact.call_span.end_byte}]?
+      return unless occurrences && !occurrences.empty?
+
+      type_owned = false
+      expression_owned = false
+      occurrences.each do |occurrence|
+        if type_argument_for_occurrence?(occurrence, parent_index)
+          type_owned = true
+        else
+          expression_owned = true
+        end
+      end
+
+      # The source index intentionally recognizes identifier-shaped keys;
+      # GenericType validation owns the complete type argument list, including
+      # quoted keys that are not method-call occurrences. A single source call
+      # envelope cannot mix type and expression NamedArgument ownership.
+      raise ArgumentError.new(ERROR) if type_owned && expression_owned
+      return if type_owned
+
+      validate_source_argument_order!(call_fact, occurrences)
+    end
+
     # The byte-only named-call index also sees the `(` in nested named
     # GenericType syntax such as NamedTuple(path: String?). Treat that source
     # occurrence as type syntax only when the complete type wrapper, direct
@@ -275,10 +288,15 @@ module AdamasV2
     end
 
     private def validate_source_argument_order!(
-      call_fact : NamedCallArgumentsCallFact,
+      call_fact : NamedCallArgumentsCallFact | CommandNamedCallFact,
       occurrences : Array(NamedCallArgumentsOccurrenceFact),
     ) : Nil
-      unless call_fact.call_form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized) &&
+      valid_call_form = if call_fact.is_a?(NamedCallArgumentsCallFact)
+                          call_fact.call_form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized)
+                        else
+                          call_fact.call_form.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)
+                        end
+      unless valid_call_form &&
              occurrences.size <= call_fact.argument_count && call_fact.argument_count > 0
         raise ArgumentError.new(ERROR)
       end
@@ -322,9 +340,14 @@ module AdamasV2
       parent_index : Array(Int32),
     ) : Nil
       call_span = occurrence.call_span
-      call_fact = @source_index.call_at(call_span.start_byte, call_span.end_byte)
-      unless call_fact && call_fact.call_form == occurrence.call_form &&
-             call_fact.call_form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized)
+      call_fact = if occurrence.call_form.in?(CallForm::ParenthesizedDirect, CallForm::ReceiverParenthesized)
+                    @source_index.call_at(call_span.start_byte, call_span.end_byte)
+                  elsif occurrence.call_form.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)
+                    @source_index.command_call_at(call_span.start_byte, call_span.end_byte)
+                  else
+                    nil
+                  end
+      unless call_fact && call_fact.call_form == occurrence.call_form
         raise ArgumentError.new(ERROR)
       end
 
@@ -369,7 +392,7 @@ module AdamasV2
         raise ArgumentError.new(ERROR)
       end
 
-      receiver_offset = if call_fact.call_form.receiver_parenthesized?
+      receiver_offset = if call_fact.call_form.in?(CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments)
                           receiver_span = call_fact.receiver_span || raise ArgumentError.new(ERROR)
                           receiver = call.children.first?.try { |ref| resolve(ref) }
                           unless receiver && same_span?(receiver.span, receiver_span)
@@ -410,16 +433,50 @@ module AdamasV2
 
       validate_visibility_prefix_pruning!(call, parent_index)
 
-      unless call_fact.opening_paren_span.start_byte < call_fact.closing_paren_span.start_byte &&
-             @revision.byte_at(call_fact.opening_paren_span.start_byte) == '('.ord.to_u8 &&
-             @revision.byte_at(call_fact.closing_paren_span.start_byte) == ')'.ord.to_u8 &&
-             call_fact.parentheses_span.start_byte == call_fact.opening_paren_span.start_byte &&
-             call_fact.parentheses_span.end_byte == call_fact.closing_paren_span.end_byte &&
-             call_fact.call_span.end_byte == call_fact.closing_paren_span.end_byte
-        raise ArgumentError.new(ERROR)
+      if call_fact.is_a?(NamedCallArgumentsCallFact)
+        unless call_fact.opening_paren_span.start_byte < call_fact.closing_paren_span.start_byte &&
+               @revision.byte_at(call_fact.opening_paren_span.start_byte) == '('.ord.to_u8 &&
+               @revision.byte_at(call_fact.closing_paren_span.start_byte) == ')'.ord.to_u8 &&
+               call_fact.parentheses_span.start_byte == call_fact.opening_paren_span.start_byte &&
+               call_fact.parentheses_span.end_byte == call_fact.closing_paren_span.end_byte &&
+               call_fact.call_span.end_byte == call_fact.closing_paren_span.end_byte
+          raise ArgumentError.new(ERROR)
+        end
+        trailing_after = occurrence.argument_index == call_fact.argument_count - 1 && call_fact.trailing_comma
+        raise ArgumentError.new(ERROR) unless occurrence.trailing_comma_after == trailing_after
+      else
+        validate_command_call_source_geometry!(call, call_fact, receiver_offset)
+        raise ArgumentError.new(ERROR) unless !call_fact.trailing_comma && !occurrence.trailing_comma_after
       end
-      trailing_after = occurrence.argument_index == call_fact.argument_count - 1 && call_fact.trailing_comma
-      raise ArgumentError.new(ERROR) unless occurrence.trailing_comma_after == trailing_after
+    end
+
+    private def validate_command_call_source_geometry!(
+      call : SyntaxNode,
+      call_fact : CommandNamedCallFact,
+      receiver_offset : Int32,
+    ) : Nil
+      arguments = call.children[receiver_offset..].map { |ref| resolve(ref) }
+      raise ArgumentError.new(ERROR) if arguments.empty? || call_fact.trailing_comma
+
+      valid_layout = if call_fact.call_form == CallForm::ImplicitArguments
+                       @call_block_source_shape.valid_implicit_arguments_layout?(
+                         call_fact.call_span,
+                         call_fact.name_span,
+                         arguments
+                       )
+                     elsif call_fact.call_form == CallForm::ReceiverCommandArguments
+                       receiver = call.children.first?.try { |ref| resolve(ref) }
+                       !!(receiver && @call_block_source_shape.valid_receiver_command_arguments_layout?(
+                         call_fact.call_span,
+                         receiver.span,
+                         call_fact.name_span,
+                         arguments
+                       ))
+                     else
+                       false
+                     end
+      raise ArgumentError.new(ERROR) unless valid_layout &&
+                                            call_fact.call_span.end_byte == arguments.last.span.end_byte
     end
 
     private def build_parent_slots(parent_index : Array(Int32)) : Array(Int32)
@@ -503,9 +560,14 @@ module AdamasV2
 
     private def call_form_matches_source?(
       form : CallForm?,
-      call_fact : NamedCallArgumentsCallFact,
+      call_fact : NamedCallArgumentsCallFact | CommandNamedCallFact,
     ) : Bool
       return false unless form
+      if call_fact.is_a?(CommandNamedCallFact)
+        return form == call_fact.call_form &&
+          form.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)
+      end
+
       return false unless parenthesized_base_form(form) == call_fact.call_form
 
       shorthand_form = form.in?(CallForm::ParenthesizedDirectShorthand,

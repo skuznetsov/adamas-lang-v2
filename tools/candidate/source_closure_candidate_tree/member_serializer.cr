@@ -97,6 +97,7 @@ module CandidateSourceClosureTree
       ReceiverParenthesized ReceiverParenthesizedShorthand IndexRead IndexReadSafe IndexWrite
     )
     COMMAND_SHORTHAND_GUARD_MESSAGE               = "command-call shorthand transport is guard-only in the V4/V5 wire profile"
+    COMMAND_NAMED_ARGUMENT_GUARD_MESSAGE          = "command-call named-argument transport is guard-only in the frozen V4/V5 wire profiles"
     NAMED_ATTACHED_BLOCK_GUARD_MESSAGE            = "attached-block named-call transport is guard-only in the frozen V4/V5 wire profiles"
     BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     BEGIN_RESCUE_GUARD_MESSAGE                    = "Begin/Rescue transport is guard-only in this V5 wire profile"
@@ -184,6 +185,16 @@ module CandidateSourceClosureTree
       end
       if has_command_shorthand
         raise ProjectionRejected.new(COMMAND_SHORTHAND_GUARD_MESSAGE)
+      end
+
+      has_command_named_argument = tree.nodes.any? do |node|
+        form = node.call_form
+        node.kind.call? && form.try(&.in?(AdamasV2::CallForm::ImplicitArguments,
+          AdamasV2::CallForm::ReceiverCommandArguments)) == true &&
+          node.children.any? { |ref| tree.resolve(ref).kind.named_argument? }
+      end
+      if has_command_named_argument
+        raise ProjectionRejected.new(COMMAND_NAMED_ARGUMENT_GUARD_MESSAGE)
       end
 
       has_named_attached_block_call = tree.nodes.any? do |node|

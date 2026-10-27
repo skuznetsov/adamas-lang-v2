@@ -34,6 +34,55 @@ module AdamasV2
     end
   end
 
+  # Source geometry for a command-style call that owns one or more named
+  # arguments. Parentheses are absent in this form; the call extent and child
+  # roles are still checked against source-derived token facts.
+  private struct CommandNamedCallFact
+    getter call_span : SourceSpan
+    getter call_form : CallForm
+    getter receiver_span : SourceSpan?
+    getter name_span : SourceSpan
+    getter trailing_comma : Bool
+    getter argument_count : Int32
+    getter final_shorthand_marker_span : SourceSpan?
+    getter final_block_argument_marker_span : SourceSpan?
+
+    def initialize(
+      @call_span : SourceSpan,
+      @call_form : CallForm,
+      @receiver_span : SourceSpan?,
+      @name_span : SourceSpan,
+      @trailing_comma : Bool,
+      @argument_count : Int32,
+      @final_shorthand_marker_span : SourceSpan?,
+      @final_block_argument_marker_span : SourceSpan?,
+    )
+    end
+  end
+
+  private struct CommandNamedCallHead
+    getter token_index : Int32
+    getter argument_start_index : Int32
+    getter call_start_byte : Int64
+    getter call_form : CallForm
+    getter receiver_span : SourceSpan?
+    getter name_span : SourceSpan
+    getter delimiter_depth : Int32
+    getter do_context : Array(Int64)
+
+    def initialize(
+      @token_index : Int32,
+      @argument_start_index : Int32,
+      @call_start_byte : Int64,
+      @call_form : CallForm,
+      @receiver_span : SourceSpan?,
+      @name_span : SourceSpan,
+      @delimiter_depth : Int32,
+      @do_context : Array(Int64),
+    )
+    end
+  end
+
   # One identifier-key entry in a parenthesized call. argument_index counts
   # positional and named entries; call_child_index additionally accounts for
   # a receiver child; order_index counts named entries in this call.
@@ -321,12 +370,14 @@ module AdamasV2
     @matching_delimiter : Hash(Int32, Int32)
     @declaration_parameter_openings : Set(Int32)
     @calls : Array(NamedCallArgumentsCallFact)
+    @command_calls : Array(CommandNamedCallFact)
     @occurrences : Array(NamedCallArgumentsOccurrenceFact)
     @annotations : Array(NamedCallArgumentsAnnotationFact)
     @annotation_named_arguments : Array(NamedCallArgumentsAnnotationNamedArgumentFact)
     @annotation_by_argument_opening : Hash(Int32, NamedCallArgumentsAnnotationFact)
     @annotation_definition_ends : Hash(Tuple(Int64, Int64), SourceSpan)
     @calls_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsCallFact)
+    @command_calls_by_span : Hash(Tuple(Int64, Int64), CommandNamedCallFact)
     @occurrences_by_key : Hash(Int64, NamedCallArgumentsOccurrenceFact)
     @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
     @expression_start_cache : Hash(Int32, Int32?)
@@ -348,12 +399,14 @@ module AdamasV2
       @matching_delimiter = {} of Int32 => Int32
       @declaration_parameter_openings = Set(Int32).new
       @calls = [] of NamedCallArgumentsCallFact
+      @command_calls = [] of CommandNamedCallFact
       @occurrences = [] of NamedCallArgumentsOccurrenceFact
       @annotations = [] of NamedCallArgumentsAnnotationFact
       @annotation_named_arguments = [] of NamedCallArgumentsAnnotationNamedArgumentFact
       @annotation_by_argument_opening = {} of Int32 => NamedCallArgumentsAnnotationFact
       @annotation_definition_ends = {} of Tuple(Int64, Int64) => SourceSpan
       @calls_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsCallFact
+      @command_calls_by_span = {} of Tuple(Int64, Int64) => CommandNamedCallFact
       @occurrences_by_key = {} of Int64 => NamedCallArgumentsOccurrenceFact
       @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
       @expression_start_cache = {} of Int32 => Int32?
@@ -425,21 +478,26 @@ module AdamasV2
         break unless @complete
         discover_calls
         break unless @complete
+        discover_command_calls(candidate_nodes)
+        break unless @complete
       end
 
       unless @complete
         @calls.clear
+        @command_calls.clear
         @occurrences.clear
         @annotations.clear
         @annotation_named_arguments.clear
         @annotation_by_argument_opening.clear
         @annotation_definition_ends.clear
         @calls_by_span.clear
+        @command_calls_by_span.clear
         @occurrences_by_key.clear
         @do_body_ranges.clear
       end
       @tokens = @root_tokens.dup
       @calls.sort_by!(&.call_span.start_byte)
+      @command_calls.sort_by!(&.call_span.start_byte)
       @occurrences.sort_by!(&.name_span.start_byte)
     end
 
@@ -479,6 +537,10 @@ module AdamasV2
 
     def calls : Array(NamedCallArgumentsCallFact)
       @calls.dup
+    end
+
+    def command_calls : Array(CommandNamedCallFact)
+      @command_calls.dup
     end
 
     def occurrences : Array(NamedCallArgumentsOccurrenceFact)
@@ -601,6 +663,10 @@ module AdamasV2
 
     def call_at(call_start_byte : Int64, call_end_byte : Int64) : NamedCallArgumentsCallFact?
       @calls_by_span[{call_start_byte, call_end_byte}]?
+    end
+
+    def command_call_at(call_start_byte : Int64, call_end_byte : Int64) : CommandNamedCallFact?
+      @command_calls_by_span[{call_start_byte, call_end_byte}]?
     end
 
     def occurrence_at(name_start_byte : Int64) : NamedCallArgumentsOccurrenceFact?
@@ -1043,6 +1109,371 @@ module AdamasV2
         @calls_by_span[{call_start, call_end}] = call_fact
         argument_facts.each { |fact| add_occurrence(fact) }
       end
+    end
+
+    private def discover_command_calls(_candidate_nodes : Array(SyntaxNode)?) : Nil
+      depths = command_delimiter_depths
+      heads = [] of CommandNamedCallHead
+      @tokens.each_with_index do |token, index|
+        next unless head = command_named_head_at(index.to_i32, depths)
+        heads << head
+      end
+      return if heads.empty?
+
+      comma_owners = {} of Int32 => Int32
+      @tokens.each_with_index do |token, index|
+        next unless token.text == ","
+        comma_index = index.to_i32
+        owner = nil.as(Int32?)
+        heads.each do |head|
+          next unless head.token_index < comma_index && head.delimiter_depth == depths[comma_index] &&
+                      head.do_context == command_do_context_at(token.start_byte) &&
+                      command_head_active_before?(head, comma_index, depths)
+          owner = head.token_index if owner.nil? || head.token_index > owner.not_nil!
+        end
+        comma_owners[comma_index] = owner.not_nil! if owner
+      end
+
+      raw_ends = {} of Int32 => Int32
+      heads.each do |head|
+        raw_ends[head.token_index] = command_raw_end_index(head, depths)
+      end
+      do_owners = command_do_block_owners(heads, raw_ends, depths)
+      heads_by_index = {} of Int32 => CommandNamedCallHead
+      heads.each { |head| heads_by_index[head.token_index] = head }
+
+      heads.each do |head|
+        own_commas = comma_owners.select { |_, owner| owner == head.token_index }.keys.sort
+        raw_end = raw_ends[head.token_index]
+        trailing_comma = !own_commas.empty? && own_commas.last == raw_end - 1
+        raw_end = own_commas.last if trailing_comma
+        segment_starts = [head.argument_start_index]
+        segment_ends = [] of Int32
+        own_commas.each do |comma_index|
+          break if comma_index >= raw_end
+          segment_ends << comma_index
+          segment_starts << comma_index + 1
+        end
+        segment_ends << raw_end if segment_starts.size > segment_ends.size
+        next if segment_ends.empty?
+
+        # The enclosing call span ends with its final direct argument. If that
+        # argument's value is a nested command call, source-owned block tokens
+        # consumed by that value extend the enclosing argument span as well.
+        final_start = segment_starts.last
+        final_end = segment_ends.last
+        final_end = command_nested_value_end(
+          final_start,
+          final_end,
+          heads_by_index,
+          raw_ends,
+          do_owners,
+          depths,
+        )
+        segment_ends[segment_ends.size - 1] = final_end
+
+        argument_count = segment_ends.size.to_i32
+        call_end_byte = if final_end > head.token_index + 1
+                          @tokens[final_end - 1].end_byte
+                        else
+                          @tokens[head.token_index].end_byte
+                        end
+        call_span = SourceSpan.new(@revision, head.call_start_byte, call_end_byte)
+        final_shorthand = command_final_shorthand_marker(segment_starts.last, final_end)
+        final_block_argument = command_final_block_argument_marker(segment_starts.last, final_end)
+        fact = CommandNamedCallFact.new(
+          call_span,
+          head.call_form,
+          head.receiver_span,
+          head.name_span,
+          trailing_comma,
+          argument_count,
+          final_shorthand,
+          final_block_argument,
+        )
+
+        named_facts = [] of NamedCallArgumentsOccurrenceFact
+        named_order = 0_i32
+        segment_starts.each_with_index do |segment_start, argument_index|
+          segment_end = segment_ends[argument_index]?
+          next unless segment_end
+          segment_end = command_nested_value_end(
+            segment_start,
+            segment_end.not_nil!,
+            heads_by_index,
+            raw_ends,
+            do_owners,
+            depths,
+          )
+          before = named_facts.size
+          append_named_segment(
+            named_facts,
+            segment_start,
+            segment_end,
+            argument_index.to_i32,
+            named_order,
+            call_span,
+            head.call_form,
+            head.receiver_span.nil? ? 0 : 1,
+            trailing_comma && argument_index == segment_starts.size - 1,
+          )
+          named_order += 1 if named_facts.size > before
+        end
+        next if named_facts.empty?
+
+        @command_calls << fact
+        @command_calls_by_span[{call_span.start_byte, call_span.end_byte}] = fact
+        named_facts.each { |occurrence| add_occurrence(occurrence) }
+      end
+    end
+
+    private def command_named_head_at(index : Int32, depths : Array(Int32)) : CommandNamedCallHead?
+      token = @tokens[index]?
+      return nil unless token && command_expression_call_name_at(index)
+      return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro")
+
+      following = @tokens[index + 1]?
+      return nil unless following
+      return nil if following.text == "(" && token.end_byte == following.start_byte
+      return nil if following.text.in?("{", "do", ")", "]", "}", ",", ";", ".", "&.", "::")
+      return nil unless !following.line_before && horizontal_source_gap?(token.end_byte, following.start_byte)
+      return nil if following.text == ":" && token.end_byte == following.start_byte
+      return nil unless command_argument_start_after?(index, following)
+
+      receiver = nil.as(SourceSpan?)
+      call_form = CallForm::ImplicitArguments
+      call_start_byte = token.start_byte
+      receiver_dot_index = index - 1
+      if receiver_dot_index >= 0 && @tokens[receiver_dot_index].text.in?(".", "&.")
+        if @tokens[receiver_dot_index].text == "&." && !can_be_receiver_expression_end?(@tokens[receiver_dot_index - 1]?)
+          dot_start = @tokens[receiver_dot_index].start_byte + 1
+          receiver = SourceSpan.new(@revision, dot_start, dot_start)
+          call_start_byte = dot_start
+        else
+          receiver_start_index = expression_start_at(receiver_dot_index - 1)
+          return nil unless receiver_start_index
+          receiver_start_token = @tokens[receiver_start_index.not_nil!]
+          receiver_start = receiver_start_token.start_byte
+          receiver_start += 1 if receiver_start_token.text == "&."
+          receiver_end = @tokens[receiver_dot_index - 1].end_byte
+          return nil if receiver_start > receiver_end
+          receiver = SourceSpan.new(@revision, receiver_start, receiver_end)
+          call_start_byte = receiver_start
+        end
+        call_form = CallForm::ReceiverCommandArguments
+      elsif index > 0 && @tokens[index - 1].text.in?(".", "&.", "::")
+        return nil
+      end
+
+      CommandNamedCallHead.new(
+        index,
+        index + 1,
+        call_start_byte,
+        call_form,
+        receiver,
+        token_span(index),
+        depths[index],
+        command_do_context_at(token.start_byte),
+      )
+    end
+
+    private def command_argument_start_after?(index : Int32, following : NamedCallArgumentsToken) : Bool
+      return true if following.text == "<literal>" || following.text == "("
+
+      if following.identifier && following.text == "pointerof"
+        opening = @tokens[index + 2]?
+        return false unless opening && opening.text == "("
+        return horizontal_source_gap?(following.end_byte, opening.start_byte)
+      end
+
+      return true if following.identifier && !KEYWORDS.includes?(following.text)
+      return true if following.text == "&."
+
+      if following.text == "&"
+        operand = @tokens[index + 2]?
+        return false unless operand && following.end_byte == operand.start_byte && following.end_byte < @revision.byte_size
+        return false if @revision.byte_at(following.end_byte).in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8)
+        return !(operand.text == "." && @revision.byte_at(operand.start_byte) == '.'.ord.to_u8)
+      end
+
+      false
+    end
+
+    private def command_delimiter_depths : Array(Int32)
+      depths = Array(Int32).new(@tokens.size, 0)
+      depth = 0_i32
+      @tokens.each_with_index do |token, index|
+        if token.text.in?("(", "[", "{", "@[")
+          depths[index] = depth
+          depth += 1
+        elsif CLOSING.has_key?(token.text)
+          depth -= 1
+          depths[index] = depth
+        else
+          depths[index] = depth
+        end
+      end
+      depths
+    end
+
+    private def command_do_context_at(byte : Int64) : Array(Int64)
+      @do_body_ranges
+        .select { |range| range.body_start_byte <= byte && byte < range.body_end_byte }
+        .map(&.block_start_byte)
+        .sort
+    end
+
+    private def command_head_active_before?(head : CommandNamedCallHead, target_index : Int32, depths : Array(Int32)) : Bool
+      cursor = head.argument_start_index
+      while cursor < target_index
+        token = @tokens[cursor]
+        if depths[cursor] > head.delimiter_depth
+          cursor += 1
+          next
+        end
+        return false if depths[cursor] < head.delimiter_depth
+        return false unless command_do_context_at(token.start_byte) == head.do_context
+        return false if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
+        if token.line_before
+          previous = @tokens[cursor - 1]?
+          return false unless previous && (previous.text == "," || previous.text.in?("+", "-", "*", "/", "//", "&&", "||", "=", "=>", "?", ":"))
+        end
+        cursor += 1
+      end
+      cursor > head.argument_start_index
+    end
+
+    private def command_raw_end_index(head : CommandNamedCallHead, depths : Array(Int32)) : Int32
+      cursor = head.argument_start_index
+      last = head.token_index
+      while cursor < @tokens.size
+        token = @tokens[cursor]
+        if depths[cursor] < head.delimiter_depth || command_do_context_at(token.start_byte) != head.do_context
+          break
+        end
+        if depths[cursor] == head.delimiter_depth
+          break if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
+          if token.line_before
+            previous = @tokens[cursor - 1]?
+            break unless previous && (previous.text == "," || previous.text.in?("+", "-", "*", "/", "//", "&&", "||", "=", "=>", "?", ":"))
+          end
+          if token.text == "{" && cursor > head.argument_start_index && command_token_can_end_expression?(@tokens[cursor - 1]?)
+            break
+          end
+        end
+
+        if token.text.in?("(", "[", "{", "@[")
+          closing = @matching_delimiter[cursor.to_i32]?
+          break unless closing
+          last = closing.not_nil!
+          cursor = closing.not_nil! + 1
+        else
+          last = cursor.to_i32
+          cursor += 1
+        end
+      end
+      last + 1
+    end
+
+    private def command_token_can_end_expression?(token : NamedCallArgumentsToken?) : Bool
+      return false unless token
+      return true if token.text == "<literal>" || token.text.in?("true", "false", "nil", "self", ")", "]", "}", "end")
+      token.identifier && !KEYWORDS.includes?(token.text)
+    end
+
+    private def command_do_block_owners(
+      heads : Array(CommandNamedCallHead),
+      raw_ends : Hash(Int32, Int32),
+      depths : Array(Int32),
+    ) : Hash(Int32, Int32)
+      owners = {} of Int32 => Int32
+      @tokens.each_with_index do |token, index|
+        next unless token.text == "do"
+        block_index = index.to_i32
+        owner = nil.as(Int32?)
+        heads.each do |head|
+          next unless head.token_index < block_index && raw_ends[head.token_index]? == block_index &&
+                      head.delimiter_depth == depths[block_index] &&
+                      head.do_context == command_do_context_at(token.start_byte) &&
+                      command_head_active_before?(head, block_index, depths)
+          owner = head.token_index if owner.nil? || head.token_index > owner.not_nil!
+        end
+        owners[block_index] = owner.not_nil! if owner
+      end
+      owners
+    end
+
+    private def command_nested_value_end(
+      segment_start : Int32,
+      segment_end : Int32,
+      heads_by_index : Hash(Int32, CommandNamedCallHead),
+      raw_ends : Hash(Int32, Int32),
+      do_owners : Hash(Int32, Int32),
+      depths : Array(Int32),
+    ) : Int32
+      root_index = command_value_root_index(segment_start, segment_end)
+      return segment_end unless root_index
+      root = root_index.not_nil!
+      if child = heads_by_index[root]?
+        child_end = raw_ends[child.token_index]?
+        if child_end && child_end == segment_end
+          if do_owners.any? { |block_index, owner| owner == child.token_index && block_index == segment_end }
+            return command_do_block_end_index(segment_end) || segment_end
+          end
+          if @tokens[segment_end]?.try(&.text) == "{" && depths[segment_end]? == child.delimiter_depth
+            closing = @matching_delimiter[segment_end]?
+            return closing.not_nil! + 1 if closing
+          end
+        end
+      elsif root < @tokens.size && command_expression_call_name_at(root) &&
+            root + 1 == segment_end && @tokens[segment_end]?.try(&.text) == "{"
+        closing = @matching_delimiter[segment_end]?
+        return closing.not_nil! + 1 if closing
+      end
+      segment_end
+    end
+
+    private def command_expression_call_name_at(index : Int32) : Bool
+      token = @tokens[index]?
+      return false unless token && call_name_token?(index) && (token.identifier || token.text == "~")
+      !KEYWORDS.includes?(token.text) || ContextualNameGrammar.ordinary_local_keyword?(LexTokenKind::Keyword, token.text)
+    end
+
+    private def command_value_root_index(segment_start : Int32, segment_end : Int32) : Int32?
+      return nil if segment_start >= segment_end
+      key = @tokens[segment_start]?
+      colon = @tokens[segment_start + 1]?
+      if key && key.identifier && colon && colon.text == ":" && key.end_byte == colon.start_byte
+        value_start = segment_start + 2
+        value_start < segment_end ? value_start : nil
+      else
+        segment_start
+      end
+    end
+
+    private def command_do_block_end_index(do_index : Int32) : Int32?
+      opening = @tokens[do_index]?
+      return nil unless opening
+      range = @do_body_ranges.find { |candidate| candidate.block_start_byte == opening.start_byte }
+      return nil unless range
+      @tokens.index { |token| token.text == "end" && token.end_byte == range.block_end_byte }
+        .try { |closing_index| closing_index + 1 }
+    end
+
+    private def command_final_shorthand_marker(segment_start : Int32, segment_end : Int32) : SourceSpan?
+      return nil if segment_start >= segment_end
+      marker = @tokens[segment_start]?
+      marker && marker.text == "&." && segment_start + 1 < segment_end ? token_span(segment_start) : nil
+    end
+
+    private def command_final_block_argument_marker(segment_start : Int32, segment_end : Int32) : SourceSpan?
+      return nil if segment_start + 1 >= segment_end
+      marker = @tokens[segment_start]?
+      operand = @tokens[segment_start + 1]?
+      return nil unless marker && marker.text == "&" && operand && marker.end_byte == operand.start_byte &&
+                        marker.end_byte < @revision.byte_size && @revision.byte_at(marker.start_byte) == '&'.ord.to_u8 &&
+                        !@revision.byte_at(marker.end_byte).in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8)
+      token_span(segment_start)
     end
 
     private def scan_call_arguments(
