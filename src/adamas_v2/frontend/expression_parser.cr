@@ -624,19 +624,19 @@ module AdamasV2
       @session.unsupported(opening.span, "call blocks are outside this expression slot") unless allow_call_block
       unless @session.receiver_call?(expression) || @session.implicit_call_without_arguments?(expression) ||
              command_call_with_arguments?(expression) || receiver_command_call_with_arguments?(expression) ||
-             parenthesized_direct_call_without_named_arguments?(expression)
-        @session.unsupported(opening.span, "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized call without named arguments")
+             parenthesized_direct_call_without_block_children?(expression)
+        @session.unsupported(opening.span, "do block requires a receiver call, a childless implicit call, an ordinary command call, or a parenthesized direct call")
       end
 
       selected_body_context = body_context || @session.unsupported(opening.span, "call-block statement context is unavailable")
       parse_call_block(expression, opening, statements, selected_body_context)
     end
 
-    private def parenthesized_direct_call_without_named_arguments?(expression : NodeRef) : Bool
+    private def parenthesized_direct_call_without_block_children?(expression : NodeRef) : Bool
       call = @session.node_for(expression)
       call.kind.call? && call.call_form == CallForm::ParenthesizedDirect &&
         call.children.none? do |argument_ref|
-          @session.node_for(argument_ref).kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::ShorthandBlock,
+          @session.node_for(argument_ref).kind.in?(SyntaxNodeKind::ShorthandBlock,
             SyntaxNodeKind::BlockArgument, SyntaxNodeKind::Block)
         end
     end
@@ -1563,18 +1563,25 @@ module AdamasV2
       return false unless form
 
       receiver_slot = case form
-                      when CallForm::Receiver, CallForm::ReceiverParenthesized
+                      when CallForm::Receiver
+                        return false unless call.children.size == 1
+                        1
+                      when CallForm::ReceiverParenthesized
                         return false if call.children.empty?
                         1
                       when CallForm::ParenthesizedDirect
-                        return false unless parenthesized_direct_call_without_named_arguments?(expression)
+                        return false unless parenthesized_direct_call_without_block_children?(expression)
                         0
                       else
                         return false
                       end
 
       call.children.skip(receiver_slot).none? do |argument_ref|
-        @session.node_for(argument_ref).kind.named_argument?
+        @session.node_for(argument_ref).kind.in?(
+          SyntaxNodeKind::ShorthandBlock,
+          SyntaxNodeKind::BlockArgument,
+          SyntaxNodeKind::Block
+        )
       end
     end
 

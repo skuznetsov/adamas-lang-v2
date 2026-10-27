@@ -97,6 +97,7 @@ module CandidateSourceClosureTree
       ReceiverParenthesized ReceiverParenthesizedShorthand IndexRead IndexReadSafe IndexWrite
     )
     COMMAND_SHORTHAND_GUARD_MESSAGE               = "command-call shorthand transport is guard-only in the V4/V5 wire profile"
+    NAMED_ATTACHED_BLOCK_GUARD_MESSAGE            = "attached-block named-call transport is guard-only in the frozen V4/V5 wire profiles"
     BEGIN_RESCUE_SUCCESSOR_SCHEMA_SHA256          = "a8c5077e75af68fad3f20561711025d40e8b12b1c2e4092fa816ad7c01b02fdb".as(String?)
     BEGIN_RESCUE_GUARD_MESSAGE                    = "Begin/Rescue transport is guard-only in this V5 wire profile"
     BEGIN_RESCUE_SYNTAX_NODE_KINDS                = %w(BeginRescue RescueArm RescueTypeList)
@@ -183,6 +184,17 @@ module CandidateSourceClosureTree
       end
       if has_command_shorthand
         raise ProjectionRejected.new(COMMAND_SHORTHAND_GUARD_MESSAGE)
+      end
+
+      has_named_attached_block_call = tree.nodes.any? do |node|
+        next false unless node.kind.call_with_block? && node.children.size == 2
+        call = tree.resolve(node.children.first)
+        call.kind.call? && call.children.any? do |ref|
+          tree.resolve(ref).kind.named_argument?
+        end
+      end
+      if has_named_attached_block_call
+        raise ProjectionRejected.new(NAMED_ATTACHED_BLOCK_GUARD_MESSAGE)
       end
 
       has_begin_rescue = tree.nodes.any? { |node| BEGIN_RESCUE_SYNTAX_NODE_KINDS.includes?(node.kind.to_s) }

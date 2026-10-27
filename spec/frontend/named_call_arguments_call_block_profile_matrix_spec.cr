@@ -179,6 +179,66 @@ private def named_call_block_assert_combined_profiles : Nil
   calls.should eq(7)
 end
 
+private def named_call_block_serialize_inline_source(source : String, label : String)
+  source_uri = "source-closure://#{"a" * 64}/inline/#{label}.cr"
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("adamas-v2-source-closure", source_uri, "closure:#{"b" * 64}"),
+    source.to_slice,
+  )
+  result = AdamasV2::Parser.new(revision).parse
+  result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+
+  schema_path = "tools/candidate/source_closure_candidate_schema_v5.json"
+  schema_sha256 = Digest::SHA256.hexdigest(File.read(schema_path))
+  identity = CandidateSourceClosureTree::CaptureIdentity.new(
+    "a" * 64,
+    "b" * 64,
+    "c" * 40,
+    "1.21.1",
+    "d" * 40,
+    "e" * 40,
+    schema_sha256,
+    CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID,
+  )
+  member_path = "inline/#{label}.cr"
+  member = CandidateSourceClosureTree::Member.new(
+    0,
+    member_path,
+    source.bytesize.to_i32,
+    Digest::SHA256.hexdigest(source),
+  )
+  serialized = CandidateSourceClosureTree::MemberSerializer.new(identity, member, revision).serialize(result)
+  {result, serialized}
+end
+
+private def named_call_block_assert_frozen_projection_guard(source : String, label : String,
+                                                            expected_wrappers : Int32) : Nil
+  result, serialized = named_call_block_serialize_inline_source(source, label)
+  tree = result.tree.not_nil!
+  wrappers = tree.nodes.select(&.kind.call_with_block?)
+  wrappers.size.should eq(expected_wrappers), label
+  wrappers.each do |wrapper|
+    wrapper.children.size.should eq(2), label
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true, label
+    named_arguments = call.children.map { |ref| tree.resolve(ref) }.select(&.kind.named_argument?)
+    named_arguments.should_not be_empty, label
+    named_arguments.each do |named_argument|
+      tree.named_call_argument_member?(named_argument.ref).should be_true, label
+    end
+  end
+
+  serialized.parse_status.should eq("Complete"), label
+  serialized.projection_status.should eq("Rejected"), label
+  document = JSON.parse(String.new(serialized.bytes))
+  document["projection"].as_h["status"].as_s.should eq("Rejected"), label
+  document["projection"].as_h["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree"), label
+  document["projection"].as_h["issue"].as_h["message"].as_s.should eq(
+    "attached-block named-call transport is guard-only in the frozen V4/V5 wire profiles",
+  ), label
+  document["tree"].as_nil.should be_nil, label
+end
+
 describe "attached-block named-call admitted parser profiles" do
   it("keeps the ASCII enclosing-method control source-backed") { named_call_block_assert_profile("01-ascii-control.cr", "inspect") }
   it("keeps Unicode method names source-backed") { named_call_block_assert_profile("02-unicode-method.cr", "名") }
@@ -192,4 +252,54 @@ describe "attached-block named-call admitted parser profiles" do
   it("keeps comparison-named enclosing methods source-backed") { named_call_block_assert_profile("10-comparison-method.cr", "==") }
   it("keeps Unicode block parameters source-backed") { named_call_block_assert_profile("11-unicode-block-parameter.cr", "inspect") }
   it("preserves the measured profile composition in one source-backed member") { named_call_block_assert_combined_profiles }
+
+  it("keeps ordinary named calls in the frozen profile") do
+    _result, serialized = named_call_block_serialize_inline_source(
+      "def run\n  consume(flag: true)\nend\n",
+      "ordinary-named-call",
+    )
+    serialized.projection_status.should eq("Complete")
+  end
+
+  it("keeps named calls inside an attached block body in the frozen profile") do
+    source = "def run\n  consume do |item|\n    inspect(value: item)\n  end\nend\n"
+    _result, serialized = named_call_block_serialize_inline_source(source, "block-body-named-call")
+    serialized.projection_status.should eq("Complete")
+  end
+
+  it("guards direct and receiver attached named calls from the frozen profile") do
+    named_call_block_assert_frozen_projection_guard(
+      "def run\n  consume(flag: true) do |item|\n    item\n  end\nend\n",
+      "direct-do",
+      1,
+    )
+    named_call_block_assert_frozen_projection_guard(
+      "def run(receiver : Receiver)\n  receiver.consume(flag: true) do |item|\n    item\n  end\nend\n",
+      "receiver-do",
+      1,
+    )
+    named_call_block_assert_frozen_projection_guard(
+      "def run\n  consume(flag: true) { |item| item }\nend\n",
+      "direct-brace",
+      1,
+    )
+    named_call_block_assert_frozen_projection_guard(
+      "def run(receiver : Receiver)\n  receiver.consume(flag: true) { |item| item }\nend\n",
+      "receiver-brace",
+      1,
+    )
+  end
+
+  it("guards both independently owned named-call block levels") do
+    named_call_block_assert_frozen_projection_guard(
+      "def run\n  outer(callback: inner(flag: true) do |x|\n    x\n  end) do |y|\n    y\n  end\nend\n",
+      "nested-do-do",
+      2,
+    )
+    named_call_block_assert_frozen_projection_guard(
+      "def run\n  outer(callback: inner(flag: true) { |x| x }) do |y|\n    y\n  end\nend\n",
+      "nested-brace-do",
+      2,
+    )
+  end
 end

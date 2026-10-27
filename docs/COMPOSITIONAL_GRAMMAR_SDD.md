@@ -2085,6 +2085,23 @@ HIR/native call-shape consumers change. Roll back the parser, wrapper,
 source/consumer guards, tests, and this contract together if whole-call
 ownership or refusal no longer holds.
 
+**VERIFIED within the measured parser and source-shape scope.** Direct and
+receiver parenthesized calls accept source-ordered positional and named
+arguments with a brace or `do/end` block attached to that same Call. Source
+validation authenticates the exact CallWithBlock-to-Call/Block owner edge;
+nested calls retain their own block ownership. Pin accepted the base64 call and
+nested-owner controls in the [AST matrix](</opt/mldata_ssd/adamas-v2/base64-attached-named-pin-20261026-01/stdout.raw>).
+Command-style named calls remain outside this parser slice. Pin accepts some
+receiver forms combining explicit `&expr` with an attached block, so that
+combination remains an open parser gap rather than a syntax-refusal claim.
+Malformed named arguments are rejected. The frozen projection rejects a
+`CallWithBlock` whose callee Call has named arguments and emits no projected
+tree; its existing attached `do/end`-body control remains accepted. This is
+parser/source-shape scope only, with no semantic or native claim; see the
+[named-call regressions](../spec/frontend/named_call_arguments_call_block_spec.cr),
+[shared CallWithBlock ownership tests](../spec/frontend/common_call_block_ownership_spec.cr),
+and [frozen-profile guard](../spec/frontend/named_call_arguments_call_block_profile_matrix_spec.cr).
+
 ## Shared scalar-assignment entry
 
 Status: **VERIFIED within the shared parser and source-binding regression scope**.

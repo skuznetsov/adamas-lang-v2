@@ -418,21 +418,63 @@ describe "Path receiver calls on nominal local-assignment RHS" do
     nominal_receiver_call_assignment_text(tree, receiver.span).should eq("receiver")
   end
 
-  it "keeps attached blocks and unsupported proc bodies outside the ordinary receiver corridor" do
-    cases = [
-      {
-        "attached call block",
-        "module ReceiverCallAttachedBlockProbe\n  result = Factory.build(callback: ->(item : Int32) { item }) { 1 }\nend\n",
-      },
-      {
-        "unsupported proc body",
-        "module ReceiverCallUnsupportedProcBodyProbe\n  result = Factory.build(callback: ->(item : Int32) { ->byte_code })\nend\n",
-      },
-    ]
+  it "admits an attached block beside a named ProcLiteral receiver argument" do
+    source = "module ReceiverCallAttachedBlockProbe\n  result = Factory.build(callback: ->(item : Int32) { item }) { 1 }\nend\n"
+    result = nominal_receiver_call_assignment_parse(source, "receiver-call-named-proc-with-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
 
-    cases.each do |label, source|
-      nominal_receiver_call_assignment_expect_unsupported(source, label)
-    end
+    assignment = nominal_receiver_call_assignment_node(tree, "result")
+    assignment.kind.assign?.should be_true
+    call_with_block = tree.resolve(assignment.children.last)
+    call_with_block.kind.call_with_block?.should be_true
+    call_with_block.children.size.should eq(2)
+    nominal_receiver_call_assignment_text(tree, call_with_block.span).should eq(
+      "Factory.build(callback: ->(item : Int32) { item }) { 1 }"
+    )
+
+    call = tree.resolve(call_with_block.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("build")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    nominal_receiver_call_assignment_text(tree, receiver.span).should eq("Factory")
+
+    named = tree.resolve(call.children.last)
+    named.kind.named_argument?.should be_true
+    named.name.should eq("callback")
+    tree.named_call_argument_member?(named.ref).should be_true
+    nominal_receiver_call_assignment_text(tree, named.span).should eq(
+      "callback: ->(item : Int32) { item }"
+    )
+
+    proc_literal = tree.resolve(named.children.first)
+    proc_literal.kind.to_s.should eq("ProcLiteral")
+    proc_children = proc_literal.children.map { |ref| tree.resolve(ref) }
+    proc_children.map(&.kind.to_s).should eq([
+      "ProcLiteralArrow",
+      "ProcLiteralParameter",
+      "ProcLiteralBody",
+    ])
+    proc_body = proc_children.last
+    nominal_receiver_call_assignment_text(tree, proc_body.span).should eq("{ item }")
+    proc_body_value = tree.resolve(proc_body.children.first)
+    proc_body_value.kind.var?.should be_true
+    proc_body_value.name.should eq("item")
+
+    attached_block = tree.resolve(call_with_block.children.last)
+    attached_block.kind.block?.should be_true
+    attached_block.ref.should_not eq(proc_body.ref)
+    nominal_receiver_call_assignment_text(tree, attached_block.span).should eq("{ 1 }")
+    attached_value = tree.resolve(attached_block.children.first)
+    attached_value.kind.number_literal?.should be_true
+    attached_value.value.should eq("1")
+  end
+
+  it "keeps a Proc body outside the ordinary receiver corridor when unsupported" do
+    source = "module ReceiverCallUnsupportedProcBodyProbe\n  result = Factory.build(callback: ->(item : Int32) { ->byte_code })\nend\n"
+    nominal_receiver_call_assignment_expect_unsupported(source, "unsupported-proc-body")
   end
 
   it "keeps a Path receiver expression statement on its existing invalid-assignment route" do

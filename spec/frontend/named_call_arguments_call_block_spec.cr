@@ -155,6 +155,7 @@ private def named_call_block_subtree(
   tree : AdamasV2::SyntaxTree,
   root : AdamasV2::SyntaxNode,
   identity : String,
+  span_overrides : Hash(Int32, AdamasV2::SourceSpan) = {} of Int32 => AdamasV2::SourceSpan,
 ) : AdamasV2::SyntaxTree
   retained = Set(Int32).new
   pending = [root.ref.index.to_i32]
@@ -172,7 +173,8 @@ private def named_call_block_subtree(
   end
   nodes = selected.map do |node|
     children = node.children.map { |child| refs[child.index.to_i32] }
-    named_call_block_clone_node(node, refs[node.ref.index.to_i32], children)
+    span = span_overrides[node.ref.index.to_i32]? || node.span
+    named_call_block_clone_node(node, refs[node.ref.index.to_i32], children, span: span)
   end
   AdamasV2::SyntaxTree.new(tree.revision, arena, refs[root.ref.index.to_i32], nodes)
 end
@@ -269,6 +271,177 @@ private def named_call_block_spoof_receiver_free_method(
 end
 
 describe "named call arguments in one attached do block" do
+  it "attaches a do block to a parenthesized direct call with named arguments" do
+    source = <<-CRYSTAL
+      def body(data)
+        to_base64(data.to_slice, CHARS_STD, pad: true) do |byte|
+          yield byte
+        end
+      end
+      CRYSTAL
+    result = named_call_block_parse(source, "parenthesized-named-call-do-block")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    wrappers = tree.nodes.select(&.kind.call_with_block?)
+    wrappers.size.should eq(1)
+    wrapper = wrappers.first
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    block = tree.resolve(wrapper.children.last)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.name.should eq("to_base64")
+    call.children.map { |ref| tree.resolve(ref).kind.to_s }.should eq(["Call", "Path", "NamedArgument"])
+    constant_path = tree.resolve(call.children[1])
+    constant_path.kind.to_s.should eq("Path")
+    named_call_block_source_text(result, constant_path.span).should eq("CHARS_STD")
+
+    named = tree.resolve(call.children.last)
+    named.kind.named_argument?.should be_true
+    named.name.should eq("pad")
+    tree.named_call_argument_member?(named.ref).should be_true
+    value = tree.resolve(named.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::BoolLiteral)
+    value.value.should eq("true")
+    named_call_block_source_text(result, named.span).should eq("pad: true")
+
+    block.kind.block?.should be_true
+    block.children.size.should eq(1)
+    yield_node = tree.resolve(block.children.first)
+    yield_node.kind.yield?.should be_true
+    named_call_block_source_text(result, wrapper.span).should eq(
+      "to_base64(data.to_slice, CHARS_STD, pad: true) do |byte|\n    yield byte\n  end"
+    )
+  end
+
+  it "attaches brace or do blocks to named direct and receiver calls" do
+    rows = {
+      {"receiver-do", "def run(receiver, data)\n  receiver.decode(data, strict: true) do |value|\n    value\n  end\nend\n", "receiver.decode(data, strict: true)", AdamasV2::CallForm::ReceiverParenthesized},
+      {"direct-brace", "def run(data)\n  decode(data, strict: true) { |value| value }\nend\n", "decode(data, strict: true)", AdamasV2::CallForm::ParenthesizedDirect},
+      {"receiver-brace", "def run(receiver, data)\n  receiver.decode(data, strict: true) { |value| value }\nend\n", "receiver.decode(data, strict: true)", AdamasV2::CallForm::ReceiverParenthesized},
+    }
+
+    rows.each do |label, source, call_text, form|
+      result = named_call_block_parse(source, label)
+      call = named_call_block_assert_named_call(
+        result,
+        source,
+        "decode",
+        call_text,
+        form,
+        "strict",
+        "strict: true",
+        [AdamasV2::SyntaxNodeKind::CallWithBlock]
+      )
+      tree = result.tree.not_nil!
+      owners = tree.nodes.select do |node|
+        node.kind.call_with_block? && node.children.first? == call.ref
+      end
+      owners.size.should eq(1)
+      owner = owners.first
+      owner.children.size.should eq(2)
+      block = tree.resolve(owner.children.last)
+      block.kind.block?.should be_true
+      owner.span.start_byte.should eq(call.span.start_byte)
+      owner.span.end_byte.should eq(block.span.end_byte)
+      block_text = named_call_block_source_text(result, block.span)
+      if label.ends_with?("-do")
+        block_text.should start_with("do")
+      else
+        block_text.should start_with("{")
+      end
+    end
+  end
+
+  it "keeps named-value and outer do block owners source-distinct" do
+    source = "def run\n  outer(callback: inner(value: 1) { |inner| inner }) do |outer|\n    outer\n  end\nend\n"
+    result = named_call_block_parse(source, "nested-named-value-brace-and-outer-do")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    wrappers = tree.nodes.select(&.kind.call_with_block?)
+    wrappers.size.should eq(2)
+    outer_wrapper = wrappers.find do |wrapper|
+      tree.resolve(wrapper.children.first).name == "outer"
+    end.not_nil!
+    outer_call = tree.resolve(outer_wrapper.children.first)
+    outer_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    outer_argument = tree.resolve(outer_call.children.first)
+    outer_argument.kind.named_argument?.should be_true
+    outer_argument.name.should eq("callback")
+    tree.named_call_argument_member?(outer_argument.ref).should be_true
+    inner_wrapper = tree.resolve(outer_argument.children.first)
+    inner_wrapper.kind.call_with_block?.should be_true
+    inner_call = tree.resolve(inner_wrapper.children.first)
+    inner_call.name.should eq("inner")
+    inner_argument = tree.resolve(inner_call.children.first)
+    inner_argument.kind.named_argument?.should be_true
+    inner_argument.name.should eq("value")
+    tree.named_call_argument_member?(inner_argument.ref).should be_true
+
+    outer_block = tree.resolve(outer_wrapper.children.last)
+    inner_block = tree.resolve(inner_wrapper.children.last)
+    outer_block.kind.block?.should be_true
+    inner_block.kind.block?.should be_true
+    named_call_block_source_text(result, outer_call.span).should eq(
+      "outer(callback: inner(value: 1) { |inner| inner })"
+    )
+    named_call_block_source_text(result, outer_argument.span).should eq(
+      "callback: inner(value: 1) { |inner| inner }"
+    )
+    named_call_block_source_text(result, inner_call.span).should eq("inner(value: 1)")
+    named_call_block_source_text(result, inner_wrapper.span).should eq("inner(value: 1) { |inner| inner }")
+    outer_wrapper.span.start_byte.should eq(outer_call.span.start_byte)
+    outer_wrapper.span.end_byte.should eq(outer_block.span.end_byte)
+    inner_wrapper.span.start_byte.should eq(inner_call.span.start_byte)
+    inner_wrapper.span.end_byte.should eq(inner_block.span.end_byte)
+
+    root = tree.resolve(tree.root)
+    named_call_block_subtree(tree, root, "nested-named-call-owner-rebase")
+
+    span_overrides = {} of Int32 => AdamasV2::SourceSpan
+    span_overrides[outer_wrapper.ref.index.to_i32] = outer_call.span
+    expect_raises(ArgumentError) do
+      named_call_block_subtree(tree, root, "nested-named-call-wrapper-span-forgery", span_overrides)
+    end
+
+    do_source = <<-CRYSTAL
+      def run
+        outer(callback: inner(value: 1) do |inner|
+          inner
+        end) do |outer|
+          outer
+        end
+      end
+      CRYSTAL
+    do_result = named_call_block_parse(do_source, "nested-named-call-do-do")
+    do_result.status.should eq(AdamasV2::ParseStatus::Complete), do_result.issue.try(&.message)
+    do_tree = do_result.tree.not_nil!
+    do_wrappers = do_tree.nodes.select(&.kind.call_with_block?)
+    do_wrappers.size.should eq(2)
+    do_outer_wrapper = do_wrappers.find do |wrapper|
+      do_tree.resolve(wrapper.children.first).name == "outer"
+    end.not_nil!
+    do_outer_call = do_tree.resolve(do_outer_wrapper.children.first)
+    do_outer_argument = do_tree.resolve(do_outer_call.children.first)
+    do_outer_argument.kind.named_argument?.should be_true
+    do_tree.named_call_argument_member?(do_outer_argument.ref).should be_true
+    do_inner_wrapper = do_tree.resolve(do_outer_argument.children.first)
+    do_inner_wrapper.kind.call_with_block?.should be_true
+    do_inner_call = do_tree.resolve(do_inner_wrapper.children.first)
+    do_inner_call.name.should eq("inner")
+    do_tree.resolve(do_inner_wrapper.children.last).kind.block?.should be_true
+    do_tree.resolve(do_outer_wrapper.children.last).kind.block?.should be_true
+    do_inner_wrapper.span.end_byte.should eq(do_tree.resolve(do_inner_wrapper.children.last).span.end_byte)
+    do_outer_wrapper.span.end_byte.should eq(do_tree.resolve(do_outer_wrapper.children.last).span.end_byte)
+  end
+
+  it "keeps an explicit block argument incompatible with an attached do block" do
+    source = "def run(handler)\n  consume(callback: true, &handler) do |value|\n    value\n  end\nend\n"
+    named_call_block_assert_unsupported(source, "explicit-block-argument-plus-do")
+  end
+
   it "admits direct and assignment RHS calls beneath a receiver-parenthesized callback" do
     source = <<-CRYSTAL
       class AttachedNamedCallProbe

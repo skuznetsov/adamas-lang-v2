@@ -597,7 +597,7 @@ describe "source-owned named calls in typed Proc bodies" do
     proc_body_named_call_text(tree, positional_receiver.span).should eq("values")
   end
 
-  it "continues to refuse a named call attached to a Proc-body block" do
+  it "admits a named call with a brace block inside a Proc body" do
     source = <<-CR
       module ProcBodyNamedCallAttachedBlockGuard
         result = Factory.build(callback: ->(option : Int32) {
@@ -605,6 +605,47 @@ describe "source-owned named calls in typed Proc bodies" do
         })
       end
     CR
-    proc_body_named_call_expect_unsupported(source)
+    result = proc_body_named_call_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.kind.proc_literal_body?.should be_true
+    body.children.size.should eq(1)
+
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    wrapper.children.size.should eq(2)
+    proc_body_named_call_text(tree, wrapper.span).should eq("Configure.run(value: option) { option }")
+
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("run")
+    proc_body_named_call_text(tree, call.span).should eq("Configure.run(value: option)")
+    call.children.size.should eq(2)
+
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.path?.should be_true
+    proc_body_named_call_text(tree, receiver.span).should eq("Configure")
+    named = tree.resolve(call.children.last)
+    named.kind.named_argument?.should be_true
+    named.name.should eq("value")
+    tree.named_call_argument_member?(named.ref).should be_true
+    proc_body_named_call_text(tree, named.name_span.not_nil!).should eq("value")
+    value = tree.resolve(named.children.first)
+    value.kind.var?.should be_true
+    value.name.should eq("option")
+    proc_body_named_call_text(tree, value.span).should eq("option")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.should be_empty
+    block.children.size.should eq(1)
+    body_read = tree.resolve(block.children.first)
+    body_read.kind.var?.should be_true
+    body_read.name.should eq("option")
+    proc_body_named_call_text(tree, body_read.span).should eq("option")
   end
 end

@@ -834,11 +834,45 @@ describe "brace call blocks in typed Proc bodies" do
     )
   end
 
-  it "keeps named arguments on a brace-block call tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(seed : Int32) { receiver.transform(value: seed) { |item| item } }",
-      "named-block-call-argument"
+  it "admits a named argument and captured Proc value beside a brace block" do
+    source = "->(seed : Int32) { receiver.transform(value: seed) { |item| item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "named-call-block-argument")
+
+    body.children.size.should eq(1)
+    wrapper = tree.resolve(body.children.first)
+    wrapper.kind.call_with_block?.should be_true
+    proc_body_call_block_text(result, wrapper.span).should eq(
+      "receiver.transform(value: seed) { |item| item }"
     )
+    wrapper.children.size.should eq(2)
+
+    call = tree.resolve(wrapper.children.first)
+    call.kind.call?.should be_true
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("transform")
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.call?.should be_true
+    receiver.name.should eq("receiver")
+    proc_body_call_block_text(result, receiver.span).should eq("receiver")
+
+    named = tree.resolve(call.children.last)
+    named.kind.named_argument?.should be_true
+    named.name.should eq("value")
+    tree.named_call_argument_member?(named.ref).should be_true
+    proc_body_call_block_text(result, named.name_span.not_nil!).should eq("value")
+    captured = tree.resolve(named.children.first)
+    captured.kind.var?.should be_true
+    captured.name.should eq("seed")
+    proc_body_call_block_text(result, captured.span).should eq("seed")
+
+    block = tree.resolve(wrapper.children.last)
+    block.kind.block?.should be_true
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    item = tree.resolve(block.children.first)
+    item.kind.var?.should be_true
+    item.name.should eq("item")
+    proc_body_call_block_text(result, item.span).should eq("item")
   end
 
   it "keeps splat arguments on a brace-block call tree-free Unsupported" do

@@ -226,12 +226,11 @@ module AdamasV2
         when CallForm::Receiver
           call.children.size == 1 && no_named_arguments?(call)
         when CallForm::ReceiverParenthesized
-          !call.children.empty? && no_named_arguments?(call)
+          !call.children.empty?
         when CallForm::Implicit
           call.children.empty?
         when CallForm::ParenthesizedDirect
-          no_named_arguments?(call) &&
-            call.children.none? { |ref| node_for(ref).kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) }
+          call.children.none? { |ref| node_for(ref).kind.in?(SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block) }
         else
           false
         end
@@ -271,7 +270,7 @@ module AdamasV2
 
     private def valid_parenthesized_direct_layout?(call : SyntaxNode) : Bool
       name_span = call.name_span
-      return false unless name_span && no_named_arguments?(call) &&
+      return false unless name_span &&
                           call.span.start_byte == name_span.start_byte &&
                           name_span.end_byte <= call.span.end_byte - 2
 
