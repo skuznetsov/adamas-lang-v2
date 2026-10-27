@@ -17,27 +17,24 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 ### Current parser capture, 2026-10-27
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,691 examples with zero
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,706 examples with zero
 failures, errors, or pending examples (natural exit 0). The canonical
 parse-only capture completed as `Stable / Rejected / NotReady`: 304 units,
-284 `Complete`, 19 `Unsupported`, and one `Rejected`. All 283 previously
-`Complete` units remain `Complete` (278 byte-identical and 5 changed but still
+284 `Complete`, 20 `Unsupported`, and zero `Rejected`. All 284 previously
+`Complete` units remain `Complete` (278 byte-identical and 6 changed but still
 complete). There are 359 resolved local require edges and 72 resolved pinned
 edges; all 20 diagnostics are untruncated Parse diagnostics. Four source maps
-match the live 3,124-row inventory (SHA-256
-`15463d3763c4ef449d97747fbf4844998e0015dd001f51f039473d3b29efd955`), and tool
+match the live 3,126-row inventory (SHA-256
+`9d27c5b749749cedd9309dcd776a2e37628f1ba82f6a8220b711f9a0e11c9499`), and tool
 identities are stable.
 
-The `src/json.cr` `./json/*` require now resolves. Nine JSON units were newly
-captured: one is `Complete` and eight are `Unsupported`. A newly exposed
-own-source parser barrier is in
-`src/adamas_v2/compiler/pinned_crystal_require_resolver.cr` `[12544,12545)`:
-`InvalidAssignmentTarget`,
-“discard target is not readable as an expression,” on the Pin-valid tuple
-case pattern `when {PinnedCrystalProfile::EntryKind::Symlink, _}`. This is a
-remaining parser gap, not a wildcard-resolution refusal. Capture remains
-parse-only and `NotReady`; ProductCompiler and NativeSlice were not invoked,
-and no `S1` exists. Evidence: [Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/pinned-wildcard-integrated-20261027-01/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/pinned-wildcard-integrated-20261027-01/capture/logs/stdout.raw>).
+The tuple-pattern case barrier at `[12544,12545)` in
+`src/adamas_v2/compiler/pinned_crystal_require_resolver.cr` has advanced; the
+file remains `Unsupported` at `[15428,15429)` on the block parameter
+`|(root_id, relative_path)|`. The first remaining global diagnostic is in
+`src/openssl/lib_crypto.cr` at byte 1463. Capture remains parse-only and
+`NotReady`; ProductCompiler and NativeSlice were not invoked, and no `S1`
+exists. Evidence: [Adamas v2 suite output](</opt/mldata_ssd/adamas-v2/case-pattern-discard-integrated-20261027-03/suite/logs/stdout.raw>) and [parse-only capture](</opt/mldata_ssd/adamas-v2/case-pattern-discard-integrated-20261027-03/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

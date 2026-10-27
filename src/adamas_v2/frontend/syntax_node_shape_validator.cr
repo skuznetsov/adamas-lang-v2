@@ -1,5 +1,6 @@
 module AdamasV2
   private class SyntaxNodeShapeValidator
+    @nodes : Array(SyntaxNode)
     @layout : SyntaxSourceLayout
     @is_a_predicate_validator : IsAPredicateShapeValidator
     @ternary_validator : TernaryShapeValidator
@@ -28,6 +29,7 @@ module AdamasV2
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
       source_layout : SyntaxSourceLayout? = nil,
     )
+      @nodes = nodes
       layout = source_layout || SyntaxSourceLayout.new(revision)
       @layout = layout
       source_shape_validator = call_block_source_shape_validator ||
@@ -48,11 +50,11 @@ module AdamasV2
       @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout, nodes)
       @ternary_validator = TernaryShapeValidator.new(revision, layout, nodes)
-      @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
       delimited_list_source_index = DelimitedListSourceIndex.new(revision, nodes)
-      @typeof_source_validator = TypeOfSourceValidator.new(revision, delimited_list_source_index, layout, nodes)
       @tuple_literal_validator = TupleLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
+      @case_validator = CaseWhenOwnershipValidator.new(revision, layout, nodes, @tuple_literal_validator)
+      @typeof_source_validator = TypeOfSourceValidator.new(revision, delimited_list_source_index, layout, nodes)
       @nonempty_array_validator = NonemptyArrayLiteralValidator.new(revision, delimited_list_source_index, layout, nodes)
       @typed_array_validator = TypedArrayLiteralValidator.new(
         revision,
@@ -112,7 +114,7 @@ module AdamasV2
         @empty_typed_hash_validator.validate!(input)
       when SyntaxNodeKind::ArrayLiteral
         @typed_array_validator.validate!(input)
-      when SyntaxNodeKind::TupleLiteral
+      when SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::TuplePattern
         @tuple_literal_validator.validate!(input)
       when SyntaxNodeKind::NonemptyArrayLiteral
         @nonempty_array_validator.validate!(input)
@@ -157,6 +159,8 @@ module AdamasV2
                @layout.valid_discard_target_token?(node.span)
           raise ArgumentError.new("DiscardTarget must be a payload-free exact underscore source leaf")
         end
+      when SyntaxNodeKind::WildcardPattern
+        @case_validator.validate_shape!(input)
       when SyntaxNodeKind::BeginRescue, SyntaxNodeKind::BeginEnsure, SyntaxNodeKind::EnsureArm
         raise ArgumentError.new("legacy exception syntax nodes do not carry common handler authority")
       when SyntaxNodeKind::Nop, SyntaxNodeKind::Expressions, SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral, SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Var, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::Call, SyntaxNodeKind::CallWithBlock, SyntaxNodeKind::Block, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::ClassVariable, SyntaxNodeKind::If, SyntaxNodeKind::While, SyntaxNodeKind::Until, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::CommandLiteral, SyntaxNodeKind::StringInterpolationText, SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::And, SyntaxNodeKind::PointerOf, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver, SyntaxNodeKind::WhenImplicitReceiver, SyntaxNodeKind::Not
@@ -168,6 +172,10 @@ module AdamasV2
       else
         raise ArgumentError.new("unknown syntax node kind")
       end
+    end
+
+    def validate_case_ownership!(parent_index : Array(Int32)) : Nil
+      @case_validator.validate_ownership!(@nodes, parent_index)
     end
   end
 end

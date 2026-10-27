@@ -22,4 +22,4 @@ The feature captures and parses source only. It does not execute requires, expan
 
 ## Verification and next signal
 
-The focused resolver and session coverage is in `spec/compiler/pinned_crystal_source_environment_spec.cr` and `spec/frontend/compile_session_spec.cr`. The canonical parse-only capture census and its current parser barrier are recorded in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27). The next closure signal is a refreshed capture after the current Pin-valid tuple case-pattern parser gap is addressed; wildcard resolution itself is no longer the blocking require edge.
+The focused resolver and session coverage is in `spec/compiler/pinned_crystal_source_environment_spec.cr` and `spec/frontend/compile_session_spec.cr`. The canonical parse-only capture census and current frontier are recorded in the [bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27). Wildcard resolution and capture remain bounded to the behavior above; later parser barriers do not extend that claim.

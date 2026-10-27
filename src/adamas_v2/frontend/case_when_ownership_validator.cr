@@ -5,6 +5,7 @@ module AdamasV2
       @revision : SourceRevision,
       @layout : SyntaxSourceLayout,
       @nodes : Array(SyntaxNode),
+      @tuple_literal_validator : TupleLiteralValidator,
     )
     end
 
@@ -22,8 +23,23 @@ module AdamasV2
         validate_statement_body!(node, children, "WhenBody")
       when .else_arm?
         validate_else_arm!(node, children)
+      when .wildcard_pattern?
+        validate_wildcard_pattern!(input, children)
       else
         raise ArgumentError.new("unexpected node in Case/When validator")
+      end
+    end
+
+    private def validate_wildcard_pattern!(input : SyntaxNodeShapeInput, children : Array(SyntaxNode)) : Nil
+      node = input.node
+      node.span.validate_for!(@revision)
+      unless input.revision.id == @revision.id && children.empty? && node.name.nil? && node.value.nil? &&
+             node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct &&
+             !node.is_abstract && node.visibility.nil? && node.end_span.nil? && node.integer_literal.nil? &&
+             node.float_literal.nil? && node.header_span.nil? && node.multi_assignment_layout.nil? &&
+             node.external_parameter_name.nil? && node.block_parameters.empty? &&
+             @layout.valid_discard_target_token?(node.span)
+        raise ArgumentError.new("WildcardPattern must be a metadata-free exact underscore leaf")
       end
     end
 
@@ -40,6 +56,7 @@ module AdamasV2
           unless parent && parent.kind.when_arm? && parent.children.first? == node.ref
             raise ArgumentError.new("WhenHeader must be child slot 0 of WhenArm")
           end
+          validate_tuple_condition_arities!(index, nodes, parent_index)
         when .when_body?
           parent = parent_node(index, nodes, parent_index)
           unless parent && parent.kind.when_arm? && parent.children[1]? == node.ref
@@ -52,6 +69,63 @@ module AdamasV2
           end
         when .when_implicit_receiver?
           validate_when_implicit_receiver_owner!(index, nodes, parent_index)
+        when .tuple_pattern?
+          validate_tuple_pattern_owner!(index, nodes, parent_index)
+        when .wildcard_pattern?
+          parent = parent_node(index, nodes, parent_index)
+          unless parent && parent.kind.tuple_pattern? && parent.children.includes?(node.ref)
+            raise ArgumentError.new("WildcardPattern must be a direct TuplePattern child")
+          end
+        end
+      end
+    end
+
+    private def validate_tuple_pattern_owner!(
+      index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+    ) : Nil
+      pattern = nodes[index]
+      header = parent_node(index, nodes, parent_index)
+      unless header && header.kind.when_header? && header.children.includes?(pattern.ref)
+        raise ArgumentError.new("TuplePattern must be a direct WhenHeader condition")
+      end
+
+      arm = parent_node(header.ref.index.to_i32, nodes, parent_index)
+      owner_case = arm.try { |candidate| parent_node(candidate.ref.index.to_i32, nodes, parent_index) }
+      subject = owner_case.try { |candidate| candidate.children.first?.try { |ref| node_for(ref) } }
+      unless arm && arm.kind.when_arm? && arm.children.first? == header.ref &&
+             owner_case && owner_case.kind.case? && owner_case.children[1..].includes?(arm.ref) &&
+             subject && subject.kind.tuple_literal? && subject.children.size == pattern.children.size
+        raise ArgumentError.new("TuplePattern must match the arity of its direct TupleLiteral Case subject")
+      end
+    end
+
+    private def validate_tuple_condition_arities!(
+      index : Int32,
+      nodes : Array(SyntaxNode),
+      parent_index : Array(Int32),
+    ) : Nil
+      header = nodes[index]
+      arm = parent_node(index, nodes, parent_index)
+      owner_case = arm.try { |candidate| parent_node(candidate.ref.index.to_i32, nodes, parent_index) }
+      return unless arm && arm.kind.when_arm? && owner_case && owner_case.kind.case?
+
+      subject = owner_case.children.first?.try { |ref| node_for(ref) }
+      return unless subject && subject.kind.tuple_literal?
+
+      header.children.each do |condition_ref|
+        condition = node_for(condition_ref)
+        next unless condition && condition.kind.tuple_literal?
+        condition_children = [] of SyntaxNode
+        condition.children.each do |child_ref|
+          child = node_for(child_ref)
+          raise ArgumentError.new("tuple When condition has an unresolved child") unless child
+          condition_children << child
+        end
+        @tuple_literal_validator.validate_case_tuple_condition!(condition, condition_children)
+        unless condition.children.size == subject.children.size
+          raise ArgumentError.new("tuple When condition must match the arity of its direct TupleLiteral Case subject")
         end
       end
     end
@@ -384,7 +458,7 @@ module AdamasV2
     end
 
     private def when_condition_node?(kind : SyntaxNodeKind) : Bool
-      SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.assign?
+      SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.assign? || kind.tuple_pattern?
     end
 
     private def case_subject_node?(kind : SyntaxNodeKind) : Bool

@@ -2857,3 +2857,29 @@ source guard must reject it. Rollback removes annotation dispatch, nodes,
 source ownership, and focused specs together, restoring explicit
 `Unsupported`. Historical initial paired evidence: [Pin output](</opt/mldata_ssd/adamas-v2/annotation-frontier-20261025-61f3c8/pin.stdout>)
 and [candidate RED](</opt/mldata_ssd/adamas-v2/annotation-frontier-20261025-61f3c8/candidate.stdout>).
+
+## Tuple-pattern conditions in Case
+
+**Status: Implemented.** A direct tuple-pattern `when` condition is admitted
+under a subject-bearing `case` only when the subject is a direct
+`TupleLiteral` and the pattern has matching arity. `TuplePattern` contains an
+ordered flat list of expression slots and exact `WildcardPattern` leaves; at
+least one wildcard is required. A wildcard is valid only as a direct
+tuple-pattern child, and a tuple pattern only as a direct `WhenHeader`
+condition. No pattern node enters ordinary value grammar.
+
+The case-header tuple profile applies to wildcard patterns and direct
+no-wildcard `TupleLiteral` conditions under a direct tuple subject; it
+authenticates braces, commas, child order and source spans. Newlines are
+allowed after the opening brace and after commas, but not before a comma or the
+closing brace; trailing commas are refused. Ordinary tuple values retain their
+existing delimiter policy.
+
+Standalone `_`, variable or grouped tuple subjects, grouped conditions,
+nested wildcard tuples, exhaustive `in`, and pattern nodes in ordinary value
+positions remain refused. Parser acceptance does not implement matching
+semantics. Frozen V4/V5 projections and native consumers remain closed. See
+the [functional spec](../spec/frontend/case_pattern_discard_spec.cr), the
+[ownership spec](../spec/frontend/case_pattern_ownership_spec.cr), and the
+[Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27) for the
+current suite and capture result.

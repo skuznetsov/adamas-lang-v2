@@ -204,7 +204,7 @@ module AdamasV2
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_recursive_type_child_ownership!(parent_index)
       validate_call_block_parents!(parent_index)
-      CaseWhenOwnershipValidator.new(@revision, @layout, @nodes).validate_ownership!(@nodes, parent_index)
+      @shape_validator.not_nil!.validate_case_ownership!(parent_index)
       BreakNextSourceRoleValidator.new(@revision, @nodes, @layout).validate_ownership!(parent_index)
       TypedLocalDeclarationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)

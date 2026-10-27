@@ -32,7 +32,7 @@ module AdamasV2
         else_arm : NodeRef? = nil
         while token = @session.current_token
           break unless token.kind.keyword? && token.value == "when"
-          arms << parse_when_arm(token, context, statements, expressions, loop_transfers_authorized)
+          arms << parse_when_arm(token, subject, context, statements, expressions, loop_transfers_authorized)
         end
 
         if token = @session.current_token
@@ -91,6 +91,7 @@ module AdamasV2
 
     private def parse_when_arm(
       keyword : ParseToken,
+      subject : NodeRef,
       context : StatementContext,
       statements : StatementContinuation,
       expressions : ExpressionContinuation,
@@ -98,7 +99,7 @@ module AdamasV2
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      conditions = parse_conditions(context, expressions)
+      conditions = parse_conditions(subject, context, expressions)
       header = @session.append(
         SyntaxNodeKind::WhenHeader,
         @session.source_span(keyword.span.start_byte, @session.span_for(conditions.last).end_byte),
@@ -138,7 +139,11 @@ module AdamasV2
       )
     end
 
-    private def parse_conditions(context : StatementContext, expressions : ExpressionContinuation) : Array(NodeRef)
+    private def parse_conditions(
+      subject : NodeRef,
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+    ) : Array(NodeRef)
       conditions = [] of NodeRef
       loop do
         item = @session.expression_start_item(context)
@@ -152,7 +157,12 @@ module AdamasV2
         end
 
         @transfer_entry_guard.reject_leading_transfer!(context, "when condition")
-        condition = expressions.call(context)
+        condition = if tuple_case_subject?(subject) &&
+                       (opening = item.as?(ParseToken)) && opening.kind.left_brace?
+                      parse_tuple_condition(opening, subject, context, expressions)
+                    else
+                      expressions.call(context)
+                    end
         conditions << condition
         @session.skip_horizontal_and_comments
         token = @session.current_token
@@ -163,6 +173,92 @@ module AdamasV2
         consume_optional_line_breaks(context, symbol_expression_entry: true, initial_symbol_expression_entry: true)
       end
       conditions
+    end
+
+    private def tuple_case_subject?(subject : NodeRef) : Bool
+      @session.node_for(subject).kind.tuple_literal?
+    end
+
+    # Crystal parses every direct brace condition against a tuple subject with
+    # the tuple-specific `when` grammar. `_` receives a distinct pattern kind
+    # only in a direct slot; all other slots stay ordinary expressions.
+    private def parse_tuple_condition(
+      opening : ParseToken,
+      subject : NodeRef,
+      context : StatementContext,
+      expressions : ExpressionContinuation,
+    ) : NodeRef
+      @session.with_nesting(opening.span, "tuple condition") do
+        @session.consume_item
+        skip_tuple_condition_gap(allow_newlines: true)
+
+        children = [] of NodeRef
+        has_wildcard = false
+        loop do
+          item = @session.raw_item_at(0)
+          if item.nil?
+            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "unterminated tuple condition")
+          elsif token = item.as?(ParseToken)
+            if token.kind.right_brace?
+              @session.reject(token.span, ParseIssueCode::UnexpectedToken, "tuple condition requires a slot after its comma")
+            elsif token.kind.underscore?
+              wildcard = @session.consume_item.as(ParseToken)
+              children << @session.append(SyntaxNodeKind::WildcardPattern, wildcard.span)
+              has_wildcard = true
+            else
+              @transfer_entry_guard.reject_leading_transfer!(context, "tuple condition slot")
+              children << expressions.call(context)
+            end
+          else
+            @transfer_entry_guard.reject_leading_transfer!(context, "tuple condition slot")
+            children << expressions.call(context)
+          end
+
+          skip_tuple_condition_horizontal_space
+          separator = @session.raw_item_at(0)
+          case separator
+          when ParseToken
+            if separator.kind.comma?
+              @session.consume_item
+              skip_tuple_condition_gap(allow_newlines: true)
+              next
+            elsif separator.kind.right_brace?
+              closing = @session.consume_item.as(ParseToken)
+              expected_arity = @session.node_for(subject).children.size
+              if children.size != expected_arity
+                @session.reject(closing.span, ParseIssueCode::UnexpectedToken, "tuple condition arity must match its tuple case subject")
+              end
+              kind = has_wildcard ? SyntaxNodeKind::TuplePattern : SyntaxNodeKind::TupleLiteral
+              break @session.append(
+                kind,
+                @session.source_span(opening.span.start_byte, closing.span.end_byte),
+                children: children
+              )
+            else
+              @session.reject(separator.span, ParseIssueCode::UnexpectedToken, "expected ',' or '}' in tuple condition")
+            end
+          when ParseTrivia
+            @session.reject(separator.span, ParseIssueCode::UnexpectedToken, "tuple condition separator must follow a horizontal gap")
+          else
+            @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "unterminated tuple condition")
+          end
+        end
+      end
+    end
+
+    private def skip_tuple_condition_gap(allow_newlines : Bool) : Nil
+      while item = @session.raw_item_at(0).as?(ParseTrivia)
+        break unless item.kind.horizontal_space? ||
+                     (allow_newlines && (item.kind.newline? || item.kind.comment?))
+        @session.advance_raw(1)
+      end
+    end
+
+    private def skip_tuple_condition_horizontal_space : Nil
+      while item = @session.raw_item_at(0).as?(ParseTrivia)
+        break unless item.kind.horizontal_space?
+        @session.advance_raw(1)
+      end
     end
 
     private def parse_else_arm(

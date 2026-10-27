@@ -55,7 +55,9 @@ module AdamasV2
     parents : Array(Int32),
   ) : Nil
     layout = SyntaxSourceLayout.new(revision)
-    CaseWhenOwnershipValidator.new(revision, layout, nodes).validate_ownership!(nodes, parents)
+    tuple_source_index = DelimitedListSourceIndex.new(revision, nodes)
+    tuple_validator = TupleLiteralValidator.new(revision, tuple_source_index, layout, nodes)
+    CaseWhenOwnershipValidator.new(revision, layout, nodes, tuple_validator).validate_ownership!(nodes, parents)
   end
 end
 

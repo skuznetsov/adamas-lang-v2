@@ -136,6 +136,8 @@ module AdamasV2
     MacroTemplateBegin
     MacroTemplateUnless
     CommandLiteral
+    TuplePattern
+    WildcardPattern
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

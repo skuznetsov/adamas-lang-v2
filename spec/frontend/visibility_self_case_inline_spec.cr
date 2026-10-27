@@ -10,7 +10,10 @@ module AdamasV2
     nodes : Array(SyntaxNode),
   ) : Nil
     input = SyntaxNodeShapeInput.new(revision, node, children, [] of SyntaxNode)
-    CaseWhenOwnershipValidator.new(revision, SyntaxSourceLayout.new(revision), nodes).validate_shape!(input)
+    layout = SyntaxSourceLayout.new(revision)
+    tuple_source_index = DelimitedListSourceIndex.new(revision, nodes)
+    tuple_validator = TupleLiteralValidator.new(revision, tuple_source_index, layout, nodes)
+    CaseWhenOwnershipValidator.new(revision, layout, nodes, tuple_validator).validate_shape!(input)
   end
 end
 
