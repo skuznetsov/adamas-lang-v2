@@ -36,6 +36,8 @@ module AdamasV2
     getter first_token_kind : LexTokenKind?
     getter first_token_value : String?
     getter first_token_finish_byte : Int32?
+    getter header_content_start_byte : Int32?
+    getter header_content_end_byte : Int32?
 
     def initialize(
       @open_start : Int32,
@@ -44,11 +46,21 @@ module AdamasV2
       @first_token_kind : LexTokenKind? = nil,
       @first_token_value : String? = nil,
       @first_token_finish_byte : Int32? = nil,
+      @header_content_start_byte : Int32? = nil,
+      @header_content_end_byte : Int32? = nil,
     )
     end
 
     def with_first_token(kind : LexTokenKind, value : String, finish_byte : Int32) : self
       MacroTemplateMarkerFrame.new(@open_start, @open_kind, @role, kind, value, finish_byte)
+    end
+
+    def with_header_content(start_byte : Int32, finish_byte : Int32) : self
+      first = @header_content_start_byte || start_byte
+      MacroTemplateMarkerFrame.new(
+        @open_start, @open_kind, @role, @first_token_kind, @first_token_value, @first_token_finish_byte,
+        first, finish_byte
+      )
     end
   end
 
@@ -95,6 +107,123 @@ module AdamasV2
         @end_close_end == @end_close_start + 2 &&
         node.span.end_byte == @end_close_end && ending.try(&.start_byte) == @end_close_start &&
         ending.try(&.end_byte) == @end_close_end
+    end
+  end
+
+  # Scanner-owned header and branch coordinates for one source-authored
+  # conditional. Nested `elsif` nodes share their parent Else opener and do
+  # not own a closing `end`; root `if` and `unless` nodes do.
+  private struct MacroTemplateConditionalSourceFact
+    getter node_ref : NodeRef
+    getter condition_ref : NodeRef
+    getter body_ref : NodeRef
+    getter alternate_ref : NodeRef?
+    getter word : String
+    getter node_start : Int64
+    getter node_end : Int64
+    getter condition_start : Int64
+    getter condition_end : Int64
+    getter body_start : Int64
+    getter body_end : Int64
+    getter header_close_start : Int64
+    getter header_close_end : Int64
+    getter end_open_start : Int64?
+    getter end_close_start : Int64?
+    getter end_close_end : Int64?
+
+    def initialize(node : SyntaxNode, condition : SyntaxNode, body : SyntaxNode, alternate : SyntaxNode?, word : String)
+      @node_ref = node.ref
+      @condition_ref = condition.ref
+      @body_ref = body.ref
+      @alternate_ref = alternate.try(&.ref)
+      @word = word
+      @node_start = node.span.start_byte
+      @node_end = node.span.end_byte
+      @condition_start = condition.span.start_byte
+      @condition_end = condition.span.end_byte
+      @body_start = body.span.start_byte
+      @body_end = body.span.end_byte
+      @header_close_start = body.span.start_byte - 2
+      @header_close_end = body.span.start_byte
+      ending = node.end_span
+      branch_end = alternate.try(&.span.end_byte) || body.span.end_byte
+      @end_open_start = ending ? branch_end : nil
+      @end_close_start = ending.try(&.start_byte)
+      @end_close_end = ending.try(&.end_byte)
+    end
+
+    def validates?(node : SyntaxNode, condition : SyntaxNode, body : SyntaxNode, alternate : SyntaxNode?, consumed_end : Int64?) : Bool
+      return false unless consumed_end
+      expected_word = if node.kind.macro_template_unless?
+                        "unless"
+                      elsif @word == "elsif"
+                        "elsif"
+                      else
+                        "if"
+                      end
+      return false unless node.kind.in?(SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless) &&
+                          node.ref == @node_ref && condition.ref == @condition_ref && body.ref == @body_ref &&
+                          alternate.try(&.ref) == @alternate_ref && node.children.size == (alternate ? 3 : 2) &&
+                          node.children[0] == condition.ref && node.children[1] == body.ref &&
+                          (alternate.nil? || node.children[2]? == alternate.not_nil!.ref) &&
+                          node.span.start_byte == @node_start && node.span.end_byte == @node_end &&
+                          condition.span.start_byte == @condition_start && condition.span.end_byte == @condition_end &&
+                          body.kind.macro_template_body? && body.span.start_byte == @body_start && body.span.end_byte == @body_end &&
+                          @word == expected_word && @header_close_start == @body_start - 2 &&
+                          @header_close_end == @body_start && consumed_end >= @condition_end &&
+                          consumed_end <= @header_close_start
+
+      if @word == "elsif"
+        return false if node.kind.macro_template_unless? || node.end_span || @end_open_start || @end_close_start || @end_close_end
+      else
+        ending = node.end_span || return false
+        expected_end_open = alternate.try(&.span.end_byte) || body.span.end_byte
+        return false unless @end_open_start == expected_end_open && @end_close_start == ending.start_byte &&
+                            @end_close_end == ending.end_byte && node.span.end_byte == ending.end_byte
+      end
+      true
+    end
+  end
+
+  # Authenticated source coordinates for the empty `else` header. An `elsif`
+  # uses the associated conditional fact for its condition and header close.
+  private struct MacroTemplateElseSourceFact
+    getter node_ref : NodeRef
+    getter child_ref : NodeRef
+    getter word : String
+    getter node_start : Int64
+    getter node_end : Int64
+    getter child_start : Int64
+    getter child_end : Int64
+    getter header_close_start : Int64
+    getter header_close_end : Int64
+
+    def initialize(node : SyntaxNode, child : SyntaxNode, word : String, header_close_end : Int64)
+      @node_ref = node.ref
+      @child_ref = child.ref
+      @word = word
+      @node_start = node.span.start_byte
+      @node_end = node.span.end_byte
+      @child_start = child.span.start_byte
+      @child_end = child.span.end_byte
+      @header_close_start = header_close_end - 2
+      @header_close_end = header_close_end
+    end
+
+    def validates?(node : SyntaxNode, child : SyntaxNode) : Bool
+      return false unless node.kind.macro_template_else? && node.ref == @node_ref && child.ref == @child_ref &&
+                          node.children.size == 1 && node.children.first? == child.ref &&
+                          node.span.start_byte == @node_start && node.span.end_byte == @node_end &&
+                          child.span.start_byte == @child_start && child.span.end_byte == @child_end &&
+                          node.span.end_byte == child.span.end_byte
+
+      if @word == "elsif"
+        child.kind.macro_template_if? && node.span.start_byte == child.span.start_byte &&
+          @header_close_start == @header_close_end - 2 && @header_close_end > node.span.start_byte + 2
+      else
+        child.kind.macro_template_body? && node.span.start_byte < @header_close_start &&
+          @header_close_start >= node.span.start_byte + 2 && @header_close_end == child.span.start_byte
+      end
     end
   end
 
@@ -305,6 +434,12 @@ module AdamasV2
     @macro_template_begin_close_owners : Hash(Int32, Int32)
     @observed_macro_template_begin_starts : Set(Int32)
     @macro_template_begin_end_openers : Hash(Int32, Int32)
+    @macro_template_conditional_facts : Hash(Int32, MacroTemplateConditionalSourceFact)
+    @macro_template_else_facts : Hash(Int32, MacroTemplateElseSourceFact)
+    @macro_template_conditional_close_owners : Hash(Int32, Int32)
+    @macro_template_conditional_replay_ends : Hash(Int32, Int64)
+    @observed_macro_template_else_starts : Set(Int32)
+    @macro_template_conditional_end_openers : Hash(Int32, Int32)
     @multiplicative_operator_starts : Set(Int64)
     @complete : Bool
 
@@ -327,6 +462,12 @@ module AdamasV2
       @macro_template_begin_close_owners = {} of Int32 => Int32
       @observed_macro_template_begin_starts = Set(Int32).new
       @macro_template_begin_end_openers = {} of Int32 => Int32
+      @macro_template_conditional_facts = {} of Int32 => MacroTemplateConditionalSourceFact
+      @macro_template_else_facts = {} of Int32 => MacroTemplateElseSourceFact
+      @macro_template_conditional_close_owners = {} of Int32 => Int32
+      @macro_template_conditional_replay_ends = {} of Int32 => Int64
+      @observed_macro_template_else_starts = Set(Int32).new
+      @macro_template_conditional_end_openers = {} of Int32 => Int32
       # Provisional operator spans narrow scanner demand only; each Call must
       # still pass the independent source spelling and layout validators.
       @multiplicative_operator_starts = Set(Int64).new
@@ -344,6 +485,7 @@ module AdamasV2
       return unless revision.valid_utf8?
       if nodes = macro_nodes
         return unless register_macro_template_begin_nodes!(nodes)
+        return unless register_macro_template_conditional_nodes!(nodes)
       end
       macro_definitions = macro_nodes.try(&.select(&.kind.macro_def?)) || [] of SyntaxNode
       macro_definitions = macro_definitions.sort_by(&.span.start_byte)
@@ -353,12 +495,14 @@ module AdamasV2
       if macro_nodes
         visited_macro_nodes = Set(Int32).new
         macro_nodes.each do |node|
-          if node.kind.macro_def? || node.kind.macro_template_begin?
+          if node.kind.macro_def? || node.kind.macro_template_begin? ||
+             node.kind.macro_template_if? || node.kind.macro_template_unless?
             collect_macro_expression_spans(node, macro_nodes, visited_macro_nodes)
           end
         end
       end
-      if macro_definitions.empty? && @macro_template_begin_facts.empty? && macro_opener_bytes_absent?(revision.bytes)
+      if macro_definitions.empty? && @macro_template_begin_facts.empty? && @macro_template_conditional_facts.empty? &&
+         macro_opener_bytes_absent?(revision.bytes)
         @complete = true
         return
       end
@@ -403,6 +547,19 @@ module AdamasV2
           next
         end
 
+        if conditional_fact = @macro_template_conditional_facts[candidate.start_byte]?
+          # Nested elsif headers are consumed by the enclosing template scan.
+          # Seeing one at the revision scan level means its owner was omitted.
+          if conditional_fact.word == "elsif" ||
+             !scan_standalone_macro_template_conditional!(
+               revision, cursor, context, candidate, conditional_fact, macro_nodes.not_nil!, open_markers
+             )
+            clear_facts!
+            return
+          end
+          next
+        end
+
         next unless candidate.event_kind.token?
         kind = candidate.token_kind
         next unless kind && macro_marker_kind?(kind)
@@ -415,7 +572,10 @@ module AdamasV2
                   checkpoint.string_frames.empty? && checkpoint.macro_frames.empty? &&
                   !checkpoint.terminal_string_error? && open_markers.empty? &&
                   @observed_macro_template_begin_starts.size == @macro_template_begin_facts.size &&
-                  @macro_template_begin_end_openers.size == @macro_template_begin_facts.size
+                  @macro_template_begin_end_openers.size == @macro_template_begin_facts.size &&
+                  @macro_template_conditional_replay_ends.size == @macro_template_conditional_facts.size &&
+                  @observed_macro_template_else_starts.size == @macro_template_else_facts.size &&
+                  @macro_template_conditional_end_openers.size == @macro_template_conditional_close_owners.size
       if @complete
         if ranges = authenticated_macro_template_ranges
           @macro_template_spans = ranges
@@ -489,6 +649,12 @@ module AdamasV2
       @macro_template_begin_close_owners.clear
       @observed_macro_template_begin_starts.clear
       @macro_template_begin_end_openers.clear
+      @macro_template_conditional_facts.clear
+      @macro_template_else_facts.clear
+      @macro_template_conditional_close_owners.clear
+      @observed_macro_template_else_starts.clear
+      @macro_template_conditional_end_openers.clear
+      @macro_template_conditional_replay_ends.clear
       @complete = false
     end
 
@@ -521,6 +687,94 @@ module AdamasV2
       true
     end
 
+    private def register_macro_template_conditional_nodes!(nodes : Array(SyntaxNode)) : Bool
+      parent_index = Array(Int32).new(nodes.size, -1)
+      nodes.each_with_index do |parent, parent_id|
+        parent.children.each do |child_ref|
+          child = nodes[child_ref.index.to_i32]?
+          return false unless child && child.ref == child_ref
+          child_index = child_ref.index.to_i32
+          return false if parent_index[child_index] >= 0
+          parent_index[child_index] = parent_id.to_i32
+        end
+      end
+
+      nodes.each do |node|
+        next unless node.kind.in?(SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless)
+        return false unless node.ref.index >= 0 && node.ref.index < nodes.size &&
+                            nodes[node.ref.index.to_i32]?.try(&.ref) == node.ref && node.children.size.in?(2..3)
+        condition = source_node(node.children[0], nodes) || return false
+        body = source_node(node.children[1], nodes) || return false
+        alternate = node.children.size == 3 ? source_node(node.children[2], nodes) : nil
+        return false if node.children.size == 3 && alternate.nil?
+        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(condition.kind) && body.kind.macro_template_body? &&
+                            (alternate.nil? || alternate.not_nil!.kind.macro_template_else?)
+        return false if node.kind.macro_template_unless? &&
+                        alternate.try { |branch| branch.children.first?.try { |ref| source_node(ref, nodes) }.try(&.kind.macro_template_if?) } == true
+
+        parent = parent_index[node.ref.index.to_i32]
+        is_elsif = node.kind.macro_template_if? && parent >= 0 && nodes[parent].kind.macro_template_else?
+        return false if is_elsif && node.end_span
+        return false unless is_elsif || node.end_span
+
+        begin
+          node.span.validate_for!(@revision)
+          condition.span.validate_for!(@revision)
+          body.span.validate_for!(@revision)
+          alternate.try(&.span.validate_for!(@revision))
+          node.end_span.try(&.validate_for!(@revision))
+        rescue ArgumentError
+          return false
+        end
+        ending = node.end_span
+        word = if is_elsif
+                 "elsif"
+               elsif node.kind.macro_template_unless?
+                 "unless"
+               else
+                 "if"
+               end
+        fact = MacroTemplateConditionalSourceFact.new(node, condition, body, alternate, word)
+        return false unless fact.validates?(node, condition, body, alternate, condition.span.end_byte)
+        start = node.span.start_byte.to_i32
+        return false if @macro_template_conditional_facts.has_key?(start)
+        @macro_template_conditional_facts[start] = fact
+        if ending
+          close_start = ending.not_nil!.start_byte.to_i32
+          return false if @macro_template_conditional_close_owners.has_key?(close_start) ||
+                          @macro_template_begin_close_owners.has_key?(close_start)
+          @macro_template_conditional_close_owners[close_start] = start
+        end
+      end
+
+      nodes.each do |node|
+        next unless node.kind.macro_template_else?
+        return false unless node.ref.index >= 0 && node.ref.index < nodes.size &&
+                            nodes[node.ref.index.to_i32]?.try(&.ref) == node.ref && node.children.size == 1
+        child = source_node(node.children.first, nodes) || return false
+        word = child.kind.macro_template_if? ? "elsif" : "else"
+        header_close_end = if word == "elsif"
+                             nested = @macro_template_conditional_facts[child.span.start_byte.to_i32]?
+                             return false unless nested && nested.word == "elsif"
+                             nested.header_close_end
+                           else
+                             child.span.start_byte
+                           end
+        begin
+          node.span.validate_for!(@revision)
+          child.span.validate_for!(@revision)
+        rescue ArgumentError
+          return false
+        end
+        fact = MacroTemplateElseSourceFact.new(node, child, word, header_close_end)
+        return false unless fact.validates?(node, child)
+        start = node.span.start_byte.to_i32
+        return false if @macro_template_else_facts.has_key?(start)
+        @macro_template_else_facts[start] = fact
+      end
+      true
+    end
+
     private def collect_macro_expression_spans(
       macro_node : SyntaxNode,
       nodes : Array(SyntaxNode),
@@ -539,7 +793,8 @@ module AdamasV2
                           elsif node.kind.macro_template_for?
                             node.children.size >= 2 ? [node.children[node.children.size - 2]] : [] of NodeRef
                           elsif node.kind.in?(SyntaxNodeKind::MacroParameter, SyntaxNodeKind::MacroTemplateOutput,
-                                  SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf)
+                                  SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
+                                  SyntaxNodeKind::MacroTemplateUnless)
                             node.children.first?.try { |ref| [ref] } || [] of NodeRef
                           else
                             [] of NodeRef
@@ -667,6 +922,78 @@ module AdamasV2
       false
     end
 
+    private def scan_standalone_macro_template_conditional!(
+      revision : SourceRevision,
+      cursor : LexScanCursor,
+      context : LexScanContext,
+      opening : LexScanCandidate,
+      fact : MacroTemplateConditionalSourceFact,
+      nodes : Array(SyntaxNode),
+      open_markers : Array(Int32),
+    ) : Bool
+      return false if fact.word == "elsif"
+      node = source_node(fact.node_ref, nodes) || return false
+      condition = source_node(fact.condition_ref, nodes) || return false
+      body = source_node(fact.body_ref, nodes) || return false
+      alternate = fact.alternate_ref.try { |ref| source_node(ref, nodes) }
+      return false unless fact.validates?(node, condition, body, alternate, condition.span.end_byte) &&
+                          opening.event_kind.token? && opening.token_kind.try(&.macro_control_open?) == true &&
+                          opening.start_byte.to_i64 == fact.node_start && opening.finish_byte == opening.start_byte + 2
+      return false unless record_marker(opening, LexTokenKind::MacroControlOpen, open_markers)
+
+      first = consume_header_token(cursor, context, allow_newlines: true) || return false
+      return false unless first.event_kind.token? && first.token_kind.try(&.keyword?) == true && first.token_value == fact.word
+      marker_action = MacroTemplateControlAction.new(fact.word, MacroTemplateControlActionKind::PushIf)
+      frame = MacroTemplateMarkerFrame.new(
+        opening.start_byte, LexTokenKind::MacroControlOpen,
+        MacroTemplateMarkerRole.new(LexTokenKind::MacroControlOpen, fact.header_close_end.to_i32, marker_action),
+      ).with_first_token(first.token_kind.not_nil!, first.token_value || "", first.finish_byte)
+
+      header_close : LexScanCandidate? = nil
+      while candidate = consume_source_candidate(cursor, context)
+        if candidate.event_kind.trivia?
+          next
+        elsif candidate.event_kind.token? && candidate.token_kind.try(&.macro_control_close?) == true &&
+              candidate.start_byte.to_i64 == fact.header_close_start
+          return false unless record_marker(candidate, LexTokenKind::MacroControlClose, open_markers) &&
+                              valid_macro_template_conditional_header?(revision, frame, candidate)
+          header_close = candidate
+          break
+        else
+          frame = frame.with_header_content(candidate.start_byte, candidate.finish_byte)
+          if candidate.event_kind.token? && candidate.token_kind.try(&.in?(LexTokenKind::MacroControlOpen,
+               LexTokenKind::MacroControlClose, LexTokenKind::MacroOutputOpen, LexTokenKind::MacroOutputClose)) == true
+            return false unless record_marker(candidate, candidate.token_kind.not_nil!, open_markers)
+          elsif candidate.event_kind.macro_variable?
+            return false unless record_macro_variable_event!(cursor, context, candidate)
+          end
+        end
+      end
+      header = header_close || return false
+      return false unless header.finish_byte.to_i64 == fact.header_close_end &&
+                          @matching_closes[{opening.start_byte, opening.finish_byte}]? ==
+                            {header.start_byte, header.finish_byte}
+
+      ending = node.end_span || return false
+      cursor.enter_macro_template(ending.end_byte.to_i32, ending.end_byte.to_i32)
+      cursor.push_macro_template_control(LexMacroTemplateControlKind::If)
+      additional_roots = alternate ? [alternate.not_nil!.ref] : [] of NodeRef
+      roles, closing_actions = macro_template_control_facts(body, nodes, additional_roots)
+      return false unless roles && closing_actions
+      return false unless add_close_action(
+                            closing_actions.not_nil!, ending, MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopIf)
+                          )
+
+      actual_end = scan_macro_template!(
+        revision, cursor, context, body, roles.not_nil!, closing_actions.not_nil!, open_markers,
+        standalone_conditional: fact
+      ) || return false
+      branch_end = alternate.try(&.span.end_byte) || body.span.end_byte
+      actual_end == {ending.start_byte, ending.end_byte} && branch_end == fact.end_open_start
+    rescue ArgumentError
+      false
+    end
+
     private def consume_header_token(
       cursor : LexScanCursor,
       context : LexScanContext,
@@ -790,6 +1117,7 @@ module AdamasV2
     private def macro_template_control_facts(
       body : SyntaxNode,
       nodes : Array(SyntaxNode),
+      additional_roots : Array(NodeRef) = [] of NodeRef,
     ) : Tuple(Hash(Int32, MacroTemplateMarkerRole)?, Hash(Int32, MacroTemplateControlAction)?)
       return {nil, nil} unless body.kind.macro_template_body?
 
@@ -804,7 +1132,8 @@ module AdamasV2
 
       roles = {} of Int32 => MacroTemplateMarkerRole
       closing_actions = {} of Int32 => MacroTemplateControlAction
-      pending = [body.ref.index.to_i32]
+      pending = [body.ref.index.to_i32] of Int32
+      additional_roots.each { |ref| pending << ref.index.to_i32 }
       until pending.empty?
         index = pending.pop
         node = nodes[index]?
@@ -828,15 +1157,28 @@ module AdamasV2
             return {nil, nil} if node.end_span
             role = nil
           else
+            fact = @macro_template_conditional_facts[node.span.start_byte.to_i32]?
             ending = node.end_span
-            return {nil, nil} unless ending
+            return {nil, nil} unless ending && fact && fact.word == "if"
             role = MacroTemplateMarkerRole.new(
               LexTokenKind::MacroControlOpen,
+              fact.header_close_end.to_i32,
               action: MacroTemplateControlAction.new("if", MacroTemplateControlActionKind::PushIf),
             )
             close_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopIf)
             return {nil, nil} unless add_close_action(closing_actions, ending.not_nil!, close_action.not_nil!)
           end
+        when SyntaxNodeKind::MacroTemplateUnless
+          ending = node.end_span
+          fact = @macro_template_conditional_facts[node.span.start_byte.to_i32]?
+          return {nil, nil} unless ending && fact && fact.word == "unless"
+          role = MacroTemplateMarkerRole.new(
+            LexTokenKind::MacroControlOpen,
+            fact.header_close_end.to_i32,
+            MacroTemplateControlAction.new("unless", MacroTemplateControlActionKind::PushIf),
+          )
+          close_action = MacroTemplateControlAction.new("end", MacroTemplateControlActionKind::PopIf)
+          return {nil, nil} unless add_close_action(closing_actions, ending.not_nil!, close_action.not_nil!)
         when SyntaxNodeKind::MacroTemplateFor
           ending = node.end_span
           return {nil, nil} unless ending
@@ -862,9 +1204,19 @@ module AdamasV2
         when SyntaxNodeKind::MacroTemplateElse
           alternate = node.children.first?.try { |ref| source_node(ref, nodes) }
           return {nil, nil} unless alternate
-          word = alternate.not_nil!.kind.macro_template_if? ? "elsif" : "else"
+          fact = @macro_template_else_facts[node.span.start_byte.to_i32]?
+          return {nil, nil} unless fact && fact.validates?(node, alternate.not_nil!)
+          word = fact.word
+          close_finish = if word == "elsif"
+                           conditional = @macro_template_conditional_facts[alternate.not_nil!.span.start_byte.to_i32]?
+                           return {nil, nil} unless conditional
+                           conditional.header_close_end.to_i32
+                         else
+                           fact.header_close_end.to_i32
+                         end
           role = MacroTemplateMarkerRole.new(
             LexTokenKind::MacroControlOpen,
+            close_finish,
             action: MacroTemplateControlAction.new(word, MacroTemplateControlActionKind::NextIf),
           )
           close_action = nil
@@ -904,6 +1256,7 @@ module AdamasV2
       open_markers : Array(Int32),
       macro_node : SyntaxNode? = nil,
       standalone_begin : MacroTemplateBeginSourceFact? = nil,
+      standalone_conditional : MacroTemplateConditionalSourceFact? = nil,
     ) : Tuple(Int64, Int64)?
       frames = [] of MacroTemplateMarkerFrame
       seen_roles = Set(Int32).new
@@ -911,6 +1264,20 @@ module AdamasV2
       header_replays = {} of Int32 => MacroTemplateForHeaderReplay
 
       while candidate = consume_source_candidate(cursor, context)
+        unless candidate.event_kind.trivia?
+          frames.each_with_index do |active, active_index|
+            action = active.role.action
+            next unless action && action.word.in?("if", "unless", "elsif") && active.first_token_kind
+            fact = @macro_template_conditional_facts[active.open_start]?
+            next unless fact
+            at_header_close = candidate.event_kind.token? &&
+                              candidate.token_kind.try(&.macro_control_close?) == true &&
+                              candidate.start_byte.to_i64 == fact.header_close_start
+            next if at_header_close
+            frames[active_index] = active.with_header_content(candidate.start_byte, candidate.finish_byte)
+          end
+        end
+
         if frame = frames.last?
           if header = header_replays[frame.open_start]?
             if header.complete?
@@ -936,7 +1303,7 @@ module AdamasV2
           return nil unless frames.empty? && state && state.controls_empty? &&
                             cursor.checkpoint.macro_frames.empty? && seen_roles.size == roles.size &&
                             seen_closes.size == closing_actions.size && header_replays.empty? &&
-                            standalone_begin.nil? && macro_node && macro_end &&
+                            standalone_begin.nil? && standalone_conditional.nil? && macro_node && macro_end &&
                             candidate.start_byte.to_i64 == body.span.end_byte &&
                             candidate.finish_byte.to_i64 == macro_end.not_nil!.end_byte
           cursor.leave_macro_template
@@ -969,6 +1336,10 @@ module AdamasV2
                 if action.kind.push_begin?
                   return nil unless valid_macro_template_begin_header?(revision, frame, candidate)
                   return nil unless @observed_macro_template_begin_starts.add?(frame.open_start)
+                elsif action.kind.push_if? || (action.kind.next_if? && action.word == "elsif")
+                  return nil unless valid_macro_template_conditional_header?(revision, frame, candidate)
+                elsif action.kind.next_if?
+                  return nil unless valid_macro_template_else_header?(revision, frame, candidate)
                 end
                 applied_action = action
                 return nil unless apply_control_action(cursor, action)
@@ -977,6 +1348,8 @@ module AdamasV2
                 return nil unless valid_control_word?(frame, action.word) && seen_closes.add?(candidate.start_byte)
                 if action.kind.pop_begin?
                   return nil unless valid_macro_template_begin_end?(revision, frame, candidate)
+                elsif action.kind.pop_if?
+                  return nil unless valid_macro_template_conditional_end?(revision, frame, candidate)
                 end
                 applied_action = action
                 return nil unless apply_control_action(cursor, action)
@@ -992,8 +1365,25 @@ module AdamasV2
                                     seen_roles.size == roles.size && seen_closes.size == closing_actions.size &&
                                     header_replays.empty?
                   state = cursor.checkpoint.macro_template_state || return nil
-                  return nil unless state.controls_empty? && body.span.end_byte == fact.end_open_start &&
+                  return nil unless state.controls_empty? && frame.open_start.to_i64 == fact.end_open_start &&
                                     @matching_closes[{fact.end_open_start.to_i32, fact.end_open_start.to_i32 + 2}]? ==
+                                      {candidate.start_byte, candidate.finish_byte}
+                  close_span = SourceSpan.new(revision, candidate.start_byte.to_i64, candidate.finish_byte.to_i64)
+                  cursor.leave_macro_template_control(close_span)
+                  return {candidate.start_byte.to_i64, candidate.finish_byte.to_i64}
+                end
+              end
+              if fact = standalone_conditional
+                if candidate.start_byte.to_i64 == fact.end_close_start
+                  end_open_start = fact.end_open_start || return nil
+                  return nil unless candidate.finish_byte.to_i64 == fact.end_close_end &&
+                                    frame.open_start.to_i64 == end_open_start &&
+                                    applied_action.try(&.kind.pop_if?) == true && frames.empty? &&
+                                    seen_roles.size == roles.size && seen_closes.size == closing_actions.size &&
+                                    header_replays.empty?
+                  state = cursor.checkpoint.macro_template_state || return nil
+                  return nil unless state.controls_empty? && frame.open_start.to_i64 == end_open_start &&
+                                    @matching_closes[{end_open_start.to_i32, end_open_start.to_i32 + 2}]? ==
                                       {candidate.start_byte, candidate.finish_byte}
                   close_span = SourceSpan.new(revision, candidate.start_byte.to_i64, candidate.finish_byte.to_i64)
                   cursor.leave_macro_template_control(close_span)
@@ -1067,6 +1457,94 @@ module AdamasV2
       existing = @macro_template_begin_end_openers[fact.end_open_start.to_i32]?
       return false if existing
       @macro_template_begin_end_openers[fact.end_open_start.to_i32] = fact.node_start.to_i32
+      true
+    end
+
+    private def valid_macro_template_conditional_header?(
+      revision : SourceRevision,
+      frame : MacroTemplateMarkerFrame,
+      close_candidate : LexScanCandidate,
+    ) : Bool
+      fact = @macro_template_conditional_facts[frame.open_start]?
+      return false unless fact
+      keyword_end = frame.first_token_finish_byte
+      content_start = frame.header_content_start_byte
+      content_end = frame.header_content_end_byte
+      return false unless keyword_end && content_start && content_end
+      return false unless frame.first_token_kind.try(&.keyword?) == true && frame.first_token_value == fact.word &&
+                          frame.open_start.to_i64 == fact.node_start && content_start.to_i64 == fact.condition_start &&
+                          close_candidate.start_byte.to_i64 == fact.header_close_start &&
+                          close_candidate.finish_byte.to_i64 == fact.header_close_end &&
+                          template_header_gap?(revision, keyword_end.to_i64, content_start.to_i64) &&
+                          template_header_gap?(revision, content_end.to_i64, close_candidate.start_byte.to_i64) &&
+                          @matching_closes[{frame.open_start, frame.open_start + 2}]? ==
+                            {close_candidate.start_byte, close_candidate.finish_byte}
+      existing = @macro_template_conditional_replay_ends[frame.open_start]?
+      return false if existing
+      if fact.word == "elsif"
+        alternate = @macro_template_else_facts[frame.open_start]?
+        return false unless alternate && alternate.word == "elsif" &&
+                            @observed_macro_template_else_starts.add?(frame.open_start)
+      end
+      @macro_template_conditional_replay_ends[frame.open_start] = content_end.to_i64
+      true
+    end
+
+    private def valid_macro_template_else_header?(
+      revision : SourceRevision,
+      frame : MacroTemplateMarkerFrame,
+      close_candidate : LexScanCandidate,
+    ) : Bool
+      fact = @macro_template_else_facts[frame.open_start]?
+      return false unless fact && fact.word == "else"
+      keyword_end = frame.first_token_finish_byte
+      return false unless keyword_end && frame.first_token_kind.try(&.keyword?) == true &&
+                          frame.first_token_value == "else" && frame.open_start.to_i64 == fact.node_start &&
+                          close_candidate.start_byte.to_i64 == fact.header_close_start &&
+                          close_candidate.finish_byte.to_i64 == fact.header_close_end &&
+                          template_header_gap?(revision, keyword_end.to_i64, close_candidate.start_byte.to_i64) &&
+                          @matching_closes[{frame.open_start, frame.open_start + 2}]? ==
+                            {close_candidate.start_byte, close_candidate.finish_byte}
+      @observed_macro_template_else_starts.add?(frame.open_start) == true
+    end
+
+    private def valid_macro_template_conditional_end?(
+      revision : SourceRevision,
+      frame : MacroTemplateMarkerFrame,
+      close_candidate : LexScanCandidate,
+    ) : Bool
+      owner = @macro_template_conditional_close_owners[close_candidate.start_byte]?
+      fact = owner.try { |start| @macro_template_conditional_facts[start]? }
+      return false unless fact && fact.word != "elsif"
+      keyword_end = frame.first_token_finish_byte
+      return false unless keyword_end && frame.first_token_kind.try(&.keyword?) == true &&
+                          frame.first_token_value == "end" && frame.open_start.to_i64 == fact.end_open_start &&
+                          close_candidate.start_byte.to_i64 == fact.end_close_start &&
+                          close_candidate.finish_byte.to_i64 == fact.end_close_end &&
+                          template_header_gap?(revision, keyword_end.to_i64, close_candidate.start_byte.to_i64) &&
+                          @matching_closes[{frame.open_start, frame.open_start + 2}]? ==
+                            {close_candidate.start_byte, close_candidate.finish_byte}
+      return false if @macro_template_conditional_end_openers.has_key?(frame.open_start)
+      @macro_template_conditional_end_openers[frame.open_start] = owner.not_nil!
+      true
+    end
+
+    private def template_header_gap?(revision : SourceRevision, start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte < 0 || end_byte < start_byte || end_byte > revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        byte = revision.byte_at(cursor)
+        if byte.in?(0x20_u8, 0x09_u8)
+          cursor += 1
+        elsif byte == 0x5c_u8 && cursor + 1 < end_byte && revision.byte_at(cursor + 1) == 0x0a_u8
+          cursor += 2
+        elsif byte == 0x5c_u8 && cursor + 2 < end_byte && revision.byte_at(cursor + 1) == 0x0d_u8 &&
+              revision.byte_at(cursor + 2) == 0x0a_u8
+          cursor += 3
+        else
+          return false
+        end
+      end
       true
     end
 
@@ -1260,6 +1738,9 @@ module AdamasV2
       @macro_template_begin_facts.each_value do |fact|
         ranges << {fact.node_start, fact.node_end}
       end
+      @macro_template_conditional_facts.each_value do |fact|
+        ranges << {fact.node_start, fact.node_end} unless fact.word == "elsif"
+      end
       ranges.sort_by! { |range| {range[0], -range[1]} }
 
       outermost = [] of Tuple(Int64, Int64)
@@ -1338,6 +1819,70 @@ module AdamasV2
                           node.span.start_byte <= Int32::MAX && node.children.size == children.size
       fact = @macro_template_for_facts[node.span.start_byte.to_i32]?
       fact.try { |source_fact| source_fact.validates?(node, children, iterable_consumed_end) } == true
+    end
+
+    def valid_macro_template_conditional_source?(
+      node : SyntaxNode,
+      condition : SyntaxNode,
+      body : SyntaxNode,
+      alternate : SyntaxNode?,
+      condition_consumed_end : Int64?,
+    ) : Bool
+      return false unless @complete && node.kind.in?(SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless) &&
+                          node.span.start_byte >= 0 && node.span.start_byte <= Int32::MAX
+      fact = @macro_template_conditional_facts[node.span.start_byte.to_i32]?
+      return false unless fact && fact.validates?(node, condition, body, alternate, condition_consumed_end) &&
+                          @macro_template_conditional_replay_ends[node.span.start_byte.to_i32]? == condition_consumed_end
+
+      if fact.word == "elsif"
+        else_fact = @macro_template_else_facts[node.span.start_byte.to_i32]?
+        return false unless else_fact && else_fact.word == "elsif" &&
+                            @observed_macro_template_else_starts.includes?(node.span.start_byte.to_i32)
+      else
+        ending = node.end_span || return false
+        return false unless @macro_template_conditional_end_openers[fact.end_open_start.not_nil!.to_i32]? ==
+                              node.span.start_byte.to_i32 &&
+                            matching_macro_pair?(
+                              node.span.start_byte,
+                              node.span.start_byte + 2,
+                              fact.header_close_start,
+                              fact.header_close_end,
+                              LexTokenKind::MacroControlOpen,
+                              LexTokenKind::MacroControlClose,
+                            ) && matching_macro_pair?(
+                              fact.end_open_start.not_nil!,
+                              fact.end_open_start.not_nil! + 2,
+                              ending.start_byte,
+                              ending.end_byte,
+                              LexTokenKind::MacroControlOpen,
+                              LexTokenKind::MacroControlClose,
+                            )
+      end
+      true
+    end
+
+    def valid_macro_template_else_source?(node : SyntaxNode, child : SyntaxNode, nodes : Array(SyntaxNode)) : Bool
+      return false unless @complete && node.kind.macro_template_else? && node.span.start_byte >= 0 &&
+                          node.span.start_byte <= Int32::MAX
+      fact = @macro_template_else_facts[node.span.start_byte.to_i32]?
+      return false unless fact && fact.validates?(node, child)
+      if fact.word == "elsif"
+        condition = child.children[0]?.try { |ref| source_node(ref, nodes) }
+        body = child.children[1]?.try { |ref| source_node(ref, nodes) }
+        alternate = child.children[2]?.try { |ref| source_node(ref, nodes) }
+        consumed_end = @macro_template_conditional_replay_ends[child.span.start_byte.to_i32]?
+        return false unless condition && body && valid_macro_template_conditional_source?(child, condition, body, alternate, consumed_end)
+      else
+        return false unless @observed_macro_template_else_starts.includes?(node.span.start_byte.to_i32)
+      end
+      matching_macro_pair?(
+        node.span.start_byte,
+        node.span.start_byte + 2,
+        fact.header_close_start,
+        fact.header_close_end,
+        LexTokenKind::MacroControlOpen,
+        LexTokenKind::MacroControlClose,
+      )
     end
 
     def contains_macro_variable?(start_byte : Int64, end_byte : Int64) : Bool

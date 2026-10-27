@@ -860,6 +860,191 @@ describe "macro expressions in the common parser" do
     common_macro_expression_rejected("{% begin %}body{% end\n%}", "begin-end-keyword-newline")
   end
 
+  it "keeps unless branches in authored order with an exact closing token" do
+    source = "macro render(flag)\n{% unless flag %}hidden{% else %}shown{% end %}\nend\n"
+    result = common_macro_expression_complete(source, "declaration-unless-branches")
+    tree = result.tree.not_nil!
+    unless_node = tree.nodes.find { |node| node.kind.to_s == "MacroTemplateUnless" }
+    unless_node.should_not be_nil
+    unless_node = unless_node.not_nil!
+
+    opener_start = source.byte_index("{% unless flag %}").not_nil!.to_i64
+    close_start = source.byte_index("{% end %}").not_nil!.to_i64
+    close_end = close_start + "{% end %}".bytesize.to_i64
+    unless_node.span.start_byte.should eq(opener_start)
+    unless_node.span.end_byte.should eq(close_end)
+    common_macro_expression_text(result.revision, unless_node).should eq("{% unless flag %}hidden{% else %}shown{% end %}")
+    unless_node.name.should be_nil
+    unless_node.name_span.should be_nil
+    unless_node.children.size.should eq(3)
+
+    condition = tree.resolve(unless_node.children[0])
+    condition.kind.to_s.should eq("Var")
+    condition.name.should eq("flag")
+    common_macro_expression_text(result.revision, condition).should eq("flag")
+
+    primary = tree.resolve(unless_node.children[1])
+    primary.kind.to_s.should eq("MacroTemplateBody")
+    common_macro_expression_text(result.revision, primary).should eq("hidden")
+
+    alternate = tree.resolve(unless_node.children[2])
+    alternate.kind.to_s.should eq("MacroTemplateElse")
+    alternate.children.size.should eq(1)
+    alternate_body = tree.resolve(alternate.children.first)
+    alternate_body.kind.to_s.should eq("MacroTemplateBody")
+    common_macro_expression_text(result.revision, alternate_body).should eq("shown")
+    primary.span.end_byte.should be <= alternate.span.start_byte
+    alternate.span.end_byte.should be <= close_start
+
+    unless_node.end_span.should_not be_nil
+    unless_node.end_span.not_nil!.start_byte.should eq(close_end - 2_i64)
+    unless_node.end_span.not_nil!.end_byte.should eq(close_end)
+    String.new(result.revision.bytes[
+      unless_node.end_span.not_nil!.start_byte.to_i...unless_node.end_span.not_nil!.end_byte.to_i,
+    ]).should eq("%}")
+    common_macro_expression_text(result.revision, tree.resolve(unless_node.children.last)).should contain("{% else %}")
+  end
+
+  it "admits standalone if and unless in root, module, and method positions" do
+    cases = [
+      {"{% if true %}yes{% end %}\nsibling\n", "root-if", "MacroTemplateIf", true},
+      {"{% unless false %}yes{% end %}\nsibling\n", "root-unless", "MacroTemplateUnless", true},
+      {"module Probe\n{% if true %}yes{% end %}\nend\n", "module-if", "MacroTemplateIf", false},
+      {"module Probe\n{% unless false %}yes{% end %}\nend\n", "module-unless", "MacroTemplateUnless", false},
+      {"def run\n{% if true %}yes{% end %}\nend\n", "method-if", "MacroTemplateIf", false},
+      {"def run\n{% unless false %}yes{% end %}\nend\n", "method-unless", "MacroTemplateUnless", false},
+    ]
+
+    cases.each do |source, label, kind, has_sibling|
+      result = common_macro_expression_complete(source, label)
+      tree = result.tree.not_nil!
+      node = tree.nodes.find { |candidate| candidate.kind.to_s == kind }
+      node.should_not be_nil, label
+      node = node.not_nil!
+      opener = if kind == "MacroTemplateIf"
+                 "{% if"
+               else
+                 "{% unless"
+               end
+      opener_start = source.byte_index(opener).not_nil!.to_i64
+      close_start = source.byte_index("{% end %}", opener_start.to_i).not_nil!.to_i64
+      close_end = close_start + "{% end %}".bytesize.to_i64
+      node.span.start_byte.should eq(opener_start), label
+      node.span.end_byte.should eq(close_end), label
+      node.end_span.should_not be_nil, label
+      node.end_span.not_nil!.start_byte.should eq(close_end - 2_i64), label
+      node.end_span.not_nil!.end_byte.should eq(close_end), label
+      String.new(result.revision.bytes[
+        node.end_span.not_nil!.start_byte.to_i...node.end_span.not_nil!.end_byte.to_i,
+      ]).should eq("%}"), label
+      node.children.size.should eq(2), label
+
+      condition = tree.resolve(node.children[0])
+      condition.kind.to_s.should eq("BoolLiteral"), label
+      body = tree.resolve(node.children[1])
+      body.kind.to_s.should eq("MacroTemplateBody"), label
+      common_macro_expression_text(result.revision, body).should eq("yes"), label
+
+      if has_sibling
+        sibling = common_macro_expression_sibling(result, node, "sibling")
+        sibling.kind.to_s.should eq("Call"), label
+      end
+    end
+  end
+
+  it "carries standalone conditional assignments into the following root and method expression" do
+    cases = [
+      {"{% if true %}{% x = 1 %}{% end %}\nx\n", "root-if-assignment"},
+      {"{% unless false %}{% x = 1 %}{% end %}\nx\n", "root-unless-assignment"},
+      {"def run\n  {% if true %}{% x = 1 %}{% end %}\n  x\nend\n", "method-if-assignment"},
+      {"def run\n  {% unless false %}{% x = 1 %}{% end %}\n  x\nend\n", "method-unless-assignment"},
+    ]
+
+    cases.each do |source, label|
+      result = common_macro_expression_complete(source, label)
+      tree = result.tree.not_nil!
+      final_x = source.rindex("x\n").not_nil!.to_i64
+      binding = tree.nodes.find do |node|
+        node.kind.to_s == "Var" && node.name == "x" &&
+          node.span.start_byte == final_x && node.span.end_byte == final_x + 1_i64
+      end
+      binding.should_not be_nil, label
+    end
+  end
+
+  it "shares measured conditional header boundaries and rejects unless elsif" do
+    accepted = [
+      {"{%\nunless false %}yes{% end %}\nsibling\n", "unless-opener-newline"},
+      {"{%\nif true %}yes{% end %}\nsibling\n", "if-opener-newline"},
+      {"{% unless \\\n false \\\n %}yes{% end \\\n%}\nsibling\n", "unless-line-continuations"},
+      {"{% if \\\n true \\\n %}yes{% end \\\n%}\nsibling\n", "if-line-continuations"},
+    ]
+    accepted.each do |source, label|
+      common_macro_expression_complete(source, label)
+    end
+
+    rejected = [
+      {"{% unless\nfalse %}yes{% end %}", "unless-after-keyword-newline"},
+      {"{% unless # comment\nfalse %}yes{% end %}", "unless-after-keyword-comment-newline"},
+      {"{% unless false %}yes{% end\n%}", "unless-after-end-newline"},
+      {"{% if\ntrue %}yes{% end %}", "if-after-keyword-newline"},
+      {"{% if # comment\ntrue %}yes{% end %}", "if-after-keyword-comment-newline"},
+      {"{% if true %}yes{% end\n%}", "if-after-end-newline"},
+      {"{% if true %}yes{% elsif\nfalse %}maybe{% end %}", "if-after-elsif-newline"},
+      {"{% if true %}yes{% elsif # comment\nfalse %}maybe{% end %}", "if-after-elsif-comment-newline"},
+      {"{% if true %}yes{% else\n%}no{% end %}", "if-after-else-newline"},
+      {"{% if true %}yes{% else # comment\n%}no{% end %}", "if-after-else-comment-newline"},
+      {"{% unless flag %}no{% else %}yes{% else %}again{% end %}", "unless-duplicate-else"},
+      {"{% unless flag %}no\n", "unless-missing-end"},
+      {"{% unless flag %no{% end %}\n", "unless-missing-control-close"},
+      {"{% unless flag %}no{% end %}{% end %}\n", "unless-stray-duplicate-end"},
+      {"{% unless flag %}no{% end %}\n{% end %}\n", "unless-stray-end-next-line"},
+    ]
+    rejected.each do |source, label|
+      common_macro_expression_rejected(source, label)
+    end
+
+    [
+      {"{% unless false\n%}yes{% end %}", "unless-before-close-newline"},
+      {"{% unless false # comment\n%}yes{% end %}", "unless-before-close-comment-newline"},
+      {"{% if true\n%}yes{% end %}", "if-before-close-newline"},
+      {"{% if true # comment\n%}yes{% end %}", "if-before-close-comment-newline"},
+    ].each do |source, label|
+      # Pin rejects these raw-header layouts. The current inline-expression
+      # fallback may classify them as Unsupported, so the guard is tree-free.
+      common_macro_expression_tree_free(source, label)
+    end
+
+    common_macro_expression_rejected(
+      "macro render(flag)\n{% unless flag %}hidden{% elsif other %}alternate{% end %}\nend\n",
+      "declaration-unless-elsif"
+    )
+  end
+
+  it "keeps inline template conditional expressions on the ordinary expression route" do
+    {
+      {"{% if true\n1\nend %}", "If"},
+      {"{% unless false\n1\nend %}", "Unless"},
+    }.each do |source, ordinary_kind|
+      result = common_macro_expression_parse(source, "inline-ordinary-#{ordinary_kind}")
+      result.status.should_not eq(AdamasV2::ParseStatus::Rejected), ordinary_kind
+      result.issue.should_not be_nil if result.status == AdamasV2::ParseStatus::Unsupported
+      if result.status == AdamasV2::ParseStatus::Complete
+        tree = result.tree.not_nil!
+        wrappers = tree.nodes.select { |node| node.kind.to_s == "MacroExpression" }
+        wrappers.size.should eq(1), ordinary_kind
+        wrapper = wrappers.first
+        wrapper.children.size.should eq(1), ordinary_kind
+        tree.resolve(wrapper.children.first).kind.to_s.should eq(ordinary_kind), ordinary_kind
+        tree.nodes.any? { |node| node.kind.to_s.in?("MacroTemplateIf", "MacroTemplateUnless") }
+          .should be_false, ordinary_kind
+      else
+        result.status.should eq(AdamasV2::ParseStatus::Unsupported), ordinary_kind
+        result.tree.should be_nil, ordinary_kind
+      end
+    end
+  end
+
   it "composes nested begin, if, and for controls with the following sibling" do
     source = "{% begin %}a{% begin %}b{% end %}{% if flag %}yes{% else %}no{% end %}" +
              "{% for item in items %}{{ item }}{% end %}z{% end %}\nsibling\n"
@@ -899,9 +1084,5 @@ describe "macro expressions in the common parser" do
     macro_begins.size.should eq(1)
     macro_begin = macro_begins.first
     common_macro_expression_text(result.revision, macro_begin).should eq("{% begin %}macro_body{% end %}")
-  end
-
-  it "keeps dedicated control macros outside the expression-body slice" do
-    common_macro_expression_unsupported("{% if true %}1{% end %}", "dedicated-control-macro")
   end
 end

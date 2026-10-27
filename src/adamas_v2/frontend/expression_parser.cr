@@ -138,8 +138,8 @@ module AdamasV2
       )
     end
 
-    def macro_template_begin_parser=(parser : MacroTemplateBeginContinuation) : Nil
-      @macro_expressions.template_begin_parser = parser
+    def macro_template_control_parser=(parser : MacroTemplateControlContinuation) : Nil
+      @macro_expressions.template_control_parser = parser
     end
 
     def validated_class_variable_name(token : ParseToken) : String

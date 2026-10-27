@@ -76,7 +76,7 @@ module AdamasV2
         with_macro_name_mode do
           node.children.each { |child| walk_source(node_for(child)) }
         end
-      when .macro_template_begin?
+      when .macro_template_begin?, .macro_template_if?, .macro_template_unless?
         with_macro_name_mode do
           node.children.each { |child| walk_source(node_for(child)) }
         end

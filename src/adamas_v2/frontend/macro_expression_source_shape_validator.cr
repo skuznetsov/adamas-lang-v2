@@ -36,7 +36,8 @@ module AdamasV2
                allow_name_span: node.kind.in?(SyntaxNodeKind::MacroSignature, SyntaxNodeKind::MacroParameter,
                  SyntaxNodeKind::MacroSplatParameter, SyntaxNodeKind::MacroTemplateForVariable, SyntaxNodeKind::MacroVar),
                allow_end_span: node.kind.in?(SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateIf,
-                 SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar))
+                 SyntaxNodeKind::MacroTemplateUnless, SyntaxNodeKind::MacroTemplateFor,
+                 SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar))
         raise ArgumentError.new("macro syntax nodes cannot carry unrelated metadata")
       end
 
@@ -99,7 +100,8 @@ module AdamasV2
         template_children = children.all? do |child|
           child.kind.in?(SyntaxNodeKind::MacroTemplateText, SyntaxNodeKind::MacroTemplateOutput,
             SyntaxNodeKind::MacroTemplateExpression, SyntaxNodeKind::MacroTemplateIf,
-            SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar)
+            SyntaxNodeKind::MacroTemplateUnless, SyntaxNodeKind::MacroTemplateFor,
+            SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroVar)
         end
         unless node.children.size == children.size && template_children
           raise ArgumentError.new("MacroTemplateBody contains only ordered template pieces")
@@ -128,13 +130,17 @@ module AdamasV2
                valid_template_expression_body?(children.first)
           raise ArgumentError.new("MacroTemplateExpression requires one ordinary expression body")
         end
-      when SyntaxNodeKind::MacroTemplateIf
-        unless children.size.in?(2..3) && node.children.size == children.size &&
-               SyntaxNodeExpressionValidator.ordinary_expression_kind?(children[0].kind) &&
-               children[1].kind.macro_template_body? &&
-               (children.size == 2 || children[2].kind.macro_template_else?) &&
-               (node.end_span.nil? || node.end_span.not_nil!.end_byte <= node.span.end_byte)
-          raise ArgumentError.new("MacroTemplateIf requires a condition, body, and optional else branch")
+      when SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless
+        condition = children.first?
+        body = children[1]?
+        alternate = children[2]?
+        unless children.size.in?(2..3) && node.children == children.map(&.ref) && condition && body &&
+               SyntaxNodeExpressionValidator.ordinary_expression_kind?(condition.kind) &&
+               body.kind.macro_template_body? &&
+               (alternate.nil? || alternate.not_nil!.kind.macro_template_else?) &&
+               @layout.valid_macro_template_conditional_source?(node, condition, body, alternate)
+          label = node.kind.macro_template_unless? ? "MacroTemplateUnless" : "MacroTemplateIf"
+          raise ArgumentError.new("#{label} requires a source-authenticated condition, body, optional else, and closing end")
         end
       when SyntaxNodeKind::MacroTemplateFor
         unless children.size >= 3
@@ -161,7 +167,8 @@ module AdamasV2
       when SyntaxNodeKind::MacroTemplateElse
         unless children.size == 1 && node.children.size == 1 && node.children.first == children.first.ref &&
                (children.first.kind.macro_template_body? || children.first.kind.macro_template_if?) &&
-               children.first.span.end_byte == node.span.end_byte
+               children.first.span.end_byte == node.span.end_byte &&
+               @layout.valid_macro_template_else_source?(node, children.first)
           raise ArgumentError.new("MacroTemplateElse requires one else body or nested elsif branch")
         end
       else

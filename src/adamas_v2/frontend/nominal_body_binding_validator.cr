@@ -81,7 +81,7 @@ module AdamasV2
         end
       when .typed_local_declaration?
         process_typed_local_declaration(node, top_level: true)
-      when .macro_template_begin?
+      when .macro_template_begin?, .macro_template_if?, .macro_template_unless?
         walk_expression(node)
       when .type_alias?
         walk_type_syntax(last_child(node))
@@ -202,7 +202,7 @@ module AdamasV2
         end
       when .macro_expression?, .macro_output_expression?
         node.children.each { |child| walk_expression(node_for(child), true) }
-      when .macro_template_begin?
+      when .macro_template_begin?, .macro_template_if?, .macro_template_unless?
         node.children.each { |child| walk_expression(node_for(child), true) }
       when .type_of?
         with_copied_bindings do

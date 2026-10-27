@@ -1,6 +1,6 @@
 # Common Macro Expression Grammar SDD
 
-Document status: **VERIFIED for the bounded inline-wrapper and macro-declaration syntax slices, plus the measured MacroVar, raw host-interpolation, and standalone/nested `{% begin %}` syntax/source-framing boundaries.** The focused regression set including Begin passed 111 examples with 0 failures, 0 errors, and 0 pending (natural exit 0, pinned Crystal 1.21.1; [raw result](/opt/mldata_ssd/adamas-v2/macro-begin-focused-20261027-04/stdout.raw)). The wider compiler/bootstrap objective remains **IN PROGRESS**. Macro expansion/evaluation, native macro execution, full source closure, and S1/bootstrap are outside this slice.
+Document status: **VERIFIED for the bounded inline-wrapper, macro-declaration, MacroVar, raw host-interpolation, and standalone/nested template `begin`/`if`/`unless` syntax and source-framing slices.** The focused six-spec regression gate passed 139 examples with zero failures, errors, or pending examples (natural exit 0, pinned Crystal 1.21.1; [focused output](</opt/mldata_ssd/adamas-v2/macro-unless-focused-20261027-06/stdout.raw>)). The wider compiler/bootstrap objective remains **IN PROGRESS**.
 
 The admitted forms include source-authenticated `{% ... %}` and `{{ ... }}` expression wrappers plus the measured `MacroDef` declaration/template forms described below. The current parse-only source-capture results are in [the current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-27).
 
@@ -29,6 +29,8 @@ The following Pin 1.21.1 observations define this syntax slice; they do not esta
 | Nested `{{ ... }}` | Pin rejects nested macro expressions with a syntax error. The candidate must return tree-free `Rejected`. |
 
 Measured macro declaration templates include `if`/`elsif`/`else`, `for`, and `begin`. Pin lowers `{% begin %}...{% end %}` to `MacroIf(BoolLiteral(true), body)`; the candidate instead uses the shared `MacroTemplateParser` and source-faithful append-only `MacroTemplateBegin`, with one `MacroTemplateBody` child and `end_span` exactly covering the closing `%}`. Focused verification covers standalone root, module, and method positions, nested Begin and if/for branches, source-owned matching closes, and assignment visibility in the enclosing binding scope. Measured header boundaries accept horizontal space before `%}` and LF between `{%` and `begin`; they reject LF after `begin`, comment-plus-LF there, and an extra expression token there. `begin` has no `else` arm, missing closes remain tree-free failures, and bare generated `begin`/`end` remain text; inline `{% if true\n1\nend %}` stays a separate expression form.
+
+Standalone and nested template `if`/`unless` controls use the shared template parser and source replay. `MacroTemplateUnless` preserves authored order as `[condition, body, optional else]`; its `end_span` is the exact final `%}`, and replay authenticates the condition, branches, and close. Pin accepts the measured LF-before-keyword opener and rejects `unless` with `elsif`. Measured bare LF after `if`/`unless`/`elsif` before a condition, and before `%}` after `else` or `end`, reject. Valid inline `{% if/unless ...\n...\nend %}` remains tree-free `Unsupported`; ambiguous condition-to-close LF cases stay tree-free, with some measured raw forms `Unsupported`, so this slice does not claim complete Pin parity. Macro definitions and standalone template controls remain behind `UnexpandedMacro` and native refusal.
 
 Historical evidence for this slice was collected against base HEAD `fb5b1b8c1bd55df7950bdd5b1d434c663dbd1661`: the [paired Pin audits](/opt/mldata_ssd/adamas-v2/common-macro-grammar-plan-20261023-01/root-paired02-audit.json) and [paired follow-up audit](/opt/mldata_ssd/adamas-v2/common-macro-grammar-plan-20261023-01/root-paired03-audit.json) support the syntax observations; the [Full-04 result](/opt/mldata_ssd/adamas-v2/common-call-block-gates-20261023-01/macro-expression-full-04/result.json) and [WholeAST/projection audit](/opt/mldata_ssd/adamas-v2/common-macro-root-close-20261023-01/root-wholeast-projection-audit-01.json) support parser regression, preservation, and refusal checks. These are historical pointers, not the current source state.
 
@@ -99,8 +101,6 @@ The scoped regression set covers:
 ## Stop rules and DoD
 
 Stop and retain typed `Unsupported` if a case needs macro expansion/evaluation, macro-definition `@type` state, or an AST node the current ordinary expression grammar cannot represent. Nested macro syntax is different: Pin measures it as invalid syntax, so the candidate must reject it without a tree. Do not catch a general parser exception to turn these cases into success. If a measured supported wrapper cannot be authenticated without a generic lexer/projection widening, stop and revise the representation before proceeding.
-
-The bounded inline-wrapper and macro-declaration syntax slice is verified; the wider compiler/bootstrap objective remains in progress. Macro expansion/evaluation, native macro execution/lowering, full Crystal compatibility, full source closure, and bootstrap readiness do not follow from these checks.
 
 ## Evidence decay and refresh
 

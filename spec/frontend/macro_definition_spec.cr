@@ -671,6 +671,82 @@ describe "macro declarations" do
     (siblings.index(macro_node.ref).not_nil! + 1).should eq(siblings.index(following.ref).not_nil!)
   end
 
+  it "preserves declaration unless branches around a nested template if" do
+    tree = macro_definition_complete!(<<-CRYSTAL, "nested-unless-if-template")
+      macro choose(flag, ready)
+        {% unless flag %}primary{% if ready %}yes{% else %}no{% end %}{% else %}alternate{% end %}
+      end
+
+      def after
+        :after
+      end
+    CRYSTAL
+
+    unless_node = tree.nodes.find { |node| node.kind.to_s == "MacroTemplateUnless" }.not_nil!
+    unless_node.children.size.should eq(3)
+    condition = tree.resolve(unless_node.children[0])
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    condition.name.should eq("flag")
+
+    primary = tree.resolve(unless_node.children[1])
+    primary.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    primary_text = macro_definition_node_text(tree, primary)
+    primary_text.should eq("primary{% if ready %}yes{% else %}no{% end %}")
+
+    nested_if = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateIf }.not_nil!
+    macro_definition_node_text(tree, nested_if).should eq("{% if ready %}yes{% else %}no{% end %}")
+    nested_if.children.size.should eq(3)
+    nested_condition = tree.resolve(nested_if.children[0])
+    nested_condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    nested_condition.name.should eq("ready")
+    tree.resolve(nested_if.children[1]).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+    nested_else = tree.resolve(nested_if.children[2])
+    nested_else.kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateElse)
+    nested_else.children.size.should eq(1)
+    tree.resolve(nested_else.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateBody)
+
+    alternate = tree.resolve(unless_node.children[2])
+    alternate.kind.to_s.should eq("MacroTemplateElse")
+    alternate.children.size.should eq(1)
+    alternate_body = tree.resolve(alternate.children.first)
+    alternate_body.kind.to_s.should eq("MacroTemplateBody")
+    macro_definition_node_text(tree, alternate_body).should eq("alternate")
+    unless_node.end_span.should_not be_nil
+    macro_definition_node_text(tree, unless_node).should eq(
+      "{% unless flag %}primary{% if ready %}yes{% else %}no{% end %}{% else %}alternate{% end %}"
+    )
+    close = unless_node.end_span.not_nil!
+    String.new(tree.revision.bytes[close.start_byte.to_i...close.end_byte.to_i]).should eq("%}")
+
+    macro_node = macro_definition_nodes(tree, AdamasV2::SyntaxNodeKind::MacroDef).first
+    following = tree.nodes.find do |node|
+      node.kind.in?(AdamasV2::SyntaxNodeKind::FunctionDef, AdamasV2::SyntaxNodeKind::MethodDef) && node.name == "after"
+    end.not_nil!
+    siblings = macro_definition_parent_with_children!(tree, [macro_node.ref, following.ref]).children
+    (siblings.index(macro_node.ref).not_nil! + 1).should eq(siblings.index(following.ref).not_nil!)
+  end
+
+  it "preserves measured escaped line continuations in if elsif and else headers" do
+    continuation = "\\" + "\n"
+    source = "macro branch(flag, other)\n" +
+             "{% if flag %}yes{% elsif " + continuation + "other " + continuation +
+             "%}maybe{% else " + continuation + "%}no{% end " + continuation + "%}\n" +
+             "end\n"
+    tree = macro_definition_complete!(source, "if-elsif-else-line-continuations")
+    conditional = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::MacroTemplateIf &&
+        macro_definition_node_text(tree, node).starts_with?("{% if flag %}")
+    end.not_nil!
+    macro_definition_node_text(tree, conditional).should eq(
+      "{% if flag %}yes{% elsif " + continuation + "other " + continuation +
+      "%}maybe{% else " + continuation + "%}no{% end " + continuation + "%}"
+    )
+    conditional.children.size.should eq(3)
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    condition.name.should eq("flag")
+  end
+
   it "preserves exact ordered binder tokens and accepts the pinned header separators" do
     positives = [
       {"single", " byte in values", ["byte"]},

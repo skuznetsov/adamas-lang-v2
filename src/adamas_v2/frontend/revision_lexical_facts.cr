@@ -106,7 +106,10 @@ module AdamasV2
       @prefix_code_end_byte = @complete ? @revision.byte_size : 0_i64
       return unless @complete
 
-      if macro_nodes && macro_nodes.any? { |node| node.kind.macro_def? || node.kind.macro_template_begin? }
+      if macro_nodes && macro_nodes.any? do |node|
+           node.kind.macro_def? || node.kind.macro_template_begin? ||
+           node.kind.macro_template_if? || node.kind.macro_template_unless?
+         end
         macro_index = MacroMarkerSourceIndex.new(@revision, macro_nodes)
         unless macro_index.complete?
           invalidate_facts!

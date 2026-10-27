@@ -13,6 +13,9 @@ module AdamasV2
       nearest_macro_ancestor = Array(Int32).new(@nodes.size, -1)
       nearest_macro_definition = Array(Int32).new(@nodes.size, -1)
       nearest_template_begin = Array(Int32).new(@nodes.size, -1)
+      nearest_template_conditional = Array(Int32).new(@nodes.size, -1)
+      conditional_region_start = Array(Int64).new(@nodes.size, -1_i64)
+      conditional_region_end = Array(Int64).new(@nodes.size, -1_i64)
       valid_template_begin = Array(Bool).new(@nodes.size, false)
       (@nodes.size - 1).downto(0) do |index|
         parent = parent_index[index]
@@ -32,6 +35,15 @@ module AdamasV2
                                           else
                                             nearest_template_begin[parent]
                                           end
+          if @nodes[parent].kind.in?(SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless)
+            nearest_template_conditional[index] = parent
+            conditional_region_start[index] = @nodes[index].span.start_byte
+            conditional_region_end[index] = @nodes[index].span.end_byte
+          else
+            nearest_template_conditional[index] = nearest_template_conditional[parent]
+            conditional_region_start[index] = conditional_region_start[parent]
+            conditional_region_end[index] = conditional_region_end[parent]
+          end
         end
 
         node = @nodes[index]
@@ -54,11 +66,27 @@ module AdamasV2
           next
         end
 
+        conditional_index = nearest_template_conditional[index]
+        if conditional_index >= 0
+          unless node.span.start_byte >= conditional_region_start[index] &&
+                 node.span.end_byte <= conditional_region_end[index]
+            raise ArgumentError.new("conditional descendants must remain inside their exact source branch")
+          end
+          next
+        end
+
         # Macro declarations have their own framed template source grammar.
         # Their embedded expressions are still validated by the ordinary
         # node-shape pass; the old expression-wrapper ancestry rule applies
         # only to standalone MacroExpression nodes.
         next if nearest_macro_definition[index] >= 0
+
+        if node.kind.in?(SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless)
+          unless valid_template_conditional_source?(node)
+            raise ArgumentError.new("macro template conditionals require source-authenticated ownership")
+          end
+          next
+        end
 
         interval = @layout.enclosing_macro_marker_interval(node.span.start_byte, node.span.end_byte)
         next unless interval
@@ -100,6 +128,16 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def valid_template_conditional_source?(node : SyntaxNode) : Bool
+      condition = node.children[0]?.try { |ref| node_for(ref) }
+      body = node.children[1]?.try { |ref| node_for(ref) }
+      alternate = node.children[2]?.try { |ref| node_for(ref) }
+      return false unless condition && body && node.children.size.in?(2..3)
+      return false if node.children.size == 3 && alternate.nil?
+
+      @layout.valid_macro_template_conditional_source?(node, condition.not_nil!, body.not_nil!, alternate)
     end
 
     private def node_for(ref : NodeRef) : SyntaxNode?

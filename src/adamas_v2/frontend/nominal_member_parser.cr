@@ -14,8 +14,8 @@ module AdamasV2
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
       macro_templates = MacroTemplateParser.new(@session, @expressions, proc_body_statements)
-      @expressions.macro_template_begin_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
-        macro_templates.parse_standalone_begin(opening, context, expression_context)
+      @expressions.macro_template_control_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
+        macro_templates.parse_standalone_control(opening, context, expression_context)
       end
       @macro_declarations = MacroDeclarationParser.new(@session, @expressions, macro_templates)
       @postfix_controls = PostfixControlParser.new(@session)
@@ -159,10 +159,16 @@ module AdamasV2
       pending = [root]
       until pending.empty?
         node = @session.node_for(pending.pop)
-        # Annotation applications and Begin wrappers have their own bounded
-        # grammars and source checks. Their children are validated in those
-        # grammars, not reclassified as ordinary nominal expression nodes.
-        next if node.kind.annotation? || node.kind.macro_template_begin?
+        # Annotation applications and complete template controls have their
+        # own bounded grammars and source checks. Their children are validated
+        # there, not reclassified as ordinary nominal expression nodes.
+        if node.kind.annotation? || node.kind.in?(
+             SyntaxNodeKind::MacroTemplateBegin,
+             SyntaxNodeKind::MacroTemplateIf,
+             SyntaxNodeKind::MacroTemplateUnless
+           )
+          next
+        end
 
         if node.kind.typed_local_declaration?
           unless node.children.size.in?(2, 3)

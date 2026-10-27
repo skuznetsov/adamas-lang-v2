@@ -388,7 +388,7 @@ module AdamasV2
           return "native macro admission cannot model #{node.kind} declaration effects"
         when .annotation?, .annotation_def?
           return "native macro admission cannot model unexpanded annotation effects"
-        when .macro_def?, .macro_template_begin?, .macro_expression?, .macro_output_expression?
+        when .macro_def?, .macro_template_begin?, .macro_template_if?, .macro_template_unless?, .macro_expression?, .macro_output_expression?
           return "native macro admission cannot model unexpanded macro effects"
         when .class_variable?, .type_alias?, .type_declaration?, .enum_member?, .abstract_method_def?
           return "native macro admission cannot model this declaration effect"
@@ -446,7 +446,7 @@ module AdamasV2
           return "native macro admission cannot model #{node.kind} declaration effects"
         when .annotation?, .annotation_def?
           return "native macro admission cannot model unexpanded annotation effects"
-        when .macro_def?, .macro_template_begin?, .macro_expression?, .macro_output_expression?
+        when .macro_def?, .macro_template_begin?, .macro_template_if?, .macro_template_unless?, .macro_expression?, .macro_output_expression?
           return "native macro admission cannot model unexpanded macro effects"
         when .class_variable?, .type_alias?, .type_declaration?, .enum_member?, .abstract_method_def?
           return "native macro admission cannot model this declaration effect"
@@ -526,7 +526,7 @@ module AdamasV2
     end
 
     private def declaration_effect_node?(node : SyntaxNode) : Bool
-      node.kind.in?(SyntaxNodeKind::Include, SyntaxNodeKind::Extend, SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroExpression,
+      node.kind.in?(SyntaxNodeKind::Include, SyntaxNodeKind::Extend, SyntaxNodeKind::MacroDef, SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless, SyntaxNodeKind::MacroExpression,
         SyntaxNodeKind::MacroOutputExpression, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef,
         SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::TypeAlias,

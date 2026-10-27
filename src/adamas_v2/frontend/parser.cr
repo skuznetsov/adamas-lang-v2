@@ -66,8 +66,8 @@ module AdamasV2
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
       macro_templates = MacroTemplateParser.new(@session, @expressions, proc_body_statements)
-      @expressions.macro_template_begin_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
-        macro_templates.parse_standalone_begin(opening, context, expression_context)
+      @expressions.macro_template_control_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
+        macro_templates.parse_standalone_control(opening, context, expression_context)
       end
       @macro_declarations = MacroDeclarationParser.new(@session, @expressions, macro_templates)
       @method_parser = MethodParser.new(@session, @expressions)
@@ -142,6 +142,8 @@ module AdamasV2
             reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected ')' outside a grouped expression")
           elsif item.kind.keyword? && item.value.in?("end", "then", "else", "elsif")
             reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
+          elsif item.kind.macro_control_open? && unexpected_macro_control_close_after?
+            reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected macro template closing control")
           else
             unsupported(item.span, "valid same-line syntax is outside the parser slice")
           end
@@ -963,6 +965,25 @@ module AdamasV2
 
     private def current_token : ParseToken?
       @session.current_token
+    end
+
+    private def unexpected_macro_control_close_after? : Bool
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        case item
+        when ParseTrivia
+          if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment, TriviaKind::LineContinuation)
+            offset += 1
+          else
+            return false
+          end
+        when ParseToken
+          return item.kind.keyword? && item.value.in?("end", "else", "elsif")
+        else
+          return false
+        end
+      end
+      false
     end
 
     private def consume_item : ParseEvent

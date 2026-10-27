@@ -1,6 +1,6 @@
 module AdamasV2
   private alias MacroExpressionContinuation = Proc(StatementContext, ExpressionParseContext, NodeRef)
-  private alias MacroTemplateBeginContinuation = Proc(ParseToken, StatementContext, ExpressionParseContext, NodeRef)
+  private alias MacroTemplateControlContinuation = Proc(ParseToken, StatementContext, ExpressionParseContext, NodeRef)
 
   # Produces the two source-owned expression wrappers while leaving expression
   # precedence and statement separators with their ordinary shared parsers.
@@ -8,7 +8,7 @@ module AdamasV2
     @session : ParseSession
     @parse_expression : MacroExpressionContinuation
     @parse_statement : ContextualStatementContinuation
-    @parse_template_begin : MacroTemplateBeginContinuation?
+    @parse_template_control : MacroTemplateControlContinuation?
     @statement_bodies : StatementBodyParser
 
     def initialize(
@@ -16,12 +16,12 @@ module AdamasV2
       @parse_expression : MacroExpressionContinuation,
       @parse_statement : ContextualStatementContinuation,
     )
-      @parse_template_begin = nil
+      @parse_template_control = nil
       @statement_bodies = StatementBodyParser.new(@session)
     end
 
-    def template_begin_parser=(parser : MacroTemplateBeginContinuation) : Nil
-      @parse_template_begin = parser
+    def template_control_parser=(parser : MacroTemplateControlContinuation) : Nil
+      @parse_template_control = parser
     end
 
     def parse(
@@ -37,8 +37,12 @@ module AdamasV2
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro expression opener")
       end
 
-      if opening.kind.macro_control_open? && macro_control_word_after_open(opening) == "begin"
-        parser = @parse_template_begin || @session.unsupported(opening.span, "macro template begin is outside the parser slice")
+      word = opening.kind.macro_control_open? ? macro_control_word_after_open(opening) : nil
+      if opening.kind.macro_control_open? && word && word.in?("end", "else", "elsif")
+        @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "unexpected macro template control #{word}")
+      end
+      if opening.kind.macro_control_open? && word && word.in?("begin", "if", "unless")
+        parser = @parse_template_control || @session.unsupported(opening.span, "macro template control is outside the parser slice")
         return parser.call(opening, context, enclosing_context)
       end
 

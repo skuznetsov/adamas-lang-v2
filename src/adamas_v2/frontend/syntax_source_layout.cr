@@ -110,6 +110,24 @@ module AdamasV2
       index.valid_macro_template_begin_source?(node, body)
     end
 
+    def valid_macro_template_conditional_source?(
+      node : SyntaxNode,
+      condition : SyntaxNode,
+      body : SyntaxNode,
+      alternate : SyntaxNode?,
+    ) : Bool
+      nodes = @macro_nodes || return false
+      consumed_end = expression_consumed_end(condition, nodes)
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, nodes)
+      index.valid_macro_template_conditional_source?(node, condition, body, alternate, consumed_end)
+    end
+
+    def valid_macro_template_else_source?(node : SyntaxNode, child : SyntaxNode) : Bool
+      nodes = @macro_nodes || return false
+      index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, nodes)
+      index.valid_macro_template_else_source?(node, child, nodes)
+    end
+
     def enclosing_macro_marker_interval(start_byte : Int64, end_byte : Int64) : MacroMarkerSourceInterval?
       index = @macro_marker_source_index ||= MacroMarkerSourceIndex.new(@revision, @macro_nodes)
       index.enclosing_macro_interval(start_byte, end_byte)

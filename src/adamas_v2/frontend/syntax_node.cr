@@ -134,6 +134,7 @@ module AdamasV2
     MacroVar
     MacroTemplateForVariable
     MacroTemplateBegin
+    MacroTemplateUnless
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

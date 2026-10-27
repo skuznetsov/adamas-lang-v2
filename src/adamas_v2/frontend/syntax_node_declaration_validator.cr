@@ -285,6 +285,7 @@ module AdamasV2
                                   SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral, SyntaxNodeKind::NilLiteral,
                                   SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
                                   SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::MacroTemplateBegin,
+                                  SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless,
                                   SyntaxNodeKind::Not, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef)
           end
         end

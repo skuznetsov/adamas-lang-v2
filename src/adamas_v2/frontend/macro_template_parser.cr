@@ -41,6 +41,22 @@ module AdamasV2
       macro_expression_context
     end
 
+    def parse_standalone_control(
+      opening : ParseToken,
+      context : StatementContext,
+      enclosing_context : ExpressionParseContext,
+    ) : NodeRef
+      word = control_word_after_open
+      case word
+      when "begin"
+        parse_standalone_begin(opening, context, enclosing_context)
+      when "if", "unless"
+        parse_standalone_conditional(opening, context, enclosing_context, word)
+      else
+        @session.unsupported(opening.span, "macro template control #{word} is outside the parser slice")
+      end
+    end
+
     def parse_standalone_begin(
       opening : ParseToken,
       context : StatementContext,
@@ -65,6 +81,44 @@ module AdamasV2
             enclosing_context.for_macro_expression(@macro_statements),
             standalone: true
           )
+          completed = true
+          node
+        ensure
+          @session.abort_macro_template unless completed
+        end
+      end
+    end
+
+    private def parse_standalone_conditional(
+      opening : ParseToken,
+      context : StatementContext,
+      enclosing_context : ExpressionParseContext,
+      word : String,
+    ) : NodeRef
+      if enclosing_context.macro_names?
+        @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "nested macro expressions are invalid")
+      end
+      unless opening.kind.macro_control_open?
+        @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro control opener")
+      end
+
+      @session.with_nesting(opening.span, "macro template #{word}") do
+        expression_context = enclosing_context.for_macro_expression(@macro_statements)
+        marker, condition, _header_close = parse_conditional_header(context, expression_context, word)
+        @session.enter_macro_template
+        completed = false
+        begin
+          @session.push_macro_template_control(LexMacroTemplateControlKind::If)
+          node, closing = parse_conditional_branch(
+            marker.opening,
+            condition,
+            true,
+            word == "unless" ? SyntaxNodeKind::MacroTemplateUnless : SyntaxNodeKind::MacroTemplateIf,
+            word == "if",
+            context,
+            expression_context
+          )
+          @session.leave_macro_template_control(closing.span)
           completed = true
           node
         ensure
@@ -101,13 +155,15 @@ module AdamasV2
             case word
             when "if"
               pieces << parse_template_if(context, expression_context)
+            when "unless"
+              pieces << parse_template_unless(context, expression_context)
             when "for"
               pieces << parse_template_for(context, expression_context)
             when "begin"
               pieces << parse_template_begin(context, expression_context)
             when "else", "elsif", "end"
               @session.reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected macro template control #{word}")
-            when "unless", "while", "until", "case", "verbatim", "when",
+            when "while", "until", "case", "verbatim", "when",
                  "rescue", "ensure", "return", "break", "next", "yield"
               @session.unsupported(item.span, "macro template control #{word} is not represented")
             else
@@ -223,39 +279,80 @@ module AdamasV2
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : NodeRef
-      opening = @session.current_token || @session.reject(
-        @session.eof_span,
-        ParseIssueCode::UnexpectedToken,
-        "expected macro if opener"
-      )
-      @session.with_nesting(opening.span, "macro template if") do
-        parse_template_if_in_scope(context, expression_context)
-      end
+      parse_template_conditional(context, expression_context, "if", SyntaxNodeKind::MacroTemplateIf, true)
     end
 
-    private def parse_template_if_in_scope(
+    private def parse_template_unless(
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : NodeRef
-      marker = consume_control_marker("if")
-      condition = parse_control_condition(context, expression_context)
-      expect_control_close!(marker.opening.span)
+      parse_template_conditional(context, expression_context, "unless", SyntaxNodeKind::MacroTemplateUnless, false)
+    end
+
+    private def parse_template_conditional(
+      context : StatementContext,
+      expression_context : ExpressionParseContext,
+      word : String,
+      root_kind : SyntaxNodeKind,
+      allow_elsif : Bool,
+    ) : NodeRef
+      opening = @session.current_token || @session.reject(
+        @session.eof_span,
+        ParseIssueCode::UnexpectedToken,
+        "expected macro conditional opener"
+      )
+      @session.with_nesting(opening.span, "macro template #{word}") do
+        parse_template_conditional_in_scope(context, expression_context, word, root_kind, allow_elsif)
+      end
+    end
+
+    private def parse_template_conditional_in_scope(
+      context : StatementContext,
+      expression_context : ExpressionParseContext,
+      word : String,
+      root_kind : SyntaxNodeKind,
+      allow_elsif : Bool,
+    ) : NodeRef
+      marker, condition, _header_close = parse_conditional_header(context, expression_context, word)
       @session.push_macro_template_control(LexMacroTemplateControlKind::If)
-      branch, _closing = parse_if_branch(marker.opening, condition, true, context, expression_context)
+      branch, _closing = parse_conditional_branch(
+        marker.opening,
+        condition,
+        true,
+        root_kind,
+        allow_elsif,
+        context,
+        expression_context
+      )
       branch
     end
 
-    private def parse_if_branch(
+    private def parse_conditional_header(
+      context : StatementContext,
+      expression_context : ExpressionParseContext,
+      word : String,
+    ) : Tuple(MacroTemplateControlMarker, NodeRef, ParseToken)
+      marker = consume_control_marker(word, allow_line_continuation: true)
+      skip_conditional_header_gap!
+      condition = parse_control_condition(context, expression_context)
+      closing = expect_conditional_header_close!(word, marker.opening.span)
+      {marker, condition, closing}
+    end
+
+    private def parse_conditional_branch(
       opening : ParseToken,
       condition : NodeRef,
       root_branch : Bool,
+      root_kind : SyntaxNodeKind,
+      allow_elsif : Bool,
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : Tuple(NodeRef, ParseToken)
       then_body, boundary = parse_template_body(Set{"else", "elsif", "end"}, context, expression_context)
       unless token = boundary.as?(ParseToken)
         item = boundary || @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected {% else %}, {% elsif %}, or {% end %}")
+        expected = allow_elsif ? "expected {% else %}, {% elsif %}, or {% end %}" : "expected {% else %} or {% end %}"
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, expected)
       end
 
       alternate : NodeRef? = nil
@@ -263,20 +360,20 @@ module AdamasV2
       word = control_word_after_open
       case word
       when "end"
-        marker = consume_control_marker("end")
-        closing = expect_control_close!(marker.opening.span)
+        marker = consume_control_marker("end", allow_line_continuation: true)
+        closing = expect_conditional_control_close!(marker.opening.span)
         @session.pop_macro_template_control(LexMacroTemplateControlKind::If)
       when "else"
-        marker = consume_control_marker("else")
-        expect_control_close!(marker.opening.span)
+        marker = consume_control_marker("else", allow_line_continuation: true)
+        expect_conditional_control_close!(marker.opening.span)
         @session.next_macro_template_arm(LexMacroTemplateControlKind::If)
         else_body, else_boundary = parse_template_body(Set{"end"}, context, expression_context)
         unless else_boundary.as?(ParseToken)
           item = else_boundary || @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected {% end %} after {% else %}")
         end
-        end_marker = consume_control_marker("end")
-        closing = expect_control_close!(end_marker.opening.span)
+        end_marker = consume_control_marker("end", allow_line_continuation: true)
+        closing = expect_conditional_control_close!(end_marker.opening.span)
         @session.pop_macro_template_control(LexMacroTemplateControlKind::If)
         alternate = @session.append(
           SyntaxNodeKind::MacroTemplateElse,
@@ -284,12 +381,21 @@ module AdamasV2
           children: [else_body]
         )
       when "elsif"
-        marker = consume_control_marker("elsif")
-        elsif_condition = parse_control_condition(context, expression_context)
-        expect_control_close!(marker.opening.span)
+        unless allow_elsif
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "elsif is not allowed in an unless template control")
+        end
+        marker, elsif_condition, _header_close = parse_conditional_header(context, expression_context, "elsif")
         @session.next_macro_template_arm(LexMacroTemplateControlKind::If)
         nested, closing = @session.with_nesting(marker.opening.span, "macro template elsif") do
-          parse_if_branch(marker.opening, elsif_condition, false, context, expression_context)
+          parse_conditional_branch(
+            marker.opening,
+            elsif_condition,
+            false,
+            SyntaxNodeKind::MacroTemplateIf,
+            true,
+            context,
+            expression_context
+          )
         end
         alternate = @session.append(
           SyntaxNodeKind::MacroTemplateElse,
@@ -310,7 +416,7 @@ module AdamasV2
                  @session.span_for(then_body).end_byte
                end
       node = @session.append(
-        SyntaxNodeKind::MacroTemplateIf,
+        root_branch ? root_kind : SyntaxNodeKind::MacroTemplateIf,
         @session.source_span(opening.span.start_byte, finish),
         children: children,
         end_span: root_branch ? closing.span : nil
@@ -484,7 +590,10 @@ module AdamasV2
       @expressions.parse(context, expression_parse_context: expression_context)
     end
 
-    private def consume_control_marker(expected_word : String) : MacroTemplateControlMarker
+    private def consume_control_marker(
+      expected_word : String,
+      allow_line_continuation : Bool = false,
+    ) : MacroTemplateControlMarker
       opening = @session.current_token || @session.reject(
         @session.eof_span,
         ParseIssueCode::UnexpectedToken,
@@ -494,7 +603,7 @@ module AdamasV2
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected macro control opener")
       end
       @session.consume_item
-      skip_macro_layout
+      skip_macro_layout(allow_line_continuation)
       keyword = @session.current_token
       unless keyword && keyword.kind.keyword? && keyword.value == expected_word
         @session.reject(keyword ? keyword.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected macro template control #{expected_word}")
@@ -505,6 +614,68 @@ module AdamasV2
 
     private def expect_control_close!(opening_span : SourceSpan, allow_line_continuation : Bool = false) : ParseToken
       expect_macro_close!(LexTokenKind::MacroControlClose, opening_span, allow_line_continuation)
+    end
+
+    private def skip_conditional_header_gap! : Nil
+      loop do
+        item = @session.current_item
+        if item.is_a?(ParseTrivia) && (item.kind.horizontal_space? || item.kind.line_continuation?)
+          @session.consume_item
+        else
+          break
+        end
+      end
+    end
+
+    private def expect_conditional_header_close!(word : String, opening_span : SourceSpan) : ParseToken
+      loop do
+        item = @session.current_item
+        case item
+        when ParseTrivia
+          if item.kind.horizontal_space? || item.kind.line_continuation?
+            @session.consume_item
+          else
+            # A newline after the condition may start an ordinary inline
+            # conditional expression. Keep that valid Pin form unsupported.
+            @session.unsupported(item.span, "macro template #{word} header is outside the parser slice")
+          end
+        when ParseToken
+          if item.kind.macro_control_close?
+            return @session.consume_item.as(ParseToken)
+          end
+          if item.kind.macro_control_open?
+            @session.reject(item.span, ParseIssueCode::UnexpectedToken, "macro template #{word} header is missing its closing marker")
+          end
+          @session.unsupported(item.span, "macro template #{word} header is outside the parser slice")
+        when nil
+          @session.unsupported(opening_span, "macro template #{word} header is outside the parser slice")
+        else
+          @session.unsupported(item.span, "macro template #{word} header is outside the parser slice")
+        end
+      end
+    end
+
+    private def expect_conditional_control_close!(opening_span : SourceSpan) : ParseToken
+      loop do
+        item = @session.current_item
+        case item
+        when ParseTrivia
+          if item.kind.horizontal_space? || item.kind.line_continuation?
+            @session.consume_item
+          else
+            @session.reject(item.span, ParseIssueCode::UnexpectedToken, "macro conditional marker requires an immediate closing marker")
+          end
+        when ParseToken
+          if item.kind.macro_control_close?
+            return @session.consume_item.as(ParseToken)
+          end
+          @session.reject(item.span, ParseIssueCode::UnexpectedToken, "macro conditional marker requires an immediate closing marker")
+        when nil
+          @session.reject(opening_span, ParseIssueCode::UnexpectedToken, "expected macro conditional closing marker")
+        else
+          @session.reject(item.span, ParseIssueCode::UnexpectedToken, "expected macro conditional closing marker")
+        end
+      end
     end
 
     private def expect_macro_close!(
@@ -535,12 +706,13 @@ module AdamasV2
       end
     end
 
-    private def skip_macro_layout : Nil
+    private def skip_macro_layout(allow_line_continuation : Bool = false) : Nil
       loop do
         item = @session.current_item
         case item
         when ParseTrivia
-          if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+          if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment) ||
+             (allow_line_continuation && item.kind.line_continuation?)
             @session.consume_item
           else
             break
@@ -556,8 +728,25 @@ module AdamasV2
       unless opening && opening.kind.macro_control_open?
         @session.reject(opening ? opening.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected macro control opener")
       end
-      @session.peek_after_ignored(1).as?(ParseToken).try(&.value) ||
-        @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro control word")
+      offset = 1
+      while item = @session.raw_item_at(offset)
+        case item
+        when ParseTrivia
+          if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
+            offset += 1
+          else
+            return @session.reject(item.span, ParseIssueCode::UnexpectedToken, "expected a macro control word")
+          end
+        when ParseToken
+          if value = item.value
+            return value
+          end
+          return @session.reject(item.span, ParseIssueCode::UnexpectedToken, "expected a macro control word")
+        else
+          return @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro control word")
+        end
+      end
+      @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro control word")
     end
 
     private def macro_expression_context : ExpressionParseContext

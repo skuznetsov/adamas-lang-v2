@@ -17,26 +17,23 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 ### Current parser capture, 2026-10-27
 
-The complete Adamas v2 suite, run with pinned Crystal 1.21.1, passed 4,641
-examples with zero failures, errors, or pending examples (314.915 seconds;
+The complete Adamas v2 suite, run with pinned Crystal 1.21.1, passed 4,650
+examples with zero failures, errors, or pending examples (332.449 seconds;
 natural exit 0).
 The canonical parse-only capture completed naturally as
 `Stable / Rejected / NotReady`: 294 units, 281 `Complete`, 13 `Unsupported`,
-and no `Rejected` parse units. All 280 previously `Complete` units remain so;
-the added `Complete` unit is the local shared macro-template parser, not an
-additional pinned standard-library unit.
+and no `Rejected` parse units. All 281 previously `Complete` units remain
+`Complete` (262 with exact source and 19 after production-file changes).
 The capture has 359 resolved local plus 60 resolved pinned `require` edges,
-and all 13 diagnostics are untruncated. All four source maps match across
-3,116 rows, the live map matches, and tool/live identities plus raw SHA and
-byte counts were independently verified.
+and all 13 diagnostics are untruncated. Four source maps agree across 3,116
+rows with the fresh live source map; tool and source identities were verified.
 
-The first remaining diagnostic is `ParseFailure` on pinned
-`src/openssl/lib_crypto.cr`, bytes `[384,386)`: `macro template control unless
-is not represented`.
-The capture remains parse-only and `NotReady`; ProductCompiler and NativeSlice
-were not invoked, and no `S1` exists. Evidence: [Adamas v2 suite
-output](</opt/mldata_ssd/adamas-v2/macro-template-begin-integrated-20261027-03/suite/logs/stdout.raw>) and [parse-only
-capture](</opt/mldata_ssd/adamas-v2/macro-template-begin-integrated-20261027-03/capture/logs/stdout.raw>).
+The first remaining diagnostic covers source suffix `[848,17001)`, starting
+at a backtick command in the macro assignment in pinned
+`src/openssl/lib_crypto.cr`. The capture remains parse-only and `NotReady`; ProductCompiler and NativeSlice were not
+invoked, and no `S1` exists. Evidence: [Adamas v2 suite
+output](</opt/mldata_ssd/adamas-v2/macro-template-conditional-integrated-20261027-02/suite/logs/stdout.raw>) and [parse-only
+capture](</opt/mldata_ssd/adamas-v2/macro-template-conditional-integrated-20261027-02/capture/logs/stdout.raw>).
 
 ## Stage vocabulary and invariant inputs
 

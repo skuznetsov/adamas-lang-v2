@@ -66,6 +66,12 @@ describe "macro declaration inventory barrier" do
         end
         {% end %}
 
+        {% unless false %}{{ standalone_unless_call() }}
+        def generated_from_unless
+          generated_unless_call()
+        end
+        {% end %}
+
         macro bare_build
           def bare_generated
             bare_generated_call
@@ -138,6 +144,11 @@ describe "macro declaration inventory barrier" do
       template_begin.children.size.should eq(1)
       tree.resolve(template_begin.children.first).kind.macro_template_body?.should be_true
       tree.nodes.any? { |node| node.kind.call? && node.name == "standalone_template_call" }.should be_true
+      template_unless = tree.nodes.find { |node| node.kind.to_s == "MacroTemplateUnless" }.not_nil!
+      template_unless.children.size.should eq(2)
+      tree.resolve(template_unless.children.first).kind.bool_literal?.should be_true
+      tree.resolve(template_unless.children.last).kind.macro_template_body?.should be_true
+      tree.nodes.any? { |node| node.kind.call? && node.name == "standalone_unless_call" }.should be_true
       tree.nodes.any? do |node|
         node.kind.in?(AdamasV2::SyntaxNodeKind::FunctionDef, AdamasV2::SyntaxNodeKind::MethodDef) &&
           node.name == "generated_from_template"
@@ -185,11 +196,11 @@ describe "macro declaration inventory barrier" do
       inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
       unknowns = inventory.unknowns
       unknown_details = unknowns.map { |unknown| "#{unknown.reason} node=#{unknown.node.source_ref.node_ref.inspect}" }.join("\n")
-      unknowns.size.should eq(5), unknown_details
+      unknowns.size.should eq(6), unknown_details
       macro_unknowns = unknowns.select do |unknown|
         unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedMacro
       end
-      macro_unknowns.size.should eq(4), unknown_details
+      macro_unknowns.size.should eq(5), unknown_details
       hook_unknowns = unknowns.select do |unknown|
         unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedHook
       end
@@ -202,6 +213,8 @@ describe "macro declaration inventory barrier" do
       member_unknown.lexical_owner.not_nil!.source_ref.node_ref.should eq(container.ref)
       begin_unknown = macro_unknowns.find { |unknown| unknown.node.source_ref.node_ref == template_begin.ref }.not_nil!
       begin_unknown.lexical_owner.should be_nil
+      unless_unknown = macro_unknowns.find { |unknown| unknown.node.source_ref.node_ref == template_unless.ref }.not_nil!
+      unless_unknown.lexical_owner.should be_nil
       member_arg_unknown = hook_unknowns.first
       member_arg_unknown.node.source_ref.node_ref.should eq(member_arg_probe.ref)
       member_arg_unknown.lexical_owner.not_nil!.source_ref.node_ref.should eq(container.ref)
@@ -214,6 +227,7 @@ describe "macro declaration inventory barrier" do
         event_names.should_not contain(name)
       end
       event_names.should_not contain("generated_from_template")
+      event_names.should_not contain("generated_from_unless")
 
       call_names = inventory.call_sites.map(&.name)
       ["visible_method_call", "visible_call"].each do |name|
@@ -221,7 +235,8 @@ describe "macro declaration inventory barrier" do
       end
       ["generated_call", "template_call", "bare_generated_call", "bare_template_call",
        "generated_member_call", "template_member_call", "loop_template_call", "values",
-       "standalone_template_call", "generated_template_call"].each do |name|
+       "standalone_template_call", "generated_template_call", "standalone_unless_call",
+       "generated_unless_call"].each do |name|
         call_names.should_not contain(name)
       end
       call_names.should_not contain("index_probe")

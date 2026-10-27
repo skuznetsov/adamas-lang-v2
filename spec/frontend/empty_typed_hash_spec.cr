@@ -372,12 +372,11 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "keeps inferred hashes, nonempty hashes, named tuples, control macros, and splats outside the slice" do
+  it "keeps inferred hashes, nonempty hashes, named tuples, and splats outside the slice" do
     sources = {
       {"class Probe\n  def value\n    {}\n  end\nend\n", "inferred-empty"},
       {"class Probe\n  def value\n    {1 => 2} of Int32 => Int32\n  end\nend\n", "nonempty"},
       {"class Probe\n  def value\n    {answer: 1}\n  end\nend\n", "named-tuple"},
-      {"class Probe\n  def value\n    {% if flag %}1{% end %}\n  end\nend\n", "macro-control"},
       {"class Probe\n  def value\n    {**items} of Int32 => String\n  end\nend\n", "hash-splat"},
     }
 
@@ -405,6 +404,38 @@ describe "empty explicitly typed hash atom" do
     body.kind.to_s.should eq("NumberLiteral")
     body.span.start_byte.should eq(30_i64)
     body.span.end_byte.should eq(31_i64)
+    empty_typed_hash_source_text(revision, body.span).should eq("1")
+    tree.nodes.count { |node| node.kind.to_s == "HashLiteral" }.should eq(0)
+  end
+
+  it "keeps a source-owned template conditional distinct from an empty typed hash" do
+    source = "class Probe\n  def value\n    {% if flag %}1{% end %}\n  end\nend\n"
+    revision, result = empty_typed_hash_parse(source, "template-if-source")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+
+    tree = result.tree.not_nil!
+    conditionals = tree.nodes.select { |node| node.kind.to_s == "MacroTemplateIf" }
+    conditionals.size.should eq(1)
+    conditional = conditionals.first
+    opener = "{% if flag %}"
+    close = "{% end %}"
+    start_byte = source.byte_index(opener).not_nil!.to_i64
+    close_start = source.byte_index(close, start_byte.to_i).not_nil!.to_i64
+    close_end = close_start + close.bytesize.to_i64
+    conditional.span.start_byte.should eq(start_byte)
+    conditional.span.end_byte.should eq(close_end)
+    empty_typed_hash_source_text(revision, conditional.span).should eq("#{opener}1#{close}")
+    conditional.end_span.not_nil!.start_byte.should eq(close_end - 2_i64)
+    conditional.end_span.not_nil!.end_byte.should eq(close_end)
+    conditional.children.size.should eq(2)
+
+    condition = tree.resolve(conditional.children[0])
+    condition.kind.to_s.should eq("Var")
+    condition.name.should eq("flag")
+    empty_typed_hash_source_text(revision, condition.span).should eq("flag")
+    body = tree.resolve(conditional.children[1])
+    body.kind.to_s.should eq("MacroTemplateBody")
     empty_typed_hash_source_text(revision, body.span).should eq("1")
     tree.nodes.count { |node| node.kind.to_s == "HashLiteral" }.should eq(0)
   end

@@ -207,6 +207,7 @@ private def macro_expression_subtree_tree(
   tree : AdamasV2::SyntaxTree,
   root : AdamasV2::SyntaxNode,
   label : String,
+  replacement : AdamasV2::SyntaxNode? = nil,
 ) : AdamasV2::SyntaxTree
   source_nodes = tree.nodes
   selected = [] of Int32
@@ -216,7 +217,12 @@ private def macro_expression_subtree_tree(
     next if selected.includes?(index)
 
     selected << index
-    source_nodes[index].children.each { |child| pending << child.index.to_i32 }
+    source_node = if replacement && replacement.not_nil!.ref.index.to_i32 == index
+                    replacement.not_nil!
+                  else
+                    source_nodes[index]
+                  end
+    source_node.children.each { |child| pending << child.index.to_i32 }
   end
 
   ordered_indices = selected.sort
@@ -227,7 +233,11 @@ private def macro_expression_subtree_tree(
   end
 
   nodes = ordered_indices.map do |old_index|
-    node = source_nodes[old_index]
+    node = if replacement && replacement.not_nil!.ref.index.to_i32 == old_index
+             replacement.not_nil!
+           else
+             source_nodes[old_index]
+           end
     children = node.children.map { |child| refs[child.index.to_i32] }
     AdamasV2::SyntaxNode.new(
       refs[old_index],
@@ -402,8 +412,25 @@ describe "macro expression wrapper source integrity" do
     end
   end
 
-  it "keeps unmodeled control forms and context-sensitive macro type queries tree-free" do
-    macro_expression_expect_unsupported("{% if ready? %}yes{% else %}no{% end %}\n", "control-flow-body")
+  it "admits control-flow bodies but keeps context-sensitive macro type queries tree-free" do
+    source = "{% if ready? %}yes{% else %}no{% end %}\n"
+    tree = macro_expression_complete!(source, "control-flow-body")
+    conditional = macro_expression_find!(tree, "MacroTemplateIf")
+    conditional.children.size.should eq(3)
+    condition = tree.resolve(conditional.children[0])
+    condition.kind.to_s.should eq("Var")
+    condition.name.should eq("ready?")
+    macro_expression_text(tree, condition).should eq("ready?")
+    then_body = tree.resolve(conditional.children[1])
+    then_body.kind.to_s.should eq("MacroTemplateBody")
+    macro_expression_text(tree, then_body).should eq("yes")
+    alternate = tree.resolve(conditional.children[2])
+    alternate.kind.to_s.should eq("MacroTemplateElse")
+    alternate.children.size.should eq(1)
+    else_body = tree.resolve(alternate.children.first)
+    else_body.kind.to_s.should eq("MacroTemplateBody")
+    macro_expression_text(tree, else_body).should eq("no")
+
     macro_expression_expect_unsupported("def macro_host\n  {{ @type }}\nend\n", "method-macro-type-query")
     macro_expression_expect_unsupported("def macro_host\n  {{ \"\#{@type}\" }}\nend\n", "interpolated-macro-type-query")
   end
@@ -735,6 +762,90 @@ describe "macro expression wrapper source integrity" do
           2_i64
         )
       end
+    end
+  end
+
+  it "authenticates conditional opener, condition extent, and nested elsif header" do
+    source = "{% if ready %}body{% end %}\n"
+    tree = macro_expression_complete!(source, "conditional-source-control")
+    conditional = macro_expression_find!(tree, "MacroTemplateIf")
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.var?.should be_true
+    condition.name.should eq("ready")
+
+    # A same-source horizontal rebase is a positive control for the immutable
+    # tree replay path used by the adversarial header edits below.
+    rebased_positive = macro_expression_rebase_with_inserted_bytes(
+      tree,
+      "{%  if ready %}body{% end %}\n",
+      "conditional-horizontal-opener-rebase",
+      3_i64,
+      1_i64
+    )
+    macro_expression_find!(rebased_positive, "MacroTemplateIf").kind.to_s.should eq("MacroTemplateIf")
+
+    hidden_header = "{% if ready other %}body{% end %}\n"
+    condition_end = source.byte_index("ready").not_nil!.to_i64 + "ready ".bytesize.to_i64
+    expect_raises(ArgumentError) do
+      macro_expression_rebase_with_inserted_bytes(
+        tree,
+        hidden_header,
+        "conditional-hidden-header-token",
+        condition_end,
+        "other ".bytesize.to_i64
+      )
+    end
+
+    wrong_opener_source = "{% unless ready %}body{% end %}\n"
+    wrong_opener_tree = macro_expression_complete!(wrong_opener_source, "conditional-wrong-opener-control")
+    unless_node = macro_expression_find!(wrong_opener_tree, "MacroTemplateUnless")
+    if_kind = conditional.kind
+    wrong_word = macro_expression_copy(unless_node, kind: if_kind)
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(
+        wrong_opener_tree.revision,
+        wrong_opener_tree.arena_id,
+        wrong_opener_tree.root,
+        macro_expression_tree_nodes_with(wrong_opener_tree, wrong_word)
+      )
+    end
+
+    # Rebind the conditional to a valid same-source expression node from the
+    # right side of its authored boolean condition. Pruning removes the old
+    # expression subtree, so topology remains valid and source framing decides.
+    binary_source = "{% if left || right %}body{% end %}\n"
+    binary_tree = macro_expression_complete!(binary_source, "conditional-same-source-condition-control")
+    binary_if = macro_expression_find!(binary_tree, "MacroTemplateIf")
+    binary_condition = binary_tree.resolve(binary_if.children.first)
+    binary_condition.kind.to_s.should eq("Or")
+    right_operand = binary_tree.resolve(binary_condition.children.last)
+    right_operand.kind.var?.should be_true
+    right_operand.name.should eq("right")
+    rebound = macro_expression_copy(
+      binary_if,
+      children: [right_operand.ref, binary_if.children.last]
+    )
+    expect_raises(ArgumentError) do
+      macro_expression_subtree_tree(
+        binary_tree,
+        binary_tree.resolve(binary_tree.root),
+        "conditional-condition-rebound-to-right-operand",
+        rebound
+      )
+    end
+
+    elsif_source = "{% if first %}a{% elsif second %}b{% end %}\n"
+    elsif_tree = macro_expression_complete!(elsif_source, "conditional-elsif-hidden-token-control")
+    elsif_condition_end = elsif_source.byte_index("second").not_nil!.to_i64 + "second ".bytesize.to_i64
+    hidden_elsif = "{% if first %}a{% elsif second extra %}b{% end %}\n"
+    expect_raises(ArgumentError) do
+      macro_expression_rebase_with_inserted_bytes(
+        elsif_tree,
+        hidden_elsif,
+        "conditional-hidden-elsif-token",
+        elsif_condition_end,
+        "extra ".bytesize.to_i64
+      )
     end
   end
 end
