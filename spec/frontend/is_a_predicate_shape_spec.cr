@@ -893,7 +893,6 @@ describe "IsAPredicate source and shape adversaries" do
       "value.is_a?(typeof(value))",
       "value.is_a?(self)",
       "value.is_a?({Int32, String})",
-      "value.is_a?(Int32*)",
       "value.is_a?(StaticArray(UInt8, 4))",
       "value.is_a?(Int32.class)",
     ].each_with_index do |body, index|

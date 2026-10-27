@@ -129,6 +129,7 @@ module AdamasV2
     TupleType
     CustomCollectionLiteral
     Extend
+    PointerType
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
@@ -144,7 +145,7 @@ module AdamasV2
     def common_type_root? : Bool
       in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf,
-        SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType)
+        SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType, SyntaxNodeKind::PointerType)
     end
 
     # Numeric literals are permitted only as positional generic arguments;

@@ -52,6 +52,13 @@ module AdamasV2
                @layout.valid_nilable_type_layout?(child.span, node.span)
           raise ArgumentError.new("NilableType requires one type child and an exact horizontal-gap/question span")
         end
+      when .pointer_type?
+        child = children.first?
+        unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
+               child && child.kind.common_type_root? && !child.kind.union_type? &&
+               @layout.valid_pointer_type_layout?(child.span, node.span)
+          raise ArgumentError.new("PointerType requires one non-union type child and an exact authored asterisk suffix")
+        end
       when .generic_type?
         base = children.first?
         arguments = children[1..]?

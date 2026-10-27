@@ -1072,9 +1072,13 @@ module AdamasV2
         matches_ascii?(position, ">>>") || matches_ascii?(position, "&*") ||
         matches_ascii?(position, "=>") ||
         matches_ascii?(position, "=~") || matches_ascii?(position, "!~") ||
-        matches_ascii?(position, "**") ||
+        (matches_ascii?(position, "**") && !type_pointer_suffix_tokens_enabled?) ||
         matches_ascii?(position, "++") || matches_ascii?(position, "--") ||
         matches_ascii?(position, "|||")
+    end
+
+    private def type_pointer_suffix_tokens_enabled? : Bool
+      @use.parser_demand? && @context.type_syntax?
     end
 
     private def scan_integer_or_unsupported(signed : Bool = false) : Nil

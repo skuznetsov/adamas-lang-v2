@@ -775,6 +775,19 @@ module AdamasV2
       cursor == question
     end
 
+    def valid_pointer_type_layout?(child_span : SourceSpan, node_span : SourceSpan) : Bool
+      return false unless node_span.start_byte == child_span.start_byte && node_span.end_byte > child_span.end_byte
+
+      star = node_span.end_byte - 1
+      gap = skip_horizontal_only(child_span.end_byte, star)
+      return false unless gap == star
+
+      single_star = operator_token_at?(star, node_span.end_byte, "*")
+      double_star_starts = star + 2 <= @revision.byte_size && operator_token_at?(star, star + 2, "**")
+      double_star_ends = star > 0 && operator_token_at?(star - 1, node_span.end_byte, "**")
+      single_star || double_star_starts || double_star_ends
+    end
+
     def valid_generic_type_layout?(base_span : SourceSpan, argument_spans : Array(SourceSpan), node_span : SourceSpan) : Bool
       return false if argument_spans.empty? || node_span.start_byte != base_span.start_byte ||
                       base_span.end_byte >= node_span.end_byte - 1 ||

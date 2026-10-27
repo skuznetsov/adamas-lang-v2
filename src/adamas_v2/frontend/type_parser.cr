@@ -194,14 +194,15 @@ module AdamasV2
     private def parse_suffixed(description : String, is_a_parenthesized : Bool? = nil) : NodeRef
       node = parse_atom(description, is_a_parenthesized)
       loop do
-        question = @session.current_token
-        break unless question && question.kind.question?
+        suffix = @session.current_token
+        break unless suffix && (suffix.kind.question? || suffix.kind.star?)
 
         @session.consume_item
         child_span = @session.span_for(node)
+        kind = suffix.kind.star? ? SyntaxNodeKind::PointerType : SyntaxNodeKind::NilableType
         node = @session.append(
-          SyntaxNodeKind::NilableType,
-          @session.source_span(child_span.start_byte, question.span.end_byte),
+          kind,
+          @session.source_span(child_span.start_byte, suffix.span.end_byte),
           children: [node]
         )
       end

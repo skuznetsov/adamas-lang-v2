@@ -12,6 +12,7 @@ module AdamasV2
     @matching_delimiters : Hash(Int64, Int64)
     @delimiter_stack : Array(Tuple(Int64, LexTokenKind))
     @multiplicative_operator_starts : Set(Int64)
+    @pointer_type_suffix_offsets : Set(Int64)
     @stopped : Bool
 
     def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode))
@@ -28,6 +29,14 @@ module AdamasV2
         next unless span = node.name_span
         next unless span.end_byte - span.start_byte == name.bytesize.to_i64
         starts << span.start_byte
+      end
+      @pointer_type_suffix_offsets = nodes.each_with_object(Set(Int64).new) do |node, offsets|
+        next unless node.kind.pointer_type?
+        span = node.span
+        next unless span.end_byte > span.start_byte
+        suffix = span.end_byte - 1
+        next unless suffix < @revision.byte_size && @revision.bytes[suffix.to_i32] == 0x2a_u8
+        offsets << suffix
       end
       @stopped = !@revision.valid_utf8?
     end
@@ -214,8 +223,13 @@ module AdamasV2
     end
 
     private def scanner_context(position : Int64) : LexScanContext
+      decision = if @pointer_type_suffix_offsets.includes?(position)
+                   LexScanDecision::TypeSyntax
+                 else
+                   LexScanDecision::DelimitedListIndex
+                 end
       LexScanContext.new(
-        LexScanDecision::DelimitedListIndex,
+        decision,
         ternary_delimiters_enabled: true,
         brace_call_block_tokens_enabled: true,
         floor_division_tokens_enabled: true,

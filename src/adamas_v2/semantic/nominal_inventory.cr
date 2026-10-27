@@ -768,6 +768,7 @@ module AdamasV2
         SyntaxNodeKind::And,
         SyntaxNodeKind::Ternary,
         SyntaxNodeKind::NilableType,
+        SyntaxNodeKind::PointerType,
         SyntaxNodeKind::NilLiteral,
         SyntaxNodeKind::ParameterDefault,
         SyntaxNodeKind::NilPredicate,

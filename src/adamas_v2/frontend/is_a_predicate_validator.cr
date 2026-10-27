@@ -82,7 +82,7 @@ module AdamasV2
           end
           return false unless valid_type_node_shape?(node, type_children)
           children.each { |child_ref| pending << {child_ref, false} }
-        when .grouped_type?, .nilable_type?
+        when .grouped_type?, .nilable_type?, .pointer_type?
           return false unless children.size == 1
           child_ref = children.first
           child = yield child_ref
@@ -108,7 +108,7 @@ module AdamasV2
     private def root_type_kind?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-        SyntaxNodeKind::NilableType)
+        SyntaxNodeKind::NilableType, SyntaxNodeKind::PointerType)
     end
 
     private def valid_type_node_shape?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool

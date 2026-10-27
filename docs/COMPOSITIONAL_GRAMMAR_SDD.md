@@ -625,9 +625,9 @@ classification replay and stable-input full/capture gates to be rerun.
 
 Status: **VERIFIED within measured syntax, source-role, and refusal scope**.
 The recursive type family is `Path`, `SelfType`, `GenericType` (ordered
-positional or named type children), `NilableType`, `GroupedType`, `UnionType`,
-and `TupleType`. `SelfType` is a source-owned type leaf in the shared grammar,
-so recursive wrappers and the existing function, method, alias, and other
+positional or named type children), `NilableType`, `PointerType`, `GroupedType`,
+`UnionType`, and `TupleType`. `SelfType` is a source-owned type leaf in the
+shared grammar, so recursive wrappers and the existing function, method, alias, and other
 authenticated type slots can contain it. Expression-value roles remain
 separate, and generic application retains its source-owned Path head. The
 family is accepted only in grammar-authenticated type slots: function
@@ -732,6 +732,27 @@ See [array](../spec/frontend/nonempty_array_expression_spec.cr),
 [V4/V5 refusal](../spec/frontend/nonempty_array_candidate_wire_guard_spec.cr)
 guards; the [current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26)
 records the bounded source census.
+
+**VERIFIED parser contract — `PointerType` (syntax and source ownership only).**
+Each `*` suffix creates a source-faithful unary node with one common-type child;
+its span runs from the child start through that exact `*` token. Repeated `*`
+and `?` nest in source order;
+horizontal trivia may separate the base from a suffix or two suffixes, but LF
+and comment-plus-LF do not continue one. Bare `**` splits into two `*` tokens
+only in parser-demand type-syntax scopes; `*=` and `**=` retain their compound-
+token boundaries. Ordinary expression multiplication remains unchanged,
+expression `**` remains outside the grammar, and the public Legacy Lexer
+projection is unchanged. Existing owner-slot checks remain required; `as?`
+stays limited to Path or NilableType targets. V4/V5 projections reject pointer
+trees, and native scalar lowering returns `UnsupportedSyntax` without output.
+No type resolution or native execution is admitted. Regressions cover nested
+and nullable order, typed arrays, cast/alias/IsA roles, source forgery, wire
+refusal, and native refusal in
+[`pointer_type_syntax_spec.cr`](../spec/frontend/pointer_type_syntax_spec.cr)
+and [`pointer_type_refusal_spec.cr`](../spec/native/pointer_type_refusal_spec.cr).
+Refresh the unfiltered pinned suite and source capture when these guards, the
+scanner, or the compiler pin changes; roll back parser, scanner, and type
+validation together.
 
 ## Shared `typeof` grammar
 

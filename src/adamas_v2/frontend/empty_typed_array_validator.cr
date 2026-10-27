@@ -141,6 +141,7 @@ module AdamasV2
     @lexical_roles : EmptyTypedArrayLexicalRoles
     @string_scopes : Array(TypedLiteralStringScope)
     @multiplicative_operator_starts : Set(Int64)
+    @pointer_type_suffix_offsets : Set(Int64)
     @stopped : Bool
 
     def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode) = [] of SyntaxNode)
@@ -155,6 +156,14 @@ module AdamasV2
         next unless span = node.name_span
         next unless span.end_byte - span.start_byte == name.bytesize.to_i64
         starts << span.start_byte
+      end
+      @pointer_type_suffix_offsets = nodes.each_with_object(Set(Int64).new) do |node, offsets|
+        next unless node.kind.pointer_type?
+        span = node.span
+        next unless span.end_byte > span.start_byte
+        suffix = span.end_byte - 1
+        next unless suffix < @revision.byte_size && @bytes[suffix.to_i32] == 0x2a_u8
+        offsets << suffix
       end
       @stopped = !@revision.valid_utf8?
       @cursor = LexScanCursor.new(@revision, LexScanUse::ParserDemand) unless @stopped
@@ -322,7 +331,8 @@ module AdamasV2
 
     private def scan_context_at(position : Int32) : LexScanContext
       byte = @bytes[position]
-      context = if byte == 0x7c_u8 && !pipe_is_compound_at?(position)
+      context = if (byte == 0x7c_u8 && !pipe_is_compound_at?(position)) ||
+                   @pointer_type_suffix_offsets.includes?(position.to_i64)
                   @type_syntax_context
                 else
                   @ordinary_context

@@ -333,7 +333,8 @@ module AdamasV2
           "nilable function types are outside the scalar slice",
           type_syntax.span
         ))
-      elsif type_syntax.kind.generic_type? || type_syntax.kind.grouped_type? || type_syntax.kind.union_type?
+      elsif type_syntax.kind.generic_type? || type_syntax.kind.grouped_type? ||
+            type_syntax.kind.union_type? || type_syntax.kind.pointer_type?
         raise ScalarCallResolutionError.new(NativeDiagnostic.new(
           NativeDiagnosticCode::UnsupportedSyntax,
           "composed function types are outside the scalar slice",
