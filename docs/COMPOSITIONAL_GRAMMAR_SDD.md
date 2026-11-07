@@ -253,6 +253,20 @@ operator. This establishes no overload resolution or execution. See the
 [focused operator spec](../spec/frontend/binary_operator_tier_spec.cr) and
 [Pin matrix](</opt/mldata_ssd/adamas-v2/triple-equal-20261107-01/pin-matrix/logs/stdout.raw>).
 
+**Special match variables `$~` and `$?` — VERIFIED for parser and source ownership.**
+The parser publishes one `SpecialVariable` leaf for each exact spelling, with
+the authored two-byte span. Reads and plain `=` targets use the same leaf; only
+the authenticated target-child position of `Assign` establishes a write. This
+is an Adamas source-tree representation, not Pin AST identity (`Global` reads
+and `Var` targets) or a storage-semantics claim. Direct reads and plain
+assignments are admitted in root and method expression positions. The leaf
+does not create an ordinary local binding. Numbered captures, ordinary globals,
+and compound writes remain outside. This establishes no semantic propagation
+or runtime behavior; parsing a root assignment does not approve its semantic
+validity. Native lowering and V4/V5 projection refuse the tree. See the
+[focused grammar and refusal spec](../spec/frontend/special_variable_grammar_spec.cr)
+and [Pin matrix](</opt/mldata_ssd/adamas-v2/special-match-vars-20261107-01/logs/stdout.raw>).
+
 **Leading-dot member continuation — VERIFIED for parser/source shape.** LF/CRLF
 and comments before a leading dot continue the preceding expression through
 the shared postfix-call grammar, preserving Call nesting, receiver/name spans,

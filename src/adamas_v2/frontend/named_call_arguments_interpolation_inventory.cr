@@ -163,7 +163,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@revision, @macro_nodes)
       macro_nodes.each do |candidate|
         next unless candidate.kind.in?(SyntaxNodeKind::LibFunctionParameters, SyntaxNodeKind::LibFunctionDecl,
-          SyntaxNodeKind::LibBody, SyntaxNodeKind::LibDef)
+                      SyntaxNodeKind::LibBody, SyntaxNodeKind::LibDef)
 
         candidate.children.each do |child_ref|
           (@ffi_candidate_parents[child_ref] ||= [] of SyntaxNode) << candidate
@@ -668,6 +668,9 @@ module AdamasV2
         elsif byte == 0x40_u8 && cursor + 1 < end_byte && bytes[(cursor + 1).to_i32] == 0x5b_u8
           cursor += 2
           text = "@["
+        elsif byte == 0x24_u8 && cursor + 1 < end_byte && bytes[(cursor + 1).to_i32].in?(0x7e_u8, 0x3f_u8)
+          cursor += 2
+          text = String.new(bytes[token_start.to_i32...cursor.to_i32])
         elsif byte == 0x40_u8 || byte == 0x24_u8
           cursor = skip_variable(bytes, cursor, end_byte)
           return {tokens, atoms, nested_ranges, false} if cursor > end_byte
@@ -743,7 +746,7 @@ module AdamasV2
     end
 
     private def token_can_end_expression?(token : NamedCallArgumentsInterpolationToken) : Bool
-      return true if token.text == "<literal>" || token.text.in?(")", "]", "}")
+      return true if token.text == "<literal>" || token.text.in?("$~", "$?", ")", "]", "}")
       token.identifier && !KEYWORDS.includes?(token.text)
     end
 
@@ -863,9 +866,9 @@ module AdamasV2
       return unless node.span.start_byte == first_name.span.start_byte && node.span.end_byte == type.span.end_byte
       return unless last_name.kind.var? && last_name.children.empty? && last_name.span.end_byte < type.span.start_byte
       return unless node.children[0...-1].all? do |reference|
-        name = candidate_node(reference)
-        !!(name && name.kind.var? && name.children.empty? && name.name)
-      end
+                      name = candidate_node(reference)
+                      !!(name && name.kind.var? && name.children.empty? && name.name)
+                    end
 
       key = {last_name.span.start_byte, last_name.span.end_byte, spelling}
       (@aggregate_field_keyword_rhs_starts[key] ||= [] of Int64) << type.span.start_byte
@@ -1084,6 +1087,7 @@ module AdamasV2
     private def skip_variable(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start + 1
       cursor += 1 if bytes[start.to_i32] == 0x40_u8 && cursor < limit && bytes[cursor.to_i32] == 0x40_u8
+      return cursor + 1 if bytes[start.to_i32] == 0x24_u8 && cursor < limit && bytes[cursor.to_i32].in?(0x7e_u8, 0x3f_u8)
       return cursor unless cursor < limit && identifier_start_byte?(bytes[cursor.to_i32])
       skip_identifier(bytes, cursor, limit)
     end

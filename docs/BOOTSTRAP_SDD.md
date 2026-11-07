@@ -19,25 +19,25 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-`===` is a distinct parser/source-owned operator on the left-associative
-`==`/`!=` tier; it binds tighter than relational and looser than additive
-operators. Scalar lowering refuses it; this adds no overload resolution or
-execution.
+`$~` and `$?` parse as source-owned leaves for root and method reads and plain
+`=` targets. The authenticated `Assign` child role distinguishes writes from
+reads; this adds no local binding, semantic propagation, storage behavior, or
+runtime support. Native lowering and frozen V4/V5 projection refuse the tree.
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
 readiness `NotReady`: 314 units (287 repository source, 1 CLI entry source
-unit, and 26 pinned stdlib), with 300 `Complete`, 14 `Unsupported`, and zero
-`Rejected`. All 300 previously `Complete` units remain `Complete`; no unit
-changed status. The first remaining diagnostic is pinned `src/json/any.cr`
-line 390, bytes `[10275, 10303)`, at a suffix containing `$~ = $~`, `value`, and
-the enclosing `end` tokens: `source suffix is outside the parser slice`
-([capture output](</opt/mldata_ssd/adamas-v2/triple-equal-20261107-01/final-01/capture/logs/stdout.raw>),
-SHA-256 `d96b211e0bc82f440d48175e7574985c0ac3bbdfe57bfc010db2fe7e0289c8fb`).
+unit, and 26 pinned stdlib), with 301 `Complete`, 13 `Unsupported`, and zero
+`Rejected`. All 300 previously `Complete` units remain `Complete`; pinned
+`src/json/any.cr` is now `Complete`. The first remaining diagnostic is pinned
+`src/json/builder.cr` line 7, bytes `[273, 280)`, at `private getter io`:
+`visibility declaration form is outside the parser slice`
+([capture output](</opt/mldata_ssd/adamas-v2/special-match-vars-20261107-02/final-01/capture/logs/stdout.raw>),
+SHA-256 `d7fccb0a98c26d1c93e1bf48837f2e760653e65a5444d944dfc11d81fd65ccd0`).
 The capture did not invoke `ProductCompiler` or `NativeSlice`; no
 Adamas-produced `S1`, `S2`, or `S3` exists. The final unfiltered suite passed
-4,869 examples with zero failures, errors, or pending (natural exit 0;
-[raw suite output](</opt/mldata_ssd/adamas-v2/triple-equal-20261107-01/final-02/suite/logs/stdout.raw>),
-SHA-256 `5dadb8586ba16085dee7c662ec00fa6d00b844de0a18fa981c4d093d6f086402`).
+4,877 examples with zero failures, errors, or pending (natural exit 0;
+[raw suite output](</opt/mldata_ssd/adamas-v2/special-match-vars-20261107-02/final-01/suite/logs/stdout.raw>),
+SHA-256 `3da30eb4cb0e0b5615933b197ed7c94e79a521c16afb204bf0aa4237c007258b`).
 
 ## Stage vocabulary and invariant inputs
 

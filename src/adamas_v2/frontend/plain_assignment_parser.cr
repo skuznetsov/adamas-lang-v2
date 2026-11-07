@@ -229,6 +229,10 @@ module AdamasV2
         unless token && token.kind.class_variable? && SyntaxSourceLayout.new(@session.revision).valid_class_variable_spelling?(token.value)
           @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid class-variable assignment target")
         end
+      when .special_variable?
+        unless token && token.kind.special_variable? && token.value.in?("$~", "$?")
+          @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "invalid special-variable assignment target")
+        end
       when .index?
         access = target.index_access || raise ArgumentError.new("indexed assignment target is missing access metadata")
         if access.safe?
@@ -297,6 +301,8 @@ module AdamasV2
         @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
       when .class_variable?
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: token.value)
+      when .special_variable?
+        @session.append(SyntaxNodeKind::SpecialVariable, token.span, name: token.value)
       else
         raise ArgumentError.new("non-token assignment target must use its dedicated publisher")
       end

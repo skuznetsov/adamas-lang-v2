@@ -151,6 +151,8 @@ module AdamasV2
         else
           scan_instance_variable
         end
+      when 0x24_u8
+        scan_special_variable
       when 0x2e_u8
         if matches_ascii?(@position, "...")
           add_token(LexTokenKind::ExclusiveRangeDelimiter, "...", @position, @position + 3)
@@ -944,6 +946,16 @@ module AdamasV2
       end
       @position = cursor
       add_token(LexTokenKind::ClassVariable, source_text(start, @position), start, @position)
+    end
+
+    private def scan_special_variable : Nil
+      start = @position
+      if @use.parser_demand? && start + 1 < @bytes.size && @bytes[start + 1].in?(0x7e_u8, 0x3f_u8)
+        @position += 2
+        add_token(LexTokenKind::SpecialVariable, source_text(start, @position), start, @position)
+      else
+        scan_unsupported(LexUnsupportedKind::Syntax)
+      end
     end
 
     private def scan_hex_uint8_or_unsupported : Nil

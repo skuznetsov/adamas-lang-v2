@@ -181,6 +181,17 @@ module AdamasV2
       facts.code_token_at(start_byte, end_byte).try { |token| token.identifier && token.text == expected_text } == true
     end
 
+    # Authenticates one exact special-variable token in executable source.
+    # The shared inventory keeps quoted/comment text opaque and records these
+    # two sigils as one token, so an interior byte span cannot borrow authority.
+    def special_variable_token_at?(span : SourceSpan, spelling : String) : Bool
+      return false unless spelling.in?("$~", "$?") && span.end_byte > span.start_byte &&
+                          span.end_byte - span.start_byte == spelling.bytesize.to_i64 && span_matches?(span, spelling)
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      facts.code_token_at(span.start_byte, span.end_byte).try(&.text) == spelling
+    end
+
     def valid_discard_target_token?(span : SourceSpan) : Bool
       return false unless span_matches?(span, "_")
 

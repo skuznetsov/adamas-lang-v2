@@ -254,6 +254,7 @@ module AdamasV2
       when .var?
         name = node.name
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? && name != "_" &&
+               !name.in?("$~", "$?") &&
                @layout.span_matches?(node.span, name)
           raise ArgumentError.new("Var nodes require a nonempty source-matching name and no children/value")
         end
@@ -325,7 +326,7 @@ module AdamasV2
         end
         path_assignment = target.try(&.kind.path?) == true
         valid_target = target && (target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable,
-          SyntaxNodeKind::ClassVariable, SyntaxNodeKind::DiscardTarget) || path_assignment)
+          SyntaxNodeKind::ClassVariable, SyntaxNodeKind::SpecialVariable, SyntaxNodeKind::DiscardTarget) || path_assignment)
         valid_layout = if target && value && path_assignment
                          @layout.valid_path_assignment_layout?(node.span, target.span, value.span)
                        elsif target && value
@@ -436,6 +437,13 @@ module AdamasV2
         unless children.empty? && node.value.nil? && node.integer_literal.nil? && no_call_metadata &&
                name && @layout.valid_class_variable_spelling?(name) && @layout.span_matches?(node.span, name)
           raise ArgumentError.new("ClassVariable requires one exact source-owned @@name spelling, no children, and no integer spelling metadata")
+        end
+      when .special_variable?
+        name = node.name
+        unless children.empty? && node.value.nil? && node.integer_literal.nil? && node.float_literal.nil? && no_call_metadata &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               name && name.in?("$~", "$?") && @layout.special_variable_token_at?(node.span, name)
+          raise ArgumentError.new("SpecialVariable requires one exact source-owned $~ or $? leaf and no children or metadata")
         end
       when .unless?
         validate_control_shape!(node, children, "unless", input.if_chain_source_member)

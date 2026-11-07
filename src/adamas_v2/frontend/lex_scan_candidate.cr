@@ -71,6 +71,9 @@ module AdamasV2
     TripleEqual
     Division
     Modulo
+    # Parser-demand spelling for the two admitted special match variables.
+    # Append only so existing token ordinals remain stable.
+    SpecialVariable
 
     def compound_assignment? : Bool
       self.in?(PlusAssign, MinusAssign, StarAssign, CompoundAssign)

@@ -1164,6 +1164,9 @@ module AdamasV2
         end
         @session.consume_item
         @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
+      when .special_variable?
+        @session.consume_item
+        @session.append(SyntaxNodeKind::SpecialVariable, token.span, name: token.value)
       when .constant?, .double_colon?
         if token.kind.double_colon?
           if following = absolute_root_method_name_ahead?
@@ -1711,11 +1714,15 @@ module AdamasV2
                  PlainAssignmentTarget.instance_variable(token, prefix_consumed: true)
                elsif kind.class_variable?
                  PlainAssignmentTarget.class_variable(token, prefix_consumed: true)
+               elsif kind.special_variable?
+                 following = @session.peek_after_ignored(1).as?(ParseToken)
+                 return nil unless following && following.kind.assign?
+                 PlainAssignmentTarget.special_variable(token, prefix_consumed: true)
                else
                  return nil
                end
       following = @session.peek_after_ignored(1).as?(ParseToken)
-      compound_operator = kind.class_variable? ? nil : @op_assignments.operator_after_target(token)
+      compound_operator = kind.class_variable? || kind.special_variable? ? nil : @op_assignments.operator_after_target(token)
       return nil unless following && (following.kind.assign? || compound_operator != nil ||
                         (multi_assignment_root_target?(token) && following.kind.comma?))
 
@@ -1755,6 +1762,9 @@ module AdamasV2
           token = target.token || raise ArgumentError.new("class-variable expression target is missing its token")
           name = validated_class_variable_name(token)
           @session.append(SyntaxNodeKind::ClassVariable, token.span, name: name)
+        when .special_variable?
+          token = target.token || raise ArgumentError.new("special-variable expression target is missing its token")
+          @session.append(SyntaxNodeKind::SpecialVariable, token.span, name: token.value)
         else
           raise ArgumentError.new("unknown expression assignment target kind")
         end

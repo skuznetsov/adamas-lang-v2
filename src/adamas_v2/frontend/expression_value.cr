@@ -64,6 +64,7 @@ module AdamasV2
     Index
     PropertyWrite
     PropertyRead
+    SpecialVariable
   end
 
   private struct ParsedReceiverPropertyTarget
@@ -107,6 +108,10 @@ module AdamasV2
 
     def self.class_variable(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
       new(PlainAssignmentTargetKind::ClassVariable, token, nil, nil, prefix_consumed)
+    end
+
+    def self.special_variable(token : ParseToken, prefix_consumed : Bool = false) : PlainAssignmentTarget
+      new(PlainAssignmentTargetKind::SpecialVariable, token, nil, nil, prefix_consumed)
     end
 
     def self.index(access : ParsedIndexAccess, prefix_consumed : Bool = true) : PlainAssignmentTarget

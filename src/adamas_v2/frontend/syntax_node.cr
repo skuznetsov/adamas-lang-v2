@@ -160,6 +160,9 @@ module AdamasV2
     # Call argument `*value`. Preserve the marker as a distinct, source-owned
     # argument role instead of flattening it into one scalar argument.
     CallArgumentSplat
+    # The admitted `$~` and `$?` source atoms. Reads and assignment targets
+    # share this source kind; Assign child position retains the operation role.
+    SpecialVariable
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
