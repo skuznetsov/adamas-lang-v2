@@ -442,6 +442,7 @@ module AdamasV2
     @observed_macro_template_else_starts : Set(Int32)
     @macro_template_conditional_end_openers : Hash(Int32, Int32)
     @multiplicative_operator_starts : Set(Int64)
+    @pointer_type_suffix_offsets : Set(Int64)
     @regex_literal_candidates : Hash(Int32, Tuple(Int32, String))
     @opened_regex_literal_starts : Set(Int32)
     @closed_regex_literal_starts : Set(Int32)
@@ -478,6 +479,7 @@ module AdamasV2
       # Provisional operator spans narrow scanner demand only; each Call must
       # still pass the independent source spelling and layout validators.
       @multiplicative_operator_starts = Set(Int64).new
+      @pointer_type_suffix_offsets = Set(Int64).new
       @regex_literal_candidates = {} of Int32 => Tuple(Int32, String)
       @opened_regex_literal_starts = Set(Int32).new
       @closed_regex_literal_starts = Set(Int32).new
@@ -491,6 +493,14 @@ module AdamasV2
           next unless span.end_byte - span.start_byte == name.bytesize.to_i64
           next if name == "/" && command_regex_candidate_at?(span.start_byte)
           @multiplicative_operator_starts << span.start_byte
+        end
+        nodes.each do |node|
+          next unless node.kind.pointer_type?
+          span = node.span
+          next unless span.start_byte >= 0 && span.end_byte > span.start_byte && span.end_byte <= revision.byte_size
+          suffix = span.end_byte - 1
+          next unless revision.byte_at(suffix) == 0x2a_u8
+          @pointer_type_suffix_offsets << suffix
         end
       end
       @complete = false
@@ -664,6 +674,11 @@ module AdamasV2
                        else
                          context
                        end
+                     elsif @pointer_type_suffix_offsets.includes?(position.to_i64)
+                       # TypeParser emits one PointerType node per authored
+                       # suffix. The node selects only that exact `*` byte;
+                       # source scanning still rejects `**` elsewhere.
+                       context.with_base_decision(LexScanDecision::TypeSyntax)
                      elsif @multiplicative_operator_starts.includes?(position.to_i64)
                        context.with_multiplicative_tokens
                      else

@@ -511,11 +511,21 @@ describe "macro expression wrapper source integrity" do
     end
   end
 
+  it "keeps macro marker scanning complete across pointer-to-pointer FFI types" do
+    source = "{% begin %}body{% end %}\nlib PtrProbe\n  fun load(value : UInt8**)\nend\n"
+    tree = macro_expression_complete!(source, "macro-pointer-to-pointer-ffi")
+
+    macro_expression_find!(tree, "MacroTemplateBegin")
+    function = macro_expression_find!(tree, "LibFunctionDecl")
+    function.name.should eq("load")
+  end
+
   it "keeps opener-looking bytes and typed openers fail-closed after unsupported scanner context" do
     [
       {"opaque-percent-q", "value = %q!{{!\n"},
       {"typed-opener-before-unsupported", "{{ item }}\nvalue = %q!plain!\n"},
       {"typed-opener-after-unsupported", "value = %q!plain!\n{{ item }}\n"},
+      {"unowned-double-star", "{{ item }}\nvalue = 2 ** 3\n"},
     ].each do |label, source|
       macro_expression_expect_incomplete_marker_scan(source, "fail-closed-#{label}")
     end
