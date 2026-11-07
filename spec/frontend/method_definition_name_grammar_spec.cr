@@ -193,12 +193,29 @@ describe "method definition operator-name grammar" do
     end
   end
 
-  it "keeps === expression and malformed spellings outside the method-name slice" do
+  it "admits === expression while keeping malformed spellings outside the method-name slice" do
     expression_source = "class OperatorMethodNameProbe\n  def compare(left, right) : Bool\n    left === right\n  end\nend\n"
     expression_result = method_definition_name_parse(expression_source, "triple-equal-expression")
-    expression_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    expression_result.tree.should be_nil
-    expression_result.root.should be_nil
+    expression_result.status.should eq(AdamasV2::ParseStatus::Complete), expression_result.issue.try(&.message)
+    expression_tree = expression_result.tree.not_nil!
+    method = expression_tree.nodes.find(&.kind.method_def?).not_nil!
+    body = expression_tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    expression = expression_tree.resolve(body.children.first)
+    expression.call_form.should eq(AdamasV2::CallForm::Operator)
+    expression.name.should eq("===")
+    expression.children.size.should eq(2)
+    left = expression_tree.resolve(expression.children.first)
+    right = expression_tree.resolve(expression.children.last)
+    left.kind.var?.should be_true
+    left.name.should eq("left")
+    right.kind.var?.should be_true
+    right.name.should eq("right")
+    operator_span = expression.name_span.not_nil!
+    operator_span.validate_for!(expression_result.revision)
+    String.new(expression_result.revision.bytes[operator_span.start_byte.to_i...operator_span.end_byte.to_i]).should eq("===")
+    operator_span.end_byte.should eq(operator_span.start_byte + 3)
 
     ["====", "!=="].each do |name|
       result = method_definition_name_parse(method_definition_name_source(name), "unsupported-operator-#{name}")

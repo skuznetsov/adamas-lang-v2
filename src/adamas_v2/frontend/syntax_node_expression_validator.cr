@@ -740,7 +740,7 @@ module AdamasV2
       end
 
       wrapping_operator = name.in?("&+", "&-")
-      operator = name.in?("+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "<<", ">>") ||
+      operator = name.in?("+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">=", "==", "!=", "===", "<<", ">>") ||
                  name.in?("~", "&+", "&-")
       operator_form = operator && form.operator?
       tilde_receiver_shorthand_form = name == "~" &&
@@ -1243,7 +1243,7 @@ module AdamasV2
       # shared lexical inventory classifies the leading percent as an operator.
       return false if operator == "%" && PercentLiteralSourceShape.candidate?(@revision.bytes, operator_start.to_i32)
 
-      right_start = if operator.in?("+", "-", "==", "!=", "<", "<=", ">", ">=", "*", "/", "%")
+      right_start = if operator.in?("+", "-", "==", "!=", "===", "<", "<=", ">", ">=", "*", "/", "%")
                       @layout.skip_complete_syntax_trivia(operator_end, right.span.start_byte)
                     else
                       @layout.skip_horizontal_only(operator_end, right.span.start_byte)

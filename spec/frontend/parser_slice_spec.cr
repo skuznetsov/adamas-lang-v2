@@ -1288,12 +1288,26 @@ describe AdamasV2::Parser do
       range.end_byte.should eq(operator + 2)
     end
 
-    {"1===2", "1!==2", "1**2"}.each do |source|
+    {"1!==2", "1**2"}.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)
       result.tree.should be_nil
       result.root.should be_nil
     end
+
+    triple_equal = parser_slice_result("1===2")
+    triple_equal.status.should eq(AdamasV2::ParseStatus::Complete), triple_equal.issue.try(&.message)
+    triple_tree = triple_equal.tree.not_nil!
+    triple_call = triple_tree.resolve(triple_tree.root)
+    triple_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    triple_call.call_form.should eq(AdamasV2::CallForm::Operator)
+    triple_call.name.should eq("===")
+    triple_call.children.size.should eq(2)
+    triple_tree.resolve(triple_call.children.first).value.should eq("1")
+    triple_tree.resolve(triple_call.children.last).value.should eq("2")
+    triple_span = triple_call.name_span.not_nil!
+    parser_span_text(triple_span, triple_equal.revision).should eq("===")
+    triple_span.end_byte.should eq(triple_span.start_byte + 3)
 
     parser_slice_result("-9223372036854775808").status.should eq(AdamasV2::ParseStatus::Complete)
     parser_slice_result("9223372036854775808").status.should eq(AdamasV2::ParseStatus::Unsupported)
@@ -1839,13 +1853,26 @@ describe AdamasV2::Parser do
 
     {
       "(1; 2)", "(1\n2)",
-      "2 ** 3", "1 === 1",
+      "2 ** 3",
     }.each do |source|
       result = parser_slice_result(source)
       result.status.should eq(AdamasV2::ParseStatus::Unsupported)
       result.tree.should be_nil
       result.root.should be_nil
     end
+
+    triple_equal = parser_slice_result("1 === 1")
+    triple_equal.status.should eq(AdamasV2::ParseStatus::Complete), triple_equal.issue.try(&.message)
+    triple_tree = triple_equal.tree.not_nil!
+    triple_call = triple_tree.resolve(triple_tree.root)
+    triple_call.call_form.should eq(AdamasV2::CallForm::Operator)
+    triple_call.name.should eq("===")
+    triple_call.children.size.should eq(2)
+    triple_tree.resolve(triple_call.children.first).value.should eq("1")
+    triple_tree.resolve(triple_call.children.last).value.should eq("1")
+    triple_span = triple_call.name_span.not_nil!
+    parser_span_text(triple_span, triple_equal.revision).should eq("===")
+    triple_span.end_byte.should eq(triple_span.start_byte + 3)
   end
 
   it "bounds nesting, node allocation, and published AST depth" do

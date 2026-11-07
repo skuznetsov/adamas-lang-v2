@@ -929,7 +929,7 @@ module AdamasV2
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
                LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus,
                LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
-               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less,
+               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::TripleEqual, LexTokenKind::Less,
                LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end
@@ -965,7 +965,7 @@ module AdamasV2
     ) : ExpressionValue
       expression = parse_bitwise_or_xor(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
-        break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual)
+        break unless operator.kind.in?(LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::TripleEqual)
         @session.consume_item
         skip_binary_continuation_trivia!(context)
         left = materialize_expression_value(expression, expression_parse_context)
@@ -1889,6 +1889,7 @@ module AdamasV2
     private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
       token.kind.identifier? || token.kind == LexTokenKind::Tilde ||
         (token.kind == LexTokenKind::EqualEqual && token.value == "==") ||
+        (token.kind == LexTokenKind::TripleEqual && token.value == "===") ||
         (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))) ||
         (token.kind.in?(LexTokenKind::BitwiseAnd, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
           LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight) && token.value.in?("&", "|", "^", "<<", ">>"))
@@ -2452,7 +2453,7 @@ module AdamasV2
                LexTokenKind::Or, LexTokenKind::And, LexTokenKind::Pipe, LexTokenKind::BitwiseXor,
                LexTokenKind::BitwiseAnd, LexTokenKind::WrappingPlus, LexTokenKind::WrappingMinus,
                LexTokenKind::ShiftLeft, LexTokenKind::ShiftRight,
-               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
+               LexTokenKind::EqualEqual, LexTokenKind::NotEqual, LexTokenKind::TripleEqual, LexTokenKind::Less, LexTokenKind::LessEqual, LexTokenKind::Greater, LexTokenKind::GreaterEqual)
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an expression after #{operator.value}")
           end
         end

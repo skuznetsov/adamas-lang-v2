@@ -242,6 +242,17 @@ not a missing-RHS negative. See the [Pin continuation matrix](</opt/mldata_ssd/a
 This establishes syntax/source ownership only, not overload resolution or
 native execution.
 
+**Triple-equal operator — VERIFIED for parser/source shape and native refusal.**
+Pin accepts `def ===(other)`, `self === other.raw`, and `value.===(other)`.
+`===` is distinct from `==`; it shares the left-associative `==`/`!=` tier,
+binds tighter than relational operators and looser than additive operators,
+and accepts LF, CRLF, or comment-plus-newline RHS continuation. Missing RHS at
+EOF is rejected. Source guards authenticate the exact three-byte tokens and
+reject forged operator/name/corridor facts; scalar lowering refuses the
+operator. This establishes no overload resolution or execution. See the
+[focused operator spec](../spec/frontend/binary_operator_tier_spec.cr) and
+[Pin matrix](</opt/mldata_ssd/adamas-v2/triple-equal-20261107-01/pin-matrix/logs/stdout.raw>).
+
 **Leading-dot member continuation — VERIFIED for parser/source shape.** LF/CRLF
 and comments before a leading dot continue the preceding expression through
 the shared postfix-call grammar, preserving Call nesting, receiver/name spans,
