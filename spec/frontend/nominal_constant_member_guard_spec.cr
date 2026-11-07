@@ -364,21 +364,22 @@ describe "nominal constant tree ownership and native boundary" do
     nominal_constant_guard_error(builder, root, "syntax child spans must be ordered and non-overlapping")
   end
 
-  it "rejects every visibility-wrapped Assign whose target is a local Var" do
+  it "keeps a visibility-wrapped local assignment distinct from a Path constant" do
     source = "module M\n  private local = 1\nend\n"
-    builder = NominalConstantGuardBuilder.new(source, "visibility-local-assignment")
-    target_span = builder.span("local")
-    target = builder.append(AdamasV2::SyntaxNodeKind::Var, target_span, name: "local")
-    value = nominal_constant_guard_number(builder)
-    assignment = nominal_constant_guard_assign(builder, target, value)
-    wrapper = nominal_constant_guard_visibility(builder, assignment, "private", AdamasV2::DeclarationVisibility::Private)
-    root = nominal_constant_guard_owner(builder, wrapper)
-
-    nominal_constant_guard_error(
-      builder,
-      root,
-      "nominal constant visibility wrapper requires a Path target"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new("visibility-local-assignment", "mem://visibility-local-assignment", "root"),
+      source.to_slice,
     )
+    result = AdamasV2::Parser.new(revision).parse
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    assignment = tree.resolve(wrapper.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+    target = tree.resolve(assignment.children.first)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("local")
   end
 
   it "rejects visibility metadata that is neither the declared Private nor Protected value" do

@@ -1480,8 +1480,8 @@ describe AdamasV2::Parser do
 
   it "keeps abstract visibility on structs unsupported and tree-free" do
     unsupported_ranges = [
-      {"private abstract struct Record\nend", 0_i64, 7_i64},
-      {"protected abstract struct Record\nend", 0_i64, 9_i64},
+      {"private abstract struct Record\nend", 8_i64, 16_i64},
+      {"protected abstract struct Record\nend", 10_i64, 18_i64},
     ]
     unsupported_ranges.each do |source, start_byte, end_byte|
       expect_nominal_failure(source, AdamasV2::ParseStatus::Unsupported, AdamasV2::ParseIssueCode::UnsupportedSyntax, start_byte, end_byte)
@@ -1490,10 +1490,10 @@ describe AdamasV2::Parser do
 
   it "keeps Pin-rejected abstract declaration forms tree-free with their captured diagnostics" do
     unsupported_ranges = [
-      {"private abstract module Hidden\nend", 0_i64, 7_i64},
-      {"protected abstract module Hidden\nend", 0_i64, 9_i64},
-      {"private abstract enum Hidden\nend", 0_i64, 7_i64},
-      {"protected abstract enum Hidden\nend", 0_i64, 9_i64},
+      {"private abstract module Hidden\nend", 8_i64, 16_i64},
+      {"protected abstract module Hidden\nend", 10_i64, 18_i64},
+      {"private abstract enum Hidden\nend", 8_i64, 16_i64},
+      {"protected abstract enum Hidden\nend", 10_i64, 18_i64},
       {"abstract private class Reversed\nend", 0_i64, 8_i64},
     ]
     unsupported_ranges.each do |source, start_byte, end_byte|

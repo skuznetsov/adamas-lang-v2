@@ -3009,6 +3009,25 @@ preserving the inventory Unknown guard. Evidence decays if nominal dispatch,
 shared assignment parsing, source-shape validation, inventory handling, pinned
 Crystal, or tested source inputs change.
 
+## Visibility expression and accessor syntax
+
+**VERIFIED within the measured syntax, source-ownership, binding, inventory,
+and native-refusal scope.** Crystal's `parse_visibility_modifier` wraps one
+`parse_op_assign` operand. Source-owned `private`/`protected` wrappers are
+admitted around measured root, nominal, and method expressions, including
+calls, literals, plain and compound assignments, typed getters, nominal
+property/setter/accessor and method forms, and postfix `if` composition. The
+ordinary Call shape is preserved outside the canonical nominal Property role;
+typed nominal field wrappers remain outside this slice. Bare modifiers and
+string-interior keyword forgeries remain rejected. A visibility-wrapped
+getter stays an opaque `UnexpandedHook` to declaration inventory, and native
+scalar lowering refuses the wrapper. This adds no visibility enforcement,
+accessor typing/generation, or runtime behavior; root assignment syntax does
+not establish semantic validity. See the [visibility grammar spec](../spec/frontend/visibility_expression_grammar_spec.cr),
+[generic owner guard](../spec/frontend/generic_annotation_owner_guard_spec.cr),
+[property owner guard](../spec/frontend/property_nominal_member_guard_spec.cr),
+and [current parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-07).
+
 ## Method-level `forall` source facts (bounded syntax only)
 
 The shared definition-header grammar captures a same-header `forall` list for

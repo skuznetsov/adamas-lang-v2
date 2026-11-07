@@ -146,7 +146,7 @@ describe "visibility-wrapped receiver owner guards" do
     mutated = source.sub("private def self", "privatedef  self")
     method_start = source.index("def self").not_nil!.to_i64
     visibility_receiver_method_guard_assert_build_rejected(
-      "named-call source index is incomplete"
+      "VisibilityModifier requires one supported declaration and exact private/protected metadata"
     ) do
       visibility_receiver_method_guard_tree_with_source_mutation(
         source,

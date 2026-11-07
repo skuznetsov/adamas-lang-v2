@@ -981,7 +981,22 @@ module AdamasV2
                call.children.first == declaration.ref && !call.name_span.nil?
           raise ArgumentError.new("typed getter declaration requires one source-owned getter Call")
         end
-        validate_type_declaration_member_owner!(call_index, parent_index, source_owner_fact)
+
+        call_owner_index = parent_index[call_index]?
+        if call_owner_index && call_owner_index >= 0 && @nodes[call_owner_index].kind.visibility_modifier?
+          visibility_wrapper = @nodes[call_owner_index]
+          unless visibility_wrapper.children.size == 1 && visibility_wrapper.children.first? == call.ref
+            raise ArgumentError.new("typed getter declaration requires one source-owned getter Call")
+          end
+
+          wrapper_parent_index = parent_index[call_owner_index]?
+          if wrapper_parent_index && wrapper_parent_index >= 0 && @nodes[wrapper_parent_index].kind.nominal_body? &&
+             @nodes[wrapper_parent_index].children.includes?(visibility_wrapper.ref)
+            validate_type_declaration_member_owner!(call_owner_index, parent_index, source_owner_fact)
+          end
+        else
+          validate_type_declaration_member_owner!(call_index, parent_index, source_owner_fact)
+        end
       end
     end
 
@@ -991,9 +1006,24 @@ module AdamasV2
       source_owner_fact : NominalBodySourceOwnerFact,
     ) : Nil
       member = @nodes[member_index]
-      body_index = parent_index[member_index]?
+      member_owner_index = parent_index[member_index]?
+      unless member_owner_index && member_owner_index >= 0
+        raise ArgumentError.new("typed nominal declaration must be a direct NominalBody member")
+      end
+
+      member_owner = @nodes[member_owner_index]
+      body_index = member_owner_index
+      body_member_ref = member.ref
+      if member_owner.kind.visibility_modifier?
+        unless member_owner.children.size == 1 && member_owner.children.first? == member.ref
+          raise ArgumentError.new("typed nominal declaration must be a direct NominalBody member")
+        end
+        body_index = parent_index[member_owner_index]?
+        body_member_ref = member_owner.ref
+      end
+
       unless body_index && body_index >= 0 && @nodes[body_index].kind.nominal_body? &&
-             @nodes[body_index].children.includes?(member.ref)
+             @nodes[body_index].children.includes?(body_member_ref)
         raise ArgumentError.new("typed nominal declaration must be a direct NominalBody member")
       end
 

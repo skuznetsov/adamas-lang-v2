@@ -15,6 +15,10 @@ module AdamasV2
       token.kind.identifier? && token.value == "property"
     end
 
+    def zero_argument_command_ahead? : Bool
+      argument_boundary?(@session.peek_after_ignored(1))
+    end
+
     def parse(keyword : ParseToken) : NodeRef
       unless handles?(keyword)
         @session.unsupported(keyword.span, "nominal Property member requires the exact property command")

@@ -255,7 +255,8 @@ module AdamasV2
           visibility: visibility
         )
       end
-      if declaration && @properties.handles?(declaration)
+      if declaration && context.nominal_body? && @properties.handles?(declaration) &&
+         !parenthesized_call_ahead? && (declaration_identifier_ahead? || @properties.zero_argument_command_ahead?)
         property = @properties.parse(declaration)
         return @session.append(
           SyntaxNodeKind::VisibilityModifier,
@@ -274,7 +275,7 @@ module AdamasV2
         )
       end
       unless declaration && declaration.kind.keyword? && declaration.value == "def"
-        @session.unsupported(keyword.span, "member visibility wrapper requires a method definition")
+        return parse_visibility_expression_after_prefix(keyword, visibility, statements, context)
       end
       receiver_header = visibility_self_receiver_header?(declaration)
       selected_statements = receiver_header ? receiver_statements : statements
@@ -294,6 +295,63 @@ module AdamasV2
         children: [method],
         visibility: visibility
       )
+    end
+
+    private def parse_visibility_expression_after_prefix(
+      keyword : ParseToken,
+      visibility : DeclarationVisibility,
+      statements : StatementContinuation,
+      context : StatementContext,
+    ) : NodeRef
+      expression = if typed_visibility_getter_ahead?
+                     getter = @session.current_token.not_nil!
+                     parse_getter(getter, context)
+                   else
+                     @expressions.parse(context)
+                   end
+      expression_span = @session.span_for(expression)
+      wrapper = @session.append(
+        SyntaxNodeKind::VisibilityModifier,
+        @session.source_span(keyword.span.start_byte, expression_span.end_byte),
+        children: [expression],
+        visibility: visibility
+      )
+      @postfix_controls.parse(
+        wrapper,
+        context,
+        ->(condition_context : StatementContext) do
+          @expressions.parse_condition_with_call_block(condition_context, statements, false)
+        end
+      )
+    end
+
+    private def typed_visibility_getter_ahead? : Bool
+      getter = @session.current_token
+      return false unless getter && getter.kind.identifier? && getter.value == "getter"
+
+      @session.with_scan_decision(LexScanDecision::TypeColon) do
+        offset = visibility_expression_token_offset(1)
+        next false unless offset
+        name = @session.raw_item_at(offset).as?(ParseToken)
+        next false unless name && name.kind.identifier?
+
+        colon_offset = visibility_expression_token_offset(offset + 1)
+        colon_offset ? @session.raw_item_at(colon_offset).as?(ParseToken).try(&.kind.colon?) == true : false
+      end
+    end
+
+    private def visibility_expression_token_offset(start_offset : Int32) : Int32?
+      offset = start_offset
+      while item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          if trivia.kind.horizontal_space? || trivia.kind.comment?
+            offset += 1
+            next
+          end
+        end
+        return offset
+      end
+      nil
     end
 
     private def visibility_method_body_statements(statements : StatementContinuation) : StatementContinuation
@@ -445,7 +503,7 @@ module AdamasV2
       end
     end
 
-    private def parse_getter(keyword : ParseToken) : NodeRef
+    private def parse_getter(keyword : ParseToken, context : StatementContext = StatementContext::NominalBody) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
       name = @session.current_token
@@ -466,7 +524,7 @@ module AdamasV2
         end
         @session.consume_item
       end
-      type = @expressions.parse_type("getter", StatementContext::NominalBody)
+      type = @expressions.parse_type("getter", context)
       type_span = @session.span_for(type)
       target = @session.append(SyntaxNodeKind::Var, name.span, name: name.value)
       declaration = @session.append(

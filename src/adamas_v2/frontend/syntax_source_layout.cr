@@ -1230,6 +1230,17 @@ module AdamasV2
       continuation < @revision.byte_size && identifier_boundary_byte?(@revision.byte_at(continuation))
     end
 
+    # Visibility wrappers are source-authenticated only by a complete code
+    # token. A raw substring check could borrow `private` or `protected` from
+    # quoted text or another opaque source region.
+    def visibility_keyword_token_at?(start_byte : Int64, end_byte : Int64, spelling : String) : Bool
+      return false unless spelling.in?("private", "protected") && end_byte > start_byte &&
+                          end_byte - start_byte == spelling.bytesize.to_i64 && span_matches_at?(start_byte, spelling)
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      facts.code_token_at(start_byte, end_byte).try(&.text) == spelling
+    end
+
     def keyword_matches_at?(offset : Int64, spelling : String) : Bool
       return false unless span_matches_at?(offset, spelling)
 

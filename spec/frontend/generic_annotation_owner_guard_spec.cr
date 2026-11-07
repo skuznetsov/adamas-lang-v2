@@ -346,16 +346,29 @@ describe "generic annotation owner guards" do
     error.message.not_nil!.should eq("Var nodes require a nonempty source-matching name and no children/value")
   end
 
-  it "rejects member visibility wrappers around getter or field annotations while keeping nominal enclosures" do
-    [
-      "class Box\n  private getter items : Array(NodeRef)\nend\n",
-      "class Box\n  private @items : Array(NodeRef)\nend\n",
-    ].each do |source|
-      result = generic_annotation_owner_guard_parse(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-      result.tree.should be_nil
-    end
+  it "admits a visibility-wrapped typed getter but keeps member field annotations closed" do
+    getter_source = "class Box\n  private getter items : Array(NodeRef)\nend\n"
+    getter_result = generic_annotation_owner_guard_parse(getter_source)
+    getter_result.status.should eq(AdamasV2::ParseStatus::Complete), getter_result.issue.try(&.message)
+    getter_tree = getter_result.tree.not_nil!
+    wrapper = getter_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    wrapper.visibility.should eq(AdamasV2::DeclarationVisibility::Private)
+    wrapper.children.size.should eq(1)
+    getter = getter_tree.resolve(wrapper.children.first)
+    getter.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    getter.name.should eq("getter")
+    getter.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    getter.children.size.should eq(1)
+    declaration = getter_tree.resolve(getter.children.first)
+    declaration.kind.should eq(AdamasV2::SyntaxNodeKind::TypeDeclaration)
+    declaration.children.size.should eq(2)
+    getter_tree.resolve(declaration.children.first).name.should eq("items")
+    getter_tree.resolve(declaration.children.last).kind.should eq(AdamasV2::SyntaxNodeKind::GenericType)
+
+    field_result = generic_annotation_owner_guard_parse("class Box\n  private @items : Array(NodeRef)\nend\n")
+    field_result.status.should eq(AdamasV2::ParseStatus::Unsupported), field_result.issue.try(&.message)
+    field_result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    field_result.tree.should be_nil
 
     enclosed = generic_annotation_owner_guard_parse("private class Box\n  @items : Array(NodeRef)\nend\n")
     enclosed.status.should eq(AdamasV2::ParseStatus::Complete), enclosed.issue.try(&.message)

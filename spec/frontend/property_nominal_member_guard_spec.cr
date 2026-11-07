@@ -382,12 +382,61 @@ describe "Property nominal ownership guards" do
   end
 
   it "keeps method-body command Calls ordinary and rejects retagging a visible Property" do
+    root_visible_tree = property_nominal_member_guard_parse(
+      "private property cache\n", "root-visible-command"
+    )
+    root_wrapper = root_visible_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    root_call = root_visible_tree.resolve(root_wrapper.children.first)
+    root_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    root_call.name.should eq("property")
+    root_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    root_call.children.size.should eq(1)
+    root_operand = root_visible_tree.resolve(root_call.children.first)
+    String.new(root_visible_tree.revision.bytes[root_operand.span.start_byte.to_i...root_operand.span.end_byte.to_i]).should eq("cache")
+
+    nominal_parenthesized_tree = property_nominal_member_guard_parse(
+      "class Box\n  private property(cache)\nend\n", "nominal-visible-parenthesized-command"
+    )
+    nominal_parenthesized_wrapper = nominal_parenthesized_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    nominal_parenthesized_call = nominal_parenthesized_tree.resolve(nominal_parenthesized_wrapper.children.first)
+    nominal_parenthesized_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    nominal_parenthesized_call.name.should eq("property")
+    nominal_parenthesized_call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    nominal_parenthesized_call.children.size.should eq(1)
+    nominal_parenthesized_operand = nominal_parenthesized_tree.resolve(nominal_parenthesized_call.children.first)
+    String.new(nominal_parenthesized_tree.revision.bytes[nominal_parenthesized_operand.span.start_byte.to_i...nominal_parenthesized_operand.span.end_byte.to_i]).should eq("cache")
+
+    nominal_literal_tree = property_nominal_member_guard_parse(
+      "class Box\n  private property 1\nend\n", "nominal-visible-literal-command"
+    )
+    nominal_literal_wrapper = nominal_literal_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    nominal_literal_call = nominal_literal_tree.resolve(nominal_literal_wrapper.children.first)
+    nominal_literal_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    nominal_literal_call.name.should eq("property")
+    nominal_literal_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    nominal_literal_call.children.size.should eq(1)
+    nominal_literal_operand = nominal_literal_tree.resolve(nominal_literal_call.children.first)
+    nominal_literal_operand.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    String.new(nominal_literal_tree.revision.bytes[nominal_literal_operand.span.start_byte.to_i...nominal_literal_operand.span.end_byte.to_i]).should eq("1")
+
     method_tree = property_nominal_member_guard_parse(
       "class Box\n  def read : Nil\n    property cache\n  end\nend\n", "ordinary-command"
     )
     ordinary = method_tree.nodes.find { |node| node.kind.call? && node.name == "property" }.not_nil!
     ordinary.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
     ordinary.children.size.should eq(1)
+
+    method_visible_tree = property_nominal_member_guard_parse(
+      "def read : Nil\n  private property cache\nend\n", "method-visible-command"
+    )
+    method_visible_wrapper = method_visible_tree.nodes.find(&.kind.visibility_modifier?).not_nil!
+    method_visible_call = method_visible_tree.resolve(method_visible_wrapper.children.first)
+    method_visible_call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    method_visible_call.name.should eq("property")
+    method_visible_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    method_visible_call.children.size.should eq(1)
+    method_visible_operand = method_visible_tree.resolve(method_visible_call.children.first)
+    String.new(method_visible_tree.revision.bytes[method_visible_operand.span.start_byte.to_i...method_visible_operand.span.end_byte.to_i]).should eq("cache")
 
     method_nodes = method_tree.nodes.map do |node|
       if node.ref == ordinary.ref
@@ -429,7 +478,7 @@ describe "Property nominal ownership guards" do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(visible_tree.revision, visible_tree.arena_id, visible_tree.root, forged_nodes)
     end
-    error.message.not_nil!.should eq("VisibilityModifier requires one supported declaration and exact private/protected metadata")
+    error.message.not_nil!.should eq("visible nominal Property command must retain the NominalProperty Call form")
   end
 
   it "rejects a TypeDeclaration whose value and type child slots are exchanged" do

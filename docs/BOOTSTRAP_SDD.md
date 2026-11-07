@@ -20,24 +20,29 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 ### Current parser capture, 2026-11-07
 
 `$~` and `$?` parse as source-owned leaves for root and method reads and plain
-`=` targets. The authenticated `Assign` child role distinguishes writes from
-reads; this adds no local binding, semantic propagation, storage behavior, or
-runtime support. Native lowering and frozen V4/V5 projection refuse the tree.
+`=` targets; `Assign` child role distinguishes target from read without adding
+a local binding or runtime/storage behavior. `private` and `protected` parse
+as source-owned wrappers around measured expression and declaration operands
+in root, nominal, and method positions. Visibility enforcement, accessor
+semantics, and runtime behavior are not implemented; semantic inventory keeps
+getter calls opaque and scalar lowering refuses the wrapper. Frozen V4/V5
+projections and native lowering refuse trees containing the special-variable
+nodes.
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
-readiness `NotReady`: 314 units (287 repository source, 1 CLI entry source
-unit, and 26 pinned stdlib), with 301 `Complete`, 13 `Unsupported`, and zero
-`Rejected`. All 300 previously `Complete` units remain `Complete`; pinned
-`src/json/any.cr` is now `Complete`. The first remaining diagnostic is pinned
-`src/json/builder.cr` line 7, bytes `[273, 280)`, at `private getter io`:
-`visibility declaration form is outside the parser slice`
-([capture output](</opt/mldata_ssd/adamas-v2/special-match-vars-20261107-02/final-01/capture/logs/stdout.raw>),
-SHA-256 `d7fccb0a98c26d1c93e1bf48837f2e760653e65a5444d944dfc11d81fd65ccd0`).
-The capture did not invoke `ProductCompiler` or `NativeSlice`; no
-Adamas-produced `S1`, `S2`, or `S3` exists. The final unfiltered suite passed
-4,877 examples with zero failures, errors, or pending (natural exit 0;
-[raw suite output](</opt/mldata_ssd/adamas-v2/special-match-vars-20261107-02/final-01/suite/logs/stdout.raw>),
-SHA-256 `3da30eb4cb0e0b5615933b197ed7c94e79a521c16afb204bf0aa4237c007258b`).
+readiness `NotReady`: 314 selected units (287 repository source units, 1 CLI
+entry source unit, and 26 pinned stdlib), with 301 `Complete`, 13
+`Unsupported`, and zero `Rejected`. All 301 previously `Complete` units remain
+`Complete`. The first remaining diagnostic is pinned `src/json/builder.cr`
+line 113, bytes `[2794, 2795)`, at `_` in `def string(value : _) : Nil`:
+`underscore type syntax is outside the parser slice`
+([capture output](</opt/mldata_ssd/adamas-v2/visibility-calls-20261107-01/final-03/capture/logs/stdout.raw>),
+SHA-256 `a6636018bde46879852336bded010c2fd39851eb7878b96cfb0c0fa68f038afd`).
+The 4,883-example unfiltered suite passed with zero failures, errors, or
+pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/visibility-calls-20261107-01/final-03/suite/logs/stdout.raw>),
+SHA-256 `281c90a1dc833c262b006bc50125baa12d6913ebdd91aa1def536dd62ec68868`).
+The capture did not invoke `ProductCompiler` or `NativeSlice`; no Adamas
+compiler artifacts for `S1`, `S2`, or `S3` exist.
 
 ## Stage vocabulary and invariant inputs
 

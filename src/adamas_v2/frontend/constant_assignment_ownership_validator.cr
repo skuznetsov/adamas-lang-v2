@@ -12,12 +12,13 @@ module AdamasV2
         next unless node.kind.assign?
 
         parent = parent_index[index]
-        next unless (parent >= 0 && @nodes[parent].kind.visibility_modifier?) ||
-                    node.children.first?.try { |target| @nodes[target.index.to_i32].kind.path? }
-
         target_ref = node.children.first?
         target = target_ref ? @nodes[target_ref.index.to_i32] : nil
         if parent >= 0 && @nodes[parent].kind.visibility_modifier?
+          # Visibility can wrap an ordinary local assignment in expression
+          # context. Only Path targets are nominal constant declarations.
+          next unless target && target.kind.path?
+
           validate_visibility_assignment!(index, parent, target, parent_index)
         elsif target && target.kind.path?
           if parent >= 0 && @nodes[parent].kind.lib_body?

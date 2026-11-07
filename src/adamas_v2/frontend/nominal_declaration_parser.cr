@@ -78,15 +78,14 @@ module AdamasV2
       end
 
       if declaration.kind.identifier? && declaration.value == "property"
-        unless context.nominal_body?
-          @session.unsupported(keyword.span, "visible Property members are supported only in nominal bodies")
+        if context.nominal_body?
+          return @members.parse_visibility_modifier(
+            keyword,
+            @visibility_method_statements,
+            @visibility_receiver_method_statements,
+            context
+          )
         end
-        return @members.parse_visibility_modifier(
-          keyword,
-          @visibility_method_statements,
-          @visibility_receiver_method_statements,
-          context
-        )
       end
 
       if declaration.kind.keyword? && declaration.value.in?("def", "macro")
@@ -141,26 +140,35 @@ module AdamasV2
         )
       end
 
-      visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
-      @session.consume_item
-      @session.skip_horizontal_and_comments
-      declaration = @session.current_token
-      unless declaration && declaration.kind.keyword? && declaration.value.in?("module", "class", "struct", "enum")
-        @session.unsupported(keyword.span, "visibility declaration form is outside the parser slice")
-      end
-      unless context.top_level? || context.nominal_body?
-        if nested_nominal_declaration_in_callable?(context)
-          @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+      if declaration.kind.keyword? && declaration.value.in?("module", "class", "struct", "enum")
+        unless context.top_level? || context.nominal_body?
+          if nested_nominal_declaration_in_callable?(context)
+            @session.reject(declaration.span, ParseIssueCode::UnexpectedToken, "nominal declarations are not allowed inside a function")
+          end
+          @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
         end
-        @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
+        visibility = keyword.value == "private" ? DeclarationVisibility::Private : DeclarationVisibility::Protected
+        @session.consume_item
+        @session.skip_horizontal_and_comments
+        current_declaration = @session.current_token
+        unless current_declaration && current_declaration.same_occurrence?(declaration)
+          @session.unsupported(keyword.span, "visibility declaration prefix is outside the parser slice")
+        end
+        child = parse_nominal_declaration(current_declaration, nil, statements, context)
+        child_span = @session.span_for(child)
+        return @session.append(
+          SyntaxNodeKind::VisibilityModifier,
+          @session.source_span(keyword.span.start_byte, child_span.end_byte),
+          children: [child],
+          visibility: visibility
+        )
       end
-      child = parse_nominal_declaration(declaration, nil, statements, context)
-      child_span = @session.span_for(child)
-      @session.append(
-        SyntaxNodeKind::VisibilityModifier,
-        @session.source_span(keyword.span.start_byte, child_span.end_byte),
-        children: [child],
-        visibility: visibility
+
+      @members.parse_visibility_modifier(
+        keyword,
+        statements,
+        statements,
+        context
       )
     end
 

@@ -175,15 +175,15 @@ module AdamasV2
         unless visibility && (visibility.private? || visibility.protected?)
           raise ArgumentError.new("VisibilityModifier requires declared private/protected metadata")
         end
-        if children.size == 1 && children.first.kind.assign?
+        if children.size == 1 && constant_visibility_assignment?(children.first)
           validate_constant_visibility_shape!(node, children.first, visibility, no_payload)
         else
           unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.end_span.nil? && children.size == 1 &&
                  (children.first.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
                    SyntaxNodeKind::MethodDef, SyntaxNodeKind::AbstractMethodDef, SyntaxNodeKind::TypeAlias,
-                   SyntaxNodeKind::MacroDef) || property_visibility_call?(children.first)) &&
+                   SyntaxNodeKind::MacroDef) || visibility_expression_child?(children.first)) &&
                  node.span.end_byte == children.first.span.end_byte && children.first.span.start_byte > node.span.start_byte &&
-                 visibility_keyword_matches?(node, children.first, visibility) &&
+                 visibility_keyword_matches?(node, visibility) &&
                  valid_visibility_child_gap?(node, children.first, visibility)
             raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
           end
@@ -299,8 +299,15 @@ module AdamasV2
       node.kind.common_type_root? || @authorized_ffi_type_refs.includes?(node.ref)
     end
 
-    private def property_visibility_call?(node : SyntaxNode) : Bool
-      node.kind.call? && node.name == "property" && node.call_form.try(&.nominal_property?) == true
+    private def constant_visibility_assignment?(node : SyntaxNode) : Bool
+      return false unless node.kind.assign?
+      target = resolve_children(node).first?
+      target.try(&.kind.path?) == true
+    end
+
+    private def visibility_expression_child?(node : SyntaxNode) : Bool
+      SyntaxNodeExpressionValidator.ordinary_expression_kind?(node.kind) ||
+        node.kind.assign? || node.kind.control_transfer?
     end
 
     private def validate_constant_visibility_shape!(
@@ -315,7 +322,7 @@ module AdamasV2
              node.span.end_byte == child.span.end_byte && child.span.start_byte > node.span.start_byte
         raise ArgumentError.new("VisibilityModifier requires one supported declaration and exact private/protected metadata")
       end
-      unless @layout.keyword_matches_at?(node.span.start_byte, keyword)
+      unless @layout.visibility_keyword_token_at?(node.span.start_byte, node.span.start_byte + keyword.bytesize.to_i64, keyword)
         raise ArgumentError.new("nominal constant visibility wrapper requires source-matching private/protected metadata")
       end
       unless @layout.skip_horizontal_only(node.span.start_byte + keyword.bytesize, child.span.start_byte) == child.span.start_byte
@@ -366,7 +373,7 @@ module AdamasV2
         else
           next if child.kind.typed_local_declaration?
           if child.kind.if? || child.kind.unless?
-            return false unless valid_nominal_typed_local_postfix_control?(child)
+            return false unless valid_nominal_postfix_control?(child)
           else
             return false unless child.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::EnumDef,
                                   SyntaxNodeKind::VisibilityModifier, SyntaxNodeKind::MethodDef, SyntaxNodeKind::AbstractMethodDef, SyntaxNodeKind::TypeDeclaration,
@@ -383,7 +390,7 @@ module AdamasV2
       assignment_index == assignments.size
     end
 
-    private def valid_nominal_typed_local_postfix_control?(node : SyntaxNode) : Bool
+    private def valid_nominal_postfix_control?(node : SyntaxNode) : Bool
       return false unless node.end_span.nil? && node.children.size == 3
 
       children = [] of SyntaxNode
@@ -396,7 +403,8 @@ module AdamasV2
       body = children[1]
       empty_else = children[2]
       SyntaxNodeExpressionValidator.postfix_control_node?(node, children) &&
-        body.kind.typed_local_declaration? && empty_else.kind.nop? && empty_else.children.empty? &&
+        (body.kind.typed_local_declaration? || body.kind.visibility_modifier?) &&
+        empty_else.kind.nop? && empty_else.children.empty? &&
         empty_else.span.start_byte == condition.span.end_byte &&
         empty_else.span.end_byte == condition.span.end_byte
     end
@@ -482,13 +490,9 @@ module AdamasV2
       true
     end
 
-    private def visibility_keyword_matches?(node : SyntaxNode, child : SyntaxNode, visibility : DeclarationVisibility) : Bool
+    private def visibility_keyword_matches?(node : SyntaxNode, visibility : DeclarationVisibility) : Bool
       keyword = visibility.private? ? "private" : "protected"
-      if child.kind.class_def? && child.is_abstract
-        @layout.keyword_matches_at?(node.span.start_byte, keyword)
-      else
-        @layout.span_matches_at?(node.span.start_byte, keyword)
-      end
+      @layout.visibility_keyword_token_at?(node.span.start_byte, node.span.start_byte + keyword.bytesize.to_i64, keyword)
     end
 
     private def valid_visibility_child_gap?(node : SyntaxNode, child : SyntaxNode, visibility : DeclarationVisibility) : Bool
