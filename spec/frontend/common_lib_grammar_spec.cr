@@ -38,6 +38,7 @@ private def common_lib_copy_node(
   header_span : AdamasV2::SourceSpan? = node.header_span,
   ref : AdamasV2::NodeRef = node.ref,
   name_override : String? = nil,
+  is_struct : Bool? = nil,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
     ref,
@@ -49,7 +50,7 @@ private def common_lib_copy_node(
     node.call_form,
     name_span,
     node.path_is_absolute,
-    node.is_struct,
+    is_struct.nil? ? node.is_struct : is_struct.not_nil!,
     node.is_abstract,
     node.visibility,
     end_span,
@@ -315,6 +316,68 @@ describe "common lib and FFI grammar" do
     common_lib_text(result, result_node.span).should eq(": Void*")
     result_node.children.size.should eq(1)
     tree.resolve(result_node.children[0]).kind.to_s.should eq("PointerType")
+  end
+
+  it "parses parenthesized input lists in direct Lib FFI callback types" do
+    source = "lib LibCallbackParameterProbe\n  fun BIO_meth_set_read(BioMethod*, (Bio*, Char*, Int) -> Int)\nend\n"
+    result = common_lib_parse(source, "lib-parenthesized-callback-parameter")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    next unless result.status.complete?
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    declaration = common_lib_nodes(tree, "LibFunctionDecl").first
+    declaration.name.should eq("BIO_meth_set_read")
+    parameters = tree.resolve(declaration.children.first)
+    parameters.children.size.should eq(2)
+    first_type = tree.resolve(tree.resolve(parameters.children[0]).children.first)
+    first_type.kind.to_s.should eq("PointerType")
+    common_lib_text(result, first_type.span).should eq("BioMethod*")
+
+    callback_parameter = tree.resolve(parameters.children[1])
+    callback_parameter.children.size.should eq(1)
+    callback_type = tree.resolve(callback_parameter.children.first)
+    callback_type.kind.to_s.should eq("ProcType")
+    common_lib_text(result, callback_type.span).should eq("(Bio*, Char*, Int) -> Int")
+    callback_type.children.size.should eq(2)
+    inputs = tree.resolve(callback_type.children[0])
+    inputs.kind.to_s.should eq("ProcTypeInputs")
+    inputs.children.map { |reference| common_lib_text(result, tree.resolve(reference).span) }.should eq([
+      "Bio*", "Char*", "Int",
+    ])
+    output = tree.resolve(callback_type.children[1])
+    output.kind.to_s.should eq("Path")
+    common_lib_text(result, output.span).should eq("Int")
+    common_lib_text(result, callback_type.header_span.not_nil!).should eq("->")
+
+    {
+      {"zero-with-result", "lib LibCallbackParameterProbe\n  fun zero((-> Int32))\nend\n", 0, 1, true},
+      {"zero-without-result", "lib LibCallbackParameterProbe\n  fun zero((->))\nend\n", 0, 1, true},
+      {"one-input", "lib LibCallbackParameterProbe\n  fun one((Int32) -> Char*)\nend\n", 1, 1, false},
+      {"grouped-bare-proc", "lib LibCallbackParameterProbe\n  fun grouped((Int32 -> Int32))\nend\n", 1, 1, true},
+      {"following-parameter", "lib LibCallbackParameterProbe\n  fun boundary(BioMethod*, (Bio*, Char*, Int) -> Int, Int32)\nend\n", 3, 3, false},
+    }.each do |(label, variant_source, input_count, parameter_count, grouped)|
+      variant = common_lib_parse(variant_source, "lib-callback-#{label}")
+      variant.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{variant.issue.try(&.message)}"
+      variant.issue.should be_nil
+      variant_tree = variant.tree.not_nil!
+      variant_declaration = common_lib_nodes(variant_tree, "LibFunctionDecl").first
+      variant_parameters = variant_tree.resolve(variant_declaration.children.first)
+      variant_parameters.children.size.should eq(parameter_count), label
+      variant_proc = common_lib_nodes(variant_tree, "ProcType").first
+      variant_inputs = variant_tree.resolve(variant_proc.children.first)
+      variant_inputs.children.size.should eq(input_count), label
+      if grouped
+        callback_root = variant_tree.resolve(variant_tree.resolve(variant_parameters.children.first).children.first)
+        callback_root.kind.to_s.should eq("GroupedType"), label
+      end
+    end
+
+    malformed_source = "lib LibCallbackParameterProbe\n  fun broken((Bio*, Char*, Int))\nend\n"
+    malformed = common_lib_parse(malformed_source, "lib-parenthesized-callback-without-arrow")
+    malformed.status.should eq(AdamasV2::ParseStatus::Rejected), malformed.issue.try(&.message)
+    malformed.tree.should be_nil
+    malformed.issue.should_not be_nil
   end
 
   it "represents direct Lib type declarations with shared recursive RHS types" do
@@ -605,7 +668,7 @@ describe "common lib and FFI grammar" do
     forged_nodes = fixture[:nodes].map do |node|
       node.ref == rebound_proc_ref ? common_lib_copy_node(node, span: grouped_proc_span) : node
     end
-    owner_message = "Parenthesized ProcType inputs require a direct TypeAlias or LibTypeDef RHS"
+    owner_message = "Parenthesized ProcType inputs require a direct TypeAlias/LibTypeDef RHS, authenticated LibAggregateField RHS, or authenticated FFI parameter/result slot"
     owner_error = expect_raises(ArgumentError, owner_message) do
       AdamasV2::SyntaxTree.new(fixture[:revision], fixture[:arena], fixture[:root], forged_nodes)
     end
@@ -799,6 +862,27 @@ describe "common lib and FFI grammar" do
       )
     end
     enum_visibility_error.message.not_nil!.should eq("LibBody must be the ordered direct member list of one LibDef")
+
+    aggregate_visibility_source = "lib LibAggregateVisibilityProbe\n        struct Entry\n          value : Int32\n        end\nend\n"
+    aggregate_visibility_result = common_lib_parse(aggregate_visibility_source, "aggregate-visibility-base")
+    aggregate_visibility_result.status.should eq(AdamasV2::ParseStatus::Complete), aggregate_visibility_result.issue.try(&.message)
+    aggregate_visibility_base = aggregate_visibility_result.tree.not_nil!
+    aggregate_mutated_source = aggregate_visibility_source.sub("        struct", "private struct")
+    aggregate_mutated_source.bytesize.should eq(aggregate_visibility_source.bytesize)
+    aggregate_visibility_fixture = common_lib_visibility_wrapper_fixture(
+      aggregate_visibility_base,
+      aggregate_mutated_source,
+      "lib-aggregate-visibility-source",
+      "LibAggregateDef"
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(
+        aggregate_visibility_fixture[:revision],
+        aggregate_visibility_fixture[:arena],
+        aggregate_visibility_fixture[:root],
+        aggregate_visibility_fixture[:nodes]
+      )
+    end
 
     role_source = "lib LibConstantRoleProbe\n  VALUE = 1\nend\n"
     role_result = common_lib_parse(role_source, "lib-constant-target-role-base")
@@ -1017,7 +1101,7 @@ describe "common lib and FFI grammar" do
   end
 
   it "keeps lib declarations opaque to call-site inventory" do
-    source = "lib Shapes\n  @[Meta::Tag(hidden_call(), mode: true)]\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
+    source = "lib Shapes\n  @[Meta::Tag(hidden_call(), mode: true)]\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  struct Opaque\n    {% if hidden_aggregate_call() %}\n      optional : Int32\n    {% end %}\n    required : Int32\n  end\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
     snapshot, inventory = common_lib_project_inventory(source, "opaque-lib-inventory")
 
     lib_unknown = inventory.unknowns.find do |unknown|
@@ -1033,7 +1117,7 @@ describe "common lib and FFI grammar" do
       {"V4", nil.as(String?)},
       {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)},
     }
-    lib_source = "lib Shapes\n  alias Callback = Int32, Bool -> Int32\n  type Handle = Void*\n  fun callback(value : Callback)\nend\n"
+    lib_source = "lib Shapes\n  alias Callback = Int32, Bool -> Int32\n  type Handle = Void*\n  struct Box\n    value : Int32\n  end\n  fun callback(value : Callback)\nend\n"
 
     schemas.each do |(version, schema_id)|
       ordinary_result, ordinary_serialized, ordinary_document = common_lib_wire_attempt(
@@ -1052,6 +1136,200 @@ describe "common lib and FFI grammar" do
       projection["status"].as_s.should eq("Rejected"), version
       projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree"), version
       lib_document.as_h["tree"].raw.should be_nil, version
+    end
+  end
+
+  it "preserves source-owned Lib C aggregate fields and template members" do
+    source = <<-CRYSTAL
+      lib C
+        struct
+          Node
+          first, second, include, end : UInt8
+          callback : (Int32, Char*) -> Void
+          include Foo
+          {{ callback_ex }}
+          {% value = 1 %}
+          {% if flag?(:have_field) %}
+            optional : Int32
+          {% end %}
+          private : UInt16
+          required : Node*
+        end
+        union Value
+          include : Int32
+          bytes : UInt8
+        end
+      end
+    CRYSTAL
+    result = common_lib_parse(source, "lib-c-aggregate-fields")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+    tree = result.tree.not_nil!
+
+    library = common_lib_nodes(tree, "LibDef").first
+    lib_body = tree.resolve(library.children[1])
+    aggregates = lib_body.children.map { |reference| tree.resolve(reference) }
+    aggregates.map(&.kind.to_s).should eq(["LibAggregateDef", "LibAggregateDef"])
+    aggregates.map(&.is_struct).should eq([true, false])
+
+    struct_node = aggregates[0]
+    common_lib_text(result, struct_node.end_span.not_nil!).should eq("end")
+    struct_name = tree.resolve(struct_node.children[0])
+    common_lib_text(result, struct_name.span).should eq("Node")
+    struct_body = tree.resolve(struct_node.children[1])
+    struct_members = struct_body.children.map { |reference| tree.resolve(reference) }
+    struct_members.map(&.kind.to_s).should eq([
+      "LibAggregateField", "LibAggregateField", "Include", "MacroOutputExpression", "MacroExpression", "MacroTemplateIf",
+      "LibAggregateField", "LibAggregateField",
+    ])
+
+    comma_field = struct_members[0]
+    comma_field.children.size.should eq(5)
+    comma_names = comma_field.children[0...4].map { |reference| tree.resolve(reference) }
+    comma_names.map(&.kind.to_s).should eq(["Var", "Var", "Var", "Var"])
+    comma_names.map { |node| common_lib_text(result, node.span) }.should eq(["first", "second", "include", "end"])
+    common_lib_text(result, comma_field.span).should eq("first, second, include, end : UInt8")
+    comma_children = comma_field.children.map { |reference| tree.resolve(reference) }
+    0.upto(comma_children.size - 2) do |index|
+      comma_children[index].span.end_byte.should be <= comma_children[index + 1].span.start_byte
+    end
+    common_lib_text(result, comma_children.last.span).should eq("UInt8")
+
+    callback_field = struct_members[1]
+    callback_field.children.size.should eq(2)
+    common_lib_text(result, tree.resolve(callback_field.children.first).span).should eq("callback")
+    callback_type = tree.resolve(callback_field.children.last)
+    callback_type.kind.to_s.should eq("ProcType")
+    callback_inputs = tree.resolve(callback_type.children.first)
+    callback_inputs.kind.to_s.should eq("ProcTypeInputs")
+    callback_inputs.children.map { |reference| common_lib_text(result, tree.resolve(reference).span) }.should eq(["Int32", "Char*"])
+    common_lib_text(result, tree.resolve(callback_type.children.last).span).should eq("Void")
+
+    include_node = struct_members[2]
+    include_node.children.size.should eq(1)
+    common_lib_text(result, include_node.span).should eq("include Foo")
+    common_lib_text(result, tree.resolve(include_node.children.first).span).should eq("Foo")
+
+    macro_output = struct_members[3]
+    common_lib_text(result, macro_output.span).should eq("{{ callback_ex }}")
+
+    macro_expression = struct_members[4]
+    common_lib_text(result, macro_expression.span).should eq("{% value = 1 %}")
+
+    conditional = struct_members[5]
+    common_lib_text(result, conditional.span).should contain("optional : Int32")
+    common_lib_descendant?(tree, conditional.ref, "LibAggregateField").should be_false
+    struct_fields = struct_members.select { |node| node.kind.to_s == "LibAggregateField" }
+    struct_fields.size.should eq(4)
+    common_lib_text(result, struct_fields[2].span).should eq("private : UInt16")
+    common_lib_text(result, tree.resolve(struct_members.last.children.first).span).should eq("required")
+
+    union_node = aggregates[1]
+    common_lib_text(result, union_node.end_span.not_nil!).should eq("end")
+    union_body = tree.resolve(union_node.children[1])
+    union_fields = union_body.children.map { |reference| tree.resolve(reference) }
+    union_fields.map(&.kind.to_s).should eq(["LibAggregateField", "LibAggregateField"])
+    include_field = union_fields.first
+    common_lib_text(result, tree.resolve(include_field.children.first).span).should eq("include")
+    common_lib_text(result, include_field.span).should eq("include : Int32")
+    common_lib_text(result, tree.resolve(union_fields.last.children.first).span).should eq("bytes")
+
+    {"struct", "union"}.each do |keyword|
+      empty_source = "lib C\n  #{keyword}\n    Empty\n  end\nend\n"
+      empty_result = common_lib_parse(empty_source, "empty-lib-#{keyword}")
+      empty_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{keyword}: #{empty_result.issue.try(&.message)}"
+      empty_tree = empty_result.tree.not_nil!
+      empty_aggregate = common_lib_nodes(empty_tree, "LibAggregateDef").first
+      empty_body = empty_tree.resolve(empty_aggregate.children.last)
+      empty_body.children.should be_empty
+      empty_body.span.start_byte.should eq(empty_body.span.end_byte)
+    end
+
+    field_layouts = {
+      {"same-line", "lib C\n  struct S\n    first : Int32 second : Char*\n  end\nend\n"},
+      {"same-line-first-field", "lib C\n  struct S first : Int32\n    second : Char*\n  end\nend\n"},
+      {"semicolon", "lib C\n  struct S\n    first : Int32; second : Char*\n  end\nend\n"},
+    }
+    field_layouts.each do |(label, layout_source)|
+      layout_result = common_lib_parse(layout_source, "lib-field-layout-#{label}")
+      layout_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{layout_result.issue.try(&.message)}"
+      layout_tree = layout_result.tree.not_nil!
+      layout_aggregate = common_lib_nodes(layout_tree, "LibAggregateDef").first
+      layout_body = layout_tree.resolve(layout_aggregate.children.last)
+      layout_fields = layout_body.children.map { |reference| layout_tree.resolve(reference) }
+      layout_fields.map { |field| common_lib_text(layout_result, field.span) }.should eq(["first : Int32", "second : Char*"]), label
+    end
+  end
+
+  it "accepts a horizontal same-line Lib aggregate header" do
+    source = "lib C struct S\n  value : Int32\nend\nend\n"
+    result = common_lib_parse(source, "lib-same-line-aggregate-header")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    library = common_lib_nodes(tree, "LibDef").first
+    aggregate = common_lib_nodes(tree, "LibAggregateDef").first
+    name = tree.resolve(library.children.first)
+    common_lib_text(
+      result,
+      AdamasV2::SourceSpan.new(result.revision, name.span.end_byte, aggregate.span.start_byte)
+    ).should eq(" ")
+  end
+
+  it "rejects forged aggregate source ownership and struct discrimination" do
+    source = "lib LibAggregateOwnerProbe\n  struct Entry\n    private : Int32\n  end\nend\n"
+    result = common_lib_parse(source, "lib-aggregate-owner-base")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    lib_body = common_lib_nodes(tree, "LibBody").first
+    aggregate = common_lib_nodes(tree, "LibAggregateDef").first
+    aggregate_body = tree.resolve(aggregate.children.last)
+    field = tree.resolve(aggregate_body.children.first)
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "lib-field-grafted-to-lib-body") do |node|
+        if node.ref == lib_body.ref
+          common_lib_copy_node(node, [field.ref])
+        else
+          node
+        end
+      end
+    end
+
+    rebound = common_lib_rebind_revision(tree, source, "lib-aggregate-discriminator-revision")
+    rebound_aggregate = rebound[:nodes].find { |node| node.kind.to_s == "LibAggregateDef" }.not_nil!
+    forged_nodes = rebound[:nodes].map do |node|
+      if node.ref == rebound_aggregate.ref
+        common_lib_copy_node(node, is_struct: false)
+      else
+        node
+      end
+    end
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(rebound[:revision], rebound[:arena], rebound[:root], forged_nodes)
+    end
+
+    {
+      {"leading-end", "foo", "end"},
+      {"leading-struct-include", "private", "include"},
+    }.each do |(label, original_name, forbidden_name)|
+      field_source = "lib C\n  struct S\n    #{original_name} : Int32\n  end\nend\n"
+      field_result = common_lib_parse(field_source, "lib-aggregate-#{label}-base")
+      field_result.status.should eq(AdamasV2::ParseStatus::Complete), field_result.issue.try(&.message)
+      field_tree = field_result.tree.not_nil!
+      forged_source = field_source.sub("#{original_name} :", "#{forbidden_name} :")
+      forged_fixture = common_lib_rebind_revision(field_tree, forged_source, "lib-aggregate-#{label}-revision")
+      field_name = forged_fixture[:nodes].find { |node| node.kind.var? }.not_nil!
+      name_forged_nodes = forged_fixture[:nodes].map do |node|
+        node.ref == field_name.ref ? common_lib_copy_node(node, name_override: forbidden_name) : node
+      end
+      expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(
+          forged_fixture[:revision],
+          forged_fixture[:arena],
+          forged_fixture[:root],
+          name_forged_nodes
+        )
+      end
     end
   end
 
@@ -1296,7 +1574,7 @@ describe "common lib and FFI grammar" do
 
   it "refuses a complete LibDef before native artifacts are produced" do
     common_lib_assert_native_refusal(
-      "lib Unsupported\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : Int32)\nend\n",
+      "lib Unsupported\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  struct Box\n    value : Int32\n  end\n  fun opaque(value : Int32)\nend\n",
       "ffi-declaration"
     )
   end
@@ -1373,10 +1651,14 @@ describe "common lib and FFI grammar" do
     rejected = {
       {"missing-name", "lib\nend\n"},
       {"missing-end", "lib MissingEnd\n  fun ping\n"},
+      {"qualified-aggregate-name", "lib C\n  struct Foo::Bar\n  end\nend\n"},
+      {"absolute-aggregate-name", "lib C\n  struct ::Foo\n  end\nend\n"},
       {"missing-fun-name", "lib Broken\n  fun ()\nend\n"},
       {"unparenthesized-proc-parameter", "lib Broken\n  fun apply(Int32 -> Int32)\nend\n"},
       {"duplicate-named-parameters", "lib Broken\n  fun dup(x : Int32, x : Int32)\nend\n"},
       {"constant-named-parameter", "lib Broken\n  fun f(Value : Int32)\nend\n"},
+      {"struct-include-field", "lib Broken\n  struct S\n    include : Int32\n  end\nend\n"},
+      {"union-include-path", "lib Broken\n  union U\n    include Foo\n  end\nend\n"},
       {"malformed-arguments", "lib Broken\n  fun broken(value : Int32\nend\n"},
       {"varargs-trailing-comma", "lib Broken\n  fun v(...,)\nend\n"},
       {"comma-needs-proc-arrow", "lib Broken\n  fun f(value : Int32, Bool)\nend\n"},

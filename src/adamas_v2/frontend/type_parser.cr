@@ -68,8 +68,9 @@ module AdamasV2
       end
     end
 
-    # FFI slots share the ordinary type atoms and recursive syntax while
-    # opting into Pin's arrow Proc form only at the selected declaration slot.
+    # FFI and C aggregate slots share the ordinary type atoms and recursive
+    # syntax while opting into arrow Proc forms only at selected declaration
+    # slots.
     def parse_lib_function_type(
       description : String,
       allow_bare_proc : Bool,
@@ -77,10 +78,16 @@ module AdamasV2
       comma_boundary : Proc(Bool),
       context : StatementContext? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
+      allow_parenthesized_proc_inputs : Bool = false,
     ) : NodeRef
       with_typeof_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          policy = ProcTypePolicy.new(allow_bare_proc, allow_grouped_proc, comma_boundary)
+          policy = ProcTypePolicy.new(
+            allow_bare_proc,
+            allow_grouped_proc,
+            comma_boundary,
+            allow_parenthesized_proc_inputs
+          )
           parse_scoped(description, proc_type_policy: policy)
         end
       end
@@ -246,11 +253,11 @@ module AdamasV2
       parse_bare_proc_type(type_ref, description, proc_type_policy).type_ref
     end
 
-    # At the direct alias RHS only, parse the contents of a leading pair of
-    # parentheses as a possible Proc input list. Parsing the list before
-    # checking the following arrow keeps typeof inputs in their normal parser
-    # context and avoids speculative lexer lookahead. A single input without
-    # an arrow retains ordinary grouped-type behavior.
+    # At a caller-authorized direct RHS only, parse the contents of a leading
+    # pair of parentheses as a possible Proc input list. Parsing the list
+    # before checking the following arrow keeps typeof inputs in their normal
+    # parser context and avoids speculative lexer lookahead. A single input
+    # without an arrow retains ordinary grouped-type behavior.
     private def parse_parenthesized_proc_type_or_group(
       opener : ParseToken,
       description : String,
@@ -265,6 +272,27 @@ module AdamasV2
         closing : ParseToken? = nil
         first_comma : ParseToken? = nil
         trailing_comma : ParseToken? = nil
+
+        if first && first.kind.proc_arrow?
+          unless policy.allow_grouped_proc
+            @session.reject(first.span, ParseIssueCode::UnexpectedToken,
+              "expected a type inside grouped type")
+          end
+          grouped_proc = parse_bare_proc_type(nil, description, policy.grouped_child).type_ref
+          grouped_close = @session.current_token
+          unless grouped_close && grouped_close.kind.right_paren?
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+              "expected ')' to close grouped type")
+          end
+          @session.consume_item
+          grouped = @session.append(
+            SyntaxNodeKind::GroupedType,
+            @session.source_span(opener.span.start_byte, grouped_close.span.end_byte),
+            children: [grouped_proc]
+          )
+          return {grouped, false}
+        end
 
         if first && first.kind.right_paren?
           closing = first
@@ -297,6 +325,28 @@ module AdamasV2
                 break
               end
               next
+            elsif delimiter.kind.proc_arrow?
+              unless policy.allow_grouped_proc
+                @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken,
+                  "expected ',' or ')' after parenthesized Proc input")
+              end
+              @session.consume_item
+              output = parse_proc_output(description, policy.grouped_child)
+              grouped_close = @session.current_token
+              unless grouped_close && grouped_close.kind.right_paren?
+                item = @session.current_item
+                @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+                  "expected ')' to close grouped type")
+              end
+              @session.consume_item
+              grouped_proc = @bare_proc_types.build_grouped(
+                inputs,
+                opener,
+                grouped_close,
+                delimiter,
+                output
+              )
+              return {grouped_proc, false}
             elsif delimiter.kind.right_paren?
               closing = delimiter
               @session.consume_item

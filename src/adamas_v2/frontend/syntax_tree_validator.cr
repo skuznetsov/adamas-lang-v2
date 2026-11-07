@@ -119,6 +119,9 @@ module AdamasV2
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       authorized_ffi_type_refs = LibSourceOwnershipValidator.new(@revision, @nodes, @layout)
         .validate_ownership!(parent_index)
+      aggregate_type_refs, authorized_lib_include_refs = LibAggregateOwnershipValidator.new(@revision, @nodes, @layout)
+        .validate_ownership!(parent_index)
+      aggregate_type_refs.each { |ref| authorized_ffi_type_refs.add(ref) }
       @shape_validator = SyntaxNodeShapeValidator.new(
         @revision,
         @nodes,
@@ -148,7 +151,13 @@ module AdamasV2
       named_call_source_index = @layout.named_call_arguments_source_index
       nominal_body_source_owner_fact = NominalBodySourceOwnerFact.new(@revision, @nodes, named_call_source_index)
       if @nodes.any? { |node| node.kind.include? || node.kind.extend? }
-        NominalMixinOwnershipValidator.new(@revision, @nodes, named_call_source_index, nominal_body_source_owner_fact)
+        NominalMixinOwnershipValidator.new(
+          @revision,
+          @nodes,
+          named_call_source_index,
+          nominal_body_source_owner_fact,
+          authorized_lib_include_refs
+        )
           .validate_ownership!(parent_index)
       end
       if @nodes.any? { |node| node.kind.call? && node.name == "super" }
@@ -184,7 +193,12 @@ module AdamasV2
       ).validate_ownership!(parent_index)
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      MethodBlockParameterOwnershipValidator.new(@nodes, @layout, authorized_ffi_type_refs).validate_ownership!(parent_index)
+      MethodBlockParameterOwnershipValidator.new(
+        @nodes,
+        @layout,
+        authorized_ffi_type_refs,
+        aggregate_type_refs
+      ).validate_ownership!(parent_index)
       call_block_owner = CallBlockOwnerValidator.new(
         @revision,
         @nodes,

@@ -385,6 +385,8 @@ module AdamasV2
     @root_tokens : Array(NamedCallArgumentsToken)
     @keyword_spans_by_spelling : Hash(String, Array(SourceSpan))
     @keyword_facts_by_spelling : Hash(String, Array(NamedCallArgumentsScopedKeywordFact))
+    @aggregate_field_name_spans : Set(Tuple(Int64, Int64, String))
+    @aggregate_union_header_spans : Set(Tuple(Int64, Int64))
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @macro_marker_source_index : MacroMarkerSourceIndex?
     @candidate_nodes : Array(SyntaxNode)?
@@ -420,6 +422,12 @@ module AdamasV2
       @keyword_spans_by_spelling = {} of String => Array(SourceSpan)
       @keyword_facts_by_spelling = {} of String => Array(NamedCallArgumentsScopedKeywordFact)
       @candidate_nodes = candidate_nodes.try(&.dup)
+      @aggregate_field_name_spans = Set(Tuple(Int64, Int64, String)).new
+      @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
+      if nodes = candidate_nodes
+        index_aggregate_field_name_spans(nodes)
+        index_aggregate_union_header_spans(nodes)
+      end
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
       @layout = layout || SyntaxSourceLayout.new(@revision, candidate_nodes)
       @macro_marker_source_index = nil
@@ -988,6 +996,11 @@ module AdamasV2
           # A top-level `fun` has a body closed by `end`. A `fun` nested in a
           # `lib` is only a declaration and does not add another block scope.
           scopes << {token.text, token_index} unless scopes.any? { |scope| scope[0] == "lib" }
+        elsif aggregate_union_header_token?(token)
+          # `union` is contextual outside a source-owned Lib aggregate header.
+          # Keep this opener tied to the exact candidate node span rather than
+          # treating ordinary local uses of the word as block structure.
+          scopes << {token.text, token_index}
         elsif token.text.in?(OPENERS) && !abstract_method_declaration?(token_index) &&
               (ALWAYS_OPENERS.includes?(token.text) || control_opener?(token_index))
           scopes << {token.text, token_index}
@@ -998,7 +1011,9 @@ module AdamasV2
 
     private def scope_keyword_at?(index : Int32) : Bool
       token = @tokens[index]?
-      return false unless token && token.identifier && KEYWORDS.includes?(token.text)
+      return false unless token && token.identifier
+      return true if aggregate_union_header_token?(token)
+      return false unless KEYWORDS.includes?(token.text)
       return false unless keyword_token?(@tokens, index, token.text)
       return false if @declaration_parameter_names.includes?(token.start_byte, token.end_byte)
       following = @tokens[index + 1]?
@@ -1835,6 +1850,7 @@ module AdamasV2
     private def keyword_token?(tokens : Array(NamedCallArgumentsToken), index : Int32, spelling : String) : Bool
       token = tokens[index]?
       return false unless token && token.identifier && token.text == spelling
+      return false if aggregate_field_name_token?(token)
       following = tokens[index + 1]?
       return false if following && following.text == ":" && token.end_byte == following.start_byte
       return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
@@ -1854,6 +1870,86 @@ module AdamasV2
       end
       return false if index > 0 && tokens[index - 1].text == ":" && tokens[index - 1].end_byte == token.start_byte
       true
+    end
+
+    private def aggregate_field_name_token?(token : NamedCallArgumentsToken) : Bool
+      @aggregate_field_name_spans.includes?({token.start_byte, token.end_byte, token.text})
+    end
+
+    private def aggregate_union_header_token?(token : NamedCallArgumentsToken) : Bool
+      @aggregate_union_header_spans.includes?({token.start_byte, token.end_byte})
+    end
+
+    private def index_aggregate_field_name_spans(nodes : Array(SyntaxNode)) : Nil
+      nodes.each do |field|
+        next unless field.kind.lib_aggregate_field? && field.children.size >= 2
+
+        first_name = candidate_node(nodes, field.children.first)
+        type = candidate_node(nodes, field.children.last)
+        next unless first_name && type && field.span.start_byte == first_name.span.start_byte &&
+                    field.span.end_byte == type.span.end_byte
+
+        begin
+          field.span.validate_for!(@revision)
+          type.span.validate_for!(@revision)
+        rescue ArgumentError
+          next
+        end
+
+        field.children[0...-1].each do |reference|
+          name = candidate_node(nodes, reference)
+          spelling = name.try(&.name)
+          next unless name && name.kind.var? && name.children.empty? && spelling && KEYWORDS.includes?(spelling)
+          next unless name.span.start_byte >= field.span.start_byte && name.span.end_byte <= type.span.start_byte
+
+          begin
+            name.span.validate_for!(@revision)
+          rescue ArgumentError
+            next
+          end
+
+          @aggregate_field_name_spans << {name.span.start_byte, name.span.end_byte, spelling}
+        end
+      end
+    end
+
+    private def index_aggregate_union_header_spans(nodes : Array(SyntaxNode)) : Nil
+      nodes.each do |aggregate|
+        next unless aggregate.kind.lib_aggregate_def? && !aggregate.is_struct && aggregate.children.size == 2
+
+        name = candidate_node(nodes, aggregate.children[0])
+        body = candidate_node(nodes, aggregate.children[1])
+        ending = aggregate.end_span
+        next unless name && name.kind.path? && !name.path_is_absolute && name.children.size == 1 &&
+                    body && body.kind.lib_aggregate_body? && ending
+
+        begin
+          aggregate.span.validate_for!(@revision)
+          name.span.validate_for!(@revision)
+          body.span.validate_for!(@revision)
+          ending.not_nil!.validate_for!(@revision)
+        rescue ArgumentError
+          next
+        end
+
+        start_byte = aggregate.span.start_byte
+        end_byte = start_byte + "union".bytesize.to_i64
+        next unless start_byte >= 0 && end_byte <= aggregate.span.end_byte && end_byte <= @source_bytes.size.to_i64
+        next unless @source_bytes[start_byte.to_i32] == 'u'.ord.to_u8 &&
+                    @source_bytes[(start_byte + 1).to_i32] == 'n'.ord.to_u8 &&
+                    @source_bytes[(start_byte + 2).to_i32] == 'i'.ord.to_u8 &&
+                    @source_bytes[(start_byte + 3).to_i32] == 'o'.ord.to_u8 &&
+                    @source_bytes[(start_byte + 4).to_i32] == 'n'.ord.to_u8
+
+        @aggregate_union_header_spans << {start_byte, end_byte}
+      end
+    end
+
+    private def candidate_node(nodes : Array(SyntaxNode), reference : NodeRef) : SyntaxNode?
+      return nil if reference.index < 0 || reference.index >= nodes.size.to_i64
+
+      node = nodes[reference.index.to_i32]?
+      node if node && node.ref == reference
     end
 
     private def skip_variable(bytes : Bytes, start : Int64, limit : Int64) : Int64

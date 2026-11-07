@@ -788,8 +788,8 @@ module AdamasV2
       )
     end
 
-    # FFI declarations share the ordinary type parser while enabling arrow
-    # Proc syntax only in the selected parameter or result slot.
+    # FFI declarations and C aggregate fields share the ordinary type parser
+    # while enabling arrow Proc syntax only in selected type slots.
     def parse_lib_function_type(
       description : String,
       allow_bare_proc : Bool,
@@ -797,6 +797,7 @@ module AdamasV2
       comma_boundary : Proc(Bool),
       context : StatementContext,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+      allow_parenthesized_proc_inputs : Bool = false,
     ) : NodeRef
       @types.parse_lib_function_type(
         description,
@@ -804,7 +805,8 @@ module AdamasV2
         allow_grouped_proc,
         comma_boundary,
         context,
-        expression_parse_context
+        expression_parse_context,
+        allow_parenthesized_proc_inputs
       )
     end
 

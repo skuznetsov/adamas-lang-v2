@@ -11,6 +11,7 @@ module AdamasV2
     @type_aliases : TypeAliasParser
     @type_defs : LibTypeDefParser
     @constants : ConstantMemberParser
+    @aggregates : LibAggregateParser
     @nominal_parser : NominalDeclarationParser
     @statements : StatementContinuation
 
@@ -27,6 +28,7 @@ module AdamasV2
       @type_aliases = TypeAliasParser.new(@session, expressions)
       @type_defs = LibTypeDefParser.new(@session, expressions)
       @constants = ConstantMemberParser.new(@session, @statements)
+      @aggregates = LibAggregateParser.new(@session, expressions, @statements)
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
@@ -96,6 +98,8 @@ module AdamasV2
           return @type_defs.parse(token, context)
         when "enum"
           return @nominal_parser.parse_lib_enum(token, context, @statements)
+        when "struct", "union"
+          return @aggregates.parse(token, context)
         when "lib"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "lib declarations cannot be nested directly inside a lib")
         end
@@ -140,14 +144,15 @@ module AdamasV2
 
     private def consume_header_separator!(path : NodeRef) : Nil
       path_end = @session.span_for(path).end_byte
-      separator_seen = false
-      separator_end = path_end
+      separator_end = @session.committed_cursor_position.to_i64
+      separator_seen = separator_end > path_end &&
+                       SyntaxSourceLayout.new(@session.revision).skip_complete_control_separators(path_end, separator_end) == separator_end
 
       loop do
         item = @session.current_item
         case item
         when ParseTrivia
-          if item.kind.newline?
+          if item.kind.horizontal_space? || item.kind.newline? || item.kind.comment?
             @session.consume_item
             separator_seen = true
             separator_end = item.span.end_byte
@@ -176,7 +181,8 @@ module AdamasV2
         )
       end
 
-      unless SyntaxSourceLayout.new(@session.revision).complete_statement_separator_gap?(path_end, separator_end)
+      separator_end = @session.committed_cursor_position.to_i64
+      unless SyntaxSourceLayout.new(@session.revision).skip_complete_control_separators(path_end, separator_end) == separator_end && separator_end > path_end
         @session.reject(@session.span_for(path), ParseIssueCode::UnexpectedToken, "lib name separator is not source-complete")
       end
     end

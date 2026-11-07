@@ -1255,15 +1255,18 @@ capture after source or pinned-tool changes.
 ## Common lib and bodyless FFI declarations
 
 **Bounded contract.** `LibDef[Path, LibBody]` owns only direct, source-ordered
-`Annotation`, `EnumDef`, `TypeAlias`, `LibTypeDef`, bodyless `LibFunctionDecl`,
-and source-owned constant `Assign[Path, expression]` members. Annotation
-applications reuse the shared application and argument parser and remain
+`Annotation`, `EnumDef`, `TypeAlias`, `LibTypeDef`, `LibAggregateDef`,
+bodyless `LibFunctionDecl`, and source-owned constant
+`Assign[Path, expression]` members. Annotation applications reuse the shared
+application and argument parser and remain
 ordered `LibBody` siblings; they do not wrap the following declaration. Pin
 accepts standalone and trailing applications, same-line repeats,
 application-to-EnumDef boundaries (including without intervening whitespace),
 and a final application immediately before `end`. LibBody permits
 separator-free adjacency when its direct member parser stops at the next
-whitelisted member; this does not change other body parsers.
+whitelisted member; this does not change other body parsers. The Lib path and
+first member require a nonempty complete separator (space, newline, or
+semicolon), including same-line forms such as `lib C struct S`.
 Annotation definitions inside Lib remain refused, and this admits syntax only,
 not annotation semantics. A lib constant uses the ordinary `Assign` tree shape
 and is authenticated only as a direct member of the final
@@ -1287,25 +1290,25 @@ parameter and result has one shared type child. External names preserve the
 mapped token/plain-string value and exact source span. No global node metadata
 or synthetic bodies, names, or result types are introduced.
 
-Alias and `LibTypeDef` RHSs plus FFI parameter/result slots reuse shared
-recursive type and Proc-arrow parsing. `LibTypeDef` accepts measured space,
-newline, and comment gaps after `type`, its name, and `=`; semicolons are not
-header trivia, and alias layout rules remain unchanged. Direct alias and
-`LibTypeDef` `ProcType` RHSs use common recursive input types and optional
-common output; the input list may have source-owned parentheses, while a
-whole-Proc `GroupedType` wrapper remains refused. This delimited input form is
-owned only in direct `TypeAlias` and `LibTypeDef` RHS slots; it does not widen
-FFI or method-block type ownership. Direct aliases retain root/module/Lib
-tree-shape parity. Alias lookup, expansion, and type
-resolution are not implied; `LibTypeDef` adds no semantic type resolution.
-Alias wildcard outputs remain refused without a tree. An anonymous FFI
-parameter must parenthesize its Proc type; bare `A -> B` is syntax-invalid
-there.
+Alias and `LibTypeDef` RHSs, FFI parameter/result slots, and aggregate field
+RHSs reuse shared recursive type and Proc-arrow parsing. `LibTypeDef` accepts
+measured space, newline, and comment gaps after `type`, its name, and `=`;
+semicolons are not header trivia, and alias layout rules remain unchanged.
+Direct alias and `LibTypeDef` `ProcType` RHSs use common recursive input types
+and optional common output; their input lists may have source-owned
+parentheses, while a whole-Proc `GroupedType` wrapper remains refused. The
+measured parenthesized input-list form is also admitted in exact FFI
+parameter/result and aggregate-field slots; nested type owners do not inherit
+that option. Direct aliases retain root/module/Lib tree-shape parity. Alias
+lookup, expansion, and type resolution are not implied; `LibTypeDef` adds no
+semantic type resolution. Alias wildcard outputs remain refused without a
+tree. Anonymous FFI parameters retain rejection of a bare `A -> B` type.
 Placement is admitted at root and in the measured `module`, `class`, `if`,
 call-block, and standalone-Proc contexts. Declarations inside callable
 definitions remain refused. `LibBody` rejects visibility wrappers and every
 member kind other than a direct `Annotation`, `EnumDef`, `TypeAlias`,
-`LibTypeDef`, bodyless `LibFunctionDecl`, or source-owned constant `Assign`.
+`LibTypeDef`, `LibAggregateDef`, bodyless `LibFunctionDecl`, or source-owned
+constant `Assign`.
 
 One per-tree source owner authenticates the exact `lib` path/body/`end` and
 ordered direct members; each `fun` validates its header and child roles, while
@@ -1318,6 +1321,28 @@ parameter names do not bind following locals. Call-site inventory treats
 `LibDef` as opaque Unknown; native lowering/consumer paths and frozen V4/V5
 wire projections reject it. No alias resolution, FFI ABI correctness, or call
 execution is implied.
+
+**Admitted bounded slice: Lib C aggregates.** A direct `struct` or `union`
+uses a distinct `LibAggregateDef[Path(name), LibAggregateBody]`; its relative
+name is one constant segment, `is_struct` matches the source keyword, and
+`end_span` owns the closing `end`. A newline may separate the keyword and
+name. After the name, the body boundary requires a nonempty space, newline, or
+semicolon. `LibAggregateBody` preserves ordered `LibAggregateField` groups,
+each shaped as `[Var(name)..., shared recursive type RHS]` with non-overlapping
+name and type spans. Keyword field names are accepted after commas; a leading
+`end` closes the body, and leading `include` is a struct directive (while
+`include : Type` is a union field). Field types reuse the common recursive and
+parenthesized-Proc RHS grammar. Six existing macro forms are retained as
+direct body syntax: `MacroExpression`, `MacroOutputExpression`, and the
+`MacroTemplateIf`, `MacroTemplateUnless`, `MacroTemplateFor`, and
+`MacroTemplateBegin` nodes. They remain unexpanded template syntax and do not
+create fields. Aggregates are direct members of the final source-owned
+`LibBody`; fields and struct includes must be direct members of their
+source-owned aggregate body. This does not create nominal `StructDef`
+semantics or claim field layout, macro effects, native lowering, or wire
+support. The Pin/public differential, focused common-Lib tests, source-capture
+gate, and unfiltered suite pass; exact run counts and capture lineage are in the
+[current Bootstrap SDD snapshot](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-07).
 
 **Admitted bounded slice: shared enum declarations and values.** Reuse the
 enum header/body production in root and nominal-body contexts and enter the same
@@ -1333,35 +1358,16 @@ receiver calls admitted by the shared expression slice. Numeric-literal
 receiver suffixes such as `1.==(2)` remain outside Adamas's current scanner
 slice even though Pin accepts them. Prefix `if`/`unless` values require their
 authenticated complete source shape; grouped full-expression children rely
-on their existing source validators. The Pin differential, focused
-source-shaped graft guards, capture, and unfiltered suite pass: capture
-retained all 294 prior Complete units (310 total, 16 Unsupported, zero
-Rejected), and the suite passed 4,819 examples with no failures or errors.
-This does not claim enum evaluation or runtime/native support; frozen V4/V5
-wire projections remain fail-closed for childful `EnumMember` nodes.
+on their existing source validators. The Pin differential, source-shaped
+ownership guards, capture, and unfiltered suite pass. This does not claim enum
+evaluation or runtime/native support; frozen V4/V5 wire projections remain
+fail-closed for childful `EnumMember` nodes. Behavioral regressions are in the
+[common Lib grammar spec](../spec/frontend/common_lib_grammar_spec.cr); current
+integrated evidence is in the [Bootstrap SDD snapshot](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-07).
 
-Focused DoD: the existing [grammar spec](../spec/frontend/common_lib_grammar_spec.cr)
-asserts mixed alias/type/function source order, direct recursive and Proc RHS
-shapes including the measured CRLF and comment-gap forms, callback `ProcType`
-parity for aliases in root/module/Lib owners, direct Proc RHS shape for
-parenthesized multi-input lists, and no-tree refusals for malformed no-arrow
-lists and whole-Proc grouping, while preserving grouped nullable and pointer
-suffixes. A source-shaped parenthesized-Proc graft under a method-block owner
-must fail with the direct-alias/type-owner diagnostic. It also rejects direct
-type-role and source-matching visibility-wrapper forgeries through public
-`SyntaxTree.new`; existing Lib owner, inventory-Unknown, and native/V4/V5
-refusal controls remain green. The Lib constant examples cover literal and
-operator/call RHSs, post-`=` newline/comment layouts, qualified versus
-absolute targets, wrong-owner and visibility-wrapper grafts, and unchanged
-nominal direct/visibility spacing guards. Roll back the shared type-binding/
-Proc parser, constant adapter, owner guards, and regressions together. Current suite and
-capture results are in the
-[Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06).
-
-### Historical verification pointer
-
-Earlier attachment receipts are preserved in Git history. The current
-verification scope and receipts are in the [Bootstrap SDD current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06).
+Rollback the Common Lib parser, source-owner validators, consumer refusals,
+regressions, and this contract update together. Refresh the parser capture
+after source or pinned-tool changes.
 
 ### Current empty typed-array value composition
 

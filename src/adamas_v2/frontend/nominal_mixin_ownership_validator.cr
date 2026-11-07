@@ -15,6 +15,7 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @source_index : NamedCallArgumentsSourceIndex,
       @nominal_body_source_owner_fact : NominalBodySourceOwnerFact,
+      @authorized_lib_include_refs : Set(NodeRef) = Set(NodeRef).new,
     )
       @layout = SyntaxSourceLayout.new(@revision)
       @keyword_ranges = nil
@@ -24,6 +25,7 @@ module AdamasV2
     def validate_ownership!(parent_index : Array(Int32)) : Nil
       @nodes.each_with_index do |node, index|
         next unless nominal_mixin?(node.kind)
+        next if node.kind.include? && @authorized_lib_include_refs.includes?(node.ref)
 
         unless valid_mixin_member?(index.to_i32, parent_index)
           raise ArgumentError.new("#{node.kind} owner rejected the source or declaration corridor")

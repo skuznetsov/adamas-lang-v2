@@ -87,6 +87,27 @@ module AdamasV2
       build(inputs, arrow, output, proc_start: opener.span.start_byte, empty_inputs_at: empty_inputs_at)
     end
 
+    def build_grouped(
+      inputs : Array(NodeRef),
+      opener : ParseToken,
+      closing : ParseToken,
+      arrow : ParseToken,
+      output : NodeRef?,
+    ) : NodeRef
+      unless opener.kind.left_paren? && closing.kind.right_paren? && arrow.kind.proc_arrow? &&
+             opener.span.start_byte < arrow.span.start_byte && arrow.span.end_byte <= closing.span.start_byte &&
+             output.try { |ref| @session.span_for(ref).end_byte <= closing.span.start_byte } != false
+        raise ArgumentError.new("grouped ProcType requires ordered source delimiters")
+      end
+
+      proc_type = build(inputs, arrow, output)
+      @session.append(
+        SyntaxNodeKind::GroupedType,
+        @session.source_span(opener.span.start_byte, closing.span.end_byte),
+        children: [proc_type]
+      )
+    end
+
     private def build(
       inputs : Array(NodeRef),
       arrow : ParseToken,

@@ -10,6 +10,7 @@ module AdamasV2
     @methods : MethodParser
     @properties : PropertyMemberParser
     @constants : ConstantMemberParser
+    @includes : IncludeParser
 
     def initialize(@session : ParseSession, proc_body_statements : StatementContinuation)
       @expressions = ExpressionParser.new(@session, proc_body_statements)
@@ -23,6 +24,7 @@ module AdamasV2
       @methods = MethodParser.new(@session, @expressions)
       @properties = PropertyMemberParser.new(@session, proc_body_statements)
       @constants = ConstantMemberParser.new(@session, proc_body_statements)
+      @includes = IncludeParser.new(@session, @expressions)
     end
 
     def parse_statement(
@@ -341,32 +343,7 @@ module AdamasV2
     end
 
     private def parse_nominal_mixin(keyword : ParseToken) : NodeRef
-      @session.consume_item
-      skip_nominal_mixin_target_trivia
-      target = if token = @session.current_token
-                 if token.kind.keyword? && token.value == "self"
-                   @session.consume_item
-                   @session.append(SyntaxNodeKind::Var, token.span, name: "self")
-                 else
-                   @expressions.parse_path_or_generic_target("#{keyword.value} target", StatementContext::NominalBody)
-                 end
-               else
-                 @expressions.parse_path_or_generic_target("#{keyword.value} target", StatementContext::NominalBody)
-               end
-      target_node = @session.node_for(target)
-      @session.append(
-        keyword.value == "extend" ? SyntaxNodeKind::Extend : SyntaxNodeKind::Include,
-        @session.source_span(keyword.span.start_byte, target_node.span.end_byte),
-        children: [target]
-      )
-    end
-
-    private def skip_nominal_mixin_target_trivia : Nil
-      while item = @session.raw_item_at(0)
-        trivia = item.as?(ParseTrivia)
-        break unless trivia && (trivia.kind.horizontal_space? || trivia.kind.comment? || trivia.kind.newline?)
-        @session.advance_raw(1)
-      end
+      @includes.parse(keyword, StatementContext::NominalBody)
     end
 
     private def parse_instance_variable_declaration(variable : ParseToken) : NodeRef

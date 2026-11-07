@@ -163,9 +163,11 @@ module AdamasV2
         nil
       when SyntaxNodeKind::LibDef, SyntaxNodeKind::LibBody, SyntaxNodeKind::LibFunctionDecl,
            SyntaxNodeKind::LibFunctionParameters, SyntaxNodeKind::LibFunctionParameter,
-           SyntaxNodeKind::LibFunctionVarargs, SyntaxNodeKind::LibFunctionResult, SyntaxNodeKind::LibExternalName
+           SyntaxNodeKind::LibFunctionVarargs, SyntaxNodeKind::LibFunctionResult, SyntaxNodeKind::LibExternalName,
+           SyntaxNodeKind::LibAggregateDef, SyntaxNodeKind::LibAggregateBody, SyntaxNodeKind::LibAggregateField
         # Lib source/shape and exact FFI type-role ownership are authenticated
-        # once by LibSourceOwnershipValidator before this per-node pass.
+        # by LibSourceOwnershipValidator; aggregate source ownership is checked
+        # separately by LibAggregateOwnershipValidator.
         nil
       when SyntaxNodeKind::DiscardTarget
         unless input.children.empty? && facts.no_payload && facts.no_call_metadata &&

@@ -147,13 +147,16 @@ module AdamasV2
     @macro_marker_source_index : MacroMarkerSourceIndex?
     @regex_candidates_by_start : Hash(Int64, NamedCallArgumentsRegexCandidate)
     @invalid_regex_candidates : Bool
+    @aggregate_field_keyword_rhs_starts : Hash(Tuple(Int64, Int64, String), Array(Int64))
 
     def initialize(@revision : SourceRevision, macro_nodes : Array(SyntaxNode) = [] of SyntaxNode)
       @macro_nodes = macro_nodes.dup
       @macro_marker_source_index = nil
       @regex_candidates_by_start = {} of Int64 => NamedCallArgumentsRegexCandidate
       @invalid_regex_candidates = false
+      @aggregate_field_keyword_rhs_starts = {} of Tuple(Int64, Int64, String) => Array(Int64)
       macro_nodes.each do |node|
+        remember_aggregate_field_keyword_hint(node)
         next unless node.kind.regex_literal?
         options = node.regex_options
         unless options
@@ -744,6 +747,7 @@ module AdamasV2
       # when the identifier spelling is also a control keyword. This is only
       # lexical completeness; parser and owner validation decide admission.
       return true if token.identifier && token.end_byte == colon_start_byte
+      return true if aggregate_field_keyword_can_precede_separator_colon?(token, colon_start_byte)
       return true if contextual_name_can_precede_separator_colon?(tokens)
       return true if transfer_keyword_can_precede_non_symbol_colon?(tokens, colon_start_byte)
       return true if token_can_precede_separator_colon?(token)
@@ -754,6 +758,53 @@ module AdamasV2
       closing_bracket.text == "]" &&
         closing_bracket.end_byte == closing_bracket.start_byte + 1_i64 &&
         closing_bracket.end_byte == token.start_byte
+    end
+
+    # A Lib aggregate field may use a keyword as a name before its separator
+    # colon. The candidate AST span only frames that colon for lexical scanning;
+    # LibAggregateOwnershipValidator still authenticates the final source role.
+    private def aggregate_field_keyword_can_precede_separator_colon?(
+      token : NamedCallArgumentsInterpolationToken,
+      colon_start_byte : Int64,
+    ) : Bool
+      return false unless token.identifier && KEYWORDS.includes?(token.text) && token.end_byte < colon_start_byte
+
+      rhs_starts = @aggregate_field_keyword_rhs_starts[{token.start_byte, token.end_byte, token.text}]?
+      !!(rhs_starts && rhs_starts.any? { |rhs_start| colon_start_byte < rhs_start })
+    end
+
+    private def remember_aggregate_field_keyword_hint(node : SyntaxNode) : Nil
+      return unless node.kind.lib_aggregate_field? && node.children.size >= 2
+
+      first_name = candidate_node(node.children.first)
+      last_name = candidate_node(node.children[node.children.size - 2])
+      type = candidate_node(node.children.last)
+      spelling = last_name.try(&.name)
+      return unless first_name && last_name && type && spelling && KEYWORDS.includes?(spelling)
+      begin
+        node.span.validate_for!(@revision)
+        first_name.span.validate_for!(@revision)
+        last_name.span.validate_for!(@revision)
+        type.span.validate_for!(@revision)
+      rescue ArgumentError
+        return
+      end
+      return unless node.span.start_byte == first_name.span.start_byte && node.span.end_byte == type.span.end_byte
+      return unless last_name.kind.var? && last_name.children.empty? && last_name.span.end_byte < type.span.start_byte
+      return unless node.children[0...-1].all? do |reference|
+        name = candidate_node(reference)
+        !!(name && name.kind.var? && name.children.empty? && name.name)
+      end
+
+      key = {last_name.span.start_byte, last_name.span.end_byte, spelling}
+      (@aggregate_field_keyword_rhs_starts[key] ||= [] of Int64) << type.span.start_byte
+    end
+
+    private def candidate_node(reference : NodeRef) : SyntaxNode?
+      return nil if reference.index < 0 || reference.index >= @macro_nodes.size.to_i64
+
+      node = @macro_nodes[reference.index.to_i32]?
+      node if node && node.ref == reference
     end
 
     private def transfer_keyword_can_precede_non_symbol_colon?(

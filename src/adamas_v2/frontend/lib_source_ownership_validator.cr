@@ -139,9 +139,42 @@ module AdamasV2
       end
 
       proc_type_found = collect_type_role_refs!(type, authorized_type_refs)
-      if proc_type_found && name.nil? && type.kind.proc_type?
+      if proc_type_found && name.nil? && type.kind.proc_type? &&
+         !source_owned_parenthesized_proc_inputs?(type)
         raise ArgumentError.new("anonymous FFI ProcType parameters require explicit grouping")
       end
+    end
+
+    # Anonymous FFI callbacks remain closed for the bare `A, B -> C` shape.
+    # Admit the direct parenthesized-input form only when its delimiters and
+    # arrow are present in the source; ProcType metadata alone grants nothing.
+    private def source_owned_parenthesized_proc_inputs?(node : SyntaxNode) : Bool
+      children = resolve_children(node)
+      inputs = children.first?
+      arrow = node.header_span
+      return false unless children.size.in?(1, 2) && inputs && inputs.kind.proc_type_inputs? && arrow
+      return false unless node.span.start_byte >= 0 && node.span.start_byte < @revision.byte_size &&
+                          node.span.start_byte < inputs.span.start_byte &&
+                          @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
+                          @layout.skip_complete_syntax_trivia(node.span.start_byte + 1, inputs.span.start_byte) == inputs.span.start_byte &&
+                          @layout.span_matches?(arrow, "->") && arrow.end_byte == arrow.start_byte + 2
+
+      closing_start = @layout.skip_complete_syntax_trivia(inputs.span.end_byte, arrow.start_byte)
+      return false unless closing_start && closing_start < arrow.start_byte &&
+                          @revision.byte_at(closing_start) == ')'.ord.to_u8 &&
+                          horizontal_only?(closing_start + 1, arrow.start_byte)
+
+      inputs.children.empty? ? inputs.span.start_byte == closing_start && inputs.span.end_byte == closing_start : true
+    end
+
+    private def horizontal_only?(start_byte : Int64, end_byte : Int64) : Bool
+      return false if start_byte < 0 || start_byte > end_byte || end_byte > @revision.byte_size
+      cursor = start_byte
+      while cursor < end_byte
+        return false unless @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+        cursor += 1
+      end
+      true
     end
 
     private def validate_varargs_owner!(node : SyntaxNode, index : Int32, parent_index : Array(Int32)) : Nil
@@ -190,7 +223,8 @@ module AdamasV2
     private def valid_lib_body_layout?(path : SyntaxNode, body : SyntaxNode, ending : SourceSpan) : Bool
       members = resolve_children(body)
       return false unless members.all? { |member| valid_lib_body_member?(member) }
-      return false unless @layout.complete_statement_separator_gap?(path.span.end_byte, members.first?.try(&.span.start_byte) || body.span.start_byte)
+      member_start = members.first?.try(&.span.start_byte) || body.span.start_byte
+      return false unless valid_lib_header_separator_gap?(path.span.end_byte, member_start)
       return false unless body.span.start_byte <= body.span.end_byte && body.span.end_byte <= ending.start_byte
 
       if members.empty?
@@ -206,7 +240,8 @@ module AdamasV2
     end
 
     private def valid_lib_body_member?(member : SyntaxNode) : Bool
-      return true if member.kind.annotation? || member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? || member.kind.enum_def?
+      return true if member.kind.annotation? || member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? ||
+                     member.kind.enum_def? || member.kind.lib_aggregate_def?
       return false unless member.kind.assign? && clean_metadata?(member)
 
       children = resolve_children(member)
@@ -214,6 +249,11 @@ module AdamasV2
 
       target = children[0]
       @layout.valid_constant_path_layout?(target, resolve_children(target))
+    end
+
+    private def valid_lib_header_separator_gap?(start_byte : Int64, finish_byte : Int64) : Bool
+      start_byte < finish_byte &&
+        @layout.skip_complete_control_separators(start_byte, finish_byte) == finish_byte
     end
 
     private def valid_body_members_span?(body : SyntaxNode, members : Array(SyntaxNode)) : Bool

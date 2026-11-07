@@ -250,6 +250,7 @@ module AdamasV2
       @nodes : Array(SyntaxNode),
       @layout : SyntaxSourceLayout,
       @authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new,
+      @authorized_lib_aggregate_type_refs : Set(NodeRef) = Set(NodeRef).new,
     )
     end
 
@@ -272,10 +273,12 @@ module AdamasV2
           end
         when .proc_type?
           if parenthesized_proc_type_inputs?(node)
-            unless parent_index_for_node && parent_index_for_node >= 0 &&
+            unless authorized_ffi_type_ref?(node) ||
+                   (parent_index_for_node && parent_index_for_node >= 0 &&
                    (valid_type_alias_proc_type_parent?(node, parent_index_for_node) ||
-                    valid_lib_type_def_proc_type_parent?(node, parent_index_for_node, parent_index))
-              raise ArgumentError.new("Parenthesized ProcType inputs require a direct TypeAlias or LibTypeDef RHS")
+                    valid_lib_type_def_proc_type_parent?(node, parent_index_for_node, parent_index) ||
+                    valid_lib_aggregate_proc_type_parent?(node, index.to_i32, parent_index)))
+              raise ArgumentError.new("Parenthesized ProcType inputs require a direct TypeAlias/LibTypeDef RHS, authenticated LibAggregateField RHS, or authenticated FFI parameter/result slot")
             end
             next
           end
@@ -321,6 +324,13 @@ module AdamasV2
       inputs ? node.span.start_byte < inputs.span.start_byte : false
     end
 
+    # SyntaxTreeValidator combines the authenticated FFI and Lib aggregate
+    # type-role sets for shared type validation. Keep their owner policies
+    # distinct here: only a LibSource-owned FFI slot admits this Proc layout.
+    private def authorized_ffi_type_ref?(node : SyntaxNode) : Bool
+      @authorized_ffi_type_refs.includes?(node.ref) && !@authorized_lib_aggregate_type_refs.includes?(node.ref)
+    end
+
     private def valid_method_block_proc_type_parent?(node : SyntaxNode, parent_index : Int32) : Bool
       parent = @nodes[parent_index]?
       parent ? parent.kind.method_block_parameter? && parent.children.first? == node.ref : false
@@ -352,6 +362,32 @@ module AdamasV2
       return false unless lib_index && lib_index >= 0
       lib_owner = @nodes[lib_index]?
       lib_owner ? lib_owner.kind.lib_def? && lib_owner.children.size == 2 && lib_owner.children[1]? == body.ref : false
+    end
+
+    # LibAggregateOwnershipValidator authenticates every ref in this set as
+    # part of a recursive field type or Include target. Parenthesized ProcType
+    # inputs are allowed only when the ancestor chain reaches that type's final
+    # child slot in a source-owned LibAggregateField.
+    private def valid_lib_aggregate_proc_type_parent?(
+      node : SyntaxNode,
+      node_index : Int32,
+      parent_index : Array(Int32),
+    ) : Bool
+      return false unless @authorized_lib_aggregate_type_refs.includes?(node.ref)
+
+      child_ref = node.ref
+      cursor = node_index
+      loop do
+        owner_index = parent_index[cursor]?
+        return false unless owner_index && owner_index >= 0
+        owner = @nodes[owner_index]?
+        return false unless owner && owner.children.includes?(child_ref)
+        if owner.kind.lib_aggregate_field?
+          return owner.children.last? == child_ref
+        end
+        child_ref = owner.ref
+        cursor = owner_index
+      end
     end
 
     private def valid_typed_receiver_method_owner?(

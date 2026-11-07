@@ -148,6 +148,9 @@ module AdamasV2
     LibFunctionResult
     LibExternalName
     LibTypeDef
+    LibAggregateDef
+    LibAggregateBody
+    LibAggregateField
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

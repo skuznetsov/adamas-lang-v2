@@ -235,7 +235,8 @@ module AdamasV2
         allow_bare_proc,
         allow_grouped_proc,
         -> { named_parameter_boundary && ffi_parameter_boundary_after_comma? },
-        context
+        context,
+        allow_parenthesized_proc_inputs: true
       )
     end
 
