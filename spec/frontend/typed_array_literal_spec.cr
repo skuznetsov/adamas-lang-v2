@@ -181,12 +181,35 @@ describe "nonempty typed array literal grammar" do
       {"[1,] of Int32", "typed-trailing-comma"},
       {"[1,\n  2]of Int32", "multiline-elements-adjacent-of"},
       {"[1, 2] of Array(Int32)", "recursive-generic-type"},
+      {"[1, 2] of Int32[0]", "static-array-type-operand"},
     }
     accepted.each do |expression, label|
-      _revision, result = typed_array_literal_parse(expression + "\n", label)
+      revision, result = typed_array_literal_parse(expression + "\n", label)
       issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
       result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: status=#{result.status}, issue=#{issue}"
-      result.tree.not_nil!.nodes.count(&.kind.array_literal?).should eq(1)
+      tree = result.tree.not_nil!
+      tree.nodes.count(&.kind.array_literal?).should eq(1)
+      if label == "static-array-type-operand"
+        array = tree.resolve(tree.root)
+        array.kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+        array.children.size.should eq(3)
+        array.children.first(2).each_with_index do |child_ref, index|
+          child = tree.resolve(child_ref)
+          child.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+          typed_array_literal_text(revision, child.span).should eq((index + 1).to_s)
+        end
+        type_node = tree.resolve(array.children.last)
+        type_node.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+        typed_array_literal_text(revision, array.span).should eq("[1, 2] of Int32[0]")
+        typed_array_literal_text(revision, type_node.span).should eq("Int32[0]")
+        type_node.children.size.should eq(2)
+        element = tree.resolve(type_node.children.first)
+        element.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        typed_array_literal_text(revision, element.span).should eq("Int32")
+        size = tree.resolve(type_node.children.last)
+        size.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        typed_array_literal_text(revision, size.span).should eq("0")
+      end
     end
 
     refused = {
@@ -195,7 +218,6 @@ describe "nonempty typed array literal grammar" do
       {"[1, 2 of Int32", "missing-close"},
       {"[1, 2] of", "missing-type"},
       {"[*items] of Int32", "splat-element"},
-      {"[1, 2] of Int32[0]", "direct-postfix"},
     }
     refused.each do |expression, label|
       _revision, result = typed_array_literal_parse(expression + "\n", label)

@@ -19,25 +19,30 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,830 examples with zero
-failures, errors, or pending examples (natural exit 0; 334.455 seconds; [raw
-suite output](</opt/mldata_ssd/adamas-v2/lib-macro-common-20261107-02/suite/logs/stdout.raw>);
-SHA-256 `12fc1226be4838f5ff59308ddb8070481867d8ef959f7103ff3dddb45829fb85`).
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,838 examples with zero
+failures, errors, or pending examples (natural exit 0; 319.779 seconds; [raw
+suite output](</opt/mldata_ssd/adamas-v2/static-array-common-20261107-suite-only-01/suite/logs/stdout.raw>);
+SHA-256 `4ab086ce8f3e32e85625d4039f80603d2ffb2c8e1bb0fff566cf8069025fec91`).
+This suite-only rerun differs from the preceding suite inputs only in four
+existing spec files asserting the measured array-type roles; the production
+capture below was unchanged.
 The canonical parse-only capture has status `Stable`, closure status
 `Rejected`, and readiness `NotReady`: 313 units, 297 `Complete`, 16
-`Unsupported`, and zero `Rejected` (natural exit 0; 82.228 seconds; [raw
-capture output](</opt/mldata_ssd/adamas-v2/lib-macro-common-20261107-02/capture/logs/stdout.raw>),
-SHA-256 `46a8d6a1765f0080dbc1cbe170a12bcd8309e59528f75f480c448cdde0d03901`).
+`Unsupported`, and zero `Rejected` (natural exit 0; 77.515 seconds; [raw
+capture output](</opt/mldata_ssd/adamas-v2/static-array-common-20261107-02/capture/logs/stdout.raw>),
+SHA-256 `d9c83e502eb247d2a027ffd4ce1d4bf35b2aef6fc96e7abefe46d1b3529d94f3`).
 All 297 units that were `Complete` before this change remain `Complete`; all
-377 local and 86 pinned require edges are `Resolved`. Four source maps each
-contain 3,145 rows and match live inventory SHA-256
-`68047f95d0f6fb54c1c2ed54c4e040a9eb0e15d519fc6d925d2e9ba535e55cb4`.
+377 local and 86 pinned require edges are `Resolved`. The final suite's
+before/after source maps each contain 3,145 rows and match live inventory SHA-256
+`0f9b136c55611d0546ccd093974e7d9aee5ee1838f0ff7202a8b2e3d7ad1609c`.
 
-The first remaining diagnostic is at `src/openssl/lib_crypto.cr` bytes
-`[7083, 7084)`, line 205, the `[` in `key : UInt8[128]`: `lib aggregate field
-must begin with a source identifier`. The next is at `src/openssl/lib_ssl.cr`
-bytes `[4634, 4636)`, the `{%` token. The pinned Crystal compiler binary
-SHA-256 remains
+The first remaining diagnostic is at pinned `src/openssl/lib_crypto.cr` bytes
+`[160, 17000)`: `exception-handler source occurrence is outside the admitted
+syntax slice`. This finish-time completeness guard combines parent-route and
+source-index checks; its underlying trigger is not isolated. The next is at
+pinned `src/openssl/lib_ssl.cr` bytes `[4634, 4636)`, the `{%` token; enum
+member syntax there remains outside the parser slice. The pinned Crystal
+compiler binary SHA-256 remains
 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. This
 parse census does not invoke `ProductCompiler` or `NativeSlice`. No `S1`
 exists.

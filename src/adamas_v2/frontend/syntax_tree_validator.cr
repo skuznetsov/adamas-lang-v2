@@ -466,7 +466,7 @@ module AdamasV2
     private def recursive_type_constructor?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TupleType,
-        SyntaxNodeKind::PointerType)
+        SyntaxNodeKind::PointerType, SyntaxNodeKind::StaticArrayType)
     end
 
     private def valid_recursive_type_child_edge?(
@@ -486,6 +486,8 @@ module AdamasV2
         slot >= 0
       when .tuple_type?
         common_type_root_child?(owner.children, slot)
+      when .static_array_type?
+        owner.children.size == 2 && slot.in?(0, 1) && common_type_root_child?(owner.children, slot)
       when .custom_collection_literal?
         owner.children.size == 2 && slot == 0 && custom_collection_type_head?(owner.children, slot)
       when .generic_type?

@@ -419,7 +419,18 @@ module AdamasV2
       node = type_ref
       loop do
         suffix = @session.current_token
-        break unless suffix && (suffix.kind.question? || suffix.kind.star?)
+        break unless suffix
+
+        if suffix.kind.left_bracket?
+          if contains_proc_type_in_type_tree?(node)
+            @session.unsupported(suffix.span,
+              "static array suffixes on ProcType elements are outside the shared type slice")
+          end
+          node = parse_static_array_suffix(node, suffix)
+          next
+        end
+
+        break unless suffix.kind.question? || suffix.kind.star?
 
         @session.consume_item
         child_span = @session.span_for(node)
@@ -432,6 +443,95 @@ module AdamasV2
       end
 
       node
+    end
+
+    private def parse_static_array_suffix(element_ref : NodeRef, opener : ParseToken) : NodeRef
+      @session.with_nesting(opener.span, "static array type") do
+        @session.consume_item
+        skip_complete_type_trivia
+
+        size_start = @session.current_token
+        unless size_start
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+            "expected a static array size argument")
+        end
+        if size_start.kind.right_bracket?
+          @session.reject(size_start.span, ParseIssueCode::UnexpectedToken,
+            "static array type suffix requires a size argument")
+        end
+        if static_array_size_intrinsic?(size_start)
+          @session.unsupported(size_start.span,
+            "sizeof, alignment, and offset static array sizes are outside the supported type slice")
+        end
+
+        size_ref = if size_start.kind.integer_literal?
+                     @session.consume_item
+                     @numeric_literals.parse_integer(size_start)
+                   elsif size_start.kind.float_literal?
+                     @session.consume_item
+                     @numeric_literals.parse_float(size_start)
+                   else
+                     parse_scoped("static array size argument", is_a_parenthesized: true)
+                   end
+
+        if contains_proc_type_in_type_tree?(size_ref)
+          @session.unsupported(@session.span_for(size_ref),
+            "ProcType static array sizes are outside the shared type slice")
+        end
+        size_node = @session.node_for(size_ref)
+        unless size_node.kind.common_type_root? || size_node.kind.number_literal?
+          @session.unsupported(@session.span_for(size_ref),
+            "static array size must be a numeric literal or recursive common type")
+        end
+
+        skip_complete_type_trivia
+        closing = @session.current_token
+        unless closing && closing.kind.right_bracket?
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+            "expected ']' after static array size argument")
+        end
+        @session.consume_item
+
+        element_span = @session.span_for(element_ref)
+        @session.append(
+          SyntaxNodeKind::StaticArrayType,
+          @session.source_span(element_span.start_byte, closing.span.end_byte),
+          children: [element_ref, size_ref]
+        )
+      end
+    end
+
+    private def static_array_size_intrinsic?(token : ParseToken) : Bool
+      token.kind.keyword? && token.value.in?(
+        "sizeof", "instance_sizeof", "alignof", "instance_alignof", "offsetof"
+      )
+    end
+
+    private def skip_complete_type_trivia : Nil
+      while item = @session.current_item
+        break unless item.is_a?(ParseTrivia)
+        @session.consume_item
+      end
+    end
+
+    # ProcType authority is granted by specific FFI/aggregate/type-alias
+    # owners. The shared array suffix does not extend that authority to either
+    # the element or size role, including a grouped ProcType wrapper.
+    private def contains_proc_type_in_type_tree?(root : NodeRef) : Bool
+      pending = [root]
+      visited = [] of Int32
+      until pending.empty?
+        ref = pending.pop
+        next if visited.includes?(ref.index.to_i32)
+        visited << ref.index.to_i32
+        node = @session.node_for(ref)
+        return true if node.kind.proc_type?
+        next if node.kind.type_of?
+        node.children.each { |child| pending << child }
+      end
+      false
     end
 
     private def parse_atom(

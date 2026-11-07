@@ -215,4 +215,42 @@ describe "nonempty array candidate wire boundary" do
       numeric_document.as_h["tree"].raw.should be_nil
     end
   end
+
+  it "keeps StaticArrayType outside frozen V4 and V5 projections" do
+    schemas = [
+      {"V4", nil.as(String?)},
+      {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)},
+    ]
+    path_source = "class StaticArrayWireProbe\n  def value(item : UInt8)\n    item\n  end\nend\n"
+    static_array_source = "class StaticArrayWireProbe\n  def value(item : UInt8[128])\n    item\n  end\nend\n"
+
+    schemas.each do |schema_label, schema_id|
+      path_result, path_serialized, path_document = nonempty_array_wire_attempt(
+        path_source,
+        "#{schema_label.downcase}-static-array-path-control",
+        schema_id
+      )
+      path_result.status.should eq(AdamasV2::ParseStatus::Complete), path_result.issue.try(&.message)
+      path_serialized.projection_status.should eq("Complete"), schema_label
+      path_document.as_h["tree"].raw.should_not be_nil, schema_label
+
+      array_result, array_serialized, array_document = nonempty_array_wire_attempt(
+        static_array_source,
+        "#{schema_label.downcase}-static-array-refusal",
+        schema_id
+      )
+      array_result.status.should eq(AdamasV2::ParseStatus::Complete), array_result.issue.try(&.message)
+      array_result.tree.not_nil!.nodes.count do |node|
+        node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType
+      end.should eq(1), schema_label
+      array_serialized.parse_status.should eq("Complete"), schema_label
+      array_serialized.projection_status.should eq("Rejected"), schema_label
+      projection = array_document.as_h["projection"].as_h
+      projection["status"].as_s.should eq("Rejected"), schema_label
+      projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree"), schema_label
+      projection["issue"].as_h["message"].as_s
+        .should eq("syntax tree contains a SyntaxNodeKind outside the selected candidate schema domain"), schema_label
+      array_document.as_h["tree"].raw.should be_nil, schema_label
+    end
+  end
 end

@@ -245,7 +245,7 @@ module AdamasV2
         unless children.size == 2 && receiver && target && (receiver_is_expression || receiver_is_point) &&
                target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
                  SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TupleType,
-                 SyntaxNodeKind::PointerType) &&
+                 SyntaxNodeKind::PointerType, SyntaxNodeKind::StaticArrayType) &&
                target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
                @layout.valid_type_cast_layout?(receiver.span, target.span, node.span, "as")

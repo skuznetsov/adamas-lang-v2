@@ -151,6 +151,9 @@ module AdamasV2
     LibAggregateDef
     LibAggregateBody
     LibAggregateField
+    # Source-faithful `T[N]` type suffix. Keep this append-only: enum ordinals
+    # are part of the frozen syntax representation.
+    StaticArrayType
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)
@@ -166,7 +169,8 @@ module AdamasV2
     def common_type_root? : Bool
       in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf,
-        SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType, SyntaxNodeKind::PointerType)
+        SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType, SyntaxNodeKind::PointerType,
+        SyntaxNodeKind::StaticArrayType)
     end
 
     # Numeric literals are permitted only as positional generic arguments;

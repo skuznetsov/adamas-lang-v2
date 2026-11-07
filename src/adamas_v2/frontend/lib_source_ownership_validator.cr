@@ -393,6 +393,22 @@ module AdamasV2
           raise ArgumentError.new("FFI type wrapper requires one type child")
         end
         collect_type_role_refs!(child, refs)
+      when .static_array_type?
+        element = children[0]?
+        size = children[1]?
+        unless children.size == 2 && element && element.kind.common_type_root? &&
+               !proc_type_in_type_subtree?(element) && size
+          raise ArgumentError.new("FFI StaticArrayType requires one common element and one size argument without ProcType authority")
+        end
+        collect_type_role_refs!(element, refs)
+        if size.kind.number_literal?
+          raise ArgumentError.new("FFI StaticArrayType numeric size must be a leaf") unless resolve_children(size).empty?
+        elsif size.kind.common_type_root? && !proc_type_in_type_subtree?(size)
+          collect_type_role_refs!(size, refs)
+        else
+          raise ArgumentError.new("FFI StaticArrayType size must be a numeric leaf or recursive common type")
+        end
+        false
       when .union_type?, .tuple_type?
         raise ArgumentError.new("FFI composite type requires ordered nonempty type children") if children.empty?
         children.each do |child|
@@ -431,6 +447,22 @@ module AdamasV2
           raise ArgumentError.new("FFI type child is outside an authenticated type-role edge")
         end
       end
+    end
+
+    private def proc_type_in_type_subtree?(root : SyntaxNode) : Bool
+      pending = [root.ref]
+      visited = [] of Int32
+      until pending.empty?
+        ref = pending.pop
+        next if visited.includes?(ref.index.to_i32)
+        visited << ref.index.to_i32
+        node = @nodes[ref.index.to_i32]?
+        return true unless node && node.ref == ref
+        return true if node.kind.proc_type?
+        next if node.kind.type_of?
+        node.children.each { |child| pending << child }
+      end
+      false
     end
 
     private def valid_lib_direct_parent?(node : SyntaxNode, parent : SyntaxNode?) : Bool

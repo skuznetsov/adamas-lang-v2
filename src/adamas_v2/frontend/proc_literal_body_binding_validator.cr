@@ -343,7 +343,7 @@ module AdamasV2
       case node.kind
       when .type_of?
         walk_proc_expression(node, diagnostic_prefix)
-      when .nilable_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+      when .nilable_type?, .static_array_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
         node.children.each { |child| walk_proc_type_syntax(node_for(child), diagnostic_prefix) }
       when .generic_type?
         node.children.skip(1).each { |child| walk_proc_type_syntax(node_for(child), diagnostic_prefix) }
@@ -782,7 +782,7 @@ module AdamasV2
         end
         walk_proc_type_syntax(node_for(node.children[0]), diagnostic_prefix)
         walk_proc_expression(node_for(node.children[1]), diagnostic_prefix)
-      when .nilable_type?, .generic_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+      when .nilable_type?, .static_array_type?, .generic_type?, .union_type?, .grouped_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
         walk_proc_type_syntax(node, diagnostic_prefix)
       when .if?, .unless?
         walk_proc_if_control(node, diagnostic_prefix)

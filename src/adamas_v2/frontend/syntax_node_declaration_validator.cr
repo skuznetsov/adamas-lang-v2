@@ -66,6 +66,22 @@ module AdamasV2
                @layout.valid_pointer_type_layout?(child.span, node.span)
           raise ArgumentError.new("PointerType requires one non-union type child and an exact authored asterisk suffix")
         end
+      when .static_array_type?
+        element = children[0]?
+        size = children[1]?
+        valid_element = element && element.kind.common_type_root?
+        valid_size = if size && size.kind.number_literal?
+                       size.children.empty?
+                     elsif size && size.kind.common_type_root?
+                       true
+                     else
+                       false
+                     end
+        unless children.size == 2 && no_payload && no_declaration_metadata && no_call_metadata &&
+               element && size && valid_element && valid_size &&
+               @layout.valid_static_array_type_layout?(element.span, size.span, node.span)
+          raise ArgumentError.new("StaticArrayType requires one common element, one numeric or recursive common size, and exact authored brackets")
+        end
       when .generic_type?
         base = children.first?
         arguments = children[1..]?

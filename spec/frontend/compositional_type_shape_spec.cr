@@ -202,6 +202,98 @@ private def compositional_type_shape_type_fragment(
 end
 
 describe "recursive type public-tree shape" do
+  it "authenticates fixed-array element and size roles, brackets, and type ownership" do
+    source = "def fixed(value : UInt8[128]) : Int32\n  128\nend\n"
+    revision, tree = compositional_type_shape_complete(source, "fixed-array-source-shape")
+    array_type = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_shape_text(revision, node.span) == "UInt8[128]"
+    end.not_nil!
+    array_type.children.size.should eq(2)
+
+    element_type = tree.resolve(array_type.children[0])
+    element_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    compositional_type_shape_text(revision, element_type.span).should eq("UInt8")
+    size = tree.resolve(array_type.children[1])
+    size.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    size.value.should eq("128")
+    size.kind.common_type_root?.should be_false
+    compositional_type_shape_text(revision, size.span).should eq("128")
+
+    swapped = compositional_type_shape_clone_node(
+      array_type,
+      array_type.span,
+      [array_type.children[1], array_type.children[0]],
+      array_type.name,
+      array_type.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(tree, swapped) }
+
+    body_literal = tree.nodes.find do |node|
+      node.kind.number_literal? && compositional_type_shape_text(revision, node.span) == "128" &&
+        node.ref != size.ref
+    end.not_nil!
+    foreign_size = compositional_type_shape_clone_node(
+      array_type,
+      array_type.span,
+      [array_type.children[0], body_literal.ref],
+      array_type.name,
+      array_type.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(tree, foreign_size) }
+
+    clipped = compositional_type_shape_clone_node(
+      array_type,
+      AdamasV2::SourceSpan.new(revision, array_type.span.start_byte, array_type.span.end_byte - 1),
+      array_type.children,
+      array_type.name,
+      array_type.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(tree, clipped) }
+
+    changed_delimiters = source.sub("UInt8[128]", "UInt8(128)")
+    changed_delimiters.bytesize.should eq(source.bytesize)
+    expect_raises(ArgumentError) do
+      compositional_type_shape_rebase_tree(tree, "fixed-array-foreign-delimiters", changed_delimiters)
+    end
+
+    changed_size = source.sub("UInt8[128]", "UInt8[129]")
+    changed_size.bytesize.should eq(source.bytesize)
+    expect_raises(ArgumentError) do
+      compositional_type_shape_rebase_tree(tree, "fixed-array-forged-size", changed_size)
+    end
+
+    expect_raises(ArgumentError) do
+      compositional_type_shape_type_fragment(tree, array_type, "fixed-array-detached-root")
+    end
+
+    path_size_source = "def fixed(value : UInt8[Count]) : Int32\n  1\nend\n"
+    path_size_revision, path_size_tree = compositional_type_shape_complete(
+      path_size_source,
+      "fixed-array-path-size-source-shape"
+    )
+    path_sized_type = path_size_tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_shape_text(path_size_revision, node.span) == "UInt8[Count]"
+    end.not_nil!
+    path_sized_type.children.size.should eq(2)
+    path_element = path_size_tree.resolve(path_sized_type.children[0])
+    path_size = path_size_tree.resolve(path_sized_type.children[1])
+    path_element.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    path_size.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    compositional_type_shape_text(path_size_revision, path_element.span).should eq("UInt8")
+    compositional_type_shape_text(path_size_revision, path_size.span).should eq("Count")
+
+    swapped_paths = compositional_type_shape_clone_node(
+      path_sized_type,
+      path_sized_type.span,
+      [path_size.ref, path_element.ref],
+      path_sized_type.name,
+      path_sized_type.name_span
+    )
+    expect_raises(ArgumentError) { compositional_type_shape_replace(path_size_tree, swapped_paths) }
+  end
+
   it "rejects recursive GenericType children in the wrong slot or kind" do
     source = "def compose(value : Array(Int32?)) : Int32\n  1\nend\n"
     _revision, tree = compositional_type_shape_complete(source, "generic-child-controls")
@@ -305,27 +397,45 @@ describe "recursive type public-tree shape" do
     end
   end
 
-  it "replays bound TypeOf operands through tuple types in method and Proc bodies" do
+  it "replays bound TypeOf operands through common and fixed-array types in method and Proc bodies" do
     cases = [
       {
         "nominal-typeof-tuple-binding",
         "class TupleTypeBindingOwner\n  def nominal(seed : Int32) : Int32\n    pair : {typeof(seed), Int32}\n    1\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::TupleType,
+        "{typeof(seed), Int32}",
         "Typed local binding: implicit Call for bound local seed must be a Var",
       },
       {
         "proc-typeof-tuple-binding",
         "class TupleTypeBindingOwner\n  def captured(seed : Int32)\n    -> do\n      pair : {typeof(seed), Int32}\n      1\n    end\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::TupleType,
+        "{typeof(seed), Int32}",
+        "Proc body binding: implicit Call for bound local seed must be a Var",
+      },
+      {
+        "nominal-typeof-static-array-binding",
+        "class StaticArrayTypeBindingOwner\n  def nominal(seed : Int32) : Int32\n    buffer : UInt8[typeof(seed)]\n    1\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::StaticArrayType,
+        "UInt8[typeof(seed)]",
+        "Typed local binding: implicit Call for bound local seed must be a Var",
+      },
+      {
+        "proc-typeof-static-array-binding",
+        "class StaticArrayTypeBindingOwner\n  def captured(seed : Int32)\n    -> do\n      buffer : UInt8[typeof(seed)]\n      1\n    end\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::StaticArrayType,
+        "UInt8[typeof(seed)]",
         "Proc body binding: implicit Call for bound local seed must be a Var",
       },
     ]
 
-    cases.each do |label, source, expected_binding_error|
+    cases.each do |label, source, owner_kind, owner_text, expected_binding_error|
       revision, tree = compositional_type_shape_complete(source, label)
-      tuple = tree.nodes.find do |node|
-        node.kind.to_s == "TupleType" && compositional_type_shape_text(revision, node.span) == "{typeof(seed), Int32}"
+      owner = tree.nodes.find do |node|
+        node.kind == owner_kind && compositional_type_shape_text(revision, node.span) == owner_text
       end.not_nil!
       typeof_node = tree.nodes.find do |node|
-        node.kind == AdamasV2::SyntaxNodeKind::TypeOf && tuple.children.includes?(node.ref)
+        node.kind == AdamasV2::SyntaxNodeKind::TypeOf && owner.children.includes?(node.ref)
       end.not_nil!
       typeof_node.children.size.should eq(1)
       operand = tree.resolve(typeof_node.children.first)

@@ -89,6 +89,232 @@ describe "context-independent recursive type grammar" do
     end
   end
 
+  it "composes fixed-size array type suffixes through common type owners" do
+    cases = [
+      {
+        "free-function-parameter-and-result",
+        "def fixed_bytes(value : UInt8[128]) : UInt8[128]\n  value\nend\n",
+        2,
+      },
+      {
+        "module-type-alias",
+        "module FixedArrayAliasOwner\n  alias Bytes = UInt8[128]\nend\n",
+        1,
+      },
+      {
+        "typed-local",
+        "class FixedArrayLocalOwner\n  def make\n    buffer : UInt8[128] = nil\n  end\nend\n",
+        1,
+      },
+      {
+        "proc-literal-parameter",
+        "class FixedArrayProcOwner\n  def callback\n    ->(value : UInt8[128]) { value }\n  end\nend\n",
+        1,
+      },
+      {
+        "property-field-and-getter",
+        "class FixedArrayMemberOwner\n  @bytes : UInt8[128]\n  property bytes : UInt8[128]\n  getter reader : UInt8[128]\nend\n",
+        3,
+      },
+      {
+        "nested-generic-argument",
+        "def batch(value : Array(UInt8[128]))\n  value\nend\n",
+        1,
+      },
+      {
+        "ordinary-cast-target",
+        "class FixedArrayCastOwner\n  def cast(value : UInt8)\n    value.as(UInt8[128])\n  end\nend\n",
+        1,
+      },
+      {
+        "is-a-target",
+        "class FixedArrayPredicateOwner\n  def predicate(value : UInt8)\n    value.is_a?(UInt8[128])\n  end\nend\n",
+        1,
+      },
+    ]
+
+    cases.each do |label, source, expected_count|
+      revision, tree = compositional_type_grammar_expect_complete(source, "fixed-array-#{label}")
+      array_types = tree.nodes.select do |node|
+        node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+          compositional_type_grammar_text(revision, node.span) == "UInt8[128]"
+      end
+      array_types.size.should eq(expected_count), label
+
+      array_types.each do |array_type|
+        array_type.kind.common_type_root?.should be_true, label
+        array_type.children.size.should eq(2), label
+        element_type = tree.resolve(array_type.children[0])
+        element_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path), label
+        compositional_type_grammar_text(revision, element_type.span).should eq("UInt8"), label
+        size = tree.resolve(array_type.children[1])
+        size.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+        size.value.should eq("128"), label
+        compositional_type_grammar_text(revision, size.span).should eq("128"), label
+      end
+
+      if label == "ordinary-cast-target"
+        cast = tree.nodes.find { |node| node.kind.to_s == "Cast" }.not_nil!
+        target = tree.resolve(cast.children.last)
+        target.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+        compositional_type_grammar_text(revision, target.span).should eq("UInt8[128]")
+      elsif label == "is-a-target"
+        predicate = tree.nodes.find { |node| node.kind.to_s == "IsAPredicate" }.not_nil!
+        target = tree.resolve(predicate.children.last)
+        target.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+        compositional_type_grammar_text(revision, target.span).should eq("UInt8[128]")
+      end
+    end
+  end
+
+  it "keeps fixed-array type suffixes distinct from ordinary index reads" do
+    source = "def read_first(values : Array(UInt8), buffer : UInt8[128]) : UInt8\n  values[0]\n  UInt8[128]\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "fixed-array-index-lane")
+
+    array_type = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType }.not_nil!
+    compositional_type_grammar_text(revision, array_type.span).should eq("UInt8[128]")
+
+    index_reads = tree.nodes.select do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::IndexRead &&
+        compositional_type_grammar_text(revision, node.span) == "values[0]"
+    end
+    index_reads.size.should eq(1)
+    tree.nodes.none? do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_grammar_text(revision, node.span) == "values[0]"
+    end.should be_true
+
+    value_brackets = tree.nodes.select do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::IndexRead &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8[128]"
+    end
+    value_brackets.size.should eq(1)
+    value_brackets.first.name.should eq("[]")
+    value_brackets.first.children.map do |reference|
+      compositional_type_grammar_text(revision, tree.resolve(reference).span)
+    end.should eq(["UInt8", "128"])
+  end
+
+  it "keeps static-array size operands in the shared type grammar" do
+    source = <<-CR
+      def named_size(value : UInt8[Count])
+        value
+      end
+      def union_size(value : UInt8[UInt32 | UInt64])
+        value
+      end
+      def nested_size(value : UInt8[UInt8[4]])
+        value
+      end
+      def pointer_arrays(value : UInt8*[2][3])
+        value
+      end
+      def union_arms(value : UInt8[4] | UInt16[8])
+        value
+      end
+      def typeof_size(value : UInt8)
+        value.is_a?(UInt8[typeof(0)])
+      end
+    CR
+    revision, tree = compositional_type_grammar_expect_complete(source, "fixed-array-composition")
+
+    named = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8[Count]"
+    end.not_nil!
+    named.children.map { |reference| tree.resolve(reference).kind }
+      .should eq([AdamasV2::SyntaxNodeKind::Path, AdamasV2::SyntaxNodeKind::Path])
+    compositional_type_grammar_text(revision, tree.resolve(named.children[1]).span).should eq("Count")
+
+    sized_union = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8[UInt32 | UInt64]"
+    end.not_nil!
+    size_union = tree.resolve(sized_union.children[1])
+    size_union.kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+    compositional_type_grammar_text(revision, size_union.span).should eq("UInt32 | UInt64")
+
+    nested = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8[UInt8[4]]"
+    end.not_nil!
+    nested_size = tree.resolve(nested.children[1])
+    nested_size.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    compositional_type_grammar_text(revision, nested_size.span).should eq("UInt8[4]")
+
+    pointer_outer = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8*[2][3]"
+    end.not_nil!
+    pointer_inner = tree.resolve(pointer_outer.children[0])
+    pointer_inner.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    compositional_type_grammar_text(revision, pointer_inner.span).should eq("UInt8*[2]")
+    tree.resolve(pointer_inner.children[0]).kind.to_s.should eq("PointerType")
+    compositional_type_grammar_text(revision, tree.resolve(pointer_inner.children[1]).span).should eq("2")
+    compositional_type_grammar_text(revision, tree.resolve(pointer_outer.children[1]).span).should eq("3")
+
+    union = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::UnionType &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8[4] | UInt16[8]"
+    end.not_nil!
+    union.children.map { |reference| tree.resolve(reference).kind }
+      .should eq([
+        AdamasV2::SyntaxNodeKind::StaticArrayType,
+        AdamasV2::SyntaxNodeKind::StaticArrayType,
+      ])
+
+    predicate = tree.nodes.find { |node| node.kind == AdamasV2::SyntaxNodeKind::IsAPredicate }.not_nil!
+    target = tree.resolve(predicate.children.last)
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    compositional_type_grammar_text(revision, target.span).should eq("UInt8[typeof(0)]")
+    target.children.size.should eq(2)
+    target_element = tree.resolve(target.children.first)
+    target_element.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    compositional_type_grammar_text(revision, target_element.span).should eq("UInt8")
+    target_size = tree.resolve(target.children.last)
+    target_size.kind.should eq(AdamasV2::SyntaxNodeKind::TypeOf)
+    compositional_type_grammar_text(revision, target_size.span).should eq("typeof(0)")
+    target_size.children.size.should eq(1)
+    compositional_type_grammar_text(revision, tree.resolve(target_size.children.first).span).should eq("0")
+  end
+
+  it "retains measured signed, zero, and floating numeric size spellings" do
+    source = "alias ZeroSize = UInt8[0]\nalias SignedSize = UInt8[-1]\nalias FloatingSize = UInt8[1.5]\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "fixed-array-numeric-sizes")
+
+    {
+      {"UInt8[0]", "0"},
+      {"UInt8[-1]", "-1"},
+      {"UInt8[1.5]", "1.5"},
+    }.each do |type_text, size_text|
+      array_type = tree.nodes.find do |node|
+        node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+          compositional_type_grammar_text(revision, node.span) == type_text
+      end.not_nil!
+      numeric = tree.resolve(array_type.children.last)
+      numeric.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), type_text
+      numeric.kind.common_type_root?.should be_false, type_text
+      compositional_type_grammar_text(revision, numeric.span).should eq(size_text), type_text
+      if integer = numeric.integer_literal
+        integer.raw_spelling.should eq(size_text), type_text
+      else
+        numeric.float_literal.not_nil!.raw_spelling.should eq(size_text), type_text
+      end
+    end
+  end
+
+  it "preserves static-array brackets and size spans across type trivia" do
+    source = "def spaced(value : UInt8[\n128\n])\n  value\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "fixed-array-trivia")
+    array_type = tree.nodes.find do |node|
+      node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType &&
+        compositional_type_grammar_text(revision, node.span) == "UInt8[\n128\n]"
+    end.not_nil!
+    array_type.children.size.should eq(2)
+    compositional_type_grammar_text(revision, tree.resolve(array_type.children.first).span).should eq("UInt8")
+    compositional_type_grammar_text(revision, tree.resolve(array_type.children.last).span).should eq("128")
+  end
+
   it "preserves the recursive child shape and exact spans of named generic type arguments" do
     source = "def compose(value : #{COMPOSITIONAL_TYPE_GRAMMAR}) : Int32\n  1\nend\n"
     revision, tree = compositional_type_grammar_expect_complete(source, "recursive-shape")
@@ -310,6 +536,11 @@ describe "context-independent recursive type grammar" do
 
     {
       {"splat", "Array(*Item)"},
+      {"sizeof-array-size", "UInt8[sizeof(UInt32)]"},
+      {"instance-sizeof-array-size", "UInt8[instance_sizeof(Foo)]"},
+      {"alignof-array-size", "UInt8[alignof(UInt32)]"},
+      {"instance-alignof-array-size", "UInt8[instance_alignof(Foo)]"},
+      {"offsetof-array-size", "UInt8[offsetof(Foo, @value)]"},
     }.each do |label, type_source|
       source = "def unsupported(value : #{type_source}) : Int32\n  1\nend\n"
       _revision, result = compositional_type_grammar_parse(source, "unsupported-#{label}")
@@ -442,10 +673,14 @@ describe "context-independent recursive type grammar" do
     named_result.issue.should_not be_nil
   end
 
-  it "keeps malformed common generic and union syntax rejected" do
+  it "keeps malformed common generic, union, and fixed-array syntax rejected" do
     malformed_types = [
       {"generic", "def bad(value : Array(Int32 : Int32\n  1\nend\n"},
       {"union", "def bad(value : Int32 || String) : Int32\n  1\nend\n"},
+      {"static-array-grouped-proc-size", "def bad(value : UInt8[(Int32 -> Int32)]) : Int32\n  1\nend\n"},
+      {"static-array-missing-closer", "def bad(value : UInt8[128) : Int32\n  1\nend\n"},
+      {"static-array-extra-size", "def bad(value : UInt8[1, 2]) : Int32\n  1\nend\n"},
+      {"static-array-empty-size", "def bad(value : UInt8[]) : Int32\n  1\nend\n"},
     ]
 
     malformed_types.each do |label, source|

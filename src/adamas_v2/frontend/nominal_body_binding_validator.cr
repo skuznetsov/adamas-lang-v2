@@ -397,7 +397,7 @@ module AdamasV2
       case node.kind
       when .type_of?
         walk_expression(node, macro_names)
-      when .nilable_type?, .grouped_type?, .union_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
+      when .nilable_type?, .static_array_type?, .grouped_type?, .union_type?, .tuple_type?, .named_type_argument?, .proc_type?, .proc_type_inputs?
         node.children.each { |child| walk_type_syntax(node_for(child), macro_names) }
       when .generic_type?
         node.children[1..]?.try do |arguments|

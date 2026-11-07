@@ -242,7 +242,7 @@ describe "empty explicitly typed array atom" do
     end
   end
 
-  it "keeps direct postfix receivers and unsupported type suffixes outside value grammar" do
+  it "keeps direct postfix receivers outside value grammar and admits static-array types after of" do
     sources = {
       {"[] of Int32.size", "direct-call-receiver"},
       {"[] of Int32.nil?", "direct-nil-predicate-receiver"},
@@ -254,10 +254,23 @@ describe "empty explicitly typed array atom" do
       empty_typed_array_expect_not_complete(source, label)
     end
 
-    empty_typed_array_expect_unsupported(
-      "class Probe\n  def value\n    [] of Int32[0]\n  end\nend\n",
-      "static-array-type-suffix"
-    )
+    source = "class Probe\n  def value\n    [] of Int32[0]\n  end\nend\n"
+    revision, result = empty_typed_array_parse(source, "static-array-type-suffix")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    array = empty_typed_array_nodes(tree).first
+    array.children.size.should eq(1)
+    type_node = tree.resolve(array.children.first)
+    type_node.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    empty_typed_array_text(revision, array.span).should eq("[] of Int32[0]")
+    empty_typed_array_text(revision, type_node.span).should eq("Int32[0]")
+    type_node.children.size.should eq(2)
+    element = tree.resolve(type_node.children[0])
+    element.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    empty_typed_array_text(revision, element.span).should eq("Int32")
+    size = tree.resolve(type_node.children[1])
+    size.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    empty_typed_array_text(revision, size.span).should eq("0")
   end
 
   it "preserves the receiver-call block route and admits ordinary typed-array body values" do

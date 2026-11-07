@@ -393,7 +393,7 @@ module AdamasV2
         case restriction.kind
         when .path?
           valid_path_node?(restriction)
-        when .generic_type?, .nilable_type?, .grouped_type?, .union_type?, .tuple_type?
+        when .generic_type?, .nilable_type?, .grouped_type?, .union_type?, .tuple_type?, .static_array_type?
           true
         else
           false

@@ -774,6 +774,47 @@ Refresh the unfiltered pinned suite and source capture when these guards, the
 scanner, or the compiler pin changes; roll back parser, scanner, and type
 validation together.
 
+## Fixed-size array type suffixes
+
+Status: **VERIFIED within the shared syntax, source-ownership, consumer-guard,
+focused-spec, pinned-position, and full-suite scope**. Crystal 1.21.1 admits
+`T[N]` in type-owned slots, including the OpenSSL field `key : UInt8[128]`,
+FFI parameters/results, and `[] of T` element type positions. The full-suite
+and captured-source evidence is recorded in the
+[2026-11-07 parser capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-07).
+
+The source-faithful representation is the append-only `StaticArrayType` kind
+with ordered `[element_type, size_argument]` children and the exact authored
+span through `]`. It validates one nonempty bracket argument, child order,
+and source-owned trivia without synthesizing a `StaticArray` Path or generic.
+Suffixes compose in source order; union suffixes stay arm-local. The size may
+be a recursive common type (`U[4]`, `A | B`, or `typeof(...)`) or a signed or
+floating numeric literal. Its owner edge authenticates the size subtree while
+`NumberLiteral` remains outside ordinary annotation and named-type roles.
+
+The element remains in the ordinary recursive type role. Proc-containing
+elements are tree-free `Unsupported` under this slice's explicit owner guard;
+Proc sizes retain their existing owner-specific rejection boundary. Pin accepts
+parenthesized-Proc array aliases, but the candidate alias owner rejects that
+grouped-arrow form before the suffix, so those rows do not establish alias,
+FFI, or aggregate Proc-array support. Pin's `sizeof`, `instance_sizeof`,
+`alignof`, `instance_alignof`, and `offsetof` size forms also remain explicitly
+tree-free `Unsupported` here.
+
+Array type suffixes are confined to TypeParser-owned slots. In value position,
+Pin parses `UInt8[128]` as an index `Call`; empty `UInt8[]` is also a Pin
+`Call`, not a static-array type, and remains outside this type form. `[] of T`
+and `[values] of T` keep their separate literal grammar while their `of` type
+child uses the shared type parser. Missing/extra delimiters, extra size
+commas, forged source roles, child swaps, numeric values in ordinary type
+slots, and Proc authority leaking between element and size remain rejected or
+tree-free Unsupported at their established owner boundary. The kind stays
+closed to frozen V4/V5 projections, HIR, and native lowering; this syntax
+slice adds no type resolution, ABI, inference, execution, or serialization.
+Refresh the full pinned suite and source capture if the parser, source-role
+guards, captured source, or Crystal pin changes; roll back parser, ownership,
+and consumer guards together.
+
 ## Shared `typeof` grammar
 
 Status: **VERIFIED within the focused syntax, source-ownership, binding, and

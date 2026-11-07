@@ -323,12 +323,21 @@ describe "empty typed arrays as common expression values" do
       invalid = "class Probe\n  def value\n    #{expression}\n  end\nend\n"
       common_array_value_expect_tree_free(invalid, label)
     end
-    static_array = common_array_value_expect_tree_free(
-      "class Probe\n  def value\n    [] of Int32[0]\n  end\nend\n",
-      "type-owned-static-array-suffix"
-    )
-    static_array.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    static_array.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    static_array_source = "class Probe\n  def value\n    [] of Int32[0]\n  end\nend\n"
+    revision, tree = common_array_value_expect_complete(static_array_source, "type-owned-static-array-suffix")
+    array = common_array_value_method_body(tree, "value")
+    array.kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+    array.children.size.should eq(1)
+    common_array_value_text(revision, array.span).should eq("[] of Int32[0]")
+    type_node = tree.resolve(array.children.first)
+    type_node.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    common_array_value_text(revision, type_node.span).should eq("Int32[0]")
+    type_node.children.size.should eq(2)
+    type_node.children.each_with_index do |child_ref, index|
+      child = tree.resolve(child_ref)
+      child.kind.should eq(index == 0 ? AdamasV2::SyntaxNodeKind::Path : AdamasV2::SyntaxNodeKind::NumberLiteral)
+      common_array_value_text(revision, child.span).should eq(index == 0 ? "Int32" : "0")
+    end
 
     common_array_value_expect_tree_free(
       "class Probe\n  def value\n    ([] of Int32).as?(Array(Int32))\n  end\nend\n",

@@ -40,7 +40,9 @@ private def compositional_type_refusal_check(source : String, label : String) : 
   )
   result.success?.should be_false, label
   result.executable_path.should be_nil, label
-  result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax), label
+  diagnostic = result.diagnostic.not_nil!
+  diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax),
+    "#{label}: #{diagnostic.code}: #{diagnostic.message}"
   File.exists?(output).should be_false, label
   Dir.glob(
     File.join(
@@ -78,6 +80,14 @@ describe "native refusal for recursive free-function type nodes" do
       {
         "grouped-result",
         "def grouped_result() : (Int32 | String)\n  1\nend\ngrouped_result()\n",
+      },
+      {
+        "fixed-array-parameter",
+        "def fixed_array_parameter(value : UInt8[128]) : Int32\n  1\nend\nfixed_array_parameter(1)\n",
+      },
+      {
+        "fixed-array-result",
+        "def fixed_array_result() : UInt8[128]\n  1\nend\nfixed_array_result()\n",
       },
     ]
 

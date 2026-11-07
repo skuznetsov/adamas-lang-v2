@@ -318,8 +318,8 @@ describe "common lib and FFI grammar" do
     tree.resolve(result_node.children[0]).kind.to_s.should eq("PointerType")
   end
 
-  it "parses the contextual out name in a named FFI parameter" do
-    source = "lib LibCrypto\n  fun asn1_string_print = ASN1_STRING_print(out : Bio*, v : ASN1_STRING) : Int\n  fun keyword_names(if : Int32, end : Int32)\nend\n"
+  it "preserves contextual FFI names and fixed-array parameter and result types" do
+    source = "lib LibCrypto\n  fun asn1_string_print = ASN1_STRING_print(out : Bio*, v : ASN1_STRING) : Int\n  fun keyword_names(if : Int32, end : Int32)\n  fun fixed_array(value : UInt8[128]) : UInt8[128]\nend\n"
     result = common_lib_parse(source, "ffi-contextual-parameter-name")
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     next unless result.status.complete?
@@ -364,7 +364,8 @@ describe "common lib and FFI grammar" do
     result_type.kind.to_s.should eq("Path")
     common_lib_text(result, result_type.span).should eq("Int")
 
-    keyword_function = tree.resolve(body.children.last)
+    keyword_function = body.children.map { |reference| tree.resolve(reference) }
+      .find { |declaration| declaration.name == "keyword_names" }.not_nil!
     keyword_function.name.should eq("keyword_names")
     keyword_parameters = tree.resolve(keyword_function.children.first)
     keyword_parameter_nodes = keyword_parameters.children.map { |reference| tree.resolve(reference) }
@@ -377,6 +378,35 @@ describe "common lib and FFI grammar" do
       keyword_type.kind.to_s.should eq("Path")
       common_lib_text(result, keyword_type.span).should eq("Int32")
     end
+
+    fixed_array_function = body.children.map { |reference| tree.resolve(reference) }
+      .find { |declaration| declaration.name == "fixed_array" }.not_nil!
+    fixed_array_parameters = tree.resolve(fixed_array_function.children.first)
+    common_lib_text(result, fixed_array_parameters.span).should eq("(value : UInt8[128])")
+    fixed_array_parameter = tree.resolve(fixed_array_parameters.children.first)
+    fixed_array_parameter.name.should eq("value")
+    fixed_array_parameter.name_span.should_not be_nil
+    common_lib_text(result, fixed_array_parameter.name_span.not_nil!).should eq("value")
+    fixed_array_type = tree.resolve(fixed_array_parameter.children.first)
+    fixed_array_type.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    common_lib_text(result, fixed_array_type.span).should eq("UInt8[128]")
+    fixed_array_type.children.map { |reference| common_lib_text(result, tree.resolve(reference).span) }
+      .should eq(["UInt8", "128"])
+
+    fixed_array_result = tree.resolve(fixed_array_function.children.last)
+    common_lib_text(result, fixed_array_result.span).should eq(": UInt8[128]")
+    common_lib_text(result, tree.resolve(fixed_array_result.children.first).span).should eq("UInt8[128]")
+  end
+
+  it "keeps grouped Proc type forms outside fixed-array FFI slots" do
+    result = common_lib_parse(
+      "lib LibGroupedProcArray\n  fun callback(value : (Int32 -> Int32)[2])\nend\n",
+      "ffi-array-grouped-proc"
+    )
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+    result.root.should be_nil
+    result.issue.should_not be_nil
   end
 
   it "keeps shared macro forms as ordered opaque LibBody members" do
@@ -1345,6 +1375,7 @@ describe "common lib and FFI grammar" do
           {% end %}
           private : UInt16
           required : Node*
+          key : UInt8[128]
         end
         union Value
           include : Int32
@@ -1371,7 +1402,7 @@ describe "common lib and FFI grammar" do
     struct_members = struct_body.children.map { |reference| tree.resolve(reference) }
     struct_members.map(&.kind.to_s).should eq([
       "LibAggregateField", "LibAggregateField", "Include", "MacroOutputExpression", "MacroExpression", "MacroTemplateIf",
-      "LibAggregateField", "LibAggregateField",
+      "LibAggregateField", "LibAggregateField", "LibAggregateField",
     ])
 
     comma_field = struct_members[0]
@@ -1411,9 +1442,19 @@ describe "common lib and FFI grammar" do
     common_lib_text(result, conditional.span).should contain("optional : Int32")
     common_lib_descendant?(tree, conditional.ref, "LibAggregateField").should be_false
     struct_fields = struct_members.select { |node| node.kind.to_s == "LibAggregateField" }
-    struct_fields.size.should eq(4)
+    struct_fields.size.should eq(5)
     common_lib_text(result, struct_fields[2].span).should eq("private : UInt16")
-    common_lib_text(result, tree.resolve(struct_members.last.children.first).span).should eq("required")
+    common_lib_text(result, tree.resolve(struct_fields[3].children.first).span).should eq("required")
+    fixed_array_field = struct_fields[4]
+    common_lib_text(result, fixed_array_field.span).should eq("key : UInt8[128]")
+    fixed_array_field.children.size.should eq(2)
+    common_lib_text(result, tree.resolve(fixed_array_field.children.first).span).should eq("key")
+    fixed_array_type = tree.resolve(fixed_array_field.children.last)
+    fixed_array_type.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    common_lib_text(result, fixed_array_type.span).should eq("UInt8[128]")
+    fixed_array_type.children.size.should eq(2)
+    common_lib_text(result, tree.resolve(fixed_array_type.children.first).span).should eq("UInt8")
+    common_lib_text(result, tree.resolve(fixed_array_type.children.last).span).should eq("128")
 
     union_node = aggregates[1]
     common_lib_text(result, union_node.end_span.not_nil!).should eq("end")

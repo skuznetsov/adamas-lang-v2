@@ -30,11 +30,11 @@ module AdamasV2
       root_node = yield root
       return false unless root_node && root_node.ref == root && root_type_kind?(root_node)
 
-      pending = [] of Tuple(NodeRef, Bool)
-      pending << {root, false}
+      pending = [] of Tuple(NodeRef, Bool, Bool)
+      pending << {root, false, false}
       visited = Set(Int32).new
       until pending.empty?
-        ref, allow_question_suffix = pending.pop
+        ref, allow_question_suffix, allow_typeof = pending.pop
         node = yield ref
         return false unless node && node.ref == ref
         index = ref.index.to_i32
@@ -44,6 +44,11 @@ module AdamasV2
 
         children = node.children
         case node.kind
+        when .type_of?
+          return false unless allow_typeof
+          # TypeOf's expression source/shape is validated by its dedicated
+          # whole-tree source validator; within StaticArray it is one opaque
+          # type argument and its expression is not traversed as type syntax.
         when .path?
           return false if children.empty?
           path_children = [] of SyntaxNode
@@ -64,14 +69,14 @@ module AdamasV2
             type_children << child
           end
           return false unless type_children.first.kind.path? && valid_type_node_shape?(node, type_children)
-          children.each { |child_ref| pending << {child_ref, false} }
+          children.each { |child_ref| pending << {child_ref, false, allow_typeof} }
         when .named_type_argument?
           return false unless children.size == 1
           child_ref = children.first
           child = yield child_ref
           return false unless child && child.ref == child_ref && contained?(node, child) &&
                               valid_named_type_argument_shape?(node, child)
-          pending << {child_ref, false}
+          pending << {child_ref, false, allow_typeof}
         when .union_type?
           return false if children.size < 2
           type_children = [] of SyntaxNode
@@ -81,14 +86,25 @@ module AdamasV2
             type_children << child
           end
           return false unless valid_type_node_shape?(node, type_children)
-          children.each { |child_ref| pending << {child_ref, false} }
+          children.each { |child_ref| pending << {child_ref, false, allow_typeof} }
+        when .static_array_type?
+          return false unless children.size == 2
+          element = yield children[0]
+          size = yield children[1]
+          return false unless element && size && element.ref == children[0] && size.ref == children[1] &&
+                              contained?(node, element) && contained?(node, size) &&
+                              element.kind.common_type_root? &&
+                              (size.kind.number_literal? ? size.children.empty? : size.kind.common_type_root?) &&
+                              valid_type_node_shape?(node, [element, size])
+          pending << {element.ref, false, allow_typeof}
+          pending << {size.ref, false, true} unless size.kind.number_literal?
         when .grouped_type?, .nilable_type?, .pointer_type?
           return false unless children.size == 1
           child_ref = children.first
           child = yield child_ref
           return false unless child && child.ref == child_ref && contained?(node, child) &&
                               valid_type_node_shape?(node, [child])
-          pending << {child_ref, node.kind.nilable_type?}
+          pending << {child_ref, node.kind.nilable_type?, allow_typeof}
         else
           return false
         end
@@ -108,7 +124,8 @@ module AdamasV2
     private def root_type_kind?(node : SyntaxNode) : Bool
       node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType,
-        SyntaxNodeKind::NilableType, SyntaxNodeKind::PointerType)
+        SyntaxNodeKind::NilableType, SyntaxNodeKind::PointerType,
+        SyntaxNodeKind::StaticArrayType)
     end
 
     private def valid_type_node_shape?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool

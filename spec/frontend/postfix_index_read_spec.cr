@@ -287,9 +287,27 @@ describe "source-owned postfix index reads" do
     postfix_index_read_parse(postfix_index_read_method("items[0, 1]")).status
       .should eq(AdamasV2::ParseStatus::Complete)
 
-    type_brackets = postfix_index_read_parse("class IndexReadTypeControl\n  @items : Array[Int32]\nend\n")
-    type_brackets.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    type_brackets.tree.should be_nil
+    type_source = "class IndexReadTypeControl\n  @items : Array[Int32]\nend\n"
+    type_brackets = postfix_index_read_parse(type_source)
+    type_brackets.status.should eq(AdamasV2::ParseStatus::Complete), type_brackets.issue.try(&.message)
+    type_tree = type_brackets.tree.not_nil!
+    declaration = type_tree.nodes.find(&.kind.type_declaration?).not_nil!
+    declaration.children.size.should eq(2)
+    array_type = type_tree.resolve(declaration.children.last)
+    array_type.kind.should eq(AdamasV2::SyntaxNodeKind::StaticArrayType)
+    type_source.byte_slice(
+      array_type.span.start_byte.to_i32,
+      (array_type.span.end_byte - array_type.span.start_byte).to_i32
+    ).should eq("Array[Int32]")
+    array_type.children.size.should eq(2)
+    array_type.children.each_with_index do |child_ref, index|
+      child = type_tree.resolve(child_ref)
+      child.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      type_source.byte_slice(
+        child.span.start_byte.to_i32,
+        (child.span.end_byte - child.span.start_byte).to_i32
+      ).should eq(index == 0 ? "Array" : "Int32")
+    end
   end
 
   it "leaves eager Legacy bracket scanning opaque and byte preserving" do

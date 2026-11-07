@@ -922,6 +922,31 @@ module AdamasV2
       single_star || double_star_starts || double_star_ends
     end
 
+    # StaticArrayType preserves the authored bracket suffix instead of
+    # synthesizing a `StaticArray(...)` GenericType. Only horizontal trivia may
+    # separate the element from `[`, while the bracket's interior owns complete
+    # syntax trivia (including line breaks and comments).
+    def valid_static_array_type_layout?(
+      element_span : SourceSpan,
+      size_span : SourceSpan,
+      node_span : SourceSpan,
+    ) : Bool
+      return false unless node_span.start_byte == element_span.start_byte &&
+                          element_span.start_byte < element_span.end_byte &&
+                          element_span.end_byte <= size_span.start_byte &&
+                          size_span.start_byte < size_span.end_byte &&
+                          size_span.end_byte < node_span.end_byte
+
+      close = node_span.end_byte - 1
+      return false unless @revision.byte_at(close) == ']'.ord.to_u8
+
+      opener = skip_horizontal_only(element_span.end_byte, close)
+      return false unless opener && opener < close && @revision.byte_at(opener) == '['.ord.to_u8
+
+      skip_complete_syntax_trivia(opener + 1, size_span.start_byte) == size_span.start_byte &&
+        skip_complete_syntax_trivia(size_span.end_byte, close) == close
+    end
+
     def valid_generic_type_layout?(base_span : SourceSpan, argument_spans : Array(SourceSpan), node_span : SourceSpan) : Bool
       return false if argument_spans.empty? || node_span.start_byte != base_span.start_byte ||
                       base_span.end_byte >= node_span.end_byte - 1 ||

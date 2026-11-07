@@ -252,6 +252,21 @@ module AdamasV2
           raise ArgumentError.new("aggregate type wrapper requires one recursive type child")
         end
         collect_type_role_refs!(child, refs)
+      when .static_array_type?
+        element = children[0]?
+        size = children[1]?
+        unless children.size == 2 && element && element.kind.common_type_root? &&
+               !proc_type_in_type_subtree?(element) && size
+          raise ArgumentError.new("aggregate StaticArrayType requires one common element and one size argument without ProcType authority")
+        end
+        collect_type_role_refs!(element, refs)
+        if size.kind.number_literal?
+          raise ArgumentError.new("aggregate StaticArrayType numeric size must be a leaf") unless resolve_children(size).empty?
+        elsif size.kind.common_type_root? && !proc_type_in_type_subtree?(size)
+          collect_type_role_refs!(size, refs)
+        else
+          raise ArgumentError.new("aggregate StaticArrayType size must be a numeric leaf or recursive common type")
+        end
       when .union_type?, .tuple_type?
         unless !children.empty? && children.all? { |child| child.kind.common_type_root? || child.kind.proc_type? }
           raise ArgumentError.new("aggregate composite type requires nonempty recursive type children")
@@ -281,6 +296,22 @@ module AdamasV2
       else
         raise ArgumentError.new("aggregate type node is outside the shared recursive type grammar")
       end
+    end
+
+    private def proc_type_in_type_subtree?(root : SyntaxNode) : Bool
+      pending = [root.ref]
+      visited = [] of Int32
+      until pending.empty?
+        ref = pending.pop
+        next if visited.includes?(ref.index.to_i32)
+        visited << ref.index.to_i32
+        node = @nodes[ref.index.to_i32]?
+        return true unless node && node.ref == ref
+        return true if node.kind.proc_type?
+        next if node.kind.type_of?
+        node.children.each { |child| pending << child }
+      end
+      false
     end
 
     private def macro_body_member?(kind : SyntaxNodeKind) : Bool

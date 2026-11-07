@@ -53,6 +53,7 @@ describe "TypeOf declaration inventory barrier" do
           if true
             nested = typeof(control_payload_call())
           end
+          array_buffer : UInt8[typeof(array_size_call())] = nil
           visible_call(3)
         end
       CR
@@ -92,15 +93,26 @@ describe "TypeOf declaration inventory barrier" do
       tree = snapshot.tree_for(parsed.sources.root)
 
       wrappers = tree.nodes.select { |node| node.kind.to_s == "TypeOf" }
-      wrappers.size.should eq(2)
+      wrappers.size.should eq(3)
+      array_size = wrappers.find do |node|
+        source = tree.revision.bytes[node.span.start_byte.to_i...node.span.end_byte.to_i]
+        String.new(source).starts_with?("typeof(array_size_call())")
+      end.not_nil!
+      array_owner = tree.nodes.find do |node|
+        node.kind == AdamasV2::SyntaxNodeKind::StaticArrayType && node.children.includes?(array_size.ref)
+      end.not_nil!
+      array_owner.children.size.should eq(2)
+      tree.resolve(array_owner.children.last).ref.should eq(array_size.ref)
       payload_calls = tree.nodes.select do |node|
-        node.kind.call? && node.name.try { |name| name.in?("hidden_call", "hidden_other", "control_payload_call") } == true
+        node.kind.call? && node.name.try do |name|
+          name.in?("hidden_call", "hidden_other", "control_payload_call", "array_size_call")
+        end == true
       end
-      payload_calls.size.should eq(3)
+      payload_calls.size.should eq(4)
 
       inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
       unsupported = inventory.unknowns.select(&.reason.unsupported_declaration_syntax?)
-      unsupported.size.should eq(2)
+      unsupported.size.should eq(3)
       unknown_nodes = unsupported.map { |unknown| tree.resolve(unknown.node.source_ref.node_ref) }
       unknown_nodes.all? { |node| node.kind.to_s == "TypeOf" }.should be_true
       inventory.unknowns.any? do |unknown|
