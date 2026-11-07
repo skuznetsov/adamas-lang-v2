@@ -19,32 +19,25 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-Macro conditional headers admit `Assign` through their condition-specific
-validator. Macro source indexing selects `TypeSyntax` only at exact suffix
-offsets from source-bounded `PointerType` nodes. This
-allows FFI `UInt8**` after a real macro opener while ordinary `2 ** 3` remains
-refused. The focused public regression went from 36 examples with one failure
-to 36 passing examples ([red output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-03/focused-red-01/logs/stdout.raw>),
-[green output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-03/focused-green-01/logs/stdout.raw>)).
+The shared enum parser admits the six source-owned macro forms directly in
+`EnumBody`. The final focused set passed 122 examples; pinned Crystal accepted
+the root/Lib enum fixture and rejected a truncated control without borrowing
+the enum's `end`. Branch text remains unexpanded and does not synthesize enum
+members; native closure still refuses unexpanded macros.
 
-The unfiltered suite passed 4,840 examples with zero failures, errors, or
-pending examples (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-03/final-01/suite/logs/stdout.raw>),
-SHA-256 `db3e67db8005e5a29858fc618b630261364f20ca11bfa0d64d667582fec88ad2`).
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
-readiness `NotReady`: 313 units, 298 `Complete`, 15 `Unsupported`, and zero
-`Rejected` (natural exit 0; [raw capture output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-03/final-01/capture/logs/stdout.raw>),
-SHA-256 `38001fe0180318bb310880ed4ccf04d4b2a8087f016b502a0d8727cae07ef977`).
-All 297 prior `Complete` units remain `Complete`; `lib_crypto.cr` moved from
-`Unsupported` to `Complete`. All 377 local and 86 pinned require edges resolve.
-The before/after source maps each have 3,145 rows and are identical (SHA-256
-`161037fb69651a52b2ed70f5237b1b99217351681812cdeff09493c22263ccc3`).
-
-The first remaining diagnostic is pinned `src/openssl/lib_ssl.cr` bytes
-`[4634, 4636)`: enum member syntax is outside the parser slice. The pinned
-Crystal compiler binary SHA-256 remains
-`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. This
-capture is parse-only and does not invoke `ProductCompiler` or `NativeSlice`;
-no Adamas-produced `S1` exists.
+readiness `NotReady`: 313
+units, 298 `Complete`, 15 `Unsupported`, and zero `Rejected`; all 298 prior
+`Complete` units remain `Complete`. Before/after source maps are byte-identical
+at 3,145 rows. The first remaining diagnostic is pinned `src/openssl/lib_ssl.cr`
+at line 154, bytes `[4924, 4926)`: `@[` opens an unsupported enum-member
+annotation ([capture output](</opt/mldata_ssd/adamas-v2/enum-macro-20261107-01/final-02/capture/logs/stdout.raw>),
+SHA-256 `d04f6f22d281c7031404b2cbe0a1aa342c69f7cd79aa0b3c7e537e1f43b29c3b`).
+The final unfiltered suite passed 4,843 examples with zero failures, errors, or
+pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/enum-macro-20261107-01/final-02/suite/logs/stdout.raw>),
+SHA-256 `ed862cea27a4d2c7435c5e85cfea68b63c4a65439c4f508c8861dd5e720c3c75`).
+This capture is parse-only and does not invoke `ProductCompiler` or
+`NativeSlice`; no Adamas-produced `S1`, `S2`, or `S3` exists.
 
 ## Stage vocabulary and invariant inputs
 

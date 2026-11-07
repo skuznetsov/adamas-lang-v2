@@ -514,7 +514,26 @@ module AdamasV2
           unless separated
             @session.unsupported(token.span, "enum members require a statement separator")
           end
-          if token.kind.keyword? && token.value == "def"
+          if token.kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroOutputOpen)
+            macro_member = @expressions.parse_statement(
+              context,
+              statements,
+              allow_specialized_assignments: false,
+              statement_slot: StatementSlot::Disabled
+            )
+            kind = @session.node_for(macro_member).kind
+            unless kind.in?(
+                     SyntaxNodeKind::MacroExpression,
+                     SyntaxNodeKind::MacroOutputExpression,
+                     SyntaxNodeKind::MacroTemplateIf,
+                     SyntaxNodeKind::MacroTemplateUnless,
+                     SyntaxNodeKind::MacroTemplateFor,
+                     SyntaxNodeKind::MacroTemplateBegin
+                   )
+              @session.unsupported(@session.span_for(macro_member), "enum macro member form is outside the parser slice")
+            end
+            members << macro_member
+          elsif token.kind.keyword? && token.value == "def"
             method = @members.parse_method_definition(token, statements)
             method_node = @session.node_for(method)
             if receiver_ref = method_node.children.first?

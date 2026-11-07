@@ -43,6 +43,76 @@ private def enum_method_assert_method_shape(
 end
 
 describe "enum method-body grammar" do
+  it "keeps all shared macro forms as ordered direct EnumBody syntax" do
+    source = "enum RootTemplateControls\n" +
+             "  Before = 1\n" +
+             "  {% 2 %}\n" +
+             "  {{ 3 }}\n" +
+             "  {% if feature_enabled %}\n    HiddenIf = 4\n  {% else %}\n    HiddenElse = 5\n  {% end %}\n" +
+             "  {% unless feature_disabled %}\n    HiddenUnless = 6\n  {% end %}\n" +
+             "  {% for item in items %}\n    HiddenFor = item\n  {% end %}\n" +
+             "  {% begin %}\n    HiddenBegin = 7\n  {% end %}\n" +
+             "  After = 8\nend\n" +
+             "lib FfiTemplateControls\n" +
+             "  enum Options : UInt32\n" +
+             "    Before = 1\n" +
+             "    {% 2 %}\n" +
+             "    {{ 3 }}\n" +
+             "    {% if feature_enabled %}\n      HiddenFfi = 4\n    {% end %}\n" +
+             "    After = 5\n" +
+             "  end\n" +
+             "end\n"
+    result = enum_method_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    enums = tree.nodes.select(&.kind.enum_def?)
+    enums.size.should eq(2)
+
+    root_body = tree.resolve(enums[0].children.last)
+    root_body.kind.should eq(AdamasV2::SyntaxNodeKind::EnumBody)
+    root_children = root_body.children.map { |ref| tree.resolve(ref) }
+    root_children.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::MacroExpression,
+      AdamasV2::SyntaxNodeKind::MacroOutputExpression,
+      AdamasV2::SyntaxNodeKind::MacroTemplateIf,
+      AdamasV2::SyntaxNodeKind::MacroTemplateUnless,
+      AdamasV2::SyntaxNodeKind::MacroTemplateFor,
+      AdamasV2::SyntaxNodeKind::MacroTemplateBegin,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+    ])
+    root_children.first.name.should eq("Before")
+    root_children.last.name.should eq("After")
+    root_children[3].children.size.should eq(3)
+    tree.resolve(root_children[3].children.last).kind.should eq(AdamasV2::SyntaxNodeKind::MacroTemplateElse)
+    root_children[4].kind.macro_template_unless?.should be_true
+    root_children[5].kind.macro_template_for?.should be_true
+    root_children[6].kind.macro_template_begin?.should be_true
+    root_children.each do |child|
+      child.span.validate_for!(result.revision)
+      enum_method_text(result, child.span).should_not be_empty
+    end
+
+    lib_node = tree.nodes.find(&.kind.lib_def?).not_nil!
+    lib_body = tree.resolve(lib_node.children.last)
+    lib_body.kind.should eq(AdamasV2::SyntaxNodeKind::LibBody)
+    ffi_enum = enums[1]
+    lib_body.children.should contain(ffi_enum.ref)
+    ffi_body = tree.resolve(ffi_enum.children.last)
+    ffi_body.kind.should eq(AdamasV2::SyntaxNodeKind::EnumBody)
+    ffi_children = ffi_body.children.map { |ref| tree.resolve(ref) }
+    ffi_children.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::MacroExpression,
+      AdamasV2::SyntaxNodeKind::MacroOutputExpression,
+      AdamasV2::SyntaxNodeKind::MacroTemplateIf,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+    ])
+    tree.nodes.select(&.kind.enum_member?).map(&.name).should eq(["Before", "After", "Before", "After"])
+  end
+
   it "keeps multiple direct receiver-free methods under one ordered EnumBody" do
     source = "enum EmptyMethods\n  def first\n    1\n  end\n  def second\n    2\n  end\nend\n"
     result = enum_method_parse(source)
@@ -371,6 +441,7 @@ describe "enum method-body grammar" do
     sources = {
       {"malformed-method", "enum MalformedHeader\n  def broken(value : Int32\n    value\n  end\nend\n"},
       {"missing-method-and-enum-ends", "enum MissingEnd\n  def value\n    1\n  end\n"},
+      {"enum-end-cannot-close-template", "enum TruncatedTemplate\n  {% if true %}\n    Hidden = 1\nend\n"},
       {"bare-equality", "enum BareEquality\n  Value = 1 == 2\nend\n"},
       {"bare-comparison", "enum BareComparison\n  Value = 1 < 2\nend\n"},
       {"bare-boolean", "enum BareBoolean\n  Value = true && false\nend\n"},

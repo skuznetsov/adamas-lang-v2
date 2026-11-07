@@ -1429,6 +1429,17 @@ fail-closed for childful `EnumMember` nodes. Behavioral regressions are in the
 [common Lib grammar spec](../spec/frontend/common_lib_grammar_spec.cr); current
 integrated evidence is in the [Bootstrap SDD snapshot](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-07).
 
+Enum bodies also admit the six shared macro forms as direct children:
+`MacroExpression`, `MacroOutputExpression`, `MacroTemplateIf`,
+`MacroTemplateUnless`, `MacroTemplateFor`, and `MacroTemplateBegin`. They use
+the shared expression and `MacroTemplateParser` routes with the enclosing
+statement context and retain exact source ownership for markers, bodies, and
+closing ends. Branch text remains unexpanded `MacroTemplateText`; assignments
+inside it do not create `EnumMember` nodes, and no macro branch is evaluated or
+flattened into enum members. The control's closing `end` remains distinct from
+the enclosing `EnumDef` end. This adds syntax only and does not widen enum
+evaluation, native lowering, or frozen wire support.
+
 Rollback the Common Lib parser, source-owner validators, consumer refusals,
 regressions, and this contract update together. Refresh the parser capture
 after source or pinned-tool changes.

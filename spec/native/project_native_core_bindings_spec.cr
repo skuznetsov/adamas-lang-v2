@@ -124,4 +124,28 @@ describe "pinned native core bindings" do
     result.should be_a(AdamasV2::ProjectNativeCoreBindingsRejected)
     result.as(AdamasV2::ProjectNativeCoreBindingsRejected).code.should eq("RootFreePutsShadowUnsupported")
   end
+
+  it "refuses a direct enum macro for while constructing core bindings" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-core-binding-macro-for") do |project|
+      File.write(File.join(project, "main.cr"), <<-CR)
+        enum MacroForCoreBinding
+          {% for item in items %}Hidden = item{% end %}
+        end
+        CR
+
+      origins = core_origins(project)
+      tree = origins.origins.first.not_nil!.tree
+      enum_node = tree.nodes.find(&.kind.enum_def?).not_nil!
+      enum_body = tree.resolve(enum_node.children.last)
+      enum_body.kind.should eq(AdamasV2::SyntaxNodeKind::EnumBody)
+      enum_body.children.map { |ref| tree.resolve(ref).kind }.should eq([
+        AdamasV2::SyntaxNodeKind::MacroTemplateFor,
+      ])
+
+      inventory = core_inventory(origins)
+      result = AdamasV2::ProjectNativeCoreBindingSet.build(pinned_core_environment, inventory)
+      result.should be_a(AdamasV2::ProjectNativeCoreBindingsRejected)
+      result.as(AdamasV2::ProjectNativeCoreBindingsRejected).code.should eq("UnexpandedCompileTimeEffect")
+    end
+  end
 end

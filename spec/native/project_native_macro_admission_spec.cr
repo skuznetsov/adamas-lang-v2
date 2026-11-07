@@ -149,6 +149,7 @@ private def project_native_macro_expect_snapshot_refusal(
   graph_selected : Bool = false,
   extra_files : Hash(String, String) = {} of String => String,
   expected_project_call : String? = nil,
+  expected_enum_macro_count : Int32 = 0,
 ) : Nil
   AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-macro-project-#{label}") do |scratch|
     if name
@@ -180,6 +181,31 @@ private def project_native_macro_expect_snapshot_refusal(
       )
       root_calls = inventory.call_sites.select { |site| site.source_ref.unit_key == parsed.sources.root }
       root_calls.should be_empty, "#{label} must exercise a project effect without a root runtime call"
+      if expected_enum_macro_count > 0
+        tree = root_parse.tree.not_nil!
+        enum_node = tree.nodes.find(&.kind.enum_def?).not_nil!
+        body = tree.resolve(enum_node.children.last)
+        macro_refs = body.children.select do |ref|
+          tree.resolve(ref).kind.in?(
+            AdamasV2::SyntaxNodeKind::MacroExpression,
+            AdamasV2::SyntaxNodeKind::MacroOutputExpression,
+            AdamasV2::SyntaxNodeKind::MacroTemplateIf,
+            AdamasV2::SyntaxNodeKind::MacroTemplateUnless,
+            AdamasV2::SyntaxNodeKind::MacroTemplateFor,
+            AdamasV2::SyntaxNodeKind::MacroTemplateBegin
+          )
+        end
+        macro_refs.size.should eq(expected_enum_macro_count), label
+        macro_unknowns = inventory.unknowns.select do |unknown|
+          unknown.reason == AdamasV2::ProjectDeclarationUnknownReason::UnexpandedMacro &&
+            unknown.node.source_ref.unit_key == parsed.sources.root
+        end
+        macro_unknowns.size.should eq(expected_enum_macro_count), label
+        macro_unknowns.each do |unknown|
+          macro_refs.should contain(unknown.node.source_ref.node_ref), label
+          unknown.lexical_owner.not_nil!.source_ref.node_ref.should eq(enum_node.ref), label
+        end
+      end
     end
     if expected_project_call
       project_calls = parsed.parses.values.flat_map do |parse_result|
@@ -328,6 +354,19 @@ describe "native macro admission boundary" do
       {% end %}
 
       42
+      CRYSTAL
+  end
+
+  it "refuses an enum containing only direct macro forms before native publication" do
+    project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "enum-direct-macro-forms", nil, expected_enum_macro_count: 6)
+      enum TemplateOnly
+        {% 1 %}
+        {{ 2 }}
+        {% if true %}HiddenIf = 3{% end %}
+        {% unless false %}HiddenUnless = 4{% end %}
+        {% for item in items %}HiddenFor = item{% end %}
+        {% begin %}HiddenBegin = 5{% end %}
+      end
       CRYSTAL
   end
 
