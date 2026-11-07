@@ -302,6 +302,7 @@ module AdamasV2
         SyntaxNodeKind::ProcLiteralBody,
         SyntaxNodeKind::MethodDef,
         SyntaxNodeKind::FunctionDef,
+        SyntaxNodeKind::LibDef,
         SyntaxNodeKind::ClassDef,
         SyntaxNodeKind::ModuleDef,
         SyntaxNodeKind::EnumDef,

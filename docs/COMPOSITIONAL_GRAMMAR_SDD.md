@@ -1232,10 +1232,50 @@ lowering, or V4/V5 wire support. See the [Pin probe](</opt/mldata_ssd/adamas-v2/
 Rollback parser, owner, binding, and regression changes together; refresh the
 capture after source or pinned-tool changes.
 
+## Common lib and bodyless FFI declarations
+
+**Implemented bounded syntax and source ownership; focused grammar and owner
+specs pass.** The tree has eight kinds: `LibDef[Path, LibBody]`,
+`LibBody[LibFunctionDecl...]`, and bodyless `LibFunctionDecl` with ordered
+optional `LibExternalName`, `LibFunctionParameters`, and `LibFunctionResult`
+children. Parameters preserve the actual `(...)` span; omitted and
+explicit-empty `()` remain distinct. Parameter children are typed
+`LibFunctionParameter` nodes followed by at most one `LibFunctionVarargs`
+leaf. Parameter names are syntax metadata, not runtime bindings; every
+parameter and result has one shared type child. External names preserve the
+mapped token/plain-string value and exact source span. No global node metadata
+or synthetic bodies, names, or result types are introduced.
+
+Reuse shared type parsing, including measured bare Proc-arrow forms in named
+parameter types and results (`A, B -> C`, `->`, and `-> Void`). An anonymous
+FFI parameter must parenthesize its Proc type; bare `A -> B` is syntax-invalid
+there. Placement is admitted at root and in the measured `module`, `class`,
+`if`, call-block, and standalone-Proc contexts. Declarations inside callable
+definitions and direct nesting inside `LibBody` are refused; only direct,
+bodyless `fun` members are admitted, with other member forms tree-free
+Unsupported.
+
+One per-tree source owner authenticates the exact `lib` path/body/`end` and
+ordered direct declarations; each `fun` validates its header and child roles.
+Owner-mutation specs reject detached declarations, hidden members, cross-Lib
+member swaps, and borrowed `end` spans. Keep `FunctionDef` ownership unchanged.
+FFI parameter names do not bind following locals. Call-site inventory treats
+`LibDef` as opaque Unknown; native lowering/consumer paths and frozen V4/V5
+wire projections reject it. No FFI ABI correctness or call execution is implied.
+
+The focused spec covers syntax shape, owner mutations, inventory opacity, and
+native/V4/V5 refusal. The 2026-11-06 unfiltered suite passed; a fresh parse-only
+capture preserved all 290 baseline `Complete` units. See the [current parser
+capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06) for census and raw
+receipts. The capture does not invoke `ProductCompiler` or `NativeSlice`;
+no `S1` exists. Roll back parser, type, owner, and spec changes together. See the [Pin AST
+probe](</opt/mldata_ssd/adamas-v2/common-lib-grammar-pin-20261027-01/attempt04/logs/stdout.raw>)
+and [focused spec](../spec/frontend/common_lib_grammar_spec.cr).
+
 ### Historical verification pointer
 
 Earlier attachment receipts are preserved in Git history. The current
-verification scope and receipts are in the [Bootstrap SDD current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26).
+verification scope and receipts are in the [Bootstrap SDD current capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06).
 
 ### Current empty typed-array value composition
 

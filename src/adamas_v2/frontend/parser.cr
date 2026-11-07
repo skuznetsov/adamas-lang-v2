@@ -42,6 +42,7 @@ module AdamasV2
     @macro_declarations : MacroDeclarationParser
     @method_parser : MethodParser
     @function_definition_parser : FunctionDefinitionParser
+    @lib_definitions : LibDefinitionParser
     @prefix_conditionals : PrefixConditionalParser
     @prefix_loops : PrefixLoopParser
     @control_flow : ControlFlowParser
@@ -65,6 +66,7 @@ module AdamasV2
         end
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
+      @lib_definitions = LibDefinitionParser.new(@session, @expressions, proc_body_statements)
       macro_templates = MacroTemplateParser.new(@session, @expressions, proc_body_statements)
       @expressions.macro_template_control_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
         macro_templates.parse_standalone_control(opening, context, expression_context)
@@ -268,6 +270,10 @@ module AdamasV2
 
       if token.kind.keyword? && token.value == "def"
         return @function_definition_parser.parse(token, context)
+      end
+
+      if token.kind.keyword? && token.value == "lib"
+        return @lib_definitions.parse(token, context)
       end
 
       if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")

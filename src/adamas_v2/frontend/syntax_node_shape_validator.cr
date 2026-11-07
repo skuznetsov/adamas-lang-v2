@@ -1,3 +1,5 @@
+require "set"
+
 module AdamasV2
   private class SyntaxNodeShapeValidator
     @nodes : Array(SyntaxNode)
@@ -28,6 +30,7 @@ module AdamasV2
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
       source_layout : SyntaxSourceLayout? = nil,
+      authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new,
     )
       @nodes = nodes
       layout = source_layout || SyntaxSourceLayout.new(revision)
@@ -47,7 +50,7 @@ module AdamasV2
       @exception_handler_validator = ExceptionHandlerShapeValidator.new(revision, layout)
       @yield_validator = YieldShapeValidator.new(revision, layout, nodes)
       @generic_application_validator = GenericApplicationShapeValidator.new(revision)
-      @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision)
+      @method_block_parameter_validator = MethodBlockParameterShapeValidator.new(revision, authorized_ffi_type_refs)
       @is_a_predicate_validator = IsAPredicateShapeValidator.new(revision, layout, nodes)
       @ternary_validator = TernaryShapeValidator.new(revision, layout, nodes)
       @empty_typed_hash_validator = EmptyTypedHashValidator.new(revision, layout, typed_literal_source_index)
@@ -72,7 +75,7 @@ module AdamasV2
         source_shape_validator,
         @prefix_loop_source_shape_validator
       )
-      @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout, nodes)
+      @declaration_validator = SyntaxNodeDeclarationValidator.new(revision, layout, nodes, authorized_ffi_type_refs)
       @callable_validator = SyntaxNodeCallableValidator.new(revision, layout, nodes)
     end
 
@@ -157,6 +160,12 @@ module AdamasV2
         # target/value split, and source ownership are validated by the
         # dedicated pre-shape validators; it is intentionally not an ordinary
         # expression kind.
+        nil
+      when SyntaxNodeKind::LibDef, SyntaxNodeKind::LibBody, SyntaxNodeKind::LibFunctionDecl,
+           SyntaxNodeKind::LibFunctionParameters, SyntaxNodeKind::LibFunctionParameter,
+           SyntaxNodeKind::LibFunctionVarargs, SyntaxNodeKind::LibFunctionResult, SyntaxNodeKind::LibExternalName
+        # Lib source/shape and exact FFI type-role ownership are authenticated
+        # once by LibSourceOwnershipValidator before this per-node pass.
         nil
       when SyntaxNodeKind::DiscardTarget
         unless input.children.empty? && facts.no_payload && facts.no_call_metadata &&

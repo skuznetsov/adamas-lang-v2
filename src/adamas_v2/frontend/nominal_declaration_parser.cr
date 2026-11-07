@@ -464,6 +464,8 @@ module AdamasV2
             declarations << parse_abstract_declaration(token, StatementContext::NominalBody, statements)
           elsif token.kind.keyword? && token.value.in?("private", "protected")
             declarations << parse_visibility_modifier(token, StatementContext::NominalBody, statements)
+          elsif token.kind.keyword? && token.value == "lib"
+            declarations << statements.call(StatementContext::NominalBody, StatementSlot::Disabled)
           else
             declarations << @members.parse_statement(token, statements, owner_kind)
           end

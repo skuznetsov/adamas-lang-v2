@@ -139,6 +139,14 @@ module AdamasV2
     TuplePattern
     WildcardPattern
     RegexLiteral
+    LibDef
+    LibBody
+    LibFunctionDecl
+    LibFunctionParameters
+    LibFunctionParameter
+    LibFunctionVarargs
+    LibFunctionResult
+    LibExternalName
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

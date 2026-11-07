@@ -770,7 +770,33 @@ describe "parenthesized nominal method headers" do
     result_type.value.should eq("self")
     method_header_text(result, result_type.span).should eq("self")
 
-    method_header_assert_unsupported("lib Lib\n  fun f(value : Int32) : self\nend\n")
+    lib_source = "lib Lib\n  fun f(value : Int32) : self\nend\n"
+    lib_result = method_header_result(lib_source)
+    lib_result.status.should eq(AdamasV2::ParseStatus::Complete), lib_result.issue.try(&.message)
+    lib_tree = lib_result.tree.not_nil!
+    library = lib_tree.nodes.find { |node| node.kind.to_s == "LibDef" }.not_nil!
+    lib_body = lib_tree.resolve(library.children.last)
+    lib_body.kind.to_s.should eq("LibBody")
+    lib_body.children.size.should eq(1)
+
+    lib_function = lib_tree.resolve(lib_body.children.first)
+    lib_function.kind.to_s.should eq("LibFunctionDecl")
+    lib_function.name.should eq("f")
+    lib_function.name_span.not_nil!.validate_for!(lib_result.revision)
+    method_header_text(lib_result, lib_function.name_span.not_nil!).should eq("f")
+
+    lib_result_type = lib_tree.resolve(lib_function.children.last)
+    lib_result_type.kind.to_s.should eq("LibFunctionResult")
+    method_header_text(lib_result, lib_result_type.span).should eq(": self")
+    lib_result_type.children.size.should eq(1)
+    lib_self = lib_tree.resolve(lib_result_type.children.first)
+    lib_self.kind.should eq(AdamasV2::SyntaxNodeKind::SelfType)
+    lib_self.value.should eq("self")
+    lib_self.span.validate_for!(lib_result.revision)
+    self_start = lib_source.rindex("self").not_nil!.to_i64
+    lib_self.span.start_byte.should eq(self_start)
+    lib_self.span.end_byte.should eq(self_start + "self".bytesize)
+    method_header_text(lib_result, lib_self.span).should eq("self")
   end
 
   it "admits a module method with multiline parameters" do

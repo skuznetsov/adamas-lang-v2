@@ -115,12 +115,15 @@ module AdamasV2
         @root,
       )
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
+      authorized_ffi_type_refs = LibSourceOwnershipValidator.new(@revision, @nodes, @layout)
+        .validate_ownership!(parent_index)
       @shape_validator = SyntaxNodeShapeValidator.new(
         @revision,
         @nodes,
         call_block_source_shape_validator,
         @prefix_loop_source_shape_validator.not_nil!,
         source_layout: @layout,
+        authorized_ffi_type_refs: authorized_ffi_type_refs,
       )
       @nodes.each do |node|
         node_refs = node.children
@@ -179,7 +182,7 @@ module AdamasV2
       ).validate_ownership!(parent_index)
 
       MethodKeywordSeparatorOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
-      MethodBlockParameterOwnershipValidator.new(@nodes, @layout).validate_ownership!(parent_index)
+      MethodBlockParameterOwnershipValidator.new(@nodes, @layout, authorized_ffi_type_refs).validate_ownership!(parent_index)
       call_block_owner = CallBlockOwnerValidator.new(
         @revision,
         @nodes,
@@ -202,7 +205,7 @@ module AdamasV2
       validate_type_declaration_owners!(parent_index, nominal_body_source_owner_fact)
       ConstantAssignmentOwnershipValidator.new(@revision, @nodes).validate_ownership!(parent_index)
       NamedTypeArgumentOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
-      validate_recursive_type_child_ownership!(parent_index)
+      validate_recursive_type_child_ownership!(parent_index, authorized_ffi_type_refs)
       validate_call_block_parents!(parent_index)
       @shape_validator.not_nil!.validate_case_ownership!(parent_index)
       BreakNextSourceRoleValidator.new(@revision, @nodes, @layout).validate_ownership!(parent_index)
@@ -373,8 +376,10 @@ module AdamasV2
 
     private def validate_recursive_type_child_ownership!(
       parent_index : Array(Int32),
+      authorized_ffi_type_refs : Set(NodeRef),
     ) : Nil
       @nodes.each_with_index do |node, index|
+        next if authorized_ffi_type_refs.includes?(node.ref)
         if node.kind.self_type?
           unless valid_common_type_root_chain?(index, parent_index)
             raise ArgumentError.new("SelfType must occupy an authenticated common type child slot")

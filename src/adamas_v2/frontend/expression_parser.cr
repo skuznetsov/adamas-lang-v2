@@ -701,6 +701,26 @@ module AdamasV2
       )
     end
 
+    # FFI declarations share the ordinary type parser while enabling arrow
+    # Proc syntax only in the selected parameter or result slot.
+    def parse_lib_function_type(
+      description : String,
+      allow_bare_proc : Bool,
+      allow_grouped_proc : Bool,
+      comma_boundary : Proc(Bool),
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
+    ) : NodeRef
+      @types.parse_lib_function_type(
+        description,
+        allow_bare_proc,
+        allow_grouped_proc,
+        comma_boundary,
+        context,
+        expression_parse_context
+      )
+    end
+
     def parse_path_or_generic_target(
       description : String,
       context : StatementContext? = nil,

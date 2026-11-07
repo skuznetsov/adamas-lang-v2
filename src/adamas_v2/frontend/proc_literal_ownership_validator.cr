@@ -406,6 +406,10 @@ module AdamasV2
     private def valid_body_statement_tree?(root_ref : NodeRef) : Bool
       node = resolve_ref(root_ref)
       return false unless node
+      # LibDef is an opaque statement here. Its complete source and child-role
+      # ownership is validated by LibSourceOwnershipValidator before publication.
+      return true if node.kind.lib_def?
+
       if node.kind.assign?
         target_ref = node.children[0]?
         value_ref = node.children[1]?

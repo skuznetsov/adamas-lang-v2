@@ -1,11 +1,14 @@
+require "set"
+
 module AdamasV2
   # Authenticates the new method-formal nodes against their exact source
   # delimiters. Cross-node owner routes are checked separately below.
   private class MethodBlockParameterShapeValidator
     @revision : SourceRevision
     @layout : SyntaxSourceLayout
+    @authorized_ffi_type_refs : Set(NodeRef)
 
-    def initialize(@revision : SourceRevision)
+    def initialize(@revision : SourceRevision, @authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new)
       @layout = SyntaxSourceLayout.new(@revision)
     end
 
@@ -76,7 +79,7 @@ module AdamasV2
       arrow = node.header_span
       valid_output = true
       if output
-        valid_output = output.kind.common_type_root? || output.kind.wildcard_type?
+        valid_output = output.kind.common_type_root? || output.kind.wildcard_type? || ffi_type_ref?(output)
       end
       unless clean_metadata?(node, keep_header: true) && children.size.in?(1, 2) && inputs && inputs.kind.proc_type_inputs? &&
              valid_output && arrow && @layout.span_matches?(arrow, "->") &&
@@ -161,10 +164,14 @@ module AdamasV2
     end
 
     private def validate_inputs!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
-      unless clean_metadata?(node) && children.all? { |child| child.kind.common_type_root? } &&
+      unless clean_metadata?(node) && children.all? { |child| child.kind.common_type_root? || ffi_type_ref?(child) } &&
              (children.empty? ? node.span.start_byte == node.span.end_byte : node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte && valid_input_commas?(children))
         raise ArgumentError.new("ProcTypeInputs requires ordered common-type children")
       end
+    end
+
+    private def ffi_type_ref?(node : SyntaxNode) : Bool
+      @authorized_ffi_type_refs.includes?(node.ref)
     end
 
     private def valid_input_commas?(children : Array(SyntaxNode)) : Bool
@@ -217,7 +224,11 @@ module AdamasV2
   # their existing owner route, while typed receiver formals require a
   # source-authenticated direct-self nominal method owner.
   private class MethodBlockParameterOwnershipValidator
-    def initialize(@nodes : Array(SyntaxNode), @layout : SyntaxSourceLayout)
+    def initialize(
+      @nodes : Array(SyntaxNode),
+      @layout : SyntaxSourceLayout,
+      @authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new,
+    )
     end
 
     def validate_ownership!(parent_index : Array(Int32)) : Nil
@@ -238,16 +249,19 @@ module AdamasV2
             raise ArgumentError.new("MethodBlockParameter requires an authenticated nominal MethodDef owner")
           end
         when .proc_type?
+          next if @authorized_ffi_type_refs.includes?(node.ref)
           unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.method_block_parameter? &&
                  @nodes[parent_index_for_node].children.first? == node.ref
             raise ArgumentError.new("ProcType must be the sole child of MethodBlockParameter")
           end
         when .proc_type_inputs?
+          next if @authorized_ffi_type_refs.includes?(node.ref)
           unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.proc_type? &&
                  @nodes[parent_index_for_node].children.first? == node.ref
             raise ArgumentError.new("ProcTypeInputs must be the first child of ProcType")
           end
         when .wildcard_type?
+          next if @authorized_ffi_type_refs.includes?(node.ref)
           unless parent_index_for_node && parent_index_for_node >= 0
             raise ArgumentError.new("WildcardType must be the output child of a ProcType")
           end

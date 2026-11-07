@@ -950,7 +950,7 @@ module AdamasV2
       name = node.name
       name_span = node.name_span
       unless name && name_span && node.children.empty? && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
-             @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+             @layout.valid_identifier_spelling?(name) &&
              @layout.span_matches?(name_span, name) && @layout.span_matches?(node.span, name)
         raise ArgumentError.new("#{diagnostic_prefix}implicit Call name is not source-owned")
       end

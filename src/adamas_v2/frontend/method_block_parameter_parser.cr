@@ -5,9 +5,11 @@ module AdamasV2
     @session : ParseSession
     @expressions : ExpressionParser
     @layout : SyntaxSourceLayout
+    @bare_proc_types : BareProcTypeParser
 
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
       @layout = SyntaxSourceLayout.new(@session.revision)
+      @bare_proc_types = BareProcTypeParser.new(@session)
     end
 
     def parse!(ampersand : ParseToken) : Tuple(NodeRef, String?, NodeRef?)
@@ -85,79 +87,39 @@ module AdamasV2
         @session.unsupported(colon.span, "method block parameter annotation layout is outside the measured slice")
       end
 
-      current = token_after_gap!(colon.span.end_byte, "expected a Proc input type or '->' after method block parameter ':'", ParseIssueCode::ExpectedExpression)
-      input_refs = [] of NodeRef
-      if !current.kind.proc_arrow?
-        loop do
-          input = @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
-          input_refs << input
-          current = if input_refs.size == 1
-                      token_after_type_gap!(@session.span_for(input).end_byte, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
-                    else
-                      token_after_gap!(@session.span_for(input).end_byte, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
-                    end
-          break if current.kind.proc_arrow?
-          @session.unsupported(current.span, "method block Proc input continuation is outside the measured type slice") if unsupported_type_continuation?(current)
-          if input_refs.size == 1 && current.kind.right_paren?
-            restriction = input_refs.first
-            restriction_end = @session.span_for(restriction).end_byte
-            formal = @session.append(
-              SyntaxNodeKind::MethodBlockParameter,
-              @session.source_span(ampersand.span.start_byte, restriction_end),
-              name: name.try(&.value),
-              children: [restriction],
-              name_span: name.try(&.span),
-              header_span: ampersand.span
-            )
-            return {formal, name.try(&.value), restriction}
-          end
-          unless current.kind.comma?
-            @session.reject(current.span, ParseIssueCode::UnexpectedToken, "expected ',' or '->' after method block Proc input")
-          end
-          comma = current
-          @session.consume_item
-          current = token_after_gap!(comma.span.end_byte, "expected a Proc input after ','", ParseIssueCode::ExpectedExpression)
-          if input_refs.size == 1 && current.kind.right_paren?
-            @session.reject(current.span, ParseIssueCode::UnexpectedToken, "a typed method block parameter cannot have a trailing comma")
-          end
-          if current.kind.proc_arrow?
-            @session.reject(current.span, ParseIssueCode::ExpectedExpression, "expected a Proc input after ','")
-          end
-        end
-      end
-
-      arrow = current
-      unless arrow.kind.proc_arrow?
-        @session.reject(arrow.span, ParseIssueCode::UnexpectedToken, "expected '->' after method block Proc inputs")
-      end
-      @session.consume_item
-
-      @session.skip_horizontal_and_comments
-      following = @session.current_item
       output_ref : NodeRef? = nil
-      if following
-        token = following.as?(ParseToken)
-        if token && token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
-          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
-            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
-          end
-        elsif token && token.kind.underscore?
-          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
-            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
-          end
-          @session.consume_item
-          output_ref = @session.append(SyntaxNodeKind::WildcardType, token.span)
-        elsif following.as?(ParseTrivia).try(&.kind.newline?)
-          @session.unsupported(following.span, "multiline method block Proc syntax is outside the measured header layout")
-        else
-          unless token && gap_valid?(arrow.span.end_byte, token.span.start_byte)
-            @session.unsupported(following.span, "method block Proc output layout is outside the measured slice")
-          end
-          output_ref = @expressions.parse_type("method block Proc output", StatementContext::MethodBody)
-        end
-      else
-        @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block Proc type")
+      current = token_after_gap!(colon.span.end_byte, "expected a Proc input type or '->' after method block parameter ':'", ParseIssueCode::ExpectedExpression)
+      first_input = if current.kind.proc_arrow?
+                      nil
+                    else
+                      @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
+                    end
+      proc_result = @bare_proc_types.parse(
+        first_input,
+        -> { false },
+        ->(input : NodeRef, count : Int32) { proc_input_delimiter(input, count) },
+        ->(comma_end : Int64, count : Int32) { proc_input_after_comma(comma_end, count) },
+        ->(arrow : ParseToken) do
+          output_ref = parse_proc_output(arrow)
+        end,
+        "expected ',' or '->' after method block Proc input"
+      )
+
+      unless proc_result.proc_type?
+        restriction = proc_result.type_ref
+        restriction_end = @session.span_for(restriction).end_byte
+        formal = @session.append(
+          SyntaxNodeKind::MethodBlockParameter,
+          @session.source_span(ampersand.span.start_byte, restriction_end),
+          name: name.try(&.value),
+          children: [restriction],
+          name_span: name.try(&.span),
+          header_span: ampersand.span
+        )
+        return {formal, name.try(&.value), restriction}
       end
+
+      proc_type = proc_result.type_ref
 
       if output_ref
         output_end = @session.span_for(output_ref.not_nil!).end_byte
@@ -181,22 +143,7 @@ module AdamasV2
         end
       end
 
-      inputs_start = input_refs.first?.try { |ref| @session.span_for(ref).start_byte } || arrow.span.start_byte
-      inputs_end = input_refs.last?.try { |ref| @session.span_for(ref).end_byte } || arrow.span.start_byte
-      inputs = @session.append(
-        SyntaxNodeKind::ProcTypeInputs,
-        @session.source_span(inputs_start, inputs_end),
-        children: input_refs
-      )
-      proc_end = output_ref.try { |ref| @session.span_for(ref).end_byte } || arrow.span.end_byte
-      proc_children = [inputs] of NodeRef
-      proc_children << output_ref.not_nil! if output_ref
-      proc_type = @session.append(
-        SyntaxNodeKind::ProcType,
-        @session.source_span(inputs_start, proc_end),
-        children: proc_children,
-        header_span: arrow.span
-      )
+      proc_end = @session.span_for(proc_type).end_byte
       formal = @session.append(
         SyntaxNodeKind::MethodBlockParameter,
         @session.source_span(ampersand.span.start_byte, proc_end),
@@ -206,6 +153,60 @@ module AdamasV2
         header_span: ampersand.span
       )
       {formal, name.try(&.value), proc_type}
+    end
+
+    private def proc_input_delimiter(input : NodeRef, count : Int32) : ParseToken
+      input_end = @session.span_for(input).end_byte
+      delimiter = if count == 1
+                    token_after_type_gap!(input_end, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
+                  else
+                    token_after_gap!(input_end, "expected ',' or '->' after method block Proc input", ParseIssueCode::ExpectedExpression)
+                  end
+      if unsupported_type_continuation?(delimiter)
+        @session.unsupported(delimiter.span, "method block Proc input continuation is outside the measured type slice")
+      end
+      delimiter
+    end
+
+    private def proc_input_after_comma(comma_end : Int64, count : Int32) : NodeRef
+      following = token_after_gap!(comma_end, "expected a Proc input after ','", ParseIssueCode::ExpectedExpression)
+      if following.kind.right_paren?
+        message = count == 1 ? "a typed method block parameter cannot have a trailing comma" : "expected a Proc input after ','"
+        @session.reject(following.span, ParseIssueCode::UnexpectedToken, message)
+      end
+      if following.kind.proc_arrow?
+        @session.reject(following.span, ParseIssueCode::ExpectedExpression, "expected a Proc input after ','")
+      end
+      @expressions.parse_type("method block Proc input", StatementContext::MethodBody)
+    end
+
+    private def parse_proc_output(arrow : ParseToken) : NodeRef?
+      @session.skip_horizontal_and_comments
+      following = @session.current_item
+      if following
+        token = following.as?(ParseToken)
+        if token && token.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
+          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
+            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
+          end
+          return nil
+        elsif token && token.kind.underscore?
+          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
+            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
+          end
+          @session.consume_item
+          return @session.append(SyntaxNodeKind::WildcardType, token.span)
+        elsif following.as?(ParseTrivia).try(&.kind.newline?)
+          @session.unsupported(following.span, "multiline method block Proc syntax is outside the measured header layout")
+        else
+          unless token && gap_valid?(arrow.span.end_byte, token.span.start_byte)
+            @session.unsupported(following.span, "method block Proc output layout is outside the measured slice")
+          end
+          return @expressions.parse_type("method block Proc output", StatementContext::MethodBody)
+        end
+      end
+
+      @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after method block Proc type")
     end
 
     private def token_after_gap!(start_byte : Int64, message : String, code : ParseIssueCode) : ParseToken

@@ -398,6 +398,9 @@ module AdamasV2
           when .macro_def?, .macro_template_begin?, .macro_template_if?, .macro_template_unless?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
+          when .lib_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
@@ -447,6 +450,9 @@ module AdamasV2
           case node.kind
           when .macro_def?, .macro_template_begin?, .macro_template_if?, .macro_template_unless?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnexpandedMacro, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
+          when .lib_def?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
@@ -674,6 +680,7 @@ module AdamasV2
         SyntaxNodeKind::ModuleDef,
         SyntaxNodeKind::ClassDef,
         SyntaxNodeKind::EnumDef,
+        SyntaxNodeKind::LibDef,
         SyntaxNodeKind::FunctionDef,
         SyntaxNodeKind::MethodDef,
         SyntaxNodeKind::AbstractMethodDef,
@@ -850,7 +857,15 @@ module AdamasV2
         SyntaxNodeKind::MacroTemplateForVariable,
         SyntaxNodeKind::MacroTemplateElse,
         SyntaxNodeKind::MacroExpression,
-        SyntaxNodeKind::MacroOutputExpression
+        SyntaxNodeKind::MacroOutputExpression,
+        SyntaxNodeKind::LibDef,
+        SyntaxNodeKind::LibBody,
+        SyntaxNodeKind::LibFunctionDecl,
+        SyntaxNodeKind::LibFunctionParameters,
+        SyntaxNodeKind::LibFunctionParameter,
+        SyntaxNodeKind::LibFunctionVarargs,
+        SyntaxNodeKind::LibFunctionResult,
+        SyntaxNodeKind::LibExternalName
       )
     end
 

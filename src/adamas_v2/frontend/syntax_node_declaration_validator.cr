@@ -1,6 +1,13 @@
+require "set"
+
 module AdamasV2
   private class SyntaxNodeDeclarationValidator
-    def initialize(@revision : SourceRevision, @layout : SyntaxSourceLayout, @nodes : Array(SyntaxNode))
+    def initialize(
+      @revision : SourceRevision,
+      @layout : SyntaxSourceLayout,
+      @nodes : Array(SyntaxNode),
+      @authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new,
+    )
     end
 
     def validate!(input : SyntaxNodeShapeInput, facts : SyntaxNodeShapeFacts) : Nil
@@ -29,33 +36,33 @@ module AdamasV2
         end
       when .union_type?
         unless no_payload && no_call_metadata && children.size >= 2 &&
-               children.all? { |child| child.kind.common_type_root? && !child.kind.union_type? } &&
+               children.all? { |child| type_child?(child) && !child.kind.union_type? } &&
                @layout.valid_union_type_layout?(children, node.span)
           raise ArgumentError.new("UnionType requires ordered non-Union arms and one exact single-pipe gap between each arm")
         end
       when .grouped_type?
         child = children.first?
-        unless no_payload && no_call_metadata && children.size == 1 && child && child.kind.common_type_root? &&
+        unless no_payload && no_call_metadata && children.size == 1 && child && type_child?(child) &&
                @layout.valid_grouped_type_layout?(child.span, node.span)
           raise ArgumentError.new("GroupedType requires one type child and exact source-owned parentheses")
         end
       when .tuple_type?
         unless no_payload && no_call_metadata && node.header_span.nil? && node.multi_assignment_layout.nil? &&
                node.block_parameters.empty? && node.external_parameter_name.nil? && !children.empty? &&
-               children.all?(&.kind.common_type_root?) && @layout.valid_tuple_type_layout?(node, children)
+               children.all? { |child| type_child?(child) } && @layout.valid_tuple_type_layout?(node, children)
           raise ArgumentError.new("TupleType requires ordered common type children and exact brace/comma source layout")
         end
       when .nilable_type?
         child = children.first?
         unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
-               child && child.kind.common_type_root? && !child.kind.union_type? &&
+               child && type_child?(child) && !child.kind.union_type? &&
                @layout.valid_nilable_type_layout?(child.span, node.span)
           raise ArgumentError.new("NilableType requires one type child and an exact horizontal-gap/question span")
         end
       when .pointer_type?
         child = children.first?
         unless children.size == 1 && no_payload && no_declaration_metadata && no_call_metadata &&
-               child && child.kind.common_type_root? && !child.kind.union_type? &&
+               child && type_child?(child) && !child.kind.union_type? &&
                @layout.valid_pointer_type_layout?(child.span, node.span)
           raise ArgumentError.new("PointerType requires one non-union type child and an exact authored asterisk suffix")
         end
@@ -65,7 +72,9 @@ module AdamasV2
         named_arguments = arguments ? arguments.select(&.kind.named_type_argument?) : [] of SyntaxNode
         positional_arguments = arguments ? arguments.reject(&.kind.named_type_argument?) : [] of SyntaxNode
         valid_arguments = if named_arguments.empty?
-                            arguments && arguments.all?(&.kind.generic_argument_root?)
+                            arguments && arguments.all? do |argument|
+                              argument.kind.generic_argument_root? || @authorized_ffi_type_refs.includes?(argument.ref)
+                            end
                           else
                             positional_arguments.empty? && named_arguments.map(&.name).all? { |name| !name.nil? } &&
                               named_arguments.map(&.name).uniq.size == named_arguments.size
@@ -210,6 +219,10 @@ module AdamasV2
       kind.common_type_root?
     end
 
+    private def type_child?(node : SyntaxNode) : Bool
+      node.kind.common_type_root? || @authorized_ffi_type_refs.includes?(node.ref)
+    end
+
     private def property_visibility_call?(node : SyntaxNode) : Bool
       node.kind.call? && node.name == "property" && node.call_form.try(&.nominal_property?) == true
     end
@@ -286,7 +299,8 @@ module AdamasV2
                                   SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::ExpressionsParen,
                                   SyntaxNodeKind::ProcLiteral, SyntaxNodeKind::MacroTemplateBegin,
                                   SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless,
-                                  SyntaxNodeKind::Not, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef)
+                                  SyntaxNodeKind::Not, SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef,
+                                  SyntaxNodeKind::LibDef)
           end
         end
       end
