@@ -493,6 +493,7 @@ module AdamasV2
       context : StatementContext,
     ) : Tuple(NodeRef, ParseToken)
       members = [] of NodeRef
+      previous_allows_adjacent = false
       loop do
         item = @session.current_item
         unless item
@@ -511,10 +512,17 @@ module AdamasV2
           if token.kind.keyword? && token.value == "require"
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "require is not allowed in an enum body")
           end
-          unless separated
+          unless separated || (!members.empty? && previous_allows_adjacent)
             @session.unsupported(token.span, "enum members require a statement separator")
           end
-          if token.kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroOutputOpen)
+          if token.kind.annotation_open?
+            members << @expressions.parse_annotation_application(
+              token,
+              context,
+              StatementSlot::Disabled,
+              statements
+            )
+          elsif token.kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroOutputOpen)
             macro_member = @expressions.parse_statement(
               context,
               statements,
@@ -558,7 +566,7 @@ module AdamasV2
                   end
                 end
                 value = @expressions.parse_enum_member_value(context, statements)
-                ensure_enum_value_terminator!
+                ensure_enum_member_terminator!
                 members << @session.append(
                   SyntaxNodeKind::EnumMember,
                   @session.source_span(token.span.start_byte, @session.span_for(value).end_byte),
@@ -568,15 +576,18 @@ module AdamasV2
                 )
               else
                 reject_separated_enum_assignment!
+                ensure_enum_member_terminator!
                 members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
               end
             else
               reject_separated_enum_assignment!
+              ensure_enum_member_terminator!
               members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
             end
           else
             @session.unsupported(token.span, "enum member syntax is outside the parser slice")
           end
+          previous_allows_adjacent = token.kind.annotation_open?
         else
           @session.unsupported(item.span, "enum member syntax is outside the parser slice")
         end
@@ -594,13 +605,13 @@ module AdamasV2
       @session.skip_horizontal_and_comments
     end
 
-    private def ensure_enum_value_terminator! : Nil
+    private def ensure_enum_member_terminator! : Nil
       @session.skip_horizontal_and_comments
       item = @session.current_item
       return unless token = item.as?(ParseToken)
       return if token.kind.semicolon? || (token.kind.keyword? && token.value == "end")
 
-      @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected an enum member separator after its value")
+      @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected an enum member separator")
     end
 
     private def reject_separated_enum_assignment! : Nil

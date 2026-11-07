@@ -113,6 +113,161 @@ describe "enum method-body grammar" do
     tree.nodes.select(&.kind.enum_member?).map(&.name).should eq(["Before", "After", "Before", "After"])
   end
 
+  it "keeps declaration annotations as source-owned EnumBody siblings" do
+    source = <<-CR
+      enum RootAnnotations
+        @[BeforeBare]
+        @[SecondBeforeBare]
+        Bare
+        @[BeforeValue]
+        Valued = 7
+        @[SameLineBare] InlineBare
+        @[SameLineFirst] @[SameLineSecond] InlineValue = 8
+        @[Orphan]
+      end
+
+      enum AdjacentAnnotations
+        @[BeforeMethod] def callback
+          2
+        end
+        @[AfterMethod]
+        AfterMethod = 3
+        {{ 4 }}
+        @[AfterMacro]
+        AfterMacro = 5
+      end
+
+      module NestedAnnotationOwner
+        enum NestedAnnotations
+          @[NestedTag]
+          NestedBare
+        end
+      end
+
+      lib LibAnnotationOwner
+        enum Options : UInt32
+          @[Deprecated("Removed from LibSSL.")]
+          REMOVED = 0
+        end
+      end
+    CR
+    result = enum_method_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    root_enum = tree.nodes.find do |node|
+      node.kind.enum_def? && enum_method_text(result, tree.resolve(node.children.first).span) == "RootAnnotations"
+    end.not_nil!
+    root_body = tree.resolve(root_enum.children.last)
+    root_body.kind.should eq(AdamasV2::SyntaxNodeKind::EnumBody)
+    root_children = root_body.children.map { |ref| tree.resolve(ref) }
+    root_children.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::Annotation,
+    ])
+    expected_texts = [
+      "@[BeforeBare]", "@[SecondBeforeBare]", "Bare", "@[BeforeValue]", "Valued = 7",
+      "@[SameLineBare]", "InlineBare", "@[SameLineFirst]", "@[SameLineSecond]",
+      "InlineValue = 8", "@[Orphan]",
+    ]
+    root_children.each_with_index do |child, index|
+      child.span.validate_for!(result.revision)
+      enum_method_text(result, child.span).should eq(expected_texts[index])
+    end
+    root_children.select(&.kind.annotation?).each do |annotation_node|
+      annotation_node.children.size.should eq(1)
+      tree.resolve(annotation_node.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    end
+
+    bare = root_children[2]
+    bare.name.should eq("Bare")
+    bare.children.should be_empty
+    valued = root_children[4]
+    valued.name.should eq("Valued")
+    valued.children.size.should eq(1)
+    valued_value = tree.resolve(valued.children.first)
+    valued_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    enum_method_text(result, valued_value.span).should eq("7")
+    inline_bare = root_children[6]
+    inline_bare.name.should eq("InlineBare")
+    inline_value = root_children[9]
+    inline_value.name.should eq("InlineValue")
+    tree.resolve(inline_value.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+
+    root_enum.end_span.should_not be_nil
+    root_enum.end_span.not_nil!.validate_for!(result.revision)
+    enum_method_text(result, root_enum.end_span.not_nil!).should eq("end")
+    root_enum.span.end_byte.should eq(root_enum.end_span.not_nil!.end_byte)
+    root_body.span.end_byte.should eq(root_children.last.span.end_byte)
+    root_body.span.end_byte.should be < root_enum.end_span.not_nil!.start_byte
+
+    adjacent_enum = tree.nodes.find do |node|
+      node.kind.enum_def? && enum_method_text(result, tree.resolve(node.children.first).span) == "AdjacentAnnotations"
+    end.not_nil!
+    adjacent_body = tree.resolve(adjacent_enum.children.last)
+    adjacent_children = adjacent_body.children.map { |ref| tree.resolve(ref) }
+    adjacent_children.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::MethodDef,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+      AdamasV2::SyntaxNodeKind::MacroOutputExpression,
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+    ])
+    adjacent_children.map { |child| enum_method_text(result, child.span) }.should eq([
+      "@[BeforeMethod]", "def callback\n      2\n    end", "@[AfterMethod]", "AfterMethod = 3",
+      "{{ 4 }}", "@[AfterMacro]", "AfterMacro = 5",
+    ])
+    callback_method = adjacent_children[1]
+    enum_method_assert_method_shape(result, callback_method, "callback")
+    after_method_annotation = adjacent_children[2]
+    callback_end = callback_method.end_span.not_nil!
+    enum_method_text(result, callback_end).should eq("end")
+    String.new(result.revision.bytes[callback_end.end_byte.to_i...after_method_annotation.span.start_byte.to_i]).should eq("\n    ")
+    macro_output = adjacent_children[4]
+    after_macro_annotation = adjacent_children[5]
+    String.new(result.revision.bytes[macro_output.span.end_byte.to_i...after_macro_annotation.span.start_byte.to_i]).should eq("\n    ")
+
+    nested_enum = tree.nodes.find do |node|
+      node.kind.enum_def? && enum_method_text(result, tree.resolve(node.children.first).span) == "NestedAnnotations"
+    end.not_nil!
+    nested_body = tree.resolve(nested_enum.children.last)
+    nested_children = nested_body.children.map { |ref| tree.resolve(ref) }
+    nested_children.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+    ])
+    nested_children.map { |child| enum_method_text(result, child.span) }.should eq(["@[NestedTag]", "NestedBare"])
+    enum_method_text(result, nested_enum.end_span.not_nil!).should eq("end")
+
+    lib_node = tree.nodes.find(&.kind.lib_def?).not_nil!
+    lib_enum = tree.nodes.find do |node|
+      node.kind.enum_def? && enum_method_text(result, tree.resolve(node.children.first).span) == "Options"
+    end.not_nil!
+    lib_body = tree.resolve(lib_enum.children.last)
+    lib_children = lib_body.children.map { |ref| tree.resolve(ref) }
+    lib_children.map(&.kind).should eq([
+      AdamasV2::SyntaxNodeKind::Annotation,
+      AdamasV2::SyntaxNodeKind::EnumMember,
+    ])
+    lib_children.map { |child| enum_method_text(result, child.span) }.should eq([
+      "@[Deprecated(\"Removed from LibSSL.\")]", "REMOVED = 0",
+    ])
+    tree.resolve(lib_node.children.last).children.should contain(lib_enum.ref)
+    enum_method_text(result, lib_enum.end_span.not_nil!).should eq("end")
+  end
+
   it "keeps multiple direct receiver-free methods under one ordered EnumBody" do
     source = "enum EmptyMethods\n  def first\n    1\n  end\n  def second\n    2\n  end\nend\n"
     result = enum_method_parse(source)
@@ -442,6 +597,11 @@ describe "enum method-body grammar" do
       {"malformed-method", "enum MalformedHeader\n  def broken(value : Int32\n    value\n  end\nend\n"},
       {"missing-method-and-enum-ends", "enum MissingEnd\n  def value\n    1\n  end\n"},
       {"enum-end-cannot-close-template", "enum TruncatedTemplate\n  {% if true %}\n    Hidden = 1\nend\n"},
+      {"enum-end-cannot-close-annotation", "enum TruncatedAnnotation\n  @[Tag\nend\n"},
+      {"missing-enum-end-after-orphan-annotation", "enum MissingAnnotationEnd\n  @[Orphan]\n"},
+      {"missing-separator-after-enum-member", "enum AdjacentMembers\n  A B\nend\n"},
+      {"missing-separator-before-enum-annotation", "enum AdjacentAnnotation\n  A @[Tag]\nend\n"},
+      {"macro-output-and-annotation-without-separator", "enum MacroAnnotationAdjacency\n  {{ 4 }} @[AfterMacro]\nend\n"},
       {"bare-equality", "enum BareEquality\n  Value = 1 == 2\nend\n"},
       {"bare-comparison", "enum BareComparison\n  Value = 1 < 2\nend\n"},
       {"bare-boolean", "enum BareBoolean\n  Value = true && false\nend\n"},

@@ -148,4 +148,30 @@ describe "pinned native core bindings" do
       result.as(AdamasV2::ProjectNativeCoreBindingsRejected).code.should eq("UnexpandedCompileTimeEffect")
     end
   end
+
+  it "refuses enum annotation effects while constructing core bindings" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-core-binding-enum-annotation") do |project|
+      File.write(File.join(project, "main.cr"), <<-CR)
+        enum AnnotatedCoreBinding
+          @[Deprecated("outside native closure")]
+          Ready = 1
+        end
+        CR
+
+      origins = core_origins(project)
+      tree = origins.origins.first.not_nil!.tree
+      enum_node = tree.nodes.find(&.kind.enum_def?).not_nil!
+      enum_body = tree.resolve(enum_node.children.last)
+      enum_body.kind.should eq(AdamasV2::SyntaxNodeKind::EnumBody)
+      enum_body.children.map { |ref| tree.resolve(ref).kind }.should eq([
+        AdamasV2::SyntaxNodeKind::Annotation,
+        AdamasV2::SyntaxNodeKind::EnumMember,
+      ])
+
+      inventory = core_inventory(origins)
+      result = AdamasV2::ProjectNativeCoreBindingSet.build(pinned_core_environment, inventory)
+      result.should be_a(AdamasV2::ProjectNativeCoreBindingsRejected)
+      result.as(AdamasV2::ProjectNativeCoreBindingsRejected).code.should eq("UnexpandedCompileTimeEffect")
+    end
+  end
 end

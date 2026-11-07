@@ -560,7 +560,7 @@ describe AdamasV2::Parser do
     error = expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(revision, arena, enum_ref, nodes)
     end
-    error.message.should eq("EnumBody requires ordered enum-member, receiver-free method, or shared macro children")
+    error.message.should eq("EnumBody requires ordered enum-member, annotation, receiver-free method, or shared macro children")
   end
 
   it "admits typed first-order definitions and explicit direct calls" do

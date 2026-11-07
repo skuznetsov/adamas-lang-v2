@@ -58,6 +58,12 @@ describe "annotation declaration inventory barrier" do
 
         annotation Hidden::Marker
         end
+
+        enum AnnotatedOptions
+          @[EnumMeta(enum_payload_call(3))]
+          Choice = 1
+        end
+        enum_followup_call()
       CR
       provider = AdamasV2::FileSourceProvider.new(
         project_root: workspace.root,
@@ -95,21 +101,23 @@ describe "annotation declaration inventory barrier" do
       tree = snapshot.tree_for(parsed.sources.root)
 
       annotation_calls = tree.nodes.select do |node|
-        node.kind.call? && node.name.try { |name| name.in?("positional_call", "named_value_call", "control_payload_call") } == true
+        node.kind.call? && node.name.try { |name| name.in?("positional_call", "named_value_call", "control_payload_call", "enum_payload_call") } == true
       end
-      annotation_calls.size.should eq(3)
-      tree.nodes.count(&.kind.annotation?).should eq(2)
+      annotation_calls.size.should eq(4)
+      tree.nodes.count(&.kind.annotation?).should eq(3)
 
       inventory.coverage_state.should eq(AdamasV2::ProjectDeclarationCoverageState::Partial)
       unknowns = inventory.unknowns
       unsupported = unknowns.select(&.reason.unsupported_declaration_syntax?)
-      unsupported.size.should eq(3)
+      unsupported.size.should eq(5)
       unknown_nodes = unsupported.map { |unknown| tree.resolve(unknown.node.source_ref.node_ref) }
-      unknown_nodes.count(&.kind.annotation?).should eq(2)
+      unknown_nodes.count(&.kind.annotation?).should eq(3)
       unknown_nodes.count(&.kind.annotation_def?).should eq(1)
+      unknown_nodes.count(&.kind.enum_member?).should eq(1)
 
-      inventory.events.map(&.name).should eq(["visible"])
-      inventory.call_sites.map(&.name).should eq(["ordinary_call"])
+      inventory.events.map(&.name).should eq(["visible", "AnnotatedOptions"])
+      inventory.call_sites.map(&.name).should eq(["ordinary_call", "enum_followup_call"])
+      inventory.call_sites.map(&.name).should_not contain("enum_payload_call")
     ensure
       workspace.remove
     end

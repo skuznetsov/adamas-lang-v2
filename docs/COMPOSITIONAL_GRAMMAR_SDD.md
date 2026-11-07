@@ -1440,6 +1440,19 @@ flattened into enum members. The control's closing `end` remains distinct from
 the enclosing `EnumDef` end. This adds syntax only and does not widen enum
 evaluation, native lowering, or frozen wire support.
 
+Enum annotation applications are likewise direct, source-owned `Annotation`
+siblings in `EnumBody` order. Consecutive and orphan annotations are retained;
+an annotation does not attach implicitly to the following member or method.
+The shared annotation parser owns the complete `@[...]` frame, so a missing
+`]` cannot borrow the enum's `end`; the enum still requires its own closing
+`end`. Pin permits same-line continuation after an annotation, including another
+annotation or a member, method, or macro; this does not attach the annotation
+to the following child. Bare and valued enum members still require a newline,
+semicolon, or the enum's closing `end`, and the existing method/macro separator
+policy remains unchanged. Enum header boundaries stay strict. Annotations
+remain opaque `UnsupportedDeclarationSyntax` for runtime inventories, with
+native consumers refusing their semantics.
+
 Rollback the Common Lib parser, source-owner validators, consumer refusals,
 regressions, and this contract update together. Refresh the parser capture
 after source or pinned-tool changes.

@@ -19,23 +19,24 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-The shared enum parser admits the six source-owned macro forms directly in
-`EnumBody`. The final focused set passed 122 examples; pinned Crystal accepted
-the root/Lib enum fixture and rejected a truncated control without borrowing
-the enum's `end`. Branch text remains unexpanded and does not synthesize enum
-members; native closure still refuses unexpanded macros.
+Six shared macro forms remain direct raw `EnumBody` children; branch text is
+unexpanded and native closure refuses it. Enum bodies also admit source-owned
+annotation applications as direct ordered `Annotation` siblings, without
+implicit attachment. Same-line continuation is allowed after an annotation
+only; enum-member terminators remain strict, and annotation/native effects
+remain opaque or refused. The final focused set passed 99 examples, and the
+pinned formatter passed.
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
-readiness `NotReady`: 313
-units, 298 `Complete`, 15 `Unsupported`, and zero `Rejected`; all 298 prior
-`Complete` units remain `Complete`. Before/after source maps are byte-identical
-at 3,145 rows. The first remaining diagnostic is pinned `src/openssl/lib_ssl.cr`
-at line 154, bytes `[4924, 4926)`: `@[` opens an unsupported enum-member
-annotation ([capture output](</opt/mldata_ssd/adamas-v2/enum-macro-20261107-01/final-02/capture/logs/stdout.raw>),
-SHA-256 `d04f6f22d281c7031404b2cbe0a1aa342c69f7cd79aa0b3c7e537e1f43b29c3b`).
-The final unfiltered suite passed 4,843 examples with zero failures, errors, or
-pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/enum-macro-20261107-01/final-02/suite/logs/stdout.raw>),
-SHA-256 `ed862cea27a4d2c7435c5e85cfea68b63c4a65439c4f508c8861dd5e720c3c75`).
+readiness `NotReady`: 313 units, 299 `Complete`, 14 `Unsupported`, and zero
+`Rejected`; all 298 prior `Complete` units remain `Complete`. The first
+remaining diagnostic is pinned `src/json/any.cr` at bytes `[4094, 4095)`. Our
+parser reports `bare method keyword-only separator must be followed by ','`
+([capture output](</opt/mldata_ssd/adamas-v2/enum-annotation-20261107-01/final-01/capture/logs/stdout.raw>),
+SHA-256 `445c47893779afd4f2c90873d3154f86b6df757212a9327070e24e4f39d7b7f4`).
+The final unfiltered suite passed 4,845 examples with zero failures, errors, or
+pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/enum-annotation-20261107-01/final-01/suite/logs/stdout.raw>),
+SHA-256 `6264a43dc6f919ed0bdc28e5fca14b71a0e83bab9ad3158cb2bf84a0d0469203`).
 This capture is parse-only and does not invoke `ProductCompiler` or
 `NativeSlice`; no Adamas-produced `S1`, `S2`, or `S3` exists.
 
