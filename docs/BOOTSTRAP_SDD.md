@@ -16,19 +16,21 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-26"></a>
 <a id="current-parser-capture-2026-10-27"></a>
 <a id="current-parser-capture-2026-11-06"></a>
-### Current parser capture, 2026-11-06
+<a id="current-parser-capture-2026-11-07"></a>
+### Current parser capture, 2026-11-07
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,808 examples with zero
-failures, errors, or pending examples (natural exit 0; 321.249 seconds; [raw
-suite output](</opt/mldata_ssd/adamas-v2/proc-common-expression-20261106-02/suite/logs/stdout.raw>)). The canonical parse-only capture is
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,811 examples with zero
+failures, errors, or pending examples (natural exit 0; 315.383 seconds; [raw
+suite output](</opt/mldata_ssd/adamas-v2/lib-alias-common-20261106-01/suite/logs/stdout.raw>)). The canonical parse-only capture is
 `Stable / Rejected / NotReady`: 310 units, 294 `Complete`, 16 `Unsupported`,
-and zero `Rejected` (natural exit 0; 72.954 seconds; [raw capture output](</opt/mldata_ssd/adamas-v2/proc-common-expression-20261106-02/capture/logs/stdout.raw>)). All 294 baseline `Complete` units remain `Complete` (293 byte-identical and one changed validator); no previously `Unsupported` unit became `Complete`. All 374 local and 85 pinned require edges are `Resolved`; all 16 diagnostics are untruncated ParseFailure diagnostics. Four source maps each contain 3,142 rows and match the live inventory SHA-256 `33cc81b2935a0a618ec5e8ed398f053143153e19226fb633c474946c1eb3eb86`.
+and zero `Rejected` (natural exit 0; 71.625 seconds; [raw capture output](</opt/mldata_ssd/adamas-v2/lib-alias-common-20261106-01/capture/logs/stdout.raw>), SHA-256 `ee966561d9b2b8acd8dc0a2a18e0b91c5393881ce9bae0f38eaf430d51e99b82`). All 294 baseline `Complete` units remain `Complete` (283 byte-identical and 11 changed production files); no previously `Unsupported` unit became `Complete`. All 374 local and 85 pinned require edges are `Resolved`; all 16 diagnostics are untruncated ParseFailure diagnostics. Four source maps each contain 3,142 rows and match live inventory SHA-256 `6d65b0618453241b3bede3fc4983c2831d5a9720a363dbe9787a4a2026483058`.
 
-The first remaining diagnostic is at
-`src/openssl/lib_crypto.cr` bytes `[2289, 2294)`: the `lib` member form is
-outside the current parser slice. The pinned Crystal compiler binary SHA-256
-remains `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`;
-the probe source SHA-256 remains
+The first remaining diagnostic is at `src/openssl/lib_crypto.cr` bytes
+`[2448, 2452)`, the `type X509 = Void*` declaration; the next is at
+`src/openssl/lib_ssl.cr` bytes `[2620, 2624)`, the `type SSLMethod = Void*`
+declaration. The pinned Crystal compiler binary SHA-256 remains
+`0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`; the
+probe source SHA-256 remains
 `fc2a5bc4a25e8ff897b234fbda99c4db3ccec96e858467b49df212225302d23e`. This
 parse census does not invoke `ProductCompiler` or `NativeSlice`. No `S1`
 exists.

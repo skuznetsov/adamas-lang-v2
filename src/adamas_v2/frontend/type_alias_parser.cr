@@ -1,7 +1,7 @@
 module AdamasV2
   # Parses the shared name/equal/type production independently of its owner.
-  # Root and nominal adapters decide whether the resulting TypeAlias has a
-  # representable source-authenticated owner.
+  # Root, nominal, and lib adapters decide whether the resulting TypeAlias
+  # has a representable source-authenticated owner.
   private class TypeAliasParser
     @session : ParseSession
     @expressions : ExpressionParser
@@ -26,7 +26,7 @@ module AdamasV2
       end
       @session.consume_item
       @session.skip_horizontal_space
-      value = @expressions.parse_type("type alias RHS", context)
+      value = @expressions.parse_type_alias_rhs("type alias RHS", context)
       value_node = @session.node_for(value)
 
       @session.append(

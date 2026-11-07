@@ -517,10 +517,12 @@ module AdamasV2
           valid_method_block_common_type_owner?(owner_index, parent_index)
       when .proc_type_inputs?
         common_type_root_child?(children, slot) &&
-          valid_method_block_proc_inputs_owner?(owner_index, parent_index)
+          (valid_method_block_proc_inputs_owner?(owner_index, parent_index) ||
+           valid_type_alias_proc_inputs_owner?(owner_index, parent_index))
       when .proc_type?
         children.size == 2 && slot == 1 && common_type_root_child?(children, slot) &&
-          valid_method_block_proc_type_owner?(owner_index, parent_index)
+          (valid_method_block_proc_type_owner?(owner_index, parent_index) ||
+           valid_type_alias_proc_type_owner?(owner_index, parent_index))
       when .type_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .typed_local_declaration?
@@ -571,6 +573,26 @@ module AdamasV2
       return false unless proc_type.kind.proc_type? && proc_type.children.first? == @nodes[inputs_index].ref
 
       valid_method_block_proc_type_owner?(proc_index, parent_index)
+    end
+
+    private def valid_type_alias_proc_inputs_owner?(inputs_index : Int32, parent_index : Array(Int32)) : Bool
+      proc_index = parent_index[inputs_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_type = @nodes[proc_index]
+      proc_type.kind.proc_type? && proc_type.children.first? == @nodes[inputs_index].ref &&
+        valid_type_alias_proc_type_owner?(proc_index, parent_index)
+    end
+
+    # TypeAliasOwnershipValidator has already proven that the TypeAlias is a
+    # source-authenticated declaration with this exact direct RHS child.
+    private def valid_type_alias_proc_type_owner?(proc_index : Int32, parent_index : Array(Int32)) : Bool
+      proc_type = @nodes[proc_index]?
+      return false unless proc_type && proc_type.kind.proc_type?
+      alias_index = parent_index[proc_index]?
+      return false unless alias_index && alias_index >= 0
+      type_alias = @nodes[alias_index]?
+      return false unless type_alias
+      type_alias.kind.type_alias? && type_alias.children.size == 2 && type_alias.children[1]? == proc_type.ref
     end
 
     private def valid_method_block_proc_type_owner?(proc_index : Int32, parent_index : Array(Int32)) : Bool

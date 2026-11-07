@@ -65,7 +65,8 @@ module AdamasV2
       parent = parent_node(index, parent_index)
       children = resolve_children(node)
       unless clean_metadata?(node) && parent && parent.kind.lib_def? && parent.children[1]? == node.ref &&
-             children.all?(&.kind.lib_function_decl?) && valid_body_members_span?(node, children)
+             children.all? { |child| child.kind.lib_function_decl? || child.kind.type_alias? } &&
+             valid_body_members_span?(node, children)
         raise ArgumentError.new("LibBody must be the ordered direct member list of one LibDef")
       end
     end
@@ -164,7 +165,7 @@ module AdamasV2
 
     private def valid_lib_body_layout?(path : SyntaxNode, body : SyntaxNode, ending : SourceSpan) : Bool
       members = resolve_children(body)
-      return false unless members.all?(&.kind.lib_function_decl?)
+      return false unless members.all? { |member| member.kind.lib_function_decl? || member.kind.type_alias? }
       return false unless @layout.complete_statement_separator_gap?(path.span.end_byte, members.first?.try(&.span.start_byte) || body.span.start_byte)
       return false unless body.span.start_byte <= body.span.end_byte && body.span.end_byte <= ending.start_byte
 

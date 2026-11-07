@@ -1254,43 +1254,48 @@ capture after source or pinned-tool changes.
 
 ## Common lib and bodyless FFI declarations
 
-**Implemented bounded syntax and source ownership; focused grammar and owner
-specs pass.** The tree has eight kinds: `LibDef[Path, LibBody]`,
-`LibBody[LibFunctionDecl...]`, and bodyless `LibFunctionDecl` with ordered
-optional `LibExternalName`, `LibFunctionParameters`, and `LibFunctionResult`
-children. Parameters preserve the actual `(...)` span; omitted and
-explicit-empty `()` remain distinct. Parameter children are typed
+**Bounded contract.** `LibDef[Path, LibBody]` owns only direct, source-ordered
+`TypeAlias` and bodyless `LibFunctionDecl` members. A function declaration has
+ordered optional `LibExternalName`, `LibFunctionParameters`, and
+`LibFunctionResult` children. Parameters preserve the actual `(...)` span;
+omitted and explicit-empty `()` remain distinct. Parameter children are typed
 `LibFunctionParameter` nodes followed by at most one `LibFunctionVarargs`
 leaf. Parameter names are syntax metadata, not runtime bindings; every
 parameter and result has one shared type child. External names preserve the
 mapped token/plain-string value and exact source span. No global node metadata
 or synthetic bodies, names, or result types are introduced.
 
-Reuse shared type parsing, including measured bare Proc-arrow forms in named
-parameter types and results (`A, B -> C`, `->`, and `-> Void`). An anonymous
-FFI parameter must parenthesize its Proc type; bare `A -> B` is syntax-invalid
-there. Placement is admitted at root and in the measured `module`, `class`,
-`if`, call-block, and standalone-Proc contexts. Declarations inside callable
-definitions and direct nesting inside `LibBody` are refused; only direct,
-bodyless `fun` members are admitted, with other member forms tree-free
-Unsupported.
+Alias RHS and FFI parameter/result slots reuse shared recursive type and
+Proc-arrow parsing. A direct alias `ProcType` uses the currently common
+recursive input and output types, with the same tree shape in root, nominal,
+and Lib owners. Alias lookup, expansion, and type resolution are not implied;
+alias wildcard outputs remain refused without a tree. An anonymous FFI
+parameter must parenthesize its Proc type; bare `A -> B` is syntax-invalid
+there.
+Placement is admitted at root and in the measured `module`, `class`, `if`,
+call-block, and standalone-Proc contexts. Declarations inside callable
+definitions remain refused. `LibBody` rejects visibility wrappers and every
+member kind other than a direct `TypeAlias` or bodyless `LibFunctionDecl`.
 
 One per-tree source owner authenticates the exact `lib` path/body/`end` and
-ordered direct declarations; each `fun` validates its header and child roles.
-Owner-mutation specs reject detached declarations, hidden members, cross-Lib
-member swaps, and borrowed `end` spans. Keep `FunctionDef` ownership unchanged.
-FFI parameter names do not bind following locals. Call-site inventory treats
+ordered direct members; each `fun` validates its header and child roles, while
+alias names and RHS types retain the shared `TypeAlias` source checks. Keep
+`FunctionDef` ownership unchanged. The strongest owner falsifier reattaches a
+source-owned alias through a borrowed body or wrong-role/visibility wrapper
+using public `SyntaxTree.new`, while preserving reachable source order. FFI
+parameter names do not bind following locals. Call-site inventory treats
 `LibDef` as opaque Unknown; native lowering/consumer paths and frozen V4/V5
-wire projections reject it. No FFI ABI correctness or call execution is implied.
+wire projections reject it. No alias resolution, FFI ABI correctness, or call
+execution is implied.
 
-The focused spec covers syntax shape, owner mutations, inventory opacity, and
-native/V4/V5 refusal. The 2026-11-06 unfiltered suite passed; a fresh parse-only
-capture preserved all 290 baseline `Complete` units. See the [current parser
-capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06) for census and raw
-receipts. The capture does not invoke `ProductCompiler` or `NativeSlice`;
-no `S1` exists. Roll back parser, type, owner, and spec changes together. See the [Pin AST
-probe](</opt/mldata_ssd/adamas-v2/common-lib-grammar-pin-20261027-01/attempt04/logs/stdout.raw>)
-and [focused spec](../spec/frontend/common_lib_grammar_spec.cr).
+Focused DoD: the existing [grammar spec](../spec/frontend/common_lib_grammar_spec.cr)
+asserts mixed function/alias source order, callback `ProcType` shape parity in
+root/module/Lib owners, and refusal of alias wildcard outputs without a tree.
+It also rejects direct type-role and source-matching visibility-wrapper
+forgeries through public `SyntaxTree.new`; existing Lib owner, inventory-
+Unknown, and native/V4/V5 refusal controls remain green. Current suite and
+capture results are in the
+[Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06).
 
 ### Historical verification pointer
 

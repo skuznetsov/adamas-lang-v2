@@ -250,9 +250,10 @@ module AdamasV2
           end
         when .proc_type?
           next if @authorized_ffi_type_refs.includes?(node.ref)
-          unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.method_block_parameter? &&
-                 @nodes[parent_index_for_node].children.first? == node.ref
-            raise ArgumentError.new("ProcType must be the sole child of MethodBlockParameter")
+          unless parent_index_for_node && parent_index_for_node >= 0 &&
+                 (valid_method_block_proc_type_parent?(node, parent_index_for_node) ||
+                  valid_type_alias_proc_type_parent?(node, parent_index_for_node))
+            raise ArgumentError.new("ProcType must be owned by MethodBlockParameter or a validated TypeAlias value slot")
           end
         when .proc_type_inputs?
           next if @authorized_ffi_type_refs.includes?(node.ref)
@@ -282,6 +283,19 @@ module AdamasV2
           end
         end
       end
+    end
+
+    private def valid_method_block_proc_type_parent?(node : SyntaxNode, parent_index : Int32) : Bool
+      parent = @nodes[parent_index]?
+      parent ? parent.kind.method_block_parameter? && parent.children.first? == node.ref : false
+    end
+
+    # TypeAliasOwnershipValidator runs earlier in SyntaxTreeValidator and
+    # authenticates the alias owner/source slot before this shared ProcType
+    # route can admit its direct value child.
+    private def valid_type_alias_proc_type_parent?(node : SyntaxNode, parent_index : Int32) : Bool
+      parent = @nodes[parent_index]?
+      parent ? parent.kind.type_alias? && parent.children.size == 2 && parent.children[1]? == node.ref : false
     end
 
     private def valid_typed_receiver_method_owner?(

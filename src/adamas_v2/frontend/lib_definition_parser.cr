@@ -7,6 +7,7 @@ module AdamasV2
     @bodies : StatementBodyParser
     @paths : PathParser
     @functions : LibFunctionParser
+    @type_aliases : TypeAliasParser
 
     def initialize(
       @session : ParseSession,
@@ -16,6 +17,7 @@ module AdamasV2
       @bodies = StatementBodyParser.new(@session)
       @paths = PathParser.new(@session)
       @functions = LibFunctionParser.new(@session, expressions)
+      @type_aliases = TypeAliasParser.new(@session, expressions)
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
@@ -78,6 +80,8 @@ module AdamasV2
         case token.value
         when "fun"
           return @functions.parse(token, context)
+        when "alias"
+          return @type_aliases.parse(token, context)
         when "lib"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "lib declarations cannot be nested directly inside a lib")
         end

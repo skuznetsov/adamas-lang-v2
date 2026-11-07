@@ -1,7 +1,7 @@
 module AdamasV2
   # Rechecks that each alias occupies a source-authenticated root declaration
-  # or direct module/class member slot. Visibility changes the member wrapper,
-  # not the TypeAlias declaration's own grammar or semantic identity.
+  # or direct module/class/lib member slot. Visibility changes the member
+  # wrapper, not the TypeAlias declaration's own grammar or semantic identity.
   private class TypeAliasOwnershipValidator
     def initialize(@revision : SourceRevision, @root : NodeRef, @nodes : Array(SyntaxNode))
       @layout = SyntaxSourceLayout.new(@revision)
@@ -43,8 +43,20 @@ module AdamasV2
         return
       end
 
+      if parent && parent.kind.lib_body?
+        body_index = parent.ref.index.to_i32
+        owner_index = parent_index[body_index]?
+        owner = owner_index && owner_index >= 0 ? @nodes[owner_index]? : nil
+        unless declaration.kind.type_alias? && parent.children.includes?(declaration.ref) &&
+               owner && owner.kind.lib_def? && owner.children.size == 2 && owner.children[1]? == parent.ref &&
+               source_authenticated_lib_owner?(owner, parent)
+          raise ArgumentError.new("TypeAlias must be a direct member of the source-authenticated final LibBody")
+        end
+        return
+      end
+
       unless parent && parent.kind.nominal_body? && parent.children.includes?(declaration.ref)
-        raise ArgumentError.new("TypeAlias must be a direct root or NominalBody declaration")
+        raise ArgumentError.new("TypeAlias must occupy a direct root, NominalBody, or LibBody declaration slot")
       end
 
       body_index = parent.ref.index.to_i32
@@ -75,6 +87,15 @@ module AdamasV2
                          false
                        end
       prefix_matches && @layout.keyword_matches_at?(ending.start_byte, "end")
+    end
+
+    private def source_authenticated_lib_owner?(owner : SyntaxNode, body : SyntaxNode) : Bool
+      ending = owner.end_span
+      return false unless ending && owner.children.size == 2 && owner.children[1]? == body.ref &&
+                          owner.span.start_byte < body.span.start_byte && body.span.end_byte <= ending.start_byte &&
+                          owner.span.end_byte == ending.end_byte
+      @layout.keyword_matches_at?(owner.span.start_byte, "lib") &&
+        @layout.keyword_matches_at?(ending.start_byte, "end")
     end
 
     private def source_authenticated_abstract_class_prefix?(owner : SyntaxNode, declaration_end : Int64) : Bool
@@ -134,7 +155,7 @@ module AdamasV2
 
     private def valid_alias_value?(node : SyntaxNode) : Bool
       return valid_path_node?(node) if node.kind.path?
-      node.kind.common_type_root?
+      node.kind.common_type_root? || node.kind.proc_type?
     end
 
     private def valid_path_node?(node : SyntaxNode) : Bool

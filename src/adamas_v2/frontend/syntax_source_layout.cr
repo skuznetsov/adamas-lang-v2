@@ -523,7 +523,8 @@ module AdamasV2
     end
 
     # TypeAlias is intentionally narrower than Crystal Alias syntax: one
-    # unqualified name Path, a common type value, and exact source roles.
+    # unqualified name Path, a shared type or direct ProcType value, and exact
+    # source roles.
     def valid_type_alias_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
       return false unless children.size == 2
       name, value = children
@@ -532,7 +533,7 @@ module AdamasV2
                           node.span.end_byte == value.span.end_byte &&
                           keyword_matches_at?(node.span.start_byte, "alias")
       return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1
-      return false unless value.kind.common_type_root?
+      return false unless value.kind.common_type_root? || value.kind.proc_type?
 
       keyword_end = node.span.start_byte + "alias".bytesize
       name_start = skip_horizontal_only(keyword_end, name.span.start_byte)

@@ -701,6 +701,21 @@ module AdamasV2
       )
     end
 
+    # Type aliases share the recursive type parser and its measured arrow
+    # Proc production regardless of whether the declaration is at the root,
+    # in a nominal body, or in a LibBody.
+    def parse_type_alias_rhs(
+      description : String,
+      context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
+    ) : NodeRef
+      @types.parse_type_alias_rhs(
+        description,
+        context || @statement_context,
+        expression_parse_context || @active_expression_parse_context || ExpressionParseContext.new
+      )
+    end
+
     # FFI declarations share the ordinary type parser while enabling arrow
     # Proc syntax only in the selected parameter or result slot.
     def parse_lib_function_type(

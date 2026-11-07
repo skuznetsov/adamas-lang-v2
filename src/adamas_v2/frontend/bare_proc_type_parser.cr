@@ -95,7 +95,7 @@ module AdamasV2
     end
   end
 
-  private struct LibProcTypePolicy
+  private struct ProcTypePolicy
     getter allow_bare_proc : Bool
     getter allow_grouped_proc : Bool
     getter comma_boundary : Proc(Bool)
@@ -103,16 +103,16 @@ module AdamasV2
     def initialize(@allow_bare_proc : Bool, @allow_grouped_proc : Bool, @comma_boundary : Proc(Bool))
     end
 
-    def grouped_child : LibProcTypePolicy
-      LibProcTypePolicy.new(true, true, -> { false })
+    def grouped_child : ProcTypePolicy
+      ProcTypePolicy.new(true, true, -> { false })
     end
 
-    def proc_input : LibProcTypePolicy
-      LibProcTypePolicy.new(false, @allow_grouped_proc, -> { false })
+    def proc_input : ProcTypePolicy
+      ProcTypePolicy.new(false, @allow_grouped_proc, -> { false })
     end
 
-    def proc_output : LibProcTypePolicy
-      LibProcTypePolicy.new(false, true, @comma_boundary)
+    def proc_output : ProcTypePolicy
+      ProcTypePolicy.new(false, @allow_grouped_proc, @comma_boundary)
     end
   end
 end

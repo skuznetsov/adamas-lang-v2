@@ -40,6 +40,23 @@ module AdamasV2
       end
     end
 
+    # TypeAlias RHSs share the ordinary recursive type atoms and the common
+    # BareProcType grammar. The alias owner is validated separately; this
+    # entry admits only a direct arrow ProcType with common-type inputs and
+    # an optional common-type output.
+    def parse_type_alias_rhs(
+      description : String,
+      context : StatementContext? = nil,
+      expression_parse_context : ExpressionParseContext? = nil,
+    ) : NodeRef
+      with_typeof_context(context, expression_parse_context) do
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          policy = ProcTypePolicy.new(true, false, -> { false })
+          parse_scoped(description, proc_type_policy: policy)
+        end
+      end
+    end
+
     # Expression-owned type prefixes may end at a logical-or operator and, when
     # the enclosing expression has a live ternary delimiter, at its colon.
     # Nested and annotation types continue to use the strict parse entry above.
@@ -63,8 +80,8 @@ module AdamasV2
     ) : NodeRef
       with_typeof_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          policy = LibProcTypePolicy.new(allow_bare_proc, allow_grouped_proc, comma_boundary)
-          parse_scoped(description, lib_proc_policy: policy)
+          policy = ProcTypePolicy.new(allow_bare_proc, allow_grouped_proc, comma_boundary)
+          parse_scoped(description, proc_type_policy: policy)
         end
       end
     end
@@ -163,18 +180,18 @@ module AdamasV2
       description : String,
       allow_expression_or : Bool = false,
       is_a_parenthesized : Bool? = nil,
-      lib_proc_policy : LibProcTypePolicy? = nil,
+      proc_type_policy : ProcTypePolicy? = nil,
     ) : NodeRef
       skip_scoped_type_trivia(is_a_parenthesized)
-      if lib_proc_policy && lib_proc_policy.allow_bare_proc
+      if proc_type_policy && proc_type_policy.allow_bare_proc
         if arrow = @session.current_token
           if arrow.kind.proc_arrow?
-            return parse_bare_proc_type(nil, description, lib_proc_policy).type_ref
+            return parse_bare_proc_type(nil, description, proc_type_policy).type_ref
           end
         end
       end
 
-      first = parse_suffixed(description, is_a_parenthesized, lib_proc_policy)
+      first = parse_suffixed(description, is_a_parenthesized, proc_type_policy)
       arms = [first]
 
       loop do
@@ -184,7 +201,7 @@ module AdamasV2
 
         @session.consume_item
         skip_union_continuation_trivia(is_a_parenthesized)
-        arms << parse_suffixed(description, is_a_parenthesized, lib_proc_policy)
+        arms << parse_suffixed(description, is_a_parenthesized, proc_type_policy)
       end
 
       if suffix = @session.current_token
@@ -206,9 +223,9 @@ module AdamasV2
                      children: arms
                    )
                  end
-      return type_ref unless lib_proc_policy && lib_proc_policy.allow_bare_proc
+      return type_ref unless proc_type_policy && proc_type_policy.allow_bare_proc
 
-      parse_bare_proc_type(type_ref, description, lib_proc_policy).type_ref
+      parse_bare_proc_type(type_ref, description, proc_type_policy).type_ref
     end
 
     # A union arm may continue after its pipe. Newlines are admitted only on
@@ -227,9 +244,9 @@ module AdamasV2
     private def parse_suffixed(
       description : String,
       is_a_parenthesized : Bool? = nil,
-      lib_proc_policy : LibProcTypePolicy? = nil,
+      proc_type_policy : ProcTypePolicy? = nil,
     ) : NodeRef
-      node = parse_atom(description, is_a_parenthesized, lib_proc_policy)
+      node = parse_atom(description, is_a_parenthesized, proc_type_policy)
       loop do
         suffix = @session.current_token
         break unless suffix && (suffix.kind.question? || suffix.kind.star?)
@@ -250,7 +267,7 @@ module AdamasV2
     private def parse_atom(
       description : String,
       is_a_parenthesized : Bool? = nil,
-      lib_proc_policy : LibProcTypePolicy? = nil,
+      proc_type_policy : ProcTypePolicy? = nil,
     ) : NodeRef
       if atom = @session.current_token
         if typeof_keyword?(atom)
@@ -271,7 +288,7 @@ module AdamasV2
       atom = @session.current_token
       if atom && atom.kind.left_paren?
         return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          parse_group(atom, is_a_parenthesized, lib_proc_policy)
+          parse_group(atom, is_a_parenthesized, proc_type_policy)
         end
       end
 
@@ -406,7 +423,7 @@ module AdamasV2
     private def parse_bare_proc_type(
       first_input : NodeRef?,
       description : String,
-      policy : LibProcTypePolicy,
+      policy : ProcTypePolicy,
     ) : BareProcTypeResult
       @bare_proc_types.parse(
         first_input,
@@ -432,7 +449,7 @@ module AdamasV2
       end
     end
 
-    private def proc_input_after_comma(description : String, policy : LibProcTypePolicy) : NodeRef
+    private def proc_input_after_comma(description : String, policy : ProcTypePolicy) : NodeRef
       skip_scoped_type_trivia(nil)
       item = @session.current_item
       following = item.as?(ParseToken)
@@ -443,10 +460,10 @@ module AdamasV2
       if following.kind.proc_arrow? || following.kind.right_paren?
         @session.reject(following.span, ParseIssueCode::ExpectedExpression, "expected a Proc input after ','")
       end
-      parse_scoped(description, lib_proc_policy: policy.proc_input)
+      parse_scoped(description, proc_type_policy: policy.proc_input)
     end
 
-    private def parse_proc_output(description : String, policy : LibProcTypePolicy) : NodeRef?
+    private def parse_proc_output(description : String, policy : ProcTypePolicy) : NodeRef?
       skip_scoped_type_trivia(nil)
       item = @session.current_item
       token = item.as?(ParseToken)
@@ -454,23 +471,23 @@ module AdamasV2
       return nil if token.kind.right_paren?
       return nil if token.kind.comma? && policy.comma_boundary.call
 
-      parse_scoped(description, lib_proc_policy: policy.proc_output)
+      parse_scoped(description, proc_type_policy: policy.proc_output)
     end
 
     private def parse_group(
       opener : ParseToken,
       is_a_parenthesized : Bool? = nil,
-      lib_proc_policy : LibProcTypePolicy? = nil,
+      proc_type_policy : ProcTypePolicy? = nil,
     ) : NodeRef
       @session.with_nesting(opener.span, "grouped type") do
         @session.consume_item
-        grouped_policy = if policy = lib_proc_policy
+        grouped_policy = if policy = proc_type_policy
                            policy.allow_grouped_proc ? policy.grouped_child : nil
                          end
         child = parse_scoped(
           "grouped type",
           is_a_parenthesized: delimited_type_trivia_policy(is_a_parenthesized),
-          lib_proc_policy: grouped_policy
+          proc_type_policy: grouped_policy
         )
         closing = @session.current_token
         unless closing && closing.kind.right_paren?

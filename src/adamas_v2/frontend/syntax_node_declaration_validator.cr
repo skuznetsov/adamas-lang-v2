@@ -169,7 +169,8 @@ module AdamasV2
         end
       when .type_alias?
         unless no_payload && no_call_metadata && children.size == 2 &&
-               children.first.kind.path? && type_node?(children.last.kind) &&
+               children.first.kind.path? &&
+               (type_node?(children.last.kind) || children.last.kind.proc_type?) &&
                @layout.valid_type_alias_layout?(node, children)
           raise ArgumentError.new("TypeAlias requires [one unqualified name Path, recursive type value] and exact source layout")
         end

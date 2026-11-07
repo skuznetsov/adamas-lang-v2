@@ -425,7 +425,7 @@ describe "direct ModuleDef type-alias syntax" do
     end
   end
 
-  it "refuses mutated equals delimiters and proc-arrow RHS source" do
+  it "refuses mutated equals delimiters and admits the measured proc-arrow RHS" do
     donor = "module AliasOwner\n  alias Local = Path\nend\n"
     {
       {"double_equals", "== "},
@@ -439,7 +439,39 @@ describe "direct ModuleDef type-alias syntax" do
 
     proc_rhs = donor.sub(" = Path", " = Int32 -> String")
     proc_rhs.should_not eq(donor)
-    module_alias_syntax_expect_denied(proc_rhs, "mutated_proc_arrow_rhs")
+    result = module_alias_syntax_result(proc_rhs, "measured_proc_arrow_rhs")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    aliases = tree.nodes.select { |node| node.kind.type_alias? }
+    aliases.size.should eq(1)
+    declaration = aliases.first
+    module_alias_syntax_assert_span(tree, proc_rhs, declaration, "alias Local = Int32 -> String", "proc_arrow_declaration")
+    declaration.children.size.should eq(2)
+    module_alias_syntax_assert_path(tree, proc_rhs, declaration.children.first, "Local", "proc_arrow_name")
+
+    rhs = tree.resolve(declaration.children.last)
+    rhs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+    module_alias_syntax_assert_span(tree, proc_rhs, rhs, "Int32 -> String", "proc_arrow_rhs")
+    rhs.children.size.should eq(2)
+    inputs = tree.resolve(rhs.children.first)
+    inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+    inputs.children.size.should eq(1)
+    module_alias_syntax_assert_path(tree, proc_rhs, inputs.children.first, "Int32", "proc_arrow_input")
+    module_alias_syntax_assert_path(tree, proc_rhs, rhs.children.last, "String", "proc_arrow_output")
+    rhs.header_span.should_not be_nil
+    arrow_span = rhs.header_span.not_nil!
+    arrow_start = proc_rhs.index("->").not_nil!.to_i64
+    arrow_span.start_byte.should eq(arrow_start)
+    arrow_span.end_byte.should eq(arrow_start + "->".bytesize.to_i64)
+    String.new(tree.revision.bytes[arrow_span.start_byte.to_i...arrow_span.end_byte.to_i]).should eq("->")
+
+    owner = tree.resolve(tree.root)
+    owner.kind.should eq(AdamasV2::SyntaxNodeKind::ModuleDef)
+    body = tree.resolve(owner.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NominalBody)
+    body.children.should eq([declaration.ref])
   end
 
   it "rejects same-width forged equals-to-match source geometry in the TypeAlias layout guard" do
