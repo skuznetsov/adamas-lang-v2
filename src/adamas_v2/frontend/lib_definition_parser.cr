@@ -6,6 +6,7 @@ module AdamasV2
     @session : ParseSession
     @bodies : StatementBodyParser
     @paths : PathParser
+    @expressions : ExpressionParser
     @functions : LibFunctionParser
     @type_aliases : TypeAliasParser
     @type_defs : LibTypeDefParser
@@ -19,6 +20,7 @@ module AdamasV2
       @nominal_parser : NominalDeclarationParser,
       @statements : StatementContinuation,
     )
+      @expressions = expressions
       @bodies = StatementBodyParser.new(@session)
       @paths = PathParser.new(@session)
       @functions = LibFunctionParser.new(@session, expressions)
@@ -49,7 +51,8 @@ module AdamasV2
           member_parser,
           "lib",
           context,
-          StatementSlot::Disabled
+          StatementSlot::Disabled,
+          allow_adjacent_statements: true
         )
 
         ending = current_end!
@@ -96,6 +99,15 @@ module AdamasV2
         when "lib"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "lib declarations cannot be nested directly inside a lib")
         end
+      end
+
+      if token.kind.annotation_open?
+        return @expressions.parse_annotation_application(
+          token,
+          context,
+          StatementSlot::Disabled,
+          @statements
+        )
       end
 
       if token.kind.constant?

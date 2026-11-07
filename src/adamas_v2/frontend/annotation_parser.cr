@@ -26,30 +26,32 @@ module AdamasV2
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected an annotation opener")
       end
 
-      @session.consume_item
-      @session.with_nesting(opening.span, "annotation application") do
-        path = @paths.parse("annotation")
-        arguments = [] of NodeRef
-        @session.skip_horizontal_and_comments
-        if argument_open = @session.current_token
-          if argument_open.kind.left_paren?
-            parsed = @parse_arguments.call(argument_open, context, expression_context)
-            arguments.concat(parsed[0])
-          end
-        end
-
-        @session.skip_horizontal_and_comments
-        closing = @session.current_token
-        unless closing && closing.kind.right_bracket?
-          item = @session.current_item
-          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ']' to close annotation")
-        end
+      @session.with_scan_decision(LexScanDecision::EmptyTypedHash) do
         @session.consume_item
-        @session.append(
-          SyntaxNodeKind::Annotation,
-          @session.source_span(opening.span.start_byte, closing.span.end_byte),
-          children: [path] + arguments
-        )
+        @session.with_nesting(opening.span, "annotation application") do
+          path = @paths.parse("annotation")
+          arguments = [] of NodeRef
+          @session.skip_horizontal_and_comments
+          if argument_open = @session.current_token
+            if argument_open.kind.left_paren?
+              parsed = @parse_arguments.call(argument_open, context, expression_context)
+              arguments.concat(parsed[0])
+            end
+          end
+
+          @session.skip_horizontal_and_comments
+          closing = @session.current_token
+          unless closing && closing.kind.right_bracket?
+            item = @session.current_item
+            @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ']' to close annotation")
+          end
+          @session.consume_item
+          @session.append(
+            SyntaxNodeKind::Annotation,
+            @session.source_span(opening.span.start_byte, closing.span.end_byte),
+            children: [path] + arguments
+          )
+        end
       end
     end
 

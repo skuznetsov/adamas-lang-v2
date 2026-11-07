@@ -1017,7 +1017,7 @@ describe "common lib and FFI grammar" do
   end
 
   it "keeps lib declarations opaque to call-site inventory" do
-    source = "lib Shapes\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
+    source = "lib Shapes\n  @[Meta::Tag(hidden_call(), mode: true)]\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
     snapshot, inventory = common_lib_project_inventory(source, "opaque-lib-inventory")
 
     lib_unknown = inventory.unknowns.find do |unknown|
@@ -1137,6 +1137,114 @@ describe "common lib and FFI grammar" do
     crlf_value = crlf_tree.resolve(crlf_member.children.first)
     crlf_value.kind.to_s.should eq("NumberLiteral")
     common_lib_text(crlf_result, crlf_value.span).should eq("0x0400")
+  end
+
+  it "keeps shared annotation applications as ordered direct LibBody members" do
+    source = "lib AnnotatedLibrary\n  @[Meta::Flags(flag_value() { 1 }, width: 2)]\n  enum VerifyMode\n    Read\n  end\n  @[::Meta::Tag]\n  type Handle = Void*\nend\n"
+    result = common_lib_parse(source, "lib-annotation-members")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    next unless result.status.complete?
+
+    tree = result.tree.not_nil!
+    lib_body = common_lib_nodes(tree, "LibBody").first
+    members = lib_body.children.map { |reference| tree.resolve(reference) }
+    members.map(&.kind.to_s).should eq(["Annotation", "EnumDef", "Annotation", "LibTypeDef"])
+    members.map { |member| common_lib_text(result, member.span) }.should eq([
+      "@[Meta::Flags(flag_value() { 1 }, width: 2)]",
+      "enum VerifyMode\n    Read\n  end",
+      "@[::Meta::Tag]",
+      "type Handle = Void*",
+    ])
+
+    qualified_annotation = members.first
+    annotation_children = qualified_annotation.children.map { |reference| tree.resolve(reference) }
+    annotation_children.size.should eq(3)
+    annotation_children[0].kind.to_s.should eq("Path")
+    annotation_children[0].path_is_absolute.should be_false
+    common_lib_text(result, annotation_children[0].span).should eq("Meta::Flags")
+    annotation_children[1].kind.to_s.should eq("CallWithBlock")
+    flag_call = tree.resolve(annotation_children[1].children.first)
+    flag_call.kind.to_s.should eq("Call")
+    flag_call.name.should eq("flag_value")
+    annotation_children[2].kind.to_s.should eq("NamedArgument")
+    annotation_children[2].name.should eq("width")
+    width_value = tree.resolve(annotation_children[2].children.first)
+    width_value.kind.to_s.should eq("NumberLiteral")
+    common_lib_text(result, width_value.span).should eq("2")
+
+    global_annotation = members[2]
+    global_children = global_annotation.children.map { |reference| tree.resolve(reference) }
+    global_children.size.should eq(1)
+    global_children.first.kind.to_s.should eq("Path")
+    global_children.first.path_is_absolute.should be_true
+    common_lib_text(result, global_children.first.span).should eq("::Meta::Tag")
+
+    order_error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, "lib-annotation-sibling-order") do |node|
+        if node.ref == lib_body.ref
+          common_lib_copy_node(
+            node,
+            children: [lib_body.children[1], lib_body.children[0], lib_body.children[2], lib_body.children[3]]
+          )
+        else
+          node
+        end
+      end
+    end
+    order_error.message.should eq("syntax child spans must be ordered and non-overlapping")
+
+    layout_cases = [
+      {
+        "same-line-spaced-repeated",
+        "lib TightSpaced\n  @[A] @[B] enum Mode\n    Read\n  end\nend\n",
+        ["Annotation", "Annotation", "EnumDef"],
+      },
+      {
+        "same-line-tight-repeated",
+        "lib TightAdjacent\n  @[A]@[B]enum Mode\n    Read\n  end\nend\n",
+        ["Annotation", "Annotation", "EnumDef"],
+      },
+      {
+        "same-line-do-block-annotation",
+        "lib L\n  @[Attr(factory() do\n    1\n  end)] enum E\n    A\n  end\nend\n",
+        ["Annotation", "EnumDef"],
+      },
+      {
+        "same-line-alias-adjacency",
+        "lib AliasBoundary\n  alias A = Int32 alias B = Bool\nend\n",
+        ["TypeAlias", "TypeAlias"],
+      },
+      {
+        "annotation-directly-before-end",
+        "lib TightEnd\n  @[A]end\n",
+        ["Annotation"],
+      },
+    ]
+    layout_cases.each do |(label, layout_source, expected_member_kinds)|
+      layout_result = common_lib_parse(layout_source, "lib-annotation-#{label}")
+      layout_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{layout_result.issue.try(&.message)}"
+      next unless layout_result.status.complete?
+      layout_tree = layout_result.tree.not_nil!
+      layout_body = common_lib_nodes(layout_tree, "LibBody").first
+      layout_members = layout_body.children.map { |reference| layout_tree.resolve(reference) }
+      layout_members.map(&.kind.to_s).should eq(expected_member_kinds), label
+      if label == "same-line-do-block-annotation"
+        annotation_arguments = layout_members.first.children.map { |reference| layout_tree.resolve(reference) }
+        annotation_arguments[1].kind.to_s.should eq("CallWithBlock")
+      end
+      if label == "same-line-alias-adjacency"
+        layout_members.map { |member| common_lib_text(layout_result, member.span) }.should eq([
+          "alias A = Int32",
+          "alias B = Bool",
+        ])
+        layout_members.map do |member|
+          member.children.size.should eq(2)
+          name = layout_tree.resolve(member.children.first)
+          name.kind.to_s.should eq("Path")
+          common_lib_text(layout_result, name.span)
+        end.should eq(["A", "B"])
+      end
+    end
   end
 
   it "rejects a source-shaped comparison graft outside the enum initializer tier" do

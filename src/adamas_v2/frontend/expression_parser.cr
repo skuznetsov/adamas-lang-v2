@@ -175,27 +175,42 @@ module AdamasV2
       end
     end
 
+    # Lib bodies admit annotation applications as direct members. Keep this
+    # entry on the same invocation, lexer, and expression-context path used by
+    # ordinary annotation atoms, without parsing a trailing postfix expression.
+    def parse_annotation_application(
+      opening : ParseToken,
+      context : StatementContext,
+      statement_slot : StatementSlot?,
+      statements : StatementContinuation,
+    ) : NodeRef
+      body_context = value_call_block_body_context(context)
+      expression_parse_context = call_block_expression_context(
+        ExpressionParseContext.new,
+        statements,
+        true,
+        body_context
+      )
+      with_expression_invocation(context, statement_slot, expression_parse_context) do
+        @session.with_brace_call_block_tokens do
+          @session.with_empty_typed_hash_preflight do
+            @annotations.parse_application(opening, context, expression_parse_context)
+          end
+        end
+      end
+    end
+
     # Enum values use Crystal's logical-or parser entry, which is the bitwise
     # `|`/`^` tier. This keeps the surrounding expression parser and binding
     # environment active while leaving comparisons, ranges, ternaries, and
     # assignments for the enum member owner to reject as trailing syntax.
     def parse_enum_member_value(context : StatementContext, statements : StatementContinuation) : NodeRef
-      call_block_body_context = if context.method_body?
-                                  context
-                                elsif context.function_body?
-                                  context
-                                else
-                                  StatementContext::ControlBody
-                                end
-      expression_parse_context = ExpressionParseContext.new.with_call_block_attachment(
-        ->(node : NodeRef, attachment_context : ExpressionParseContext) do
-          attach_call_block(
-            node,
-            attachment_context.statement_continuation_or(statements),
-            true,
-            call_block_body_context
-          )
-        end
+      call_block_body_context = value_call_block_body_context(context)
+      expression_parse_context = call_block_expression_context(
+        ExpressionParseContext.new,
+        statements,
+        true,
+        call_block_body_context
       )
       with_expression_invocation(context, nil, expression_parse_context) do
         @session.with_brace_call_block_tokens do
@@ -566,20 +581,12 @@ module AdamasV2
           end
         end
       end
-      expression_parse_context = if body_context
-                                   base_expression_context.with_call_block_attachment(
-                                     ->(node : NodeRef, attachment_context : ExpressionParseContext) do
-                                       attach_call_block(
-                                         node,
-                                         attachment_context.statement_continuation_or(statements),
-                                         allow_call_block,
-                                         body_context
-                                       )
-                                     end
-                                   )
-                                 else
-                                   base_expression_context
-                                 end
+      expression_parse_context = call_block_expression_context(
+        base_expression_context,
+        statements,
+        allow_call_block,
+        body_context
+      )
       expression = parse(
         context,
         not_operand_finisher,
@@ -615,6 +622,34 @@ module AdamasV2
         (instance_variable_assignment_rhs != nil && target.kind.instance_variable?)
     end
 
+    private def call_block_expression_context(
+      base_expression_context : ExpressionParseContext,
+      statements : StatementContinuation,
+      allow_call_block : Bool,
+      body_context : StatementContext?,
+    ) : ExpressionParseContext
+      return base_expression_context unless body_context
+
+      base_expression_context.with_call_block_attachment(
+        ->(node : NodeRef, attachment_context : ExpressionParseContext) do
+          attach_call_block(
+            node,
+            attachment_context.statement_continuation_or(statements),
+            allow_call_block,
+            body_context
+          )
+        end
+      )
+    end
+
+    private def value_call_block_body_context(context : StatementContext) : StatementContext
+      if context.method_body? || context.function_body?
+        context
+      else
+        StatementContext::ControlBody
+      end
+    end
+
     # Conditions are expression slots, not statement slots. Callers may supply
     # an ordinary local-assignment RHS without granting statement-slot authority.
     def parse_condition_with_call_block(
@@ -643,20 +678,12 @@ module AdamasV2
             end
           end
         end
-        expression_parse_context = if body_context
-                                     base_expression_context.with_call_block_attachment(
-                                       ->(node : NodeRef, attachment_context : ExpressionParseContext) do
-                                         attach_call_block(
-                                           node,
-                                           attachment_context.statement_continuation_or(statements),
-                                           allow_call_block,
-                                           body_context
-                                         )
-                                       end
-                                     )
-                                   else
-                                     base_expression_context
-                                   end
+        expression_parse_context = call_block_expression_context(
+          base_expression_context,
+          statements,
+          allow_call_block,
+          body_context
+        )
         @transfer_entry_guard.reject_leading_transfer!(context, "condition")
         expression = parse(
           context,

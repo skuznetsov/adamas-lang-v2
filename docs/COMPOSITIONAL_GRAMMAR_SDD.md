@@ -1255,9 +1255,18 @@ capture after source or pinned-tool changes.
 ## Common lib and bodyless FFI declarations
 
 **Bounded contract.** `LibDef[Path, LibBody]` owns only direct, source-ordered
-`TypeAlias`, `LibTypeDef`, bodyless `LibFunctionDecl`, and source-owned
-constant `Assign[Path, expression]` members. A lib constant uses the ordinary
-`Assign` tree shape and is authenticated only as a direct member of the final
+`Annotation`, `EnumDef`, `TypeAlias`, `LibTypeDef`, bodyless `LibFunctionDecl`,
+and source-owned constant `Assign[Path, expression]` members. Annotation
+applications reuse the shared application and argument parser and remain
+ordered `LibBody` siblings; they do not wrap the following declaration. Pin
+accepts standalone and trailing applications, same-line repeats,
+application-to-EnumDef boundaries (including without intervening whitespace),
+and a final application immediately before `end`. LibBody permits
+separator-free adjacency when its direct member parser stops at the next
+whitelisted member; this does not change other body parsers.
+Annotation definitions inside Lib remain refused, and this admits syntax only,
+not annotation semantics. A lib constant uses the ordinary `Assign` tree shape
+and is authenticated only as a direct member of the final
 `LibBody` of its two-child `LibDef`; visibility wrappers and assignments in
 other owner slots remain refused. Its target is a non-absolute constant Path,
 including measured qualified paths; a leading `::` is rejected. Its measured
@@ -1295,8 +1304,8 @@ there.
 Placement is admitted at root and in the measured `module`, `class`, `if`,
 call-block, and standalone-Proc contexts. Declarations inside callable
 definitions remain refused. `LibBody` rejects visibility wrappers and every
-member kind other than a direct `TypeAlias`, `LibTypeDef`, bodyless
-`LibFunctionDecl`, or source-owned constant `Assign`.
+member kind other than a direct `Annotation`, `EnumDef`, `TypeAlias`,
+`LibTypeDef`, bodyless `LibFunctionDecl`, or source-owned constant `Assign`.
 
 One per-tree source owner authenticates the exact `lib` path/body/`end` and
 ordered direct members; each `fun` validates its header and child roles, while

@@ -16,8 +16,17 @@ module AdamasV2
       construct : String,
       context : StatementContext,
       slot : StatementSlot,
+      allow_adjacent_statements : Bool = false,
     ) : Array(NodeRef)
-      parse_until(statements, construct, context, slot, StatementBodyTerminator::EndKeyword).statements
+      parse_until(
+        statements,
+        construct,
+        context,
+        slot,
+        StatementBodyTerminator::EndKeyword,
+        nil,
+        allow_adjacent_statements
+      ).statements
     end
 
     def parse_until_exception_boundary(
@@ -113,6 +122,7 @@ module AdamasV2
       slot : StatementSlot,
       terminator : StatementBodyTerminator,
       stop_words : Array(String)? = nil,
+      allow_adjacent_statements : Bool = false,
     ) : StatementSequence
       symbol_expression_entry = symbol_expression_entry?(context, slot)
       # MethodParser has already consumed the required header separator before
@@ -128,7 +138,8 @@ module AdamasV2
         symbol_expression_entry,
         "unexpected trivia after #{construct} statement",
         "same-line #{construct} body syntax is outside the SourceSpan slice",
-        "#{construct} body syntax is outside the SourceSpan slice"
+        "#{construct} body syntax is outside the SourceSpan slice",
+        allow_adjacent_statements
       ) do
         consume_separators(context, symbol_expression_entry)
         true
@@ -145,6 +156,7 @@ module AdamasV2
       unexpected_trivia_message : String,
       same_line_message : String,
       other_form_message : String,
+      allow_adjacent_statements : Bool = false,
       &consume_separators : -> Bool
     ) : StatementSequence
       result = [] of NodeRef
@@ -177,6 +189,8 @@ module AdamasV2
             yield
           elsif terminates?(item, terminator, stop_words)
             break
+          elsif allow_adjacent_statements
+            yield
           elsif stop_words && item.kind.keyword? && item.value.in?("else", "elsif", "then", "end")
             @session.reject(item.span, ParseIssueCode::UnexpectedToken, "unexpected keyword #{item.value}")
           else

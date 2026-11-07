@@ -195,19 +195,18 @@ module AdamasV2
 
       if members.empty?
         return false unless body.span.start_byte == body.span.end_byte
-        return @layout.complete_statement_separator_gap?(body.span.end_byte, ending.start_byte) ||
-          @layout.skip_complete_syntax_trivia(body.span.end_byte, ending.start_byte) == ending.start_byte
+        return @layout.skip_complete_control_separators(body.span.end_byte, ending.start_byte) == ending.start_byte
       end
 
       return false unless body.span.start_byte == members.first.span.start_byte && body.span.end_byte == members.last.span.end_byte
       members.each_cons_pair do |previous, current|
-        return false unless @layout.complete_statement_separator_gap?(previous.span.end_byte, current.span.start_byte)
+        return false unless @layout.skip_complete_control_separators(previous.span.end_byte, current.span.start_byte) == current.span.start_byte
       end
-      @layout.complete_statement_separator_gap?(members.last.span.end_byte, ending.start_byte)
+      @layout.skip_complete_control_separators(members.last.span.end_byte, ending.start_byte) == ending.start_byte
     end
 
     private def valid_lib_body_member?(member : SyntaxNode) : Bool
-      return true if member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? || member.kind.enum_def?
+      return true if member.kind.annotation? || member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? || member.kind.enum_def?
       return false unless member.kind.assign? && clean_metadata?(member)
 
       children = resolve_children(member)
@@ -220,7 +219,9 @@ module AdamasV2
     private def valid_body_members_span?(body : SyntaxNode, members : Array(SyntaxNode)) : Bool
       return body.span.start_byte == body.span.end_byte if members.empty?
       body.span.start_byte == members.first.span.start_byte && body.span.end_byte == members.last.span.end_byte &&
-        members.each_cons_pair.all? { |previous, current| @layout.complete_statement_separator_gap?(previous.span.end_byte, current.span.start_byte) }
+        members.each_cons_pair.all? do |previous, current|
+          @layout.skip_complete_control_separators(previous.span.end_byte, current.span.start_byte) == current.span.start_byte
+        end
     end
 
     private def valid_function_header_children?(node : SyntaxNode, name_span : SourceSpan, children : Array(SyntaxNode)) : Bool
