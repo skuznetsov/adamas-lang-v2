@@ -275,6 +275,34 @@ describe "ProjectDeclarationCallSite source facts" do
     end
   end
 
+  it "keeps valued EnumMember initializers opaque to call-site inventory" do
+    workspace = ProjectDeclarationCallSitesSpecWorkspace.new
+    begin
+      workspace.write("root.cr", "enum Values\n  Ready = make_value(1)\nend\nvisible_call()\n")
+      parsed = project_declaration_call_sites_capture(workspace)
+      parsed.parses.values.each { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
+      snapshot = project_declaration_call_sites_snapshot(parsed)
+      inventory = project_declaration_call_sites_inventory(snapshot)
+      root_key = parsed.sources.root
+      tree = snapshot.tree_for(root_key)
+
+      member = tree.nodes.find { |node| node.kind.enum_member? && node.name == "Ready" }.not_nil!
+      member.children.size.should eq(1)
+      initializer = tree.resolve(member.children.first)
+      initializer.kind.call?.should be_true
+      initializer.name.should eq("make_value")
+
+      enum_unknowns = inventory.unknowns.select do |unknown|
+        snapshot.resolve(unknown.node).kind.enum_member?
+      end
+      enum_unknowns.size.should eq(1)
+      enum_unknowns.first.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax)
+      inventory.call_sites.map { |site| site.name.not_nil! }.should eq(["visible_call"])
+    ensure
+      workspace.remove
+    end
+  end
+
   it "rejects foreign and stale call-site handles at consumption" do
     workspace = ProjectDeclarationCallSitesSpecWorkspace.new
     begin

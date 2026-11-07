@@ -96,6 +96,8 @@ module AdamasV2
       end
       raise ArgumentError.new("syntax tree contains unreachable nodes") unless reachable.all?
 
+      validate_valued_enum_member_owners!(parent_index)
+
       # Authenticate MultiAssign metadata before constructing any other
       # source index. This proves its local target/value split and punctuation;
       # statement membership is checked after source-owned body routes exist.
@@ -1077,6 +1079,21 @@ module AdamasV2
     private def receiver_bearing_method?(node : SyntaxNode) : Bool
       first = node.children.first?
       first ? @nodes[first.index.to_i32].kind.method_self_receiver? : false
+    end
+
+    private def validate_valued_enum_member_owners!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |member, member_index|
+        next unless member.kind.enum_member? && !member.children.empty?
+
+        body_index = parent_index[member_index]
+        body = body_index >= 0 ? @nodes[body_index]? : nil
+        enum_index = body_index >= 0 ? parent_index[body_index]? : nil
+        enum_definition = enum_index && enum_index >= 0 ? @nodes[enum_index]? : nil
+        unless body && body.kind.enum_body? && enum_definition &&
+               enum_definition.kind.enum_def? && enum_definition.children.last? == body.ref
+          raise ArgumentError.new("valued EnumMember requires a direct source-owned EnumBody/EnumDef owner")
+        end
+      end
     end
 
     private def validate_block_parameter_spans!(parameter : BlockParameterMetadata) : Nil

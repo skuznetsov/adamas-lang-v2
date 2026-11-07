@@ -1,6 +1,7 @@
 module AdamasV2
   private class NominalDeclarationParser
     @session : ParseSession
+    @expressions : ExpressionParser
     @members : NominalMemberParser
     @visibility_method_statements : StatementContinuation
     @visibility_receiver_method_statements : StatementContinuation
@@ -8,6 +9,7 @@ module AdamasV2
 
     def initialize(
       @session : ParseSession,
+      @expressions : ExpressionParser,
       @visibility_method_statements : StatementContinuation,
       @visibility_receiver_method_statements : StatementContinuation,
       @proc_body_statements : StatementContinuation,
@@ -22,7 +24,11 @@ module AdamasV2
         end
         @session.unsupported(open.span, "nominal declarations inside control bodies are outside the parser slice")
       end
-      parse_nominal_declaration(open, nil, statements)
+      parse_nominal_declaration(open, nil, statements, context)
+    end
+
+    def parse_lib_enum(open : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
+      parse_nominal_declaration(open, nil, statements, context)
     end
 
     def parse_type_alias(keyword : ParseToken, context : StatementContext) : NodeRef
@@ -46,7 +52,7 @@ module AdamasV2
         @session.unsupported(abstract_keyword.span, "abstract declarations inside control bodies are outside the parser slice")
       end
       if declaration.value == "class"
-        parse_nominal_declaration(declaration, abstract_keyword, statements)
+        parse_nominal_declaration(declaration, abstract_keyword, statements, context)
       else
         @members.parse_abstract_method_definition(abstract_keyword, declaration, context)
       end
@@ -148,7 +154,7 @@ module AdamasV2
         end
         @session.unsupported(keyword.span, "visibility declarations inside control bodies are outside the parser slice")
       end
-      child = parse_nominal_declaration(declaration, nil, statements)
+      child = parse_nominal_declaration(declaration, nil, statements, context)
       child_span = @session.span_for(child)
       @session.append(
         SyntaxNodeKind::VisibilityModifier,
@@ -204,7 +210,12 @@ module AdamasV2
       false
     end
 
-    private def parse_nominal_declaration(open : ParseToken, abstract_keyword : ParseToken?, statements : StatementContinuation) : NodeRef
+    private def parse_nominal_declaration(
+      open : ParseToken,
+      abstract_keyword : ParseToken?,
+      statements : StatementContinuation,
+      context : StatementContext,
+    ) : NodeRef
       declaration_kind = open.value
       unless open.kind.keyword? && declaration_kind.in?("module", "class", "struct", "enum")
         @session.unsupported(open.span, "nominal declaration form is outside the parser slice")
@@ -261,7 +272,7 @@ module AdamasV2
 
         separated = consume_declaration_separators
         declaration_ref = if declaration_kind == "enum"
-                            body, terminator = parse_enum_body(separated, statements)
+                            body, terminator = parse_enum_body(separated, statements, context)
                             children << body
                             @session.append(
                               SyntaxNodeKind::EnumDef,
@@ -459,7 +470,7 @@ module AdamasV2
             @session.unsupported(token.span, "nominal body declarations require a statement separator")
           end
           if token.kind.keyword? && token.value.in?("module", "class", "struct", "enum")
-            declarations << parse_nominal_declaration(token, nil, statements)
+            declarations << parse_nominal_declaration(token, nil, statements, StatementContext::NominalBody)
           elsif token.kind.keyword? && token.value == "abstract"
             declarations << parse_abstract_declaration(token, StatementContext::NominalBody, statements)
           elsif token.kind.keyword? && token.value.in?("private", "protected")
@@ -476,7 +487,11 @@ module AdamasV2
       end
     end
 
-    private def parse_enum_body(separated : Bool, statements : StatementContinuation) : Tuple(NodeRef, ParseToken)
+    private def parse_enum_body(
+      separated : Bool,
+      statements : StatementContinuation,
+      context : StatementContext,
+    ) : Tuple(NodeRef, ParseToken)
       members = [] of NodeRef
       loop do
         item = @session.current_item
@@ -510,10 +525,35 @@ module AdamasV2
             members << method
           elsif token.kind.constant?
             @session.consume_item
-            members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
-            next_item = @session.current_item
-            if next_item.is_a?(ParseToken) && next_item.kind.assign?
-              @session.unsupported(next_item.span, "assigned enum members are outside the parser slice")
+            @session.skip_horizontal_space
+            if assignment = @session.current_token
+              if assignment.kind.assign?
+                @session.consume_item
+                skip_enum_value_prefix_trivia
+                value_start = @session.current_item
+                if value_start.nil?
+                  @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an enum member value after '='")
+                elsif value_token = value_start.as?(ParseToken)
+                  if value_token.kind.semicolon? || (value_token.kind.keyword? && value_token.value == "end")
+                    @session.reject(value_token.span, ParseIssueCode::ExpectedExpression, "expected an enum member value after '='")
+                  end
+                end
+                value = @expressions.parse_enum_member_value(context, statements)
+                ensure_enum_value_terminator!
+                members << @session.append(
+                  SyntaxNodeKind::EnumMember,
+                  @session.source_span(token.span.start_byte, @session.span_for(value).end_byte),
+                  name: token.value,
+                  name_span: token.span,
+                  children: [value]
+                )
+              else
+                reject_separated_enum_assignment!
+                members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
+              end
+            else
+              reject_separated_enum_assignment!
+              members << @session.append(SyntaxNodeKind::EnumMember, token.span, name: token.value)
             end
           else
             @session.unsupported(token.span, "enum member syntax is outside the parser slice")
@@ -522,6 +562,38 @@ module AdamasV2
           @session.unsupported(item.span, "enum member syntax is outside the parser slice")
         end
         separated = consume_declaration_separators
+      end
+    end
+
+    private def skip_enum_value_prefix_trivia : Nil
+      loop do
+        @session.skip_horizontal_and_comments
+        item = @session.current_item
+        break unless item.is_a?(ParseTrivia) && item.kind.newline?
+        @session.consume_item
+      end
+      @session.skip_horizontal_and_comments
+    end
+
+    private def ensure_enum_value_terminator! : Nil
+      @session.skip_horizontal_and_comments
+      item = @session.current_item
+      return unless token = item.as?(ParseToken)
+      return if token.kind.semicolon? || (token.kind.keyword? && token.value == "end")
+
+      @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected an enum member separator after its value")
+    end
+
+    private def reject_separated_enum_assignment! : Nil
+      offset = 0
+      while item = @session.raw_item_at(offset)
+        break unless item.is_a?(ParseTrivia)
+        offset += 1
+      end
+      if token = @session.raw_item_at(offset).as?(ParseToken)
+        if token.kind.assign?
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "enum member '=' must follow its name on the same line")
+        end
       end
     end
 

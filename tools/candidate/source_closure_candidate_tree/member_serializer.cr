@@ -109,6 +109,7 @@ module CandidateSourceClosureTree
     TUPLE_LITERAL_GUARD_MESSAGE                   = "TupleLiteral transport requires the exact tuple-full-ast-v1 successor map"
     TUPLE_LITERAL_SYNTAX_NODE_KINDS               = %w(TupleLiteral)
     NUMERIC_GENERIC_ARGUMENT_GUARD_MESSAGE        = "numeric GenericType arguments are guard-only in the frozen V4/V5 wire profiles"
+    ENUM_MEMBER_INITIALIZER_GUARD_MESSAGE         = "EnumMember initializer transport is outside the frozen V4/V5 wire profiles"
 
     def initialize(@capture : CaptureIdentity, @member : Member, @revision : AdamasV2::SourceRevision)
     end
@@ -177,6 +178,10 @@ module CandidateSourceClosureTree
     # derived from AdamasV2::SyntaxNodeKind, whose live enum is allowed to
     # grow for v5.
     private def validate_selected_version_kind_domain!(tree : AdamasV2::SyntaxTree) : Nil
+      if tree.nodes.any? { |node| node.kind.enum_member? && !node.children.empty? }
+        raise ProjectionRejected.new(ENUM_MEMBER_INITIALIZER_GUARD_MESSAGE)
+      end
+
       if tree.nodes.any? { |node| node.block_parameters.any?(&.contains_tuple?) }
         raise ProjectionRejected.new("recursive block parameter metadata is outside frozen V4/V5 projection")
       end

@@ -59,29 +59,16 @@ module AdamasV2
         elsif token.kind.keyword? && token.value.in?("if", "unless")
           parse_prefix_conditional_expression(token, context, slot, proc_body_statements, expression_parse_context)
         elsif token.kind.keyword? && token.value.in?("while", "until") &&
-              (context.top_level? || context.function_body? || context.method_body? || context.control_body?)
+              (context.top_level? || context.nominal_body? || context.function_body? || context.method_body? || context.control_body?)
           parse_while(token, context, expression_parse_context)
         else
           nil
         end
       end
       @expressions = ExpressionParser.new(@session, proc_body_statements, scalar_control_expression)
-      @lib_definitions = LibDefinitionParser.new(@session, @expressions, proc_body_statements)
-      macro_templates = MacroTemplateParser.new(@session, @expressions, proc_body_statements)
-      @expressions.macro_template_control_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
-        macro_templates.parse_standalone_control(opening, context, expression_context)
-      end
-      @macro_declarations = MacroDeclarationParser.new(@session, @expressions, macro_templates)
-      @method_parser = MethodParser.new(@session, @expressions)
-      @function_definition_parser = FunctionDefinitionParser.new(
-        @session,
-        @expressions,
-        ->(body_slot : StatementSlot) { parse_function_body(body_slot) }
-      )
-      @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
-      @case_parser = CaseParser.new(@session)
       @nominal_parser = NominalDeclarationParser.new(
         @session,
+        @expressions,
         ->(context : StatementContext, slot : StatementSlot) do
           visibility_slot = if slot == StatementSlot::DirectVisibilityMethodBody
                               StatementSlot::DirectVisibilityMethodBody
@@ -100,6 +87,20 @@ module AdamasV2
         end,
         proc_body_statements
       )
+      @lib_definitions = LibDefinitionParser.new(@session, @expressions, @nominal_parser, proc_body_statements)
+      macro_templates = MacroTemplateParser.new(@session, @expressions, proc_body_statements)
+      @expressions.macro_template_control_parser = ->(opening : ParseToken, context : StatementContext, expression_context : ExpressionParseContext) do
+        macro_templates.parse_standalone_control(opening, context, expression_context)
+      end
+      @macro_declarations = MacroDeclarationParser.new(@session, @expressions, macro_templates)
+      @method_parser = MethodParser.new(@session, @expressions)
+      @function_definition_parser = FunctionDefinitionParser.new(
+        @session,
+        @expressions,
+        ->(body_slot : StatementSlot) { parse_function_body(body_slot) }
+      )
+      @control_flow = ControlFlowParser.new(@session, @prefix_conditionals, @prefix_loops)
+      @case_parser = CaseParser.new(@session)
     end
 
     def parse : SyntaxTree

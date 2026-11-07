@@ -401,6 +401,9 @@ module AdamasV2
           when .lib_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
+          when .enum_member?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
@@ -432,7 +435,7 @@ module AdamasV2
           when .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
-          when .type_alias?, .assign?, .op_assign?, .multi_assign?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
+          when .type_alias?, .assign?, .op_assign?, .multi_assign?, .class_variable?, .instance_variable?, .type_declaration?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
           else
@@ -454,6 +457,9 @@ module AdamasV2
           when .lib_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
+          when .enum_member?
+            record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
+            mark_opaque_subtree_visited!(node.children, visited)
           when .annotation?, .annotation_def?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax, lexical_owner)
             mark_opaque_subtree_visited!(node.children, visited)
@@ -473,7 +479,7 @@ module AdamasV2
           when .unless?, .case?, .when_arm?, .begin_rescue?, .begin_ensure?, .exception_handler?, .while?, .until?
             record_unknown(node.ref, ProjectDeclarationUnknownReason::ConditionalDeclarationScope, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)
-          when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .abstract_method_def?, .type_alias?, .include?, .extend?, .require?, .class_variable?, .instance_variable?, .type_declaration?, .enum_member?
+          when .module_def?, .class_def?, .enum_def?, .function_def?, .method_def?, .abstract_method_def?, .type_alias?, .include?, .extend?, .require?, .class_variable?, .instance_variable?, .type_declaration?
             reason = node.kind.include? || node.kind.extend? || node.kind.require? ? ProjectDeclarationUnknownReason::UnexpandedHook : ProjectDeclarationUnknownReason::UnsupportedDeclarationSyntax
             record_unknown(node.ref, reason, lexical_owner)
             push_children(stack, node.children, lexical_owner, visibility, NominalSourceWalkMode::NonDeclarationScan, enclosing_callable)

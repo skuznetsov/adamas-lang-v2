@@ -84,11 +84,34 @@ module AdamasV2
                @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
           raise ArgumentError.new("GenericType requires a Path base, ordered type arguments, and an exact adjacent source application")
         end
-      when .path_segment?, .type_parameter?, .enum_member?
+      when .path_segment?, .type_parameter?
         name = node.name
         valid_spelling = name ? valid_path_segment_spelling?(name) : false
         unless children.empty? && node.value.nil? && no_call_metadata && name && !name.empty? && valid_spelling && @layout.span_matches?(node.span, name)
           raise ArgumentError.new("declaration name leaves require one exact source spelling and no children")
+        end
+      when .enum_member?
+        name = node.name
+        valid_spelling = name ? valid_path_segment_spelling?(name) : false
+        if children.empty?
+          unless node.name_span.nil? && node.value.nil? && no_call_metadata && name && !name.empty? &&
+                 valid_spelling && @layout.span_matches?(node.span, name)
+            raise ArgumentError.new("EnumMember requires one exact source spelling and no children")
+          end
+        else
+          value = children.first?
+          name_span = node.name_span
+          unless children.size == 1 && node.call_form.nil? && no_declaration_metadata &&
+                 node.value.nil? && node.integer_literal.nil? && node.float_literal.nil? &&
+                 node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+                 node.external_parameter_name.nil? && node.regex_options.nil? && name && !name.empty? &&
+                 valid_spelling && value && name_span &&
+                 @layout.valid_enum_member_layout?(node, name, name_span, value)
+            raise ArgumentError.new("EnumMember requires an exact source-owned name, '=' token, and one value child")
+          end
+          unless valid_enum_member_value_root?(value.not_nil!)
+            raise ArgumentError.new("EnumMember value is outside the source-owned enum expression tier")
+          end
         end
       when .type_parameter_list?
         names = children.map(&.name)
@@ -229,6 +252,23 @@ module AdamasV2
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
       kind.common_type_root?
+    end
+
+    private def valid_enum_member_value_root?(value : SyntaxNode) : Bool
+      return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(value.kind)
+      return false if value.kind.in?(SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::RangeLiteral,
+                        SyntaxNodeKind::Ternary, SyntaxNodeKind::Assign, SyntaxNodeKind::OpAssign, SyntaxNodeKind::MultiAssign)
+      if value.kind.if? || value.kind.unless?
+        keyword = value.kind.if? ? "if" : "unless"
+        ending = value.end_span
+        return false unless ending && ending.start_byte >= value.span.start_byte + keyword.bytesize.to_i64 &&
+                            value.span.end_byte == ending.end_byte &&
+                            @layout.keyword_matches_at?(value.span.start_byte, keyword) &&
+                            @layout.keyword_span_matches?(ending, "end")
+      end
+
+      !(value.kind.call? && value.call_form == CallForm::Operator &&
+        value.name.try { |name| name.in?("<", "<=", ">", ">=", "==", "!=", "<=>", "===", "=~", "!~") } == true)
     end
 
     private def resolve_children(node : SyntaxNode) : Array(SyntaxNode)

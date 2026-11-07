@@ -593,6 +593,25 @@ module AdamasV2
       skip_complete_syntax_trivia(equals + 1, value.start_byte) == value.start_byte
     end
 
+    def valid_enum_member_layout?(
+      node : SyntaxNode,
+      name : String,
+      name_span : SourceSpan,
+      value : SyntaxNode,
+    ) : Bool
+      return false unless node.span.start_byte == name_span.start_byte &&
+                          node.span.end_byte == value.span.end_byte &&
+                          name_span.end_byte > name_span.start_byte &&
+                          name_span.end_byte <= value.span.start_byte &&
+                          identifier_token_at?(name_span.start_byte, name_span.end_byte, name)
+
+      equals = skip_horizontal_only(name_span.end_byte, value.span.start_byte)
+      return false unless equals && equals < value.span.start_byte &&
+                          operator_token_at?(equals, equals + 1, "=")
+
+      skip_complete_syntax_trivia(equals + 1, value.span.start_byte) == value.span.start_byte
+    end
+
     private def valid_constant_segment_spelling?(spelling : String) : Bool
       chars = spelling.chars
       return false if chars.empty?

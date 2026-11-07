@@ -159,28 +159,11 @@ module AdamasV2
       instance_variable_assignment_rhs : PlainAssignmentRhs? = nil,
       expression_parse_context : ExpressionParseContext? = nil,
     ) : NodeRef
-      previous_slot = @prefix_statement_slot
-      previous_start = @prefix_statement_start_byte
-      previous_statement_slot = @statement_slot
-      previous_statement_start = @statement_start_byte
-      previous_statement_context = @statement_context
-      previous_expression_parse_context = @active_expression_parse_context
       active_expression_parse_context = expression_parse_context || ExpressionParseContext.new
       root_item = @session.expression_start_item(context)
       root_token = root_item.as?(ParseToken)
       invocation_start_byte = root_token.try(&.span.start_byte)
-      @statement_slot = statement_slot
-      @statement_start_byte = invocation_start_byte
-      @statement_context = context
-      @active_expression_parse_context = active_expression_parse_context
-      if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
-        @prefix_statement_slot = statement_slot
-        @prefix_statement_start_byte = root_token.span.start_byte
-      else
-        @prefix_statement_slot = nil
-        @prefix_statement_start_byte = nil
-      end
-      begin
+      with_expression_invocation(context, statement_slot, active_expression_parse_context) do
         parse_inner(
           context,
           active_expression_parse_context,
@@ -189,6 +172,68 @@ module AdamasV2
           root_local_assignment_rhs,
           instance_variable_assignment_rhs
         )
+      end
+    end
+
+    # Enum values use Crystal's logical-or parser entry, which is the bitwise
+    # `|`/`^` tier. This keeps the surrounding expression parser and binding
+    # environment active while leaving comparisons, ranges, ternaries, and
+    # assignments for the enum member owner to reject as trailing syntax.
+    def parse_enum_member_value(context : StatementContext, statements : StatementContinuation) : NodeRef
+      call_block_body_context = if context.method_body?
+                                  context
+                                elsif context.function_body?
+                                  context
+                                else
+                                  StatementContext::ControlBody
+                                end
+      expression_parse_context = ExpressionParseContext.new.with_call_block_attachment(
+        ->(node : NodeRef, attachment_context : ExpressionParseContext) do
+          attach_call_block(
+            node,
+            attachment_context.statement_continuation_or(statements),
+            true,
+            call_block_body_context
+          )
+        end
+      )
+      with_expression_invocation(context, nil, expression_parse_context) do
+        @session.with_brace_call_block_tokens do
+          @session.with_empty_typed_hash_preflight do
+            value = parse_bitwise_or_xor(context, expression_parse_context)
+            materialize_expression_value(value, expression_parse_context)
+          end
+        end
+      end
+    end
+
+    private def with_expression_invocation(
+      context : StatementContext,
+      statement_slot : StatementSlot?,
+      expression_parse_context : ExpressionParseContext,
+      &block : -> NodeRef
+    ) : NodeRef
+      previous_slot = @prefix_statement_slot
+      previous_start = @prefix_statement_start_byte
+      previous_statement_slot = @statement_slot
+      previous_statement_start = @statement_start_byte
+      previous_statement_context = @statement_context
+      previous_expression_parse_context = @active_expression_parse_context
+      root_item = @session.expression_start_item(context)
+      root_token = root_item.as?(ParseToken)
+      @statement_slot = statement_slot
+      @statement_start_byte = root_token.try(&.span.start_byte)
+      @statement_context = context
+      @active_expression_parse_context = expression_parse_context
+      if root_token && root_token.kind.keyword? && root_token.value.in?("if", "unless")
+        @prefix_statement_slot = statement_slot
+        @prefix_statement_start_byte = root_token.span.start_byte
+      else
+        @prefix_statement_slot = nil
+        @prefix_statement_start_byte = nil
+      end
+      begin
+        yield
       ensure
         @prefix_statement_slot = previous_slot
         @prefix_statement_start_byte = previous_start

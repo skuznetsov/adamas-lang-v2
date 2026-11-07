@@ -37,12 +37,13 @@ private def common_lib_copy_node(
   end_span : AdamasV2::SourceSpan? = node.end_span,
   header_span : AdamasV2::SourceSpan? = node.header_span,
   ref : AdamasV2::NodeRef = node.ref,
+  name_override : String? = nil,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
     ref,
     node.kind,
     span,
-    node.name,
+    name_override || node.name,
     node.value,
     children,
     node.call_form,
@@ -777,6 +778,28 @@ describe "common lib and FFI grammar" do
     end
     constant_visibility_error.message.not_nil!.should eq("LibBody must be the ordered direct member list of one LibDef")
 
+    enum_visibility_source = "lib LibEnumVisibilityProbe\n        enum Values\n          Ready = 1\n        end\nend\n"
+    enum_visibility_result = common_lib_parse(enum_visibility_source, "enum-visibility-base")
+    enum_visibility_result.status.should eq(AdamasV2::ParseStatus::Complete), enum_visibility_result.issue.try(&.message)
+    enum_visibility_base = enum_visibility_result.tree.not_nil!
+    enum_mutated_source = enum_visibility_source.sub("        enum", "private enum")
+    enum_mutated_source.bytesize.should eq(enum_visibility_source.bytesize)
+    enum_visibility_fixture = common_lib_visibility_wrapper_fixture(
+      enum_visibility_base,
+      enum_mutated_source,
+      "lib-enum-visibility-source",
+      "EnumDef"
+    )
+    enum_visibility_error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(
+        enum_visibility_fixture[:revision],
+        enum_visibility_fixture[:arena],
+        enum_visibility_fixture[:root],
+        enum_visibility_fixture[:nodes]
+      )
+    end
+    enum_visibility_error.message.not_nil!.should eq("LibBody must be the ordered direct member list of one LibDef")
+
     role_source = "lib LibConstantRoleProbe\n  VALUE = 1\nend\n"
     role_result = common_lib_parse(role_source, "lib-constant-target-role-base")
     role_result.status.should eq(AdamasV2::ParseStatus::Complete), role_result.issue.try(&.message)
@@ -1032,6 +1055,137 @@ describe "common lib and FFI grammar" do
     end
   end
 
+  it "preserves valued EnumMember structure inside a LibBody" do
+    source = "lib EnumLibrary\n  enum Values\n    Ready   =   1 | 2\n    Grouped = (1 == 2)\n    Loop = while false\n      3\n    end\n    Callback = make_value do\n      4\n    end\n    BraceCallback = make_value { 5 }\n    Bare\n  end\nend\n"
+    result = common_lib_parse(source, "valued-enum-member")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    lib_body = common_lib_nodes(tree, "LibBody").first
+    enum_node = tree.resolve(lib_body.children.first)
+    enum_node.kind.to_s.should eq("EnumDef")
+    enum_body = tree.resolve(enum_node.children.last)
+    enum_body.kind.to_s.should eq("EnumBody")
+    enum_body.children.size.should eq(6)
+    members = enum_body.children.map { |reference| tree.resolve(reference) }
+    members.map(&.name).should eq(["Ready", "Grouped", "Loop", "Callback", "BraceCallback", "Bare"])
+    members.map { |member| common_lib_text(result, member.span) }.should eq([
+      "Ready   =   1 | 2",
+      "Grouped = (1 == 2)",
+      "Loop = while false\n      3\n    end",
+      "Callback = make_value do\n      4\n    end",
+      "BraceCallback = make_value { 5 }",
+      "Bare",
+    ])
+
+    member = members.first
+    member.kind.to_s.should eq("EnumMember")
+    member.name_span.should_not be_nil
+    common_lib_text(result, member.name_span.not_nil!).should eq("Ready")
+    member.children.size.should eq(1)
+    value = tree.resolve(member.children.first)
+    value.kind.to_s.should eq("Call")
+    value.name.should eq("|")
+    common_lib_text(result, value.span).should eq("1 | 2")
+
+    grouped = tree.resolve(members[1].children.first)
+    grouped.kind.to_s.should eq("ExpressionsParen")
+    grouped_inner = tree.resolve(grouped.children.first)
+    grouped_inner.kind.to_s.should eq("Call")
+    grouped_inner.name.should eq("==")
+
+    loop_value = tree.resolve(members[2].children.first)
+    loop_value.kind.to_s.should eq("While")
+    block_call = tree.resolve(members[3].children.first)
+    block_call.kind.to_s.should eq("CallWithBlock")
+    block_call.children.size.should eq(2)
+    callee = tree.resolve(block_call.children[0])
+    callee.kind.to_s.should eq("Call")
+    callee.name.should eq("make_value")
+    block = tree.resolve(block_call.children[1])
+    block.kind.to_s.should eq("Block")
+    block.children.size.should eq(1)
+    block_value = tree.resolve(block.children.first)
+    block_value.kind.to_s.should eq("NumberLiteral")
+    common_lib_text(result, block_value.span).should eq("4")
+
+    brace_call = tree.resolve(members[4].children.first)
+    brace_call.kind.to_s.should eq("CallWithBlock")
+    brace_call.children.size.should eq(2)
+    brace_callee = tree.resolve(brace_call.children[0])
+    brace_callee.kind.to_s.should eq("Call")
+    brace_callee.name.should eq("make_value")
+    brace_block = tree.resolve(brace_call.children[1])
+    brace_block.kind.to_s.should eq("Block")
+    brace_block.children.size.should eq(1)
+    brace_value = tree.resolve(brace_block.children.first)
+    common_lib_text(result, brace_value.span).should eq("5")
+
+    bare_member = members.last
+    bare_member.kind.to_s.should eq("EnumMember")
+    bare_member.children.should be_empty
+    common_lib_text(result, bare_member.span).should eq("Bare")
+
+    crlf_source = "lib EnumLayout\r\n  enum Values\r\n    Commented = # value follows\r\n      0x0400\r\n  end\r\nend\r\n"
+    crlf_result = common_lib_parse(crlf_source, "valued-enum-member-crlf")
+    crlf_result.status.should eq(AdamasV2::ParseStatus::Complete), crlf_result.issue.try(&.message)
+    next unless crlf_result.status.complete?
+    crlf_tree = crlf_result.tree.not_nil!
+    crlf_member = crlf_tree.nodes.find { |node| node.kind.enum_member? }.not_nil!
+    common_lib_text(crlf_result, crlf_member.span).should eq("Commented = # value follows\r\n      0x0400")
+    crlf_value = crlf_tree.resolve(crlf_member.children.first)
+    crlf_value.kind.to_s.should eq("NumberLiteral")
+    common_lib_text(crlf_result, crlf_value.span).should eq("0x0400")
+  end
+
+  it "rejects a source-shaped comparison graft outside the enum initializer tier" do
+    source = "value = 1\nenum ValueTier\n  Bitwise = 1 | 2\n  Explicit = value.==(2)\nend\n"
+    result = common_lib_parse(source, "enum-value-tier")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    operator = tree.nodes.find { |node| node.kind.call? && node.name == "|" }.not_nil!
+    explicit = tree.nodes.find { |node| node.kind.call? && node.name == "==" }.not_nil!
+    explicit.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    explicit_member = tree.nodes.find do |node|
+      node.kind.enum_member? && node.name == "Explicit" && node.children == [explicit.ref]
+    end.not_nil!
+    common_lib_text(result, explicit_member.span).should eq("Explicit = value.==(2)")
+
+    malformed_source = source.sub("1 | 2", "1 < 2")
+    malformed_source.bytesize.should eq(source.bytesize)
+    rebound = common_lib_rebind_revision(tree, malformed_source, "enum-comparison-tier-graft")
+    nodes = rebound[:nodes].map do |node|
+      node.ref.index == operator.ref.index ? common_lib_copy_node(node, name_override: "<") : node
+    end
+
+    error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(rebound[:revision], rebound[:arena], rebound[:root], nodes)
+    end
+    error.message.should eq("EnumMember value is outside the source-owned enum expression tier")
+  end
+
+  it "keeps valued EnumMember children outside frozen V4 and V5 projections" do
+    source = "enum FrozenValues\n  Ready = 1\nend\n"
+    schemas = {
+      {"V4", nil.as(String?)},
+      {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)},
+    }
+
+    schemas.each do |(version, schema_id)|
+      result, serialized, document = common_lib_wire_attempt(source, "#{version.downcase}-enum-value", schema_id)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), version
+      serialized.projection_status.should eq("Rejected"), version
+      projection = document.as_h["projection"].as_h
+      projection["status"].as_s.should eq("Rejected"), version
+      projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree"), version
+      projection["issue"].as_h["message"].as_s.should eq(
+        CandidateSourceClosureTree::MemberSerializer::ENUM_MEMBER_INITIALIZER_GUARD_MESSAGE
+      ), version
+      document.as_h["tree"].raw.should be_nil, version
+    end
+  end
+
   it "refuses a complete LibDef before native artifacts are produced" do
     common_lib_assert_native_refusal(
       "lib Unsupported\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : Int32)\nend\n",
@@ -1059,21 +1213,36 @@ describe "common lib and FFI grammar" do
 
   it "admits nested library declarations only in the measured owners" do
     accepted = {
-      {"module", "module Outer\n  lib Inner\n    fun ping\n  end\nend\n"},
-      {"class", "class Outer\n  lib Inner\n    fun ping\n  end\nend\n"},
-      {"if", "if true\n  lib Inner\n    fun ping\n  end\nend\n"},
-      {"call-block", "consume do\n  lib Inner\n    fun ping\n  end\nend\n"},
-      {"standalone-proc", "callback = -> do\n  lib Inner\n    fun ping\n  end\nend\n"},
+      {"module", "module Outer\n  lib Inner\n    enum Values\n      Ready = 1\n    end\n    fun ping\n  end\nend\n"},
+      {"class", "class Outer\n  lib Inner\n    enum Values\n      Ready = 1\n    end\n    fun ping\n  end\nend\n"},
+      {"if", "if true\n  lib Inner\n    enum Values\n      Ready = 1\n    end\n    fun ping\n  end\nend\n"},
+      {"call-block", "consume do\n  lib Inner\n    enum Values\n      Ready = 1\n    end\n    fun ping\n  end\nend\n"},
+      {"standalone-proc", "callback = -> do\n  lib Inner\n    enum Values\n      Ready = 1\n    end\n    fun ping\n  end\nend\n"},
     }
     accepted.each do |(label, source)|
       result = common_lib_parse(source, "nested-#{label}")
       result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
       next unless result.status.complete?
-      common_lib_nodes(result.tree.not_nil!, "LibDef").size.should eq(1), label
+      nested_tree = result.tree.not_nil!
+      nested_libs = common_lib_nodes(nested_tree, "LibDef")
+      nested_libs.size.should eq(1), label
+      nested_lib_body = nested_tree.resolve(nested_libs.first.children[1])
+      nested_enum = nested_lib_body.children.map { |reference| nested_tree.resolve(reference) }
+        .find { |node| node.kind.to_s == "EnumDef" }.not_nil!
+      nested_enum_body = nested_tree.resolve(nested_enum.children.last)
+      nested_member = nested_tree.resolve(nested_enum_body.children.first)
+      nested_member.kind.should eq(AdamasV2::SyntaxNodeKind::EnumMember), label
+      nested_member.name.should eq("Ready"), label
+      nested_member.name_span.should_not be_nil, label
+      common_lib_text(result, nested_member.name_span.not_nil!).should eq("Ready"), label
+      nested_member.children.size.should eq(1), label
+      nested_value = nested_tree.resolve(nested_member.children.first)
+      nested_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+      common_lib_text(result, nested_member.span).should eq("Ready = 1"), label
     end
 
     rejected = {
-      {"inside-method", "class Outer\n  def method\n    lib Inner\n      fun ping\n    end\n  end\nend\n"},
+      {"inside-method", "class Outer\n  def method\n    lib Inner\n      enum Values\n        Ready = 1\n      end\n    end\n  end\nend\n"},
       {"nested-lib", "lib Outer\n  lib Inner\n    fun nested\n  end\n  fun outer\nend\n"},
     }
     rejected.each do |(label, source)|

@@ -10,18 +10,21 @@ module AdamasV2
     @type_aliases : TypeAliasParser
     @type_defs : LibTypeDefParser
     @constants : ConstantMemberParser
+    @nominal_parser : NominalDeclarationParser
+    @statements : StatementContinuation
 
     def initialize(
       @session : ParseSession,
       expressions : ExpressionParser,
-      statements : StatementContinuation,
+      @nominal_parser : NominalDeclarationParser,
+      @statements : StatementContinuation,
     )
       @bodies = StatementBodyParser.new(@session)
       @paths = PathParser.new(@session)
       @functions = LibFunctionParser.new(@session, expressions)
       @type_aliases = TypeAliasParser.new(@session, expressions)
       @type_defs = LibTypeDefParser.new(@session, expressions)
-      @constants = ConstantMemberParser.new(@session, statements)
+      @constants = ConstantMemberParser.new(@session, @statements)
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
@@ -88,6 +91,8 @@ module AdamasV2
           return @type_aliases.parse(token, context)
         when "type"
           return @type_defs.parse(token, context)
+        when "enum"
+          return @nominal_parser.parse_lib_enum(token, context, @statements)
         when "lib"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "lib declarations cannot be nested directly inside a lib")
         end

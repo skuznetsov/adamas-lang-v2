@@ -1310,6 +1310,27 @@ parameter names do not bind following locals. Call-site inventory treats
 wire projections reject it. No alias resolution, FFI ABI correctness, or call
 execution is implied.
 
+**Admitted bounded slice: shared enum declarations and values.** Reuse the
+enum header/body production in root and nominal-body contexts and enter the same
+production for a direct `LibBody` member, preserving the real statement
+context, direct final-body owner, and existing callable-scope refusal. An
+`EnumMember` may remain a leaf or own one source-authenticated value
+expression. Its direct expression tier matches Pin's enum `parse_logical_or`:
+bitwise `|`/`^` over `&`, shifts, and arithmetic, not boolean `||`/`&&`,
+comparisons/equality, ranges, ternary, or assignment. At publication, reject
+those excluded direct roots (`Or`, `And`, `RangeLiteral`, `Ternary`,
+assignment kinds, and comparison/equality `CallForm::Operator` nodes), while preserving explicit
+receiver calls admitted by the shared expression slice. Numeric-literal
+receiver suffixes such as `1.==(2)` remain outside Adamas's current scanner
+slice even though Pin accepts them. Prefix `if`/`unless` values require their
+authenticated complete source shape; grouped full-expression children rely
+on their existing source validators. The Pin differential, focused
+source-shaped graft guards, capture, and unfiltered suite pass: capture
+retained all 294 prior Complete units (310 total, 16 Unsupported, zero
+Rejected), and the suite passed 4,819 examples with no failures or errors.
+This does not claim enum evaluation or runtime/native support; frozen V4/V5
+wire projections remain fail-closed for childful `EnumMember` nodes.
+
 Focused DoD: the existing [grammar spec](../spec/frontend/common_lib_grammar_spec.cr)
 asserts mixed alias/type/function source order, direct recursive and Proc RHS
 shapes including the measured CRLF and comment-gap forms, callback `ProcType`

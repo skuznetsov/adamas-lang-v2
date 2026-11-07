@@ -628,12 +628,14 @@ private def emit_node(
           node.children.each do |member_ref|
             member = tree.resolve(member_ref)
             raise "candidate EnumBody contains a non-EnumMember child" unless member.kind.enum_member?
+            raise "candidate EnumMember initializer is outside the nominal-declarations projection" unless member.children.empty?
             json.string(member.name.not_nil!)
           end
         end
       end
     when .enum_member?
       raise "candidate EnumMember is outside the nominal-declarations profile" unless nominal_profile
+      raise "candidate EnumMember initializer is outside the nominal-declarations projection" unless node.children.empty?
       json.field "kind", "EnumMember"
       json.field "name", node.name.not_nil!
     when .module_def?

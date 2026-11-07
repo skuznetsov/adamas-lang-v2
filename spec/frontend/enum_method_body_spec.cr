@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "./syntax_tree_mutation_helpers"
 
 private def enum_method_parse(source : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -220,24 +221,172 @@ describe "enum method-body grammar" do
     result.root.should be_nil
   end
 
-  it "preserves the current assigned-member refusal" do
-    result = enum_method_parse("enum AssignedMember\n  Ready = 1\nend\n")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
-    result.root.should be_nil
+  it "admits valued EnumMembers while preserving bare-member shape" do
+    source = "enum AssignedMember\n  Ready = 1\n  Bare\nend\nmodule NestedValues\n  enum Nested\n    ModuleValue = 2 | 4\n  end\nend\n"
+    result = enum_method_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    body = enum_method_body(tree)
+    body.children.size.should eq(2)
+    assigned, bare = body.children.map { |ref| tree.resolve(ref) }
+    assigned.kind.should eq(AdamasV2::SyntaxNodeKind::EnumMember)
+    assigned.name.should eq("Ready")
+    assigned.children.size.should eq(1)
+    assigned.name_span.should_not be_nil
+    enum_method_text(result, assigned.name_span.not_nil!).should eq("Ready")
+    enum_method_text(result, assigned.span).should eq("Ready = 1")
+    value = tree.resolve(assigned.children.first)
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    enum_method_text(result, value.span).should eq("1")
+
+    bare.kind.should eq(AdamasV2::SyntaxNodeKind::EnumMember)
+    bare.name.should eq("Bare")
+    bare.children.should be_empty
+    enum_method_text(result, bare.span).should eq("Bare")
+
+    nested_member = tree.nodes.find { |node| node.kind.enum_member? && node.name == "ModuleValue" }.not_nil!
+    nested_member.children.size.should eq(1)
+    enum_method_text(result, nested_member.span).should eq("ModuleValue = 2 | 4")
+    nested_value = tree.resolve(nested_member.children.first)
+    nested_value.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    nested_value.call_form.should eq(AdamasV2::CallForm::Operator)
+    nested_value.name.should eq("|")
+    nested_body = tree.nodes.find { |node| node.kind.enum_body? && node.children.includes?(nested_member.ref) }.not_nil!
+    tree.nodes.count { |node| node.children.includes?(nested_body.ref) }.should eq(1)
+
+    measured_values = {
+      {"grouped-comparison", "enum GroupedComparison\n  Value = (1 == 2)\nend\n", "ExpressionsParen", "(1 == 2)"},
+      {"prefix-if", "enum PrefixIf\n  Value = if true\n    1\n  else\n    2\n  end\nend\n", "If", "if true\n    1\n  else\n    2\n  end"},
+      {"prefix-unless", "enum PrefixUnless\n  Value = unless false\n    1\n  else\n    2\n  end\nend\n", "Unless", "unless false\n    1\n  else\n    2\n  end"},
+      {"prefix-while", "enum PrefixWhile\n  Value = while false\n    1\n  end\nend\n", "While", "while false\n    1\n  end"},
+      {"prefix-until", "enum PrefixUntil\n  Value = until true\n    1\n  end\nend\n", "Until", "until true\n    1\n  end"},
+      {"call-brace-block", "enum BraceBlock\n  Value = make_value { 1 }\nend\n", "CallWithBlock", "make_value { 1 }"},
+      {"call-do-block", "enum DoBlock\n  Value = make_value do\n    1\n  end\nend\n", "CallWithBlock", "make_value do\n    1\n  end"},
+    }
+    measured_values.each do |(label, measured_source, expected_kind, expected_value_text)|
+      measured_result = enum_method_parse(measured_source)
+      measured_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{measured_result.issue.try(&.message)}"
+      next unless measured_result.status.complete?
+      measured_tree = measured_result.tree.not_nil!
+      measured_member = measured_tree.nodes.find(&.kind.enum_member?).not_nil!
+      measured_member.children.size.should eq(1), label
+      measured_value = measured_tree.resolve(measured_member.children.first)
+      measured_value.kind.to_s.should eq(expected_kind), label
+      enum_method_text(measured_result, measured_value.span).should eq(expected_value_text), label
+      if expected_kind == "ExpressionsParen"
+        inner = measured_tree.resolve(measured_value.children.first)
+        inner.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        inner.name.should eq("==")
+      elsif expected_kind == "CallWithBlock"
+        measured_value.children.size.should eq(2), label
+        callee = measured_tree.resolve(measured_value.children[0])
+        callee.kind.should eq(AdamasV2::SyntaxNodeKind::Call), label
+        callee.name.should eq("make_value"), label
+        block = measured_tree.resolve(measured_value.children[1])
+        block.kind.should eq(AdamasV2::SyntaxNodeKind::Block), label
+        block.children.size.should eq(1), label
+      end
+    end
+
+    layout_values = {
+      {"horizontal", "enum HorizontalEquals\n  Value   =   1\nend\n", "Value   =   1"},
+      {"newline-after-equals", "enum NewlineEquals\n  Value =\n    1\nend\n", "Value =\n    1"},
+      {"comment-after-equals", "enum CommentEquals\n  Value = # rhs follows\n    1\nend\n", "Value = # rhs follows\n    1"},
+      {"crlf-after-equals", "enum CRLFEquals\r\n  Value =\r\n    1\r\nend\r\n", "Value =\r\n    1"},
+    }
+    layout_values.each do |(label, layout_source, expected_member_text)|
+      layout_result = enum_method_parse(layout_source)
+      layout_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{layout_result.issue.try(&.message)}"
+      next unless layout_result.status.complete?
+      layout_tree = layout_result.tree.not_nil!
+      layout_member = layout_tree.nodes.find(&.kind.enum_member?).not_nil!
+      enum_method_text(layout_result, layout_member.span).should eq(expected_member_text), label
+      layout_member.children.size.should eq(1), label
+      layout_value = layout_tree.resolve(layout_member.children.first)
+      layout_value.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
+      enum_method_text(layout_result, layout_value.span).should eq("1"), label
+    end
+
+    binding_sources = {
+      {"root", "x = 7\nenum ScopeProbe\n  Inherited = x\n  Bound = (y = 1)\n  Later = y\nend\ny\n"},
+      {"module", "module M\n  enum E\n    A = (y = 1)\n  end\n  y\nend\n"},
+    }
+    binding_sources.each do |(label, source_with_binding)|
+      binding_result = enum_method_parse(source_with_binding)
+      binding_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{binding_result.issue.try(&.message)}"
+      binding_tree = binding_result.tree.not_nil!
+      binding_enum = binding_tree.nodes.find(&.kind.enum_def?).not_nil!
+      binding_body = binding_tree.resolve(binding_enum.children.last)
+      binding_members = binding_body.children.map { |reference| binding_tree.resolve(reference) }
+      if label == "root"
+        inherited_value = binding_tree.resolve(binding_members[0].children.first)
+        inherited_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        inherited_value.name.should eq("x")
+      end
+      grouped_member = binding_members.find { |member| member.name == (label == "root" ? "Bound" : "A") }.not_nil!
+      grouped_assignment = binding_tree.resolve(grouped_member.children.first)
+      grouped_assignment.kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen), label
+      assignment = binding_tree.resolve(grouped_assignment.children.first)
+      assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign), label
+      assignment_target = binding_tree.resolve(assignment.children.first)
+      assignment_target.kind.should eq(AdamasV2::SyntaxNodeKind::Var), label
+      assignment_target.name.should eq("y"), label
+      if label == "root"
+        later_value = binding_tree.resolve(binding_members[2].children.first)
+        later_value.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        later_value.name.should eq("y")
+        external_binding = binding_tree.nodes.find do |node|
+          node.kind.var? && node.name == "y" && node.span.start_byte > binding_enum.span.end_byte
+        end.not_nil!
+        external_binding.name.should eq("y")
+      else
+        module_node = binding_tree.nodes.find(&.kind.module_def?).not_nil!
+        module_body = binding_tree.resolve(module_node.children.last)
+        module_body.children.size.should eq(2)
+        same_module_binding = binding_tree.resolve(module_body.children.last)
+        same_module_binding.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+        same_module_binding.name.should eq("y")
+      end
+    end
   end
 
-  it "does not publish a tree for malformed method or enclosing enum boundaries" do
-    sources = [
-      "enum MalformedHeader\n  def broken(value : Int32\n    value\n  end\nend\n",
-      "enum MissingEnd\n  def value\n    1\n  end\n",
-    ]
-    sources.each do |source|
+  it "rejects a source-owned valued EnumMember detached from its EnumDef" do
+    result = enum_method_parse("enum DetachedValue\n  Ready = 1\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    member = enum_method_body(tree).children.map { |ref| tree.resolve(ref) }.first
+    member.children.size.should eq(1)
+
+    error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(tree, member.ref, "detached-valued-enum-member") do |node|
+        node
+      end
+    end
+    error.message.should eq("valued EnumMember requires a direct source-owned EnumBody/EnumDef owner")
+  end
+
+  it "rejects malformed methods, enum boundaries, and unadmitted initializer forms" do
+    sources = {
+      {"malformed-method", "enum MalformedHeader\n  def broken(value : Int32\n    value\n  end\nend\n"},
+      {"missing-method-and-enum-ends", "enum MissingEnd\n  def value\n    1\n  end\n"},
+      {"bare-equality", "enum BareEquality\n  Value = 1 == 2\nend\n"},
+      {"bare-comparison", "enum BareComparison\n  Value = 1 < 2\nend\n"},
+      {"bare-boolean", "enum BareBoolean\n  Value = true && false\nend\n"},
+      {"bare-postfix-if", "enum BarePostfixIf\n  Value = 1 if true\nend\n"},
+      {"missing-value", "enum MissingValue\n  Value =\nend\n"},
+      {"empty-value-before-semicolon", "enum EmptySemicolon\n  Value = ; 1\nend\n"},
+      {"missing-enum-end", "enum MissingEnumEnd\n  Value = 1\n"},
+      {"newline-before-equals", "enum NewlineBeforeEquals\n  Value\n    = 1\nend\n"},
+      {"comment-before-equals", "enum CommentBeforeEquals\n  Value # lhs comment\n    = 1\nend\n"},
+    }
+    sources.each do |(label, source)|
       result = enum_method_parse(source)
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete), source
-      result.tree.should be_nil, source
-      result.root.should be_nil, source
+      result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+      result.tree.should be_nil, label
+      result.root.should be_nil, label
+      result.issue.should_not be_nil, label
     end
   end
 end
