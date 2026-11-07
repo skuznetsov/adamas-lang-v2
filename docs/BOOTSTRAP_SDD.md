@@ -18,11 +18,11 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-06"></a>
 ### Current parser capture, 2026-11-06
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,802 examples with zero
-failures, errors, or pending examples (natural exit 0; 324.540 seconds; [raw
-suite output](</opt/mldata_ssd/adamas-v2/common-lib-capture-first-20261106-02/suite/logs/stdout.raw>)). The canonical parse-only capture is
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,808 examples with zero
+failures, errors, or pending examples (natural exit 0; 321.249 seconds; [raw
+suite output](</opt/mldata_ssd/adamas-v2/proc-common-expression-20261106-02/suite/logs/stdout.raw>)). The canonical parse-only capture is
 `Stable / Rejected / NotReady`: 310 units, 294 `Complete`, 16 `Unsupported`,
-and zero `Rejected` (natural exit 0; 77.683 seconds; [raw capture output](</opt/mldata_ssd/adamas-v2/common-lib-capture-first-20261106-02/capture/logs/stdout.raw>)). All 290 baseline `Complete` units remain `Complete` (275 byte-identical and 15 changed but still complete). The four newly `Complete` units are `BareProcTypeParser`, `LibDefinitionParser`, `LibFunctionParser`, and `LibSourceOwnershipValidator`; no previously `Unsupported` unit became `Complete`. All 374 local and 85 pinned require edges are `Resolved`; all 16 diagnostics are untruncated ParseFailure diagnostics. Four source maps each contain 3,141 rows and match the live inventory SHA-256 `d15631b4833b3cfe0187070cc747f480a93a2e8a0b0a76bfa263aee6152010b3`.
+and zero `Rejected` (natural exit 0; 72.954 seconds; [raw capture output](</opt/mldata_ssd/adamas-v2/proc-common-expression-20261106-02/capture/logs/stdout.raw>)). All 294 baseline `Complete` units remain `Complete` (293 byte-identical and one changed validator); no previously `Unsupported` unit became `Complete`. All 374 local and 85 pinned require edges are `Resolved`; all 16 diagnostics are untruncated ParseFailure diagnostics. Four source maps each contain 3,142 rows and match the live inventory SHA-256 `33cc81b2935a0a618ec5e8ed398f053143153e19226fb633c474946c1eb3eb86`.
 
 The first remaining diagnostic is at
 `src/openssl/lib_crypto.cr` bytes `[2289, 2294)`: the `lib` member form is

@@ -320,6 +320,26 @@ make the migration pass. Legacy expectations that label valid Crystal syntax
 Unsupported must be listed and checked against the pin before being revised;
 their old status is not a language requirement.
 
+For the Proc-body common-expression frontier, a source-valid expression already
+admitted in the shared root slot (starting with multiline `case`) must not be
+rejected solely because it is inside `ProcLiteralBody`. Reuse the ordinary
+expression route and keep Proc preflight and published-tree validation aligned
+on exact source-owned child roles. Retain helper-path, arena/revision/ref,
+source-coverage, and binding guards, including assignment-target roles and the
+`CallWithBlock` mask; a source-authentic but wrong-kind nested child must still
+fail closed. This extension establishes parser/source-ownership syntax only;
+it grants no additional native lowering or frozen V4/V5 projection support.
+Keep the existing refusals within Proc bodies for `OpAssign`, `MultiAssign`,
+`While`, and `Until`; their context-sensitive source, owner, and binding
+policies remain outside this extension.
+The focused spec covers root-versus-Proc Case, selected literal/range roots,
+and nested Case-role, assignment-target, binding, and arena guards:
+[proc_common_expression_spec.cr](../spec/frontend/proc_common_expression_spec.cr).
+After the pinned Crystal 1.21.1 formatter accepted that exact fixture, the
+former Proc-body refusal in `case_assignment_rhs_spec.cr` now asserts its
+`Assign` is a direct Proc-body child with a source-owned `item` target, exact
+Case/end spans, and the captured `flag` still represented as a `Var`.
+
 This is a CAUTION integration. The strongest likely regressions are command
 call versus binary-operator ambiguity, signed-token splitting or overflow,
 accidental consumption across a statement newline, and changed binding order.

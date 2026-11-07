@@ -357,10 +357,45 @@ describe "expression-valued Case on a local assignment RHS" do
     declaration_text.should end_with("end")
   end
 
-  it "keeps a Case assignment in a Proc body outside this method-expression fixture" do
+  it "admits a Case assignment in a Proc body with its source-owned target and capture" do
     case_value = "case flag\nwhen true\n1\nelse\n2\nend"
-    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    callback = -> { item = #{case_value.gsub("\n", "\n    ")} }\n  end\nend\n"
-    case_assignment_rhs_not_complete(source, "proc-body")
+    case_source = case_value.gsub("\n", "\n    ")
+    source = "class CaseAssignmentBoundaryProbe\n  def run(flag : Bool) : Int32\n    callback = -> { item = #{case_source} }\n  end\nend\n"
+    result = case_assignment_rhs_parse(source, "proc-body")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    proc_literal = tree.nodes.find(&.kind.proc_literal?).not_nil!
+    body = tree.resolve(proc_literal.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::ProcLiteralBody)
+    body.children.size.should eq(1)
+    assignment = tree.resolve(body.children.first)
+    assignment.kind.should eq(AdamasV2::SyntaxNodeKind::Assign)
+
+    target, value = assignment.children.map { |reference| tree.resolve(reference) }
+    target.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    target.name.should eq("item")
+    item_start = source.index("item = case flag").not_nil!.to_i64
+    target.span.start_byte.should eq(item_start)
+    target.span.end_byte.should eq(item_start + "item".bytesize.to_i64)
+    case_assignment_rhs_text(result.revision, target.span).should eq("item")
+
+    value.kind.should eq(AdamasV2::SyntaxNodeKind::Case)
+    case_start = source.index(case_source).not_nil!.to_i64
+    case_end_start = source.index("end }").not_nil!.to_i64
+    value.span.start_byte.should eq(case_start)
+    value.span.end_byte.should eq(case_end_start + "end".bytesize.to_i64)
+    case_assignment_rhs_text(result.revision, value.span).should eq(case_source)
+    ending = value.end_span.not_nil!
+    ending.start_byte.should eq(case_end_start)
+    ending.end_byte.should eq(case_end_start + "end".bytesize.to_i64)
+    case_assignment_rhs_text(result.revision, ending).should eq("end")
+
+    subject = tree.resolve(value.children.first)
+    subject.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    subject.name.should eq("flag")
+    case_assignment_rhs_text(result.revision, subject.span).should eq("flag")
   end
 
   it "admits an unparenthesized Case assignment as a While condition" do

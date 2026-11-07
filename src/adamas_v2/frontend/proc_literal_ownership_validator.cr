@@ -586,6 +586,9 @@ module AdamasV2
     end
 
     private def valid_body_expression_tree?(root_ref : NodeRef) : Bool
+      root = resolve_ref(root_ref)
+      return false unless root && valid_proc_body_expression_root?(root.kind)
+
       pending = [root_ref]
       until pending.empty?
         ref = pending.pop
@@ -617,39 +620,6 @@ module AdamasV2
                               local_name_source_owned?(target, allow_suffix: false) && type &&
                               type.kind.common_type_root?
           pending << refs[2] if refs.size == 3
-        when .number_literal?, .bool_literal?, .nil_literal?, .char_literal?, .string_literal?, .instance_variable?, .class_variable?
-          return false unless node.children.empty?
-        when .path?
-          return false unless valid_path_node?(node)
-        when .expressions_paren?
-          return false unless node.children.size == 1
-          node.children.each { |child| pending << child }
-        when .pointer_of?
-          return false unless node.children.size == 1
-          pending << node.children.first
-        when .generic_application?
-          return false unless node.children.size >= 2 && node.children.all? do |child_ref|
-                                child = resolve_ref(child_ref)
-                                child && (child.kind.path? || child.kind.generic_type? || child.kind.union_type? ||
-                                child.kind.nilable_type? || child.kind.grouped_type? || child.kind.tuple_type?)
-                              end
-        when .custom_collection_literal?
-          return false unless node.children.size == 2
-          head = resolve_ref(node.children[0])
-          body = resolve_ref(node.children[1])
-          return false unless head && body && head.ref == node.children[0] && body.ref == node.children[1] &&
-                              head.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType) &&
-                              body.kind.in?(SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyHashLiteral)
-          # The type head is authenticated in a type slot by the shared tree
-          # validators and binding replay. Proc expression ownership follows
-          # only the brace body's ordered value expressions, not its literal
-          # wrapper as an expression node.
-          body.children.each { |child| pending << child }
-        when .nonempty_array_literal?
-          # The shared array validator authenticates source shape; visit each
-          # value here so the Proc ownership restrictions apply to its children.
-          return false if node.children.empty?
-          node.children.each { |child| pending << child }
         when .call?
           return false unless admitted_body_call?(node)
           if form = node.call_form
@@ -716,8 +686,6 @@ module AdamasV2
           return false unless valid_proc_begin_expression_tree?(node)
         when .exception_handler?
           return false unless valid_proc_exception_handler_tree?(node)
-        when .yield?, .read_instance_var?, .nil_predicate?, .and?, .or?, .not?, .ternary?
-          node.children.each { |child| pending << child }
         when .if?, .unless?
           return false unless node.children.size == 3
           if node.end_span
@@ -758,10 +726,31 @@ module AdamasV2
           return false unless receiver && node.children.size == 2
           pending << receiver
         else
-          return false
+          # The root gate above uses the shared ordinary-expression grammar.
+          # Descendants can also be source-role helpers (for example Case arms
+          # or interpolation wrappers), whose slots are sealed by the shared
+          # shape and ownership validators. Walk them structurally so Proc
+          # checks below still see assignments, locals, and calls without
+          # maintaining a second ordinary-expression kind list here.
+          return false if proc_body_context_forbidden_kind?(node.kind)
+          node.children.each { |child| pending << child }
         end
       end
       true
+    end
+
+    private def valid_proc_body_expression_root?(kind : SyntaxNodeKind) : Bool
+      return false if proc_body_context_forbidden_kind?(kind)
+
+      ExpressionGrammar.ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? ||
+        kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::ShorthandBlock)
+    end
+
+    private def proc_body_context_forbidden_kind?(kind : SyntaxNodeKind) : Bool
+      # These forms remain outside the admitted Proc body profile even though
+      # some are part of the broader expression grammar. Do not admit them by
+      # reaching them through a structural helper subtree.
+      kind.in?(SyntaxNodeKind::OpAssign, SyntaxNodeKind::MultiAssign, SyntaxNodeKind::While, SyntaxNodeKind::Until)
     end
 
     private def admitted_proc_body_named_argument?(argument : SyntaxNode) : Bool
