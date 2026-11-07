@@ -247,4 +247,65 @@ describe "macro declaration inventory barrier" do
       workspace.remove
     end
   end
+
+  it "keeps standalone MacroTemplateFor effects opaque to source call inventory" do
+    workspace = MacroDefinitionInventoryWorkspace.new
+    begin
+      workspace.write(<<-CR)
+        {% for item in macro_for_header_probe() %}
+          {{macro_for_body_probe(item)}}
+        {% end %}
+
+        visible_after_macro_for()
+      CR
+      provider = AdamasV2::FileSourceProvider.new(
+        project_root: workspace.root,
+        workspace_id: "macro-for-inventory-spec",
+        resolution_root_id: "macro-for-inventory-spec-root"
+      )
+      parsed = AdamasV2::CompileSession.new(
+        source_provider: provider,
+        unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+        budget: AdamasV2::CompileSessionBudget.new(
+          max_units: 2,
+          max_require_edges: 2_i64,
+          max_dependency_depth: 1,
+          max_file_bytes: 16_384_i64,
+          max_aggregate_bytes: 16_384_i64,
+          parse_budget: AdamasV2::ParseBudget.new(max_nesting: 32, max_nodes: 4_000, max_ast_depth: 128)
+        )
+      ).run(root_path: workspace.root_path)
+      diagnostics = parsed.diagnostics.map { |diagnostic| "#{diagnostic.phase}/#{diagnostic.code}: #{diagnostic.message}" }.join("\n")
+      parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase), diagnostics
+      parsed.parses.values.each { |result| result.status.should eq(AdamasV2::ParseStatus::Complete) }
+
+      snapshot = AdamasV2::ProjectHirSourceSnapshot.capture(
+        parsed,
+        AdamasV2::ProjectNominalIndexBudget.new(
+          max_units: 2,
+          max_nodes: 4_000_i64,
+          max_require_edges: 2_i64,
+          max_events: 4_000_i64,
+          max_unit_depth: 1,
+          max_ast_depth: 128,
+          max_total_source_bytes: 16_384_i64
+        )
+      ).as(AdamasV2::ProjectHirSourceSnapshot)
+      inventory = AdamasV2::ProjectDeclarationInventory.from_snapshot(snapshot)
+      tree = snapshot.tree_for(parsed.sources.root)
+      macro_for = tree.nodes.find(&.kind.macro_template_for?).not_nil!
+      unknown = inventory.unknowns.find do |candidate|
+        candidate.node.source_ref.node_ref == macro_for.ref
+      end.not_nil!
+      unknown.reason.should eq(AdamasV2::ProjectDeclarationUnknownReason::UnexpandedMacro)
+
+      call_names = inventory.call_sites.map(&.name)
+      call_names.should contain("visible_after_macro_for")
+      ["macro_for_header_probe", "macro_for_body_probe"].each do |name|
+        call_names.should_not contain(name)
+      end
+    ensure
+      workspace.remove
+    end
+  end
 end

@@ -108,7 +108,8 @@ module AdamasV2
 
       if macro_nodes && macro_nodes.any? do |node|
            node.kind.macro_def? || node.kind.macro_template_begin? ||
-           node.kind.macro_template_if? || node.kind.macro_template_unless? || node.kind.regex_literal?
+           node.kind.macro_template_if? || node.kind.macro_template_unless? ||
+           node.kind.macro_template_for? || node.kind.regex_literal?
          end
         macro_index = MacroMarkerSourceIndex.new(@revision, macro_nodes)
         unless macro_index.complete?

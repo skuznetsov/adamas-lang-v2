@@ -800,6 +800,19 @@ describe "macro expression wrapper source integrity" do
     end
   end
 
+  it "does not authenticate a standalone for body without its owner" do
+    source = "{% for item in items %}fun hidden() : Int32{% end %}\n1\n"
+    tree = macro_expression_complete!(source, "standalone-macro-for")
+    loop_node = macro_expression_find!(tree, "MacroTemplateFor")
+    loop_node.children.size.should be >= 3
+    body = tree.resolve(loop_node.children.last)
+    body.kind.macro_template_body?.should be_true
+
+    expect_raises(ArgumentError) do
+      macro_expression_subtree_tree(tree, body, "standalone-for-body-without-owner")
+    end
+  end
+
   it "authenticates conditional opener, condition extent, and nested elsif header" do
     source = "{% if ready %}body{% end %}\n"
     tree = macro_expression_complete!(source, "conditional-source-control")

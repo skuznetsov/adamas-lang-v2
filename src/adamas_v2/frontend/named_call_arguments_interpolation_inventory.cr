@@ -148,6 +148,9 @@ module AdamasV2
     @regex_candidates_by_start : Hash(Int64, NamedCallArgumentsRegexCandidate)
     @invalid_regex_candidates : Bool
     @aggregate_field_keyword_rhs_starts : Hash(Tuple(Int64, Int64, String), Array(Int64))
+    @ffi_parameter_keyword_colons : Set(Tuple(Int64, Int64, Int64, String))
+    @ffi_candidate_parents : Hash(NodeRef, Array(SyntaxNode))
+    @layout : SyntaxSourceLayout
 
     def initialize(@revision : SourceRevision, macro_nodes : Array(SyntaxNode) = [] of SyntaxNode)
       @macro_nodes = macro_nodes.dup
@@ -155,8 +158,20 @@ module AdamasV2
       @regex_candidates_by_start = {} of Int64 => NamedCallArgumentsRegexCandidate
       @invalid_regex_candidates = false
       @aggregate_field_keyword_rhs_starts = {} of Tuple(Int64, Int64, String) => Array(Int64)
+      @ffi_parameter_keyword_colons = Set(Tuple(Int64, Int64, Int64, String)).new
+      @ffi_candidate_parents = {} of NodeRef => Array(SyntaxNode)
+      @layout = SyntaxSourceLayout.new(@revision, @macro_nodes)
+      macro_nodes.each do |candidate|
+        next unless candidate.kind.in?(SyntaxNodeKind::LibFunctionParameters, SyntaxNodeKind::LibFunctionDecl,
+          SyntaxNodeKind::LibBody, SyntaxNodeKind::LibDef)
+
+        candidate.children.each do |child_ref|
+          (@ffi_candidate_parents[child_ref] ||= [] of SyntaxNode) << candidate
+        end
+      end
       macro_nodes.each do |node|
         remember_aggregate_field_keyword_hint(node)
+        remember_ffi_parameter_keyword_hint(node)
         next unless node.kind.regex_literal?
         options = node.regex_options
         unless options
@@ -748,6 +763,7 @@ module AdamasV2
       # lexical completeness; parser and owner validation decide admission.
       return true if token.identifier && token.end_byte == colon_start_byte
       return true if aggregate_field_keyword_can_precede_separator_colon?(token, colon_start_byte)
+      return true if ffi_parameter_keyword_can_precede_separator_colon?(token, colon_start_byte)
       return true if contextual_name_can_precede_separator_colon?(tokens)
       return true if transfer_keyword_can_precede_non_symbol_colon?(tokens, colon_start_byte)
       return true if token_can_precede_separator_colon?(token)
@@ -771,6 +787,61 @@ module AdamasV2
 
       rhs_starts = @aggregate_field_keyword_rhs_starts[{token.start_byte, token.end_byte, token.text}]?
       !!(rhs_starts && rhs_starts.any? { |rhs_start| colon_start_byte < rhs_start })
+    end
+
+    # Keyword-valued identifiers are valid names in the FFI parameter slot.
+    # The parser-owned LibFunctionParameter and its exact colon/type boundary
+    # only frame this colon for lexical scanning; LibSourceOwnershipValidator
+    # still authenticates the final parameter and owner roles.
+    private def ffi_parameter_keyword_can_precede_separator_colon?(
+      token : NamedCallArgumentsInterpolationToken,
+      colon_start_byte : Int64,
+    ) : Bool
+      token.identifier && KEYWORDS.includes?(token.text) &&
+        @ffi_parameter_keyword_colons.includes?({token.start_byte, token.end_byte, colon_start_byte, token.text})
+    end
+
+    private def remember_ffi_parameter_keyword_hint(node : SyntaxNode) : Nil
+      return unless node.kind.lib_function_parameter? && node.children.size == 1
+
+      spelling = node.name
+      name_span = node.name_span
+      type = candidate_node(node.children.first)
+      return unless spelling && KEYWORDS.includes?(spelling) && name_span && type &&
+                    (type.kind.common_type_root? || type.kind.proc_type?) &&
+                    node.span.start_byte == name_span.start_byte && node.span.end_byte == type.span.end_byte &&
+                    name_span.end_byte < type.span.start_byte
+
+      # Bind the hint to the complete direct FFI ownership chain. This is a
+      # scanner aid only; the full source and parent-edge checks remain with
+      # LibSourceOwnershipValidator.
+      parameters = unique_ffi_candidate_parent(node, SyntaxNodeKind::LibFunctionParameters) || return
+      declaration = unique_ffi_candidate_parent(parameters, SyntaxNodeKind::LibFunctionDecl) || return
+      body = unique_ffi_candidate_parent(declaration, SyntaxNodeKind::LibBody) || return
+      unique_ffi_candidate_parent(body, SyntaxNodeKind::LibDef) || return
+
+      begin
+        node.span.validate_for!(@revision)
+        name_span.validate_for!(@revision)
+        type.span.validate_for!(@revision)
+      rescue ArgumentError
+        return
+      end
+      return unless @layout.span_matches?(name_span, spelling)
+
+      colon = @layout.skip_complete_syntax_trivia(name_span.end_byte, type.span.start_byte)
+      return unless colon && colon < type.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8 &&
+                    @layout.skip_complete_syntax_trivia(colon + 1, type.span.start_byte) == type.span.start_byte
+
+      @ffi_parameter_keyword_colons << {name_span.start_byte, name_span.end_byte, colon, spelling}
+    end
+
+    private def unique_ffi_candidate_parent(node : SyntaxNode, expected_kind : SyntaxNodeKind) : SyntaxNode?
+      parents = @ffi_candidate_parents[node.ref]?
+      return nil unless parents && parents.size == 1
+
+      parent = parents.first
+      parent if parent.kind == expected_kind && parent.children.includes?(node.ref)
     end
 
     private def remember_aggregate_field_keyword_hint(node : SyntaxNode) : Nil

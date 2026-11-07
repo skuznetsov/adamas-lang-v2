@@ -114,6 +114,27 @@ module AdamasV2
         )
       end
 
+      if token.kind.in?(LexTokenKind::MacroControlOpen, LexTokenKind::MacroOutputOpen)
+        expression = @expressions.parse_statement(
+          context,
+          @statements,
+          allow_specialized_assignments: false,
+          statement_slot: StatementSlot::Disabled
+        )
+        kind = @session.node_for(expression).kind
+        unless kind.in?(
+                 SyntaxNodeKind::MacroExpression,
+                 SyntaxNodeKind::MacroOutputExpression,
+                 SyntaxNodeKind::MacroTemplateBegin,
+                 SyntaxNodeKind::MacroTemplateIf,
+                 SyntaxNodeKind::MacroTemplateUnless,
+                 SyntaxNodeKind::MacroTemplateFor
+               )
+          @session.unsupported(@session.span_for(expression), "lib macro member form is outside the parser slice")
+        end
+        return expression
+      end
+
       if token.kind.constant?
         return @constants.parse_lib_constant(token)
       elsif token.kind.double_colon?

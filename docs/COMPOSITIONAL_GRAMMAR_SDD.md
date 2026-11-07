@@ -1278,6 +1278,21 @@ and comments before the expression; semicolons are not admitted in that gap.
 Nominal direct and visibility-wrapped constants keep their existing same-line
 RHS spacing. This does not imply constant evaluation.
 
+**Admitted bounded slice: direct LibBody macro syntax.** The shared expression
+and macro-template parsers admit the six existing forms as ordered direct
+`LibBody` members: `MacroExpression`, `MacroOutputExpression`,
+`MacroTemplateIf`, `MacroTemplateUnless`, `MacroTemplateFor`, and
+`MacroTemplateBegin`. They may appear among the other admitted direct members.
+`MacroTemplateFor` uses the shared standalone control route in root statements,
+`LibAggregateBody`, and `LibBody`; its authenticated binder, iterable, and body
+remain distinct child regions. Nested output and expression markers stay inside
+that source-owned body. Macro marker and body source ranges are authenticated,
+and a detached `MacroTemplateBody` is refused. Template text remains raw and
+unexpanded: text resembling `fun` declarations does not create declarations or
+FFI availability/effects. This does not establish ABI correctness, native
+lowering, or wire support. The existing macro context inside `EnumDef` remains
+separate from direct `LibBody` admission.
+
 `LibTypeDef` owns an ordered `[Path(name), recursive type RHS]` pair and stays
 distinct from `TypeAlias` and colon-variable `TypeDeclaration`. A function
 declaration has ordered optional `LibExternalName`, `LibFunctionParameters`,
@@ -1289,6 +1304,12 @@ leaf. Parameter names are syntax metadata, not runtime bindings; every
 parameter and result has one shared type child. External names preserve the
 mapped token/plain-string value and exact source span. No global node metadata
 or synthetic bodies, names, or result types are introduced.
+
+An identifier token selects the named FFI parameter form and requires `:`.
+Pin represents keyword-valued identifiers as identifier tokens in this
+position, so a contextual name such as `out : Bio*` is parsed as one named
+`LibFunctionParameter`; this rule is local to FFI parameter headers and does
+not widen names in other contexts.
 
 Alias and `LibTypeDef` RHSs, FFI parameter/result slots, and aggregate field
 RHSs reuse shared recursive type and Proc-arrow parsing. `LibTypeDef` accepts
@@ -1335,9 +1356,11 @@ name and type spans. Keyword field names are accepted after commas; a leading
 parenthesized-Proc RHS grammar. Six existing macro forms are retained as
 direct body syntax: `MacroExpression`, `MacroOutputExpression`, and the
 `MacroTemplateIf`, `MacroTemplateUnless`, `MacroTemplateFor`, and
-`MacroTemplateBegin` nodes. They remain unexpanded template syntax and do not
-create fields. Aggregates are direct members of the final source-owned
-`LibBody`; fields and struct includes must be direct members of their
+`MacroTemplateBegin` nodes. They remain raw, unexpanded template syntax and do
+not create fields; `MacroTemplateFor` uses the same authenticated standalone
+control route as root and Lib bodies. Aggregates are direct members of the
+final source-owned `LibBody`; fields and struct includes must be direct members
+of their
 source-owned aggregate body. This does not create nominal `StructDef`
 semantics or claim field layout, macro effects, native lowering, or wire
 support. The Pin/public differential, focused common-Lib tests, source-capture

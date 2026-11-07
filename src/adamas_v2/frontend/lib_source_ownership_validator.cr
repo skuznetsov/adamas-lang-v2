@@ -241,7 +241,10 @@ module AdamasV2
 
     private def valid_lib_body_member?(member : SyntaxNode) : Bool
       return true if member.kind.annotation? || member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? ||
-                     member.kind.enum_def? || member.kind.lib_aggregate_def?
+                     member.kind.enum_def? || member.kind.lib_aggregate_def? ||
+                     member.kind.in?(SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
+                       SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless,
+                       SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroTemplateBegin)
       return false unless member.kind.assign? && clean_metadata?(member)
 
       children = resolve_children(member)

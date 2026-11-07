@@ -52,9 +52,27 @@ module AdamasV2
         parse_standalone_begin(opening, context, enclosing_context)
       when "if", "unless"
         parse_standalone_conditional(opening, context, enclosing_context, word)
+      when "for"
+        parse_standalone_for(opening, context, enclosing_context)
       else
         @session.unsupported(opening.span, "macro template control #{word} is outside the parser slice")
       end
+    end
+
+    private def parse_standalone_for(
+      opening : ParseToken,
+      context : StatementContext,
+      enclosing_context : ExpressionParseContext,
+    ) : NodeRef
+      if enclosing_context.macro_names?
+        @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "nested macro expressions are invalid")
+      end
+      unless opening.kind.macro_control_open?
+        @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected a macro control opener")
+      end
+
+      expression_context = enclosing_context.for_macro_expression(@macro_statements)
+      parse_template_for(context, expression_context, standalone: true)
     end
 
     def parse_standalone_begin(
@@ -427,6 +445,7 @@ module AdamasV2
     private def parse_template_for(
       context : StatementContext,
       expression_context : ExpressionParseContext,
+      standalone : Bool = false,
     ) : NodeRef
       opening = @session.current_token || @session.reject(
         @session.eof_span,
@@ -434,13 +453,14 @@ module AdamasV2
         "expected macro for opener"
       )
       @session.with_nesting(opening.span, "macro template for") do
-        parse_template_for_in_scope(context, expression_context)
+        parse_template_for_in_scope(context, expression_context, standalone)
       end
     end
 
     private def parse_template_for_in_scope(
       context : StatementContext,
       expression_context : ExpressionParseContext,
+      standalone : Bool = false,
     ) : NodeRef
       marker = consume_control_marker("for")
       variables = [] of NodeRef
@@ -473,24 +493,37 @@ module AdamasV2
 
       iterable = parse_control_condition(context, expression_context)
       expect_control_close!(marker.opening.span, allow_line_continuation: true)
-      @session.push_macro_template_control(LexMacroTemplateControlKind::For)
-      body, boundary = parse_template_body(Set{"end"}, context, expression_context)
-      unless boundary.as?(ParseToken)
-        item = boundary || @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected {% end %} after template for body")
+      if standalone
+        @session.enter_macro_template
       end
-      ending = consume_control_marker("end")
-      ending_close = expect_control_close!(ending.opening.span)
-      @session.pop_macro_template_control(LexMacroTemplateControlKind::For)
-      children = variables
-      children << iterable
-      children << body
-      @session.append(
-        SyntaxNodeKind::MacroTemplateFor,
-        @session.source_span(marker.opening.span.start_byte, ending_close.span.end_byte),
-        children: children,
-        end_span: ending_close.span
-      )
+      completed = false
+      begin
+        @session.push_macro_template_control(LexMacroTemplateControlKind::For)
+        body, boundary = parse_template_body(Set{"end"}, context, expression_context)
+        unless boundary.as?(ParseToken)
+          item = boundary || @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected {% end %} after template for body")
+        end
+        ending = consume_control_marker("end")
+        ending_close = expect_control_close!(ending.opening.span)
+        @session.pop_macro_template_control(LexMacroTemplateControlKind::For)
+        children = variables
+        children << iterable
+        children << body
+        node = @session.append(
+          SyntaxNodeKind::MacroTemplateFor,
+          @session.source_span(marker.opening.span.start_byte, ending_close.span.end_byte),
+          children: children,
+          end_span: ending_close.span
+        )
+        if standalone
+          @session.leave_macro_template_control(ending_close.span)
+        end
+        completed = true
+        node
+      ensure
+        @session.abort_macro_template if standalone && !completed
+      end
     end
 
     private def macro_template_for_variable_token?(token : ParseToken) : Bool

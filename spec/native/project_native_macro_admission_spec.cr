@@ -321,6 +321,16 @@ describe "native macro admission boundary" do
       CRYSTAL
   end
 
+  it "refuses a standalone macro for before native publication" do
+    project_native_macro_expect_snapshot_refusal(<<-CRYSTAL, "standalone-macro-for", nil)
+      {% for item in macro_for_header_probe() %}
+        {{macro_for_body_probe(item)}}
+      {% end %}
+
+      42
+      CRYSTAL
+  end
+
   it "refuses standalone macro controls inside an uncalled root function before native publication" do
     [
       {"{% begin %}", "MacroTemplateBegin", "begin"},

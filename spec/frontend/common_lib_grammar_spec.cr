@@ -318,6 +318,175 @@ describe "common lib and FFI grammar" do
     tree.resolve(result_node.children[0]).kind.to_s.should eq("PointerType")
   end
 
+  it "parses the contextual out name in a named FFI parameter" do
+    source = "lib LibCrypto\n  fun asn1_string_print = ASN1_STRING_print(out : Bio*, v : ASN1_STRING) : Int\n  fun keyword_names(if : Int32, end : Int32)\nend\n"
+    result = common_lib_parse(source, "ffi-contextual-parameter-name")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    next unless result.status.complete?
+
+    tree = result.tree.not_nil!
+    library = common_lib_nodes(tree, "LibDef").first
+    body = tree.resolve(library.children.last)
+    function = tree.resolve(body.children.first)
+    function.kind.to_s.should eq("LibFunctionDecl")
+    function.name.should eq("asn1_string_print")
+    function.name_span.should_not be_nil
+    common_lib_text(result, function.name_span.not_nil!).should eq("asn1_string_print")
+    function.children.map { |reference| tree.resolve(reference).kind.to_s }.should eq([
+      "LibExternalName", "LibFunctionParameters", "LibFunctionResult",
+    ])
+
+    external_name = tree.resolve(function.children[0])
+    external_name.value.should eq("ASN1_STRING_print")
+    common_lib_text(result, external_name.span).should eq("ASN1_STRING_print")
+
+    parameters = tree.resolve(function.children[1])
+    common_lib_text(result, parameters.span).should eq("(out : Bio*, v : ASN1_STRING)")
+    parameter_nodes = parameters.children.map { |reference| tree.resolve(reference) }
+    parameter_nodes.map(&.name).should eq(["out", "v"])
+    parameter_nodes.each do |parameter|
+      parameter.name_span.should_not be_nil
+      common_lib_text(result, parameter.name_span.not_nil!).should eq(parameter.name.not_nil!)
+      parameter.children.size.should eq(1)
+    end
+    out_type = tree.resolve(parameter_nodes.first.children.first)
+    out_type.kind.to_s.should eq("PointerType")
+    common_lib_text(result, out_type.span).should eq("Bio*")
+    v_type = tree.resolve(parameter_nodes.last.children.first)
+    v_type.kind.to_s.should eq("Path")
+    common_lib_text(result, v_type.span).should eq("ASN1_STRING")
+
+    result_node = tree.resolve(function.children[2])
+    result_node.kind.to_s.should eq("LibFunctionResult")
+    common_lib_text(result, result_node.span).should eq(": Int")
+    result_node.children.size.should eq(1)
+    result_type = tree.resolve(result_node.children.first)
+    result_type.kind.to_s.should eq("Path")
+    common_lib_text(result, result_type.span).should eq("Int")
+
+    keyword_function = tree.resolve(body.children.last)
+    keyword_function.name.should eq("keyword_names")
+    keyword_parameters = tree.resolve(keyword_function.children.first)
+    keyword_parameter_nodes = keyword_parameters.children.map { |reference| tree.resolve(reference) }
+    keyword_parameter_nodes.map(&.name).should eq(["if", "end"])
+    keyword_parameter_nodes.each do |parameter|
+      parameter.name_span.should_not be_nil
+      common_lib_text(result, parameter.name_span.not_nil!).should eq(parameter.name.not_nil!)
+      parameter.children.size.should eq(1)
+      keyword_type = tree.resolve(parameter.children.first)
+      keyword_type.kind.to_s.should eq("Path")
+      common_lib_text(result, keyword_type.span).should eq("Int32")
+    end
+  end
+
+  it "keeps shared macro forms as ordered opaque LibBody members" do
+    source = <<-CRYSTAL
+      lib MacroProbe
+        enum Values
+          Ready = 1
+        end
+        fun before() : Int32
+        {% value = 1 %}
+        {{ value }}
+        {% begin %}
+          begin_value = 2
+        {% end %}
+        {% if flag?(:enabled) %}
+          fun conditional_only() : Int32
+          {% unless flag?(:nested) %}
+            fun nested_only() : Int32
+          {% end %}
+        {% end %}
+        {% unless flag?(:disabled) %}
+          value = 3
+        {% end %}
+        {% for item in [1] %}
+          value = item
+        {% end %}
+        fun after() : Int32
+      end
+    CRYSTAL
+    result = common_lib_parse(source, "lib-direct-macro-members")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    next unless result.status.complete?
+
+    tree = result.tree.not_nil!
+    library = common_lib_nodes(tree, "LibDef").first
+    body = tree.resolve(library.children.last)
+    members = body.children.map { |reference| tree.resolve(reference) }
+    members.map(&.kind.to_s).should eq([
+      "EnumDef",
+      "LibFunctionDecl",
+      "MacroExpression",
+      "MacroOutputExpression",
+      "MacroTemplateBegin",
+      "MacroTemplateIf",
+      "MacroTemplateUnless",
+      "MacroTemplateFor",
+      "LibFunctionDecl",
+    ])
+    members[1].name.should eq("before")
+    members.last.name.should eq("after")
+    common_lib_nodes(tree, "LibFunctionDecl").map(&.name).should eq(["before", "after"])
+
+    enum_node = members.first
+    enum_body = tree.resolve(enum_node.children.last)
+    enum_body.children.map { |reference| tree.resolve(reference).kind.to_s }.should eq(["EnumMember"])
+
+    macro_members = members[2...8]
+    macro_sources = macro_members.map { |node| common_lib_text(result, node.span) }
+    macro_sources[0].should eq("{% value = 1 %}")
+    macro_sources[1].should eq("{{ value }}")
+    macro_sources[2].starts_with?("{% begin %}").should be_true
+    macro_sources[3].starts_with?("{% if flag?(:enabled) %}").should be_true
+    macro_sources[4].starts_with?("{% unless flag?(:disabled) %}").should be_true
+    macro_sources[5].starts_with?("{% for item in [1] %}").should be_true
+    macro_sources.each_with_index do |macro_source, index|
+      if index == 1
+        macro_source.starts_with?("{{").should be_true
+        macro_source.ends_with?("}}").should be_true
+      else
+        macro_source.starts_with?("{% ").should be_true
+        macro_source.ends_with?("%}").should be_true
+      end
+    end
+
+    conditional = macro_members[3]
+    conditional_source = macro_sources[3]
+    conditional_source.should contain("fun conditional_only() : Int32")
+    conditional_source.should contain("fun nested_only() : Int32")
+    common_lib_descendant?(tree, conditional.ref, "LibFunctionDecl").should be_false
+  end
+
+  it "shares direct macro for controls across root, aggregate, and Lib bodies" do
+    for_source = "{% for item in [1] %}value = item\n{{ item }}{% end %}"
+    cases = {
+      {"root", "#{for_source}\nafter_call()\n", "Expressions", "Call", "after_call()"},
+      {"aggregate", "lib C\n  struct S\n    #{for_source}\n    after : Int32\n  end\nend\n", "LibAggregateBody", "LibAggregateField", "after : Int32"},
+      {"lib", "lib C\n  #{for_source}\n  fun after() : Int32\nend\n", "LibBody", "LibFunctionDecl", "after"},
+    }
+
+    cases.each do |(label, source, owner_kind, next_kind, next_value)|
+      result = common_lib_parse(source, "direct-macro-for-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      next unless result.status.complete?
+
+      tree = result.tree.not_nil!
+      owner = owner_kind == "Expressions" ? tree.resolve(tree.root) : common_lib_nodes(tree, owner_kind).first
+      owner.kind.to_s.should eq(owner_kind), label
+      direct_members = owner.children.map { |reference| tree.resolve(reference) }
+      direct_members.map(&.kind.to_s).should eq(["MacroTemplateFor", next_kind]), label
+      direct_macros = direct_members.select { |node| node.kind.to_s == "MacroTemplateFor" }
+      common_lib_text(result, direct_macros.first.span).should eq(for_source), label
+      next_member = direct_members.last
+      if next_kind == "LibFunctionDecl"
+        next_member.name.should eq(next_value), label
+      else
+        common_lib_text(result, next_member.span).should eq(next_value), label
+      end
+    end
+  end
+
   it "parses parenthesized input lists in direct Lib FFI callback types" do
     source = "lib LibCallbackParameterProbe\n  fun BIO_meth_set_read(BioMethod*, (Bio*, Char*, Int) -> Int)\nend\n"
     result = common_lib_parse(source, "lib-parenthesized-callback-parameter")
@@ -884,6 +1053,28 @@ describe "common lib and FFI grammar" do
       )
     end
 
+    macro_visibility_source = "lib LibMacroVisibilityProbe\n        {% value = 1 %}\nend\n"
+    macro_visibility_result = common_lib_parse(macro_visibility_source, "macro-visibility-base")
+    macro_visibility_result.status.should eq(AdamasV2::ParseStatus::Complete), macro_visibility_result.issue.try(&.message)
+    macro_visibility_base = macro_visibility_result.tree.not_nil!
+    macro_mutated_source = macro_visibility_source.sub("        {%", "private {%")
+    macro_mutated_source.bytesize.should eq(macro_visibility_source.bytesize)
+    macro_visibility_fixture = common_lib_visibility_wrapper_fixture(
+      macro_visibility_base,
+      macro_mutated_source,
+      "lib-macro-visibility-source",
+      "MacroExpression"
+    )
+    macro_visibility_error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(
+        macro_visibility_fixture[:revision],
+        macro_visibility_fixture[:arena],
+        macro_visibility_fixture[:root],
+        macro_visibility_fixture[:nodes]
+      )
+    end
+    macro_visibility_error.message.not_nil!.should eq("LibBody must be the ordered direct member list of one LibDef")
+
     role_source = "lib LibConstantRoleProbe\n  VALUE = 1\nend\n"
     role_result = common_lib_parse(role_source, "lib-constant-target-role-base")
     role_result.status.should eq(AdamasV2::ParseStatus::Complete), role_result.issue.try(&.message)
@@ -1101,7 +1292,7 @@ describe "common lib and FFI grammar" do
   end
 
   it "keeps lib declarations opaque to call-site inventory" do
-    source = "lib Shapes\n  @[Meta::Tag(hidden_call(), mode: true)]\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  struct Opaque\n    {% if hidden_aggregate_call() %}\n      optional : Int32\n    {% end %}\n    required : Int32\n  end\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
+    source = "lib Shapes\n  @[Meta::Tag(hidden_call(), mode: true)]\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  struct Opaque\n    {% if hidden_aggregate_call() %}\n      optional : Int32\n    {% end %}\n    required : Int32\n  end\n  {% if hidden_macro_call() %}\n    fun macro_only(value : Int32)\n  {% end %}\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
     snapshot, inventory = common_lib_project_inventory(source, "opaque-lib-inventory")
 
     lib_unknown = inventory.unknowns.find do |unknown|
@@ -1655,10 +1846,13 @@ describe "common lib and FFI grammar" do
       {"absolute-aggregate-name", "lib C\n  struct ::Foo\n  end\nend\n"},
       {"missing-fun-name", "lib Broken\n  fun ()\nend\n"},
       {"unparenthesized-proc-parameter", "lib Broken\n  fun apply(Int32 -> Int32)\nend\n"},
+      {"anonymous-typeof-parameter", "lib Broken\n  fun f(typeof(x))\nend\n"},
       {"duplicate-named-parameters", "lib Broken\n  fun dup(x : Int32, x : Int32)\nend\n"},
       {"constant-named-parameter", "lib Broken\n  fun f(Value : Int32)\nend\n"},
+      {"missing-ffi-parameter-type", "lib Broken\n  fun f(out : )\nend\n"},
       {"struct-include-field", "lib Broken\n  struct S\n    include : Int32\n  end\nend\n"},
       {"union-include-path", "lib Broken\n  union U\n    include Foo\n  end\nend\n"},
+      {"unterminated-lib-macro-control", "lib Broken\n  {% if flag?(:enabled) %}\n    fun branch_only() : Int32\nend\n"},
       {"malformed-arguments", "lib Broken\n  fun broken(value : Int32\nend\n"},
       {"varargs-trailing-comma", "lib Broken\n  fun v(...,)\nend\n"},
       {"comma-needs-proc-arrow", "lib Broken\n  fun f(value : Int32, Bool)\nend\n"},

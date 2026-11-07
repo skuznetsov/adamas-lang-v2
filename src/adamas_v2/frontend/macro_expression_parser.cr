@@ -41,7 +41,7 @@ module AdamasV2
       if opening.kind.macro_control_open? && word && word.in?("end", "else", "elsif")
         @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "unexpected macro template control #{word}")
       end
-      if opening.kind.macro_control_open? && word && word.in?("begin", "if", "unless")
+      if opening.kind.macro_control_open? && word && word.in?("begin", "if", "unless", "for")
         parser = @parse_template_control || @session.unsupported(opening.span, "macro template control is outside the parser slice")
         return parser.call(opening, context, enclosing_context)
       end

@@ -19,23 +19,25 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,824 examples with zero
-failures, errors, or pending examples (natural exit 0; 324.089 seconds; [raw
-suite output](</opt/mldata_ssd/adamas-v2/lib-aggregate-common-20261107-02/suite/logs/stdout.raw>)).
-The canonical parse-only capture is
-`Stable / Rejected / NotReady`: 313 units, 297 `Complete`, 16 `Unsupported`,
-and zero `Rejected` (natural exit 0; 74.504 seconds;
-[raw capture output](</opt/mldata_ssd/adamas-v2/lib-aggregate-common-20261107-02/capture/logs/stdout.raw>),
-SHA-256 `3620abdb0a89803dbe9ffd53ca95e5f7e7c19905b39844257cf2e1d27dd266a7`).
-All 294 baseline `Complete` units remain `Complete` (279 byte-identical and 15
-changed production paths); three new modules were added. All 377 local and 86
-pinned require edges are `Resolved`. Four source maps each contain 3,145 rows
-and match live inventory SHA-256
-`63d3654c1f81bc41fd69b385b90da42fec20c5d17a84a31e55756ab4a2012f7f`.
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,830 examples with zero
+failures, errors, or pending examples (natural exit 0; 334.455 seconds; [raw
+suite output](</opt/mldata_ssd/adamas-v2/lib-macro-common-20261107-02/suite/logs/stdout.raw>);
+SHA-256 `12fc1226be4838f5ff59308ddb8070481867d8ef959f7103ff3dddb45829fb85`).
+The canonical parse-only capture has status `Stable`, closure status
+`Rejected`, and readiness `NotReady`: 313 units, 297 `Complete`, 16
+`Unsupported`, and zero `Rejected` (natural exit 0; 82.228 seconds; [raw
+capture output](</opt/mldata_ssd/adamas-v2/lib-macro-common-20261107-02/capture/logs/stdout.raw>),
+SHA-256 `46a8d6a1765f0080dbc1cbe170a12bcd8309e59528f75f480c448cdde0d03901`).
+All 297 units that were `Complete` before this change remain `Complete`; all
+377 local and 86 pinned require edges are `Resolved`. Four source maps each
+contain 3,145 rows and match live inventory SHA-256
+`68047f95d0f6fb54c1c2ed54c4e040a9eb0e15d519fc6d925d2e9ba535e55cb4`.
 
 The first remaining diagnostic is at `src/openssl/lib_crypto.cr` bytes
-`[4676, 4678)`, the `{%` token; the next is at `src/openssl/lib_ssl.cr` bytes
-`[4634, 4636)`, also `{%`. The pinned Crystal compiler binary SHA-256 remains
+`[7083, 7084)`, line 205, the `[` in `key : UInt8[128]`: `lib aggregate field
+must begin with a source identifier`. The next is at `src/openssl/lib_ssl.cr`
+bytes `[4634, 4636)`, the `{%` token. The pinned Crystal compiler binary
+SHA-256 remains
 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. This
 parse census does not invoke `ProductCompiler` or `NativeSlice`. No `S1`
 exists.

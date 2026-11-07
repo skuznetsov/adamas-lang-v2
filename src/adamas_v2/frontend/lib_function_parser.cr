@@ -166,7 +166,7 @@ module AdamasV2
     end
 
     private def parse_parameter(first : ParseToken, context : StatementContext) : NodeRef
-      if named_parameter_ahead?(first)
+      if ffi_parameter_name_candidate?(first)
         name = first
         @session.consume_item
         @session.with_scan_decision(LexScanDecision::TypeColon) do
@@ -240,12 +240,11 @@ module AdamasV2
       )
     end
 
-    private def named_parameter_ahead?(name : ParseToken) : Bool
-      return false unless ContextualNameGrammar.parameter_name?(name.kind, name.value)
-      following = @session.with_scan_decision(LexScanDecision::TypeColon) do
-        next_header_item(1, allow_newlines: true)[0].as?(ParseToken)
-      end
-      following ? following.kind.colon? : false
+    # Pin treats keyword-valued identifier tokens as identifiers in this
+    # FFI-only slot. Such a token must take the named form and be followed by
+    # `:`; other name positions keep their own contextual grammar.
+    private def ffi_parameter_name_candidate?(token : ParseToken) : Bool
+      token.kind.identifier? || token.kind.keyword?
     end
 
     private def invalid_constant_parameter_name?(name : ParseToken) : Bool
@@ -265,7 +264,7 @@ module AdamasV2
       return false unless name
       return true if name.kind.right_paren?
       return true if name.kind.exclusive_range_delimiter? && name.value == "..."
-      return false unless ContextualNameGrammar.parameter_name?(name.kind, name.value)
+      return false unless ffi_parameter_name_candidate?(name)
 
       following = @session.with_scan_decision(LexScanDecision::TypeColon) do
         next_header_item(first[1] + 1, allow_newlines: true)[0].as?(ParseToken)
