@@ -19,28 +19,22 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-`$~` and `$?` parse as source-owned leaves for root and method reads and plain
-`=` targets; `Assign` child role distinguishes target from read without adding
-a local binding or runtime/storage behavior. `private` and `protected` parse
-as source-owned wrappers around measured expression and declaration operands
-in root, nominal, and method positions. Visibility enforcement, accessor
-semantics, and runtime behavior are not implemented; semantic inventory keeps
-getter calls opaque and scalar lowering refuses the wrapper. Frozen V4/V5
-projections and native lowering refuse trees containing the special-variable
-nodes.
+The current parser-only grammar boundary is documented in the
+[compositional grammar contract](COMPOSITIONAL_GRAMMAR_SDD.md).
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
 readiness `NotReady`: 314 selected units (287 repository source units, 1 CLI
 entry source unit, and 26 pinned stdlib), with 301 `Complete`, 13
 `Unsupported`, and zero `Rejected`. All 301 previously `Complete` units remain
 `Complete`. The first remaining diagnostic is pinned `src/json/builder.cr`
-line 113, bytes `[2794, 2795)`, at `_` in `def string(value : _) : Nil`:
-`underscore type syntax is outside the parser slice`
-([capture output](</opt/mldata_ssd/adamas-v2/visibility-calls-20261107-01/final-03/capture/logs/stdout.raw>),
-SHA-256 `a6636018bde46879852336bded010c2fd39851eb7878b96cfb0c0fa68f038afd`).
-The 4,883-example unfiltered suite passed with zero failures, errors, or
-pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/visibility-calls-20261107-01/final-03/suite/logs/stdout.raw>),
-SHA-256 `281c90a1dc833c262b006bc50125baa12d6913ebdd91aa1def536dd62ec68868`).
+line 144, bytes `[3422, 10505)`: `source suffix is outside the parser slice`
+([capture output](</opt/mldata_ssd/adamas-v2/wildcard-type-grammar-20261107-01/final-01/capture/logs/stdout.raw>),
+SHA-256 `a532666c9af3d1df482327b69e563d9d7955f40ba1f5592382c18603864a5599`).
+The 4,885-example unfiltered suite on the recorded working tree passed with zero
+failures, errors, or pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/wildcard-type-grammar-20261107-01/final-02/suite/logs/stdout.raw>),
+SHA-256 `f4dff0a640b9f3d14efe18ffc784621fc4c413f65c92617fd46e9f5e93520e98`).
+Production source bytes match between capture and suite; one delimiter-spec
+expectation was corrected between runs.
 The capture did not invoke `ProductCompiler` or `NativeSlice`; no Adamas
 compiler artifacts for `S1`, `S2`, or `S3` exist.
 

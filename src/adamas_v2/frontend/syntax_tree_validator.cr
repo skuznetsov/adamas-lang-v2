@@ -451,10 +451,17 @@ module AdamasV2
       authorized_ffi_type_refs : Set(NodeRef),
     ) : Nil
       @nodes.each_with_index do |node, index|
+        if node.kind.wildcard_type? && !valid_wildcard_source_role?(index, parent_index)
+          raise ArgumentError.new("WildcardType must occupy an authenticated common type child slot")
+        end
         next if authorized_ffi_type_refs.includes?(node.ref)
-        if node.kind.self_type?
+        if node.kind.self_type? || node.kind.wildcard_type?
           unless valid_common_type_root_chain?(index, parent_index)
-            raise ArgumentError.new("SelfType must occupy an authenticated common type child slot")
+            if node.kind.self_type?
+              raise ArgumentError.new("SelfType must occupy an authenticated common type child slot")
+            else
+              raise ArgumentError.new("WildcardType must occupy an authenticated common type child slot")
+            end
           end
           next
         end
@@ -475,10 +482,25 @@ module AdamasV2
       end
     end
 
-    # SelfType is a leaf of the shared recursive type grammar. Authenticate
-    # each transparent type wrapper on the path to the already-owned type
-    # slot, so a forged SelfType cannot escape into an expression child or a
-    # generic path head.
+    private def valid_wildcard_source_role?(index : Int32, parent_index : Array(Int32)) : Bool
+      wildcard = @nodes[index]?
+      return false unless wildcard && wildcard.kind.wildcard_type?
+      return true if @layout.valid_discard_target_token?(wildcard.span)
+
+      owner_index = parent_index[index]?
+      return false unless owner_index && owner_index >= 0
+
+      owner = @nodes[owner_index]?
+      return false unless owner
+
+      owner.kind.nilable_type? && owner.children.size == 1 && owner.children.first == wildcard.ref &&
+        @layout.valid_nilable_wildcard_type_layout?(wildcard.span, owner.span)
+    end
+
+    # SelfType and WildcardType are leaves of the shared recursive type
+    # grammar. Authenticate each transparent type wrapper on the path to the
+    # owned type slot so either leaf cannot escape into an expression child
+    # or a generic path head.
     private def valid_common_type_root_chain?(type_index : Int32, parent_index : Array(Int32)) : Bool
       current_index = type_index
       loop do

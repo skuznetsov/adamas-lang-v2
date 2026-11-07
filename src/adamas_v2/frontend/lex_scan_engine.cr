@@ -1486,11 +1486,11 @@ module AdamasV2
         @position += width
       end
 
-      self_type_nilability_suffix = @context.type_syntax? && @position < @bytes.size &&
-                                    @bytes[@position] == 0x3f_u8 && source_text(start, @position) == "self"
+      type_nilability_suffix = @context.type_syntax? && @position < @bytes.size &&
+                               @bytes[@position] == 0x3f_u8 && source_text(start, @position).in?("self", "_")
       if @position < @bytes.size && @bytes[@position].in?(0x3f_u8, 0x21_u8) &&
          !(@position + 1 < @bytes.size && @bytes[@position + 1] == 0x3d_u8) &&
-         !self_type_nilability_suffix
+         !type_nilability_suffix
         @position += 1
       end
 
@@ -1498,7 +1498,7 @@ module AdamasV2
       kind = if value == "_"
                LexTokenKind::Underscore
              elsif LexerKeywords::KEYWORDS.includes?(value) &&
-                   (!identifier_part_or_end_at?(@position) || self_type_nilability_suffix)
+                   (!identifier_part_or_end_at?(@position) || type_nilability_suffix)
                LexTokenKind::Keyword
              else
                LexTokenKind::Identifier

@@ -84,7 +84,7 @@ module AdamasV2
       end
       valid_output = true
       if output
-        valid_output = output.kind.common_type_root? || output.kind.wildcard_type? || ffi_type_ref?(output)
+        valid_output = output.kind.common_type_root? || ffi_type_ref?(output)
       end
       unless clean_metadata?(node, keep_header: true) && children.size.in?(1, 2) && inputs && inputs.kind.proc_type_inputs? &&
              valid_output && arrow && @layout.span_matches?(arrow, "->") &&
@@ -115,74 +115,9 @@ module AdamasV2
 
     private def validate_wildcard!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       unless clean_metadata?(node) && children.empty? && node.span.end_byte == node.span.start_byte + 1 &&
-             @revision.byte_at(node.span.start_byte) == '_'.ord.to_u8 && exact_underscore_token?(node.span)
+             @layout.valid_wildcard_type_atom_token?(node.span)
         raise ArgumentError.new("WildcardType requires one exact underscore token and no metadata")
       end
-    end
-
-    private def exact_underscore_token?(span : SourceSpan) : Bool
-      return false if span.start_byte < 0 || span.end_byte > @revision.byte_size
-      return false if span.start_byte > 0 && identifier_part_before?(span.start_byte)
-      return false if identifier_part_or_suffix_after?(span.end_byte)
-
-      true
-    end
-
-    private def identifier_part_before?(offset : Int64) : Bool
-      return false if offset <= 0
-
-      codepoint_before(offset).try { |codepoint| identifier_part_codepoint?(codepoint) } || false
-    end
-
-    private def identifier_part_or_suffix_after?(offset : Int64) : Bool
-      return false if offset >= @revision.byte_size
-
-      byte = @revision.byte_at(offset)
-      return true if byte == '?'.ord.to_u8
-      return true if byte == '!'.ord.to_u8 && !(offset + 1 < @revision.byte_size && @revision.byte_at(offset + 1) == '='.ord.to_u8)
-
-      codepoint_at(offset).try { |codepoint| identifier_part_codepoint?(codepoint) } || false
-    end
-
-    private def identifier_part_codepoint?(codepoint : Int32) : Bool
-      codepoint == '_'.ord ||
-        (codepoint >= 'a'.ord && codepoint <= 'z'.ord) ||
-        (codepoint >= 'A'.ord && codepoint <= 'Z'.ord) ||
-        (codepoint >= '0'.ord && codepoint <= '9'.ord) ||
-        codepoint > 0x9f
-    end
-
-    private def codepoint_before(offset : Int64) : Int32?
-      return nil if offset <= 0 || offset > @revision.byte_size
-
-      start = offset - 1
-      while start > 0 && (@revision.byte_at(start) & 0xc0_u8) == 0x80_u8
-        start -= 1
-      end
-      codepoint_at(start)
-    end
-
-    private def codepoint_at(offset : Int64) : Int32?
-      return nil if offset < 0 || offset >= @revision.byte_size
-
-      first = @revision.byte_at(offset).to_i32
-      return first if first < 0x80
-      if first < 0xe0
-        return nil if offset + 1 >= @revision.byte_size
-        second = @revision.byte_at(offset + 1).to_i32
-        return ((first & 0x1f) << 6) | (second & 0x3f)
-      end
-      if first < 0xf0
-        return nil if offset + 2 >= @revision.byte_size
-        second = @revision.byte_at(offset + 1).to_i32
-        third = @revision.byte_at(offset + 2).to_i32
-        return ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f)
-      end
-      return nil if offset + 3 >= @revision.byte_size
-      second = @revision.byte_at(offset + 1).to_i32
-      third = @revision.byte_at(offset + 2).to_i32
-      fourth = @revision.byte_at(offset + 3).to_i32
-      ((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f)
     end
 
     private def validate_inputs!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
@@ -294,26 +229,6 @@ module AdamasV2
           unless parent_index_for_node && parent_index_for_node >= 0 && @nodes[parent_index_for_node].kind.proc_type? &&
                  @nodes[parent_index_for_node].children.first? == node.ref
             raise ArgumentError.new("ProcTypeInputs must be the first child of ProcType")
-          end
-        when .wildcard_type?
-          next if @authorized_ffi_type_refs.includes?(node.ref)
-          unless parent_index_for_node && parent_index_for_node >= 0
-            raise ArgumentError.new("WildcardType must be the output child of a ProcType")
-          end
-          proc_type = @nodes[parent_index_for_node]
-          inputs_ref = proc_type.children.first?
-          inputs_node = inputs_ref.try { |ref| @nodes[ref.index.to_i32]? }
-          unless proc_type.kind.proc_type? && proc_type.children.size == 2 && proc_type.children.last == node.ref &&
-                 inputs_node && inputs_node.kind.proc_type_inputs?
-            raise ArgumentError.new("WildcardType must be the output child of a ProcType")
-          end
-          formal_index = parent_index[parent_index_for_node]?
-          unless formal_index && formal_index >= 0
-            raise ArgumentError.new("WildcardType ProcType must belong to a MethodBlockParameter")
-          end
-          formal = @nodes[formal_index]
-          unless formal.kind.method_block_parameter? && formal.children.first? == proc_type.ref
-            raise ArgumentError.new("WildcardType ProcType must belong to a MethodBlockParameter")
           end
         end
       end

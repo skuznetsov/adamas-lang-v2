@@ -983,11 +983,18 @@ describe "typed method block parameters" do
     end
   end
 
-  it "keeps wildcard candidate syntax output-only and rejects moving it into Proc inputs" do
-    typed_method_block_parameter_unsupported(
-      "class CallbackHost\n def invoke(&callback : _ -> String)\n  1\n end\nend\n",
-      "wildcard-proc-input-outside-candidate-slice"
-    )
+  it "admits wildcard Proc inputs and outputs while preserving source-slot ownership" do
+    input_source = "class CallbackHost\n def invoke(&callback : _ -> String)\n  1\n end\nend\n"
+    input_tree = typed_method_block_parameter_tree(input_source, "wildcard-proc-input")
+    input_formal = input_tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    input_proc = input_tree.resolve(input_formal.children.first)
+    input_nodes = input_tree.resolve(input_proc.children.first).children.map { |ref| input_tree.resolve(ref) }
+    input_nodes.size.should eq(1)
+    input_nodes.first.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+    typed_method_block_parameter_source(input_tree, input_nodes.first.span).should eq("_")
+    input_output = input_tree.resolve(input_proc.children.last)
+    input_output.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    typed_method_block_parameter_source(input_tree, input_output.span).should eq("String")
 
     source = "class CallbackHost\n def invoke(&callback : String -> _) : Int32\n  1\n end\nend\n"
     tree = typed_method_block_parameter_tree(source, "wildcard-output-slot-control")
@@ -1198,6 +1205,13 @@ describe "typed method block parameters" do
       AdamasV2.typed_method_block_parameter_validate_wildcard_span_for_spec!("_suffix", 0_i64, 2_i64)
     end
     extent_error.message.should eq("WildcardType requires one exact underscore token and no metadata")
+
+    AdamasV2.typed_method_block_parameter_validate_wildcard_span_for_spec!("_", 0_i64, 1_i64)
+
+    quoted_text_error = expect_raises(ArgumentError) do
+      AdamasV2.typed_method_block_parameter_validate_wildcard_span_for_spec!("\"_\"", 1_i64, 2_i64)
+    end
+    quoted_text_error.message.should eq("WildcardType requires one exact underscore token and no metadata")
 
     metadata_error = expect_raises(ArgumentError) do
       AdamasV2.typed_method_block_parameter_validate_wildcard_span_for_spec!("_", 0_i64, 1_i64, value: "forged")

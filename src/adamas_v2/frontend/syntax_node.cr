@@ -179,7 +179,7 @@ module AdamasV2
       in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
         SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TypeOf,
         SyntaxNodeKind::TupleType, SyntaxNodeKind::SelfType, SyntaxNodeKind::PointerType,
-        SyntaxNodeKind::StaticArrayType)
+        SyntaxNodeKind::StaticArrayType, SyntaxNodeKind::WildcardType)
     end
 
     # Numeric literals are permitted only as positional generic arguments;

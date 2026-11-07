@@ -547,14 +547,16 @@ module AdamasV2
           @session.consume_item
           return @session.append(SyntaxNodeKind::SelfType, atom.span, value: "self")
         end
+        if atom.kind.underscore?
+          @session.consume_item
+          return @session.append(SyntaxNodeKind::WildcardType, atom.span)
+        end
         if atom.kind.left_brace?
           return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
             parse_tuple_type(atom)
           end
         end
       end
-
-      reject_special_type_atom!
       atom = @session.current_token
       if atom && atom.kind.left_paren?
         return @session.with_scan_decision(LexScanDecision::TypeSyntax) do
@@ -577,15 +579,6 @@ module AdamasV2
 
       @session.with_scan_decision(LexScanDecision::TypeSyntax) do
         parse_generic(base, opener, is_a_parenthesized: is_a_parenthesized)
-      end
-    end
-
-    private def reject_special_type_atom! : Nil
-      first = @session.current_token
-      return unless first
-
-      if first.kind.underscore?
-        @session.unsupported(first.span, "underscore type syntax is outside the parser slice")
       end
     end
 

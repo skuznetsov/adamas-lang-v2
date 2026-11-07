@@ -942,15 +942,54 @@ describe "common lib and FFI grammar" do
     common_lib_descendant?(tree, callback_type.ref, "NilableType").should be_true
   end
 
-  it "keeps alias wildcard outputs refused without publishing a tree" do
-    result = common_lib_parse("lib LibWildcardAlias\n  alias Callback = Int32 -> _\nend\n", "wildcard-alias-output")
-    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    result.tree.should be_nil
-    result.issue.should_not be_nil
+  it "admits wildcard Proc outputs in aliases and Lib types" do
+    accepted = {
+      {"lib-alias", "lib LibWildcardAlias\n  alias Callback = Int32 -> _\nend\n", "TypeAlias"},
+      {"lib-type", "lib LibWildcardType\n  type Callback = Int32 -> _\nend\n", "LibTypeDef"},
+    }
+    accepted.each do |(label, source, owner_kind)|
+      result = common_lib_parse(source, "wildcard-proc-output-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      next unless result.status.complete?
 
-    type_result = common_lib_parse("lib LibWildcardType\n  type Callback = Int32 -> _\nend\n", "wildcard-type-output")
-    type_result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    type_result.tree.should be_nil
+      tree = result.tree.not_nil!
+      owners = common_lib_nodes(tree, owner_kind)
+      owners.size.should eq(1), label
+      owner = owners.first
+      owner.children.size.should eq(2), label
+      name = tree.resolve(owner.children.first)
+      name.kind.to_s.should eq("Path"), label
+      common_lib_text(result, name.span).should eq("Callback"), label
+
+      proc_type = tree.resolve(owner.children.last)
+      proc_type.kind.to_s.should eq("ProcType"), label
+      common_lib_text(result, proc_type.span).should eq("Int32 -> _"), label
+      proc_inputs = tree.resolve(proc_type.children.first)
+      proc_inputs.kind.to_s.should eq("ProcTypeInputs"), label
+      proc_inputs.children.size.should eq(1), label
+      common_lib_text(result, tree.resolve(proc_inputs.children.first).span).should eq("Int32"), label
+      output = tree.resolve(proc_type.children.last)
+      output.kind.to_s.should eq("WildcardType"), label
+      common_lib_text(result, output.span).should eq("_"), label
+      output.span.end_byte.should eq(output.span.start_byte + 1_i64), label
+    end
+
+    ffi_source = "lib LibWildcardSuffix\n  fun inspect(value : _?) : _?\nend\n"
+    ffi_result = common_lib_parse(ffi_source, "wildcard-ffi-nullable-slots")
+    ffi_result.status.should eq(AdamasV2::ParseStatus::Complete), ffi_result.issue.try(&.message)
+    ffi_tree = ffi_result.tree.not_nil!
+    ffi_parameter = common_lib_nodes(ffi_tree, "LibFunctionParameter").first
+    ffi_nullable = ffi_tree.resolve(ffi_parameter.children.first)
+    ffi_nullable.kind.to_s.should eq("NilableType")
+    ffi_wildcard = ffi_tree.resolve(ffi_nullable.children.first)
+    ffi_wildcard.kind.to_s.should eq("WildcardType")
+    common_lib_text(ffi_result, ffi_nullable.span).should eq("_?")
+
+    expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(ffi_tree, "wildcard-ffi-prefix-without-nullable-owner") do |node|
+        node.ref == ffi_parameter.ref ? common_lib_copy_node(node, children: [ffi_wildcard.ref]) : node
+      end
+    end
 
     alias_gap = common_lib_parse("lib LibAliasGap\n  alias Callback\n  = Int32\nend\n", "alias-name-equals-gap")
     alias_gap.status.should_not eq(AdamasV2::ParseStatus::Complete)

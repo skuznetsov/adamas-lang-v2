@@ -760,7 +760,7 @@ describe AdamasV2::Parser do
     end
   end
 
-  it "represents typeof and nullable self types while keeping underscore types tree-free" do
+  it "represents typeof, nullable self, and wildcard types in supported annotations" do
     typeof_result = parser_slice_result("def deferred(value : typeof(1)) : Int32\n  value\nend\n")
     typeof_result.status.should eq(AdamasV2::ParseStatus::Complete), typeof_result.issue.try(&.message)
     typeof_result.issue.should be_nil
@@ -791,11 +791,16 @@ describe AdamasV2::Parser do
     self_leaf.value.should eq("self")
     parser_span_text(self_leaf.span, self_result.revision).should eq("self")
 
-    underscore_result = parser_slice_result("def deferred(value : _) : Int32\n  value\nend\n")
-    underscore_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    underscore_result.tree.should be_nil
-    underscore_result.root.should be_nil
-    underscore_result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    underscore_source = "def deferred(value : _) : Int32\n  value\nend\n"
+    underscore_result = parser_slice_result(underscore_source)
+    underscore_result.status.should eq(AdamasV2::ParseStatus::Complete), underscore_result.issue.try(&.message)
+    underscore_tree = underscore_result.tree.not_nil!
+    underscore_function = underscore_tree.resolve(underscore_tree.root)
+    underscore_signature = underscore_tree.resolve(underscore_function.children.first)
+    underscore_parameter = underscore_tree.resolve(underscore_signature.children.first)
+    underscore_type = underscore_tree.resolve(underscore_parameter.children.first)
+    underscore_type.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+    parser_span_text(underscore_type.span, underscore_result.revision).should eq("_")
   end
 
   it "admits zero-arity and same-line definitions, and represents empty bodies without placeholders" do

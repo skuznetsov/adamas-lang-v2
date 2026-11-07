@@ -40,6 +40,62 @@ private def compositional_type_grammar_expect_complete(
 end
 
 describe "context-independent recursive type grammar" do
+  it "admits an underscore as a method restriction type atom" do
+    source = "def string(value : _) : Nil\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "wildcard-method-type-atom")
+    function = tree.resolve(tree.root)
+    function.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionDef)
+    signature = tree.resolve(function.children.first)
+    signature.kind.should eq(AdamasV2::SyntaxNodeKind::FunctionSignature)
+
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::Parameter)
+    parameter.children.size.should eq(1)
+    restriction = tree.resolve(parameter.children.first)
+    restriction.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+    compositional_type_grammar_text(revision, restriction.span).should eq("_")
+    restriction.span.start_byte.should eq(source.index("_").not_nil!.to_i64)
+    restriction.span.end_byte.should eq(restriction.span.start_byte + 1_i64)
+
+    result_type = tree.resolve(signature.children.last)
+    result_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    compositional_type_grammar_text(revision, result_type.span).should eq("Nil")
+  end
+
+  it "composes wildcard atoms through recursive aliases and FFI slots" do
+    source = "alias Deep = Array(Array(_))\n" +
+             "alias Shapes = {(_ | Int32), _?, _*}\n" +
+             "alias Transform = _ -> _\n" +
+             "lib WildcardTypes\n  fun inspect(value : _) : _\nend\n"
+    revision, tree = compositional_type_grammar_expect_complete(source, "wildcard-recursive-composition")
+    wildcards = tree.nodes.select(&.kind.wildcard_type?)
+    wildcards.size.should eq(8)
+
+    wildcards.each do |wildcard|
+      wildcard.span.end_byte.should eq(wildcard.span.start_byte + 1_i64)
+      compositional_type_grammar_text(revision, wildcard.span).should eq("_")
+    end
+
+    shapes_alias = tree.nodes.find do |node|
+      node.kind.to_s == "TypeAlias" && compositional_type_grammar_text(revision, node.span).starts_with?("alias Shapes =")
+    end.not_nil!
+    shapes = tree.resolve(shapes_alias.children.last)
+    shapes.kind.should eq(AdamasV2::SyntaxNodeKind::TupleType)
+    shapes.children.size.should eq(3)
+
+    grouped_union = tree.resolve(shapes.children[0])
+    grouped_union.kind.should eq(AdamasV2::SyntaxNodeKind::GroupedType)
+    tree.resolve(grouped_union.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::UnionType)
+
+    nullable = tree.resolve(shapes.children[1])
+    nullable.kind.should eq(AdamasV2::SyntaxNodeKind::NilableType)
+    tree.resolve(nullable.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+
+    pointer = tree.resolve(shapes.children[2])
+    pointer.kind.should eq(AdamasV2::SyntaxNodeKind::PointerType)
+    tree.resolve(pointer.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+  end
+
   it "composes Path, named GenericType, NilableType, GroupedType, and UnionType across declaration owners" do
     cases = [
       {

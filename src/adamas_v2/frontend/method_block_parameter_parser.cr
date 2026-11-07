@@ -190,12 +190,6 @@ module AdamasV2
             @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
           end
           return nil
-        elsif token && token.kind.underscore?
-          unless gap_valid?(arrow.span.end_byte, token.span.start_byte)
-            @session.unsupported(token.span, "method block Proc output layout is outside the measured slice")
-          end
-          @session.consume_item
-          return @session.append(SyntaxNodeKind::WildcardType, token.span)
         elsif following.as?(ParseTrivia).try(&.kind.newline?)
           @session.unsupported(following.span, "multiline method block Proc syntax is outside the measured header layout")
         else

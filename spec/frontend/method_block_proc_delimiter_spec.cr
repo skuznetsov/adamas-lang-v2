@@ -250,11 +250,23 @@ describe "LF after a method block Proc output" do
     callback_use.name.should eq("callback")
   end
 
-  it "keeps LF refusal controls for wildcard, omitted, and untyped ordinary inputs" do
-    method_block_proc_delimiter_unsupported(
-      "class CallbackHost\n def invoke(& : -> _\n) : Int32\n  1\n end\nend\n",
-      "anonymous-wildcard-output-lf"
-    )
+  it "admits a wildcard Proc output before the LF signature close and keeps omitted and untyped controls" do
+    source = "class CallbackHost\n def invoke(& : -> _\n) : Int32\n  1\n end\nend\n"
+    tree = method_block_proc_delimiter_tree(source, "anonymous-wildcard-output-lf")
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    formal = tree.resolve(signature.children.first)
+    formal.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBlockParameter)
+    proc_type = tree.resolve(formal.children.first)
+    proc_type.kind.should eq(AdamasV2::SyntaxNodeKind::ProcType)
+    inputs = tree.resolve(proc_type.children.first)
+    inputs.kind.should eq(AdamasV2::SyntaxNodeKind::ProcTypeInputs)
+    inputs.children.should be_empty
+    output = tree.resolve(proc_type.children.last)
+    output.kind.should eq(AdamasV2::SyntaxNodeKind::WildcardType)
+    method_block_proc_delimiter_source(tree, output.span).should eq("_")
+    tree.revision.byte_at(output.span.end_byte).should eq('\n'.ord.to_u8)
+
     method_block_proc_delimiter_unsupported(
       "class CallbackHost\n def invoke(&callback : Int32 ->\n) : Int32\n  callback\n end\nend\n",
       "omitted-output-lf"

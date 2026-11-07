@@ -200,6 +200,31 @@ module AdamasV2
       token.try { |value| value.identifier && value.text == "_" } == true
     end
 
+    # The parser's TypeSyntax scanner separates `_?` into a wildcard atom and
+    # the shared nilable suffix. The revision-wide lexical inventory keeps the
+    # whole source spelling as one identifier token, so authenticate that
+    # exact token here and let the type-owner chain prove the NilableType role.
+    def valid_wildcard_type_atom_token?(span : SourceSpan) : Bool
+      return false unless span.end_byte == span.start_byte + 1 && span_matches?(span, "_")
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      token = facts.code_token_at(span.start_byte, span.end_byte)
+      return true if token && token.identifier && token.text == "_"
+
+      return false if span.end_byte >= @revision.byte_size
+      suffix_token = facts.code_token_at(span.start_byte, span.end_byte + 1)
+      suffix_token.try { |value| value.identifier && value.text == "_?" } == true
+    end
+
+    def valid_nilable_wildcard_type_layout?(child_span : SourceSpan, node_span : SourceSpan) : Bool
+      return false unless valid_nilable_type_layout?(child_span, node_span)
+      return false unless child_span.end_byte == child_span.start_byte + 1 && node_span.end_byte == child_span.end_byte + 1
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      token = facts.code_token_at(node_span.start_byte, node_span.end_byte)
+      token.try { |value| value.identifier && value.text == "_?" } == true
+    end
+
     def valid_instance_variable_spelling?(name : String) : Bool
       return false unless name.starts_with?('@') && name.bytesize > 1
       valid_identifier_spelling?(name.byte_slice(1, name.bytesize - 1), allow_suffix: false)

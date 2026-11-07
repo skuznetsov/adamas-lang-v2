@@ -1388,8 +1388,8 @@ measured parenthesized input-list form is also admitted in exact FFI
 parameter/result and aggregate-field slots; nested type owners do not inherit
 that option. Direct aliases retain root/module/Lib tree-shape parity. Alias
 lookup, expansion, and type resolution are not implied; `LibTypeDef` adds no
-semantic type resolution. Alias wildcard outputs remain refused without a
-tree. Anonymous FFI parameters retain rejection of a bare `A -> B` type.
+semantic type resolution. Anonymous FFI parameters retain rejection of a bare
+`A -> B` type.
 Placement is admitted at root and in the measured `module`, `class`, `if`,
 call-block, and standalone-Proc contexts. Declarations inside callable
 definitions remain refused. `LibBody` rejects visibility wrappers and every
@@ -3102,21 +3102,26 @@ nilable, union, `self`, `typeof`, and generic `Proc(...)` forms. Formal metadata
 ampersand/colon/arrow/comma spans, and the direct owner chain remain
 source-authenticated; bound `TypeOf` reads must match earlier formal bindings.
 
-**Wildcard output — VERIFIED within parser/source-ownership scope.** An exact `_`
-token may be the final `ProcType` output independently of input count and
-whether the formal has a name. It is not a general common-type atom in Adamas.
-Pin parses and type-checks zero-, one-, and multi-input wildcard outputs,
-including `self -> _` and visibility/direct-self controls. Pin also accepts
-ordinary `_` formal and generic restrictions, which remain unimplemented in
-Adamas. `typeof(value) -> _` parses in Pin but fails its semantic check.
+**Wildcard common type atom — VERIFIED within parser/source-ownership scope.**
+An exact `_` is a `WildcardType` leaf in method restrictions/results, aliases,
+recursive generic/union/tuple/nullable/pointer types, Proc inputs and outputs,
+typed block restrictions, FFI arguments/results, and instance fields. For
+`_?`, source ownership authenticates the whole code token and requires the
+matching `NilableType` wrapper to own its suffix; the wildcard cannot stand
+alone over the `_` prefix. Quoted and comment text cannot authorize the leaf.
+Pin also parses `_` as a root expression, but this slice does not widen value
+expression grammar. `typeof(value) -> _` parses in Pin but fails its semantic
+check. Semantic wildcard propagation and runtime behavior remain unimplemented.
 
 Pin represents the block formal as `Def.block_arg: Arg`, with arrow
 `ProcNotation` and final `Underscore` output; nilable types become a Union with
 global `Nil`. Candidate validation follows source shape rather than requiring
 identical AST layout. Evidence: [typed receiver/layout rows](</opt/mldata_ssd/adamas-v2/receiver-qualified-typed-block-pin-20261026-01/stdout-visibility-followup.raw>), [no-arrow restrictions](</opt/mldata_ssd/adamas-v2/method-block-alias-pin-20261026-01/stdout.raw>),
-[wildcard AST rows](</opt/mldata_ssd/adamas-v2/proc-wildcard-output-pin-20261026-01/stdout.raw>), and [wildcard compiler checks](</opt/mldata_ssd/adamas-v2/proc-wildcard-output-pin-20261026-01/semantic/compile.raw>).
+[wildcard AST rows](</opt/mldata_ssd/adamas-v2/proc-wildcard-output-pin-20261026-01/stdout.raw>), [wildcard compiler checks](</opt/mldata_ssd/adamas-v2/proc-wildcard-output-pin-20261026-01/semantic/compile.raw>), [common wildcard forms](</opt/mldata_ssd/adamas-v2/wildcard-type-grammar-20261107-01/pin-02/logs/stdout.raw>), and [combined type composition](</opt/mldata_ssd/adamas-v2/wildcard-type-grammar-20261107-01/pin-03/logs/stdout.raw>).
 
-The [typed formal spec](../spec/frontend/typed_method_block_parameter_spec.cr)
+The [recursive type grammar spec](../spec/frontend/compositional_type_grammar_spec.cr)
+and [common Lib spec](../spec/frontend/common_lib_grammar_spec.cr) cover mixed
+type-owner composition; the [typed formal spec](../spec/frontend/typed_method_block_parameter_spec.cr)
 and [receiver spec](../spec/frontend/receiver_method_block_parameter_spec.cr)
 check binding, source metadata, exact underscore extent/payload, and forged
 input/output/result roles. Closing-header layout remains the measured
