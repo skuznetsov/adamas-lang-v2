@@ -115,7 +115,16 @@ module AdamasV2
           end
           special
         else
-          project_method_parameter(parameter)
+          formal = project_method_parameter(parameter)
+          if splat = parameter.splat_token
+            @session.append(
+              SyntaxNodeKind::MethodSplatParameter,
+              @session.source_span(splat.span.start_byte, @session.span_for(formal).end_byte),
+              children: [formal]
+            )
+          else
+            formal
+          end
         end
       end
       result_type = header.result_type

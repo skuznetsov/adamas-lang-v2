@@ -553,10 +553,12 @@ describe AdamasV2::NativeSliceCompiler do
     )
   end
 
-  it "keeps receiver splat parameters on the tree-free parse refusal path" do
-    project_nominal_cross_unit_parse_refuse(
+  it "admits receiver named splats in the syntax tree but refuses native output" do
+    project_nominal_cross_unit_refuse(
+      "require \"./lib/candidate\"\nCounter.answer(7)\n",
       "class Counter\n  def self.answer(*value : Int32) : Int32\n    42\n  end\nend\n",
-      "*"
+      AdamasV2::NativeDiagnosticCode::UnsupportedSyntax,
+      "*value"
     )
   end
 

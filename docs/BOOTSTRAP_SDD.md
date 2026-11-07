@@ -19,26 +19,24 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-Six shared macro forms remain direct raw `EnumBody` children; branch text is
-unexpanded and native closure refuses it. Enum bodies also admit source-owned
-annotation applications as direct ordered `Annotation` siblings, without
-implicit attachment. Same-line continuation is allowed after an annotation
-only; enum-member terminators remain strict, and annotation/native effects
-remain opaque or refused. The final focused set passed 99 examples, and the
-pinned formatter passed.
+Named typed and untyped `*` formals are source-owned `MethodSplatParameter`s
+with binding replay (typed `*@ivar` only on the existing nominal route);
+semantic/native execution and frozen V4/V5 projection remain closed, and `**`
+is tree-free `Unsupported`.
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
 readiness `NotReady`: 313 units, 299 `Complete`, 14 `Unsupported`, and zero
-`Rejected`; all 298 prior `Complete` units remain `Complete`. The first
-remaining diagnostic is pinned `src/json/any.cr` at bytes `[4094, 4095)`. Our
-parser reports `bare method keyword-only separator must be followed by ','`
-([capture output](</opt/mldata_ssd/adamas-v2/enum-annotation-20261107-01/final-01/capture/logs/stdout.raw>),
-SHA-256 `445c47893779afd4f2c90873d3154f86b6df757212a9327070e24e4f39d7b7f4`).
-The final unfiltered suite passed 4,845 examples with zero failures, errors, or
-pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/enum-annotation-20261107-01/final-01/suite/logs/stdout.raw>),
-SHA-256 `6264a43dc6f919ed0bdc28e5fca14b71a0e83bab9ad3158cb2bf84a0d0469203`).
-This capture is parse-only and does not invoke `ProductCompiler` or
-`NativeSlice`; no Adamas-produced `S1`, `S2`, or `S3` exists.
+`Rejected`; all 299 prior `Complete` units remain `Complete`. The first
+remaining diagnostic is pinned `src/json/any.cr` line 134, bytes `[4167, 4168)`,
+the call-argument splat in `self[index_or_key]?.try &.dig?(*subkeys)`:
+`method expression token is outside the SourceSpan slice`
+([capture output](</opt/mldata_ssd/adamas-v2/method-named-splat-20261107-01/final-01/capture/logs/stdout.raw>),
+SHA-256 `af796ffa858c8be8600e040fcd11b9e68f77999634ea9ec70317a404b2c6a80e`).
+This parse-only capture did not invoke `ProductCompiler` or `NativeSlice`; no
+Adamas-produced `S1`, `S2`, or `S3` exists. The final unfiltered suite passed
+4,853 examples with zero failures, errors, or pending (natural exit 0;
+[raw suite output](</opt/mldata_ssd/adamas-v2/method-named-splat-20261107-01/final-01/suite/logs/stdout.raw>),
+SHA-256 `a6fa3d9cdaaba55717e44c11066f4cda7bb23803fe67e07937d3c77020e8e3b2`).
 
 ## Stage vocabulary and invariant inputs
 

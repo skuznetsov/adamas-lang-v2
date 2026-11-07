@@ -276,8 +276,8 @@ module AdamasV2
             unless authorized_ffi_type_ref?(node) ||
                    (parent_index_for_node && parent_index_for_node >= 0 &&
                    (valid_type_alias_proc_type_parent?(node, parent_index_for_node) ||
-                    valid_lib_type_def_proc_type_parent?(node, parent_index_for_node, parent_index) ||
-                    valid_lib_aggregate_proc_type_parent?(node, index.to_i32, parent_index)))
+                   valid_lib_type_def_proc_type_parent?(node, parent_index_for_node, parent_index) ||
+                   valid_lib_aggregate_proc_type_parent?(node, index.to_i32, parent_index)))
               raise ArgumentError.new("Parenthesized ProcType inputs require a direct TypeAlias/LibTypeDef RHS, authenticated LibAggregateField RHS, or authenticated FFI parameter/result slot")
             end
             next
@@ -410,7 +410,7 @@ module AdamasV2
       return false unless formal_slot
       return false if signature.children[(formal_slot + 1)..].any? do |ref|
                         child = node_for(ref)
-                        child && child.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
+                        child && child.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::MethodSplatParameter, SyntaxNodeKind::InstanceVariableParameter,
                           SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter)
                       end
 

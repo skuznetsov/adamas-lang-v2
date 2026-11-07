@@ -143,6 +143,7 @@ module AdamasV2
       end
       validate_block_argument_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
+      validate_method_splat_ownership!(parent_index)
       validate_method_signature_body_separators!
       MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
 
@@ -355,9 +356,14 @@ module AdamasV2
         next if @layout.line_terminator_free?(signature.span.start_byte, signature.span.end_byte)
 
         special_parameter = signature.children.any? do |ref|
-          parameter = @nodes[ref.index.to_i32]
-          parameter.kind.instance_variable_parameter? ||
-            (parameter.kind.method_parameter? && parameter.children.any? { |child| @nodes[child.index.to_i32].kind.parameter_default? })
+          formal = @nodes[ref.index.to_i32]
+          parameter = if formal.kind.method_splat_parameter?
+                        formal.children.first?.try { |child| @nodes[child.index.to_i32] }
+                      else
+                        formal
+                      end
+          !parameter.nil? && (parameter.kind.instance_variable_parameter? ||
+            (parameter.kind.method_parameter? && parameter.children.any? { |child| @nodes[child.index.to_i32].kind.parameter_default? }))
         end
         method_index = parent_index[signature_index]
         if method_index < 0
@@ -704,22 +710,19 @@ module AdamasV2
     end
 
     private def valid_method_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
-      signature_index = parent_index[parameter_index]?
-      return false unless signature_index && signature_index >= 0
+      location = method_parameter_signature_location(parameter_index, parent_index)
+      return false unless location
+      signature_index, slot = location.not_nil!
       signature = @nodes[signature_index]
-      return false unless signature.kind.method_signature?
-      slot = signature.children.index(@nodes[parameter_index].ref)
-      return false unless slot && slot < method_signature_parameter_limit(signature)
-      valid_method_signature_owner?(signature_index, parent_index)
+      slot < method_signature_parameter_limit(signature) && valid_method_signature_owner?(signature_index, parent_index)
     end
 
     private def valid_instance_variable_parameter_owner?(parameter_index : Int32, parent_index : Array(Int32)) : Bool
-      signature_index = parent_index[parameter_index]?
-      return false unless signature_index && signature_index >= 0
+      location = method_parameter_signature_location(parameter_index, parent_index)
+      return false unless location
+      signature_index, slot = location.not_nil!
       signature = @nodes[signature_index]
-      return false unless signature.kind.method_signature?
-      slot = signature.children.index(@nodes[parameter_index].ref)
-      return false unless slot && slot < method_signature_parameter_limit(signature)
+      return false unless slot < method_signature_parameter_limit(signature) && valid_method_signature_owner?(signature_index, parent_index)
       method_index = parent_index[signature_index]?
       return false unless method_index && method_index >= 0
       method = @nodes[method_index]
@@ -730,6 +733,51 @@ module AdamasV2
 
       ReceiverFreeNominalMethodOwnerValidator.new(@nodes, @layout)
         .valid?(method_index, parent_index, allow_visibility_wrapper: true)
+    end
+
+    private def method_parameter_signature_location(
+      parameter_index : Int32,
+      parent_index : Array(Int32),
+    ) : Tuple(Int32, Int32)?
+      parameter = @nodes[parameter_index]?
+      parent = parent_index[parameter_index]?
+      return nil unless parameter && parent && parent >= 0
+
+      formal = @nodes[parent]
+      if formal.kind.method_splat_parameter?
+        return nil unless formal.children.size == 1 && formal.children.first == parameter.ref
+        signature_index = parent_index[parent]?
+        return nil unless signature_index && signature_index >= 0
+        signature = @nodes[signature_index]
+        return nil unless signature.kind.method_signature?
+        slot = signature.children.index(formal.ref)
+        return nil unless slot
+        {signature_index, slot}
+      elsif formal.kind.method_signature?
+        slot = formal.children.index(parameter.ref)
+        return nil unless slot
+        {parent, slot}
+      else
+        nil
+      end
+    end
+
+    private def validate_method_splat_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |formal, formal_index|
+        next unless formal.kind.method_splat_parameter?
+
+        signature_index = parent_index[formal_index]?
+        unless signature_index && signature_index >= 0 && @nodes[signature_index].kind.method_signature? &&
+               @nodes[signature_index].children.includes?(formal.ref)
+          raise ArgumentError.new("MethodSplatParameter must be a direct MethodSignature child")
+        end
+        signature = @nodes[signature_index]
+        slot = signature.children.index(formal.ref)
+        unless slot && slot < method_signature_parameter_limit(signature) &&
+               valid_method_signature_owner?(signature_index, parent_index)
+          raise ArgumentError.new("MethodSplatParameter requires a source-owned method signature formal slot")
+        end
+      end
     end
 
     private def method_signature_parameter_limit(signature : SyntaxNode) : Int32
@@ -937,14 +985,21 @@ module AdamasV2
     private def method_parameter_facts(node : SyntaxNode, children : Array(SyntaxNode)) : Array(MethodParameterFact)
       return [] of MethodParameterFact unless node.kind.method_signature?
 
-      children.compact_map do |parameter|
-        next unless parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
-
+      children.compact_map do |formal|
+        splat = formal.kind.method_splat_parameter?
+        parameter = if splat
+                      formal.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+                    elsif formal.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
+                      formal
+                    else
+                      nil
+                    end
+        next unless parameter && parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
         parameter_children = parameter.children.map { |ref| @nodes[ref.index.to_i32] }
         first = parameter_children.first?
         default = parameter_children.find(&.kind.parameter_default?)
         restriction = first unless first.try(&.kind.parameter_default?)
-        MethodParameterFact.new(parameter, restriction, default)
+        MethodParameterFact.new(parameter, restriction, default, splat)
       end
     end
 
@@ -1086,7 +1141,12 @@ module AdamasV2
           end
           next
         end
-        unless parameter.kind.method_parameter?
+        if parameter.kind.method_splat_parameter?
+          splat_child = parameter.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+          unless parameter.children.size == 1 && splat_child && splat_child.kind.method_parameter?
+            raise ArgumentError.new("receiver-bearing MethodDef splats must wrap ordinary MethodParameter nodes")
+          end
+        elsif !parameter.kind.method_parameter?
           raise ArgumentError.new("receiver-bearing MethodDef parameters must use ordinary MethodParameter nodes")
         end
       end

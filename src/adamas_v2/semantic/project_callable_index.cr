@@ -612,7 +612,7 @@ module AdamasV2
       return nil unless signature_handle.not_nil!.source_ref.node_ref == method_children[1]
 
       signature_children = signature.not_nil!.children.dup
-      result_ref = if signature_children.last?.try { |ref| !tree.resolve(ref).kind.method_parameter? }
+      result_ref = if signature_children.last?.try { |ref| !tree.resolve(ref).kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::MethodSplatParameter) }
                      signature_children.pop
                    else
                      nil
@@ -670,7 +670,8 @@ module AdamasV2
 
       signature_children = signature_node.children.dup
       parameter_kind = is_function ? SyntaxNodeKind::Parameter : SyntaxNodeKind::MethodParameter
-      has_result = signature_children.last?.try { |ref| !tree.resolve(ref).kind.in?(SyntaxNodeKind::Parameter, SyntaxNodeKind::MethodParameter) } || false
+      has_result = signature_children.last?.try { |ref| !tree.resolve(ref).kind.in?(SyntaxNodeKind::Parameter, SyntaxNodeKind::MethodParameter,
+        SyntaxNodeKind::MethodSplatParameter) } || false
       result_ref = has_result ? signature_children.pop : nil
       return nil if is_function && result_ref.nil?
       result_type = result_ref.try do |ref|

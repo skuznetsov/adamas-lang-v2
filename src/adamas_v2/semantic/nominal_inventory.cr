@@ -775,6 +775,7 @@ module AdamasV2
         SyntaxNodeKind::AbstractMethodDef,
         SyntaxNodeKind::MethodSignature,
         SyntaxNodeKind::MethodParameter,
+        SyntaxNodeKind::MethodSplatParameter,
         SyntaxNodeKind::InstanceVariableParameter,
         SyntaxNodeKind::MethodBody,
         SyntaxNodeKind::Unless,

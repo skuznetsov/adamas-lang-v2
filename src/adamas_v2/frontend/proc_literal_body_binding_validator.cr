@@ -376,7 +376,12 @@ module AdamasV2
         if signature
           signature_node = node_for(signature.not_nil!)
           signature_node.children.each do |parameter_ref|
-            parameter = node_for(parameter_ref)
+            formal = node_for(parameter_ref)
+            parameter = if formal.kind.method_splat_parameter?
+                          node_for(formal.children.first)
+                        else
+                          formal
+                        end
             case parameter.kind
             when .method_parameter?, .instance_variable_parameter?, .method_block_parameter?
               restriction = parameter.children.find do |child|
@@ -396,7 +401,8 @@ module AdamasV2
           signature_node.children.each do |child_ref|
             child = node_for(child_ref)
             if !child.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
-                 SyntaxNodeKind::MethodBlockParameter, SyntaxNodeKind::MethodKeywordSeparator) && type_syntax_kind?(child.kind)
+                 SyntaxNodeKind::MethodSplatParameter, SyntaxNodeKind::MethodBlockParameter,
+                 SyntaxNodeKind::MethodKeywordSeparator) && type_syntax_kind?(child.kind)
               walk_proc_type_syntax(child, "Method signature binding: ")
             end
           end

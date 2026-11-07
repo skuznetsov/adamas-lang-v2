@@ -47,7 +47,7 @@ module AdamasV2
                       header.parameters.all? do |parameter|
                         parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
                           parameter.default_value.nil? && parameter.special_node.nil? &&
-                          parameter.external_name_token.nil? && !parameter.instance_variable
+                          parameter.external_name_token.nil? && !parameter.instance_variable && parameter.splat_token.nil?
                       end && type_node?(header.result_type.not_nil!)
 
       if typed_profile
@@ -116,7 +116,7 @@ module AdamasV2
         children = [] of NodeRef
         children << parameter.restriction.not_nil! if parameter.restriction
         children << parameter.default_value.not_nil! if parameter.default_value
-        @session.append(
+        formal = @session.append(
           SyntaxNodeKind::MethodParameter,
           @session.source_span(metadata.try(&.span.start_byte) || name_token.span.start_byte, parameter_end),
           name: parameter.name.not_nil!,
@@ -124,6 +124,15 @@ module AdamasV2
           name_span: name_token.span,
           external_parameter_name: metadata
         )
+        if splat = parameter.splat_token
+          @session.append(
+            SyntaxNodeKind::MethodSplatParameter,
+            @session.source_span(splat.span.start_byte, @session.span_for(formal).end_byte),
+            children: [formal]
+          )
+        else
+          formal
+        end
       end
       signature_children = parameters
       signature_children << header.result_type.not_nil! if header.result_type

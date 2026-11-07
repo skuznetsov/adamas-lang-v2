@@ -404,6 +404,7 @@ describe "recursive type public-tree shape" do
         "class TupleTypeBindingOwner\n  def nominal(seed : Int32) : Int32\n    pair : {typeof(seed), Int32}\n    1\n  end\nend\n",
         AdamasV2::SyntaxNodeKind::TupleType,
         "{typeof(seed), Int32}",
+        "seed",
         "Typed local binding: implicit Call for bound local seed must be a Var",
       },
       {
@@ -411,6 +412,7 @@ describe "recursive type public-tree shape" do
         "class TupleTypeBindingOwner\n  def captured(seed : Int32)\n    -> do\n      pair : {typeof(seed), Int32}\n      1\n    end\n  end\nend\n",
         AdamasV2::SyntaxNodeKind::TupleType,
         "{typeof(seed), Int32}",
+        "seed",
         "Proc body binding: implicit Call for bound local seed must be a Var",
       },
       {
@@ -418,6 +420,7 @@ describe "recursive type public-tree shape" do
         "class StaticArrayTypeBindingOwner\n  def nominal(seed : Int32) : Int32\n    buffer : UInt8[typeof(seed)]\n    1\n  end\nend\n",
         AdamasV2::SyntaxNodeKind::StaticArrayType,
         "UInt8[typeof(seed)]",
+        "seed",
         "Typed local binding: implicit Call for bound local seed must be a Var",
       },
       {
@@ -425,11 +428,28 @@ describe "recursive type public-tree shape" do
         "class StaticArrayTypeBindingOwner\n  def captured(seed : Int32)\n    -> do\n      buffer : UInt8[typeof(seed)]\n      1\n    end\n  end\nend\n",
         AdamasV2::SyntaxNodeKind::StaticArrayType,
         "UInt8[typeof(seed)]",
+        "seed",
         "Proc body binding: implicit Call for bound local seed must be a Var",
+      },
+      {
+        "nominal-typeof-named-splat-binding",
+        "class MethodSplatBindingOwner\n  def nominal(*rest : Int32) : Int32\n    buffer : UInt8[typeof(rest)]\n    1\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::StaticArrayType,
+        "UInt8[typeof(rest)]",
+        "rest",
+        "Typed local binding: implicit Call for bound local rest must be a Var",
+      },
+      {
+        "proc-typeof-named-splat-binding",
+        "class MethodSplatBindingOwner\n  def captured(*rest : Int32)\n    -> do\n      buffer : UInt8[typeof(rest)]\n      1\n    end\n  end\nend\n",
+        AdamasV2::SyntaxNodeKind::StaticArrayType,
+        "UInt8[typeof(rest)]",
+        "rest",
+        "Proc body binding: implicit Call for bound local rest must be a Var",
       },
     ]
 
-    cases.each do |label, source, owner_kind, owner_text, expected_binding_error|
+    cases.each do |label, source, owner_kind, owner_text, bound_local_name, expected_binding_error|
       revision, tree = compositional_type_shape_complete(source, label)
       owner = tree.nodes.find do |node|
         node.kind == owner_kind && compositional_type_shape_text(revision, node.span) == owner_text
@@ -440,7 +460,7 @@ describe "recursive type public-tree shape" do
       typeof_node.children.size.should eq(1)
       operand = tree.resolve(typeof_node.children.first)
       operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
-      compositional_type_shape_text(revision, operand.span).should eq("seed")
+      compositional_type_shape_text(revision, operand.span).should eq(bound_local_name)
 
       unchanged = compositional_type_shape_rebase_tree(tree, "#{label}-identity-control", source)
       unchanged_typeof = unchanged.nodes.find { |node| node.ref.index == typeof_node.ref.index }.not_nil!
@@ -450,7 +470,7 @@ describe "recursive type public-tree shape" do
         operand.ref,
         AdamasV2::SyntaxNodeKind::Call,
         operand.span,
-        "seed",
+        bound_local_name,
         nil,
         Array(AdamasV2::NodeRef).new,
         AdamasV2::CallForm::Implicit,

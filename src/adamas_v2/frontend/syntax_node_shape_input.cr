@@ -11,8 +11,9 @@ module AdamasV2
     getter node : SyntaxNode
     getter restriction : SyntaxNode?
     getter default : SyntaxNode?
+    getter splat : Bool
 
-    def initialize(@node : SyntaxNode, @restriction : SyntaxNode?, @default : SyntaxNode?)
+    def initialize(@node : SyntaxNode, @restriction : SyntaxNode?, @default : SyntaxNode?, @splat : Bool = false)
     end
 
     def has_default? : Bool
@@ -21,6 +22,10 @@ module AdamasV2
 
     def untyped? : Bool
       @node.kind.method_parameter? && @restriction.nil?
+    end
+
+    def splat? : Bool
+      @splat
     end
   end
 

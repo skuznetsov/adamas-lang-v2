@@ -56,6 +56,7 @@ module AdamasV2
     @names : Set(String)
     @external_names : Set(String)
     @has_keyword_separator : Bool
+    @has_splat_parameter : Bool
     @has_block_parameter : Bool
     @has_default : Bool
     @has_untyped_parameter : Bool
@@ -71,6 +72,7 @@ module AdamasV2
       @names = Set(String).new
       @external_names = Set(String).new
       @has_keyword_separator = false
+      @has_splat_parameter = false
       @has_block_parameter = false
       @has_default = false
       @has_untyped_parameter = false
@@ -191,6 +193,23 @@ module AdamasV2
           @positional_default_seen = false
           return parse_parameter(current, token)
         end
+        if !@policy.macro? && (following = @session.peek_after_ignored(1).as?(ParseToken)) && parameter_token?(following) &&
+           horizontal_gap_only?(token.span.end_byte, following.span.start_byte)
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method signature has more than one splat parameter") if @has_splat_parameter
+          @session.consume_item
+          @session.skip_horizontal_and_comments
+          current = @session.current_token || @session.reject(
+            token.span,
+            ParseIssueCode::UnexpectedToken,
+            "expected a named splat parameter"
+          )
+          unless current.same_occurrence?(following)
+            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "named splat parameter lookahead changed")
+          end
+          @has_splat_parameter = true
+          @positional_default_seen = false
+          return parse_parameter(current, token)
+        end
         return parse_keyword_separator(token)
       end
 
@@ -217,6 +236,9 @@ module AdamasV2
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "external parameter name requires one internal parameter name")
         end
         external_name_token = token
+      end
+      if splat_token && external_name_token
+        @session.reject(external_name_token.span, ParseIssueCode::UnexpectedToken, "splat parameters cannot use an external name")
       end
 
       ivar = internal.kind.instance_variable?
@@ -289,7 +311,7 @@ module AdamasV2
       if previous_default && default_ref.nil? && splat_token.nil?
         @session.reject(internal.span, ParseIssueCode::UnexpectedToken, "method parameter following a default must also have a default")
       end
-      @positional_default_seen = true if default_ref && !@has_keyword_separator
+      @positional_default_seen = true if default_ref && !@has_keyword_separator && !@has_splat_parameter
       @has_default ||= !default_ref.nil?
 
       DefinitionParameterParts.new(
@@ -352,7 +374,9 @@ module AdamasV2
         )
       end
 
+      @session.reject(star.span, ParseIssueCode::UnexpectedToken, "method signature has more than one splat parameter") if @has_splat_parameter
       separator, comma = BareMethodKeywordSeparatorParser.new(@session).parse!(star)
+      @has_splat_parameter = true
       @has_keyword_separator = true
       @positional_default_seen = false
       DefinitionParameterParts.new(

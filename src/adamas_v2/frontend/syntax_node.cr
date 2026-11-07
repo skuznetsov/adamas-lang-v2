@@ -154,6 +154,9 @@ module AdamasV2
     # Source-faithful `T[N]` type suffix. Keep this append-only: enum ordinals
     # are part of the frozen syntax representation.
     StaticArrayType
+    # Named method `*arg` formal. The wrapper preserves the authored splat
+    # token while its sole child retains ordinary or instance-variable binding.
+    MethodSplatParameter
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

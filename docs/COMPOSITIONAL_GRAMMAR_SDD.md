@@ -2994,6 +2994,26 @@ This is syntax/source-shape admission only; it does not create a Proc type,
 binding, forwarding behavior, or native lowering. Current parser-gate and
 capture status is recorded in the [bootstrap boundary](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-25).
 
+## Named method splat formal
+
+Status: **VERIFIED within the measured syntax, source-ownership, and binding scope.**
+
+Measured root and nominal method signatures admit typed and untyped named
+splats; typed `*@ivar` uses the existing nominal instance-variable parameter
+route.
+Each is a dedicated `MethodSplatParameter` wrapping one existing
+`MethodParameter` or `InstanceVariableParameter`. The wrapper owns the authored
+`*`; the child retains its name, restriction, and binding shape. Following
+formals remain distinct, and required-after-default ordering resets after a
+named splat. This is separate from the bare `MethodKeywordSeparator` and macro
+`MacroSplatParameter` productions.
+
+Splat defaults, external aliases, duplicate named splats, and a bare separator
+after a named splat are rejected; `**` is tree-free `Unsupported`. These facts
+do not imply vararg execution or general overload selection. Native lowering
+and frozen V4/V5 candidate projections refuse the whole tree rather than
+dropping the splat marker.
+
 ## Receiver-qualified typed method block formal
 
 Status: **VERIFIED within the measured parser and source-ownership scope.**

@@ -78,6 +78,17 @@ module AdamasV2
         unless no_payload && no_call_metadata && valid_method_signature_layout?(node.span, children, input.method_parameters)
           raise ArgumentError.new("MethodSignature requires source-ordered parameters and an optional result type")
         end
+      when .method_splat_parameter?
+        child = children.first?
+        unless children.size == 1 && child &&
+               child.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter) &&
+               child.external_parameter_name.nil? && child.children.none? { |ref| @nodes[ref.index.to_i32].kind.parameter_default? } &&
+               no_payload && no_call_metadata &&
+               node.span.start_byte < child.span.start_byte && node.span.end_byte == child.span.end_byte &&
+               @layout.span_matches_at?(node.span.start_byte, "*") &&
+               @layout.skip_horizontal_only(node.span.start_byte + 1, child.span.start_byte) == child.span.start_byte
+          raise ArgumentError.new("MethodSplatParameter requires one exact leading '*', horizontal gap, and source-owned formal")
+        end
       when .method_parameter?, .instance_variable_parameter?
         name = node.name
         name_span = node.name_span
@@ -288,11 +299,23 @@ module AdamasV2
       parameter_count = content_count - (result ? 1 : 0)
       elements = children[0...parameter_count]
       return false unless elements.all?(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter,
-                            SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter))
+                            SyntaxNodeKind::MethodSplatParameter, SyntaxNodeKind::MethodKeywordSeparator,
+                            SyntaxNodeKind::MethodBlockParameter))
       block_parameters = elements.select(&.kind.method_block_parameter?)
       return false if block_parameters.size > 1
       return false if block_parameters.size == 1 && elements.last.ref != block_parameters.first.ref
-      parameters = elements.select(&.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter))
+      parameters = [] of SyntaxNode
+      elements.each do |element|
+        if element.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
+          parameters << element
+        elsif element.kind.method_splat_parameter?
+          formal_ref = element.children.first?
+          return false unless element.children.size == 1 && formal_ref
+          formal = @nodes[formal_ref.index.to_i32]?
+          return false unless formal && formal.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter)
+          parameters << formal
+        end
+      end
       return false unless parameter_facts.size == parameters.size &&
                           parameter_facts.map(&.node.ref) == parameters.map(&.ref)
       internal_names = parameters.map { |parameter| parameter.name.not_nil! }
@@ -316,6 +339,8 @@ module AdamasV2
 
       separators = elements.each_index.select { |index| elements[index].kind.method_keyword_separator? }.to_a
       return false if separators.size > 1
+      splats = elements.count(&.kind.method_splat_parameter?)
+      return false if splats > 1 || splats > 0 && !separators.empty?
       return false if !separators.empty? && !block_parameters.empty?
       if separator_index = separators.first?
         return false if separator_index >= elements.size - 1
@@ -370,7 +395,14 @@ module AdamasV2
 
     private def valid_required_default_order?(parameters : Array(MethodParameterFact)) : Bool
       seen_default = false
+      splat_seen = false
       parameters.each do |parameter|
+        if parameter.splat?
+          seen_default = false
+          splat_seen = true
+          next
+        end
+        next if splat_seen
         has_default = parameter.has_default?
         return false if seen_default && !has_default
         seen_default ||= has_default

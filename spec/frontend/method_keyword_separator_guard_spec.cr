@@ -17,6 +17,18 @@ private def method_keyword_guard_complete_tree : {String, AdamasV2::SyntaxTree, 
   {source, tree, marker}
 end
 
+private def method_keyword_guard_splat_tree(
+  source : String,
+  label : String,
+) : {String, AdamasV2::SyntaxTree, AdamasV2::SyntaxNode}
+  result = method_keyword_guard_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+  tree = result.tree.not_nil!
+  splats = tree.nodes.select { |node| node.kind.to_s == "MethodSplatParameter" }
+  splats.size.should eq(1)
+  {source, tree, splats.first}
+end
+
 private def method_keyword_guard_copy(
   node : AdamasV2::SyntaxNode,
   span : AdamasV2::SourceSpan = node.span,
@@ -33,10 +45,11 @@ private def method_keyword_guard_copy(
   integer_literal : AdamasV2::IntegerLiteralPayload? = node.integer_literal,
   block_parameters : Array(AdamasV2::BlockParameterMetadata) = node.block_parameters,
   header_span : AdamasV2::SourceSpan? = node.header_span,
+  kind : AdamasV2::SyntaxNodeKind = node.kind,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
     node.ref,
-    node.kind,
+    kind,
     span,
     name,
     value,
@@ -52,6 +65,14 @@ private def method_keyword_guard_copy(
     block_parameters,
     header_span
   )
+end
+
+private def method_keyword_guard_assert_rejected(source : String, label : String) : Nil
+  result = method_keyword_guard_parse(source, label)
+  result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+  result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnexpectedToken)
+  result.tree.should be_nil
+  result.root.should be_nil
 end
 
 private def method_keyword_guard_replace(
@@ -449,5 +470,133 @@ describe "bare keyword-only separator tree guards" do
     top_level.status.should eq(AdamasV2::ParseStatus::Unsupported), top_level.issue.try(&.message)
     top_level.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
     top_level.tree.should be_nil
+  end
+end
+
+describe "named method splat tree guards" do
+  it "keeps the splat wrapper source-owned around an ordinary or instance-variable parameter" do
+    ordinary_source = "class NamedSplatShapeGuardProbe\n  def collect(*  rest : String)\n    rest\n  end\nend\n"
+    _ordinary_source, ordinary_tree, ordinary_splat = method_keyword_guard_splat_tree(
+      ordinary_source,
+      "ordinary-splat-shape"
+    )
+    ordinary_inner = ordinary_tree.resolve(ordinary_splat.children.first)
+    ordinary_signature = ordinary_tree.nodes.find(&.kind.method_signature?).not_nil!
+
+    ordinary_splat.name.should be_nil
+    ordinary_splat.value.should be_nil
+    ordinary_splat.call_form.should be_nil
+    ordinary_splat.name_span.should be_nil
+    ordinary_splat.external_parameter_name.should be_nil
+    ordinary_splat.integer_literal.should be_nil
+    ordinary_splat.float_literal.should be_nil
+    ordinary_splat.children.size.should eq(1)
+    ordinary_inner.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    ordinary_inner.name.should eq("rest")
+    ordinary_inner.children.size.should eq(1)
+    ordinary_inner.span.end_byte.should eq(ordinary_splat.span.end_byte)
+    ordinary_signature.children.count { |ref| ref == ordinary_splat.ref }.should eq(1)
+    ordinary_splat_source = String.new(
+      ordinary_tree.revision.bytes[ordinary_splat.span.start_byte.to_i...ordinary_splat.span.end_byte.to_i]
+    )
+    ordinary_splat_source.should eq("*  rest : String")
+    ordinary_name_span = ordinary_inner.name_span.not_nil!
+    ordinary_name_source = String.new(
+      ordinary_tree.revision.bytes[ordinary_name_span.start_byte.to_i...ordinary_name_span.end_byte.to_i]
+    )
+    ordinary_name_source.should eq("rest")
+
+    ivar_source = "class NamedSplatInstanceVariableGuardProbe\n  def initialize(* @rest : Int32)\n  end\nend\n"
+    _ivar_source, ivar_tree, ivar_splat = method_keyword_guard_splat_tree(ivar_source, "ivar-splat-shape")
+    ivar_inner = ivar_tree.resolve(ivar_splat.children.first)
+    ivar_inner.kind.should eq(AdamasV2::SyntaxNodeKind::InstanceVariableParameter)
+    ivar_inner.name.should eq("rest")
+    ivar_inner.children.size.should eq(1)
+    ivar_splat_source = String.new(
+      ivar_tree.revision.bytes[ivar_splat.span.start_byte.to_i...ivar_splat.span.end_byte.to_i]
+    )
+    ivar_splat_source.should eq("* @rest : Int32")
+    ivar_name_span = ivar_inner.name_span.not_nil!
+    ivar_name_source = String.new(ivar_tree.revision.bytes[ivar_name_span.start_byte.to_i...ivar_name_span.end_byte.to_i])
+    ivar_name_source.should eq("@rest")
+  end
+
+  it "rejects a wrapper whose star or horizontal gap no longer matches its source span" do
+    _source, tree, splat = method_keyword_guard_splat_tree(
+      "class NamedSplatSourceGuardProbe\n  def collect(*  rest : String)\n    rest\n  end\nend\n",
+      "splat-source-guard"
+    )
+    inner = tree.resolve(splat.children.first)
+    expect_raises(ArgumentError) do
+      method_keyword_guard_replace(tree, [method_keyword_guard_copy(splat, span: inner.span)])
+    end
+
+    forged_star_bytes = tree.revision.bytes
+    forged_star_bytes[splat.span.start_byte.to_i] = '+'.ord.to_u8
+    expect_raises(ArgumentError) do
+      method_keyword_guard_copy_to_source(tree, String.new(forged_star_bytes))
+    end
+
+    forged_gap_bytes = tree.revision.bytes
+    forged_gap_bytes[splat.span.start_byte.to_i + 1] = '\n'.ord.to_u8
+    expect_raises(ArgumentError) do
+      method_keyword_guard_copy_to_source(tree, String.new(forged_gap_bytes))
+    end
+
+    ordinary_source = "class UnclaimedSplatSourceGuardProbe\n  def collect(  rest : String)\n    rest\n  end\nend\n"
+    ordinary_result = method_keyword_guard_parse(ordinary_source, "ordinary-with-unclaimed-star")
+    ordinary_result.status.should eq(AdamasV2::ParseStatus::Complete), ordinary_result.issue.try(&.message)
+    ordinary_tree = ordinary_result.tree.not_nil!
+    unclaimed_star_bytes = ordinary_tree.revision.bytes
+    unclaimed_star_offset = ordinary_source.index("  rest").not_nil!.to_i
+    unclaimed_star_bytes[unclaimed_star_offset] = '*'.ord.to_u8
+    expect_raises(ArgumentError) do
+      method_keyword_guard_copy_to_source(ordinary_tree, String.new(unclaimed_star_bytes))
+    end
+  end
+
+  it "rejects a wrapper moved out of its direct MethodSignature owner" do
+    _source, tree, splat = method_keyword_guard_splat_tree(
+      "class NamedSplatOwnerGuardProbe\n  def collect(*rest : String)\n    rest\n  end\nend\n",
+      "splat-owner-guard"
+    )
+    signature = tree.nodes.find(&.kind.method_signature?).not_nil!
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    signature_without_splat = method_keyword_guard_copy(
+      signature,
+      children: signature.children.reject { |ref| ref == splat.ref }
+    )
+    method_with_splat_child = method_keyword_guard_copy(method, children: method.children + [splat.ref])
+    expect_raises(ArgumentError) do
+      method_keyword_guard_replace(tree, [signature_without_splat, method_with_splat_child])
+    end
+  end
+
+  it "keeps malformed splat formals rejected and double-splat tree-free" do
+    method_keyword_guard_assert_rejected(
+      "class InvalidSplatDefaultProbe\n  def collect(*rest : Int32 = 1)\n  end\nend\n",
+      "splat-default"
+    )
+    method_keyword_guard_assert_rejected(
+      "class InvalidSplatAliasProbe\n  def collect(*external rest : Int32)\n  end\nend\n",
+      "splat-external-alias"
+    )
+    method_keyword_guard_assert_rejected(
+      "class DuplicateSplatProbe\n  def collect(*first : Int32, *second : String)\n  end\nend\n",
+      "duplicate-named-splat"
+    )
+    method_keyword_guard_assert_rejected(
+      "class BareAfterSplatProbe\n  def collect(*rest : Int32, *, required : Bool)\n  end\nend\n",
+      "bare-separator-after-named-splat"
+    )
+
+    double_splat = method_keyword_guard_parse(
+      "class DoubleSplatProjectionGuardProbe\n  def collect(**rest : Int32)\n  end\nend\n",
+      "double-splat"
+    )
+    double_splat.status.should eq(AdamasV2::ParseStatus::Unsupported), double_splat.issue.try(&.message)
+    double_splat.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    double_splat.tree.should be_nil
+    double_splat.root.should be_nil
   end
 end
