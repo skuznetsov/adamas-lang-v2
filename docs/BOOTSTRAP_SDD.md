@@ -19,33 +19,31 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,838 examples with zero
-failures, errors, or pending examples (natural exit 0; 319.779 seconds; [raw
-suite output](</opt/mldata_ssd/adamas-v2/static-array-common-20261107-suite-only-01/suite/logs/stdout.raw>);
-SHA-256 `4ab086ce8f3e32e85625d4039f80603d2ffb2c8e1bb0fff566cf8069025fec91`).
-This suite-only rerun differs from the preceding suite inputs only in four
-existing spec files asserting the measured array-type roles; the production
-capture below was unchanged.
-The canonical parse-only capture has status `Stable`, closure status
-`Rejected`, and readiness `NotReady`: 313 units, 297 `Complete`, 16
-`Unsupported`, and zero `Rejected` (natural exit 0; 77.515 seconds; [raw
-capture output](</opt/mldata_ssd/adamas-v2/static-array-common-20261107-02/capture/logs/stdout.raw>),
-SHA-256 `d9c83e502eb247d2a027ffd4ce1d4bf35b2aef6fc96e7abefe46d1b3529d94f3`).
-All 297 units that were `Complete` before this change remain `Complete`; all
-377 local and 86 pinned require edges are `Resolved`. The final suite's
-before/after source maps each contain 3,145 rows and match live inventory SHA-256
-`0f9b136c55611d0546ccd093974e7d9aee5ee1838f0ff7202a8b2e3d7ad1609c`.
+The pinned Crystal 1.21.1 focused assignment-header regression went from one
+failure in 35 examples to 35 passing examples ([red output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-01/macro-assignment-red-01/logs/stdout.raw>),
+[green output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-01/macro-assignment-green-01/logs/stdout.raw>)). The condition-specific validator now admits `Assign` in macro `if`/`unless` headers without changing the global ordinary-expression set.
 
-The first remaining diagnostic is at pinned `src/openssl/lib_crypto.cr` bytes
-`[160, 17000)`: `exception-handler source occurrence is outside the admitted
-syntax slice`. This finish-time completeness guard combines parent-route and
-source-index checks; its underlying trigger is not isolated. The next is at
-pinned `src/openssl/lib_ssl.cr` bytes `[4634, 4636)`, the `{%` token; enum
-member syntax there remains outside the parser slice. The pinned Crystal
-compiler binary SHA-256 remains
+The unfiltered suite passed 4,839 examples with zero failures, errors, or
+pending examples (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-02/suite/logs/stdout.raw>),
+SHA-256 `ffcc7b558627c940ec603c81e2f9f0a79663d7b15b9c0097eb34c32cd581d3d0`).
+The canonical parse-only capture is `Stable`, with closure `Rejected` and
+readiness `NotReady`: 313 units, 297 `Complete`, 16 `Unsupported`, and zero
+`Rejected` (natural exit 0; [raw capture output](</opt/mldata_ssd/adamas-v2/crypto-completeness-20261107-02/capture/logs/stdout.raw>),
+SHA-256 `5b15d666c307b67c82b573a596e837d9659e915625afb06789f201f7ef299bea`).
+All 297 prior `Complete` units remain `Complete`; all 377 local and 86 pinned
+require edges resolve. The before/after source maps each have 3,145 rows and
+are identical (SHA-256 `87cb102e01c61309eefbc92afea0e49d0af6262ac2292c09675d7e964e618612`).
+
+Pinned `src/openssl/lib_crypto.cr` still reports `exception-handler source
+occurrence is outside the admitted syntax slice` at bytes `[160, 17000)`. The
+post-fix diagnostic confirms conditional registration and template replays
+pass, but the macro source index's final completeness check remains false; its
+failing final predicate has not been isolated. The next diagnostic is pinned
+`src/openssl/lib_ssl.cr` bytes `[4634, 4636)`, where enum member syntax remains
+outside the parser slice. The pinned Crystal compiler binary SHA-256 remains
 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`. This
-parse census does not invoke `ProductCompiler` or `NativeSlice`. No `S1`
-exists.
+capture is parse-only and does not invoke `ProductCompiler` or `NativeSlice`.
+No Adamas-produced `S1` exists.
 
 ## Stage vocabulary and invariant inputs
 

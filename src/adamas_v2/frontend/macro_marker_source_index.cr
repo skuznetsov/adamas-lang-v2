@@ -894,7 +894,7 @@ module AdamasV2
         body = source_node(node.children[1], nodes) || return false
         alternate = node.children.size == 3 ? source_node(node.children[2], nodes) : nil
         return false if node.children.size == 3 && alternate.nil?
-        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(condition.kind) && body.kind.macro_template_body? &&
+        return false unless ExpressionGrammar.macro_template_condition_kind?(condition.kind) && body.kind.macro_template_body? &&
                             (alternate.nil? || alternate.not_nil!.kind.macro_template_else?)
         return false if node.kind.macro_template_unless? &&
                         alternate.try { |branch| branch.children.first?.try { |ref| source_node(ref, nodes) }.try(&.kind.macro_template_if?) } == true

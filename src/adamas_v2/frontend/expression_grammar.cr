@@ -25,6 +25,13 @@ module AdamasV2
         SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef, SyntaxNodeKind::TypeOf)
     end
 
+    # Template control headers use the language's conditional expression
+    # grammar, which admits assignment conditions without making Assign an
+    # ordinary value in other expression slots.
+    def self.macro_template_condition_kind?(kind : SyntaxNodeKind) : Bool
+      ordinary_expression_kind?(kind) || kind.assign?
+    end
+
     def self.call_argument_kind?(kind : SyntaxNodeKind) : Bool
       ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? || kind.named_argument?
     end

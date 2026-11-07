@@ -435,6 +435,15 @@ describe "macro expression wrapper source integrity" do
     macro_expression_expect_unsupported("def macro_host\n  {{ \"\#{@type}\" }}\nend\n", "interpolated-macro-type-query")
   end
 
+  it "admits an assignment expression in a macro conditional header" do
+    source = "{% if config_version = read_file?(config_path) %}body{% end %}\n"
+    tree = macro_expression_complete!(source, "conditional-assignment-header")
+    conditional = macro_expression_find!(tree, "MacroTemplateIf")
+    condition = tree.resolve(conditional.children.first)
+    condition.kind.assign?.should be_true
+    macro_expression_text(tree, condition).should eq("config_version = read_file?(config_path)")
+  end
+
   it "accepts text that merely spells the context-sensitive macro type name" do
     source = "{{ \"@type\" }}\n"
     tree = macro_expression_complete!(source, "macro-type-text")

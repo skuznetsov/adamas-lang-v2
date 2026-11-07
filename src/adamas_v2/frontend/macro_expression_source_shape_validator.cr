@@ -135,7 +135,7 @@ module AdamasV2
         body = children[1]?
         alternate = children[2]?
         unless children.size.in?(2..3) && node.children == children.map(&.ref) && condition && body &&
-               SyntaxNodeExpressionValidator.ordinary_expression_kind?(condition.kind) &&
+               ExpressionGrammar.macro_template_condition_kind?(condition.kind) &&
                body.kind.macro_template_body? &&
                (alternate.nil? || alternate.not_nil!.kind.macro_template_else?) &&
                @layout.valid_macro_template_conditional_source?(node, condition, body, alternate)
