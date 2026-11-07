@@ -528,8 +528,8 @@ module AdamasV2
       @arena.unparenthesized_command_call?(ref)
     end
 
-    def valid_nominal_constant_path?(ref : NodeRef) : Bool
-      @arena.valid_nominal_constant_path?(ref)
+    def valid_constant_path?(ref : NodeRef) : Bool
+      @arena.valid_constant_path?(ref)
     end
 
     def path_node?(ref : NodeRef) : Bool

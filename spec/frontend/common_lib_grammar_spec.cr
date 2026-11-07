@@ -389,6 +389,141 @@ describe "common lib and FFI grammar" do
     comment_tree.resolve(comment_type.children[1]).kind.to_s.should eq("PointerType")
   end
 
+  it "parses direct Lib constant assignments with shared expression values" do
+    source = "lib LibConstantProbe\n  alias Char = LibC::Char\n  type X509 = Void*\n  BIO_TYPE_DESCRIPTOR = 0x0100\n  FLAGS = 0x0100 | 0x0200\n  fun consume(value : X509)\nend\n"
+    result = common_lib_parse(source, "lib-constant-values")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    next unless result.status.complete?
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    library = common_lib_nodes(tree, "LibDef").first
+    body = tree.resolve(library.children[1])
+    body.kind.to_s.should eq("LibBody")
+    members = body.children.map { |reference| tree.resolve(reference) }
+    members.map(&.kind.to_s).should eq([
+      "TypeAlias", "LibTypeDef", "Assign", "Assign", "LibFunctionDecl",
+    ])
+    members.map { |member| common_lib_text(result, member.span) }.should eq([
+      "alias Char = LibC::Char",
+      "type X509 = Void*",
+      "BIO_TYPE_DESCRIPTOR = 0x0100",
+      "FLAGS = 0x0100 | 0x0200",
+      "fun consume(value : X509)",
+    ])
+
+    literal_assignment = members[2]
+    literal_assignment.children.size.should eq(2)
+    literal_target = tree.resolve(literal_assignment.children[0])
+    literal_target.kind.to_s.should eq("Path")
+    common_lib_text(result, literal_target.span).should eq("BIO_TYPE_DESCRIPTOR")
+    literal_value = tree.resolve(literal_assignment.children[1])
+    literal_value.kind.to_s.should eq("NumberLiteral")
+    common_lib_text(result, literal_value.span).should eq("0x0100")
+
+    composed_assignment = members[3]
+    composed_assignment.children.size.should eq(2)
+    composed_target = tree.resolve(composed_assignment.children[0])
+    common_lib_text(result, composed_target.span).should eq("FLAGS")
+    composed_value = tree.resolve(composed_assignment.children[1])
+    composed_value.kind.to_s.should eq("Call")
+    composed_value.call_form.should eq(AdamasV2::CallForm::Operator)
+    composed_value.name.should eq("|")
+    common_lib_text(result, composed_value.span).should eq("0x0100 | 0x0200")
+
+    shared_rhs_cases = {
+      {"hash-same-line", "HASH", "HASH = {\"key\" => 1}", "NonemptyHashLiteral", "{\"key\" => 1}"},
+      {"hash-newline", "HASH", "HASH =\n  {\"key\" => 1}", "NonemptyHashLiteral", "{\"key\" => 1}"},
+      {"array-same-line", "ITEMS", "ITEMS = [1, 2]", "NonemptyArrayLiteral", "[1, 2]"},
+      {"array-newline", "ITEMS", "ITEMS =\n  [1, 2]", "NonemptyArrayLiteral", "[1, 2]"},
+    }
+    shared_rhs_cases.each do |(label, name, assignment_text, rhs_kind, rhs_text)|
+      rhs_source = "lib LibCompositeRHSProbe\n  #{assignment_text}\nend\n"
+      rhs_result = common_lib_parse(rhs_source, "lib-composite-rhs-#{label}")
+      rhs_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{rhs_result.issue.try(&.message)}"
+      next unless rhs_result.status.complete?
+      rhs_result.issue.should be_nil, label
+
+      rhs_tree = rhs_result.tree.not_nil!
+      rhs_body = rhs_tree.resolve(common_lib_nodes(rhs_tree, "LibDef").first.children[1])
+      rhs_body.children.size.should eq(1), label
+      rhs_assignment = rhs_tree.resolve(rhs_body.children.first)
+      rhs_assignment.kind.to_s.should eq("Assign"), label
+      rhs_target = rhs_tree.resolve(rhs_assignment.children[0])
+      rhs_target.kind.to_s.should eq("Path"), label
+      common_lib_text(rhs_result, rhs_target.span).should eq(name), label
+      rhs_value = rhs_tree.resolve(rhs_assignment.children[1])
+      rhs_value.kind.to_s.should eq(rhs_kind), label
+      common_lib_text(rhs_result, rhs_value.span).should eq(rhs_text), label
+    end
+
+    crlf_source = "lib LibConstantLayoutProbe\r\n  AFTER_EQUALS = # value follows\r\n    0x0400\r\nend\r\n"
+    crlf_result = common_lib_parse(crlf_source, "lib-constant-crlf-comment")
+    crlf_result.status.should eq(AdamasV2::ParseStatus::Complete), crlf_result.issue.try(&.message)
+    next unless crlf_result.status.complete?
+    crlf_result.issue.should be_nil
+
+    crlf_tree = crlf_result.tree.not_nil!
+    crlf_body = crlf_tree.resolve(common_lib_nodes(crlf_tree, "LibDef").first.children[1])
+    crlf_body.children.size.should eq(1)
+    crlf_assignment = crlf_tree.resolve(crlf_body.children.first)
+    crlf_assignment.kind.to_s.should eq("Assign")
+    common_lib_text(crlf_result, crlf_assignment.span).should eq("AFTER_EQUALS = # value follows\r\n    0x0400")
+    crlf_target = crlf_tree.resolve(crlf_assignment.children[0])
+    common_lib_text(crlf_result, crlf_target.span).should eq("AFTER_EQUALS")
+    crlf_value = crlf_tree.resolve(crlf_assignment.children[1])
+    common_lib_text(crlf_result, crlf_value.span).should eq("0x0400")
+
+    qualified_source = "lib LibQualifiedConstantProbe\n  Namespace::BIO_TYPE_DESCRIPTOR = 0x0100\nend\n"
+    qualified_result = common_lib_parse(qualified_source, "lib-qualified-constant-target")
+    qualified_result.status.should eq(AdamasV2::ParseStatus::Complete), qualified_result.issue.try(&.message)
+    next unless qualified_result.status.complete?
+    qualified_tree = qualified_result.tree.not_nil!
+    qualified_body = qualified_tree.resolve(common_lib_nodes(qualified_tree, "LibDef").first.children[1])
+    qualified_assignment = qualified_tree.resolve(qualified_body.children.first)
+    qualified_assignment.kind.to_s.should eq("Assign")
+    qualified_target = qualified_tree.resolve(qualified_assignment.children[0])
+    qualified_target.kind.to_s.should eq("Path")
+    qualified_target.path_is_absolute.should be_false
+    common_lib_text(qualified_result, qualified_target.span).should eq("Namespace::BIO_TYPE_DESCRIPTOR")
+
+    rejected = {
+      {"absolute-target", "lib LibAbsoluteConstantProbe\n  ::BIO_TYPE_DESCRIPTOR = 0x0100\nend\n"},
+      {"missing-value", "lib LibMissingConstantValue\n  BIO_TYPE_DESCRIPTOR =\nend\n"},
+      {"semicolon-value-gap", "lib LibSemicolonConstantProbe\n  BIO_TYPE_DESCRIPTOR =; 0x0100\nend\n"},
+    }
+    rejected.each do |(label, malformed_source)|
+      malformed = common_lib_parse(malformed_source, "lib-constant-#{label}")
+      malformed.status.should eq(AdamasV2::ParseStatus::Rejected), "#{label}: #{malformed.issue.try(&.message)}"
+      malformed.tree.should be_nil, label
+      malformed.issue.should_not be_nil, label
+    end
+
+    nominal_line_break = common_lib_parse(
+      "module NominalConstantControl\n  VALUE =\n    0x0100\nend\n",
+      "nominal-constant-layout-control"
+    )
+    nominal_line_break.status.should eq(AdamasV2::ParseStatus::Unsupported), nominal_line_break.issue.try(&.message)
+    nominal_line_break.tree.should be_nil
+
+    nominal_constants = {
+      {"module-direct", "module DirectConstantLayout\n  VALUE = 1\nend\n"},
+      {"class-private", "class PrivateConstantLayout\n  private VALUE = 1\nend\n"},
+    }
+    nominal_constants.each do |(label, nominal_source)|
+      nominal_result = common_lib_parse(nominal_source, "nominal-constant-layout-#{label}")
+      nominal_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{nominal_result.issue.try(&.message)}"
+      nominal_tree = nominal_result.tree.not_nil!
+      widened_source = nominal_source.sub("= 1", "=\n1")
+      widened_source.bytesize.should eq(nominal_source.bytesize), label
+      fixture = common_lib_rebind_revision(nominal_tree, widened_source, "nominal-constant-layout-attack-#{label}")
+      layout_error = expect_raises(ArgumentError) do
+        AdamasV2::SyntaxTree.new(fixture[:revision], fixture[:arena], fixture[:root], fixture[:nodes])
+      end
+      layout_error.message.not_nil!.should eq("Assign nodes require a source-owned variable target, value, and no payload"), label
+    end
+  end
+
   it "admits parenthesized Proc input lists in aliases and Lib types" do
     accepted = {
       {"root-alias", "alias Callback = (Int32, Bool) -> Char?\n", "TypeAlias"},
@@ -571,7 +706,7 @@ describe "common lib and FFI grammar" do
     end
   end
 
-  it "rejects forged direct-member roles and visibility wrappers around lib aliases" do
+  it "rejects forged direct-member roles and visibility wrappers around lib members" do
     role_result = common_lib_parse("lib LibRoleProbe\n  alias Callback = Int32, Bool -> Char?\nend\n", "alias-wrong-member-role")
     role_result.status.should eq(AdamasV2::ParseStatus::Complete), role_result.issue.try(&.message)
     role_tree = role_result.tree.not_nil!
@@ -619,6 +754,75 @@ describe "common lib and FFI grammar" do
         visibility_fixture[:nodes]
       )
     end
+
+    constant_visibility_source = "lib LibConstantVisibilityProbe\n        VALUE = 1\nend\n"
+    constant_visibility_result = common_lib_parse(constant_visibility_source, "constant-visibility-base")
+    constant_visibility_result.status.should eq(AdamasV2::ParseStatus::Complete), constant_visibility_result.issue.try(&.message)
+    constant_visibility_base = constant_visibility_result.tree.not_nil!
+    constant_mutated_source = constant_visibility_source.sub("        VALUE", "private VALUE")
+    constant_mutated_source.bytesize.should eq(constant_visibility_source.bytesize)
+    constant_visibility_fixture = common_lib_visibility_wrapper_fixture(
+      constant_visibility_base,
+      constant_mutated_source,
+      "lib-constant-visibility-source",
+      "Assign"
+    )
+    constant_visibility_error = expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(
+        constant_visibility_fixture[:revision],
+        constant_visibility_fixture[:arena],
+        constant_visibility_fixture[:root],
+        constant_visibility_fixture[:nodes]
+      )
+    end
+    constant_visibility_error.message.not_nil!.should eq("LibBody must be the ordered direct member list of one LibDef")
+
+    role_source = "lib LibConstantRoleProbe\n  VALUE = 1\nend\n"
+    role_result = common_lib_parse(role_source, "lib-constant-target-role-base")
+    role_result.status.should eq(AdamasV2::ParseStatus::Complete), role_result.issue.try(&.message)
+    role_fixture = common_lib_rebind_revision(
+      role_result.tree.not_nil!,
+      role_source.sub("VALUE", "value"),
+      "lib-constant-var-target-role"
+    )
+    role_assignment = role_fixture[:nodes].find(&.kind.assign?).not_nil!
+    role_target = role_fixture[:nodes].find { |node| node.ref == role_assignment.children.first }.not_nil!
+    role_target.kind.to_s.should eq("Path")
+    role_target.children.size.should eq(1)
+    orphaned_segment = role_target.children.first
+
+    role_arena = AdamasV2::ArenaId.create(role_fixture[:revision], "lib-constant-var-target-role-reindexed")
+    retained_nodes = role_fixture[:nodes].reject { |node| node.ref == orphaned_segment }
+    remapped_refs = Hash(Int64, AdamasV2::NodeRef).new
+    retained_nodes.each_with_index do |node, index|
+      remapped_refs[node.ref.index] = AdamasV2::NodeRef.new(role_arena, index.to_i64)
+    end
+    forged_nodes = retained_nodes.map do |node|
+      ref = remapped_refs[node.ref.index]
+      if node.ref == role_target.ref
+        AdamasV2::SyntaxNode.new(
+          ref,
+          AdamasV2::SyntaxNodeKind::Var,
+          node.span,
+          "value",
+          nil,
+          [] of AdamasV2::NodeRef
+        )
+      else
+        children = node.children.map { |child| remapped_refs[child.index] }
+        common_lib_copy_node(node, children: children, ref: ref)
+      end
+    end
+    role_owner_message = "LibBody must be the ordered direct member list of one LibDef"
+    role_owner_error = expect_raises(ArgumentError, role_owner_message) do
+      AdamasV2::SyntaxTree.new(
+        role_fixture[:revision],
+        role_arena,
+        remapped_refs[role_fixture[:root].index],
+        forged_nodes
+      )
+    end
+    role_owner_error.message.not_nil!.should eq(role_owner_message)
   end
 
   it "keeps optional FFI syntax in source order and callback types in one type slot" do

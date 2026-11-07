@@ -242,7 +242,7 @@ module AdamasV2
       end
     end
 
-    def valid_nominal_constant_path?(ref : NodeRef) : Bool
+    def valid_constant_path?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       node = @nodes[ref.index.to_i32]
       return false unless node.kind.path?

@@ -9,17 +9,19 @@ module AdamasV2
     @functions : LibFunctionParser
     @type_aliases : TypeAliasParser
     @type_defs : LibTypeDefParser
+    @constants : ConstantMemberParser
 
     def initialize(
       @session : ParseSession,
       expressions : ExpressionParser,
-      _statements : StatementContinuation,
+      statements : StatementContinuation,
     )
       @bodies = StatementBodyParser.new(@session)
       @paths = PathParser.new(@session)
       @functions = LibFunctionParser.new(@session, expressions)
       @type_aliases = TypeAliasParser.new(@session, expressions)
       @type_defs = LibTypeDefParser.new(@session, expressions)
+      @constants = ConstantMemberParser.new(@session, statements)
     end
 
     def parse(open : ParseToken, context : StatementContext) : NodeRef
@@ -89,6 +91,16 @@ module AdamasV2
         when "lib"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "lib declarations cannot be nested directly inside a lib")
         end
+      end
+
+      if token.kind.constant?
+        return @constants.parse_lib_constant(token)
+      elsif token.kind.double_colon?
+        @session.reject(
+          token.span,
+          ParseIssueCode::UnexpectedToken,
+          "lib constant targets must be relative constant paths"
+        )
       end
 
       @session.unsupported(token.span, "lib member form is outside the parser slice")

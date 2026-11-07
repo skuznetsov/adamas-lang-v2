@@ -1255,7 +1255,17 @@ capture after source or pinned-tool changes.
 ## Common lib and bodyless FFI declarations
 
 **Bounded contract.** `LibDef[Path, LibBody]` owns only direct, source-ordered
-`TypeAlias`, `LibTypeDef`, and bodyless `LibFunctionDecl` members. A
+`TypeAlias`, `LibTypeDef`, bodyless `LibFunctionDecl`, and source-owned
+constant `Assign[Path, expression]` members. A lib constant uses the ordinary
+`Assign` tree shape and is authenticated only as a direct member of the final
+`LibBody` of its two-child `LibDef`; visibility wrappers and assignments in
+other owner slots remain refused. Its target is a non-absolute constant Path,
+including measured qualified paths; a leading `::` is rejected. Its measured
+header requires horizontal spacing before `=`, then permits spaces, newlines,
+and comments before the expression; semicolons are not admitted in that gap.
+Nominal direct and visibility-wrapped constants keep their existing same-line
+RHS spacing. This does not imply constant evaluation.
+
 `LibTypeDef` owns an ordered `[Path(name), recursive type RHS]` pair and stays
 distinct from `TypeAlias` and colon-variable `TypeDeclaration`. A function
 declaration has ordered optional `LibExternalName`, `LibFunctionParameters`,
@@ -1285,8 +1295,8 @@ there.
 Placement is admitted at root and in the measured `module`, `class`, `if`,
 call-block, and standalone-Proc contexts. Declarations inside callable
 definitions remain refused. `LibBody` rejects visibility wrappers and every
-member kind other than a direct `TypeAlias`, `LibTypeDef`, or bodyless
-`LibFunctionDecl`.
+member kind other than a direct `TypeAlias`, `LibTypeDef`, bodyless
+`LibFunctionDecl`, or source-owned constant `Assign`.
 
 One per-tree source owner authenticates the exact `lib` path/body/`end` and
 ordered direct members; each `fun` validates its header and child roles, while
@@ -1310,8 +1320,11 @@ suffixes. A source-shaped parenthesized-Proc graft under a method-block owner
 must fail with the direct-alias/type-owner diagnostic. It also rejects direct
 type-role and source-matching visibility-wrapper forgeries through public
 `SyntaxTree.new`; existing Lib owner, inventory-Unknown, and native/V4/V5
-refusal controls remain green. Roll back the shared type-binding/Proc parser,
-owner guards, and regressions together. Current suite and
+refusal controls remain green. The Lib constant examples cover literal and
+operator/call RHSs, post-`=` newline/comment layouts, qualified versus
+absolute targets, wrong-owner and visibility-wrapper grafts, and unchanged
+nominal direct/visibility spacing guards. Roll back the shared type-binding/
+Proc parser, constant adapter, owner guards, and regressions together. Current suite and
 capture results are in the
 [Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06).
 

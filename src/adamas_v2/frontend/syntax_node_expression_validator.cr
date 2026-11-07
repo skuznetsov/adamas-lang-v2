@@ -313,11 +313,11 @@ module AdamasV2
         if value && value.kind.expressions?
           raise ArgumentError.new("Assign value must be one expression, not a statement list")
         end
-        nominal_constant = target.try(&.kind.path?) == true
+        path_assignment = target.try(&.kind.path?) == true
         valid_target = target && (target.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable,
-          SyntaxNodeKind::ClassVariable, SyntaxNodeKind::DiscardTarget) || nominal_constant)
-        valid_layout = if target && value && nominal_constant
-                         @layout.valid_horizontal_assignment_layout?(node.span, target.span, value.span)
+          SyntaxNodeKind::ClassVariable, SyntaxNodeKind::DiscardTarget) || path_assignment)
+        valid_layout = if target && value && path_assignment
+                         @layout.valid_path_assignment_layout?(node.span, target.span, value.span)
                        elsif target && value
                          valid_assignment_layout?(node.span, target.span, value.span)
                        else

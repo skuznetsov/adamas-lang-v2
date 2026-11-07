@@ -582,6 +582,17 @@ module AdamasV2
       skip_horizontal_only(equals + 1, value.start_byte) == value.start_byte
     end
 
+    # Shared shape for Path-target assignments. Owner validation narrows this
+    # to the historical horizontal-only nominal form or the measured Lib form.
+    def valid_path_assignment_layout?(span : SourceSpan, target : SourceSpan, value : SourceSpan) : Bool
+      return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
+
+      equals = skip_horizontal_only(target.end_byte, value.start_byte)
+      return false unless equals && equals < value.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
+
+      skip_complete_syntax_trivia(equals + 1, value.start_byte) == value.start_byte
+    end
+
     private def valid_constant_segment_spelling?(spelling : String) : Bool
       chars = spelling.chars
       return false if chars.empty?

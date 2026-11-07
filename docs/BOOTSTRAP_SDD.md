@@ -19,23 +19,23 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-The pinned Crystal 1.21.1 Adamas v2 suite passed 4,813 examples with zero
-failures, errors, or pending examples (natural exit 0; 320.533 seconds; [raw
-suite output](</opt/mldata_ssd/adamas-v2/lib-typedef-common-20261107-02/suite/logs/stdout.raw>)).
+The pinned Crystal 1.21.1 Adamas v2 suite passed 4,814 examples with zero
+failures, errors, or pending examples (natural exit 0; 328.387 seconds; [raw
+suite output](</opt/mldata_ssd/adamas-v2/lib-constant-common-20261107-01/suite/logs/stdout.raw>)).
 The canonical parse-only capture is
 `Stable / Rejected / NotReady`: 310 units, 294 `Complete`, 16 `Unsupported`,
-and zero `Rejected` (natural exit 0; 71.82 seconds;
-[raw capture output](</opt/mldata_ssd/adamas-v2/lib-typedef-common-20261107-02/capture/logs/stdout.raw>),
-SHA-256 `a3d749365cd5b44421609073eaf8151da86074ba9e28edceb744369b14bd0e2b`).
-All 294 baseline `Complete` units remain `Complete` (283 byte-identical and 11
-changed production files); no previously `Unsupported` unit became `Complete`.
+and zero `Rejected` (natural exit 0; 76.052 seconds;
+[raw capture output](</opt/mldata_ssd/adamas-v2/lib-constant-common-20261107-01/capture/logs/stdout.raw>),
+SHA-256 `201096910780b8bf3b997d761aec3fbf0b739ad2b17d6a98828579ba747fe0a9`).
+All 294 baseline `Complete` units remain `Complete` (286 byte-identical and 8
+changed production paths); no previously `Unsupported` unit became `Complete`.
 All 374 local and 85 pinned require edges are `Resolved`; all 16 diagnostics
 are untruncated ParseFailure diagnostics. Four source maps each contain 3,142
 rows and match live inventory SHA-256
-`782e9ea7aed80fbd1a3eb04eef44c026fff79dfa15367c202750095a7a52b9be`.
+`6d02fdaa3db5b6a748e1c2c03d7df220045f067781e0250d77b360d7e0d52a75`.
 
 The first remaining diagnostic is at `src/openssl/lib_crypto.cr` bytes
-`[2611, 2630)`, `BIO_TYPE_DESCRIPTOR`; the next is at
+`[2865, 2871)`, a `struct` declaration; the next is at
 `src/openssl/lib_ssl.cr` bytes `[2853, 2857)`, an `enum` declaration. The
 pinned Crystal compiler binary SHA-256 remains
 `0fbbf5525be2735361d085caddab74fb4bf81d64f76eb99d9d137ff106dcb3b8`; the

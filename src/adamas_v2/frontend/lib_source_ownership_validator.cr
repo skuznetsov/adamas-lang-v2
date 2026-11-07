@@ -70,7 +70,7 @@ module AdamasV2
       parent = parent_node(index, parent_index)
       children = resolve_children(node)
       unless clean_metadata?(node) && parent && parent.kind.lib_def? && parent.children[1]? == node.ref &&
-             children.all? { |child| child.kind.lib_function_decl? || child.kind.type_alias? || child.kind.lib_type_def? } &&
+             children.all? { |child| valid_lib_body_member?(child) } &&
              valid_body_members_span?(node, children)
         raise ArgumentError.new("LibBody must be the ordered direct member list of one LibDef")
       end
@@ -189,7 +189,7 @@ module AdamasV2
 
     private def valid_lib_body_layout?(path : SyntaxNode, body : SyntaxNode, ending : SourceSpan) : Bool
       members = resolve_children(body)
-      return false unless members.all? { |member| member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? }
+      return false unless members.all? { |member| valid_lib_body_member?(member) }
       return false unless @layout.complete_statement_separator_gap?(path.span.end_byte, members.first?.try(&.span.start_byte) || body.span.start_byte)
       return false unless body.span.start_byte <= body.span.end_byte && body.span.end_byte <= ending.start_byte
 
@@ -204,6 +204,17 @@ module AdamasV2
         return false unless @layout.complete_statement_separator_gap?(previous.span.end_byte, current.span.start_byte)
       end
       @layout.complete_statement_separator_gap?(members.last.span.end_byte, ending.start_byte)
+    end
+
+    private def valid_lib_body_member?(member : SyntaxNode) : Bool
+      return true if member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def?
+      return false unless member.kind.assign? && clean_metadata?(member)
+
+      children = resolve_children(member)
+      return false unless children.size == 2 && children[0].kind.path?
+
+      target = children[0]
+      @layout.valid_constant_path_layout?(target, resolve_children(target))
     end
 
     private def valid_body_members_span?(body : SyntaxNode, members : Array(SyntaxNode)) : Bool
