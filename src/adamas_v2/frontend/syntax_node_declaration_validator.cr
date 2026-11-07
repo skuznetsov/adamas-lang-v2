@@ -174,6 +174,17 @@ module AdamasV2
                @layout.valid_type_alias_layout?(node, children)
           raise ArgumentError.new("TypeAlias requires [one unqualified name Path, recursive type value] and exact source layout")
         end
+      when .lib_type_def?
+        name = children.first?
+        value = children[1]?
+        name_segments = name ? resolve_children(name) : [] of SyntaxNode
+        unless no_payload && no_call_metadata && children.size == 2 && name && value &&
+               name.kind.path? && !name.path_is_absolute && name.children.size == 1 &&
+               name_segments.size == 1 && @layout.valid_constant_path_layout?(name, name_segments) &&
+               (type_node?(value.kind) || value.kind.proc_type?) &&
+               @layout.valid_lib_type_def_layout?(node, children, name_segments)
+          raise ArgumentError.new("LibTypeDef requires [one unqualified constant Path, shared recursive type value] and exact source layout")
+        end
       when .include?, .extend?
         target = children.first?
         keyword = node.kind.include? ? "include" : "extend"
@@ -218,6 +229,14 @@ module AdamasV2
 
     private def type_node?(kind : SyntaxNodeKind) : Bool
       kind.common_type_root?
+    end
+
+    private def resolve_children(node : SyntaxNode) : Array(SyntaxNode)
+      node.children.map do |ref|
+        child = @nodes[ref.index.to_i32]?
+        raise ArgumentError.new("declaration validator received an unresolved child") unless child && child.ref == ref
+        child
+      end
     end
 
     private def type_child?(node : SyntaxNode) : Bool

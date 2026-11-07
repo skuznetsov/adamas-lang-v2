@@ -36,9 +36,10 @@ private def common_lib_copy_node(
   name_span : AdamasV2::SourceSpan? = node.name_span,
   end_span : AdamasV2::SourceSpan? = node.end_span,
   header_span : AdamasV2::SourceSpan? = node.header_span,
+  ref : AdamasV2::NodeRef = node.ref,
 ) : AdamasV2::SyntaxNode
   AdamasV2::SyntaxNode.new(
-    node.ref,
+    ref,
     node.kind,
     span,
     node.name,
@@ -102,6 +103,63 @@ private def common_lib_rebind_revision(
     )
   end
   {revision: revision, arena: arena, root: remap_ref.call(tree.root), nodes: nodes}
+end
+
+private def common_lib_visibility_wrapper_fixture(
+  tree : AdamasV2::SyntaxTree,
+  source : String,
+  label : String,
+  member_kind : String,
+) : NamedTuple(
+  revision: AdamasV2::SourceRevision,
+  arena: AdamasV2::ArenaId,
+  root: AdamasV2::NodeRef,
+  nodes: Array(AdamasV2::SyntaxNode),
+)
+  fixture = common_lib_rebind_revision(tree, source, label)
+  revision = fixture[:revision]
+  arena = fixture[:arena]
+  body = fixture[:nodes].find { |node| node.kind.lib_body? }.not_nil!
+  member = fixture[:nodes].find { |node| node.kind.to_s == member_kind }.not_nil!
+  insertion_index = body.ref.index
+  wrapper_ref = AdamasV2::NodeRef.new(arena, insertion_index)
+  wrapper_span = AdamasV2::SourceSpan.new(
+    revision,
+    member.span.start_byte - "private ".bytesize.to_i64,
+    member.span.end_byte
+  )
+  remap_ref = ->(ref : AdamasV2::NodeRef) do
+    index = ref.index >= insertion_index ? ref.index + 1 : ref.index
+    AdamasV2::NodeRef.new(arena, index)
+  end
+  nodes = [] of AdamasV2::SyntaxNode
+  fixture[:nodes].each do |node|
+    if node.ref == body.ref
+      wrapper = AdamasV2::SyntaxNode.new(
+        wrapper_ref,
+        AdamasV2::SyntaxNodeKind::VisibilityModifier,
+        wrapper_span,
+        nil,
+        nil,
+        [member.ref],
+        visibility: AdamasV2::DeclarationVisibility::Private
+      )
+      nodes << wrapper
+    end
+
+    span = if node.ref == body.ref
+             AdamasV2::SourceSpan.new(revision, wrapper_span.start_byte, node.span.end_byte)
+           else
+             node.span
+           end
+    children = if node.ref == body.ref
+                 [wrapper_ref]
+               else
+                 node.children.map { |child| remap_ref.call(child) }
+               end
+    nodes << common_lib_copy_node(node, children, span, ref: remap_ref.call(node.ref))
+  end
+  {revision: revision, arena: arena, root: remap_ref.call(fixture[:root]), nodes: nodes}
 end
 
 private def common_lib_wire_attempt(
@@ -258,6 +316,166 @@ describe "common lib and FFI grammar" do
     tree.resolve(result_node.children[0]).kind.to_s.should eq("PointerType")
   end
 
+  it "represents direct Lib type declarations with shared recursive RHS types" do
+    source = "lib LibIdentityProbe\n  alias A = Void*\n  type X509 = Void*\n  type Callback = Int32, Bool -> Char?\n  fun consume(x : X509)\nend\n"
+    result = common_lib_parse(source, "direct-lib-type-defs")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    next unless result.status.complete?
+    result.issue.should be_nil
+
+    tree = result.tree.not_nil!
+    library = common_lib_nodes(tree, "LibDef").first
+    body = tree.resolve(library.children[1])
+    body.kind.to_s.should eq("LibBody")
+    members = body.children.map { |reference| tree.resolve(reference) }
+    members.map(&.kind.to_s).should eq([
+      "TypeAlias", "LibTypeDef", "LibTypeDef", "LibFunctionDecl",
+    ])
+    members.map { |member| common_lib_text(result, member.span) }.should eq([
+      "alias A = Void*",
+      "type X509 = Void*",
+      "type Callback = Int32, Bool -> Char?",
+      "fun consume(x : X509)",
+    ])
+
+    type_defs = members[1..2]
+    type_names = type_defs.map do |type_def|
+      type_def.children.size.should eq(2)
+      name = tree.resolve(type_def.children[0])
+      name.kind.to_s.should eq("Path")
+      common_lib_text(result, name.span)
+    end
+    type_names.should eq(["X509", "Callback"])
+
+    pointer_rhs = tree.resolve(type_defs[0].children[1])
+    pointer_rhs.kind.to_s.should eq("PointerType")
+    common_lib_text(result, pointer_rhs.span).should eq("Void*")
+
+    proc_rhs = tree.resolve(type_defs[1].children[1])
+    proc_rhs.kind.to_s.should eq("ProcType")
+    proc_rhs.children.size.should eq(2)
+    proc_inputs = tree.resolve(proc_rhs.children[0])
+    proc_inputs.kind.to_s.should eq("ProcTypeInputs")
+    proc_inputs.children.map { |reference| common_lib_text(result, tree.resolve(reference).span) }.should eq(["Int32", "Bool"])
+    proc_output = tree.resolve(proc_rhs.children[1])
+    proc_output.kind.to_s.should eq("NilableType")
+    common_lib_text(result, proc_output.span).should eq("Char?")
+    common_lib_text(result, proc_rhs.header_span.not_nil!).should eq("->")
+
+    crlf_source = "lib LibIdentityProbe\r\n  alias A = Void*\r\n  type\r\n    X509\r\n    =\r\n    Void*\r\n  type Callback = Int32, Bool -> Char?\r\n  fun consume(x : X509)\r\nend\r\n"
+    crlf_result = common_lib_parse(crlf_source, "direct-lib-type-defs-crlf")
+    crlf_result.status.should eq(AdamasV2::ParseStatus::Complete), crlf_result.issue.try(&.message)
+    next unless crlf_result.status.complete?
+    crlf_tree = crlf_result.tree.not_nil!
+    crlf_body = crlf_tree.resolve(common_lib_nodes(crlf_tree, "LibDef").first.children[1])
+    crlf_members = crlf_body.children.map { |reference| crlf_tree.resolve(reference) }
+    crlf_members.map(&.kind.to_s).should eq([
+      "TypeAlias", "LibTypeDef", "LibTypeDef", "LibFunctionDecl",
+    ])
+    crlf_type = crlf_members[1]
+    common_lib_text(crlf_result, crlf_type.span).should eq("type\r\n    X509\r\n    =\r\n    Void*")
+    crlf_rhs = crlf_tree.resolve(crlf_type.children[1])
+    crlf_rhs.kind.to_s.should eq("PointerType")
+    common_lib_text(crlf_result, crlf_rhs.span).should eq("Void*")
+
+    comment_source = "lib LibCommentProbe\n  type # after keyword\n    X509 # after name\n    = # after equals\n    Void*\nend\n"
+    comment_result = common_lib_parse(comment_source, "direct-lib-type-defs-comments")
+    comment_result.status.should eq(AdamasV2::ParseStatus::Complete), comment_result.issue.try(&.message)
+    next unless comment_result.status.complete?
+    comment_tree = comment_result.tree.not_nil!
+    comment_type = common_lib_nodes(comment_tree, "LibTypeDef").first
+    common_lib_text(comment_result, comment_type.span).should eq("type # after keyword\n    X509 # after name\n    = # after equals\n    Void*")
+    comment_tree.resolve(comment_type.children[0]).kind.to_s.should eq("Path")
+    comment_tree.resolve(comment_type.children[1]).kind.to_s.should eq("PointerType")
+  end
+
+  it "admits parenthesized Proc input lists in aliases and Lib types" do
+    accepted = {
+      {"root-alias", "alias Callback = (Int32, Bool) -> Char?\n", "TypeAlias"},
+      {"lib-type", "lib LibProcAliasProbe\n  type Callback = (Int32, Bool) -> Char?\nend\n", "LibTypeDef"},
+    }
+    accepted.each do |(label, source, owner_kind)|
+      result = common_lib_parse(source, "parenthesized-proc-inputs-#{label}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{result.issue.try(&.message)}"
+      next unless result.status.complete?
+
+      tree = result.tree.not_nil!
+      members = tree.nodes.select { |node| node.kind.to_s == owner_kind }
+      members.size.should eq(1), label
+      member = members.first
+      member.children.size.should eq(2), label
+      name = tree.resolve(member.children[0])
+      name.kind.to_s.should eq("Path"), label
+      common_lib_text(result, name.span).should eq("Callback"), label
+
+      proc_type = tree.resolve(member.children[1])
+      proc_type.kind.to_s.should eq("ProcType"), label
+      proc_type.children.size.should eq(2), label
+      common_lib_text(result, proc_type.span).should eq("(Int32, Bool) -> Char?"), label
+      inputs = tree.resolve(proc_type.children[0])
+      inputs.kind.to_s.should eq("ProcTypeInputs"), label
+      common_lib_text(result, inputs.span).should eq("Int32, Bool"), label
+      inputs.children.map { |reference| common_lib_text(result, tree.resolve(reference).span) }.should eq(["Int32", "Bool"]), label
+      output = tree.resolve(proc_type.children[1])
+      output.kind.to_s.should eq("NilableType"), label
+      common_lib_text(result, output.span).should eq("Char?"), label
+      common_lib_text(result, proc_type.header_span.not_nil!).should eq("->"), label
+    end
+
+    malformed = common_lib_parse("alias Callback = (Int32, Bool)\n", "parenthesized-proc-inputs-missing-arrow")
+    malformed.status.should eq(AdamasV2::ParseStatus::Rejected), malformed.issue.try(&.message)
+    malformed.tree.should be_nil
+
+    whole_proc_group = common_lib_parse("alias Callback = (Int32 -> Char?)\n", "whole-proc-group-outside-alias-root")
+    whole_proc_group.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    whole_proc_group.tree.should be_nil
+
+    grouped_suffixes = {
+      {"nilable", "(Int32)?", "NilableType"},
+      {"pointer", "(Int32)*", "PointerType"},
+    }
+    grouped_suffixes.each do |(label, rhs, suffix_kind)|
+      grouped_result = common_lib_parse("alias A = #{rhs}\n", "parenthesized-proc-inputs-group-suffix-#{label}")
+      grouped_result.status.should eq(AdamasV2::ParseStatus::Complete), "#{label}: #{grouped_result.issue.try(&.message)}"
+      next unless grouped_result.status.complete?
+      grouped_tree = grouped_result.tree.not_nil!
+      alias_node = common_lib_nodes(grouped_tree, "TypeAlias").first
+      suffix = grouped_tree.resolve(alias_node.children.last)
+      suffix.kind.to_s.should eq(suffix_kind), label
+      grouped_tree.resolve(suffix.children.first).kind.to_s.should eq("GroupedType"), label
+    end
+
+    method_block_source = "class MethodProcOwner\n  def invoke(&callback :   Int32, Bool  -> Char?  )\n    callback\n  end\nend\n"
+    method_block_result = common_lib_parse(method_block_source, "parenthesized-proc-method-block-owner")
+    method_block_result.status.should eq(AdamasV2::ParseStatus::Complete), method_block_result.issue.try(&.message)
+    method_block_tree = method_block_result.tree.not_nil!
+    formal = common_lib_nodes(method_block_tree, "MethodBlockParameter").first
+    proc_type = method_block_tree.resolve(formal.children.first)
+    proc_type.kind.to_s.should eq("ProcType")
+    method_block_tree.resolve(proc_type.children.first).kind.to_s.should eq("ProcTypeInputs")
+
+    grouped_method_block_source = method_block_source.sub(
+      "   Int32, Bool  -> Char?  )",
+      "  (Int32, Bool) -> Char?  )"
+    )
+    grouped_method_block_source.bytesize.should eq(method_block_source.bytesize)
+    fixture = common_lib_rebind_revision(method_block_tree, grouped_method_block_source, "grouped-method-block-proc-owner")
+    rebound_proc_ref = AdamasV2::NodeRef.new(fixture[:arena], proc_type.ref.index)
+    grouped_proc_span = AdamasV2::SourceSpan.new(
+      fixture[:revision],
+      proc_type.span.start_byte - 1,
+      proc_type.span.end_byte
+    )
+    forged_nodes = fixture[:nodes].map do |node|
+      node.ref == rebound_proc_ref ? common_lib_copy_node(node, span: grouped_proc_span) : node
+    end
+    owner_message = "Parenthesized ProcType inputs require a direct TypeAlias or LibTypeDef RHS"
+    owner_error = expect_raises(ArgumentError, owner_message) do
+      AdamasV2::SyntaxTree.new(fixture[:revision], fixture[:arena], fixture[:root], forged_nodes)
+    end
+    owner_error.message.not_nil!.should eq(owner_message)
+  end
+
   it "keeps direct type aliases and FFI declarations ordered on the shared type grammar" do
     source = "alias Callback = Int32, Bool -> LibC::Char?\nmodule CallbackNamespace\n  alias Callback = Int32, Bool -> LibC::Char?\nend\nlib LibAliasProbe\n  fun before(value : Array(LibC::Char?)) : UInt8*\n  alias Char = LibC::Char\n  fun echo(value : Char) : Char\n  alias Callback = Int32, Bool -> LibC::Char?\n  fun invoke(callback : Callback) : Callback\nend\n"
     result = common_lib_parse(source, "type-alias-members")
@@ -331,6 +549,26 @@ describe "common lib and FFI grammar" do
     result.status.should_not eq(AdamasV2::ParseStatus::Complete)
     result.tree.should be_nil
     result.issue.should_not be_nil
+
+    type_result = common_lib_parse("lib LibWildcardType\n  type Callback = Int32 -> _\nend\n", "wildcard-type-output")
+    type_result.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    type_result.tree.should be_nil
+
+    alias_gap = common_lib_parse("lib LibAliasGap\n  alias Callback\n  = Int32\nend\n", "alias-name-equals-gap")
+    alias_gap.status.should_not eq(AdamasV2::ParseStatus::Complete)
+    alias_gap.tree.should be_nil
+
+    invalid_type_headers = {
+      {"missing-type-name", "lib LibMalformedType\n  type = Void*\nend\n"},
+      {"missing-type-equals", "lib LibMalformedType\n  type X509 Void*\nend\n"},
+      {"missing-type-rhs", "lib LibMalformedType\n  type X509 =\nend\n"},
+      {"type-header-semicolon", "lib LibMalformedType\n  type; X509 = Void*\nend\n"},
+    }
+    invalid_type_headers.each do |(label, source)|
+      invalid = common_lib_parse(source, label)
+      invalid.status.should_not eq(AdamasV2::ParseStatus::Complete), label
+      invalid.tree.should be_nil, label
+    end
   end
 
   it "rejects forged direct-member roles and visibility wrappers around lib aliases" do
@@ -350,47 +588,35 @@ describe "common lib and FFI grammar" do
       end
     end
 
+    type_owner_result = common_lib_parse("lib LibTypeOwnerProbe\n  type Handle = Void*\nend\n", "type-owner-base")
+    type_owner_result.status.should eq(AdamasV2::ParseStatus::Complete), type_owner_result.issue.try(&.message)
+    type_owner_tree = type_owner_result.tree.not_nil!
+    type_owner = type_owner_tree.nodes.find { |node| node.kind.to_s == "LibTypeDef" }.not_nil!
+    owner_error = expect_raises(ArgumentError) do
+      SyntaxTreeMutationHelpers.rebase_reachable(type_owner_tree, type_owner.ref, "lib-detached-typedef") do |node|
+        node
+      end
+    end
+    owner_error.message.not_nil!.should contain("LibTypeDef must be a direct member of the source-authenticated final LibBody")
+
     visibility_source = "lib LibVisibilityProbe\n        alias Callback = Int32\nend\n"
     visibility_result = common_lib_parse(visibility_source, "alias-visibility-base")
     visibility_result.status.should eq(AdamasV2::ParseStatus::Complete), visibility_result.issue.try(&.message)
     visibility_base = visibility_result.tree.not_nil!
     mutated_source = visibility_source.sub("        alias", "private alias")
     mutated_source.bytesize.should eq(visibility_source.bytesize)
-    visibility_fixture = common_lib_rebind_revision(visibility_base, mutated_source, "lib-alias-visibility-source")
-    visibility_revision = visibility_fixture[:revision]
-    visibility_arena = visibility_fixture[:arena]
-    visibility_body = visibility_fixture[:nodes].find { |node| node.kind.lib_body? }.not_nil!
-    visibility_alias = visibility_fixture[:nodes].find { |node| node.kind.type_alias? }.not_nil!
-    wrapper_ref = AdamasV2::NodeRef.new(visibility_arena, visibility_fixture[:nodes].size.to_i64)
-    wrapper_span = AdamasV2::SourceSpan.new(
-      visibility_revision,
-      visibility_alias.span.start_byte - "private ".bytesize.to_i64,
-      visibility_alias.span.end_byte
+    visibility_fixture = common_lib_visibility_wrapper_fixture(
+      visibility_base,
+      mutated_source,
+      "lib-alias-visibility-source",
+      "TypeAlias"
     )
-    wrapper = AdamasV2::SyntaxNode.new(
-      wrapper_ref,
-      AdamasV2::SyntaxNodeKind::VisibilityModifier,
-      wrapper_span,
-      nil,
-      nil,
-      [visibility_alias.ref],
-      visibility: AdamasV2::DeclarationVisibility::Private
-    )
-    visibility_nodes = visibility_fixture[:nodes].map do |node|
-      if node.ref == visibility_body.ref
-        body_span = AdamasV2::SourceSpan.new(visibility_revision, wrapper_span.start_byte, node.span.end_byte)
-        common_lib_copy_node(node, [wrapper_ref], span: body_span)
-      else
-        node
-      end
-    end
-    visibility_nodes << wrapper
     expect_raises(ArgumentError) do
       AdamasV2::SyntaxTree.new(
-        visibility_revision,
-        visibility_arena,
+        visibility_fixture[:revision],
+        visibility_fixture[:arena],
         visibility_fixture[:root],
-        visibility_nodes
+        visibility_fixture[:nodes]
       )
     end
   end
@@ -564,7 +790,7 @@ describe "common lib and FFI grammar" do
   end
 
   it "keeps lib declarations opaque to call-site inventory" do
-    source = "lib Shapes\n  alias Callback = Int32 -> Int32\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
+    source = "lib Shapes\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : typeof(hidden_call))\nend\nvisible_call()\n"
     snapshot, inventory = common_lib_project_inventory(source, "opaque-lib-inventory")
 
     lib_unknown = inventory.unknowns.find do |unknown|
@@ -580,7 +806,7 @@ describe "common lib and FFI grammar" do
       {"V4", nil.as(String?)},
       {"V5", CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID.as(String?)},
     }
-    lib_source = "lib Shapes\n  alias Callback = Int32, Bool -> Int32\n  fun callback(value : Callback)\nend\n"
+    lib_source = "lib Shapes\n  alias Callback = Int32, Bool -> Int32\n  type Handle = Void*\n  fun callback(value : Callback)\nend\n"
 
     schemas.each do |(version, schema_id)|
       ordinary_result, ordinary_serialized, ordinary_document = common_lib_wire_attempt(
@@ -604,7 +830,7 @@ describe "common lib and FFI grammar" do
 
   it "refuses a complete LibDef before native artifacts are produced" do
     common_lib_assert_native_refusal(
-      "lib Unsupported\n  alias Callback = Int32 -> Int32\n  fun opaque(value : Int32)\nend\n",
+      "lib Unsupported\n  alias Callback = Int32 -> Int32\n  type Handle = Void*\n  fun opaque(value : Int32)\nend\n",
       "ffi-declaration"
     )
   end

@@ -77,18 +77,40 @@ module AdamasV2
       inputs = children.first?
       output = children[1]?
       arrow = node.header_span
+      valid_inputs_layout = false
+      if inputs && arrow
+        valid_inputs_layout = valid_bare_proc_inputs_layout?(node, inputs, arrow) ||
+                              valid_parenthesized_proc_inputs_layout?(node, inputs, arrow)
+      end
       valid_output = true
       if output
         valid_output = output.kind.common_type_root? || output.kind.wildcard_type? || ffi_type_ref?(output)
       end
       unless clean_metadata?(node, keep_header: true) && children.size.in?(1, 2) && inputs && inputs.kind.proc_type_inputs? &&
              valid_output && arrow && @layout.span_matches?(arrow, "->") &&
-             arrow.end_byte == arrow.start_byte + 2 && node.span.start_byte == inputs.span.start_byte &&
-             inputs.span.end_byte <= arrow.start_byte && horizontal_only?(inputs.span.end_byte, arrow.start_byte) &&
-             (!inputs.children.empty? || inputs.span.start_byte == arrow.start_byte && inputs.span.end_byte == arrow.start_byte) &&
+             arrow.end_byte == arrow.start_byte + 2 && valid_inputs_layout &&
              (output ? horizontal_only?(arrow.end_byte, output.span.start_byte) && node.span.end_byte == output.span.end_byte : node.span.end_byte == arrow.end_byte)
         raise ArgumentError.new("ProcType requires ordered common-type inputs, an exact arrow, and an optional common-type or WildcardType output")
       end
+    end
+
+    private def valid_bare_proc_inputs_layout?(node : SyntaxNode, inputs : SyntaxNode, arrow : SourceSpan) : Bool
+      node.span.start_byte == inputs.span.start_byte && inputs.span.end_byte <= arrow.start_byte &&
+        horizontal_only?(inputs.span.end_byte, arrow.start_byte) &&
+        (!inputs.children.empty? || inputs.span.start_byte == arrow.start_byte && inputs.span.end_byte == arrow.start_byte)
+    end
+
+    private def valid_parenthesized_proc_inputs_layout?(node : SyntaxNode, inputs : SyntaxNode, arrow : SourceSpan) : Bool
+      return false unless node.span.start_byte < inputs.span.start_byte && node.span.start_byte < arrow.start_byte &&
+                          @revision.byte_at(node.span.start_byte) == '('.ord.to_u8 &&
+                          @layout.skip_complete_syntax_trivia(node.span.start_byte + 1, inputs.span.start_byte) == inputs.span.start_byte
+
+      closing_start = @layout.skip_complete_syntax_trivia(inputs.span.end_byte, arrow.start_byte)
+      return false unless closing_start && closing_start < arrow.start_byte &&
+                          @revision.byte_at(closing_start) == ')'.ord.to_u8 &&
+                          horizontal_only?(closing_start + 1, arrow.start_byte)
+
+      inputs.children.empty? ? inputs.span.start_byte == closing_start && inputs.span.end_byte == closing_start : true
     end
 
     private def validate_wildcard!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
@@ -249,11 +271,20 @@ module AdamasV2
             raise ArgumentError.new("MethodBlockParameter requires an authenticated nominal MethodDef owner")
           end
         when .proc_type?
+          if parenthesized_proc_type_inputs?(node)
+            unless parent_index_for_node && parent_index_for_node >= 0 &&
+                   (valid_type_alias_proc_type_parent?(node, parent_index_for_node) ||
+                    valid_lib_type_def_proc_type_parent?(node, parent_index_for_node, parent_index))
+              raise ArgumentError.new("Parenthesized ProcType inputs require a direct TypeAlias or LibTypeDef RHS")
+            end
+            next
+          end
           next if @authorized_ffi_type_refs.includes?(node.ref)
           unless parent_index_for_node && parent_index_for_node >= 0 &&
                  (valid_method_block_proc_type_parent?(node, parent_index_for_node) ||
-                  valid_type_alias_proc_type_parent?(node, parent_index_for_node))
-            raise ArgumentError.new("ProcType must be owned by MethodBlockParameter or a validated TypeAlias value slot")
+                 valid_type_alias_proc_type_parent?(node, parent_index_for_node) ||
+                 valid_lib_type_def_proc_type_parent?(node, parent_index_for_node, parent_index))
+            raise ArgumentError.new("ProcType must be owned by MethodBlockParameter or a validated alias/type-definition value slot")
           end
         when .proc_type_inputs?
           next if @authorized_ffi_type_refs.includes?(node.ref)
@@ -285,6 +316,11 @@ module AdamasV2
       end
     end
 
+    private def parenthesized_proc_type_inputs?(node : SyntaxNode) : Bool
+      inputs = node.children.first?.try { |ref| @nodes[ref.index.to_i32]? }
+      inputs ? node.span.start_byte < inputs.span.start_byte : false
+    end
+
     private def valid_method_block_proc_type_parent?(node : SyntaxNode, parent_index : Int32) : Bool
       parent = @nodes[parent_index]?
       parent ? parent.kind.method_block_parameter? && parent.children.first? == node.ref : false
@@ -296,6 +332,26 @@ module AdamasV2
     private def valid_type_alias_proc_type_parent?(node : SyntaxNode, parent_index : Int32) : Bool
       parent = @nodes[parent_index]?
       parent ? parent.kind.type_alias? && parent.children.size == 2 && parent.children[1]? == node.ref : false
+    end
+
+    # LibSourceOwnershipValidator has already authenticated the declaration's
+    # exact `type` source shape and its direct slot in the final LibBody.
+    private def valid_lib_type_def_proc_type_parent?(
+      node : SyntaxNode,
+      parent_index_for_proc : Int32,
+      parent_index : Array(Int32),
+    ) : Bool
+      declaration = @nodes[parent_index_for_proc]?
+      return false unless declaration && declaration.kind.lib_type_def? &&
+                          declaration.children.size == 2 && declaration.children[1]? == node.ref
+      body_index = parent_index[parent_index_for_proc]?
+      return false unless body_index && body_index >= 0
+      body = @nodes[body_index]?
+      return false unless body && body.kind.lib_body? && body.children.includes?(declaration.ref)
+      lib_index = parent_index[body_index]?
+      return false unless lib_index && lib_index >= 0
+      lib_owner = @nodes[lib_index]?
+      lib_owner ? lib_owner.kind.lib_def? && lib_owner.children.size == 2 && lib_owner.children[1]? == body.ref : false
     end
 
     private def valid_typed_receiver_method_owner?(

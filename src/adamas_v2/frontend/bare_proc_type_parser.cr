@@ -71,13 +71,35 @@ module AdamasV2
       end
     end
 
-    private def build(inputs : Array(NodeRef), arrow : ParseToken, output : NodeRef?) : NodeRef
+    def build_parenthesized(
+      inputs : Array(NodeRef),
+      opener : ParseToken,
+      closing : ParseToken,
+      arrow : ParseToken,
+      output : NodeRef?,
+    ) : NodeRef
+      unless opener.kind.left_paren? && closing.kind.right_paren? && arrow.kind.proc_arrow? &&
+             opener.span.start_byte < closing.span.start_byte && closing.span.end_byte <= arrow.span.start_byte
+        raise ArgumentError.new("parenthesized ProcType requires ordered source delimiters")
+      end
+
+      empty_inputs_at = inputs.empty? ? closing.span.start_byte : nil
+      build(inputs, arrow, output, proc_start: opener.span.start_byte, empty_inputs_at: empty_inputs_at)
+    end
+
+    private def build(
+      inputs : Array(NodeRef),
+      arrow : ParseToken,
+      output : NodeRef?,
+      proc_start : Int64? = nil,
+      empty_inputs_at : Int64? = nil,
+    ) : NodeRef
       unless arrow.kind.proc_arrow?
         raise ArgumentError.new("ProcType requires its source arrow token")
       end
 
-      inputs_start = inputs.first?.try { |ref| @session.span_for(ref).start_byte } || arrow.span.start_byte
-      inputs_end = inputs.last?.try { |ref| @session.span_for(ref).end_byte } || arrow.span.start_byte
+      inputs_start = inputs.first?.try { |ref| @session.span_for(ref).start_byte } || empty_inputs_at || arrow.span.start_byte
+      inputs_end = inputs.last?.try { |ref| @session.span_for(ref).end_byte } || inputs_start
       inputs_ref = @session.append(
         SyntaxNodeKind::ProcTypeInputs,
         @session.source_span(inputs_start, inputs_end),
@@ -88,7 +110,7 @@ module AdamasV2
       children << output.not_nil! if output
       @session.append(
         SyntaxNodeKind::ProcType,
-        @session.source_span(inputs_start, proc_end),
+        @session.source_span(proc_start || inputs_start, proc_end),
         children: children,
         header_span: arrow.span
       )
@@ -99,8 +121,14 @@ module AdamasV2
     getter allow_bare_proc : Bool
     getter allow_grouped_proc : Bool
     getter comma_boundary : Proc(Bool)
+    getter allow_parenthesized_proc_inputs : Bool
 
-    def initialize(@allow_bare_proc : Bool, @allow_grouped_proc : Bool, @comma_boundary : Proc(Bool))
+    def initialize(
+      @allow_bare_proc : Bool,
+      @allow_grouped_proc : Bool,
+      @comma_boundary : Proc(Bool),
+      @allow_parenthesized_proc_inputs : Bool = false,
+    )
     end
 
     def grouped_child : ProcTypePolicy

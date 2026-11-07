@@ -518,16 +518,20 @@ module AdamasV2
       when .proc_type_inputs?
         common_type_root_child?(children, slot) &&
           (valid_method_block_proc_inputs_owner?(owner_index, parent_index) ||
-           valid_type_alias_proc_inputs_owner?(owner_index, parent_index))
+            valid_type_alias_proc_inputs_owner?(owner_index, parent_index) ||
+            valid_lib_type_def_proc_inputs_owner?(owner_index, parent_index))
       when .proc_type?
         children.size == 2 && slot == 1 && common_type_root_child?(children, slot) &&
           (valid_method_block_proc_type_owner?(owner_index, parent_index) ||
-           valid_type_alias_proc_type_owner?(owner_index, parent_index))
+            valid_type_alias_proc_type_owner?(owner_index, parent_index) ||
+            valid_lib_type_def_proc_type_owner?(owner_index, parent_index))
       when .type_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .typed_local_declaration?
         (children.size == 2 || children.size == 3) && slot == 1
       when .type_alias?
+        children.size == 2 && slot == 1
+      when .lib_type_def?
         children.size == 2 && slot == 1
       when .include?
         children.size == 1 && slot == 0
@@ -583,6 +587,14 @@ module AdamasV2
         valid_type_alias_proc_type_owner?(proc_index, parent_index)
     end
 
+    private def valid_lib_type_def_proc_inputs_owner?(inputs_index : Int32, parent_index : Array(Int32)) : Bool
+      proc_index = parent_index[inputs_index]?
+      return false unless proc_index && proc_index >= 0
+      proc_type = @nodes[proc_index]
+      proc_type.kind.proc_type? && proc_type.children.first? == @nodes[inputs_index].ref &&
+        valid_lib_type_def_proc_type_owner?(proc_index, parent_index)
+    end
+
     # TypeAliasOwnershipValidator has already proven that the TypeAlias is a
     # source-authenticated declaration with this exact direct RHS child.
     private def valid_type_alias_proc_type_owner?(proc_index : Int32, parent_index : Array(Int32)) : Bool
@@ -593,6 +605,17 @@ module AdamasV2
       type_alias = @nodes[alias_index]?
       return false unless type_alias
       type_alias.kind.type_alias? && type_alias.children.size == 2 && type_alias.children[1]? == proc_type.ref
+    end
+
+    # LibSourceOwnershipValidator has already authenticated the source-owned
+    # LibTypeDef before this direct RHS route reaches the recursive type pass.
+    private def valid_lib_type_def_proc_type_owner?(proc_index : Int32, parent_index : Array(Int32)) : Bool
+      proc_type = @nodes[proc_index]?
+      return false unless proc_type && proc_type.kind.proc_type?
+      declaration_index = parent_index[proc_index]?
+      return false unless declaration_index && declaration_index >= 0
+      declaration = @nodes[declaration_index]?
+      declaration ? declaration.kind.lib_type_def? && declaration.children.size == 2 && declaration.children[1]? == proc_type.ref : false
     end
 
     private def valid_method_block_proc_type_owner?(proc_index : Int32, parent_index : Array(Int32)) : Bool

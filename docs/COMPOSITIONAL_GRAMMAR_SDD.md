@@ -1255,45 +1255,63 @@ capture after source or pinned-tool changes.
 ## Common lib and bodyless FFI declarations
 
 **Bounded contract.** `LibDef[Path, LibBody]` owns only direct, source-ordered
-`TypeAlias` and bodyless `LibFunctionDecl` members. A function declaration has
-ordered optional `LibExternalName`, `LibFunctionParameters`, and
-`LibFunctionResult` children. Parameters preserve the actual `(...)` span;
-omitted and explicit-empty `()` remain distinct. Parameter children are typed
+`TypeAlias`, `LibTypeDef`, and bodyless `LibFunctionDecl` members. A
+`LibTypeDef` owns an ordered `[Path(name), recursive type RHS]` pair and stays
+distinct from `TypeAlias` and colon-variable `TypeDeclaration`. A function
+declaration has ordered optional `LibExternalName`, `LibFunctionParameters`,
+and `LibFunctionResult` children. Parameters preserve the actual `(...)`
+span; omitted and explicit-empty `()` remain distinct. Parameter children are
+typed
 `LibFunctionParameter` nodes followed by at most one `LibFunctionVarargs`
 leaf. Parameter names are syntax metadata, not runtime bindings; every
 parameter and result has one shared type child. External names preserve the
 mapped token/plain-string value and exact source span. No global node metadata
 or synthetic bodies, names, or result types are introduced.
 
-Alias RHS and FFI parameter/result slots reuse shared recursive type and
-Proc-arrow parsing. A direct alias `ProcType` uses the currently common
-recursive input and output types, with the same tree shape in root, nominal,
-and Lib owners. Alias lookup, expansion, and type resolution are not implied;
-alias wildcard outputs remain refused without a tree. An anonymous FFI
+Alias and `LibTypeDef` RHSs plus FFI parameter/result slots reuse shared
+recursive type and Proc-arrow parsing. `LibTypeDef` accepts measured space,
+newline, and comment gaps after `type`, its name, and `=`; semicolons are not
+header trivia, and alias layout rules remain unchanged. Direct alias and
+`LibTypeDef` `ProcType` RHSs use common recursive input types and optional
+common output; the input list may have source-owned parentheses, while a
+whole-Proc `GroupedType` wrapper remains refused. This delimited input form is
+owned only in direct `TypeAlias` and `LibTypeDef` RHS slots; it does not widen
+FFI or method-block type ownership. Direct aliases retain root/module/Lib
+tree-shape parity. Alias lookup, expansion, and type
+resolution are not implied; `LibTypeDef` adds no semantic type resolution.
+Alias wildcard outputs remain refused without a tree. An anonymous FFI
 parameter must parenthesize its Proc type; bare `A -> B` is syntax-invalid
 there.
 Placement is admitted at root and in the measured `module`, `class`, `if`,
 call-block, and standalone-Proc contexts. Declarations inside callable
 definitions remain refused. `LibBody` rejects visibility wrappers and every
-member kind other than a direct `TypeAlias` or bodyless `LibFunctionDecl`.
+member kind other than a direct `TypeAlias`, `LibTypeDef`, or bodyless
+`LibFunctionDecl`.
 
 One per-tree source owner authenticates the exact `lib` path/body/`end` and
 ordered direct members; each `fun` validates its header and child roles, while
-alias names and RHS types retain the shared `TypeAlias` source checks. Keep
-`FunctionDef` ownership unchanged. The strongest owner falsifier reattaches a
-source-owned alias through a borrowed body or wrong-role/visibility wrapper
-using public `SyntaxTree.new`, while preserving reachable source order. FFI
+alias and `LibTypeDef` names and RHSs retain their source-owned child roles.
+Keep `FunctionDef` ownership unchanged. The spec detaches a source-owned
+`LibTypeDef` and checks the direct-owner diagnostic; its source-matching alias
+visibility wrapper is rebuilt with valid reachable order before public
+`SyntaxTree.new`. FFI
 parameter names do not bind following locals. Call-site inventory treats
 `LibDef` as opaque Unknown; native lowering/consumer paths and frozen V4/V5
 wire projections reject it. No alias resolution, FFI ABI correctness, or call
 execution is implied.
 
 Focused DoD: the existing [grammar spec](../spec/frontend/common_lib_grammar_spec.cr)
-asserts mixed function/alias source order, callback `ProcType` shape parity in
-root/module/Lib owners, and refusal of alias wildcard outputs without a tree.
-It also rejects direct type-role and source-matching visibility-wrapper
-forgeries through public `SyntaxTree.new`; existing Lib owner, inventory-
-Unknown, and native/V4/V5 refusal controls remain green. Current suite and
+asserts mixed alias/type/function source order, direct recursive and Proc RHS
+shapes including the measured CRLF and comment-gap forms, callback `ProcType`
+parity for aliases in root/module/Lib owners, direct Proc RHS shape for
+parenthesized multi-input lists, and no-tree refusals for malformed no-arrow
+lists and whole-Proc grouping, while preserving grouped nullable and pointer
+suffixes. A source-shaped parenthesized-Proc graft under a method-block owner
+must fail with the direct-alias/type-owner diagnostic. It also rejects direct
+type-role and source-matching visibility-wrapper forgeries through public
+`SyntaxTree.new`; existing Lib owner, inventory-Unknown, and native/V4/V5
+refusal controls remain green. Roll back the shared type-binding/Proc parser,
+owner guards, and regressions together. Current suite and
 capture results are in the
 [Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-06).
 

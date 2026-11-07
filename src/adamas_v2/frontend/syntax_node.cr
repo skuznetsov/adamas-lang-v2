@@ -147,6 +147,7 @@ module AdamasV2
     LibFunctionVarargs
     LibFunctionResult
     LibExternalName
+    LibTypeDef
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

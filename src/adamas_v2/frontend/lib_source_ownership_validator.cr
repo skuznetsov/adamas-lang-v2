@@ -38,6 +38,11 @@ module AdamasV2
           validate_external_name_owner!(node, index, parent_index)
         end
       end
+      # Run after LibDef and LibBody so a direct type declaration can rely on
+      # their complete source authentication before it admits a ProcType RHS.
+      @nodes.each_with_index do |node, index|
+        validate_type_definition_owner!(node, index, parent_index) if node.kind.lib_type_def?
+      end
       authorized_type_refs
     end
 
@@ -65,9 +70,28 @@ module AdamasV2
       parent = parent_node(index, parent_index)
       children = resolve_children(node)
       unless clean_metadata?(node) && parent && parent.kind.lib_def? && parent.children[1]? == node.ref &&
-             children.all? { |child| child.kind.lib_function_decl? || child.kind.type_alias? } &&
+             children.all? { |child| child.kind.lib_function_decl? || child.kind.type_alias? || child.kind.lib_type_def? } &&
              valid_body_members_span?(node, children)
         raise ArgumentError.new("LibBody must be the ordered direct member list of one LibDef")
+      end
+    end
+
+    private def validate_type_definition_owner!(node : SyntaxNode, index : Int32, parent_index : Array(Int32)) : Nil
+      parent = parent_node(index, parent_index)
+      owner_index = parent ? parent_index[parent.ref.index.to_i32]? : nil
+      owner = owner_index && owner_index >= 0 ? @nodes[owner_index]? : nil
+      children = resolve_children(node)
+      name = children[0]?
+      value = children[1]?
+      name_segments = name ? resolve_children(name) : [] of SyntaxNode
+      unless clean_metadata?(node) && children.size == 2 && name && value &&
+             name.kind.path? && !name.path_is_absolute && name.children.size == 1 &&
+             name_segments.size == 1 && @layout.valid_constant_path_layout?(name, name_segments) &&
+             (value.kind.common_type_root? || value.kind.proc_type?) &&
+             @layout.valid_lib_type_def_layout?(node, children, name_segments) &&
+             parent && parent.kind.lib_body? && parent.children.includes?(node.ref) &&
+             owner && owner.kind.lib_def? && owner.children.size == 2 && owner.children[1]? == parent.ref
+        raise ArgumentError.new("LibTypeDef must be a direct member of the source-authenticated final LibBody")
       end
     end
 
@@ -165,7 +189,7 @@ module AdamasV2
 
     private def valid_lib_body_layout?(path : SyntaxNode, body : SyntaxNode, ending : SourceSpan) : Bool
       members = resolve_children(body)
-      return false unless members.all? { |member| member.kind.lib_function_decl? || member.kind.type_alias? }
+      return false unless members.all? { |member| member.kind.lib_function_decl? || member.kind.type_alias? || member.kind.lib_type_def? }
       return false unless @layout.complete_statement_separator_gap?(path.span.end_byte, members.first?.try(&.span.start_byte) || body.span.start_byte)
       return false unless body.span.start_byte <= body.span.end_byte && body.span.end_byte <= ending.start_byte
 

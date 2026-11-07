@@ -42,8 +42,8 @@ module AdamasV2
 
     # TypeAlias RHSs share the ordinary recursive type atoms and the common
     # BareProcType grammar. The alias owner is validated separately; this
-    # entry admits only a direct arrow ProcType with common-type inputs and
-    # an optional common-type output.
+    # entry admits direct bare or parenthesized arrow ProcTypes with
+    # common-type inputs and an optional common-type output.
     def parse_type_alias_rhs(
       description : String,
       context : StatementContext? = nil,
@@ -51,7 +51,7 @@ module AdamasV2
     ) : NodeRef
       with_typeof_context(context, expression_parse_context) do
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-          policy = ProcTypePolicy.new(true, false, -> { false })
+          policy = ProcTypePolicy.new(true, false, -> { false }, allow_parenthesized_proc_inputs: true)
           parse_scoped(description, proc_type_policy: policy)
         end
       end
@@ -191,7 +191,25 @@ module AdamasV2
         end
       end
 
-      first = parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+      first = if policy = proc_type_policy
+                if policy.allow_parenthesized_proc_inputs
+                  if opener = @session.current_token
+                    if opener.kind.left_paren?
+                      first_ref, is_proc_type = parse_parenthesized_proc_type_or_group(opener, description, policy)
+                      return first_ref if is_proc_type
+                      apply_type_suffixes(first_ref)
+                    else
+                      parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                    end
+                  else
+                    parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                  end
+                else
+                  parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                end
+              else
+                parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+              end
       arms = [first]
 
       loop do
@@ -228,6 +246,104 @@ module AdamasV2
       parse_bare_proc_type(type_ref, description, proc_type_policy).type_ref
     end
 
+    # At the direct alias RHS only, parse the contents of a leading pair of
+    # parentheses as a possible Proc input list. Parsing the list before
+    # checking the following arrow keeps typeof inputs in their normal parser
+    # context and avoids speculative lexer lookahead. A single input without
+    # an arrow retains ordinary grouped-type behavior.
+    private def parse_parenthesized_proc_type_or_group(
+      opener : ParseToken,
+      description : String,
+      policy : ProcTypePolicy,
+    ) : Tuple(NodeRef, Bool)
+      @session.with_nesting(opener.span, "parenthesized Proc input list") do
+        @session.consume_item
+        skip_scoped_type_trivia(true)
+
+        inputs = [] of NodeRef
+        first = @session.current_token
+        closing : ParseToken? = nil
+        first_comma : ParseToken? = nil
+        trailing_comma : ParseToken? = nil
+
+        if first && first.kind.right_paren?
+          closing = first
+          @session.consume_item
+        else
+          loop do
+            inputs << parse_scoped(description, is_a_parenthesized: true, proc_type_policy: policy.proc_input)
+            skip_scoped_type_trivia(true)
+            delimiter = @session.current_token
+            unless delimiter
+              item = @session.current_item
+              @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+                "expected ',' or ')' after parenthesized Proc input")
+            end
+
+            if delimiter.kind.comma?
+              first_comma ||= delimiter
+              @session.consume_item
+              skip_scoped_type_trivia(true)
+              following = @session.current_token
+              unless following
+                item = @session.current_item
+                @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+                  "expected a Proc input after ','")
+              end
+              if following.kind.right_paren?
+                trailing_comma = delimiter
+                closing = following
+                @session.consume_item
+                break
+              end
+              next
+            elsif delimiter.kind.right_paren?
+              closing = delimiter
+              @session.consume_item
+              break
+            else
+              @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken,
+                "expected ',' or ')' after parenthesized Proc input")
+            end
+          end
+        end
+
+        close = closing.not_nil!
+        @session.skip_horizontal_space
+        arrow = @session.raw_item_at(0).as?(ParseToken)
+        if arrow && arrow.kind.proc_arrow?
+          if trailing_comma
+            @session.unsupported(trailing_comma.span,
+              "trailing commas in parenthesized Proc inputs are outside the parser slice")
+          end
+          @session.consume_item
+          output = parse_proc_output(description, policy)
+          return {@bare_proc_types.build_parenthesized(inputs, opener, close, arrow, output), true}
+        end
+
+        if trailing_comma
+          @session.reject(trailing_comma.not_nil!.span, ParseIssueCode::UnexpectedToken,
+            "expected ')' to close grouped type")
+        end
+
+        if inputs.size == 1
+          grouped = @session.append(
+            SyntaxNodeKind::GroupedType,
+            @session.source_span(opener.span.start_byte, close.span.end_byte),
+            children: inputs
+          )
+          return {grouped, false}
+        end
+
+        if inputs.empty?
+          @session.reject(close.span, ParseIssueCode::UnexpectedToken, "expected a type inside grouped type")
+        end
+
+        @session.reject(first_comma.not_nil!.span, ParseIssueCode::UnexpectedToken,
+          "expected ')' to close grouped type")
+      end
+    end
+
     # A union arm may continue after its pipe. Newlines are admitted only on
     # this side of the separator; the required next type still owns any
     # missing-arm or non-trivia token error.
@@ -246,7 +362,11 @@ module AdamasV2
       is_a_parenthesized : Bool? = nil,
       proc_type_policy : ProcTypePolicy? = nil,
     ) : NodeRef
-      node = parse_atom(description, is_a_parenthesized, proc_type_policy)
+      apply_type_suffixes(parse_atom(description, is_a_parenthesized, proc_type_policy))
+    end
+
+    private def apply_type_suffixes(type_ref : NodeRef) : NodeRef
+      node = type_ref
       loop do
         suffix = @session.current_token
         break unless suffix && (suffix.kind.question? || suffix.kind.star?)

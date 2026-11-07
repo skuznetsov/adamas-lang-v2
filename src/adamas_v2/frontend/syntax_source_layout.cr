@@ -545,6 +545,34 @@ module AdamasV2
       skip_horizontal_only(equals + 1, value.span.start_byte) == value.span.start_byte
     end
 
+    # Lib TypeDef has a distinct source identity from Alias and variable type
+    # declarations. Its name and shared recursive/Proc RHS occupy exact direct
+    # slots, while Crystal permits complete syntax trivia at each header gap.
+    def valid_lib_type_def_layout?(
+      node : SyntaxNode,
+      children : Array(SyntaxNode),
+      name_segments : Array(SyntaxNode),
+    ) : Bool
+      return false unless children.size == 2
+      name, value = children
+      return false unless node.span.start_byte < name.span.start_byte &&
+                          name.span.end_byte <= value.span.start_byte &&
+                          node.span.end_byte == value.span.end_byte &&
+                          keyword_matches_at?(node.span.start_byte, "type")
+      return false unless name.kind.path? && !name.path_is_absolute && name.children.size == 1 &&
+                          valid_constant_path_layout?(name, name_segments)
+      return false unless value.kind.common_type_root? || value.kind.proc_type?
+
+      keyword_end = node.span.start_byte + "type".bytesize
+      name_start = skip_complete_syntax_trivia(keyword_end, name.span.start_byte)
+      return false unless name_start == name.span.start_byte && name.span.start_byte > keyword_end
+
+      equals = skip_complete_syntax_trivia(name.span.end_byte, value.span.start_byte)
+      return false unless equals && equals < value.span.start_byte && @revision.byte_at(equals) == '='.ord.to_u8
+      return false if equals + 1 < @revision.byte_size && @revision.byte_at(equals + 1).in?('='.ord.to_u8, '>'.ord.to_u8)
+      skip_complete_syntax_trivia(equals + 1, value.span.start_byte) == value.span.start_byte
+    end
+
     def valid_horizontal_assignment_layout?(span : SourceSpan, target : SourceSpan, value : SourceSpan) : Bool
       return false unless span.start_byte == target.start_byte && span.end_byte == value.end_byte
 
