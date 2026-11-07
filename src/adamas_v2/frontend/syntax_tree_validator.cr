@@ -142,6 +142,7 @@ module AdamasV2
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
       validate_block_argument_ownership!(parent_index)
+      validate_call_argument_splat_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
       validate_method_splat_ownership!(parent_index)
       validate_method_signature_body_separators!
@@ -294,6 +295,55 @@ module AdamasV2
         next if parent >= 0 && valid_block_argument_parent?(@nodes[parent], node)
 
         raise ArgumentError.new("BlockArgument must be the final argument of a supported Call")
+      end
+    end
+
+    private def validate_call_argument_splat_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.call_argument_splat?
+
+        parent = parent_index[index]
+        unless parent >= 0 && @nodes[parent].kind.call?
+          raise ArgumentError.new("CallArgumentSplat must occupy a source-owned Call argument slot")
+        end
+      end
+
+      @nodes.each do |parent|
+        next unless parent.kind.call?
+
+        form = parent.call_form
+        children = parent.children
+        children.each_with_index do |child_ref, child_index|
+          next unless @nodes[child_ref.index.to_i32].kind.call_argument_splat?
+          next if valid_call_argument_splat_child_slot?(children, form, child_index)
+
+          raise ArgumentError.new("CallArgumentSplat must occupy a source-owned Call argument slot")
+        end
+      end
+    end
+
+    private def valid_call_argument_splat_child_slot?(
+      children : Array(NodeRef),
+      form : CallForm?,
+      child_index : Int32,
+    ) : Bool
+      child_ref = children[child_index]?
+      return false unless child_ref && form
+
+      case form
+      when CallForm::ParenthesizedDirect, CallForm::ImplicitArguments
+        true
+      when CallForm::ReceiverParenthesized, CallForm::ReceiverCommandArguments,
+           CallForm::IndexRead, CallForm::IndexReadSafe
+        children.first? != child_ref
+      when CallForm::ParenthesizedDirectShorthand
+        children.last? != child_ref
+      when CallForm::ReceiverParenthesizedShorthandWithArguments
+        children.first? != child_ref && children.last? != child_ref
+      when CallForm::IndexWrite
+        children.size == 3 && children[1]? == child_ref
+      else
+        false
       end
     end
 

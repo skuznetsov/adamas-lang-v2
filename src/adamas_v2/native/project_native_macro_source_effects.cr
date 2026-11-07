@@ -194,6 +194,13 @@ module AdamasV2
       named = [] of String
       argument_refs.each do |argument_ref|
         argument = @tree.resolve(argument_ref)
+        if argument.kind.call_argument_splat?
+          # Splatting changes macro arity in a way this profile does not model.
+          return ProjectNativeMacroParsedCallShape.new(
+            name.not_nil!, positional_count, nil, effective_has_block, receiver_form,
+            receiver_ref, true, false
+          )
+        end
         if argument.kind.named_argument?
           external_name = argument.name
           return nil unless external_name && !external_name.not_nil!.empty? && argument.children.size == 1

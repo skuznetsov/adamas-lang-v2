@@ -125,6 +125,14 @@ module AdamasV2
         # their operand under the current lexical bindings. The wrapper adds
         # no scope of its own; a nested ProcLiteral installs its own scope below.
         walk_proc_expression(node_for(operand_ref), "BlockArgument binding: ")
+      when .call_argument_splat?
+        operand_ref = node.children.first?
+        unless node.children.size == 1 && operand_ref
+          raise ArgumentError.new("CallArgumentSplat binding requires one authenticated operand")
+        end
+        # A call-argument splat does not introduce a binding scope. Replay its
+        # operand under the current lexical bindings, as for an explicit block argument.
+        walk_proc_expression(node_for(operand_ref), "CallArgumentSplat binding: ")
       when .call_with_block?
         if method_body_brace_route?(node)
           walk_method_body_brace_call_block(node)

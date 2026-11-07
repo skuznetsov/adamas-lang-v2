@@ -299,14 +299,38 @@ describe "common call-block public Parser matrix" do
     block_text.should eq("do |item|\n   item\n  end")
   end
 
-  it "keeps splat and block arguments outside the command-call do slice" do
-    unsupported = [
-      {"splat", "class Owner\n def run\n  execute left, *values do\n   1\n  end\n end\nend\n"},
-      {"block-argument", "class Owner\n def run\n  execute left, &callback do\n   1\n  end\n end\nend\n"},
-    ]
-    unsupported.each do |label, source|
-      common_call_block_public_tree_free!(source, "command-argument-#{label}")
-    end
+  it "preserves a command splat under its call-block owner and keeps explicit block arguments refused" do
+    source = "class Owner\n def run\n  execute left, *values do\n   1\n  end\n end\nend\n"
+    tree = common_call_block_public_complete!(source, "command-splat-do-owner")
+    wrappers = tree.nodes.select(&.kind.call_with_block?)
+    wrappers.size.should eq(1)
+    wrapper = wrappers.first
+    wrapper.children.size.should eq(2)
+    call = tree.resolve(wrapper.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("execute")
+    call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    call.children.size.should eq(2)
+    left = tree.resolve(call.children.first)
+    left.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    left.name.should eq("left")
+    left.call_form.should eq(AdamasV2::CallForm::Implicit)
+    splat = tree.resolve(call.children.last)
+    splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+    splat.children.size.should eq(1)
+    splat_start = source.index("*values").not_nil!.to_i64
+    splat.span.start_byte.should eq(splat_start)
+    splat.span.end_byte.should eq(splat_start + "*values".bytesize)
+    operand = tree.resolve(splat.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    operand.name.should eq("values")
+    operand.call_form.should eq(AdamasV2::CallForm::Implicit)
+    String.new(source.to_slice[splat.span.start_byte.to_i...splat.span.end_byte.to_i]).should eq("*values")
+    block = tree.resolve(wrapper.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+
+    explicit_block = "class Owner\n def run\n  execute left, &callback do\n   1\n  end\n end\nend\n"
+    common_call_block_public_tree_free!(explicit_block, "command-explicit-block-do-owner")
   end
 
   it "parses an adjacent captured block argument as part of a call" do

@@ -888,11 +888,43 @@ describe "brace call blocks in typed Proc bodies" do
     proc_body_call_block_text(result, item.span).should eq("item")
   end
 
-  it "keeps splat arguments on a brace-block call tree-free Unsupported" do
-    proc_body_call_block_expect_unsupported!(
-      "->(values : Array) { receiver.transform(*values) { |item| item } }",
-      "splat-block-call-argument"
+  it "preserves a Proc-local splat argument under its brace-block call owner" do
+    source = "->(values : Array) { receiver.transform(*values) { |item| item } }"
+    result, tree, body = proc_body_call_block_complete!(source, "splat-block-call-argument")
+
+    body.children.size.should eq(1)
+    owner = tree.resolve(body.children.first)
+    owner.kind.should eq(AdamasV2::SyntaxNodeKind::CallWithBlock)
+    proc_body_call_block_text(result, owner.span).should eq(
+      "receiver.transform(*values) { |item| item }"
     )
+    owner.children.size.should eq(2)
+
+    call = tree.resolve(owner.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    call.name.should eq("transform")
+    call.children.size.should eq(2)
+    receiver = tree.resolve(call.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver.name.should eq("receiver")
+
+    splat = tree.resolve(call.children.last)
+    splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+    splat.children.size.should eq(1)
+    proc_body_call_block_text(result, splat.span).should eq("*values")
+    operand = tree.resolve(splat.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    operand.name.should eq("values")
+    proc_body_call_block_text(result, operand.span).should eq("values")
+
+    block = tree.resolve(owner.children.last)
+    block.kind.should eq(AdamasV2::SyntaxNodeKind::Block)
+    block.block_parameters.map(&.name).should eq(["item"])
+    block.children.size.should eq(1)
+    item = tree.resolve(block.children.first)
+    item.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    item.name.should eq("item")
   end
 
   it "admits a receiver CallWithBlock as a binary operator operand" do

@@ -69,7 +69,15 @@ module AdamasV2
           arguments << operand
         end
       end
-      arguments
+
+      arguments.map do |ref|
+        argument = node_for(nodes, ref)
+        if argument.kind.call_argument_splat?
+          argument.children.first? || ref
+        else
+          ref
+        end
+      end
     end
 
     private def node_for(nodes : Array(SyntaxNode), ref : NodeRef) : SyntaxNode

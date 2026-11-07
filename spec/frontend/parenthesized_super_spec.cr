@@ -693,10 +693,40 @@ describe "parenthesized super direct statements" do
     result.tree.should be_nil
   end
 
-  it "keeps Pin-valid splat arguments outside the current super argument slice" do
+  it "preserves a source-owned splat argument in a parenthesized super call" do
     source = "class C\n  def f(args : Array(Int32))\n    super(*args)\n  end\nend\n"
     result = parenthesized_super_parse(source)
-    result.status.should_not eq(AdamasV2::ParseStatus::Complete)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+
+    tree = result.tree.not_nil!
+    method = tree.nodes.find { |node| node.kind.method_def? && node.name == "f" }.not_nil!
+    signature = tree.resolve(method.children.first)
+    parameter = tree.resolve(signature.children.first)
+    parameter.kind.should eq(AdamasV2::SyntaxNodeKind::MethodParameter)
+    parameter.name.should eq("args")
+
+    body = tree.resolve(method.children.last)
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::MethodBody)
+    body.children.size.should eq(1)
+    call = tree.resolve(body.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("super")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.size.should eq(1)
+
+    splat = tree.resolve(call.children.first)
+    splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+    splat.children.size.should eq(1)
+    splat_start = source.index("*args").not_nil!.to_i64
+    splat.span.start_byte.should eq(splat_start)
+    splat.span.end_byte.should eq(splat_start + "*args".bytesize)
+    parenthesized_super_text(result.revision, splat.span).should eq("*args")
+
+    argument = tree.resolve(splat.children.first)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    argument.name.should eq("args")
+    argument.span.start_byte.should eq(splat_start + 1)
+    argument.span.end_byte.should eq(splat.span.end_byte)
+    parenthesized_super_text(result.revision, argument.span).should eq("args")
   end
 end

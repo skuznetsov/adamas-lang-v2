@@ -548,10 +548,30 @@ describe "nominal arithmetic expressions" do
     nominal_arithmetic_source_text(subtraction_result, receiver_argument.span).should eq("1")
   end
 
-  it "keeps receiver splat arguments outside binary arithmetic" do
-    result = nominal_arithmetic_result("class Arithmetic\n  def value\n    obj.foo *1\n  end\nend\n")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
+  it "keeps an unbound receiver command splat distinct from binary multiplication" do
+    source = "class Arithmetic\n  def value\n    obj.foo *1\n  end\nend\n"
+    result = nominal_arithmetic_result(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    command = nominal_arithmetic_method_expression(result)
+    command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    command.name.should eq("foo")
+    command.call_form.should eq(AdamasV2::CallForm::ReceiverCommandArguments)
+    command.children.size.should eq(2)
+    nominal_arithmetic_source_text(result, command.span).should eq("obj.foo *1")
+
+    receiver = tree.resolve(command.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver.name.should eq("obj")
+    receiver.call_form.should eq(AdamasV2::CallForm::Implicit)
+    splat = tree.resolve(command.children.last)
+    splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+    nominal_arithmetic_source_text(result, splat.span).should eq("*1")
+    splat.children.size.should eq(1)
+    operand = tree.resolve(splat.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    operand.value.should eq("1")
+    nominal_arithmetic_source_text(result, operand.span).should eq("1")
   end
 
   it "keeps bound-local splat arguments outside binary arithmetic" do

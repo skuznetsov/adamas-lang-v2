@@ -33,7 +33,7 @@ module AdamasV2
     end
 
     def self.call_argument_kind?(kind : SyntaxNodeKind) : Bool
-      ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? || kind.named_argument?
+      ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? || kind.named_argument? || kind.call_argument_splat?
     end
   end
 

@@ -1687,8 +1687,28 @@ describe "bounded typed Proc body statements" do
     proc_body_statement_expect_unsupported("->(value : Int32) { left, right = value, value }")
   end
 
-  it "refuses splat arguments in a Proc body" do
-    proc_body_statement_expect_unsupported("->(values : Array) { identity(*values) }")
+  it "preserves the bound Proc formal under a call-argument splat" do
+    source = "->(values : Array) { identity(*values) }"
+    result = proc_body_statement_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    body = proc_body_statement_body(tree)
+    body.children.size.should eq(1)
+
+    call = tree.resolve(body.children.first)
+    call.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    call.name.should eq("identity")
+    call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    call.children.size.should eq(1)
+    splat = tree.resolve(call.children.first)
+    splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+    splat.children.size.should eq(1)
+    proc_body_statement_text(result, splat.span).should eq("*values")
+
+    operand = tree.resolve(splat.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::Var)
+    operand.name.should eq("values")
+    proc_body_statement_text(result, operand.span).should eq("values")
   end
 
   it "refuses local operator assignment in a Proc body" do

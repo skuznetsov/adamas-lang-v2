@@ -1384,7 +1384,7 @@ describe AdamasV2::Parser do
       command.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
       command.children.size.should eq(1)
       splat = tree.resolve(command.children.first)
-      splat.kind.to_s.should eq("Splat")
+      splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
       splat.children.size.should eq(1)
       argument = tree.resolve(splat.children.first)
       argument.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
@@ -1427,11 +1427,31 @@ describe AdamasV2::Parser do
       end
     end
 
-    {"foo *2", "foo *bar", "foo? *2", "a = 1; a *2"}.each do |source|
+    {"foo *2", "foo *bar", "foo? *2"}.each do |source|
       result = parser_slice_result(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-      result.root.should be_nil
+      result.status.should eq(AdamasV2::ParseStatus::Complete), source
+      tree = result.tree.not_nil!
+      command = tree.resolve(tree.root)
+      command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+      command.name.should eq(source.starts_with?("foo?") ? "foo?" : "foo")
+      command.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+      command.children.size.should eq(1)
+
+      splat = tree.resolve(command.children.first)
+      splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+      splat.children.size.should eq(1)
+      expected_splat = source.byte_slice(source.index(' ').not_nil! + 1, source.bytesize - source.index(' ').not_nil! - 1)
+      parser_span_text(splat.span, result.revision).should eq(expected_splat)
+      operand = tree.resolve(splat.children.first)
+      if expected_splat == "*bar"
+        operand.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+        operand.name.should eq("bar")
+        operand.call_form.should eq(AdamasV2::CallForm::Implicit)
+      else
+        operand.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+        operand.value.should eq("2")
+      end
+      parser_span_text(operand.span, result.revision).should eq(expected_splat.byte_slice(1, expected_splat.bytesize - 1))
     end
 
     {"foo bar" => "bar", "foo 1" => "1"}.each do |source, argument_source|

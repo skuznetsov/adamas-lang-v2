@@ -2316,6 +2316,34 @@ candidate profiles also return `Rejected` without a tree when a command-form
 [shared CallWithBlock ownership tests](../spec/frontend/common_call_block_ownership_spec.cr),
 and [frozen-profile guard](../spec/frontend/named_call_arguments_call_block_profile_matrix_spec.cr).
 
+## Positional `*expr` call arguments
+
+Status: **VERIFIED within pinned syntax, parser/source ownership, binding
+replay, and consumer-refusal scope.** `CallArgumentSplat` owns one operand and
+its authored `*`; delimiter and argument-role checks authenticate the marker
+and operand boundary. Parenthesized and command calls plus bracket-index
+read, safe-read, and write argument slots admit repeated splats, positionals
+on either side, a trailing named argument, and assignment-expression
+operands. In indexed writes, only index arguments admit a splat; the assigned
+value remains an ordinary expression.
+
+Pin's spacing distinction is contextual: `foo *items` is a command-call
+splat, while `foo * items` and `foo*items` are multiplication. After `a = 1`,
+Pin parses `a *2` as a command-call splat, but that bound-local form remains
+Unsupported in this slice; in Pin, `a * 2` and `a*2` parse as multiplication.
+A gap, newline, or comment after `*`, an empty operand, and a named argument
+before a splat are rejected. `**` and annotation-argument splats remain tree-free
+Unsupported here. Semantic/native consumers refuse a call containing this
+wrapper before treating it as an ordinary scalar argument; frozen V4/V5
+projections reject the whole tree.
+
+The strongest falsifier flattens an authored `*` into an ordinary Call child
+or moves the wrapper to a receiver or assigned-value role; ownership must
+reject each. See the [parser and ownership spec](../spec/frontend/call_argument_splat_spec.cr),
+[semantic refusal spec](../spec/semantic/call_argument_splat_guard_spec.cr),
+[Pin syntax matrix](</opt/mldata_ssd/adamas-v2/call-argument-splat-20261107-01/pin-matrix/logs/stdout.raw>),
+and [current Bootstrap capture](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-07).
+
 ## Shared scalar-assignment entry
 
 Status: **VERIFIED within the shared parser and source-binding regression scope**.

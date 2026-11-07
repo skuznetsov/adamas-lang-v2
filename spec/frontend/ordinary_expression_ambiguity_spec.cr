@@ -120,6 +120,7 @@ private def ordinary_expression_ambiguity_assert_command_or_unsupported!(
 ) : Nil
   case result.status
   when AdamasV2::ParseStatus::Unsupported
+    fail "#{label}: splat command arguments are now admitted" if splat
     result.issue.should_not be_nil, label
     result.root.should be_nil, label
     result.tree.should be_nil, label
@@ -136,8 +137,9 @@ private def ordinary_expression_ambiguity_assert_command_or_unsupported!(
     command.children.size.should eq(1), label
     argument = tree.resolve(command.children.first)
     if splat
-      argument.kind.to_s.should eq("Splat"), label
+      argument.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat), label
       argument.children.size.should eq(1), label
+      ordinary_expression_ambiguity_text(result, argument.span).should eq("*2"), label
       number = tree.resolve(argument.children.first)
       number.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral), label
       ordinary_expression_ambiguity_text(result, number.span).should eq("2"), label
@@ -275,7 +277,7 @@ describe "ordinary expression command/operator ambiguities" do
     end
   end
 
-  it "preserves the unbound splat command-call shape when implemented" do
+  it "preserves the unbound splat command-call shape in each wrapper" do
     ordinary_expression_ambiguity_wrappers.each do |wrapper, wrapper_name|
       label = "#{wrapper_name}-unbound-splat-command"
       result = ordinary_expression_ambiguity_parse(wrapper, "probe *2", label)

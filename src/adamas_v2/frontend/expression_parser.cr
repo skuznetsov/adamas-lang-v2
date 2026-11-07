@@ -20,6 +20,7 @@ module AdamasV2
     @nil_predicates : NilPredicateParser
     @casts : CastParser
     @index_accesses : IndexAccessParser
+    @call_argument_splats : CallArgumentSplatParser
     @index_reads : IndexReadParser
     @index_writes : IndexWriteParser
     @plain_assignments : PlainAssignmentParser
@@ -87,6 +88,7 @@ module AdamasV2
       @nil_predicates = NilPredicateParser.new(@session)
       @casts = CastParser.new(@session, @types)
       @index_accesses = IndexAccessParser.new(@session)
+      @call_argument_splats = CallArgumentSplatParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
       @plain_assignments = PlainAssignmentParser.new(@session)
@@ -758,7 +760,13 @@ module AdamasV2
       context : StatementContext,
       expression_context : ExpressionParseContext,
     ) : Tuple(Array(NodeRef), ParseToken, Bool)
-      parse_arguments(opening, context, nil, expression_context, true)
+      parse_arguments(
+        opening,
+        context,
+        expression_parse_context: expression_context,
+        allow_annotation_whitespace_separators: true,
+        allow_call_argument_splat: false
+      )
     end
 
     def parse_type(
@@ -1623,11 +1631,21 @@ module AdamasV2
       shorthand_dot_span : SourceSpan? = nil,
     ) : ParsedIndexAccess?
       @index_accesses.parse_after(receiver, true, shorthand_dot_span) do
-        parse_value_required(
-          context,
-          "index argument",
-          with_argument_root(context, expression_parse_context.fresh_expression_boundary)
-        )
+        if @call_argument_splats.marker_at_argument_start?
+          @call_argument_splats.parse do
+            parse_value_required(
+              context,
+              "index argument",
+              with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+            )
+          end
+        else
+          parse_value_required(
+            context,
+            "index argument",
+            with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+          )
+        end
       end
     end
 
@@ -1930,45 +1948,69 @@ module AdamasV2
       arguments = [] of NodeRef
       loop do
         argument_start = @session.expression_start_item(context)
-        if argument_start.is_a?(ParseToken) && @shorthand_blocks.marker_at_argument_start?
-          slot = shorthand_slot || @session.unsupported(
-            @session.current_token.try(&.span) || @session.eof_span,
-            "command-call shorthand is outside an authorized call-argument slot"
-          )
-          arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
-            parse_receiver_shorthand_body(receiver, context, expression_parse_context)
-          end
-          @session.skip_horizontal_and_comments
-          if delimiter = @session.current_token
-            if delimiter.kind.comma?
-              @session.unsupported(delimiter.span, "shorthand block must be the final command-call argument")
+        if token = argument_start.as?(ParseToken)
+          if @call_argument_splats.marker_at_argument_start?
+            if named_arguments.saw_named_arguments?
+              @session.reject(token.span, ParseIssueCode::ExpectedExpression,
+                "a positional splat cannot follow a named call argument")
             end
-          end
-          break
-        end
-
-        if argument_start.is_a?(ParseToken) && block_argument_marker_at_argument_start?
-          arguments << parse_block_argument(
-            context,
-            with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
-          )
-          @session.skip_horizontal_and_comments
-          if delimiter = @session.current_token
-            if delimiter.kind.comma?
-              @session.unsupported(delimiter.span, "an explicit block argument must be the final command-call argument")
+            argument = @call_argument_splats.parse do
+              parse_value_required(
+                context,
+                "command-call splat operand",
+                with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
+              )
             end
-          end
-          break
-        end
-
-        if argument_start.is_a?(ParseToken) && named_arguments.named_argument_ahead?
-          arguments << named_arguments.parse do
-            reject_missing_command_argument_value!
-            parse_value_required(
-              context,
-              "named command-call argument value",
-              with_argument_root(context, expression_parse_context.for_command_named_argument_value)
+            named_arguments.record_positional_argument!
+            arguments << argument
+          elsif @shorthand_blocks.marker_at_argument_start?
+            slot = shorthand_slot || @session.unsupported(
+              @session.current_token.try(&.span) || @session.eof_span,
+              "command-call shorthand is outside an authorized call-argument slot"
             )
+            arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
+              parse_receiver_shorthand_body(receiver, context, expression_parse_context)
+            end
+            @session.skip_horizontal_and_comments
+            if delimiter = @session.current_token
+              if delimiter.kind.comma?
+                @session.unsupported(delimiter.span, "shorthand block must be the final command-call argument")
+              end
+            end
+            break
+          elsif block_argument_marker_at_argument_start?
+            arguments << parse_block_argument(
+              context,
+              with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
+            )
+            @session.skip_horizontal_and_comments
+            if delimiter = @session.current_token
+              if delimiter.kind.comma?
+                @session.unsupported(delimiter.span, "an explicit block argument must be the final command-call argument")
+              end
+            end
+            break
+          elsif named_arguments.named_argument_ahead?
+            arguments << named_arguments.parse do
+              reject_missing_command_argument_value!
+              parse_value_required(
+                context,
+                "named command-call argument value",
+                with_argument_root(context, expression_parse_context.for_command_named_argument_value)
+              )
+            end
+          else
+            if named_arguments.saw_named_arguments?
+              reject_missing_command_argument_value!
+              @session.unsupported(token.span,
+                "positional argument cannot follow a named call argument")
+            end
+            arguments << parse_value_required(
+              context,
+              "command-call argument",
+              with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
+            )
+            named_arguments.record_positional_argument!
           end
         else
           if named_arguments.saw_named_arguments?
@@ -2058,6 +2100,7 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
       allow_annotation_whitespace_separators : Bool = false,
       allow_block_argument : Bool = false,
+      allow_call_argument_splat : Bool = true,
     ) : Tuple(Array(NodeRef), ParseToken, Bool)
       @session.reject(opening.span, ParseIssueCode::UnexpectedToken, "expected '(' before arguments") unless opening.kind.left_paren?
       @session.consume_item
@@ -2074,7 +2117,8 @@ module AdamasV2
             shorthand_slot,
             expression_parse_context,
             allow_annotation_whitespace_separators,
-            allow_block_argument
+            allow_block_argument,
+            allow_call_argument_splat
           )
         end
 
@@ -2094,52 +2138,63 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext,
       allow_annotation_whitespace_separators : Bool,
       allow_block_argument : Bool,
+      allow_call_argument_splat : Bool,
     ) : Bool
       shorthand = false
       loop do
         argument_start = @session.expression_start_item(context)
-        if argument_start.is_a?(ParseToken) && @shorthand_blocks.marker_at_argument_start?
-          slot = shorthand_slot || @session.unsupported(
-            @session.current_token.try(&.span) || @session.eof_span,
-            "receiver shorthand is outside an authorized receiver-call argument slot"
-          )
-          arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
-            parse_receiver_shorthand_body(receiver, context, expression_parse_context)
-          end
-          shorthand = true
-          skip_argument_layout
-          item = @session.current_item
-          unless item.as?(ParseToken).try(&.kind.right_paren?)
-            message = if slot.receiver != nil && arguments.size == 1
-                        "shorthand block must be the sole receiver-call argument"
-                      else
-                        "shorthand block must be the final parenthesized call argument"
-                      end
-            @session.unsupported(item ? item.span : @session.eof_span, message)
-          end
-          break
-        end
-
-        if argument_start.is_a?(ParseToken) && block_argument_marker_at_argument_start?
-          @session.unsupported(@session.current_token.not_nil!.span,
-            "explicit block arguments are outside this parenthesized call slot") unless allow_block_argument
-          arguments << parse_block_argument(
-            context,
-            with_argument_root(context, expression_parse_context.fresh_expression_boundary)
-          )
-          skip_argument_layout
-          unless @session.current_token.try(&.kind.right_paren?)
-            @session.unsupported(@session.current_item.try(&.span) || @session.eof_span,
-              "an explicit block argument must be the final parenthesized call argument")
-          end
-          break
-        end
-
         if token = argument_start.as?(ParseToken)
-          if token.kind.comma? || token.kind.right_paren?
+          if @call_argument_splats.marker_at_argument_start?
+            @session.unsupported(token.span, "call argument splats are outside this argument owner") unless allow_call_argument_splat
+            if named_argument_parser.saw_named_arguments?
+              @session.reject(token.span, ParseIssueCode::ExpectedExpression,
+                "a positional splat cannot follow a named call argument")
+            end
+            splat = @call_argument_splats.parse do
+              parse_value_required(
+                context,
+                "call argument splat operand",
+                with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+              )
+            end
+            named_argument_parser.record_positional_argument!
+            arguments << splat
+          elsif @shorthand_blocks.marker_at_argument_start?
+            slot = shorthand_slot || @session.unsupported(
+              @session.current_token.try(&.span) || @session.eof_span,
+              "receiver shorthand is outside an authorized receiver-call argument slot"
+            )
+            arguments << @shorthand_blocks.parse(slot, arguments) do |receiver|
+              parse_receiver_shorthand_body(receiver, context, expression_parse_context)
+            end
+            shorthand = true
+            skip_argument_layout
+            item = @session.current_item
+            unless item.as?(ParseToken).try(&.kind.right_paren?)
+              message = if slot.receiver != nil && arguments.size == 1
+                          "shorthand block must be the sole receiver-call argument"
+                        else
+                          "shorthand block must be the final parenthesized call argument"
+                        end
+              @session.unsupported(item ? item.span : @session.eof_span, message)
+            end
+            break
+          elsif block_argument_marker_at_argument_start?
+            @session.unsupported(token.span,
+              "explicit block arguments are outside this parenthesized call slot") unless allow_block_argument
+            arguments << parse_block_argument(
+              context,
+              with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+            )
+            skip_argument_layout
+            unless @session.current_token.try(&.kind.right_paren?)
+              @session.unsupported(@session.current_item.try(&.span) || @session.eof_span,
+                "an explicit block argument must be the final parenthesized call argument")
+            end
+            break
+          elsif token.kind.comma? || token.kind.right_paren?
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
-          end
-          if named_argument_parser.named_argument_ahead?
+          elsif named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
               value_context = with_argument_root(context, expression_parse_context.fresh_expression_boundary)
               parse(
@@ -2501,6 +2556,7 @@ module AdamasV2
 
       following = following_item.as?(ParseToken)
       if following
+        return @call_argument_splats.command_argument_ahead?(horizontal_gap) if following.kind.star?
         return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"
         return false if !allow_parenthesized_argument && following.kind.left_paren?
         if !allow_signed_numeric_argument && following.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) &&

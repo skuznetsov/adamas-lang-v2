@@ -295,6 +295,16 @@ module AdamasV2
                @layout.skip_complete_syntax_trivia(node.span.start_byte + 1, operand.span.start_byte) == operand.span.start_byte
           raise ArgumentError.new("BlockArgument requires one adjacent source-owned expression operand and no metadata")
         end
+      when .call_argument_splat?
+        operand = children.first?
+        unless children.size == 1 && operand && no_payload && no_call_metadata &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               node.span.start_byte + 1 == operand.span.start_byte && node.span.end_byte == operand.span.end_byte &&
+               @revision.byte_at(node.span.start_byte) == '*'.ord.to_u8 &&
+               operand.span.start_byte < operand.span.end_byte &&
+               (ExpressionGrammar.ordinary_expression_kind?(operand.kind) || operand.kind.assign?)
+          raise ArgumentError.new("CallArgumentSplat requires one adjacent source-owned expression operand and no metadata")
+        end
       when .implicit_block_receiver?
         unless children.empty? && no_payload && no_call_metadata && valid_implicit_block_receiver?(node)
           raise ArgumentError.new("ImplicitBlockReceiver requires a source-owned dot point and no metadata or children")
@@ -837,7 +847,7 @@ module AdamasV2
                            receiver = children[0]
                            arguments = children[1..]
                            valid_index_arguments = arguments.all? do |argument|
-                             and_expression_operand?(argument) || argument.kind.range_literal?
+                             argument.kind.call_argument_splat? || and_expression_operand?(argument) || argument.kind.range_literal?
                            end
                            marker_receiver = receiver.kind.implicit_block_receiver? && valid_implicit_block_receiver?(receiver)
                            name == (safe_index_read ? "[]?" : "[]") &&
@@ -854,7 +864,7 @@ module AdamasV2
                             value = children[2]
                             name == "[]=" && name_span && name_span.start_byte == name_span.end_byte &&
                               node.integer_literal.nil? && postfix_receiver_operand?(receiver) &&
-                              (and_expression_operand?(index) || index.kind.range_literal?) && assignment_value_operand?(value) &&
+                              (index.kind.call_argument_splat? || and_expression_operand?(index) || index.kind.range_literal?) && assignment_value_operand?(value) &&
                               @layout.valid_index_write_layout?(receiver.span, index.span, name_span, node.span, value.span, index, @nodes)
                           else
                             false
@@ -1214,7 +1224,7 @@ module AdamasV2
       index = start_index
       while index < final_block_index
         kind = children[index].kind
-        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.named_argument?
+        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.named_argument? || kind.call_argument_splat?
         index += 1
       end
       true

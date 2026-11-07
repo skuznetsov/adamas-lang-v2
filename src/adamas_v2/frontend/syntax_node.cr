@@ -157,6 +157,9 @@ module AdamasV2
     # Named method `*arg` formal. The wrapper preserves the authored splat
     # token while its sole child retains ordinary or instance-variable binding.
     MethodSplatParameter
+    # Call argument `*value`. Preserve the marker as a distinct, source-owned
+    # argument role instead of flattening it into one scalar argument.
+    CallArgumentSplat
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

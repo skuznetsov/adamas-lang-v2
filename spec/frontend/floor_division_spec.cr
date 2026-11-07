@@ -212,18 +212,33 @@ describe "bounded integer floor-division syntax" do
     result.tree.should be_nil
   end
 
-  it "retains the existing Star operator and its splat-argument refusals" do
+  it "retains binary multiplication and admits an unbound receiver command splat" do
     product = floor_division_parse(["left * right"])
     star = floor_division_expect_binary!(product, "*")
     floor_division_source_text(product, star.name_span.not_nil!).should eq("*")
 
-    [
-      {"receiver splat", ["receiver.amount *1"]},
-      {"bound-local splat", ["amount = 2", "amount *1"]},
-    ].each do |label, lines|
-      result = floor_division_parse(lines)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
-      result.tree.should be_nil, label
-    end
+    receiver_splat = floor_division_parse(["receiver.amount *1"])
+    receiver_splat.status.should eq(AdamasV2::ParseStatus::Complete), receiver_splat.issue.try(&.message)
+    tree = receiver_splat.tree.not_nil!
+    command = floor_division_method_expression(receiver_splat)
+    command.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    command.name.should eq("amount")
+    command.call_form.should eq(AdamasV2::CallForm::ReceiverCommandArguments)
+    command.children.size.should eq(2)
+    floor_division_source_text(receiver_splat, command.span).should eq("receiver.amount *1")
+    receiver = tree.resolve(command.children.first)
+    receiver.kind.should eq(AdamasV2::SyntaxNodeKind::Call)
+    receiver.name.should eq("receiver")
+    splat = tree.resolve(command.children.last)
+    splat.kind.should eq(AdamasV2::SyntaxNodeKind::CallArgumentSplat)
+    floor_division_source_text(receiver_splat, splat.span).should eq("*1")
+    splat.children.size.should eq(1)
+    operand = tree.resolve(splat.children.first)
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    operand.value.should eq("1")
+
+    bound_local_splat = floor_division_parse(["amount = 2", "amount *1"])
+    bound_local_splat.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    bound_local_splat.tree.should be_nil
   end
 end

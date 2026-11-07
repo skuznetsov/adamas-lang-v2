@@ -19,24 +19,27 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-11-07"></a>
 ### Current parser capture, 2026-11-07
 
-Named typed and untyped `*` formals are source-owned `MethodSplatParameter`s
-with binding replay (typed `*@ivar` only on the existing nominal route);
-semantic/native execution and frozen V4/V5 projection remain closed, and `**`
-is tree-free `Unsupported`.
+Positional `*expr` is source-owned as `CallArgumentSplat` in measured
+parenthesized/command calls and index read/write argument slots. Semantic and
+native consumers refuse calls containing splats; frozen V4/V5 projections
+reject the whole tree. `**`, annotation-argument splats, and bound-local
+command form `a *2` remain outside this slice.
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
-readiness `NotReady`: 313 units, 299 `Complete`, 14 `Unsupported`, and zero
-`Rejected`; all 299 prior `Complete` units remain `Complete`. The first
-remaining diagnostic is pinned `src/json/any.cr` line 134, bytes `[4167, 4168)`,
-the call-argument splat in `self[index_or_key]?.try &.dig?(*subkeys)`:
-`method expression token is outside the SourceSpan slice`
-([capture output](</opt/mldata_ssd/adamas-v2/method-named-splat-20261107-01/final-01/capture/logs/stdout.raw>),
-SHA-256 `af796ffa858c8be8600e040fcd11b9e68f77999634ea9ec70317a404b2c6a80e`).
-This parse-only capture did not invoke `ProductCompiler` or `NativeSlice`; no
-Adamas-produced `S1`, `S2`, or `S3` exists. The final unfiltered suite passed
-4,853 examples with zero failures, errors, or pending (natural exit 0;
-[raw suite output](</opt/mldata_ssd/adamas-v2/method-named-splat-20261107-01/final-01/suite/logs/stdout.raw>),
-SHA-256 `a6fa3d9cdaaba55717e44c11066f4cda7bb23803fe67e07937d3c77020e8e3b2`).
+readiness `NotReady`: 314 units (287 repository source, 1 CLI entry source
+unit, and 26 pinned stdlib), with 300 `Complete`, 14 `Unsupported`, and zero
+`Rejected`. All 299 prior `Complete` units remain `Complete`; one helper unit
+was added and no prior unit changed status. The first remaining diagnostic is
+pinned `src/json/any.cr` line 359, bytes `[9878, 9881)`, at `self === other.raw`:
+`same-line method body syntax is outside the SourceSpan slice`
+([capture output](</opt/mldata_ssd/adamas-v2/call-argument-splat-20261107-01/final-01/capture/logs/stdout.raw>),
+SHA-256 `272548463cf22f9394456c65e2d27aa96ea87e27f36032c412fc3ba83488e1f4`).
+This quotes the current diagnostic; the operator-expression versus separator
+boundary is not isolated. The capture did not invoke `ProductCompiler` or
+`NativeSlice`; no Adamas-produced `S1`, `S2`, or `S3` exists. The final
+unfiltered suite passed 4,862 examples with zero failures, errors, or pending
+(natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/call-argument-splat-20261107-01/final-02/suite/logs/stdout.raw>),
+SHA-256 `07a662871740bf310a39c05e924ac8bc0bacc9b4101115fe6077bb023baf8c5d`).
 
 ## Stage vocabulary and invariant inputs
 
