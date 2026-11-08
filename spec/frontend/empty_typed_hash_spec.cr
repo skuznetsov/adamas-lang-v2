@@ -372,10 +372,9 @@ describe "empty explicitly typed hash atom" do
     end
   end
 
-  it "keeps inferred hashes, nonempty hashes, named tuples, and splats outside the slice" do
+  it "keeps inferred hashes, named tuples, and splats outside the typed-empty slice" do
     sources = {
       {"class Probe\n  def value\n    {}\n  end\nend\n", "inferred-empty"},
-      {"class Probe\n  def value\n    {1 => 2} of Int32 => Int32\n  end\nend\n", "nonempty"},
       {"class Probe\n  def value\n    {answer: 1}\n  end\nend\n", "named-tuple"},
       {"class Probe\n  def value\n    {**items} of Int32 => String\n  end\nend\n", "hash-splat"},
     }
@@ -383,6 +382,32 @@ describe "empty explicitly typed hash atom" do
     sources.each do |source, label|
       empty_typed_hash_expect_not_complete(source, label)
     end
+
+    source = "class Probe\n  def value\n    {1 => 2} of Int32 => Int32\n  end\nend\n"
+    revision, result = empty_typed_hash_parse(source, "populated-typed-hash")
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+
+    tree = result.tree.not_nil!
+    wrapper = tree.nodes.find do |node|
+      node.kind.to_s == "TypedHashLiteral" && empty_typed_hash_source_text(revision, node.span) == "{1 => 2} of Int32 => Int32"
+    end.not_nil!
+    wrapper.span.validate_for!(revision)
+    wrapper.children.size.should eq(3)
+
+    body = tree.resolve(wrapper.children[0])
+    body.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyHashLiteral)
+    empty_typed_hash_source_text(revision, body.span).should eq("{1 => 2}")
+    body.children.size.should eq(2)
+    empty_typed_hash_source_text(revision, tree.resolve(body.children[0]).span).should eq("1")
+    empty_typed_hash_source_text(revision, tree.resolve(body.children[1]).span).should eq("2")
+
+    key_type = tree.resolve(wrapper.children[1])
+    value_type = tree.resolve(wrapper.children[2])
+    key_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    value_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+    empty_typed_hash_source_text(revision, key_type.span).should eq("Int32")
+    empty_typed_hash_source_text(revision, value_type.span).should eq("Int32")
   end
 
   it "keeps an output macro distinct from an empty typed hash literal" do

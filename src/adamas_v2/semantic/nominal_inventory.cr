@@ -839,6 +839,7 @@ module AdamasV2
         SyntaxNodeKind::Cast,
         SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::NonemptyHashLiteral,
+        SyntaxNodeKind::TypedHashLiteral,
         SyntaxNodeKind::InterpolatedString,
         SyntaxNodeKind::StringInterpolationText,
         SyntaxNodeKind::StringInterpolationExpression,

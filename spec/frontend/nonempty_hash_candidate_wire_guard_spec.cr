@@ -57,6 +57,19 @@ describe "nonempty hash candidate wire boundary" do
       projection["status"].as_s.should eq("Rejected")
       projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree")
       hash_document.as_h["tree"].raw.should be_nil
+
+      typed_result, typed_serialized, typed_document = nonempty_hash_wire_attempt(
+        "{1 => 2} of Int32 => String\n",
+        "#{label.downcase}-nonempty-typed-hash-refusal",
+        schema_id
+      )
+      typed_result.status.should eq(AdamasV2::ParseStatus::Complete), typed_result.issue.try(&.message)
+      typed_serialized.parse_status.should eq("Complete")
+      typed_serialized.projection_status.should eq("Rejected")
+      typed_projection = typed_document.as_h["projection"].as_h
+      typed_projection["status"].as_s.should eq("Rejected")
+      typed_projection["issue"].as_h["code"].as_s.should eq("InvalidCandidateTree")
+      typed_document.as_h["tree"].raw.should be_nil
     end
   end
 end

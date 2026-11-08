@@ -593,6 +593,8 @@ module AdamasV2
         # GenericApplicationShapeValidator has already authenticated that
         # every child after the Path base is a source-owned type argument.
         slot > 0
+      when .typed_hash_literal?
+        children.size == 3 && slot.in?(1, 2) && common_type_root_child?(children, slot)
       when .is_a_predicate?
         children.size == 2 && slot == 1
       when .parameter?, .proc_literal_parameter?

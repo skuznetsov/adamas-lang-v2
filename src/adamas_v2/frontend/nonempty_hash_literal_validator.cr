@@ -81,6 +81,53 @@ module AdamasV2
       end
     end
 
+    def validate_typed!(input : SyntaxNodeShapeInput) : Nil
+      node = input.node
+      children = input.children
+      refs = node.children
+      node.span.validate_for!(@revision)
+      node.ref.owner.validate_for!(@revision)
+
+      unless input.revision.id == @revision.id && node.kind.typed_hash_literal? &&
+             valid_metadata_absence?(node) && children.size == 3 && refs.size == 3 &&
+             children.each_with_index.all? { |child, index|
+               child.ref.owner == node.ref.owner && child.ref == refs[index]
+             } && children[0].kind.nonempty_hash_literal? &&
+             children[1].kind.common_type_root? && children[2].kind.common_type_root?
+        raise ArgumentError.new("TypedHashLiteral requires one hash body followed by key/value type roots and no metadata")
+      end
+
+      body = children[0]
+      key_type = children[1]
+      value_type = children[2]
+      [body, key_type, value_type].each do |child|
+        child.ref.owner.validate_for!(@revision)
+        child.span.validate_for!(@revision)
+      end
+
+      unless body.span.start_byte == node.span.start_byte &&
+             body.span.start_byte < body.span.end_byte &&
+             body.span.end_byte < key_type.span.start_byte &&
+             key_type.span.start_byte < key_type.span.end_byte &&
+             key_type.span.end_byte <= value_type.span.start_byte &&
+             value_type.span.start_byte < value_type.span.end_byte &&
+             value_type.span.end_byte == node.span.end_byte
+        raise ArgumentError.new("TypedHashLiteral children must be ordered and contained by the full suffix span")
+      end
+
+      of_start = @layout.skip_horizontal_only(body.span.end_byte, key_type.span.start_byte)
+      unless of_start && of_start + 2 <= key_type.span.start_byte &&
+             @source_index.trivia_corridor?(body.span.end_byte, of_start) &&
+             @source_index.keyword_at?(of_start, "of") &&
+             @source_index.trivia_corridor?(of_start + 2, key_type.span.start_byte)
+        raise ArgumentError.new("TypedHashLiteral requires a same-line source-owned 'of' keyword after its hash body")
+      end
+
+      unless @source_index.fat_arrow_gap?(key_type.span.end_byte, value_type.span.start_byte, allow_newline_before_arrow: false)
+        raise ArgumentError.new("TypedHashLiteral requires one source-owned => between key and value type roots")
+      end
+    end
+
     private def valid_metadata_absence?(node : SyntaxNode) : Bool
       node.name.nil? && node.value.nil? && node.call_form.nil? && node.name_span.nil? &&
         !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? &&

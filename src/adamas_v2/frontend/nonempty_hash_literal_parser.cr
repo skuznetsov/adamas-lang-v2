@@ -3,10 +3,15 @@ module AdamasV2
   # its first real FatArrow token.
   private class NonemptyHashLiteralParser
     @session : ParseSession
+    @types : TypeParser
     @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef)
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef))
+    def initialize(
+      @session : ParseSession,
+      @types : TypeParser,
+      @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef),
+    )
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 
@@ -54,7 +59,7 @@ module AdamasV2
               @session.unsupported(closing.span, "newline before a hash comma or another pair is outside the hash slice")
             end
             @session.consume_item
-            return hash_node(opening, closing, children)
+            return finish_hash(opening, closing, children, context, expression_parse_context, type_headed_collection)
           end
         end
 
@@ -71,7 +76,7 @@ module AdamasV2
 
         if token.kind.right_brace?
           @session.consume_item
-          return hash_node(opening, token, children)
+          return finish_hash(opening, token, children, context, expression_parse_context, type_headed_collection)
         end
         unless token.kind.comma?
           @session.unsupported(token.span, "expected ',' or '}' after nonempty hash value")
@@ -83,7 +88,7 @@ module AdamasV2
         next_token = next_item.as?(ParseToken)
         if next_token && next_token.kind.right_brace?
           @session.consume_item
-          return hash_node(opening, next_token, children)
+          return finish_hash(opening, next_token, children, context, expression_parse_context, type_headed_collection)
         end
         if next_token && next_token.kind.star?
           @session.unsupported(next_token.span, "hash splat pairs are outside this slice")
@@ -135,6 +140,44 @@ module AdamasV2
         SyntaxNodeKind::NonemptyHashLiteral,
         @session.source_span(opening.span.start_byte, closing.span.end_byte),
         children: children
+      )
+    end
+
+    private def finish_hash(
+      opening : ParseToken,
+      closing : ParseToken,
+      children : Array(NodeRef),
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+      type_headed_collection : Bool,
+    ) : NodeRef
+      body = hash_node(opening, closing, children)
+      return body if type_headed_collection
+
+      suffix = @session.current_token
+      return body unless suffix && suffix.kind.keyword? && suffix.value == "of"
+
+      @session.consume_item
+      skip_newlines!
+      key_type = @types.parse("typed hash key", context, expression_parse_context)
+      arrow = @session.current_token
+      unless arrow && arrow.kind.fat_arrow?
+        item = @session.current_item
+        @session.reject(
+          item ? item.span : @session.eof_span,
+          ParseIssueCode::UnexpectedToken,
+          "expected '=>' between typed hash key and value",
+        )
+      end
+
+      @session.consume_item
+      skip_newlines!
+      value_type = @types.parse("typed hash value", context, expression_parse_context)
+      value_span = @session.span_for(value_type)
+      @session.append(
+        SyntaxNodeKind::TypedHashLiteral,
+        @session.source_span(opening.span.start_byte, value_span.end_byte),
+        children: [body, key_type, value_type],
       )
     end
   end

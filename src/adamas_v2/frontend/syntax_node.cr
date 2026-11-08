@@ -163,6 +163,9 @@ module AdamasV2
     # The admitted `$~` and `$?` source atoms. Reads and assignment targets
     # share this source kind; Assign child position retains the operation role.
     SpecialVariable
+    # A nonempty hash body followed by source-authenticated key/value types.
+    # The body remains child 0; recursive type roots occupy children 1 and 2.
+    TypedHashLiteral
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

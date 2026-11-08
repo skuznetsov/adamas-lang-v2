@@ -336,7 +336,8 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::Path, SyntaxNodeKind::ClassVariable,
         SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar, SyntaxNodeKind::NilPredicate,
         SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Not,
-        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
+        SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral,
+        SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::NonemptyArrayLiteral,
         SyntaxNodeKind::CustomCollectionLiteral)
     end
 

@@ -24,19 +24,32 @@ The current parser-only grammar boundary is documented in the
 [compositional grammar contract](COMPOSITIONAL_GRAMMAR_SDD.md).
 
 The canonical parse-only capture is `Stable`, with closure `Rejected` and
-readiness `NotReady`: 314 selected units (287 repository source units, 1 CLI
-entry source unit, and 26 pinned stdlib), with 301 `Complete`, 13
+readiness `NotReady`: 315 selected units (288 repository source units, 1 CLI
+entry source unit, and 26 pinned stdlib), with 304 `Complete`, 11
 `Unsupported`, and zero `Rejected`. All 301 previously `Complete` units remain
-`Complete`, with no unit status transitions. The first remaining diagnostic is
-pinned `src/json/builder.cr` line 436, column 53, bytes `[10111, 10112)`: the
-bare `&` in `self.build` remains `Unsupported` ([capture output](</opt/mldata_ssd/adamas-v2/when-operator-selectors-20261108-01/final-01/capture/logs/stdout.raw>),
-SHA-256 `c851d9fcb85a813bf385ce27ca953229e801f31747891fb9b4305ed40b45cbd6`).
-The 4,894-example unfiltered suite on the recorded working tree passed with
-zero failures, errors, or pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/when-operator-selectors-20261108-01/final-01/suite/logs/stdout.raw>),
-SHA-256 `848be6503ab0585121f741d405b9a52388d0723641db46d6b167f00f0cbb8745`).
-Capture and suite source maps were unchanged. The capture did not invoke
-`ProductCompiler` or `NativeSlice`; no Adamas compiler artifacts for `S1`,
-`S2`, or `S3` exist.
+`Complete`; two existing units advanced to `Complete`, and one existing source
+unit was newly captured. The first remaining diagnostic is pinned
+`src/json/builder.cr` line 436, column 53, bytes `[10111, 10112)`: the bare `&`
+in `self.build` remains `Unsupported` ([capture output](</opt/mldata_ssd/adamas-v2/populated-typed-hash-20261108-01/final-01/capture/logs/stdout.raw>),
+SHA-256 `00235d01a8c9de1322f9d5551f79975c593fb4a062e19c2fa6ad43fe4373c714`).
+The capture did not invoke `ProductCompiler` or `NativeSlice`; no `S1`, `S2`, or
+`S3` stage was admitted.
+
+The focused populated-hash gate passed 54 examples with zero failures, errors,
+or pending; the updated compatibility spec passed the pinned formatter check.
+The unfiltered suite-only final-02 run on the recorded working tree passed
+4,897 examples with zero failures, errors, or pending (natural exit 0; [raw
+suite output](</opt/mldata_ssd/adamas-v2/populated-typed-hash-20261108-01/final-02/suite/logs/stdout.raw>),
+SHA-256 `4c2e874e5b601bec3633f8964dd981439d95ba3739ad33c36692e5472f38f95b`).
+It reused the final-01 capture; the only post-capture source-map change was the
+repaired compatibility spec, so production and captured source bytes match.
+
+Separately, a development CLI built by pinned S0 from frozen Adamas commit
+`3c06569` ran the profile-enabled self-source CLI and naturally refused during
+Discovery at fixed depth/unit/edge limits ([raw CLI output](</opt/mldata_ssd/adamas-v2/populated-typed-hash-20261108-01/bootstrap-cli-probe/logs/profile-compile-realpath.stdout.raw>),
+SHA-256 `46c911cf32085a0b33e9dd9456efad4ff2eb82269c824dee10fa37e6fbab239f`).
+That probe entered no native phase and admitted no S1, S2, or S3; it records the
+old pinned CLI baseline, not this working-tree parser change.
 
 ## Stage vocabulary and invariant inputs
 

@@ -1308,6 +1308,7 @@ module AdamasV2
         SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral, SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::Require, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
         SyntaxNodeKind::Unless, SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Not,
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::ArrayLiteral, SyntaxNodeKind::NonemptyArrayLiteral, SyntaxNodeKind::NonemptyHashLiteral,
+        SyntaxNodeKind::TypedHashLiteral,
         SyntaxNodeKind::CustomCollectionLiteral,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::TypedLocalDeclaration,

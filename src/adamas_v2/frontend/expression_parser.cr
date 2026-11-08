@@ -103,7 +103,7 @@ module AdamasV2
       parse_expression = ->(body_context : StatementContext, expression_context : ExpressionParseContext) do
         parse(body_context, expression_parse_context: expression_context)
       end
-      @brace_literals = BraceLiteralParser.new(@session, parse_expression)
+      @brace_literals = BraceLiteralParser.new(@session, @types, parse_expression)
       @empty_typed_arrays = EmptyTypedArrayParser.new(@session, @types)
       @nonempty_arrays = NonemptyArrayLiteralParser.new(@session, parse_expression, @types)
       @ternary_parser = TernaryParser.new(@session)

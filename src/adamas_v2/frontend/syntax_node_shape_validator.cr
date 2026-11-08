@@ -128,6 +128,8 @@ module AdamasV2
         @nonempty_array_validator.validate!(input)
       when SyntaxNodeKind::NonemptyHashLiteral
         @nonempty_hash_validator.validate!(input)
+      when SyntaxNodeKind::TypedHashLiteral
+        @nonempty_hash_validator.validate_typed!(input)
       when SyntaxNodeKind::CustomCollectionLiteral
         @custom_collection_validator.validate!(input)
       when SyntaxNodeKind::GenericApplication

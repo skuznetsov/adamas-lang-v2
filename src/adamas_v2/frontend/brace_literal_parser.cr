@@ -3,14 +3,19 @@ module AdamasV2
   # The first parsed expression and the next real token determine the grammar.
   private class BraceLiteralParser
     @session : ParseSession
+    @types : TypeParser
     @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef)
     @tuples : TupleLiteralParser
     @hashes : NonemptyHashLiteralParser
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession, @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef))
+    def initialize(
+      @session : ParseSession,
+      @types : TypeParser,
+      @parse_expression : Proc(StatementContext, ExpressionParseContext, NodeRef),
+    )
       @tuples = TupleLiteralParser.new(@session, @parse_expression)
-      @hashes = NonemptyHashLiteralParser.new(@session, @parse_expression)
+      @hashes = NonemptyHashLiteralParser.new(@session, @types, @parse_expression)
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
     end
 

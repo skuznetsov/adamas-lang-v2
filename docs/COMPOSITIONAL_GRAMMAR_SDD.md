@@ -2016,167 +2016,51 @@ capture before extending the claim.
 ## Common nonempty hash expressions
 
 Status: **VERIFIED within the measured syntax, source-ownership,
-immutable-tree adversary, and native/V4/V5 refusal scope.** The bounded parser
-slice accepts measured
-nonempty ordinary `{key => value, ...}` expressions through the same brace
-entry as tuple literals. The existing `HashLiteral` ordinal and its exact two
-TYPE children for `{} of Key => Value` remain unchanged. Appended
-`NonemptyHashLiteral` has flat, ordered children
-`[key1, value1, key2, value2, ...]`, even and at least two; its exact span owns
-the braces. Each key and value uses the common ordinary-expression parser.
-There are no owner-specific parser adapters or owner activation. Native and
-frozen V4/V5 consumers refuse the new form with typed, tree-free outcomes.
+immutable-tree adversary, and refusal scope.** The common brace entry admits
+ordinary `{key => value, ...}` expressions as an appended `NonemptyHashLiteral`
+with ordered alternating key/value children and
+an exact brace span. Populated typed ordinary hashes use the appended
+`TypedHashLiteral` with fixed children `[NonemptyHashLiteral body, key_type,
+value_type]`; the body preserves its pair list and brace span, while the wrapper
+covers the typed suffix. Existing typed-empty `HashLiteral [key_type,
+value_type]` and untyped `NonemptyHashLiteral [key1, value1, ...]` shapes remain
+unchanged.
 
-### Factual anchor and falsifier
+The shared parser reuses the ordinary-expression and recursive type parsers.
+Immutable validation authenticates the paired braces, pair arrows and commas,
+and the executable `of` / `=>` suffix tokens, with exact body and type child
+roles. It rejects inner or comment/string decoys, crossed or incomplete pairs,
+missing values and forged source extents without publishing a partial tree.
+Pinned Crystal accepts adjacent or spaced `} of`, trailing pair commas,
+newlines after `of` and `=>`, and comments with CRLF after either suffix token.
+A newline before `of` does not attach the suffix; a newline before `=>` rejects
+it. Type-headed `Hash(K, V){...} of K => V`, hash splats, and unrelated macro
+or brace forms remain outside this slice.
 
-At commit `df14ebec7e7c23ef3fb05e9d1e2638c957a9074b`, nonempty braces enter
-`TupleLiteralParser`; it parses the first ordinary expression and then guards
-hash arrows and named-tuple colons. The unchanged 17-fixture packet is
-`/opt/mldata_ssd/adamas-v2/source-closure-grammar-20261019-01/common-hash-primary-research-01`.
-Candidate capture-03 found 16 Unsupported/tree-free results and one Complete
-result for the existing typed-empty hash. Receipt SHA-256
-`0a321fda59329140cade2942bd36c56ec01290f868bb3883f4f40e6acfda42d7`, root audit
-`f4a9cdf0a1503c04180f2a72cc7655ce8b931eab85510c48fd880d74cfc51cbd`.
+Within the body, a newline before the first pair arrow is disallowed; newlines
+and comments after arrows and before later pair arrows are accepted. Validation
+also checks revision/arena identity, ordered ordinary-expression roles, and
+exact comma and trivia gaps between pairs.
 
-The pinned Crystal parser produced 12 ASTs and five SyntaxExceptions on those
-same source bytes; fixtures 11, 12, 15, 16 and 17 were the syntax errors. Pin02
-receipt SHA-256
-`952f5e4d3dcc675d7c1c682af1c3004e43fe9f036dc5b52a89afbf6fe884e278`, root audit
-`f2b6e0257baafd6b412322d1ea163eafbcd4fe7e0799cded52635eaf9ccc0eb7`.
-The receipt has a stale embedded capture-id literal; the independent audit
-binds all 17 fixtures, 1,686 Pin CR files, 21 symlink identities and tool/raw
-inputs. This is syntax classification with that identity caveat, not normalized
-candidate/Pin AST parity.
+The source-rehomed `ExpressionsParen` adversary exposed that ordinary
+parentheses must not own statement/body wrappers as hash children. The shared
+ordinary-expression child check rejects those forgeries while nested ordinary
+parentheses remain admitted. Focused coverage is in
+[nonempty hash expressions](../spec/frontend/nonempty_hash_expression_spec.cr),
+[source ownership](../spec/frontend/nonempty_hash_expression_ownership_spec.cr),
+[frozen projection refusal](../spec/frontend/nonempty_hash_candidate_wire_guard_spec.cr),
+[native refusal](../spec/native/nonempty_hash_expression_guard_spec.cr), and the
+[typed-empty compatibility controls](../spec/frontend/empty_typed_hash_spec.cr).
 
-The external RED ran before implementation: 17 examples, ten capability
-failures and seven passing guards/controls, with zero errors or pending. Each
-of its ten intended positives returned Unsupported with the generic
-source-suffix diagnostic. Its unchanged
-spec SHA-256 is
-`b045854de31d958442cb1c48cc5ca568683c85cbcac8aa5f319f27221b5986c7`, matrix
-`042418b85d132a364ac68e8e871270b30d84f11e5526ac4f22a9cfe284f33a15`, result
-`2ba627e45a937eb84e2a60f06011d4296701c3b7ac025472379f7ae72bc9fd98`, root audit
-`ccb5fc2e83266c89507fb2ac6838c3227abbce6ffaf02437617fd5df17862581`. The first
-ten fixtures require exact kind,
-key/value order, nested map shape, text and source spans; fixture 14 retains
-the typed-empty contract. All fixture bytes are checked before parsing.
-
-### Accepted design and rejected boundary
-
-The implementation uses one common nonempty brace dispatcher. It parses the
-first ordinary expression, then dispatches on a real token: `=>` selects a
-hash pair list; comma or `}` continues tuple parsing; colon keeps the
-named-tuple guard. It reuses the existing expression callback, list/newline
-machinery and nesting limits. The branch is not selected with raw substring
-search, and TYPE parsing is not duplicated. Empty braces keep their existing
-typed-empty preflight/parser. Pair-list parsing and immutable validation live
-in small dedicated modules with separate contracts.
-
-Pinned Crystal source inspection (`syntax/parser.cr:2577-2705` at the pinned
-commit) adds a precise trivia boundary: a newline before the first `=>`
-selects the tuple continuation and cannot publish a hash; newlines/comments
-after every arrow and before later pairs' arrows are accepted. Mirror this
-asymmetry in parsing and immutable arrow-gap validation, with explicit
-positive and forged-tree controls. A separate four-case pinned-parser run
-confirmed three untyped two-pair HashLiteral ASTs (after-first-arrow,
-before-later-arrow and after-later-arrow newline cases), and a SyntaxException
-for a newline before the first arrow. Its receipt SHA-256 is
-`388a7bf1fc77507d30d15aafb6fa0e72ea44668a5af3fd56a433795dea8b27e8`,
-root audit
-`39c95397de097de2ed33dbb398a1f5197c8259b4dc0c811169da47a503f06fb3`.
-The audit binds all 1,686 Pin CR files, 21 symlink identities, the four exact
-fixtures, tools and raw outputs; owned runtime caches were removed. This is
-syntax classification, not normalized AST or runtime-semantic parity.
-
-The implementation adds an orthogonal private lexical permission for
-FatArrow, enabled only while parsing a common brace list. Scanner context-copy
-methods and cursor reprobes preserve it; the expression-wide brace-call flag,
-IndexRead and public Lexer remain unchanged. The source index and immutable
-validator authenticate actual brace pairs, arrows, commas and permitted trivia,
-so the lexical permission exposes tokens without granting a tree by itself.
-
-Reuse the revision-local `DelimitedListSourceIndex` event stream. It already
-recognizes FatArrow; extend only exact arrow-gap validation. The immutable
-hash validator independently requires empty metadata, matching revision/arena
-refs, ordinary-expression child roles, even alternating key/value slots,
-ordered nonempty contained spans, an authentic paired brace boundary, exactly
-one real `=>` plus permitted trivia in each key/value gap, and exact comma and
-trivia gaps between pairs. Nested/string/comment arrows or commas must never
-satisfy an outer gap. Keep opaque/crossed-delimiter and macro protections. Bare
-MethodBody/FunctionBody wrappers or implicit-receiver sentinels are not ordinary
-hash key/value children. Existing owner and binding checks remain authoritative.
-
-The nested-wrapper adversary reproduced a gap in the shared expression
-validator: a source-rehomed `ExpressionsParen` accepted a `MethodBody` or
-`FunctionBody` child, and the hash then accepted that parenthesized key. The
-external four-case run had two failures (both nested wrappers accepted), zero
-errors/pending, and passing unchanged-rehome and direct-wrapper rejection
-controls. Two earlier helper compilation failures are inconclusive and are
-not this falsifier. The corrected frozen spec SHA-256 is
-`6577d89476ad90f120c260d3913feef80c414efad4cc9d90dc79dd45235a2ccd`.
-Repair the common `ExpressionsParen` child-role check with the existing
-ordinary-expression predicate, rather than adding hash-specific recursion.
-The real parenthesis parser consumes exactly one ordinary expression, so
-statement and body wrappers are outside its produced child domain. Preserve
-the existing delimiter, payload, source, owner and binding checks. Add a
-persistent forgery regression and nested-parenthesis acceptance controls;
-the unchanged external falsifier must become green before closure.
-
-Admit the measured constant/local maps, symbol/call keys and values, nested
-maps, array and typed-empty-hash values, multiline/trailing-comma input,
-lexical decoys and adjacent-colon named-argument values (fixtures 01–10).
-Keep the spaced-colon argument, inferred-empty hash and named tuple tree-free;
-keep named tuple Unsupported. Missing values, crossed delimiters and missing
-pair commas must never publish a tree/root or leak an ArgumentError from public
-parsing. Nonempty typed hashes, hash splats, new owner contexts and unrelated
-macro/brace forms remain outside this slice.
-
-The appended kind is parser-only: extracted map roots receive typed
-UnsupportedSyntax from ScalarLowerer with no partial IR, and NativeSliceCompiler
-produces no output in the refusal fixtures. Frozen V4/V5 serializers return
-typed Rejected/tree-free results using their explicit accepted-kind domains.
-No schema, HIR, native hash runtime, semantic inference or bootstrap support
-was added.
-
-### Risk, rollback and completion gate
-
-Risk: **CAUTION**. The strongest failure is mistaking an inner/opaque separator
-for an outer pair boundary, or accepting source-rehomed statement wrappers as
-ordinary children. The guard is independent source-event gap validation plus
-public-tree forgeries with unchanged rehome controls. Rollback is the exact
-hash parser, appended enum, private scanner-context, validator/classifier and
-regression diff; preserve typed-empty hash and tuple behavior.
-
-The persistent Hash focus passed 390 examples with zero failures, errors or
-pending; the exact 33-path formatter check passed; the unfiltered suite passed
-2,633 examples with zero failures, errors or pending. Root audited stable
-declared inputs and raw outputs. The focused result SHA-256 is
-`e6e4159769d61cb0bf420bc8b4c90ab4f25ee4566c0f1398f7fd5020241dec05`, root
-audit `4258938fd08df7ff84f63d074655a9cebe9e750ea1fe5d998e7aafa0cf29fa02`;
-the full result is `5131f0efd2c41229ad1f8c17d44daa1cc673b96fb8d53b0e90a23cd0d2606aa4`,
-root audit `e845acd9bda2684cb4a2f4a70ed527f71f179aa231f502b0466d676673c6c708`.
-Format-03 receipt is
-`b780a7ca6e1aaed04255687ae661c7dfd34d26f117ae2d84fba0804fd733a552`, root
-audit `fa4a5ff59aca2e5c0745124bbe221fa8ad5d3ac99ba595814ee8fdf60d197268`.
-The gate includes source/arena/revision/shape forgeries,
-public-Lexer/private-context guards,
-native no-output and frozen V4/V5 refusal checks, while existing tuple, array,
-named-call and typed-empty cases remain green. The separate 17-case external
-RED is pre-implementation evidence; the persistent focused gate is the current
-regression gate. The direct source capture is Stable / Rejected / NotReady at
-189 units (40 Complete / 149 Unsupported); all 186 previous unit statuses are
-unchanged and three parser modules were added, so this is not an existing-source
-closure gain. Its receipt is
-`057f21ce789d28da1671475ecd2fce12bc63b36822934a9612549557ccca8eb0`, report
-`5e5fff22dd8a5920cd33286ae0827c1df934650855ad073515958b55d80b96d5`, root audit
-`38705e72b4a44162204c730afafd54d8352fc2c84fddecbbb1d292c820c3ae39`. Root review
-was **ROBUST within the measured syntax, source-ownership, immutable-tree
-adversary, and native/V4/V5 refusal scope**. The implementation worker's
-same-lineage review is correlated, not independent evidence. Refresh the
-capture after relevant parser, source, fixture, runner or toolchain changes,
-and report status changes separately. No general binding closure, full Crystal
-compatibility, normalized AST parity, native hash execution or S0–S3 bootstrap
-follows from this parser slice.
+This is parser/source-shape support only. `ScalarLowerer` rejects the typed
+wrapper without partial IR, native compilation produces no output for refusal
+fixtures, and frozen V4/V5 projections reject the whole populated typed-hash
+tree; the existing typed-empty hash projection is unchanged. No schema, type
+inference, runtime hash support, or bootstrap capability is implied. Rollback
+is the typed-suffix parser, appended kind, source validator and direct
+regressions; existing untyped and typed-empty contracts remain intact. The
+five focused hash specs and formatter passed. The current capture and
+unfiltered suite are recorded in the [Bootstrap SDD](BOOTSTRAP_SDD.md#current-parser-capture-2026-11-08).
 
 ## Context-independent receiver shorthand and named-call grammar
 

@@ -50,10 +50,11 @@ private def nonempty_hash_ownership_clone(
   hash_spelling : String = "{1 => 2, 3 => 4}",
   expected_hash_child_index : Int32? = nil,
   expected_hash_child_text : String? = nil,
+  target_kind_name : String = "NonemptyHashLiteral",
 ) : AdamasV2::SyntaxTree
   source.bytesize.should eq(tree.revision.bytes.size)
   target = tree.nodes.find do |node|
-    node.kind == AdamasV2::SyntaxNodeKind::NonemptyHashLiteral &&
+    node.kind.to_s == target_kind_name &&
       nonempty_hash_ownership_text(tree.revision, node.span) == hash_spelling
   end.not_nil!
 
@@ -171,6 +172,8 @@ private def nonempty_hash_ownership_clone(
           children[0] = AdamasV2::NodeRef.new(foreign_arena, children[0].index)
         when :method_body_child, :function_body_child, :sentinel_child
           children[0] = wrapper_ref.not_nil!
+        when :typed_suffix_swap
+          children = [children[0], children[2], children[1]]
         end
       end
 
@@ -411,6 +414,66 @@ describe "nonempty hash immutable ownership" do
         changed_decoy_comma_source,
         "comma-bytes-inside-strings-are-not-separators",
         hash_spelling: "{\"key=>,}\" => \"value,=>\", 3 => 4}"
+      )
+    end
+  end
+
+  it "authenticates populated typed-hash suffix ownership and type order" do
+    source = "{1 => 2} of Int32 => String\n"
+    spelling = "{1 => 2} of Int32 => String"
+    _revision, tree = nonempty_hash_ownership_complete_tree!(source, "typed-suffix-controls")
+    typed_hash = tree.nodes.find do |node|
+      node.kind.to_s == "TypedHashLiteral" && nonempty_hash_ownership_text(tree.revision, node.span) == spelling
+    end.not_nil!
+    typed_hash.children.size.should eq(3)
+
+    unchanged = nonempty_hash_ownership_clone(
+      tree,
+      source,
+      "typed-suffix-rehome-control",
+      hash_spelling: spelling,
+      target_kind_name: "TypedHashLiteral"
+    )
+    unchanged_hash = unchanged.nodes.find do |node|
+      node.kind.to_s == "TypedHashLiteral" && nonempty_hash_ownership_text(unchanged.revision, node.span) == spelling
+    end.not_nil!
+    unchanged_hash.children.size.should eq(3)
+    nonempty_hash_ownership_text(unchanged.revision, unchanged.resolve(unchanged_hash.children[0]).span).should eq("{1 => 2}")
+    nonempty_hash_ownership_text(unchanged.revision, unchanged.resolve(unchanged_hash.children[1]).span).should eq("Int32")
+    nonempty_hash_ownership_text(unchanged.revision, unchanged.resolve(unchanged_hash.children[2]).span).should eq("String")
+
+    expect_raises(ArgumentError) do
+      nonempty_hash_ownership_clone(
+        tree,
+        source,
+        "typed-suffix-type-order-forgery",
+        :typed_suffix_swap,
+        hash_spelling: spelling,
+        target_kind_name: "TypedHashLiteral"
+      )
+    end
+
+    changed_arrow = source.sub("Int32 => String", "Int32    String")
+    changed_arrow.bytesize.should eq(source.bytesize)
+    expect_raises(ArgumentError) do
+      nonempty_hash_ownership_clone(
+        tree,
+        changed_arrow,
+        "typed-suffix-arrow-forgery",
+        hash_spelling: spelling,
+        target_kind_name: "TypedHashLiteral"
+      )
+    end
+
+    changed_suffix = source.sub("of", "if")
+    changed_suffix.bytesize.should eq(source.bytesize)
+    expect_raises(ArgumentError) do
+      nonempty_hash_ownership_clone(
+        tree,
+        changed_suffix,
+        "typed-suffix-keyword-forgery",
+        hash_spelling: spelling,
+        target_kind_name: "TypedHashLiteral"
       )
     end
   end

@@ -124,11 +124,79 @@ describe "ordinary nonempty hash expressions" do
     nonempty_hash_children!(tree, revision, ordinary, ["3", "4"] of String)
   end
 
+  it "publishes populated hash suffix types after the ordered brace body" do
+    cases = [
+      {
+        "two ordered entries",
+        "{0 => \"%receiver\", 1 => \"%argument\"} of Int32 => String\n",
+        "{0 => \"%receiver\", 1 => \"%argument\"}",
+        ["0", "\"%receiver\"", "1", "\"%argument\""] of String,
+        "Int32",
+        "String",
+      },
+      {
+        "adjacent of with trailing comma and recursive value type",
+        "{\"x\" => [1],}of String => Array(Int32)\n",
+        "{\"x\" => [1],}",
+        ["\"x\"", "[1]"] of String,
+        "String",
+        "Array(Int32)",
+      },
+      {
+        "CRLF trivia after of and fat arrow",
+        "{1=>[2]} of # after of\r\n Int32 => # after arrow\r\n Array(Int32)\r\n",
+        "{1=>[2]}",
+        ["1", "[2]"] of String,
+        "Int32",
+        "Array(Int32)",
+      },
+    ]
+
+    cases.each do |label, source, body_source, pair_sources, key_type_source, value_type_source|
+      revision, result = nonempty_hash_parse(source, "typed-populated-#{label}")
+      tree = nonempty_hash_complete!(result, "typed populated hash: #{label}")
+      wrapper_source = source[0...source.rstrip.bytesize]
+      wrapper = tree.nodes.find do |node|
+        node.kind.to_s == "TypedHashLiteral" && nonempty_hash_text(revision, node.span) == wrapper_source
+      end.not_nil!
+
+      wrapper.span.validate_for!(revision)
+      wrapper.children.size.should eq(3)
+      wrapper.name.should be_nil
+      wrapper.value.should be_nil
+      wrapper.call_form.should be_nil
+
+      body = tree.resolve(wrapper.children[0])
+      body.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyHashLiteral)
+      nonempty_hash_text(revision, body.span).should eq(body_source)
+      nonempty_hash_children!(tree, revision, body, pair_sources)
+
+      key_type = tree.resolve(wrapper.children[1])
+      value_type = tree.resolve(wrapper.children[2])
+      key_type.span.validate_for!(revision)
+      value_type.span.validate_for!(revision)
+      nonempty_hash_text(revision, key_type.span).should eq(key_type_source)
+      nonempty_hash_text(revision, value_type.span).should eq(value_type_source)
+      if value_type_source.starts_with?("Array(")
+        value_type.kind.to_s.should eq("GenericType")
+        value_type.children.size.should eq(2)
+        nonempty_hash_text(revision, tree.resolve(value_type.children[1]).span).should eq("Int32")
+      else
+        key_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+        value_type.kind.should eq(AdamasV2::SyntaxNodeKind::Path)
+      end
+    end
+  end
+
   it "does not publish a tree for a first-key newline before its arrow or malformed pairs" do
     {
       {"first-arrow-newline", "class HashMalformedProbe\n  def value\n    {1\n      => 2}\n  end\nend\n"},
       {"missing-value", "class HashMalformedProbe\n  def value\n    {1 => }\n  end\nend\n"},
       {"missing-pair-comma", "class HashMalformedProbe\n  def value\n    {1 => 2 3 => 4}\n  end\nend\n"},
+      {"newline-before-of-does-not-attach", "{1 => 2}\n of Int32 => String\n"},
+      {"newline-before-type-arrow", "{1 => 2} of Int32\n => String\n"},
+      {"missing-populated-value-type", "{1 => 2} of Int32 =>\n"},
+      {"type-headed-double-suffix", "Hash(Int32, Int32){1 => 2} of Int32 => Int32\n"},
     }.each do |label, source|
       _revision, result = nonempty_hash_parse(source, label)
       result.status.should_not eq(AdamasV2::ParseStatus::Complete), label
