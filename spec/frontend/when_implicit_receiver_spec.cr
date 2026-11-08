@@ -315,6 +315,26 @@ describe "subject-bound When implicit receiver syntax" do
     end
   end
 
+  it "keeps legal operator selectors deferred while malformed selectors reject" do
+    legal = "class C\n  def f(value : Int32)\n    case value\n    when .<(0x20), 0x7f\n      1\n    end\n  end\nend\n"
+    deferred = parse_when_implicit_receiver(legal, "deferred-operator-selector")
+    deferred.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    deferred.tree.should be_nil
+    deferred.root.should be_nil
+    deferred.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+
+    malformed_sources = {
+      {"numeric-selector", "class C\n  def f(value : Int32)\n    case value\n    when .123\n      1\n    end\n  end\nend\n"},
+      {"missing-selector", "class C\n  def f(value : Int32)\n    case value\n    when .\n      1\n    end\n  end\nend\n"},
+    }
+    malformed_sources.each do |label, source|
+      malformed = parse_when_implicit_receiver(source, label)
+      malformed.status.should eq(AdamasV2::ParseStatus::Rejected)
+      malformed.tree.should be_nil
+      malformed.root.should be_nil
+    end
+  end
+
   it "refuses leading-dot forms outside a subject-bearing When condition" do
     sources = {
       {"standalone", "class C\n  def f\n    .ready?\n  end\nend\n"},

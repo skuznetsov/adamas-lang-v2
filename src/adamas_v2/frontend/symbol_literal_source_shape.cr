@@ -15,11 +15,13 @@ module AdamasV2
         if ascii_continue_byte?(byte)
           cursor += 1
         elsif byte == 0x3f_u8
-          # Question-mark is always an identifier suffix in Crystal.
-          return nil
+          # Question-mark is an identifier suffix in Crystal.
+          cursor += 1
+          break
         elsif byte.in?(0x21_u8, 0x3d_u8)
           # `!` and `=` are suffixes unless this byte begins an operator.
-          return nil unless cursor + 1 < bytes.size && bytes[cursor + 1] == 0x3d_u8
+          break if cursor + 1 < bytes.size && bytes[cursor + 1] == 0x3d_u8
+          cursor += 1
           break
         elsif byte >= 0x80_u8
           # The revision is already UTF-8 validated. Only U+0080..U+009F are
@@ -49,8 +51,11 @@ module AdamasV2
       bytes = name.to_slice
       return false if bytes.empty? || !ascii_start_byte?(bytes[0])
 
+      body_end = bytes.size
+      body_end -= 1 if bytes[body_end - 1].in?(0x3f_u8, 0x21_u8, 0x3d_u8)
+
       index = 1
-      while index < bytes.size
+      while index < body_end
         return false unless ascii_continue_byte?(bytes[index])
         index += 1
       end

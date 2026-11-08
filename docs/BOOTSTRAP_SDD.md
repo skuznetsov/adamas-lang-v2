@@ -27,16 +27,15 @@ readiness `NotReady`: 314 selected units (287 repository source units, 1 CLI
 entry source unit, and 26 pinned stdlib), with 301 `Complete`, 13
 `Unsupported`, and zero `Rejected`. All 301 previously `Complete` units remain
 `Complete`. The first remaining diagnostic is pinned `src/json/builder.cr`
-line 144, bytes `[3422, 10505)`: `source suffix is outside the parser slice`
-([capture output](</opt/mldata_ssd/adamas-v2/wildcard-type-grammar-20261107-01/final-01/capture/logs/stdout.raw>),
-SHA-256 `a532666c9af3d1df482327b69e563d9d7955f40ba1f5592382c18603864a5599`).
-The 4,885-example unfiltered suite on the recorded working tree passed with zero
-failures, errors, or pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/wildcard-type-grammar-20261107-01/final-02/suite/logs/stdout.raw>),
-SHA-256 `f4dff0a640b9f3d14efe18ffc784621fc4c413f65c92617fd46e9f5e93520e98`).
-Production source bytes match between capture and suite; one delimiter-spec
-expectation was corrected between runs.
-The capture did not invoke `ProductCompiler` or `NativeSlice`; no Adamas
-compiler artifacts for `S1`, `S2`, or `S3` exist.
+line 163, column 15, bytes `[3961, 3962)`: the legal `when .<(0x20)` comparison
+selector remains tree-free `Unsupported` ([capture output](</opt/mldata_ssd/adamas-v2/symbol-suffix-grammar-20261107-01/final-02/capture/logs/stdout.raw>),
+SHA-256 `7e0cc7c5a608384c5ca6bbef608cec34d738cc9e2cf07b90b4940618754b97f5`).
+The 4,891-example unfiltered suite on the recorded working tree passed with
+zero failures, errors, or pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/symbol-suffix-grammar-20261107-01/final-02/suite/logs/stdout.raw>),
+SHA-256 `77415befeda7a62cb68277ae3504fff3017cf14b033202d0ec25132579616914`).
+Capture and suite source maps were unchanged. The capture did not invoke
+`ProductCompiler` or `NativeSlice`; no Adamas compiler artifacts for `S1`,
+`S2`, or `S3` exist.
 
 ## Stage vocabulary and invariant inputs
 

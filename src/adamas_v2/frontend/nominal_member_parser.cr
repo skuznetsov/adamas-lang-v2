@@ -204,6 +204,7 @@ module AdamasV2
                      node.kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable,
                        SyntaxNodeKind::NumberLiteral, SyntaxNodeKind::BoolLiteral,
                        SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::StringLiteral,
+                       SyntaxNodeKind::SymbolLiteral, SyntaxNodeKind::NamedArgument,
                        SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::ImplicitBlockReceiver,
                        SyntaxNodeKind::AnnotationDef,
                        SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::Not)

@@ -74,13 +74,10 @@ private def symbol_literal_guard_standalone_tree(
 end
 
 describe "symbol literal source guards" do
-  it "refuses deferred or malformed symbol spellings as whole nominal expressions" do
+  it "refuses quoted, operator-shaped, Unicode, and malformed symbol spellings" do
     # Refusal here records this bounded Adamas slice, not Crystal validity.
     [
       ":\"checked with space\"",
-      ":ready?",
-      ":ready!",
-      ":ready=",
       ":+",
       ":[]",
       ":λ",
@@ -92,6 +89,33 @@ describe "symbol literal source guards" do
       result.status.should eq(AdamasV2::ParseStatus::Unsupported), spelling
       result.tree.should be_nil
       result.root.should be_nil
+    end
+  end
+
+  it "authenticates the value and full source span of terminal suffix symbols" do
+    source = "class SymbolSuffixGuard\n  def value\n    consume(:ready?, :ready!, :writer=)\n  end\nend\n"
+    result = symbol_literal_guard_parse(source, "suffix-source")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    symbols = tree.nodes.select { |node| node.kind.to_s == "SymbolLiteral" }
+    symbols.map(&.value).should eq(["ready?", "ready!", "writer="])
+    symbols.each do |symbol|
+      symbol_literal_guard_text(result, symbol.span).should eq(":" + symbol.value.not_nil!)
+    end
+
+    question = symbols.first
+    expect_raises(ArgumentError) do
+      forged = symbol_literal_guard_copy(question, value: "ready")
+      symbol_literal_guard_rebuild(tree, question, forged)
+    end
+
+    expect_raises(ArgumentError) do
+      truncated = AdamasV2::SourceSpan.new(
+        result.revision,
+        question.span.start_byte,
+        question.span.end_byte - 1
+      )
+      symbol_literal_guard_standalone_tree(result.revision, truncated, "ready")
     end
   end
 

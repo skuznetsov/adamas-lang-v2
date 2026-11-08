@@ -275,6 +275,7 @@ semicolon before the dot remains refused; a newline before non-dot postfix
 tokens remains a separator. In a `when` arm, a leading dot after `when 1`
 continues the condition (`1.ready?`), not an implicit body receiver. Existing
 block attachment and consumer rules still apply. See the [Pin AST matrix](</opt/mldata_ssd/adamas-v2/call-chain-leading-dot-pin-20261026-01/stdout.raw>) and [When ownership spec](../spec/frontend/when_implicit_receiver_spec.cr).
+A legal `when .<(0x20), 0x7f` selector is accepted by Pin but remains tree-free `Unsupported` here; malformed `.123` and missing-member selectors are `Rejected`. This records a deferred operator-selector boundary, not an AST or native-support claim.
 
 The first public-Parser discriminator compares matched bound-name setups in
 top-level, free-function, and nominal-method wrappers for relational/equality
@@ -3290,17 +3291,26 @@ option, escape, delimiter, and interpolation measurements are in the
 
 ## Command-form symbol arguments
 
-**Status: implemented and measured.** Shared command-call parsing admits a bare
-ASCII `:identifier` as an ordinary `SymbolLiteral` first argument after
-horizontal separation in root, receiver, and nested calls, including bound,
-initializing, and formal-parameter heads. Existing named suffixes compose, as in
-`check :EOF, limit: 1`; `check:foo` and a newline-separated symbol remain outside
-the command argument. Quoted and operator-shaped symbols remain outside this
-slice.
+**Status: VERIFIED within command-symbol parsing and source-ownership scope.**
+Shared command-call parsing admits a bare ASCII `:identifier` as a
+`SymbolLiteral` first argument after horizontal separation in the measured
+root, receiver, nested, bound, initializing, and formal-parameter calls;
+existing named suffixes compose. One terminal `?`, `!`, or `=` is part of the
+symbol value and source span in these positions. `==` and `!=` remain distinct
+comparison operators after a symbol, including `:name?==:other`, and ternary
+separators remain separate. A first command argument such as `:name=` also
+retains following named arguments. `check:foo` and newline-separated symbols
+remain outside the command argument.
 
-Valid global calls such as `::raise(...)` remain `Unsupported` with no tree;
+Nominal-body calls use the same symbol and named-argument children, including
+`delegate :flush, :tty?, :pos, :pos=, :seek, to: @io`; no delegate-specific
+grammar is added.
+
+The [command-symbol argument spec](../spec/frontend/command_symbol_argument_spec.cr)
+and [symbol source-guard spec](../spec/frontend/symbol_literal_guard_spec.cr)
+cover exact spelling/span ownership, suffix/operator composition, command
+argument ordering, and malformed/truncated source controls. Quoted,
+operator-shaped, and Unicode symbol spellings remain outside this admission;
+valid global calls such as `::raise(...)` remain tree-free `Unsupported`, while
 absolute constant `Path`s and malformed `::` forms retain their existing
-routes. The [command-symbol argument spec](../spec/frontend/command_symbol_argument_spec.cr)
-covers source ownership and nested named-argument composition. Rollback reverts
-the command-symbol lookahead, its source-index comma-ownership adjustment and
-global-call guard, and the associated tests.
+routes. This adds no general symbol classification or execution support.

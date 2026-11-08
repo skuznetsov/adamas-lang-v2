@@ -147,6 +147,43 @@ describe "symbol literals" do
     tree.nodes.count { |node| node.kind.to_s == "SymbolLiteral" }.should eq(0)
   end
 
+  it "composes terminal suffix symbols with equality operators and ternary separators" do
+    source = <<-CRYSTAL
+      class SymbolSuffixComposition
+        def value(condition : Bool)
+          consume(:ready?, :ready!, :writer=)
+          :name==:other
+          :name!=:other
+          condition ? :ready! : :fallback
+        end
+      end
+      CRYSTAL
+
+    result = symbol_literal_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    symbol_literal_assert_exact_nodes(
+      result,
+      tree,
+      ["ready?", "ready!", "writer=", "name", "other", "name", "other", "ready!", "fallback"]
+    )
+
+    comparisons = tree.nodes.select do |node|
+      node.kind.call? && node.call_form == AdamasV2::CallForm::Operator && ["==", "!="].includes?(node.name)
+    end
+    comparisons.map(&.name).should eq(["==", "!="])
+    comparisons.each_with_index do |comparison, index|
+      comparison.children.size.should eq(2)
+      tree.resolve(comparison.children.first).value.should eq("name")
+      tree.resolve(comparison.children.last).value.should eq("other")
+      symbol_literal_source(result, comparison.span).should eq(index == 0 ? ":name==:other" : ":name!=:other")
+    end
+
+    ternary = tree.nodes.find(&.kind.ternary?).not_nil!
+    tree.resolve(ternary.children[1]).value.should eq("ready!")
+    tree.resolve(ternary.children[2]).value.should eq("fallback")
+  end
+
   it "composes logical, index, and tuple symbols through later expressions" do
     source = <<-CRYSTAL
       class SymbolTupleComposition

@@ -1330,9 +1330,17 @@ module AdamasV2
       name = @tokens[index + 2]?
       return false unless name && name.identifier && colon.end_byte == name.start_byte
       return false if colon.start_byte < 0 || colon.start_byte > Int32::MAX.to_i64
+      return false if colon.end_byte > Int32::MAX.to_i64
 
       symbol = SymbolLiteralSourceShape.read(@source_bytes, colon.start_byte.to_i32)
-      !!(symbol && symbol[0] == name.text && symbol[1].to_i64 == name.end_byte)
+      return false unless symbol
+      symbol_end = symbol[1].to_i64
+      return false unless name.end_byte >= name.start_byte && symbol_end >= name.end_byte && symbol_end - name.end_byte <= 1
+      return false if symbol_end > @source_bytes.size.to_i64 || symbol_end > Int32::MAX.to_i64
+
+      source_name = String.new(@source_bytes[colon.end_byte.to_i32...name.end_byte.to_i32])
+      source_symbol = String.new(@source_bytes[colon.end_byte.to_i32...symbol_end.to_i32])
+      name.text == source_name && symbol[0] == source_symbol
     end
 
     private def command_delimiter_depths : Array(Int32)

@@ -91,6 +91,66 @@ describe "command-form symbol arguments" do
     command_symbol_argument_source(tree, symbol).should eq(":begin_object")
   end
 
+  it "parses suffixed bare symbols in a delegate command" do
+    source = "class Escape < IO\n  delegate :flush, :tty?, :pos, :pos=, :seek, to: @io\nend\n"
+    result = command_symbol_argument_parse(source, "delegate-symbol-suffixes")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    call = command_symbol_argument_call(tree, "delegate", AdamasV2::CallForm::ImplicitArguments)
+    call.children.size.should eq(6)
+    symbols = call.children.select { |ref| tree.resolve(ref).kind.to_s == "SymbolLiteral" }
+      .map { |ref| tree.resolve(ref) }
+    symbols.map(&.value).should eq(["flush", "tty?", "pos", "pos=", "seek"])
+    symbols.each do |symbol|
+      command_symbol_argument_source(tree, symbol).should eq(":" + symbol.value.not_nil!)
+    end
+    target = tree.resolve(call.children.last)
+    target.kind.to_s.should eq("NamedArgument")
+    target.name.should eq("to")
+    target.children.size.should eq(1)
+    target_value = tree.resolve(target.children.first)
+    target_value.kind.to_s.should eq("InstanceVariable")
+    command_symbol_argument_source(tree, target_value).should eq("@io")
+  end
+
+  it "keeps a first-position setter symbol separate from the command named suffix" do
+    tree = command_symbol_argument_complete("consume :name=, limit: 1\n", "setter-symbol-first-command")
+    call = command_symbol_argument_call(tree, "consume", AdamasV2::CallForm::ImplicitArguments)
+
+    call.children.size.should eq(2)
+    setter = tree.resolve(call.children.first)
+    setter.kind.to_s.should eq("SymbolLiteral")
+    setter.value.should eq("name=")
+    command_symbol_argument_source(tree, setter).should eq(":name=")
+    named = tree.resolve(call.children.last)
+    named.kind.to_s.should eq("NamedArgument")
+    named.name.should eq("limit")
+  end
+
+  it "keeps a suffixed command symbol left of equality before a named suffix" do
+    tree = command_symbol_argument_complete("consume :name?==:other, limit: 1\n", "question-symbol-equality-command")
+    call = command_symbol_argument_call(tree, "consume", AdamasV2::CallForm::ImplicitArguments)
+
+    call.children.size.should eq(2)
+    comparison = tree.resolve(call.children.first)
+    comparison.kind.call?.should be_true
+    comparison.call_form.should eq(AdamasV2::CallForm::Operator)
+    comparison.name.should eq("==")
+    comparison.children.size.should eq(2)
+    left = tree.resolve(comparison.children.first)
+    left.kind.to_s.should eq("SymbolLiteral")
+    left.value.should eq("name?")
+    command_symbol_argument_source(tree, left).should eq(":name?")
+    right = tree.resolve(comparison.children.last)
+    right.kind.to_s.should eq("SymbolLiteral")
+    right.value.should eq("other")
+    command_symbol_argument_source(tree, right).should eq(":other")
+    named = tree.resolve(call.children.last)
+    named.kind.to_s.should eq("NamedArgument")
+    named.name.should eq("limit")
+  end
+
   it "parses a symbol argument after a receiver command head" do
     source = "receiver.check :EOF\n"
     result = command_symbol_argument_parse(source, "receiver-symbol")

@@ -419,6 +419,10 @@ module AdamasV2
       @session.consume_item
       name = @session.current_token
       unless name && generic_receiver_method_name?(name, expression_parse_context.macro_names?)
+        if name && ContextualNameGrammar.method_operator_name?(name.value) &&
+           MethodDefinitionNameGrammar.matches_token?(name.kind, name.value)
+          @session.unsupported(name.span, "When implicit receiver operator selectors are outside the source-owned syntax slice")
+        end
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after the When receiver dot")
       end
