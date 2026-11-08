@@ -91,7 +91,6 @@ private def assert_when_implicit_marker(
     call.children.should_not be_empty
     receiver = tree.resolve(call.children.first)
     receiver.kind.to_s.should eq("WhenImplicitReceiver")
-    receiver.span.start_byte.should eq(source.index(".#{expected_calls[index][0]}").not_nil!.to_i64)
     call.span.start_byte.should eq(receiver.span.start_byte)
     name_span = call.name_span.not_nil!
     name_span.start_byte.should eq(receiver.span.start_byte + 1)
@@ -298,8 +297,8 @@ describe "subject-bound When implicit receiver syntax" do
   end
 
   it "keeps selected marker and receiver roots outside scalar native lowering" do
-    source = "class C\n  def f(value : Int32)\n    case value\n    when .ready?\n      1\n    end\n  end\nend\n"
-    tree = expect_when_implicit_complete(source, "native-fail-closed")
+    source = "class C\n  def f(value : Int32)\n    case value\n    when .<(0x20)\n      1\n    end\n  end\nend\n"
+    tree = expect_when_implicit_complete(source, "operator-native-fail-closed")
     marker = tree.nodes.find { |node| node.kind.to_s == "WhenImplicitReceiver" }.not_nil!
     call = tree.nodes.find { |node| node.kind.call? && node.children.first? == marker.ref }.not_nil!
 
@@ -315,13 +314,101 @@ describe "subject-bound When implicit receiver syntax" do
     end
   end
 
-  it "keeps legal operator selectors deferred while malformed selectors reject" do
-    legal = "class C\n  def f(value : Int32)\n    case value\n    when .<(0x20), 0x7f\n      1\n    end\n  end\nend\n"
-    deferred = parse_when_implicit_receiver(legal, "deferred-operator-selector")
-    deferred.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    deferred.tree.should be_nil
-    deferred.root.should be_nil
-    deferred.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  it "admits the measured parenthesized operator selector with exact marker and argument ownership" do
+    source = "class C\n  def f(value : Int32)\n    case value\n    when .<(0x20), 0x7f\n      1\n    end\n  end\nend\n"
+    tree = expect_when_implicit_complete(source, "parenthesized-operator-selector")
+    assert_when_implicit_marker(source, tree, [{"<", AdamasV2::CallForm::ReceiverParenthesized}])
+
+    case_node = tree.nodes.find(&.kind.case?).not_nil!
+    arm = tree.resolve(case_node.children[1])
+    header = tree.resolve(arm.children.first)
+    conditions = header.children.map { |ref| tree.resolve(ref) }
+    conditions.size.should eq(2)
+    comparison = conditions.first
+    comparison.name.should eq("<")
+    comparison.call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
+    comparison.children.size.should eq(2)
+    marker, operand = comparison.children.map { |ref| tree.resolve(ref) }
+    marker.kind.to_s.should eq("WhenImplicitReceiver")
+    marker.span.start_byte.should eq(source.index(".<").not_nil!.to_i64)
+    marker.span.end_byte.should eq(marker.span.start_byte)
+    marker.span.end_byte.should eq(comparison.name_span.not_nil!.start_byte - 1)
+    comparison.name_span.not_nil!.start_byte.should eq(marker.span.start_byte + 1)
+    when_implicit_text(source, comparison.name_span.not_nil!).should eq("<")
+    operand.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    operand.value.should eq("32")
+    when_implicit_text(source, operand.span).should eq("0x20")
+    conditions.last.kind.should eq(AdamasV2::SyntaxNodeKind::NumberLiteral)
+    conditions.last.value.should eq("127")
+    when_implicit_text(source, conditions.last.span).should eq("0x7f")
+  end
+
+  it "admits the single-token generic-Call operator family in bare and positional receiver forms" do
+    operators = [
+      "===", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~",
+      "//", "&+", "&-",
+    ]
+    bare_selectors = operators.map { |operator| "." + operator }.join(", ")
+    bare_source = "class C\n  def f(value : Int32)\n    case value\n    when #{bare_selectors}\n      1\n    end\n  end\nend\n"
+    bare_tree = expect_when_implicit_complete(bare_source, "bare-operator-family")
+    assert_when_implicit_marker(
+      bare_source,
+      bare_tree,
+      operators.map { |operator| {operator, AdamasV2::CallForm::Receiver} },
+    )
+    bare_header = bare_tree.nodes.find(&.kind.when_header?).not_nil!
+    bare_calls = bare_header.children.map { |ref| bare_tree.resolve(ref) }
+    bare_calls.each do |call|
+      call.children.size.should eq(1)
+      call.call_form.should eq(AdamasV2::CallForm::Receiver)
+    end
+
+    positional_selectors = operators.map { |operator| ".#{operator}(1)" }.join(", ")
+    positional_source = "class C\n  def f(value : Int32)\n    case value\n    when #{positional_selectors}\n      1\n    end\n  end\nend\n"
+    positional_tree = expect_when_implicit_complete(positional_source, "parenthesized-operator-family")
+    assert_when_implicit_marker(
+      positional_source,
+      positional_tree,
+      operators.map { |operator| {operator, AdamasV2::CallForm::ReceiverParenthesized} },
+    )
+    positional_header = positional_tree.nodes.find(&.kind.when_header?).not_nil!
+    positional_calls = positional_header.children.map { |ref| positional_tree.resolve(ref) }
+    positional_calls.each do |call|
+      call.children.size.should eq(2)
+      positional_tree.resolve(call.children.last).value.should eq("1")
+      name_span = call.name_span.not_nil!
+      when_implicit_text(positional_source, name_span).should eq(call.name)
+      name_span.end_byte.should eq(name_span.start_byte + call.name.not_nil!.bytesize.to_i64)
+    end
+  end
+
+  it "authenticates a complete operator token and rejects longer-token prefixes and non-code lookalikes" do
+    AdamasV2.validate_when_implicit_call_shape_for_spec!(".<=", "<=").should be_nil
+    AdamasV2.validate_when_implicit_call_shape_for_spec!(".//", "//").should be_nil
+
+    { {"longer-token-prefix", ".<=", "<"},
+     {"slash-assignment-prefix", ".//=", "//"},
+     {"quoted-operator-text", "\".<\"", "<"},
+     {"comment-operator-text", "# .<", "<"},
+     {"quoted-slash-operator-text", "\".//\"", "//"},
+     {"comment-slash-operator-text", "# .//", "//"},
+     {"slash-run-cannot-fall-through-to-regex", ".///1/", "//"},
+    }.each do |_label, source, claimed_name|
+      expect_raises(ArgumentError) do
+        AdamasV2.validate_when_implicit_call_shape_for_spec!(source, claimed_name)
+      end
+    end
+  end
+
+  it "keeps Not selectors deferred while malformed selectors reject" do
+    {".!", ".!()"}.each_with_index do |selector, index|
+      source = "class C\n  def f(value : Int32)\n    case value\n    when #{selector}\n      1\n    end\n  end\nend\n"
+      deferred = parse_when_implicit_receiver(source, "deferred-not-selector-#{index}")
+      deferred.status.should eq(AdamasV2::ParseStatus::Unsupported)
+      deferred.tree.should be_nil
+      deferred.root.should be_nil
+      deferred.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
 
     malformed_sources = {
       {"numeric-selector", "class C\n  def f(value : Int32)\n    case value\n    when .123\n      1\n    end\n  end\nend\n"},

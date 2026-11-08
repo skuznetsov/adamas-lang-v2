@@ -17,7 +17,8 @@ The pinned Crystal 1.21.1 source and stdlib were built locally as `S0`; compiler
 <a id="current-parser-capture-2026-10-27"></a>
 <a id="current-parser-capture-2026-11-06"></a>
 <a id="current-parser-capture-2026-11-07"></a>
-### Current parser capture, 2026-11-07
+<a id="current-parser-capture-2026-11-08"></a>
+### Current parser capture, 2026-11-08
 
 The current parser-only grammar boundary is documented in the
 [compositional grammar contract](COMPOSITIONAL_GRAMMAR_SDD.md).
@@ -26,13 +27,13 @@ The canonical parse-only capture is `Stable`, with closure `Rejected` and
 readiness `NotReady`: 314 selected units (287 repository source units, 1 CLI
 entry source unit, and 26 pinned stdlib), with 301 `Complete`, 13
 `Unsupported`, and zero `Rejected`. All 301 previously `Complete` units remain
-`Complete`. The first remaining diagnostic is pinned `src/json/builder.cr`
-line 163, column 15, bytes `[3961, 3962)`: the legal `when .<(0x20)` comparison
-selector remains tree-free `Unsupported` ([capture output](</opt/mldata_ssd/adamas-v2/symbol-suffix-grammar-20261107-01/final-02/capture/logs/stdout.raw>),
-SHA-256 `7e0cc7c5a608384c5ca6bbef608cec34d738cc9e2cf07b90b4940618754b97f5`).
-The 4,891-example unfiltered suite on the recorded working tree passed with
-zero failures, errors, or pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/symbol-suffix-grammar-20261107-01/final-02/suite/logs/stdout.raw>),
-SHA-256 `77415befeda7a62cb68277ae3504fff3017cf14b033202d0ec25132579616914`).
+`Complete`, with no unit status transitions. The first remaining diagnostic is
+pinned `src/json/builder.cr` line 436, column 53, bytes `[10111, 10112)`: the
+bare `&` in `self.build` remains `Unsupported` ([capture output](</opt/mldata_ssd/adamas-v2/when-operator-selectors-20261108-01/final-01/capture/logs/stdout.raw>),
+SHA-256 `c851d9fcb85a813bf385ce27ca953229e801f31747891fb9b4305ed40b45cbd6`).
+The 4,894-example unfiltered suite on the recorded working tree passed with
+zero failures, errors, or pending (natural exit 0; [raw suite output](</opt/mldata_ssd/adamas-v2/when-operator-selectors-20261108-01/final-01/suite/logs/stdout.raw>),
+SHA-256 `848be6503ab0585121f741d405b9a52388d0723641db46d6b167f00f0cbb8745`).
 Capture and suite source maps were unchanged. The capture did not invoke
 `ProductCompiler` or `NativeSlice`; no Adamas compiler artifacts for `S1`,
 `S2`, or `S3` exist.

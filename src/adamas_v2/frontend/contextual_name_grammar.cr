@@ -3,8 +3,24 @@ module AdamasV2
   # treat as names in a small number of measured positions. Structural keyword
   # productions keep their owners in the surrounding parsers.
   private module ContextualNameGrammar
+    # These are the exact single-token operators which Pin parses as ordinary
+    # receiver Calls in a When condition. Keep this role list explicit instead
+    # of inheriting future MethodDef-name additions automatically.
+    WHEN_RECEIVER_OPERATOR_NAMES = {
+      "===", "==", "!=", "<", "<=", ">", ">=", "<<", ">>", "+", "-", "*", "&", "|", "^", "~",
+      "//", "&+", "&-",
+    }
+
     def self.method_operator_name?(name : String) : Bool
       name.in?("==", "!=", "<", "<=", ">", ">=")
+    end
+
+    def self.when_receiver_operator_name?(kind : LexTokenKind, name : String) : Bool
+      WHEN_RECEIVER_OPERATOR_NAMES.includes?(name) && MethodDefinitionNameGrammar.matches_token?(kind, name)
+    end
+
+    def self.when_receiver_operator_spelling?(name : String) : Bool
+      WHEN_RECEIVER_OPERATOR_NAMES.includes?(name)
     end
 
     def self.ordinary_local_keyword?(kind : LexTokenKind, name : String) : Bool

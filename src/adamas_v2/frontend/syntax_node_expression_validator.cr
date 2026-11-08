@@ -756,6 +756,10 @@ module AdamasV2
       receiver_operator_form = operator && !wrapping_operator &&
                                (form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments? ||
                                 tilde_receiver_shorthand_form)
+      when_operator_receiver_form = ContextualNameGrammar.when_receiver_operator_spelling?(name) &&
+                                    form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
+                                    children.first?.try(&.kind.when_implicit_receiver?) == true
+      receiver_operator_form ||= when_operator_receiver_form
       ordinary_call_form = !operator || receiver_operator_form
       unary = name.in?("+", "-", "~", "&-") && children.size == 1
       valid_binary = operator_form && !name.in?("<<", ">>", "&", "|", "^", "~", "&+", "&-") && children.size == 2 &&
@@ -1048,9 +1052,15 @@ module AdamasV2
       name_span : SourceSpan,
     ) : Bool
       receiver = children.first?
+      operator_name = ContextualNameGrammar.when_receiver_operator_spelling?(name)
+      valid_name_source = if operator_name
+                            @layout.operator_token_at?(name_span.start_byte, name_span.end_byte, name)
+                          else
+                            @layout.valid_identifier_spelling?(name)
+                          end
       return false unless receiver && receiver.kind.when_implicit_receiver? &&
                           !name.in?("as", "as?", "is_a?", "responds_to?", "nil?") &&
-                          @layout.valid_identifier_spelling?(name) &&
+                          valid_name_source &&
                           receiver.span.start_byte == node.span.start_byte &&
                           receiver.span.end_byte == receiver.span.start_byte &&
                           name_span.start_byte == receiver.span.start_byte + 1 &&

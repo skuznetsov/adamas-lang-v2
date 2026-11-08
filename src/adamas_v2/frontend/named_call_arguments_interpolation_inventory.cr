@@ -651,7 +651,8 @@ module AdamasV2
           text = "<literal>"
         elsif @regex_candidates_by_start.has_key?(cursor) ||
               (opening = regex_opening_at(cursor, end_byte)) &&
-              (opening[1] != 0x2f_u8 || !can_end_expression?(tokens.last?) || line_before)
+              (opening[1] != 0x2f_u8 || !can_end_expression?(tokens.last?) || line_before) &&
+              !dot_adjacent_floor_division_selector?(bytes, cursor, end_byte, tokens.last?)
           fact = scan_regex(cursor, end_byte)
           return {tokens, atoms, nested_ranges, false} unless fact.complete && fact.finish_byte <= end_byte
           nested_ranges.concat(fact.interpolation_ranges)
@@ -743,6 +744,20 @@ module AdamasV2
 
     private def can_end_expression?(token : NamedCallArgumentsInterpolationToken?) : Bool
       !!(token && token_can_end_expression?(token))
+    end
+
+    private def dot_adjacent_floor_division_selector?(
+      bytes : Bytes,
+      cursor : Int64,
+      end_byte : Int64,
+      previous_token : NamedCallArgumentsInterpolationToken?,
+    ) : Bool
+      return false unless previous_token && previous_token.text == "." && previous_token.end_byte == cursor
+      return false unless cursor + 2 <= end_byte &&
+                          bytes[cursor.to_i32] == 0x2f_u8 && bytes[(cursor + 1).to_i32] == 0x2f_u8
+      return false if cursor + 2 < end_byte && bytes[(cursor + 2).to_i32].in?(0x2f_u8, 0x3d_u8)
+
+      true
     end
 
     private def token_can_end_expression?(token : NamedCallArgumentsInterpolationToken) : Bool

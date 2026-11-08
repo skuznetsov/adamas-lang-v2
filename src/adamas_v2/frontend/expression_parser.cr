@@ -417,24 +417,30 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext,
     ) : NodeRef
       @session.consume_item
-      name = @session.current_token
-      unless name && generic_receiver_method_name?(name, expression_parse_context.macro_names?)
-        if name && ContextualNameGrammar.method_operator_name?(name.value) &&
-           MethodDefinitionNameGrammar.matches_token?(name.kind, name.value)
-          @session.unsupported(name.span, "When implicit receiver operator selectors are outside the source-owned syntax slice")
+      name = @session.with_floor_division_tokens do
+        selector = @session.current_token
+        unless selector && (generic_receiver_method_name?(selector, expression_parse_context.macro_names?) ||
+               ContextualNameGrammar.when_receiver_operator_name?(selector.kind, selector.value) ||
+               selector.kind.bang? && selector.value == "!")
+          item = @session.current_item
+          @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after the When receiver dot")
         end
-        item = @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after the When receiver dot")
-      end
-      unless name.span.start_byte == dot.span.end_byte
-        @session.unsupported(dot.span, "When implicit receiver dot must be immediately adjacent to its method name")
+        unless selector.span.start_byte == dot.span.end_byte
+          @session.unsupported(dot.span, "When implicit receiver dot must be immediately adjacent to its method name")
+        end
+
+        if selector.kind.bang? && selector.value == "!"
+          @session.unsupported(selector.span, "specialized When receiver operator forms are outside the source-owned syntax slice")
+        end
+
+        if selector.value.in?("as", "as?", "is_a?", "responds_to?", "nil?")
+          @session.unsupported(selector.span, "specialized When receiver forms are outside the source-owned syntax slice")
+        end
+
+        @session.consume_item
+        selector
       end
 
-      if name.value.in?("as", "as?", "is_a?", "responds_to?", "nil?")
-        @session.unsupported(name.span, "specialized When receiver forms are outside the source-owned syntax slice")
-      end
-
-      @session.consume_item
       marker = @session.append(
         SyntaxNodeKind::WhenImplicitReceiver,
         @session.source_span(dot.span.start_byte, dot.span.start_byte)
