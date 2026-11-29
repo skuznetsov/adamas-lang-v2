@@ -3,7 +3,9 @@
 **Status.** Proposed language and compiler designs. This SDD records the
 November 28, 2026 discussion and admits design work and falsifier preparation.
 Each implementation slice needs separate evidence. The current capability
-inventory is in [FEATURES.md](../FEATURES.md).
+inventory is in [FEATURES.md](../FEATURES.md). The
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
+provides the entry points, stage dependencies, and executable falsifiers.
 
 ## Language profile and compatibility
 
@@ -38,10 +40,11 @@ by `S0` until a separate stage-zero-readable path passes its gate.
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |
 | Lazy generators | `(x * x for x in xs if x > 0)` sketches pull-based iteration. Define creation, suspension, captures and cleanup. Consume just the first element to test that later bodies stay unexecuted. Test early drop and capture lifetime before accepting the feature. |
 
-For a stable binding with a finite set of possible receiver types, a
-selector check partitions that set. An all-of list refines its true branch
-to the intersection of the matching types. The false branch retains types
-that lack at least one selector. Nominal `is` checks can use the same
+For a stable binding with a finite set of possible receiver types and
+complete selector evidence, the check partitions that set. An all-of list
+refines its true branch to the intersection of the matching types. The
+false branch retains types that lack at least one selector. Nominal `is`
+checks can use the same
 flow-refinement machinery. Short-circuiting, reassignment and mutable
 captures require ordinary flow analysis. The selected spelling is
 `responds_to?` and the operand names selectors. The earlier `exists`
@@ -52,41 +55,19 @@ predicate before extending it to a list.
 
 ## Local inference and container types
 
-- Investigate three ways to obtain the same kind of generic signature.
-  Use bounded inference for private functions such as `identity(value)`,
-  an explicit first-use binder such as `Array of type Item`, and a
-  declared contract such as `where T is Comparable`. Public interfaces
-  need a stable signature that can be checked separately from the body.
-  A misspelled type name must receive a diagnostic.
-- Give each call fresh inference variables. Bind known receiver and
-  structurally equal types first, propagate expected argument and result
-  types, and check subtyping constraints separately. Specialize checked
-  calls on demand. A repeated type variable with conflicting operands
-  needs a diagnostic unless an explicit or already established type
-  makes both operands admissible. Bound the resolution worklist and ask
-  for an annotation where a recursive group or overload remains ambiguous.
-- An explicit `Array of Animal` can accept a `Dog` through ordinary
-  subtyping while retaining its element type. The mutable container is
-  invariant. For `append(items: Array of type T, item: T)`, the array
-  binds `T` and the item checks against that binding. An unannotated
-  heterogeneous literal inferring a closed union is a proposal. Later
-  mutations must respect the element type established at construction.
-- `Array of Object` expresses the intent to store heterogeneous objects
-  and values. Open `Object` dispatch, value representation and boxing
-  need independent contracts. First prove narrowing for a closed union.
-  Keep conditional calls such as `obj?.fly` and structural `where`
-  constraints as follow-ups to selector refinement. Conditional calls
-  need a defined absence result, typo behavior and exception propagation.
-  An open receiver needs separate evidence for a callable signature.
+The [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md)
+specifies three ways to produce one generic signature representation.
+Derive a bounded private signature such as `identity(value)`, introduce a
+formal explicitly with `type T`, or add a named requirement such as
+`where T is Comparable`. Each candidate and call gets its own bindings.
+Fix `T` from a known invariant `Array of Animal` before checking an
+argument of type `Dog`. Conflicting bare inputs require a diagnostic
+or a more explicit signature. Cache only completed, authenticated results.
 
-The inference fixtures cover independent calls, nested applications, a
-lambda with a context-provided input, an empty literal with and without
-an expected type, a recursive group, and ambiguous overloads. Include
-`append(animals, Dog.new)`, rejection of aliasing a mutable dog array
-as an animal array, and rejection of inserting a string into an inferred
-integer array. The [semantic SDD](SEMANTIC_SDD.md) owns identity, resolution,
-and publication contracts. Placement and ownership use the
-[memory SDD](MEMORY_SDD.md).
+Closed-union refinement comes before open `Object` lookup and storage.
+The typed-IR, ownership and representation contracts for containers use
+the [semantic](SEMANTIC_SDD.md), [memory](MEMORY_SDD.md) and
+[layout](LAYOUT_ABI_SDD.md) SDDs.
 
 ## Incremental compilation
 

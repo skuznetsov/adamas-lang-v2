@@ -1,0 +1,213 @@
+# Adamas Local Generic Inference SDD
+
+**Status.** PROPOSED for the experimental `.adm` profile. The admitted work is
+to specify and falsify bounded local inference. The existing Crystal `.cr`
+profile keeps its upstream rules. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
+and [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md).
+
+## Goal and starting point
+
+A call should follow from its signature, the types of its inputs, and
+a small amount of enclosing context. Annotations should make a stuck call
+clearer. A new caller elsewhere should leave an existing call's inferred
+substitution and an exported signature unchanged. The same checked
+signature should support a cold build, a diagnostic, and later cache reuse.
+
+The bounded v2 baseline is the [cold typed-call lane](COLD_TYPED_CALL_DEMAND_SDD.md).
+Its formal matcher accepts source-owned root positional `forall` candidates
+with direct type-variable restrictions and already-typed actuals. The
+native lane checks and executes eligible `Int32`/`Bool` specializations
+for calls with a single admitted candidate. The source inventory, macro disposition, candidate
+reconciliation and body checks still govern admission. The three generic
+forms below are a design for Adamas.
+
+## Three ways to express a generic signature
+
+The spellings in this section are grammar proposals. All three forms
+produce declaration-owned type formals in one signature representation.
+Retain the authored binder or inference provenance and its span for errors.
+
+1. **Infer a bounded private signature.** The initial inference candidate is
+   a private function whose body returns its parameter directly. Its
+   signature is equivalent to an explicit `T -> T`. Derive that signature
+   once from the declaration. Call sites instantiate it independently.
+
+   ```text
+   private def identity(value)
+     value
+   end
+   ```
+
+   A body such as `value + value` requires an explicit, checked signature
+   when the necessary capability is absent from the initial inference profile.
+   Exported generic interfaces require explicit binders, argument types and
+   a result. Concrete named types resolve in the ordinary type namespace.
+
+2. **Introduce a type formal where it is first used.** `type T` in an input
+   restriction introduces `T` for the rest of the signature, including
+   later input restrictions, the result and the constraint clause. A result
+   position inside a callback restriction is still inside an outer input.
+   The bound formals are available in type positions in the body.
+
+   ```text
+   def swap(a: type T, b: T)
+   def first(items: Array of type Item) -> Item
+   def transform(items: Array of type Item, fn: Item -> type Result)
+   ```
+
+   These are signature fragments. An exported `swap` or `transform` needs
+   its own explicit result in addition to what is shown. Walk the signature
+   in source order. Reject a duplicate binder, an undeclared type name,
+   use before declaration, binder shadowing of a visible type, and a first
+   binder in the declaration's own result or constraint clause. A bare `T`
+   never implicitly introduces a formal. Keep binder scope and precedence
+   observable through spans for nested applications and callback restrictions.
+
+3. **Name a constraint when the body needs a capability.**
+
+   ```text
+   def max(a: type T, b: T) -> T
+     where T is Comparable
+   ```
+
+   First qualify a nominal contract with a resolved identity and typed
+   members, using `Comparable` as the design example. Check the actual type
+   against that contract and check references in the generic body against
+   its declared capabilities. A working call with a richer concrete type
+   must not hide a missing public requirement. Structural
+   `where source responds_to? read` remains guard-only until selector
+   evidence and callable obligations have separate rules. Selector presence
+   alone permits a branch test. The call in that branch still needs a
+   callable signature.
+
+## How a call determines its type
+
+Use canonical nominal identities, constructors and ordered type arguments,
+closed unions, declaration-owned formals, and unresolved call-local
+variables as distinct facts. A type formal can appear in many calls.
+Create fresh variables for each candidate at each call, even when supplying
+another invocation of the same declaration as an argument. Publish only
+solved substitutions with source-backed provenance.
+
+For each eligible declaration, collect the following facts before committing a
+binding. Two different evaluation orders of the constraint collector must
+produce the same substitution or the same scoped diagnostic. This rule
+changes type checking only. Runtime argument evaluation follows source order.
+
+1. Collect equality evidence from explicit type arguments when defined,
+   determined receiver bindings, and known invariant constructor
+   applications with the same constructor and arity. For example
+   `Array(T) = Array(Animal)` determines `T = Animal`. Every equality
+   source must agree. An argument typed only by checking against the
+   candidate's expected type does not itself supply independent evidence.
+2. For variables without a rigid input binding, collect independently
+   synthesized bare actuals. Repeated occurrences must agree exactly.
+   Wait for any unfinished input that could provide rigid evidence or
+   synthesize an independent type. A lambda's result can contribute once
+   its parameters are known and its body synthesizes a type without using
+   the formal it would bind as an expected result. Record the exact
+   callback source, resolved parameter types, and the checked captures or
+   calls used to synthesize its result. Delay the decision while any of
+   that independent evidence is pending.
+3. Expected-result equality can supply a binding for a still-free
+   variable after the independent input witnesses are settled. For
+   example, a declared result of `Array of T` checked against an expected
+   `Array of Animal` can determine `T = Animal` for a call with no
+   independent `T` evidence. A bare declared result of `T` uses context
+   only for assignability. If the input had already determined `T = Dog`,
+   check the resulting `Array of Dog` against `Array of Animal` and
+   report the invariant mismatch. An empty literal that requires an
+   expected element type can wait for a solved binding. When no progress
+   is possible, request an annotation for a known context-dependent cycle
+   or keep the call `Unknown` for unfinished source evidence.
+4. With a fixed substitution, check ordinary argument and result
+   assignability, known callable shapes and declared constraints.
+   A supported conflict gets a diagnostic at the call and relevant
+   argument or binder spans. An unsupported or incomplete lookup remains
+   `Unknown` and blocks final selection if relevant. Report an unresolved
+   variable with the smallest applicable annotation site. Numeric literal
+   defaulting and conversions have dedicated rules. The first scalar
+   witnesses use explicit `Int32` width and `Bool`.
+
+There is no fallback search for a common ancestor, union or numeric
+conversion when bare inputs disagree. Use exact structural unification
+with an occurs check for type equations such as `T = Array(T)`.
+Run dependent checks on a deterministic, bounded worklist. Budget
+constraint steps, term depth and candidate attempts. A relevant pending
+check or a budget stop cannot authorize a specialization. Provide one
+stable diagnostic for the first failing obligation in canonical order.
+
+Resolve a call against the complete visible candidates before checking the
+selected body. Keep candidate lookup and its macro and visibility barriers
+on the owning snapshot. A single proven eligible candidate permits the
+first implementation slice. An unsupported competitor, unresolved macro,
+or overlapping viable candidates must remain visible in the outcome.
+Body failure refuses the selected call. Any later overload ranking needs
+a separate contract and paired competing witnesses.
+
+## Containers, unions and Object
+
+An explicit `Array of Animal` has a fixed element type. In
+`append(animals, Dog.new)`, the invariant application determines
+`T = Animal` and the `Dog` argument passes assignability if it is a subtype.
+The `append` signature is `def append(items: Array of type T, item: T)`.
+Passing a mutable `Array of Dog` as `Array of Animal` would let an alias
+insert a `Cat` into the dog array and is refused. Read-only covariance needs
+its own mutation and capability contract.
+
+Contextual literals may check against a known element type. A homogeneous
+literal can fix its own element type. A literal such as `[Dog.new, Cat.new]`
+inferring a closed union is a separate proposed literal rule. It needs a
+canonical member set and representation. Following construction, `push`
+checks against the fixed element type. Mutation cannot widen it.
+`Array of Object` expresses an explicit heterogeneous container, including
+value kinds in the proposal. Boxing, copy and drop, layout, and dispatch
+for open `Object` follow separate runtime contracts. A known finite union
+can support static branch refinement before any open dispatch is admitted.
+
+## Demand, recursion and completed identities
+
+After selection, reserve a provisional instance for the exact declaration,
+solved substitution, checked receiver and argument context, and applicable
+body options. Check the demanded body and its result against that binding
+before publishing typed IR or handing the instance to native lowering.
+Reuse completed specializations only where the
+[semantic identity and publication rules](SEMANTIC_SDD.md#publication-invalidation-and-handoff)
+permit it. In particular, a request-local variable, provisional method key,
+or bare source node reference cannot authorize shared or persistent reuse.
+
+The first slice refuses reachable recursive instances. A later same-instance
+recursive group can reserve one identity and solve a bounded dependency
+cycle if its result contracts and typed facts are available. A growing
+sequence such as `grow(T) -> grow(Array(T))` needs a separate
+specialization-count and depth guard, even with a declared result type.
+Report a bounded failure rather than emitting an incomplete artifact.
+Layout, passing mode, allocation and reclamation are downstream
+obligations of the [layout](LAYOUT_ABI_SDD.md) and [memory](MEMORY_SDD.md)
+frontiers.
+
+## Falsifiers
+
+Typed HIR fixtures may exercise rules before the source spelling or represented
+type has an executable lowering. Every fixture records the layer it proves.
+Claims about execution additionally require the normal product compilation path.
+
+| Probe | Required observation |
+|---|---|
+| Scalar identity at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies when specialization is enabled. The repeated `Int32` call reuses its instance in the same sealed graph. |
+| `same(1_i32, true)` and its reversed restriction traversal | One repeated-variable conflict. No substituted instance or artifact. An expected bare result does not change eligibility. |
+| Bare `same(dog, cat)` under an expected `Animal`; `same(dog, dog)` under the same expectation | The mixed inputs conflict. The two dogs determine `Dog`, which is assignable to `Animal`. |
+| `pack(dog, cat)` with two bare `T` operands and declared result `Array of T`, under an expected `Array of Animal`; repeat with two dogs | The mixed inputs conflict before result context can bind `T`. The uniform inputs fix `T = Dog` and the result assignment fails on invariance. |
+| `append(animals, dog)` with either constraint traversal order; a deferred producing expression for `animals` | Each complete view determines `Animal` from the array. No early `Dog` or mismatch result is published while relevant source evidence is pending. |
+| Nested `Array(Array(T))` matched against a typed array; a differing inner constructor or mutable alias | Ordered structural equalities solve the nested formal. Constructor mismatch and the unsafe dog-array alias are refused. |
+| `same([], [1_i32])` in either solver order; `same([], [])` with declared result `T`; an unbound `T` in a declared result `Array of T` with an invariant expected array | The known literal can type the first empty input. The two empty inputs need an annotation even if `T` has an expected assignability bound. The invariant expected array can bind `T` in the third case. |
+| Callback result depends on a known parameter type; repeat with a callback input and result both depending on the same unresolved formal | The first lambda can determine a distinct `Result`. The cyclic dependency needs an explicit type. |
+| A second candidate with a different binding, an unresolved competitor, and a selected wrong-result body | Candidate-local bindings cannot leak. Ambiguity or relevant unknowns refuse. A body error leaves the selected declaration identifiable and produces no artifact. |
+| Duplicate binder, unknown bare name, callback binder, and output-only binder | Diagnostics identify the malformed occurrence. The callback binder appears in the normalized ordered signature and is visible in the result restriction. |
+| `where T is Comparable` with a matching type, a type that merely has a same-named method, and a body using an undeclared extra operation | Nominal conformance is required. The body cannot strengthen the declared contract implicitly. |
+| `T = Array(T)`, a same-key recursive call, and successively larger specializations | The type equation fails the occurs check. The first lane refuses recursion. A future recursive lane treats a repeated instance as one dependency and growing keys as a bounded failure. |
+
+Stop admission on traversal-dependent outcomes, leaked candidate bindings,
+implicit widening, unknown-to-complete promotion, or publication after a
+failed body check. Each future implementation slice owns an executable
+counterexample and a rollback in the [plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md).

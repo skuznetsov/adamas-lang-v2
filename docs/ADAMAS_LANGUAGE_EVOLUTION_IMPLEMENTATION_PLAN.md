@@ -1,0 +1,325 @@
+# Adamas Language Evolution Implementation Plan
+
+**Status.** PROPOSED. Each slice below advances a narrow boundary of the
+[language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
+[local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
+The Crystal compatibility and bootstrap ladder remains the active baseline.
+
+## Order and acceptance
+
+| Work | First runnable move | Dependency for the next move |
+|---|---|---|
+| Simplified generics | G1 can start on typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| English syntax with Crystal coexistence | P1 qualifies opt-in and isolation. | P2 proves scalar `in` end to end. P3 proves base selector semantics before its Adamas forms. |
+| Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
+| Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
+| Systems programming | Keep the hosted C ABI witness defined. | The ARM64 kernel work resumes separately from its parked worktree. |
+
+P1 and G1 can proceed independently. P2 is the first small user-facing
+syntax and execution slice. G3 can start from G1's typed facts. G4 extends
+G3 and needs G2 for its source spelling. G5 follows the explicit signature
+path. Full stdlib closure and bootstrapping retain their dedicated gates. Use S0-readable Crystal throughout the compiler sources.
+
+**Risk and rollback.** The edits below are CAUTION changes to language,
+semantic or validity boundaries. Land one verified slice per commit on an
+isolated branch, with fixtures and the scoped SDD update. Disable the
+experimental route if its protection fails. Revert its slice together with
+any dependent admission. For disk reuse, disable reads and rebuild from
+captured inputs. Refresh the corresponding baseline if the pin, active
+production files, profile, target, test or native manifest changes.
+
+**Commands.** Use the pinned Crystal 1.21.1 binary and a private scratch area.
+Set `pin` and `scratch` below to their absolute paths, with `scratch` an
+existing external directory. Future spec files are identified as new at
+their steps. Existing baseline invocations are listed separately.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/semantic/project_hir_type_unifier_spec.cr \
+  spec/semantic/project_callable_candidate_catalog_spec.cr \
+  spec/semantic/project_callable_batch_session_spec.cr \
+  spec/semantic/project_hir/project_hir_typed_body_checker_spec.cr \
+  spec/frontend/generic_type_syntax_spec.cr \
+  spec/frontend/compile_session_parser_port_spec.cr
+
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend/is_a_predicate_spec.cr:345
+
+python3 scripts/run_whole_ast_differential.py --crystal "$pin" --temp-root "$scratch"
+```
+
+On source `bd4fb44`, the first spec group passed 27 examples. The separate
+`:345` test passed and reproduced the single-selector refusal. Refresh
+these checks before changing semantic or source admission. For shared
+grammar changes freeze and rerun the whole-AST comparison with extensions
+disabled. Record its exact supported, unsupported and refused rows.
+Apply the relevant [source-closure gate](BOOTSTRAP_SDD.md#compatibility-versus-bootstrap-evidence)
+when the shared parser or capture route changes. Native checks use the
+[manifested target and linker](../tools/native/toolchain-manifest.json).
+An environment mismatch blocks the execution claim.
+
+For each step reproduce the new failing witness first. Use the same spec
+runner with the listed future and predecessor selectors. Admission requires
+a natural zero exit and the specified parse, typed or runtime result.
+Refusal probes check the diagnostic category and authored span. Native
+refusals also require an empty artifact result. Run `git diff --check` and the pinned formatter on changed Crystal
+paths. Keep AST-only, semantic and native results at their observed scope.
+
+## Opt-in profile and syntax
+
+### P1. Select the profile per source unit
+
+Start with an isolated local `.adm` root and a scalar program shared with
+Crystal. Carry the explicit opt-in from
+[CLI options](../src/adamas_v2/cli/compile_command.cr) through the
+[driver](../bin/adamas-v2.cr) and
+[compile session capture](../src/adamas_v2/compiler/compile_session_unit_capture.cr)
+to the [parser port](../src/adamas_v2/compiler/frontend_single_unit_parser_port.cr).
+Bind the dialect to the captured unit. Treat resolution of a require and
+selection of the target unit's dialect as separate checks. Preserve captured
+revision and arena ownership through each route. Qualify mixed local
+imports in a separate step with explicit resolution and interface rules.
+
+Consumer inventory at `bd4fb44`.
+`rg -n 'FrontendSingleUnitParserPort.new|< SingleUnitParserPort' src bin tools spec -g '*.cr'`
+identifies the driver, the port implementations and callers in specs.
+`rg -n 'CompileCommandOptions|CompileSessionUnitCapture.new|PinnedRequireResolver' src bin spec -g '*.cr'`
+covers option construction, unit capture, and pinned resolution. Exercise
+those paths plus candidate validators before any change to shared
+serialization.
+
+New `spec/frontend/adamas_source_profile_spec.cr` with the existing
+[CLI](../spec/cli/compile_command_spec.cr) and
+[parser-port](../spec/frontend/compile_session_parser_port_spec.cr) specs.
+RED is a missing distinct experimental route with flag on and off. The
+positive parses and compiles one scalar program through that route.
+Repeat on a `.cr` unit and a pinned dependency with opt-in set, and use same
+basename across profiles. Expect base grammar, pinned selection and
+source ownership on those paths. Extension leakage stops P2 and G2.
+
+### P2. Scalar membership
+
+Use the [binary operator tier](../src/adamas_v2/frontend/binary_operator_tier_parser.cr),
+[range parser](../src/adamas_v2/frontend/range_expression_parser.cr)
+and [scalar lowering](../src/adamas_v2/native/scalar_lowering.cr).
+Start with `Int32` half-open constant bounds, then a literal constant
+`Int32` list. Define the shared comparison lowering from one evaluation of
+the left operand. Treat more general membership as guard-only.
+
+New `spec/frontend/adamas_membership_spec.cr` and
+`spec/native/adamas_membership_spec.cr`. RED is the missing opt-in scalar
+`if f() in (1...10)` route. Require `1` inside, `10` and the value below the
+start outside, and a hit and a miss for `[1, 3, 5]`. Inspect typed IR for one
+evaluation of the left side, and require the product executable to return
+the expected branches. Use an executable effect trace when that callable
+profile supports it. Run [range ownership](../spec/frontend/exclusive_index_range_ownership_spec.cr)
+and record extension-off parity for Pin's `case … in` role, including
+existing refusals. Study empty or mixed constant lists,
+custom equality, and precedence with `and` and `or` before widening.
+
+### P3. Selector refinement and the remaining English relations
+
+Use [the existing predicate parser](../src/adamas_v2/frontend/is_a_predicate_parser.cr)
+as the ownership control for a new source-owned selector predicate.
+Separate base `value.responds_to?(:to_s)` syntax, checked finite member
+lookup/refinement, and the Adamas single-name and all-of list forms into
+their own admissions. New `spec/frontend/responds_to_predicate_spec.cr` and
+`spec/semantic/selector_refinement_spec.cr`. The first RED is the documented
+base single-selector refusal. Pair the measured Pin AST with the new parse
+and span. Update that isolated control in
+[is_a_predicate_spec.cr](../spec/frontend/is_a_predicate_spec.cr#L345)
+when the base form is admitted. The next RED uses a closed union with
+both, one, and neither selector, plus a `fly(altitude)` type. Require exact masks in both branches,
+ordinary call-arity rejection, short-circuit tests and loss of narrowing
+after writes or potentially mutating aliases.
+
+Reuse existing Boolean and type-test shapes only where
+short-circuiting, nil/truthiness, precedence and spans agree. Test
+`is not` as both a complete relation and beside Boolean `not`.
+G2 covers type applications. For type `or` and `and`, `extends` and
+`implements`, first compare ambiguous expression/type contexts and use one
+inheritance/contract fixture per spelling. Open `Object`, structural `where`
+and `obj?.fly` wait for separately checked callable signatures and
+representation. Define the absence result and propagation of exceptions
+and legitimate `nil` results before admitting conditional calls.
+
+## Simplified generics
+
+Source inventory at `bd4fb44`.
+`rg -n 'ProjectHirTypeUnifier|ProjectHirFormalApplicable' src -g '*.cr'`
+identifies the matcher, [batch semantic selection](../src/adamas_v2/semantic/project_callable_batch_session.cr),
+and [native call-graph construction](../src/adamas_v2/native/project_native_call_graph_builder.cr).
+The [typed-call data](../src/adamas_v2/semantic/project_hir/project_hir_typed_call_types.cr)
+and [body checker](../src/adamas_v2/semantic/project_hir/project_hir_typed_body_checker.cr)
+supply separate applicability, binding, and body contracts.
+The current scalar path must still reconcile macro and visibility evidence
+before emission. A new semantic-only route can share its authenticated
+inputs while publishing its own explicitly scoped result. The existing
+primitive-instance memo is confined to one captured native graph build. A
+specialization with general type, callable, closure or profile context
+uses the [semantic identity model](SEMANTIC_SDD.md#identity-model).
+
+### G1. Solve a local scalar call in the cold lane
+
+Start in the matcher and typed-call data. Give one exact root/free candidate
+a fresh binding environment and typed argument obligations. Keep the
+existing `.cr` applicability interface and native selection in service.
+In new `spec/semantic/adamas_local_generic_inference_spec.cr`, construct a
+source-owned repeated-formal call with one checked scalar input and one
+pending typed input. RED is the missing pending/resume boundary. Finish it
+with either a matching actual or a conflicting `Bool` actual. Require a
+single solved substitution or a repeat-variable diagnostic at the correct
+argument. Run both completion orders. Repeat a second invocation with the
+roles reversed; variables belong to the call under test. An unsupported or
+foreign fact at the pending slot must refuse completion.
+
+Keep the baseline matcher/batch/body specs green. Before connecting
+an executable route, run [native generic controls](../spec/native/native_generic_free_function_spec.cr)
+and [call-graph controls](../spec/native/project_native_call_graph_program_spec.cr).
+The expected signals are Int32/Bool specialization, matching output,
+refusal for repeated mismatches, surviving competitors and pinned macros,
+and no artifact for a wrong-result body. Record whether the test observes
+a substitution, a checked instance, or the resulting executable.
+
+### G2. Qualify the explicit Adamas binder
+
+After P1 and G1, use [the definition parser](../src/adamas_v2/frontend/definition_parameter_parser.cr),
+[the type parser](../src/adamas_v2/frontend/type_parser.cr), and the
+[tree validator](../src/adamas_v2/frontend/syntax_tree_validator.cr).
+First map `def identity(value: type T) -> T` to the same ordered formal
+shape as the scalar contract. Test the Adamas source through the product
+route as soon as the checked scalar boundary is available. Prove author
+spans for the formals and result, and diagnose use before binding, typo,
+duplicate and result-only binder. Preserve Crystal's `forall` projection.
+
+Then qualify `Array of type Item`, the callback binder, and familiar
+`Array(Item)` in accepted type positions. New
+`spec/frontend/adamas_generic_binder_spec.cr` and
+`spec/native/adamas_generic_scalar_spec.cr`. Pair nested applications with
+existing [generic type syntax](../spec/frontend/generic_type_syntax_spec.cr)
+and [typed Array suffix](../spec/frontend/empty_typed_array_spec.cr) controls.
+Use `Stack of Int32.new` as a refusal or precedence fixture until its
+single interpretation is specified. Update every affected AST projection,
+V4/V5 route guard and source-owner validator before widening the shared schema.
+
+### G3. Bind invariant applications and check subtyping
+
+Extend the same solver with canonical constructor identity and explicit
+variance only after the scalar closure is sound. Add typed HIR cases in
+`spec/semantic/adamas_local_generic_inference_spec.cr` for nested
+`Array(Array(T))`, and `append(animals, dog)` where the receiver or invariant
+argument supplies `Animal`. Run the evidence collector forwards and
+backwards, including the case where the array-producing expression is
+initially unresolved. Require `T = Animal` on each complete view. Require
+a mismatch for bare `same(dog, cat)` even with an expected bare `Animal`
+result. Reject the mutable dog-array alias and a later wrong-typed push
+without changing its established element type. Qualify runtime container
+layout and ownership separately before claiming executable support.
+
+### G4. Add bounded context and nominal constraints
+
+First add an empty literal with a known element type alongside an
+unconstrained empty literal. Compare a bare declared result `T` with an
+invariant result application whose expected type can supply equality for
+an unbound formal. Confirm the invariant result context preserves a
+mixed-input conflict. Then add a callback typed from a known input and
+whose result supplies a still-unbound formal. Follow with a nominal
+`where T is Comparable` witness. Reuse the G3 semantic focus and add new
+`spec/semantic/adamas_generic_constraints_spec.cr`. Require an annotation
+at the unresolved literal, stable ordered bindings for the callback and
+nominal identity for the constraint. Complete the callback and input
+obligations in both orders. Compare the recorded source and type
+dependencies as well as the result. Include an untyped callback cycle and
+a type that provides the method under another contract. Test a public
+generic body whose hidden requirement only looks valid for a richer
+concrete type. Leave structural requirements and open dispatch at their
+[guard boundary](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#three-ways-to-express-a-generic-signature).
+
+### G5. Generalize the narrow private declaration
+
+Add source-backed declaration inference for the private one-parameter
+forwarding body. Use new `spec/semantic/adamas_private_generic_signature_spec.cr`.
+RED is an absent reusable `T -> T` signature through the inference path.
+Adding or editing a caller may change the demanded instance set while the
+normalized declaration signature remains byte-for-byte equal. Add a body
+using an unstated operation and one constraining the forwarded value.
+Require an annotation at the declaration. First keep recursive specialization
+refused. Any later recursion slice must separate repeated-instance
+cycles, cyclic type terms, and ever-growing specializations, exercising
+each against the work budget.
+
+## Iteration and additional language candidates
+
+| Order and owner | Discriminating probe and failure boundary |
+|---|---|
+| Typed iteration, then eager builders. Start with the [expression parser](../src/adamas_v2/frontend/expression_parser.cr), the [array parser](../src/adamas_v2/frontend/nonempty_array_literal_parser.cr), the [hash parser](../src/adamas_v2/frontend/nonempty_hash_literal_parser.cr), and the collection runtime. New `spec/native/adamas_comprehension_spec.cr` once ownership and iteration are available. | One loop/filter clause before nesting. Record order of read, predicate, element/key/value body and insertion. Specify duplicate-key policy and empty result types first. An explicit loop with equal trace and result is the control. |
+| Lazy generators after typed iteration, using [memory and lifetime contracts](MEMORY_SDD.md). New `spec/native/adamas_lazy_generator_spec.cr` when a pull iterator and its cleanup model are available. | Separate creation, pull, exhaustion and close. Consume one output and close early. Later bodies stay unexecuted, captures stay valid through the pull, and release happens once. Suspend across a borrowed value only after its lifetime is proved. |
+| Constructors, grouped fields, `Self` and expression bodies. Begin at [nominal members](../src/adamas_v2/frontend/nominal_member_parser.cr) and [definitions](../src/adamas_v2/frontend/definition_grammar_parser.cr). | First compare the smallest proposed form with explicit initialization. Test shadowing, initialization order, and static versus instance context before combining spellings. |
+| UFCS and extension methods. Begin at [typed call binding](../src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr) after candidate lookup/ranking has a contract. | A real member and an in-scope free function both match. Require the specified precedence or ambiguity and guard against change from an unrelated import. |
+| ADTs, destructuring and exhaustive `match`. Start with [case ownership](../src/adamas_v2/frontend/case_parser.cr) and finite-union semantics. | Reject a missing closed variant and keep an explicit fallback when the hierarchy is open. Test scope and shadowing of bound names. |
+| Contextual constructors, short lambdas, pipelines and tooling follow G4 or typed iteration as relevant. | Compare ambiguous targets and lambda captures. Compare fused and explicit evaluation order including effects and exceptions. Measure human review tasks, source density and agent task outcomes separately. IDE evidence needs the same snapshot freshness as the compiler. |
+
+## Incremental correctness, then performance
+
+1. **Start with exact-input reuse.** After G1 and one sealed checked
+   specialization, store validated immutable parse or typed records under
+   versioned identities. Use the [capture ledger](../src/adamas_v2/compiler/compile_session_unit_capture.cr)
+   and [source identity](../src/adamas_v2/frontend/source_revision.cr) to
+   authenticate current inputs. Separate parse, declaration-interface,
+   selected-call/body, and lowering dependencies. A per-file store is a
+   physical partition. A fact is reusable when its own input and dependency
+   closure is valid. Keys include compiler and schema, language profile,
+   captured source and resolution inputs, pin/stdlib, target, options, and
+   captured macro/environment effects as relevant. Rehydrate into the
+   current arena and verify stable identities and current spans. Persist
+   only complete immutable records from a sealed view. Publish atomically.
+
+   New `spec/compiler/incremental_semantic_reuse_spec.cr`. RED is the
+   absence of one validated exact-input reuse across independent runs.
+   Require identical normalized facts, diagnostics and execution for the
+   observed closure. Toggle profile and target, recapture identical bytes
+   under another owner, corrupt one record, and interrupt a writer.
+   Validation must fail safely and recompute from current inputs.
+2. **Expand to transitive edit reuse.** Use a three-unit
+   `lib -> adapter -> main` chain. Retain a valid explicit interface fact
+   across an implementation-only edit. Recheck any caller or artifact
+   depending on the body or inline code. A private inferred interface
+   depends on the body that justified it. Change an identity body to
+   `value + value` and require callers to be checked again. Then add or
+   change an overload, selector, nominal conformance for a `where`
+   constraint, or previously missing import with consumer bytes unchanged.
+   Require propagation through the dependent demand graph. Record namespace
+   candidate sets, selected and rejected candidates, misses, conformance
+   evidence, require order and winners, and macro admission.
+   Bump the owning scope conservatively for dependencies the collector
+   cannot prove. The [semantic SDD](SEMANTIC_SDD.md#publication-invalidation-and-handoff)
+   owns invalidation and publication.
+
+   Compare clean and warm diagnostics, checked type and layout facts, typed
+   IR and executable output at the layer under test. Include the
+   [8-to-16-byte imported generic layout pressure](LAYOUT_ABI_SDD.md#falsifiers-and-first-representation-pressure),
+   an invalid intermediate edit and repair, reverse traversal, and a newer
+   project generation racing a stale worker. Reuse with foreign ownership,
+   mixed revisions, incomplete inputs or stale output blocks admission.
+3. **Measure on the closed scope.** Before enabling reuse by default,
+   use paired identical targets, edit sequences and workload sizes with a
+   frozen baseline. Record clean and warm latency distributions, p50/p95
+   edit latency, peak compiler RSS, disk usage and number of recomputed
+   facts. Measure no-edit, private-edit and interface-edit cases. Evaluate
+   whether reduced recomputation and eviction reduce actual latency and RSS.
+   Cache speed and memory gains remain hypotheses until measured.
+
+## Systems witnesses
+
+Use the [layout and call ABI SDD](LAYOUT_ABI_SDD.md#call-abi-and-ownership-handoff)
+and [memory SDD](MEMORY_SDD.md) for the future hosted `frame.adm` witness.
+Start with a fixed-layout frame decoded from caller-owned bytes through
+the C ABI. Build the C harness independently with the manifested Clang
+toolchain and observe field values, invalid input status and layout.
+Extend only after that gate to short reads and exactly-once cleanup on early
+return and failure, with allocator/runtime requirements stated.
+
+The freestanding ARM64 experiment stays parked at `776d21f9` on
+`codex/freestanding-boot`. Its separate `docs/FREESTANDING_KERNEL_SDD.md`
+owns the resumed timer-interrupt and `wfi` wake witness, then physical page
+allocation. Keep this plan usable without enabling a freestanding backend.

@@ -147,7 +147,12 @@ The source-revision/span/node-owner foundation used the recorded development-hos
 
 ## Next documentation references
 
-The proposed opt-in `.adm` profile, local inference, and disk-backed semantic reuse have their integration gates in the [Adamas Language Evolution Frontier SDD](ADAMAS_LANGUAGE_EVOLUTION_SDD.md).
+The proposed opt-in `.adm` profile and disk-backed reuse are in the
+[Adamas Language Evolution Frontier SDD](ADAMAS_LANGUAGE_EVOLUTION_SDD.md).
+The [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md)
+defines the language and solver proposal. The
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
+lists ordered gates and scoped rollback for the design slices.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 
