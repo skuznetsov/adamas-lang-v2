@@ -47,6 +47,23 @@ enabled. The [bootstrap SDD](BOOTSTRAP_SDD.md#compatibility-versus-bootstrap-evi
 owns the base-language and stdlib gate. Compiler sources must remain readable
 by `S0` until a separate stage-zero-readable path passes its gate.
 
+### Canonical formatting
+
+The first `.adm` formatter should normalize spellings with the same
+meaning in the same grammar position. Prefer `of` for the outer Array
+application in admitted G2 input restrictions and parentheses inside it.
+For example, normalize `Array(Array(type Item))` to
+`Array of Array(type Item)`, preserving the declaration of `Item`. Apply
+the same rule to references to an already bound formal. Ordinary parameter
+and result types still use `Array(...)` where the word form is unavailable.
+Prefer `and` and `or` for parsed Boolean operator nodes. Names and calls
+keep their roles.
+
+Qualify each rewrite by reparsing in the same profile. Preserve grouping,
+binding, block attachment and comments, and require byte-for-byte idempotence.
+Compare effect traces where a rewrite can affect evaluation order.
+[Formatter gates](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#canonical-formatting).
+
 ### Modules and mixed-profile calls
 
 Start future mixed imports from `.adm` to `.cr` with an explicit, concrete,
@@ -151,6 +168,19 @@ alternatives. Native short-circuit execution and frozen wire admission
 require separate gates. Word negation, compound assignments, and type
 conjunction or disjunction require their own grammar decisions. See the
 [verification and refresh conditions](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
+
+### Definition result type boundary
+
+In opted-in `.adm`, a separated `or` immediately after a definition's
+result type on the same line is a syntax error. The diagnostic points
+at `or` and directs the author to `|` for a type union or a statement separator
+for a call in the body. Separation uses the same byte boundary as word
+logic. A newline or semicolon before the call opens the body. Adjacent
+`or(...)` retains its call form where the underlying grammar admits it.
+The rule applies to colon annotations and the admitted G2 result arrow.
+The Crystal profile keeps its existing definition grammar. Word type
+unions require a separate grammar decision.
+[Result boundary checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#definition-result-type-boundary).
 
 ## Syntax and refinement candidates
 
@@ -401,7 +431,12 @@ the [semantic](SEMANTIC_SDD.md), [memory](MEMORY_SDD.md) and
 Use clean compilation as the correctness reference. A per-file store can
 hold immutable declaration and typed-specialization records, each with
 its own dependency set. Key reuse by schema, compiler, language profile,
-options, target, relevant source revisions, and resolved input identities.
+the owning module's source-semantics edition where applicable, options,
+target, relevant source revisions, and resolved input identities. Encode
+the edition in module semantic identity and cache keys independently of
+the storage schema and compiler build before publishing disk records.
+The two current source profiles select the admitted grammar. Edition
+selection is a future boundary.
 Validate imported interfaces, overload candidate sets, failed lookups,
 selector availability, layout and macro inputs that contributed to the
 fact. A file digest identifies input bytes. The dependency record
@@ -422,6 +457,32 @@ proposes an imported generic layout change from 8 to 16 bytes as a pressure test
 Measure edit latency and peak compiler RSS on pinned cold and warm workloads
 once they agree on correctness.
 
+## Typed failure and propagation
+
+The proposed fallible function has a success type and a distinct typed error
+channel. Both outcomes remain distinguishable when the payload types
+coincide. For example, `first` specialized with `T = NotFound` can return a
+found element of that type or report an absent element. Keep the same
+distinction between an item with value `nil`, exhaustion, and error in
+the [pull protocol](#pull-iteration-and-resource-lifetime).
+
+`fails FrameError` is a candidate signature clause. Success uses an
+ordinary result expression. Propagation evaluates its operand once,
+yields the success payload or returns the compatible error from the
+enclosing function, and runs its established scope cleanup once. Start
+with the same declared error type at each propagation site. At the C
+boundary map expected failures to the declared status and prove the
+export cannot unwind.
+
+The candidate `try expr` reserves a bare, spaced call form only in `.adm`.
+`try(expr)` and receiver calls such as `value.try { ... }` keep their
+ordinary meanings. Pinned Crystal 1.21.1 ran all three call forms with
+the expected values. The adjacent parentheses provide a migration for
+an existing unqualified `try` call. Define operand grouping and line
+boundaries before admitting the prefix. Failure construction spelling
+is open. In the pin, the Spec DSL already has a `fail` method.
+[Hosted failure tests](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#systems-witnesses).
+
 ## Additional design candidates
 
 | Candidate | Evidence needed before adoption |
@@ -430,7 +491,12 @@ once they agree on correctness.
 | UFCS and extension methods | Pin precedence and diagnostics when both a real member and an in-scope free function match. |
 | Algebraic data types, destructuring and exhaustive `match` | Reject an omitted variant of a closed type. Preserve ordinary inheritance and open hierarchy semantics. |
 | Contextual construction, short lambdas and pipelines | Check for ambiguous conversions and capture behavior. A fused pipeline needs the same observation order, results and exceptions as the explicit pipeline. |
-| Density and tooling | Compare useful code examples for human readability, source tokens and verified changes across relevant models. Expose inferred types, ownership and allocation decisions through tooling when those facts exist. |
+| Declared wire layout and nominal byte units | Start with byte reads and checked offsets in `frame.adm`. Qualify a layout declaration against those reads with explicit endianness, field widths, alignment and truncation. Qualify distinct offset and count types by rejecting their interchange. |
+| Ownership across calls | Propose explicit borrow and transfer contracts at public and FFI boundaries after the shadow analysis. Track mutation and retention independently. Infer within a checked body where coverage suffices. See the [memory experiment](MEMORY_SDD.md#first-bounded-memory-slice). |
+| Thread publication | Distinguish a transferable or immutable value from shared mutable state. Require a synchronization or exclusivity contract for shared mutation independently of reference counting. |
+| Declarative generation | Exercise built-in declarations and bounded derives for getters, initialization and serialization before considering new `.adm` macros. Check generated signatures, source origins and dependencies when the input or generator changes. |
+| Contracts and documentation examples | Compare a contract's success and failure in debug and release. Run executable examples through the same checked entry point as ordinary source. |
+| Density and tooling | Compare matched `.cr` and `.adm` tasks for review time, verified changes, tokens, first-build success and corrected defects. Expose inferred types, ownership and allocation decisions through tooling when those facts exist. |
 
 ## Integration gates
 

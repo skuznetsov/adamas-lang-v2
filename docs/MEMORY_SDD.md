@@ -69,6 +69,15 @@ Observability is another typed, per-operation summary, not a generic dependency 
 
 ## Independent plan axes and safety contracts
 
+The freestanding handler experiment needs separate facts for dynamic
+allocation and unwinding. Check each required absence over the reachable
+call graph, including cleanup, indirect targets and runtime calls.
+For a handler under a proposed `no alloc` or `no raise` contract, refuse
+at an external call whose relevant effect is unknown. Typed failure
+returned through an ordinary result path can coexist with a proven
+no-unwind contract. A future check needs a closed positive call graph,
+a transitive forbidden effect and a foreign call without effect evidence.
+
 1. **Placement and lifetime:** Stack, slab region, heap, and externally supplied storage select where bytes reside; lifetime names the scope, region, reference manager, collector, or foreign owner that keeps them valid. Stack storage is scope-bound and ends at scope exit; it has no individual ARC release, so a stack object cannot receive an ARC/AtomicARC decrement. Slab storage is region-bound and is reclaimed at region end unless an explicitly modeled suballocator says otherwise. A region may also own child references that need drops, roots, or foreign releases before the region storage expires; those child cleanups do not change the region's storage-reclamation rule. Heap placement alone says nothing about lifetime or reclamation. An external buffer/object requires its foreign-owner contract. Stack or slab placement requires complete non-escape evidence for the selected scope/region; unknown escape cannot select either.
 2. **Ownership operations:** Borrow, own/retain, copy, move, drop, and cleanup describe value transfer and lifetime obligations. Plans cover normal return, early return, exception/unwind, and callback boundaries. Internal cleanup/drop is not user `Reference#finalize`, and it cannot silently create RAII semantics.
 3. **Reclamation:** ARC, atomic ARC, and GC describe reclamation mechanisms. Atomic ARC can protect a reference count across publication; it does not synchronize mutable object contents or prove race freedom. Non-atomic ARC requires a confinement/publication guarantee. Ordinary ARC cycles can leak; adding an atomic count does not solve cycles.
@@ -96,6 +105,13 @@ Plan publication is after all facts required by that plan are complete for its c
 ## First bounded memory slice
 
 **Proposed first experiment: shadow-only facts, no allocator switch.** On a small pinned-target program after semantic identities and layout facts exist, analyze two otherwise equivalent objects: one proven local and non-escaping; one returned or captured by a closure; then add an unknown FFI-retention call and a thread-published reference. Emit a test-only structured report of `Known/Unknown` effect, escape, ownership, scan/root obligations, evidence, and dependency keys. Keep generated allocation/reclamation behavior identical to the pinned baseline. Compare cold recomputation with a warm snapshot and reverse analysis scheduling. The slice is complete only if unknown/unsupported cases remain explicitly unknown and the fact dependency changes on edits; it makes no stack/slab/ARC/GC performance claim.
+
+Use those facts to qualify a later explicit ownership contract at public
+and foreign calls, with inference inside the checked body. Compare a
+call that borrows bytes for the duration of the call with one that takes
+ownership. Exercise a use after transfer and an attempted retention of
+the borrowed bytes. Track mutation permission independently of transfer.
+Reuse the checked contract in caller dependencies and ABI validation.
 
 | Future falsifier | Required signal |
 |---|---|

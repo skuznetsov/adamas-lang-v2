@@ -177,6 +177,16 @@ Run dependent checks on a deterministic, bounded worklist. Budget
 constraint steps, term depth and candidate attempts. A relevant pending
 check or a budget stop cannot authorize a specialization. Provide one
 stable diagnostic for the first failing obligation in canonical order.
+For G3, retain the fact that fixed the formal and the later failing
+obligation as structured evidence. In `append(dogs, animal)`, the
+invariant `Array(Dog)` argument fixes `T = Dog`. The separate argument
+of type `Animal` fails the subtype check against `Dog`. Record the
+formal, normalized types, reason and both authored argument spans.
+Render the human diagnostic and machine-readable explanation from those
+facts. Reverse evidence traversal and require the same complete result.
+An editor fix-it must identify its captured revision and exact edit span.
+Test that applying it to the same revision resolves the diagnosed
+obligation or exposes the next genuine error.
 Bound optional diagnostic recovery separately from type inference. Recovery
 proposals carry authored spans and have no authority over the checked type
 or call result. Exercise a valid overloaded expression and a nearby invalid
@@ -189,6 +199,10 @@ first implementation slice. An unsupported competitor, unresolved macro,
 or overlapping viable candidates must remain visible in the outcome.
 Body failure refuses the selected call. Any later overload ranking needs
 a separate contract and paired competing witnesses.
+Consider an opt-in explanation of a changed overload selection once
+old and new selections can be compared with their resolved inputs and
+candidate sets. Use an import edit with identical consumer bytes as the
+falsifier. Require the current result to agree with a clean check.
 
 ## Containers, unions and Object
 
@@ -337,6 +351,7 @@ Claims about execution additionally require the normal product compilation path.
 | Bare `same(dog, cat)` under an expected `Animal`; `same(dog, dog)` under the same expectation | The mixed inputs conflict. The two dogs determine `Dog`, which is assignable to `Animal`. |
 | `pack(dog, cat)` with two bare `T` operands and declared result `Array of T`, under an expected `Array of Animal`; repeat with two dogs | The mixed inputs conflict before result context can bind `T`. The uniform inputs fix `T = Dog` and the result assignment fails on invariance. |
 | `append(animals, dog)` with either constraint traversal order; a deferred producing expression for `animals` | Each complete view determines `Animal` from the array. No early `Dog` or mismatch result is published while relevant source evidence is pending. |
+| `append(dogs, animal)` under both evidence traversal orders | The structured refusal records `T = Dog` from the invariant array and `Animal` failing the resulting subtype check, with the same two source spans in both orders. |
 | Nested `Array(Array(T))` matched against a typed array; a differing inner constructor or mutable alias | Ordered structural equalities solve the nested formal. Constructor mismatch and the unsafe dog-array alias are refused. |
 | `same([], [1_i32])` in either solver order; `same([], [])` with declared result `T`; an unbound `T` in a declared result `Array of T` with an invariant expected array | The known literal can type the first empty input. The two empty inputs need an annotation even if `T` has an expected assignability bound. The invariant expected array can bind `T` in the third case. |
 | In `relay(x: type T) -> T`, `same(x, x)` and `same(x, 1_i32)` with only an `Int32` caller | The first call binds the inner formal to the outer rigid one. The second conflicts in the declaration body before specialization. |

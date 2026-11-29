@@ -27,6 +27,11 @@ syntax and execution slice. G3 can start from G1's typed facts. G4 extends
 G3 and needs G2 for its source spelling. G5 follows the explicit signature
 path. Full stdlib closure and bootstrapping retain their dedicated gates. Use S0-readable Crystal throughout the compiler sources.
 
+The next language work starts with the `.adm` result annotation guard,
+then G3 invariant matching and its diagnostic, then the hosted
+`frame.adm` witness. Keep typed failure and formatter admission on
+their own gates.
+
 **Risk and rollback.** The edits below are CAUTION changes to language,
 semantic or validity boundaries. Land one verified slice per commit on an
 isolated branch, with fixtures and the scoped SDD update. Disable the
@@ -63,7 +68,10 @@ disabled. Record its exact supported, unsupported and refused rows.
 Apply the relevant [source-closure gate](BOOTSTRAP_SDD.md#compatibility-versus-bootstrap-evidence)
 when the shared parser or capture route changes. Native checks use the
 [manifested target and linker](../tools/native/toolchain-manifest.json).
-An environment mismatch blocks the execution claim.
+For direct CLI runs, pass a verified host-local manifest through
+`--toolchain-manifest`. Reuse it while the SDK and tool bindings verify.
+Record the resolved linker identity as well as the shim. Refresh a stale
+binding against the intended tool before claiming native execution.
 
 For each step reproduce the new failing witness first. Use the same spec
 runner with the listed future and predecessor selectors. Admission requires
@@ -535,6 +543,31 @@ word separation, command ownership, source indexing, or Boolean selector
 flow. Refresh the consumer probes when native lowering or wire admission
 changes.
 
+#### Definition result type boundary
+
+In the shared definition header, reject a separated word `or` immediately
+after a result type on the same line in opted-in `.adm`. A source such as
+`def classify(value : Int32) : Int32 or Bool` can silently parse the second
+part as the first method-body call. Point the diagnostic at `or`. Use
+the existing word separator and source-line rules. Apply the same check
+to an admitted G2 result arrow. Revert the guard commit to restore the
+previous header behavior.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend/adamas_result_type_boundary_spec.cr \
+  spec/frontend/adamas_word_logic_spec.cr spec/frontend/adamas_generic_binder_spec.cr \
+  spec/frontend/generic_type_syntax_spec.cr
+python3 scripts/run_whole_ast_differential.py --crystal "$pin" --temp-root "$scratch"
+```
+
+Require refusal at the word in `.adm` and the existing call shape in the
+Crystal profile. Cover the `|` annotation, newline and semicolon body
+separators, and the adjacent call spelling. Compare whole-AST fixture
+outcomes and streams and the parse-only compiler census to the G2
+baseline. Refresh when definition or type grammar, the source profile,
+word separation, or the pin changes.
+
 #### Remaining English relations
 
 Reuse existing Boolean and type-test shapes only where
@@ -728,6 +761,13 @@ result. Reject the mutable dog-array alias and a later wrong-typed push
 without changing its established element type. Qualify runtime container
 layout and ownership separately before claiming executable support.
 
+The first failure explanation is `append(dogs, animal)`. Record the
+invariant array's equality `T = Dog` and the failed obligation that
+`Animal` be a subtype of `Dog`. Include the normalized types, formal
+identity, reason and two authored argument spans. Compare the structured
+result under both evidence orders and assert the human rendering from the
+same facts. Qualify any later CLI serialization separately.
+
 ### G4. Add bounded context and nominal constraints
 
 First add an empty literal with a known element type alongside an
@@ -800,6 +840,22 @@ calls with blocks, compare block attachment and the effect trace before and
 after. Qualify checked and explicitly wrapping addition at an integer
 limit in both debug and release before widening native integer behavior.
 
+### Canonical formatting
+
+Start with two families of aliases in opted-in `.adm`. For admitted G2
+Array input restrictions, prefer outer `of` and nested parentheses.
+Preserve the binding site of `type Item` and references to the same
+formal. Exercise ordinary parameters and results in their existing
+parenthesized form. For Boolean operator nodes, prefer the word spellings.
+Keep ordinary calls such as `and(false)` in their call role.
+
+Require identical normalized trees and binding facts after the first
+format, and byte-identical output after the second. Use fixtures with
+comments, nested grouping, receiver and implicit calls, and attached
+blocks. Require a refused source to stay refused. Use the Crystal profile
+as a control. Collection-call chains and comprehensions keep their
+respective shapes and evaluation order.
+
 ## Incremental correctness, then performance
 
 1. **Start with exact-input reuse.** After G1 and one sealed checked
@@ -810,8 +866,10 @@ limit in both debug and release before widening native integer behavior.
    selected-call/body, and lowering dependencies. A per-file store is a
    physical partition. A fact is reusable when its own input and dependency
    closure is valid. Keys include compiler and schema, language profile,
+   and the owning module's semantics edition when present, along with
    captured source and resolution inputs, pin/stdlib, target, options, and
-   captured macro/environment effects as relevant. Rehydrate into the
+   captured macro/environment effects as relevant. Give the edition its
+   own field before publishing durable records. Rehydrate into the
    current arena and verify stable identities and current spans. Persist
    only complete immutable records from a sealed view. Publish atomically.
 
@@ -820,6 +878,8 @@ limit in both debug and release before widening native integer behavior.
    Require identical normalized facts, diagnostics and execution for the
    observed closure. Toggle profile and target, recapture identical bytes
    under another owner, corrupt one record, and interrupt a writer.
+   Once two editions exist, compile the same bytes in both and require
+   reuse within an edition and cold checking across the edition boundary.
    Validation must fail safely and recompute from current inputs.
 2. **Expand to transitive edit reuse.** Use a three-unit
    `lib -> adapter -> main` chain. Retain a valid explicit interface fact
@@ -864,16 +924,30 @@ limit in both debug and release before widening native integer behavior.
 ## Systems witnesses
 
 Use the [layout and call ABI SDD](LAYOUT_ABI_SDD.md#call-abi-and-ownership-handoff)
-and [memory SDD](MEMORY_SDD.md) for the future hosted `frame.adm` witness.
-Start with a fixed-layout frame decoded from caller-owned bytes through
-the C ABI. Build the C harness independently with the manifested Clang
-toolchain and observe field values, invalid input status and layout. Keep
-expected decode failures on the C status path and refuse an export whose
-non-unwinding boundary contract cannot be established. When the witness
-decodes a text field, compare ASCII, multibyte UTF-8, and malformed input.
-Keep byte offsets explicit. After the initial gate, extend to short reads and
-an exclusively owned synchronous cursor with explicit allocator and runtime
-requirements. Use the [owned cursor completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
+and [memory SDD](MEMORY_SDD.md) for the hosted `frame.adm` witness after
+the bounded G3 inference gate. Start with a fixed-layout frame decoded
+from caller-owned bytes through the C ABI. Build the C harness independently
+with the manifested Clang toolchain and observe field values, invalid input
+status and layout. Keep expected decode failures on the C status path
+and refuse an export whose non-unwinding boundary contract cannot be
+established. Use a known big-endian vector at an unaligned address, a
+truncated header and a frame claiming 1,500 payload bytes with 10 available.
+Check the offset before subtracting from the input size, and check the
+claimed length before reading. Keep wire layout separate from C layout.
+If the witness admits nominal types for offsets and byte counts, swap
+them in a compile-time negative control. For text fields, compare ASCII,
+multibyte UTF-8, and malformed input.
+
+The initial decoder checks the
+[typed propagation proposal](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
+with two propagation sites in `decode -> read_header -> read_u16_be`.
+Exercise failure originating at each depth. Check the error trace inside
+Adamas as well as the C status. Pair the decoder tests with a success
+payload and an error of the same type.
+
+After that gate, extend to short reads and an exclusively owned
+synchronous cursor with explicit allocator and runtime requirements.
+Use the [owned cursor completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
 and an independent fault injector for read and close in
 `spec/native/adamas_frame_cleanup_spec.cr`. Run success, read failure alone,
 close failure alone, and both failures in debug and release. Cover both
