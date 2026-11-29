@@ -65,6 +65,9 @@ example, normalize `Array(Array(type Item))` to
 the same rule to references to an already bound formal. Ordinary parameter
 and result types still use `Array(...)` where the word form is unavailable.
 
+Use the same outer Array spelling in G3 diagnostic text, such as
+`Array of Dog` and `Array of Array(Dog)`.
+
 Qualify each rewrite by reparsing in the same profile. Preserve grouping,
 binding, block attachment and comments, and require byte-for-byte idempotence.
 Compare effect traces where a rewrite can affect evaluation order.

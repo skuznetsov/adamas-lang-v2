@@ -327,7 +327,18 @@ describe "Adamas invariant generic inference" do
     explanation.binding.span.end_byte.should eq(offset + 11)
     explanation.conflict.span.start_byte.should eq(offset + 13)
     explanation.conflict.span.end_byte.should eq(offset + 19)
-    explanation.message.should eq("Array(Dog) fixes T = Dog because Array is invariant. Animal must be a subtype of Dog.")
+    explanation.message.should eq("Array of Dog fixes T = Dog because Array is invariant. Animal must be a subtype of Dog.")
+  end
+
+  it "uses parentheses for Array applications nested in an explanation type" do
+    source = ADAMAS_INVARIANT_INFERENCE_SOURCE.sub("same(dogs, dogs)", "same(teams, dogs)")
+    fixture = AdamasInvariantInferenceFixture.new("same", AdamasInvariantInferenceFixture.parse_invariant(source))
+    site = fixture.sites.last
+    rejected = fixture.match(site, fixture.facts(site)).as?(AdamasV2::ProjectHirFormalNotApplicable).not_nil!
+    rejected.reason.should eq(AdamasV2::ProjectHirFormalNotApplicableReason::RepeatedTypeVariableMismatch)
+    rejected.explanation.not_nil!.message.should eq(
+      "Array of Array(Animal) fixes T = Array of Array(Animal). Array of Dog must equal Array of Array(Animal)."
+    )
   end
 
   it "checks explicit ancestry even when the invariant parameter follows the bare parameter" do

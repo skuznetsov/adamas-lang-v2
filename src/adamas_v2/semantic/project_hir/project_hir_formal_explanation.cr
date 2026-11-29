@@ -29,14 +29,24 @@ module AdamasV2
     end
 
     def message : String
-      fixed = "#{binding.type_key} fixes #{formal_name} = #{bound_type}"
+      bound_name = diagnostic_type_name(bound_type)
+      conflict_name = diagnostic_type_name(conflict.type_key)
+      fixed = "#{diagnostic_type_name(binding.type_key)} fixes #{formal_name} = #{bound_name}"
       case reason
       when .subtype_constraint_mismatch?
-        "#{fixed} because Array is invariant. #{conflict.type_key} must be a subtype of #{bound_type}."
+        "#{fixed} because Array is invariant. #{conflict_name} must be a subtype of #{bound_name}."
       when .invariant_type_argument_mismatch?
-        "#{fixed}. #{conflict.type_key} disagrees with that invariant binding."
+        "#{fixed}. #{conflict_name} disagrees with that invariant binding."
       else
-        "#{fixed}. #{conflict.type_key} must equal #{bound_type}."
+        "#{fixed}. #{conflict_name} must equal #{bound_name}."
+      end
+    end
+
+    private def diagnostic_type_name(key : ProjectHirTypeKey) : String
+      if key.is_a?(ProjectHirApplicationTypeKey) && key.constructor == ProjectHirBuiltinTypeConstructor::Array
+        "Array of #{key.argument}"
+      else
+        key.to_s
       end
     end
   end
