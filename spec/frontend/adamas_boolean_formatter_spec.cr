@@ -94,6 +94,28 @@ describe AdamasV2::AdamasBooleanFormatter do
     end
   end
 
+  it "keeps symbolic logic exposed in direct and receiver command arguments" do
+    source = "puts a&&b||c\nlogger.puts a || b&&c\n"
+    tree = expect_boolean_format(source, source)
+    commands = tree.resolve(tree.root).children.map { |ref| tree.resolve(ref) }
+    commands.map(&.call_form).should eq([
+      AdamasV2::CallForm::ImplicitArguments, AdamasV2::CallForm::ReceiverCommandArguments,
+    ])
+    commands.each do |command|
+      argument = tree.resolve(command.children.last)
+      argument.kind.or?.should be_true
+      argument.children.any? { |ref| tree.resolve(ref).kind.and? }.should be_true
+    end
+  end
+
+  it "normalizes grouped arguments and assignment values" do
+    source = "puts(a&&b)\nputs a&&(b||c)\ny = a&&b\n"
+    expected = "puts(a and b)\nputs a&&(b or c)\ny = a and b\n"
+    tree = expect_boolean_format(source, expected)
+    _, _, assignment = tree.resolve(tree.root).children.map { |ref| tree.resolve(ref) }
+    tree.resolve(assignment.children.last).kind.and?.should be_true
+  end
+
   it "keeps Crystal and refused Adamas inputs byte-identical" do
     crystal = boolean_format_revision("true&&false")
     result = AdamasV2::AdamasBooleanFormatter.format(crystal, language_profile: AdamasV2::SourceLanguageProfile::Crystal)

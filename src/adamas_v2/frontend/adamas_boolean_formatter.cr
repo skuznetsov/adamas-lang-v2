@@ -1,3 +1,5 @@
+require "set"
+
 module AdamasV2
   # Canonicalizes symbolic Boolean operators in an experimental source revision.
   # Publication requires the candidate to reparse with the same source roles.
@@ -44,8 +46,11 @@ module AdamasV2
       nodes = tree.nodes
       revision = tree.revision
       layout = SyntaxSourceLayout.new(revision, nodes, language_profile: tree.language_profile)
+      exposed = exposed_command_logic(tree, nodes)
       edits = [] of Tuple(Int64, String)
       nodes.each do |node|
+        next if exposed.includes?(node.ref)
+
         case node.kind
         when .and?
           symbol = "&&"
@@ -70,6 +75,35 @@ module AdamasV2
         edits << {start, "#{prefix}#{word}#{suffix}"}
       end
       edits.sort_by!(&.first)
+    end
+
+    private def self.exposed_command_logic(tree : SyntaxTree, nodes : Array(SyntaxNode)) : Set(NodeRef)
+      pending = [] of NodeRef
+      nodes.each do |node|
+        case node.call_form
+        when CallForm::ImplicitArguments
+          pending.concat(node.children)
+        when CallForm::ReceiverCommandArguments
+          if roles = node.receiver_argument_children
+            pending.concat(roles.last)
+          end
+        end
+      end
+
+      exposed = Set(NodeRef).new
+      # These forms leave their children exposed at the surrounding call site.
+      # Groups and independently delimited expressions end that exposure.
+      while ref = pending.pop?
+        node = tree.resolve(ref)
+        case node.kind
+        when .and?, .or?
+          exposed << ref
+          pending.concat(node.children)
+        when .named_argument?, .call_argument_splat?, .block_argument?, .ternary?, .assign?, .op_assign?, .multi_assign?
+          pending.concat(node.children)
+        end
+      end
+      exposed
     end
   end
 end

@@ -55,13 +55,23 @@ by `S0` until a separate stage-zero-readable path passes its gate.
 ### Canonical formatting
 
 The first `.adm` formatter canonicalizes parsed Boolean operator nodes to
-`and` and `or`. It changes the operator token and inserts a separator
+`and` and `or` where the result remains clear at a call boundary. It keeps
+symbolic operators in the ungrouped Boolean expression of a command
+argument, including a chain of Boolean operators. Parentheses in
+`puts(a and b)` make the call boundary explicit. Authored word operators
+and assignments retain their grammar. A future opt-in style diagnostic
+can suggest grouping an authored command argument after checking its
+owner. It points to the word operator and preserves the existing parse.
+
+The formatter changes the operator token and inserts a separator
 where a word needs one. It keeps comments, line endings, grouping, and
 the roles of names and calls. It returns a new revision only when the
 entire input and candidate parse in the selected profile, the candidate
 preserves the syntax tree and binding roles, and another pass would
 produce the same bytes. A refused input or a candidate that fails a
-check retains the original revision.
+check retains the original revision. A command that exposes this
+formatter needs to report the refused rewrite and its reason separately
+from an already formatted file.
 
 Qualify the Array rule separately. Prefer `of` for the outer application
 in admitted G2 input restrictions and parentheses inside it. For
@@ -71,7 +81,10 @@ the same rule to references to an already bound formal. Ordinary parameter
 and result types still use `Array(...)` where the word form is unavailable.
 
 Use the same outer Array spelling in G3 diagnostic text, such as
-`Array of Dog` and `Array of Array(Dog)`.
+`Array of Dog` and `Array of Array(Dog)`. When the shared type form
+admits a union argument, the common renderer must group it, as in
+`Array of (Dog | Cat)`. Check that it reparses as an Array application
+whose element is the union.
 
 Qualify future rewrites by reparsing in the same profile. Preserve grouping,
 binding, block attachment and comments, and require byte-for-byte idempotence.
@@ -372,6 +385,16 @@ implementation slices.
   A formatter must preserve each block owner and its call trace.
   [C++ P0145R3](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2016/p0145r3.pdf),
   [Ruby block arguments](https://docs.ruby-lang.org/en/3.3/syntax/calling_methods_rdoc.html#label-Block+Argument)
+- **Boolean words at call boundaries.** Ruby parses `puts a and b` as
+  `(puts a) and b`, and the assignment in `y = a and b` binds first.
+  In `.adm`, `and` has the precedence of `&&`, so the command argument
+  and the assigned value both include the conjunction. Keep
+  `puts a && b` in formatted output, and prefer `puts(a and b)` in
+  examples. For assignments such as `y = a and b`, the Boolean RHS
+  follows the usual Python reading. Check the command's argument tree
+  and the assignment's RHS separately.
+  [Ruby precedence](https://docs.ruby-lang.org/en/4.0/syntax/precedence_rdoc.html),
+  [Python assignments](https://docs.python.org/3.14/reference/simple_stmts.html#assignment-statements)
 - **Cost of bad input.** The Swift compiler team measured long searches even
   for an expression with a single invalid overloaded addition. Exercise
   the bounded Adamas solver on both a valid chain and a near-identical chain

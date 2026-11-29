@@ -76,6 +76,9 @@ The source-revision formatter rewrites authenticated symbolic sites to
 roles and a second pass proposes no edits. Crystal 1.21.1 passed 130 focused
 examples and four supplementary probes, including a renamed-local control.
 [Verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#boolean-rewrite-verification).
+The readability guard retains symbolic operators exposed in command
+arguments. Grouped expressions and assignment values still normalize.
+The same focused suite passed 132 examples with the new boundary cases.
 
 ## Explicit scalar type binders, 2026-11-29
 

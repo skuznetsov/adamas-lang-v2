@@ -948,12 +948,24 @@ node payloads, child roles, and parser-owned binding and block metadata.
 It checks that a second pass has no edits before returning the candidate.
 An ordinary call such as `and(false)` retains its call role.
 
+Keep symbolic spellings exposed in a direct or receiver command argument.
+Check the whole ungrouped Boolean chain, with a grouped descendant as
+the positive rewrite control. Check that an assignment's Boolean RHS
+still normalizes. Preserve authored word operators. A style diagnostic
+can later recommend explicit call parentheses using the argument's
+owner, without changing syntax admission. A formatter command needs
+to distinguish a refused rewrite from a no-op and report its location
+and reason when available.
+
 Qualify Array formatting in a separate slice. Share the outer and nested
 spelling rule with the G3 diagnostic renderer. Use the source grammar
 and authored spans to decide where that spelling can replace a type in
 the input. Preserve the binding site of `type Item` and references to
 the same formal. Exercise ordinary parameters and results in their
 existing parenthesized form.
+When a union is admitted as an Array argument in the typed renderer,
+require grouping around it and compare the reparsed application and
+union structure.
 
 Require identical normalized trees and binding facts after the first
 format, and byte-identical output after the second. Use fixtures with
@@ -987,6 +999,14 @@ The equivalence guard accepted a spelling change from `ready || flag`
 to `ready or flag` and refused a rename of the preceding
 `flag = true` assignment to `other = true`. The rename kept the node
 count and changed the final `flag` from a local read to a call.
+
+The command readability gate adds direct and receiver commands with
+mixed Boolean tiers and a grouped descendant as a positive control.
+Both new examples failed on the original formatter. The revised code
+passed 132 examples with the same command, and the S0 parser accepted
+the changed formatter source. A Ruby 4.0.9 Prism probe made `and` the
+outer node in both `puts a and b` and `y = a and b`. A paired Adamas
+probe kept the conjunction under the call argument and assignment.
 
 Refresh on changes to Boolean grammar, lexical token authority, parser
 payloads and ownership metadata, or the rewrite itself.
