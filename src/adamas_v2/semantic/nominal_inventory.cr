@@ -807,6 +807,7 @@ module AdamasV2
         SyntaxNodeKind::HashLiteral,
         SyntaxNodeKind::ArrayLiteral,
         SyntaxNodeKind::IsAPredicate,
+        SyntaxNodeKind::RespondsToPredicate,
         SyntaxNodeKind::CharLiteral,
         SyntaxNodeKind::MethodKeywordSeparator,
         SyntaxNodeKind::ProcLiteral,

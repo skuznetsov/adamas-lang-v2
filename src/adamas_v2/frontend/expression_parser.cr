@@ -17,6 +17,7 @@ module AdamasV2
     @types : TypeParser
     @generic_applications : GenericApplicationParser
     @is_a_predicates : IsAPredicateParser
+    @responds_to_predicates : RespondsToPredicateParser
     @nil_predicates : NilPredicateParser
     @casts : CastParser
     @index_accesses : IndexAccessParser
@@ -85,6 +86,7 @@ module AdamasV2
       @typed_local_declarations = TypedLocalDeclarationParser.new(@session, @types)
       @generic_applications = GenericApplicationParser.new(@session, @types)
       @is_a_predicates = IsAPredicateParser.new(@session, @types)
+      @responds_to_predicates = RespondsToPredicateParser.new(@session)
       @nil_predicates = NilPredicateParser.new(@session)
       @casts = CastParser.new(@session, @types)
       @index_accesses = IndexAccessParser.new(@session)
@@ -1521,6 +1523,13 @@ module AdamasV2
         end
         if name && name.kind.keyword? && name.value == "is_a?"
           expression = ExpressionValue.node(@is_a_predicates.parse_after(expression_ref, dot, name))
+          next
+        end
+        if name && name.kind.keyword? && name.value == RespondsToPredicateSyntax::KEYWORD && !expression_parse_context.macro_names?
+          if @session.in_receiver_shorthand_body? && receiver_shorthand_marker_on_receiver_spine?(expression_ref)
+            @session.unsupported(name.span, "responds_to? on an implicit block receiver is outside the explicit receiver slice")
+          end
+          expression = ExpressionValue.node(@responds_to_predicates.parse_after(expression_ref, name))
           next
         end
         if name && name.kind.bang?

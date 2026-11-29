@@ -730,6 +730,9 @@ module AdamasV2
       unless name && !name.empty? && node.value.nil? && form
         raise ArgumentError.new("Call nodes require a name, form, and exact name span")
       end
+      if name == RespondsToPredicateSyntax::KEYWORD
+        raise ArgumentError.new("responds_to? requires a dedicated predicate node")
+      end
       raise ArgumentError.new("Call nodes cannot carry declaration metadata") unless !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil?
 
       if form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments? ||
@@ -1312,7 +1315,7 @@ module AdamasV2
         SyntaxNodeKind::CustomCollectionLiteral,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::TypedLocalDeclaration,
-        SyntaxNodeKind::Yield, SyntaxNodeKind::Membership) || call_block_expression?(node)
+        SyntaxNodeKind::Yield, SyntaxNodeKind::Membership, SyntaxNodeKind::RespondsToPredicate) || call_block_expression?(node)
     end
 
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool

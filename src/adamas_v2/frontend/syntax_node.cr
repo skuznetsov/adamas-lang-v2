@@ -167,6 +167,7 @@ module AdamasV2
     # The body remains child 0; recursive type roots occupy children 1 and 2.
     TypedHashLiteral
     Membership
+    RespondsToPredicate
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

@@ -1,7 +1,8 @@
 # Adamas Language Evolution Implementation Plan
 
 **Status.** P1 admits an opt-in `.adm` root. P2 implements scalar membership.
-G1 has an internal scalar implementation. Each slice advances a narrow
+P3 accepts the shared single-selector predicate in the parser. G1 has an
+internal scalar implementation. Each slice advances a narrow
 boundary of the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
 The Crystal compatibility and bootstrap ladder remains the active baseline.
@@ -238,17 +239,57 @@ iterator and a consuming search whose next pull observes progress.
 
 Use [the existing predicate parser](../src/adamas_v2/frontend/is_a_predicate_parser.cr)
 as the ownership control for a new source-owned selector predicate.
-Separate base `value.responds_to?(:to_s)` syntax, checked finite member
-lookup/refinement, and the Adamas single-name and all-of list forms into
-their own admissions. New `spec/frontend/responds_to_predicate_spec.cr` and
-`spec/semantic/selector_refinement_spec.cr`. The first RED is the documented
-base single-selector refusal. Pair the measured Pin AST with the new parse
-and span. Update that isolated control in
-[is_a_predicate_spec.cr](../spec/frontend/is_a_predicate_spec.cr#L345)
-when the base form is admitted. The next RED uses a closed union with
-both, one, and neither selector, plus a `fly(altitude)` type. Require exact
-masks in both branches and short-circuit behavior. A repeat getter must
-fail where a local bound once allows the call. Pair a captured write with
+Qualify explicit receivers with one identifier symbol in
+`value.responds_to?(:to_s)` and `value.responds_to? :to_s`. Pin's
+`RespondsTo` owns the receiver and selector name for both spellings.
+The first RED in `spec/frontend/responds_to_predicate_spec.cr` requires
+the receiver, symbol and full predicate spans in both source profiles.
+Guard spaced parentheses, malformed operands, implicit receivers,
+the Adamas bare-name and all-of list forms, and execution.
+Reverting this parser commit restores the prior refusal in both profiles.
+The dedicated suffix controls check that this predicate remains distinct
+from `is_a?`, `nil?`, casts and ordinary calls.
+
+#### Shared selector syntax verification
+
+The [Pin oracle](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-pin.CrSka0y4/selector_shapes.txt>)
+reported `Crystal::RespondsTo` with the receiver and selector name for both
+spellings. The frontend test first refused the parenthesized spelling.
+After admission, forged predicates using bytes in quoted text and ordinary
+call nodes with the protected spelling both fail tree validation.
+The tests also check CRLF and comment trivia, Boolean precedence, and
+separation of the selector from the ternary colon.
+
+Repeat the [P2 regression command](#p2-scalar-membership) with the same
+Crystal pin. The [P3 run](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-spec.DDSgSIFe/spec.out>)
+passed 4,240 examples. The whole-AST command above produced byte-identical
+Pin, candidate, and comparison records against P2 for all 385 fixtures,
+including the two existing unsupported gaps. These fixtures provide
+regression coverage. The Pin oracle and the
+[selector spec](../spec/frontend/responds_to_predicate_spec.cr) check the
+new spellings directly.
+[Whole-AST receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/whole-ast-diff-2999o8ii/receipt.json>).
+
+The [parse-only compiler capture](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-closure.TdOfCEAT/capture.json>)
+preserved all previous unit statuses and added two complete frontend files,
+for 306 complete and 12 unsupported units. The source closure reports
+`Rejected`. The [consumer probe](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-boundary.iz2hOBRg/boundary.out>)
+parsed a literal receiver in both profiles and checked that scalar lowering
+returns `UnsupportedSyntax` at the predicate span with no IR. V4 and V5
+return a projection refusal with no tree for the Crystal profile and
+refuse the experimental profile at entry.
+
+Refresh the parser evidence when selector lexing, source authentication,
+postfix grammar, or the Crystal pin changes. Refresh the consumer checks
+when the lowering or candidate wire boundary changes.
+
+#### Closed-union selector refinement
+
+The next admission, in `spec/semantic/selector_refinement_spec.cr`, uses a
+closed union with both, one, and neither selector, plus a `fly(altitude)`
+type. Require exact masks in both branches and short-circuit behavior.
+A repeat getter must fail where a local bound once allows the call.
+Pair a captured write with
 a call whose effects rule out writes to the binding. Test a union whose
 members both have `fly`, but one requires a different argument type. The
 diagnostic belongs to the call and identifies the failing alternative.

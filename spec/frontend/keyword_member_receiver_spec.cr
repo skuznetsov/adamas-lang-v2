@@ -236,8 +236,12 @@ describe "contextual keyword receiver members" do
       keyword_member_v2_source("special_responds_to_question", "receiver.responds_to?(:to_s)"),
       "special_responds_to_question"
     )
-    responds_to_member.status.should eq(AdamasV2::ParseStatus::Rejected), responds_to_member.issue.try(&.message)
-    responds_to_member.tree.should be_nil
+    responds_to_member.status.should eq(AdamasV2::ParseStatus::Complete), responds_to_member.issue.try(&.message)
+    responds_to_tree = responds_to_member.tree.not_nil!
+    predicates = responds_to_tree.nodes.select(&.kind.responds_to_predicate?)
+    predicates.size.should eq(1)
+    keyword_member_v2_text(responds_to_tree, predicates.first.span).should eq("receiver.responds_to?(:to_s)")
+    responds_to_tree.nodes.any? { |node| node.kind.call? && node.name == "responds_to?" }.should be_false
   end
 
   it "admits source-authenticated IsA in a direct typed self method" do

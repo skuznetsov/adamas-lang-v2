@@ -360,8 +360,10 @@ describe "IsA neighboring syntax preservation" do
     cast_result.tree.not_nil!.nodes.any?(&.kind.nilable_cast?).should be_true
 
     _responds_source, responds_result = parse_is_a_red_inline("value.responds_to?(:to_s)", "responds-to")
-    responds_result.status.should eq(AdamasV2::ParseStatus::Rejected)
-    responds_result.tree.should be_nil
+    responds_result.status.should eq(AdamasV2::ParseStatus::Complete), responds_result.issue.try(&.message)
+    responds_tree = responds_result.tree.not_nil!
+    responds_tree.nodes.any?(&.kind.responds_to_predicate?).should be_true
+    responds_tree.nodes.none?(&.kind.is_a_predicate?).should be_true
   end
 
   it "admits IsA in the existing receiver-shorthand owner without widening type targets" do

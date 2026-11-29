@@ -1,8 +1,9 @@
 # Adamas Language Evolution Frontier SDD
 
 **Status.** P1 selects the source profile per unit. P2 implements scalar
-membership in the experimental profile. G1 is implemented at the internal
-scalar applicability boundary. The remaining syntax and semantics proposals
+membership in the experimental profile. P3 admits the shared single-selector
+predicate in the parser. G1 is implemented at the internal scalar
+applicability boundary. The remaining syntax and semantics proposals
 come from the November 28, 2026 discussion and design reviews. Each slice
 needs separate evidence. See the [current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
@@ -95,10 +96,27 @@ call. See the [P2 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md
 
 | Candidate | Proposed first scope and falsifier |
 |---|---|
-| Selector predicates | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks accessible selector names. Ordinary calls inside the branch check argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
+| Selector shorthand | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks accessible selector names. Ordinary calls inside the branch check argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
 | English relations | `and`, `or`, `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin short-circuit order, truthiness, type versus value context and the binding of forms such as `Stack of Int32.new` before admitting a spelling. |
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |
 | Lazy generators | `(x * x for x in xs if x > 0)` sketches pull-based iteration. Define creation, suspension, captures and cleanup. Consume just the first element to test that later bodies stay unexecuted. Test early drop and capture lifetime before accepting the feature. |
+
+### Selector predicate syntax
+
+Both profiles parse `value.responds_to?(:fly)` and `value.responds_to? :fly`
+for an explicit receiver and one ASCII identifier symbol. The
+`RespondsToPredicate` node owns the full expression span and two children,
+the receiver and the authored symbol. Parentheses must start immediately
+after the predicate name. The bare symbol must follow on the same line
+after a space or tab. Receiver chaining follows the shared postfix grammar.
+
+The bare-name and all-of list spellings are guard-only, along with implicit
+receivers, receiver shorthand, and quoted, operator, and non-ASCII symbols.
+Type refinement and native evaluation need separate gates. Frozen V4/V5
+candidate projection refuses this predicate. See the
+[P3 checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p3-selector-refinement-and-the-remaining-english-relations).
+
+### Planned selector refinement
 
 For a stable binding with a finite set of possible receiver types and
 complete selector evidence, the check partitions that set. An all-of list
@@ -114,9 +132,6 @@ control, binding the getter to a local allowed the guarded call with one
 getter evaluation. Repeating the getter failed the type check. The selected
 spelling is `responds_to?` and the operand names selectors. The earlier
 `exists` spelling and signature predicates are superseded.
-Crystal's `value.responds_to?(:to_s)` is a refused parser control in the
-current baseline. Use the pinned single-selector form to qualify the common
-predicate before extending it to a list.
 
 ### Pull iteration and resource lifetime
 

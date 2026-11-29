@@ -20,7 +20,8 @@ module AdamasV2
         SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::CustomCollectionLiteral, SyntaxNodeKind::RangeLiteral, SyntaxNodeKind::ProcLiteral,
         SyntaxNodeKind::PointerOf, SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::MacroTemplateBegin, SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless,
-        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::SymbolLiteral,
+        SyntaxNodeKind::GenericApplication, SyntaxNodeKind::IsAPredicate, SyntaxNodeKind::RespondsToPredicate,
+        SyntaxNodeKind::SymbolLiteral,
         SyntaxNodeKind::Case, SyntaxNodeKind::BeginExpression, SyntaxNodeKind::ExceptionHandler,
         SyntaxNodeKind::TypedLocalDeclaration, SyntaxNodeKind::Yield,
         SyntaxNodeKind::Annotation, SyntaxNodeKind::AnnotationDef, SyntaxNodeKind::TypeOf)

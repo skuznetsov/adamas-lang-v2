@@ -16,6 +16,14 @@ IR. Range bounds and list entries are authenticated against the source.
 [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#scalar-membership) and
 [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p2-scalar-membership).
 
+## Shared selector predicate syntax, 2026-11-28
+
+P3 parses the two single-symbol Crystal spellings in both profiles. The
+predicate has a dedicated source-owned receiver and symbol. The next gate
+is closed-union refinement with exact true and false masks and expiry on
+writes to the binding. [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#selector-predicate-syntax)
+and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p3-selector-refinement-and-the-remaining-english-relations).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).
