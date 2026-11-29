@@ -1,6 +1,7 @@
 # Adamas Language Evolution Implementation Plan
 
-**Status.** PROPOSED. Each slice below advances a narrow boundary of the
+**Status.** G1 has an internal scalar implementation. The other language
+slices remain proposed. Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
 The Crystal compatibility and bootstrap ladder remains the active baseline.
@@ -9,7 +10,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 can start on typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 qualifies opt-in and isolation. | P2 proves scalar `in` end to end. P3 proves base selector semantics before its Adamas forms. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -64,6 +65,23 @@ a natural zero exit and the specified parse, typed or runtime result.
 Refusal probes check the diagnostic category and authored span. Native
 refusals also require an empty artifact result. Run `git diff --check` and the pinned formatter on changed Crystal
 paths. Keep AST-only, semantic and native results at their observed scope.
+
+## Compiler change boundaries
+
+| When a rule changes | Where it belongs |
+|---|---|
+| A spelling, binder scope or precedence changes | Keep profile-specific syntax in the frontend and project equivalent forms to one semantic representation. Retain authored source handles for diagnostics. G2 exercises this boundary with the explicit binder. |
+| An input type becomes available later or its origin changes | Let the caller produce the type fact. Validate the fact and place it in its source argument slot before matching. Re-evaluate an unfinished call from the accumulated facts of its current snapshot. |
+| Equality, assignability or a constraint changes | Change the rule that consumes the normalized signature and typed inputs. For a multi-candidate call, collect those results before selection. Check the selected body separately. |
+| An implementation, interface or layout dependency changes | Keep invalidation with the consumer of that dependency. A persistent entry will contain a completed fact and its validated inputs. A live source handle belongs to one capture. |
+
+Keep one responsibility per file where it gives a rule a clear place to
+change. Use the shared signature and result types for concrete slices.
+Extend a contract when a second supported case needs new information.
+For a missed rule, capture the smallest affected program and an adjacent
+control first. Where a change touches both profiles, include a pinned
+Crystal control. Keep the rule, its fixture and the updated SDD in one
+reversible slice.
 
 ## Opt-in profile and syntax
 
@@ -192,25 +210,44 @@ uses the [semantic identity model](SEMANTIC_SDD.md#identity-model).
 
 ### G1. Solve a local scalar call in the cold lane
 
-Start in the matcher and typed-call data. Give one exact root/free candidate
-a fresh binding environment and typed argument obligations. Keep the
-existing `.cr` applicability interface and native selection in service.
-In new `spec/semantic/adamas_local_generic_inference_spec.cr`, construct a
-source-owned repeated-formal call with one checked scalar input and one
-pending typed input. RED is the missing pending/resume boundary. Finish it
-with either a matching actual or a conflicting `Bool` actual. Require a
-single solved substitution or a repeat-variable diagnostic at the correct
-argument. Run both completion orders. Repeat a second invocation with the
-roles reversed; variables belong to the call under test. An unsupported or
-foreign fact at the pending slot must refuse completion.
+The [Crystal signature projection](../src/adamas_v2/semantic/project_hir/project_hir_formal_shape.cr)
+produces ordered declaration-owned formals and positional restrictions.
+[Argument evidence](../src/adamas_v2/semantic/project_hir/project_hir_call_arguments.cr)
+places checked scalar inputs in source order. Both entry points use the
+[same matcher](../src/adamas_v2/semantic/project_hir/project_hir_type_unifier.cr)
+and bind each exact candidate and call independently. The batch and native
+call-graph owners use the complete-input entry point.
 
-Keep the baseline matcher/batch/body specs green. Before connecting
-an executable route, run [native generic controls](../spec/native/native_generic_free_function_spec.cr)
-and [call-graph controls](../spec/native/project_native_call_graph_program_spec.cr).
-The expected signals are Int32/Bool specialization, matching output,
-refusal for repeated mismatches, surviving competitors and pinned macros,
-and no artifact for a wrong-result body. Record whether the test observes
-a substitution, a checked instance, or the resulting executable.
+The [G1 fixture](../spec/semantic/adamas_local_generic_inference_spec.cr)
+starts with missing types and completes two interleaved calls in either
+argument order. It checks the scalar substitutions, the authored span of
+a repeated-variable conflict, and an arity mismatch with missing input
+types. A duplicate, foreign or stale fact must refuse completion, even
+when another capture has the same source coordinates.
+
+Run the baseline spec group together with
+`spec/semantic/adamas_local_generic_inference_spec.cr`,
+`spec/semantic/project_hir/project_hir_typed_call_types_spec.cr` and
+`spec/semantic/call_argument_splat_guard_spec.cr`. Run
+[native generic controls](../spec/native/native_generic_free_function_spec.cr)
+and [call-graph controls](../spec/native/project_native_call_graph_program_spec.cr)
+with `--example refuses` to exercise the existing selection and publication
+guards. Executable admission additionally needs the positive native controls
+with the manifested linker. Revert the G1 commit to undo the internal
+change and its fixtures together.
+
+With Crystal 1.21.1 at `73ea5c2b1bc3`, the G1 source passed 39 targeted
+examples and eight native refusal examples. Removing the snapshot ownership
+check in a scratch copy let the matcher accept a fact from another capture
+with identical source coordinates, and the regression failed. The checked
+Crystal graph for a variant of the branch fixture in the native generic
+controls had four call edges, with `identity(true)` as the condition and
+three `Int32` calls in its branches. The graph contained two scalar
+specializations, with all `Int32` edges sharing a body. The positive native
+execution test stopped at a host `/usr/bin/ld` hash mismatch with the
+manifest. Refresh the semantic and graph observations if the projected
+signature, argument fact validation, shared matcher, source capture, or
+Crystal pin changes. Recheck execution with the manifested linker.
 
 ### G2. Qualify the explicit Adamas binder
 

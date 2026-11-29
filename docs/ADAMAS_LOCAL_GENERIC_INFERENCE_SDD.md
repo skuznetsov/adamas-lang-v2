@@ -1,8 +1,8 @@
 # Adamas Local Generic Inference SDD
 
-**Status.** PROPOSED for the experimental `.adm` profile. The admitted work is
-to specify and falsify bounded local inference. The existing Crystal `.cr`
-profile keeps its upstream rules. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
+**Status.** G1 implements candidate-local scalar applicability with pending
+argument types in the internal HIR path. Source forms for the experimental
+`.adm` profile remain proposed. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
 and [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md).
 
 ## Goal and starting point
@@ -204,13 +204,30 @@ frontiers.
 
 ### Known inputs and rigid declaration formals
 
-The current [formal matcher](../src/adamas_v2/semantic/project_hir/project_hir_type_unifier.cr)
-receives authenticated call and declaration identities and already-typed
-actuals. A direct scalar formal needs a position-to-type binding and an
-equality check on repeated uses. With the proposed invariant `Array of T`
-restriction, a typed array provides the corresponding element equality.
-Typing the actuals, authenticating their origin and resolving the complete
-candidate set belong to the caller's checking path.
+The [formal matcher](../src/adamas_v2/semantic/project_hir/project_hir_type_unifier.cr)
+authenticates an exact call and declaration. The
+[signature projection](../src/adamas_v2/semantic/project_hir/project_hir_formal_shape.cr)
+translates the admitted Crystal `forall` signature into declaration-owned
+formals and positional restrictions. A direct scalar formal needs a
+position-to-type binding and an equality check on repeated uses. With the
+proposed invariant `Array of T` restriction, a typed array supplies the
+corresponding element equality.
+
+G1's [argument facts](../src/adamas_v2/semantic/project_hir/project_hir_call_arguments.cr)
+pair a checked `Int32` or `Bool` type with its source argument handle. The
+caller is responsible for checking the expression. The matcher accepts one
+fact per actual argument from the exact HIR capture. Facts with duplicate
+slots, foreign ownership or unsupported types produce `Unknown`. For an
+eligible call of matching arity, missing facts yield a `Pending` result
+with source-ordered argument handles. Recheck through the same matcher when
+more facts are available. A completed mismatch names the first authored
+argument whose type disagrees with an earlier use of the same formal.
+This order is independent of the order in which facts arrive.
+
+A solved substitution establishes applicability for that candidate.
+Selection against the complete visible candidate set and subsequent body
+checking have their own evidence and results. Pending data belongs to the
+owning snapshot and stays outside persistent reuse.
 
 A generic declaration checks its body with its own formals held rigid.
 For example, in `relay(x: type T) -> T`, a call to a generic `same(x, x)`
@@ -283,6 +300,7 @@ Claims about execution additionally require the normal product compilation path.
 | Probe | Required observation |
 |---|---|
 | Scalar identity at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies when specialization is enabled. The repeated `Int32` call reuses its instance in the same sealed graph. |
+| [G1 scalar facts](../spec/semantic/adamas_local_generic_inference_spec.cr) from two interleaved calls, in either completion order, plus a duplicate and two foreign-capture cases | Missing slots are explicit. Each call completes independently. The conflicting argument span is stable. Invalid evidence yields `Unknown` and cannot complete a call. |
 | `same(1_i32, true)` and its reversed restriction traversal | One repeated-variable conflict. No substituted instance or artifact. An expected bare result does not change eligibility. |
 | Bare `same(dog, cat)` under an expected `Animal`; `same(dog, dog)` under the same expectation | The mixed inputs conflict. The two dogs determine `Dog`, which is assignable to `Animal`. |
 | `pack(dog, cat)` with two bare `T` operands and declared result `Array of T`, under an expected `Array of Animal`; repeat with two dogs | The mixed inputs conflict before result context can bind `T`. The uniform inputs fix `T = Dog` and the result assignment fails on invariance. |

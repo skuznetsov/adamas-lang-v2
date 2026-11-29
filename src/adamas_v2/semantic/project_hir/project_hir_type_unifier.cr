@@ -1,4 +1,5 @@
-require "./project_hir_typed_call_types"
+require "./project_hir_call_arguments"
+require "./project_hir_formal_shape"
 
 module AdamasV2
   # Formal applicability for one exact source-owned root call and callable
@@ -10,6 +11,32 @@ module AdamasV2
       template : ProjectCallableCandidateTemplate,
       actual_type_keys : Array(ProjectHirTypeKey),
       sources : ProjectHirSourceSnapshot,
+    ) : ProjectHirFormalApplicability
+      match(index, site, template, sources) do |arguments|
+        if actual_type_keys.size == arguments.size && actual_type_keys.all? { |key| valid_type_key?(key, index, sources) }
+          actual_type_keys
+        end
+      end
+    end
+
+    def self.match_local_formals(
+      index : ProjectCallableIndex,
+      site : ProjectDeclarationCallSite,
+      template : ProjectCallableCandidateTemplate,
+      facts : Array(ProjectHirArgumentTypeFact),
+      sources : ProjectHirSourceSnapshot,
+    ) : ProjectHirFormalApplicability
+      match(index, site, template, sources) do |arguments|
+        ProjectHirCallArguments.ordered_scalar_types(arguments, facts, sources)
+      end
+    end
+
+    private def self.match(
+      index : ProjectCallableIndex,
+      site : ProjectDeclarationCallSite,
+      template : ProjectCallableCandidateTemplate,
+      sources : ProjectHirSourceSnapshot,
+      &
     ) : ProjectHirFormalApplicability
       event = template.event
       candidate_ref = event.source_ref
@@ -30,29 +57,17 @@ module AdamasV2
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
       end
 
-      shape = formal_shape(event, sources)
+      shape = ProjectHirFormalShape.from_crystal_forall(event, sources)
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless shape
 
-      call_node = sources.resolve(site.call)
-      argument_refs = call_node.children
-      return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless argument_refs.size == site.call_children.size &&
-                                                                                                                      argument_refs.each_with_index.all? do |ref, position|
-                                                                                                                        handle = site.call_children[position]?
-                                                                                                                        handle && handle.not_nil!.source_ref == ProjectNominalNodeRef.new(
-                                                                                                                          site.call.source_ref.unit_key,
-                                                                                                                          site.call.source_ref.source_revision,
-                                                                                                                          site.call.source_ref.arena_id,
-                                                                                                                          ref
-                                                                                                                        ) && !sources.resolve(handle.not_nil!).kind.named_argument? &&
-                                                                                                                        !sources.resolve(handle.not_nil!).kind.block_argument? &&
-                                                                                                                        !sources.resolve(handle.not_nil!).kind.call_argument_splat?
-                                                                                                                      end
+      arguments = ProjectHirCallArguments.checked_positionals(site, sources)
+      return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless arguments
 
-      unless actual_type_keys.size == argument_refs.size && actual_type_keys.all? { |key| valid_type_key?(key, index, sources) }
-        return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
-      end
+      actual_type_keys = yield arguments
+      return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless actual_type_keys
 
-      if argument_refs.size != shape.parameter_positions.size
+      parameter_positions = shape.parameter_positions
+      if arguments.size != parameter_positions.size
         return ProjectHirFormalNotApplicable.new(
           site,
           candidate_ref,
@@ -60,15 +75,24 @@ module AdamasV2
         )
       end
 
+      if actual_type_keys.any?(&.nil?)
+        missing = [] of ProjectHirNodeHandle
+        actual_type_keys.each_with_index do |key, position|
+          missing << arguments[position] if key.nil?
+        end
+        return ProjectHirFormalPending.new(site, candidate_ref, missing)
+      end
+
       bindings_by_position = {} of Int32 => ProjectHirTypeKey
-      shape.parameter_positions.each_with_index do |forall_position, argument_index|
-        actual_type = actual_type_keys[argument_index]
+      parameter_positions.each_with_index do |forall_position, argument_index|
+        actual_type = actual_type_keys[argument_index].not_nil!
         if existing = bindings_by_position[forall_position]?
           unless existing == actual_type
             return ProjectHirFormalNotApplicable.new(
               site,
               candidate_ref,
-              ProjectHirFormalNotApplicableReason::RepeatedTypeVariableMismatch
+              ProjectHirFormalNotApplicableReason::RepeatedTypeVariableMismatch,
+              arguments[argument_index]
             )
           end
         else
@@ -76,91 +100,22 @@ module AdamasV2
         end
       end
 
-      unless bindings_by_position.size == shape.forall_variables.size
+      forall_variables = shape.forall_variables
+      unless bindings_by_position.size == forall_variables.size
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType)
       end
 
-      ordered_bindings = shape.forall_variables.map do |variable|
+      ordered_bindings = forall_variables.map do |variable|
         argument = bindings_by_position[variable.position]?
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless argument
         ProjectHirTypeBinding.new(variable, argument.not_nil!)
       end
-      mapping = argument_refs.each_index.map do |position|
+      mapping = arguments.each_index.map do |position|
         ProjectHirFormalArgumentMapping.new(position.to_i32, position.to_i32)
       end.to_a
       ProjectHirFormalApplicable.new(site, candidate_ref, ordered_bindings, [] of ProjectHirValueBinding, mapping)
     rescue ArgumentError | IndexError
       applicability_unknown(site, template.event.source_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
-    end
-
-    private class FormalShape
-      getter forall_variables : Array(ProjectHirForallTypeVariableKey)
-      getter parameter_positions : Array(Int32)
-
-      def initialize(@forall_variables : Array(ProjectHirForallTypeVariableKey), @parameter_positions : Array(Int32))
-      end
-    end
-
-    private def self.formal_shape(
-      event : ProjectDeclarationEvent,
-      sources : ProjectHirSourceSnapshot,
-    ) : FormalShape?
-      signature_handle = event.signature
-      forall_handle = event.callable_forall_list
-      return nil unless signature_handle && forall_handle
-
-      signature = sources.resolve(signature_handle.not_nil!)
-      forall_node = sources.resolve(forall_handle.not_nil!)
-      return nil unless signature.kind.method_signature? && forall_node.kind.forall_type_parameter_list?
-      return nil unless signature.children.last? == forall_handle.not_nil!.source_ref.node_ref
-      return nil unless signature_handle.not_nil!.source_ref.unit_key == forall_handle.not_nil!.source_ref.unit_key
-
-      tree = sources.tree_for(signature_handle.not_nil!.source_ref.unit_key)
-      forall_children = forall_node.children
-      return nil if forall_children.empty?
-
-      names = [] of String
-      forall_children.each do |ref|
-        parameter = tree.resolve(ref)
-        return nil unless parameter.kind.type_parameter? && parameter.name && parameter.children.empty?
-        names << parameter.name.not_nil!
-      end
-      return nil unless names.uniq.size == names.size
-
-      variables = names.each_with_index.map do |_name, position|
-        ProjectHirForallTypeVariableKey.new(event.declaration.source_ref, position.to_i32)
-      end.to_a
-
-      signature_prefix = signature.children[0...-1]
-      parameter_refs = [] of NodeRef
-      saw_result = false
-      signature_prefix.each_with_index do |ref, position|
-        node = tree.resolve(ref)
-        if node.kind.method_parameter? && !saw_result
-          parameter_refs << ref
-        else
-          saw_result = true
-          return nil unless position == signature_prefix.size - 1 && type_syntax_node?(node.kind)
-        end
-      end
-
-      parameter_positions = [] of Int32
-      parameter_refs.each do |ref|
-        parameter = tree.resolve(ref)
-        return nil unless parameter.children.size == 1 && parameter.external_parameter_name.nil?
-        restriction = tree.resolve(parameter.children.first)
-        return nil unless restriction.kind.path? && !restriction.path_is_absolute && restriction.children.size == 1
-        segment = tree.resolve(restriction.children.first)
-        return nil unless segment.kind.path_segment? && segment.children.empty? && segment.name
-        position = names.index(segment.name.not_nil!)
-        return nil unless position
-        parameter_positions << position.not_nil!.to_i32
-      end
-
-      return nil if parameter_positions.empty?
-      FormalShape.new(variables, parameter_positions)
-    rescue ArgumentError | IndexError
-      nil
     end
 
     private def self.valid_root_candidate?(
@@ -270,11 +225,6 @@ module AdamasV2
       parameter.kind.type_parameter? && !parameter.name.nil? && parameter.children.empty?
     rescue ArgumentError | IndexError
       false
-    end
-
-    private def self.type_syntax_node?(kind : SyntaxNodeKind) : Bool
-      kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-        SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType)
     end
 
     private def self.same_optional_handle?(

@@ -401,11 +401,13 @@ module AdamasV2
     getter call_site : ProjectDeclarationCallSite
     getter candidate_declaration_ref : ProjectNominalNodeRef
     getter reason : ProjectHirFormalNotApplicableReason
+    getter conflicting_argument : ProjectHirNodeHandle?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
       @candidate_declaration_ref : ProjectNominalNodeRef,
       @reason : ProjectHirFormalNotApplicableReason,
+      @conflicting_argument : ProjectHirNodeHandle? = nil,
     )
     end
   end

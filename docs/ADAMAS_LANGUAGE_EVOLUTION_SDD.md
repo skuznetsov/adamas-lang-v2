@@ -1,9 +1,9 @@
 # Adamas Language Evolution Frontier SDD
 
-**Status.** Proposed language and compiler designs. This SDD records the
-November 28, 2026 discussion and design reviews. Each implementation slice
-needs separate evidence. The current capability
-inventory is in [FEATURES.md](../FEATURES.md). The
+**Status.** G1 is implemented at the internal scalar applicability boundary.
+The Adamas source features here are proposals from the November 28, 2026
+discussion and design reviews. Each implementation slice needs separate
+evidence. The current capability inventory is in [FEATURES.md](../FEATURES.md). The
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 provides the entry points, stage dependencies, and executable falsifiers.
 
@@ -226,6 +226,11 @@ formal explicitly with `type T`, or add a named requirement such as
 Fix `T` from a known invariant `Array of Animal` before checking an
 argument of type `Dog`. Conflicting bare inputs require a diagnostic
 or a more explicit signature. Cache only completed, authenticated results.
+
+[G1](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g1-solve-a-local-scalar-call-in-the-cold-lane)
+exercises the internal scalar matcher with pending argument facts. It shares
+the complete-input Crystal matcher and supplies the semantic boundary for
+the later explicit binder.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use
