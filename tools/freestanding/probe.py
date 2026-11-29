@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and boot the freestanding ARM64 guest with positive and negative sources."""
+"""Build and boot freestanding ARM64 guest probes."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SOURCE = HERE / "kernel.adm"
+UART_SOURCE = HERE / "uart.adm"
 EMITTER_SOURCE = HERE / "emit_kernel.cr"
 LINKER_SCRIPT = HERE / "linker.ld"
 BOOT_ASSEMBLY = HERE / "boot.S"
@@ -173,8 +174,17 @@ def qmp_wait_response(qmp: QMPStream, command_id: str, timeout: float) -> dict[s
     raise ProbeError(f"QMP command {command_id} did not complete")
 
 
-def qemu_probe(image: Path, expect_guest_stop: bool, label: str, work: Path, qemu: str) -> None:
+def qemu_probe(
+    image: Path,
+    expect_guest_stop: bool,
+    label: str,
+    work: Path,
+    qemu: str,
+    expected_serial: bytes | None = None,
+) -> None:
     log_path = work / f"qemu-{label}.log"
+    serial_path = work / f"qemu-{label}.serial" if expected_serial is not None else None
+    serial_argument = f"file:{serial_path}" if serial_path is not None else "none"
     command = [
         qemu,
         "-machine", "virt",
@@ -185,7 +195,7 @@ def qemu_probe(image: Path, expect_guest_stop: bool, label: str, work: Path, qem
         "-nic", "none",
         "-nodefaults",
         "-display", "none",
-        "-serial", "none",
+        "-serial", serial_argument,
         "-monitor", "none",
         "-no-reboot",
         "-S",
@@ -226,11 +236,11 @@ def qemu_probe(image: Path, expect_guest_stop: bool, label: str, work: Path, qem
             deadline_elapsed = time.monotonic() >= deadline
             if expect_guest_stop:
                 if shutdown is None:
-                    raise ProbeError(f"QEMU positive image had no guest shutdown event before deadline; exit={process.poll()}")
+                    raise ProbeError(f"QEMU {label} image had no guest shutdown event before deadline; exit={process.poll()}")
                 data = shutdown.get("data", {})
                 if not isinstance(data, dict) or data.get("guest") is not True or data.get("reason") != "guest-shutdown":
-                    raise ProbeError(f"QEMU stopped without guest-initiated evidence: {shutdown}")
-                print("PASS qemu positive: SHUTDOWN guest=true reason=guest-shutdown")
+                    raise ProbeError(f"QEMU {label} stopped without guest-initiated evidence: {shutdown}")
+                print(f"PASS qemu {label}: SHUTDOWN guest=true reason=guest-shutdown")
             else:
                 if shutdown is not None:
                     raise ProbeError(f"QEMU wrong-answer image shut down: {shutdown}")
@@ -257,6 +267,14 @@ def qemu_probe(image: Path, expect_guest_stop: bool, label: str, work: Path, qem
     diagnostic = log_path.read_text(errors="replace").strip()
     if diagnostic and process.returncode not in (0, -15, -9):
         print(diagnostic[-2000:], file=sys.stderr)
+    if expected_serial is not None:
+        assert serial_path is not None
+        actual_serial = serial_path.read_bytes() if serial_path.is_file() else b""
+        if actual_serial != expected_serial:
+            raise ProbeError(
+                f"QEMU {label} serial mismatch: expected {expected_serial!r}, got {actual_serial!r}"
+            )
+        print(f"PASS qemu {label}: exact serial bytes {actual_serial!r}")
 
 
 def build_apple_launcher(work: Path, env: dict[str, str]) -> Path:
@@ -312,12 +330,21 @@ def make_work_area(args: argparse.Namespace):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=("all", "qemu", "apple"), default="all")
+    parser.add_argument("--uart", action="store_true", help="run the QEMU PL011 serial probe")
+    parser.add_argument("--backend", choices=("all", "qemu", "apple"))
     parser.add_argument("--crystal", default="crystal", help="Crystal compiler executable (default: crystal)")
     parser.add_argument("--artifact-dir", type=Path, help="keep this run's outputs in a new directory")
     args = parser.parse_args()
 
     try:
+        if args.uart and args.backend not in (None, "qemu"):
+            raise ProbeError("--uart captures QEMU PL011 output; select --backend qemu")
+        selected = (
+            ("qemu",)
+            if args.uart
+            else ("qemu", "apple") if args.backend in (None, "all") else (args.backend,)
+        )
+        source = UART_SOURCE if args.uart else SOURCE
         work, temporary = make_work_area(args)
         try:
             env = os.environ.copy()
@@ -333,35 +360,47 @@ def main() -> int:
                 "llvm-nm": require_tool("llvm-nm"),
                 "ld.lld": require_tool("ld.lld"),
             }
-            if not SOURCE.is_file():
-                raise ProbeError(f"source file not found: {SOURCE}")
+            if not source.is_file():
+                raise ProbeError(f"source file not found: {source}")
             emitter = build_emitter(work, env, crystal)
 
-            positive_source = SOURCE.resolve()
+            positive_source = source.resolve()
             positive_text = positive_source.read_text()
-            old_expression = "stored + 1"
+            old_expression = "challenge + 52" if args.uart else "stored + 1"
             if positive_text.count(old_expression) != 1:
                 raise ProbeError(f"positive source must contain exactly one {old_expression!r} for the negative control")
-            negative_source = work / "kernel_wrong_answer.adm"
-            negative_source.write_text(positive_text.replace(old_expression, "stored + 2", 1))
+            variant_source = work / ("kernel_uart_variant.adm" if args.uart else "kernel_wrong_answer.adm")
+            variant_expression = "challenge + 53" if args.uart else "stored + 2"
+            variant_source.write_text(positive_text.replace(old_expression, variant_expression, 1))
 
-            images = {
-                "positive": build_image(positive_source, "positive", emitter, work, tools),
-                "negative": build_image(negative_source, "negative", emitter, work, tools),
-            }
+            if args.uart:
+                images = {
+                    "uart": build_image(positive_source, "uart", emitter, work, tools),
+                    "uart-variant": build_image(variant_source, "uart-variant", emitter, work, tools),
+                }
+            else:
+                images = {
+                    "positive": build_image(positive_source, "positive", emitter, work, tools),
+                    "negative": build_image(variant_source, "negative", emitter, work, tools),
+                }
 
-            selected = ("qemu", "apple") if args.backend == "all" else (args.backend,)
             qemu = require_tool("qemu-system-aarch64") if "qemu" in selected else None
             apple_executable = build_apple_launcher(work, env) if "apple" in selected else None
-            for backend in selected:
-                for label, expect_guest_stop in (("positive", True), ("negative", False)):
-                    if backend == "qemu":
-                        assert qemu is not None
-                        qemu_probe(images[label], expect_guest_stop, label, work, qemu)
-                    else:
-                        assert apple_executable is not None
-                        apple_probe(apple_executable, images[label], expect_guest_stop, label, work)
-            print("PASS freestanding guest harness: positive shutdown and wrong-answer timeout on " + ", ".join(selected))
+            if args.uart:
+                assert qemu is not None
+                for label, expected_serial in (("uart", b"AG"), ("uart-variant", b"BH")):
+                    qemu_probe(images[label], True, label, work, qemu, expected_serial)
+                print("PASS QEMU UART probe: distinct exact serial bytes and guest shutdown for both images")
+            else:
+                for backend in selected:
+                    for label, expect_guest_stop in (("positive", True), ("negative", False)):
+                        if backend == "qemu":
+                            assert qemu is not None
+                            qemu_probe(images[label], expect_guest_stop, label, work, qemu)
+                        else:
+                            assert apple_executable is not None
+                            apple_probe(apple_executable, images[label], expect_guest_stop, label, work)
+                print("PASS freestanding guest harness: positive shutdown and wrong-answer timeout on " + ", ".join(selected))
         finally:
             if temporary is not None:
                 temporary.cleanup()

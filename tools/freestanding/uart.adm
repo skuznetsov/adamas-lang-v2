@@ -1,0 +1,29 @@
+def kernel_main(challenge : Int32) : Int32
+  # Disable the UART while its baud and line settings are updated.
+  mmio_write32(0x09000030, 0)
+
+  # Set the divisor for 115200 baud with the 24 MHz virt clock.
+  mmio_write32(0x09000024, 13)
+  mmio_write32(0x09000028, 1)
+
+  # Select eight data bits and enable the FIFOs.
+  mmio_write32(0x0900002c, 112)
+
+  # Mask and clear UART interrupts.
+  mmio_write32(0x09000038, 0)
+  mmio_write32(0x09000044, 2047)
+
+  # Enable the UART and transmitter, then confirm the control register.
+  mmio_write32(0x09000030, 257)
+
+  control = mmio_read32(0x09000030)
+  byte = if control == 257
+    challenge + 52
+  else
+    challenge
+  end
+  mmio_write32(0x09000000, byte)
+
+  stored = challenge * 3
+  stored + 1
+end

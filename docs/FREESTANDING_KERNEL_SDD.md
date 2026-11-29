@@ -76,8 +76,46 @@ symbol breakpoint and detach to let the second call and shutdown finish.
 
 Refuse extra top-level statements, dependencies, a different entry signature,
 and bodies outside the existing scalar lowerer. Resolve every runtime symbol
-at static link time. Serial output, source-level debug information, pointer
-syntax, allocators, interrupts and device drivers each need their own probes.
+at static link time. Source-level debug information, pointer syntax,
+allocators, interrupts and non-UART devices each need their own probes.
+
+## UART on QEMU virt
+
+The UART slice is admitted on QEMU virt with TCG.
+
+The first I/O slice uses the existing ARM64 boot entry and QEMU's PL011.
+The experimental freestanding compiler alone admits
+`mmio_read32(address)` and `mmio_write32(address, value)`. An address is
+a nonnegative, four-byte-aligned Int32 literal. A read returns the register
+bits as Int32. A write takes an Int32 expression and has no value. LLVM
+lowers each operation to a volatile, aligned 32-bit access. The slice
+does not define general pointers, dynamic addresses, device memory
+attributes with the MMU enabled, or ordering for DMA.
+
+The Adamas driver initializes the UART, reads its control register, and
+writes a byte derived from each boot challenge. The test runs the driver's
+source and a variant with a changed byte expression through the same boot
+and host capture. Both must shut down on their own. The raw serial stream
+must show the distinct expected bytes for each image. [QEMU virt device
+model](https://www.qemu.org/docs/master/system/arm/virt.html#supported-devices)
+
+Run `python3 tools/freestanding/probe.py --uart` for the serial witness.
+The compiler specs must refuse malformed accesses and keep the intrinsic
+names outside hosted lowering. Run the existing two-image boot probe on
+Apple Virtualization and QEMU and the scalar/compiler guards for regression
+coverage. Reverting the UART slice restores the previous surface.
+
+With Crystal 1.21.1 and QEMU 11.1.3, the images produced exactly `AG` and
+`BH`. QMP reported guest-initiated shutdown for both. Enabling the receiver
+in the written control register while keeping the comparison unchanged
+produced `0d 13` (hex). The verifier rejected this variant when given the
+original expected bytes. The two-image boot regression passed on Apple
+Virtualization and QEMU/TCG. Focused compiler, scalar-emission-plan,
+pointer-refusal and common-lib grammar specs passed 45 examples.
+
+The small OS target is an interactive serial monitor. Receive, command
+dispatch, a bounded physical-page allocator, and timer interrupts each
+need their own observable tests before they enter the kernel contract.
 
 ## Falsifiers
 

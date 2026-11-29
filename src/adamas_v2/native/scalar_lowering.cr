@@ -48,6 +48,8 @@ module AdamasV2
     def initialize(
       @revision : SourceRevision,
       @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
+      *,
+      @freestanding_mmio : Bool = false,
     )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
@@ -530,6 +532,9 @@ module AdamasV2
       end
 
       if form.parenthesized_direct?
+        if @freestanding_mmio && name.in?("mmio_read32", "mmio_write32")
+          return lower_mmio(syntax_tree, syntax_node, name)
+        end
         if @source_call_resolver
           syntax_name_span = syntax_node.name_span || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "direct call has no source name span", syntax_node.span)
           return lower_source_call(syntax_tree, syntax_node, syntax_node.children, name, syntax_name_span)
@@ -813,6 +818,31 @@ module AdamasV2
       append(ScalarNodeKind::While, syntax_node.span, nil, nil, nil, [condition, body])
     end
 
+    private def lower_mmio(syntax_tree : SyntaxTree, syntax_node : SyntaxNode, name : String) : NodeRef
+      read = name == "mmio_read32"
+      children = syntax_node.children
+      expected = read ? 1 : 2
+      unless children.size == expected
+        arguments = read ? "1 argument" : "2 arguments"
+        fail_lowering(NativeDiagnosticCode::InvalidType, "#{name} requires #{arguments}", syntax_node.span)
+      end
+
+      address_ref = lower_node(syntax_tree, children.first)
+      address_node = @nodes[address_ref.index.to_i32]
+      address = address_node.value
+      unless address_node.kind.int32_literal? && address && address >= 0 && address % 4 == 0
+        fail_lowering(NativeDiagnosticCode::InvalidType,
+          "#{name} requires a nonnegative, aligned Int32 literal address", address_node.span)
+      end
+      return append(ScalarNodeKind::MmioRead32, syntax_node.span, nil, nil, nil, [address_ref]) if read
+
+      value = lower_node(syntax_tree, children.last)
+      unless type_of(value).int32?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "#{name} requires an Int32 value", syntax_tree.resolve(children.last).span)
+      end
+      append(ScalarNodeKind::MmioWrite32, syntax_node.span, nil, nil, nil, [address_ref, value])
+    end
+
     private def append(
       kind : ScalarNodeKind,
       span : SourceSpan,
@@ -844,7 +874,7 @@ module AdamasV2
                     children.empty? ? ScalarValueType::NoValue : type_of(children.last)
                   when .group?
                     type_of(children.first)
-                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
+                  when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?, .mmio_read32?
                     ScalarValueType::Int32
                   when .bool?, .compare?, .compare_chain?
                     ScalarValueType::Bool
@@ -858,7 +888,7 @@ module AdamasV2
                     type_of(children.first)
                   when .if?
                     type_of(children[1])
-                  when .while?
+                  when .while?, .mmio_write32?
                     ScalarValueType::NoValue
                   else
                     fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "unknown scalar node kind", span)

@@ -28,6 +28,8 @@ module AdamasV2
     LocalOpAssignChecked
     DiscardAssign
     SubtractWrapping
+    MmioRead32
+    MmioWrite32
   end
 
   enum CompareMiddlePolicy
@@ -408,6 +410,27 @@ module AdamasV2
         unless wrapping_subtract_source_corridor_matches?(facts, node, children.first, children.last, operator_span)
           raise ArgumentError.new("wrapping subtraction must authenticate its exact operator and complete operand corridor")
         end
+      when .mmio_read32?, .mmio_write32?
+        read = node.kind.mmio_read32?
+        name = read ? "mmio_read32" : "mmio_write32"
+        unless no_payload?(node) && children.size == (read ? 1 : 2)
+          raise ArgumentError.new("#{name} has an invalid scalar shape")
+        end
+        address_node = children.first
+        address = address_node.value
+        unless address_node.kind.int32_literal? && address && address >= 0 && address % 4 == 0
+          raise ArgumentError.new("#{name} requires a nonnegative, aligned Int32 literal address")
+        end
+        unless read || type_for(children.last).int32?
+          raise ArgumentError.new("#{name} requires an Int32 value")
+        end
+        name_end = node.span.start_byte + name.bytesize
+        unless bytes_equal?(source, node.span.start_byte, name_end, name) &&
+               contains_byte?(source, name_end, address_node.span.start_byte, '('.ord.to_u8) &&
+               children.last.span.end_byte < node.span.end_byte &&
+               bytes_equal?(source, node.span.end_byte - 1, node.span.end_byte, ")")
+          raise ArgumentError.new("#{name} requires a parenthesized call span")
+        end
       when .positive?, .negate_checked?
         unless no_payload?(node) && children.size == 1 && type_for(children.first).int32? &&
                node.span.start_byte < children.first.span.start_byte && node.span.end_byte == children.first.span.end_byte
@@ -548,7 +571,7 @@ module AdamasV2
         type_for_ref(node.children.first)
       when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
         ScalarValueType::Int32
-      when .local_op_assign_checked?
+      when .local_op_assign_checked?, .mmio_read32?
         ScalarValueType::Int32
       when .bool?, .compare?, .compare_chain?
         ScalarValueType::Bool
@@ -560,7 +583,7 @@ module AdamasV2
         type_for_ref(node.children.first)
       when .if?
         type_for_ref(node.children[1])
-      when .while?
+      when .while?, .mmio_write32?
         ScalarValueType::NoValue
       when .function_call?
         node.call_result_type || raise ArgumentError.new("FunctionCall has no result type hint")

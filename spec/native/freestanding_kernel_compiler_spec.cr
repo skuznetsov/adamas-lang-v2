@@ -34,6 +34,59 @@ describe AdamasV2::FreestandingKernelCompiler do
     diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
   end
 
+  it "emits volatile word accesses from the freestanding body" do
+    ir = freestanding_kernel_ir(<<-ADM).as(String)
+      def kernel_main(challenge : Int32) : Int32
+        mmio_write32(0x09000030, challenge)
+        mmio_read32(0x09000030)
+      end
+      ADM
+    ir.should match(/store volatile i32 %[^,]+, ptr inttoptr \(i64 150994992 to ptr\), align 4/)
+    ir.should contain("load volatile i32, ptr inttoptr (i64 150994992 to ptr), align 4")
+    ir.should_not contain("declare i32 @mmio_read32")
+  end
+
+  it "checks freestanding MMIO operand types and arities" do
+    {
+      "mmio_read32(challenge)"          => "nonnegative, aligned Int32 literal",
+      "mmio_read32(-4)"                 => "nonnegative, aligned Int32 literal",
+      "mmio_read32(0x09000001)"         => "nonnegative, aligned Int32 literal",
+      "mmio_write32(0x09000000, false)" => "requires an Int32 value",
+      "mmio_write32(0x09000000)"        => "requires 2 arguments",
+      "mmio_read32(0x09000000, 1)"      => "requires 1 argument",
+    }.each do |expression, expected|
+      diagnostic = freestanding_kernel_ir(<<-ADM).as(AdamasV2::NativeDiagnostic)
+        def kernel_main(challenge : Int32) : Int32
+          #{expression}
+          challenge
+        end
+        ADM
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+      diagnostic.message.should contain(expected)
+    end
+  end
+
+  it "gives MMIO writes no scalar result" do
+    diagnostic = freestanding_kernel_ir(<<-ADM).as(AdamasV2::NativeDiagnostic)
+      def kernel_main(challenge : Int32) : Int32
+        mmio_write32(0x09000000, challenge)
+      end
+      ADM
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+    diagnostic.message.should contain("kernel_main must return Int32")
+  end
+
+  it "leaves those operations outside hosted scalar lowering" do
+    key = AdamasV2::SourceUnitKey.new("hosted-spec", "mem://main.cr", "root")
+    ["mmio_read32(0x09000000)", "mmio_write32(0x09000000, 1)"].each do |source|
+      revision = AdamasV2::SourceRevision.capture(key, source.to_slice)
+      tree = AdamasV2::Parser.new(revision).parse.tree.not_nil!
+      result = AdamasV2::ScalarLowerer.new(revision).lower(tree)
+      result.success?.should be_false
+      result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+    end
+  end
+
   it "refuses a different entry signature" do
     diagnostic = freestanding_kernel_ir(<<-ADM).as(AdamasV2::NativeDiagnostic)
       def kernel_main(challenge : Bool) : Int32

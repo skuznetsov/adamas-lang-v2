@@ -6,7 +6,9 @@ Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-b
 
 ## Freestanding ARM64 guest experiment, 2026-11-28
 
-One source-owned `kernel_main(Int32) : Int32` builds to a static ARM64 ELF and a raw boot image in a standalone experiment. An assembly entry validates two values written by the Adamas function and requests guest shutdown. Apple Virtualization and QEMU/TCG passed the positive image and the altered-source timeout control. QEMU/HVF also booted an independently built positive image. LLDB observed the first call and its RAM result by symbol. Refresh after ABI, parser/lowering, LLVM, launcher or hypervisor changes. The next guest I/O witness is one byte emitted from Adamas through a VirtIO console, received by the host. [Contract, controls and reproduction](docs/FREESTANDING_KERNEL_SDD.md).
+One source-owned `kernel_main(Int32) : Int32` builds to a static ARM64 ELF and a raw boot image in a standalone experiment. An assembly entry validates two values written by the Adamas function and requests guest shutdown. Apple Virtualization and QEMU/TCG passed the positive image and the altered-source timeout control. QEMU/HVF also booted an independently built positive image. LLDB observed the first call and its RAM result by symbol. Refresh after ABI, parser/lowering, LLVM, launcher or hypervisor changes. [Contract, controls and reproduction](docs/FREESTANDING_KERNEL_SDD.md).
+
+The QEMU PL011 guest configures the UART and reads and writes its registers from Adamas through volatile 32-bit accesses. QEMU/TCG observed exact byte pairs and guest shutdown from both source variants. A control-register bit change reached the fallback branch without changing the comparison. The next witness is a bidirectional serial monitor on QEMU. An Apple Virtualization console remains a separate device target. [UART scope and evidence](docs/FREESTANDING_KERNEL_SDD.md#uart-on-qemu-virt).
 
 ## Typed-call continuation, 2026-10-25
 
