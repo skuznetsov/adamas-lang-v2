@@ -705,7 +705,8 @@ module AdamasV2
 
     def finish(root : NodeRef) : SyntaxTree
       nodes = nodes_snapshot
-      named_call_source_index = NamedCallArgumentsSourceIndex.new(@revision, nodes)
+      source_layout = SyntaxSourceLayout.new(@revision, nodes, language_profile: @language_profile)
+      named_call_source_index = source_layout.named_call_arguments_source_index
       exception_handler_source_index = ExceptionHandlerSourceIndex.new(@revision, named_call_source_index)
       exception_handler_owner = ExceptionHandlerOwnershipValidator.new(
         @revision,
@@ -734,7 +735,7 @@ module AdamasV2
 
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @source_layout, nodes)
       call_block_owner = CallBlockOwnerValidator.new(
-        @revision, nodes, root, call_block_source_shape_validator
+        @revision, nodes, root, call_block_source_shape_validator, source_layout: source_layout
       )
       if offender = call_block_owner.first_unadmitted
         unsupported(offender.span, CallBlockOwnerValidator::OWNER_REFUSAL)

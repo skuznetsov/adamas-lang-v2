@@ -24,7 +24,11 @@ module AdamasV2
     @revision : SourceRevision
     @prefix_bang_offsets : Set(Int64)
 
-    def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
+    def initialize(
+      @revision : SourceRevision,
+      @macro_nodes : Array(SyntaxNode)? = nil,
+      @logical_word_starts : Set(Int64)? = nil,
+    )
       @prefix_bang_offsets = Set(Int64).new
       index_framed_prefix_tokens
     end
@@ -153,6 +157,7 @@ module AdamasV2
       end
 
       if token.identifier
+        return PreviousToken::PrefixOperator if @logical_word_starts.try(&.includes?(token.start_byte))
         return PreviousToken::PrefixKeyword if !previous.dot? && PREFIX_KEYWORDS.includes?(text)
         return PreviousToken::Identifier
       end

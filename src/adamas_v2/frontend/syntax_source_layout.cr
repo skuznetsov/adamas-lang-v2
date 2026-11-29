@@ -4,8 +4,14 @@ module AdamasV2
     @range_lexical_facts : RevisionLexicalFacts?
     @macro_marker_source_index : MacroMarkerSourceIndex?
     @named_call_arguments_source_index : NamedCallArgumentsSourceIndex?
+    @logical_word_starts : Set(Int64)? = nil
 
-    def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
+    def initialize(
+      @revision : SourceRevision,
+      @macro_nodes : Array(SyntaxNode)? = nil,
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    )
       @prefix_not_source_index = nil
       @range_lexical_facts = nil
       @macro_marker_source_index = nil
@@ -138,7 +144,7 @@ module AdamasV2
     # precedence. The byte index is created on first demand and reused for all
     # Not nodes validated against this layout instance.
     def valid_prefix_not_token?(bang_start : Int64) : Bool
-      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision, @macro_nodes)
+      index = @prefix_not_source_index ||= PrefixNotSourceIndex.new(@revision, @macro_nodes, logical_word_starts)
       index.prefix_token_at?(bang_start)
     end
 
@@ -179,6 +185,26 @@ module AdamasV2
 
       facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
       facts.code_token_at(start_byte, end_byte).try { |token| token.identifier && token.text == expected_text } == true
+    end
+
+    def logical_word_start(word : String, left_end : Int64, right_start : Int64) : Int64?
+      return nil unless @language_profile.experimental_adamas?
+      start_byte = skip_horizontal_only(left_end, right_start)
+      return nil unless start_byte && start_byte > left_end
+
+      finish = start_byte + word.bytesize
+      if finish < right_start && span_matches_at?(start_byte, word) &&
+         LogicalWordGrammar.separated?(@revision, start_byte, finish) &&
+         skip_complete_syntax_trivia(finish, right_start) == right_start &&
+         identifier_token_at?(start_byte, finish, word)
+        start_byte
+      end
+    end
+
+    def logical_word_starts : Set(Int64)?
+      if @language_profile.experimental_adamas? && (nodes = @macro_nodes)
+        @logical_word_starts ||= LogicalWordGrammar.source_starts(self, nodes)
+      end
     end
 
     # Authenticates one exact special-variable token in executable source.

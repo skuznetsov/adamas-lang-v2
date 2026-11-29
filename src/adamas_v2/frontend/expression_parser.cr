@@ -878,7 +878,7 @@ module AdamasV2
     ) : ExpressionValue
       expression = parse_and(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
-        break unless operator.kind.or?
+        break unless operator.kind.or? || logical_word_operator?(operator, "or")
         @session.consume_item
         skip_logical_continuation_trivia!(context)
         ensure_logical_operand_after!(operator, context)
@@ -903,7 +903,7 @@ module AdamasV2
     ) : ExpressionValue
       expression = parse_membership(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
-        break unless operator.kind.and?
+        break unless operator.kind.and? || logical_word_operator?(operator, "and")
         @session.consume_item
         skip_logical_continuation_trivia!(context)
         ensure_logical_operand_after!(operator, context)
@@ -919,6 +919,13 @@ module AdamasV2
         ))
       end
       expression
+    end
+
+    private def logical_word_operator?(token : ParseToken, spelling : String? = nil) : Bool
+      return false unless @session.language_profile.experimental_adamas? && token.kind.identifier?
+
+      word_matches = spelling ? token.value == spelling : token.value.in?("and", "or")
+      word_matches && LogicalWordGrammar.separated?(@session.revision, token.span.start_byte, token.span.end_byte)
     end
 
     private def parse_membership(
@@ -2613,13 +2620,14 @@ module AdamasV2
       return true if command_block_argument_ahead?
 
       following_item = @session.peek_after_ignored(1)
+      following = following_item.as?(ParseToken)
+      return false if following && logical_word_operator?(following)
       return true if following_item.is_a?(ParseStringOpen)
       regex_item = @session.with_regex_operand { @session.peek_after_ignored(1) }
       if regex_item = regex_item.as?(ParseRegexOpen)
         return command_regex_argument_prefix?(regex_item)
       end
 
-      following = following_item.as?(ParseToken)
       if following
         return @call_argument_splats.command_argument_ahead?(horizontal_gap) if following.kind.star?
         return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"

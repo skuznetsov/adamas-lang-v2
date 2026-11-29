@@ -46,6 +46,19 @@ and caches when the checks finish. Keep the linked evidence.
 [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#all-of-selector-list) and
 [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#all-of-selector-list).
 
+## Experimental word conjunction and disjunction, 2026-11-29
+
+In opted-in `.adm`, contextual `and` and `or` use the symbolic precedence
+tiers and Boolean selector flow. Source indexes recognize those words as
+operators only at infix offsets authenticated by an `And` or `Or` node.
+That boundary preserves name positions and lets prefix expressions and
+nested blocks acquire their proper owners. The pinned regression passed
+4,399 examples. The 385 Crystal differential outcomes and the parse statuses
+of all 323 prior compiler sources are preserved. Native lowering and frozen
+V4/V5 still refuse the measured forms.
+[Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#word-conjunction-and-disjunction)
+and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

@@ -23,10 +23,15 @@ module AdamasV2
       @source_shape_validator : CallBlockSourceShapeValidator,
       @visibility_receiver_method_owner_facts : Array(VisibilityReceiverMethodOwnerFact?) = [] of VisibilityReceiverMethodOwnerFact?,
       prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator? = nil,
+      source_layout : SyntaxSourceLayout? = nil,
     )
-      @layout = SyntaxSourceLayout.new(@revision)
-      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator ||
-                                            PrefixLoopSourceShapeValidator.new(@revision, @layout, @nodes, IfChainSourceIndex.new(@revision, @nodes))
+      @layout = source_layout || SyntaxSourceLayout.new(@revision)
+      @prefix_loop_source_shape_validator = prefix_loop_source_shape_validator || PrefixLoopSourceShapeValidator.new(
+        @revision,
+        @layout,
+        @nodes,
+        IfChainSourceIndex.new(@revision, @nodes, @layout.logical_word_starts),
+      )
       @validated_common_route_mask = nil.as(Array(Bool)?)
       @validated_brace_route_mask = nil.as(Array(Bool)?)
       @validated_method_route_mask = nil.as(Array(Bool)?)

@@ -1,9 +1,9 @@
 # Adamas Language Evolution Implementation Plan
 
 **Status.** P1 admits an opt-in `.adm` root. P2 implements scalar membership.
-P3 parses the shared single-selector predicate and the experimental all-of
-list, with bounded closed-union flow in HIR. G1 has an internal scalar
-implementation.
+P3 parses the shared single-selector predicate, the experimental all-of list,
+and the experimental infix words `and` and `or`, with bounded closed-union
+flow in HIR. G1 has an internal scalar implementation.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
@@ -410,6 +410,60 @@ Refresh this evidence on a change to selector or array parsing, source
 ownership, profile checks, branch transfer, selector lookup, or the pin.
 Changes to native lowering or wire admission require refreshing the
 consumer probes.
+
+#### Word conjunction and disjunction
+
+The [SDD](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#word-conjunction-and-disjunction)
+admits two contextual infix spellings in the existing expression parser
+and syntax tree. Reuse the symbolic tiers and the existing closed-receiver
+Boolean flow. The main CAUTION risk is a change of ownership between a
+bare command argument and an infix operator. Check bare and receiver
+calls, local names, and the same sources in the Crystal profile. Revert
+the focused slice to withdraw word admission while retaining symbolic
+operators and the selector flow.
+
+Run `python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" --
+spec/frontend/adamas_word_logic_spec.cr spec/semantic/selector_refinement_spec.cr`.
+Require mixed-spelling precedence, source span and profile checks, and
+the expected right-operand receiver alternatives. The source-ownership
+falsifiers include a word inside a string or comment and a Crystal
+relabeling of the same arena. Compare the pinned whole-AST Crystal
+fixture streams and compiler unit parse statuses before and after. Probe
+scalar lowering and frozen V4/V5 at their public refusal boundaries.
+
+The frontend falsifier initially failed seven of eight examples. An
+additional probe exposed source ownership failures for prefix `!`, prefix
+conditionals, and nested block owners after a word operator. The source
+indexes now use the exact infix offsets authenticated between the two
+operands. Forged operators inside comments or strings and Crystal-profile
+relabeling are still refused. The HIR spec checks the receiver sets at
+right-operand calls and at the true and false exits.
+[Frontend RED](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/frontend-red.log>) and
+[source ownership counterexamples](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/composition-first.log>).
+
+The pinned frontend, compiler, CLI, semantic, native HIR bridge, and native
+membership regression passed 4,399 examples. The 385 Crystal fixtures
+produced the same outcomes and byte-identical Pin, candidate, and comparison
+streams, including the two existing unsupported gaps.
+[Regression log](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/regression.log>) and
+[whole-AST comparison](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/whole-ast-preservation.json>).
+
+The parse-only compiler capture retains the order, statuses, issue codes,
+and diagnostic identities of all 323 prior sources. The new grammar file
+parses as complete. The closure remains `Rejected` and `NotReady`.
+[Capture comparison](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/capture-summary.json>).
+
+The 24 composition probes produced the same AST kind sequences with the
+word and symbol spellings. CompileSession admitted the words for the opted-in
+`.adm` root and refused the same expression under both Crystal-profile
+controls. The scalar consumer refused both operators at the expression span
+without emitting IR. Frozen V4/V5 refused the experimental source profile.
+[Composition and consumer probes](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-word-logic.GyHULMwZ/consumer-and-composition.log>).
+
+Refresh on changes to the pin, source profile routing, logical precedence,
+word separation, command ownership, source indexing, or Boolean selector
+flow. Refresh the consumer probes when native lowering or wire admission
+changes.
 
 #### Remaining English relations
 

@@ -2,11 +2,11 @@
 
 **Status.** P1 selects the source profile per unit. P2 implements scalar
 membership in the experimental profile. P3 parses the shared single-selector
-predicate and the experimental all-of list, with bounded closed-union
-flow in HIR. G1 is implemented at the internal scalar applicability
-boundary. The remaining
-syntax and semantics proposals come from the November 28, 2026 discussion
-and design reviews. Each slice needs separate evidence. See the
+predicate, the experimental all-of list, and experimental `and` and `or`.
+These forms compose with bounded closed-union flow in HIR. G1 is implemented
+at the internal scalar applicability boundary. The remaining syntax and
+semantics proposals come from the November 28, 2026 discussion and design
+reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 for entry points, stage dependencies, and executable falsifiers.
@@ -94,12 +94,39 @@ contract. Future collection membership must preserve the operand's traversal
 position. A consuming search on a one-shot iterator requires an explicit
 call. See the [P2 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p2-scalar-membership).
 
+## Word conjunction and disjunction
+
+In the opted-in `.adm` profile, infix `and` and `or` spell conjunction
+and disjunction at the existing `&&` and `||` precedence tiers. The
+spellings can mix. Each tier associates to the left. Comparisons and
+membership bind tighter than conjunction, which binds tighter than
+disjunction. For example, `ready or n in [1, 3] and value.responds_to? [:fly, :land]`
+has the same operand structure as the expression with `||` and `&&`.
+
+The exact word follows the consumed left operand on the same line after
+a space or tab. Space, tab, LF, or CRLF follows the word. The existing
+logical continuation accepts complete comments and line breaks before
+the right operand. In this infix position the word takes precedence over
+a bare command argument of the left operand. `ready and available` is a
+conjunction and `ready and(false)` keeps its command-call form. Local
+names, definitions, and receiver calls retain their ordinary name roles.
+The shared lexer and the Crystal profile retain their existing grammar.
+
+The parser and public syntax tree use the existing `And` and `Or` nodes
+with both source operands. Publication checks the contextual token and
+its profile. The bounded selector-refinement checker enters the right
+operand of `and` with the true alternatives and of `or` with the false
+alternatives. Native short-circuit execution and frozen wire admission
+require separate gates. Word negation, compound assignments, and type
+conjunction or disjunction require their own grammar decisions. See the
+[verification and refresh conditions](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
+
 ## Syntax and refinement candidates
 
 | Candidate | Proposed first scope and falsifier |
 |---|---|
 | Bare selector name | `obj.responds_to? fly` can reuse the single-selector refinement if its lexical boundary is unambiguous. The experimental [all-of list](#all-of-selector-list) already accepts literal symbols. |
-| English relations | `and`, `or`, `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin short-circuit order, truthiness, type versus value context and the binding of forms such as `Stack of Int32.new` before admitting a spelling. |
+| English relations | `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin truthiness, type versus value context and the binding of forms such as `not x in (1...10)` and `Stack of Int32.new` before admitting a spelling. |
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |
 | Lazy generators | `(x * x for x in xs if x > 0)` sketches pull-based iteration. Define creation, suspension, captures and cleanup. Consume just the first element to test that later bodies stay unexecuted. Test early drop and capture lifetime before accepting the feature. |
 

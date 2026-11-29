@@ -462,7 +462,7 @@ module AdamasV2
                  call_block_expression?(children.last),
                  receiver_property_compound_assignment?(children.last)
                ) &&
-               valid_logical_layout?("||", children.first, children.last)
+               valid_logical_layout?("||", children.first, children.last, word: "or")
           raise ArgumentError.new("Or requires two source-ordered operands and an exact || operator")
         end
       when .and?
@@ -481,7 +481,7 @@ module AdamasV2
                children.first.span.start_byte < children.first.span.end_byte &&
                children.last.span.start_byte < children.last.span.end_byte &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte &&
-               valid_logical_layout?("&&", children.first, children.last)
+               valid_logical_layout?("&&", children.first, children.last, word: "and")
           raise ArgumentError.new("And requires two nonempty expression operands in source order and an exact && operator with valid trivia")
         end
       when .return?, .break?, .next?
@@ -1272,36 +1272,17 @@ module AdamasV2
       right_start == right.span.start_byte
     end
 
-    private def valid_logical_layout?(operator : String, left : SyntaxNode, right : SyntaxNode) : Bool
+    private def valid_logical_layout?(operator : String, left : SyntaxNode, right : SyntaxNode, *, word : String? = nil) : Bool
       left_end = @layout.expression_consumed_end(left, @nodes)
       return false unless left_end && left_end <= right.span.start_byte
       operator_start = @layout.skip_horizontal_only(left_end, right.span.start_byte)
       return false unless operator_start
-      operator_end = operator_start + operator.bytesize.to_i64
-      return false unless operator_end <= right.span.start_byte
-      return false unless @layout.span_matches_at?(operator_start, operator)
-
-      cursor = operator_end
-      while cursor < right.span.start_byte
-        byte = @revision.byte_at(cursor)
-        case byte
-        when 0x20_u8, 0x09_u8, 0x0a_u8
-          cursor += 1
-        when 0x0d_u8
-          return false if cursor + 1 >= right.span.start_byte || @revision.byte_at(cursor + 1) != 0x0a_u8
-          cursor += 2
-        when 0x23_u8
-          cursor += 1
-          while cursor < right.span.start_byte && @revision.byte_at(cursor) != 0x0a_u8
-            cursor += 1
-          end
-          return false if cursor == right.span.start_byte
-          cursor += 1
-        else
-          return false
-        end
+      unless @layout.span_matches_at?(operator_start, operator)
+        return !!(word && @layout.logical_word_start(word, left_end, right.span.start_byte))
       end
-      cursor == right.span.start_byte
+
+      operator_end = operator_start + operator.bytesize
+      @layout.skip_complete_syntax_trivia(operator_end, right.span.start_byte) == right.span.start_byte
     end
 
     private def and_expression_operand?(node : SyntaxNode) : Bool

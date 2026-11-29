@@ -347,6 +347,77 @@ describe AdamasV2::ProjectSelectorRefinement do
     end
   end
 
+  it "uses contextual word logic with the same true and false receiver masks as symbolic logic" do
+    source = <<-ADM
+      struct Both
+        def fly(height : ::Int32) : ::Bool; true; end
+        def land(place : ::Int32) : ::Bool; true; end
+      end
+      struct Flyer
+        def fly(height : ::Int32) : ::Bool; true; end
+      end
+      struct Lander
+        def land(place : ::Int32) : ::Bool; true; end
+      end
+      struct Pebble
+      end
+      def word_logic(value : Both | Flyer | Lander | Pebble) : ::Bool
+        value.responds_to?(:fly) and value.fly(7_i32) or value.responds_to?(:land) and value.land(7_i32)
+      end
+      def symbolic_logic(value : Both | Flyer | Lander | Pebble) : ::Bool
+        value.responds_to?(:fly) && value.fly(7_i32) || value.responds_to?(:land) && value.land(7_i32)
+      end
+      def word_or_rhs(value : Flyer | Lander) : ::Bool
+        value.responds_to?(:fly) or value.land(7_i32)
+      end
+      def symbolic_or_rhs(value : Flyer | Lander) : ::Bool
+        value.responds_to?(:fly) || value.land(7_i32)
+      end
+      ADM
+    with_selector_context(source, "word_logic", ".adm") do |context|
+      word_logic = selector_checked(context, "word_logic")
+      word_logic.result_type.should eq(AdamasV2::ProjectHirPrimitiveType::Bool)
+      word_logic.predicates.map(&.selector).should eq(["fly", "land"])
+      selector_names(word_logic.predicates[0].when_true).should eq(["Both", "Flyer"])
+      selector_names(word_logic.predicates[0].when_false).should eq(["Lander", "Pebble"])
+      selector_names(word_logic.predicates[1].when_true).should eq(["Lander", "Both"])
+      selector_names(word_logic.predicates[1].when_false).should eq(["Pebble", "Flyer"])
+      word_fly_call = context.node(context.event_for("word_logic"), AdamasV2::SyntaxNodeKind::Call, "fly")
+      word_land_call = context.node(context.event_for("word_logic"), AdamasV2::SyntaxNodeKind::Call, "land")
+      word_logic.calls.size.should eq(2)
+      word_fly_observation = word_logic.calls.find { |item| item.source.source_ref == word_fly_call.source_ref }.not_nil!
+      selector_names(word_fly_observation.alternatives).should eq(["Both", "Flyer"])
+      word_land_observation = word_logic.calls.find { |item| item.source.source_ref == word_land_call.source_ref }.not_nil!
+      selector_names(word_land_observation.alternatives).should eq(["Lander", "Both"])
+
+      symbolic_logic = selector_checked(context, "symbolic_logic")
+      symbolic_logic.predicates.map(&.selector).should eq(word_logic.predicates.map(&.selector))
+      word_logic.predicates.each_with_index do |predicate, index|
+        selector_names(symbolic_logic.predicates[index].when_true).should eq(selector_names(predicate.when_true))
+        selector_names(symbolic_logic.predicates[index].when_false).should eq(selector_names(predicate.when_false))
+      end
+      symbolic_logic.calls.map { |call| selector_names(call.alternatives) }.should eq(
+        word_logic.calls.map { |call| selector_names(call.alternatives) }
+      )
+
+      word_or = selector_checked(context, "word_or_rhs")
+      word_or.result_type.should eq(AdamasV2::ProjectHirPrimitiveType::Bool)
+      word_or.predicates.map(&.selector).should eq(["fly"])
+      selector_names(word_or.predicates.first.when_true).should eq(["Flyer"])
+      selector_names(word_or.predicates.first.when_false).should eq(["Lander"])
+      word_or_call = context.node(context.event_for("word_or_rhs"), AdamasV2::SyntaxNodeKind::Call, "land")
+      word_or.calls.size.should eq(1)
+      word_or.calls.first.source.source_ref.should eq(word_or_call.source_ref)
+      selector_names(word_or.calls.first.alternatives).should eq(["Lander"])
+
+      symbolic_or = selector_checked(context, "symbolic_or_rhs")
+      symbolic_or.predicates.map(&.selector).should eq(word_or.predicates.map(&.selector))
+      selector_names(symbolic_or.predicates.first.when_true).should eq(selector_names(word_or.predicates.first.when_true))
+      selector_names(symbolic_or.predicates.first.when_false).should eq(selector_names(word_or.predicates.first.when_false))
+      selector_names(symbolic_or.calls.first.alternatives).should eq(selector_names(word_or.calls.first.alternatives))
+    end
+  end
+
   it "reports the actual call and failing union arm for type and arity mismatch" do
     source = <<-CR
       struct Bird

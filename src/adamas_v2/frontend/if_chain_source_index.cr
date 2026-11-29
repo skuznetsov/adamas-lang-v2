@@ -212,7 +212,11 @@ module AdamasV2
     @prefix_loop_facts_complete : Bool
     @prefix_loop_fact_conflict : Bool
 
-    def initialize(@revision : SourceRevision, @macro_nodes : Array(SyntaxNode)? = nil)
+    def initialize(
+      @revision : SourceRevision,
+      @macro_nodes : Array(SyntaxNode)? = nil,
+      @logical_word_starts : Set(Int64)? = nil,
+    )
       @markers = [] of IfChainSourceMarker
       @controls = [] of IfChainSourceControl
       @members_by_start = {} of Int64 => IfChainSourceMember
@@ -448,7 +452,8 @@ module AdamasV2
             end
             statement_start = false
             expects_expression = !parameter_name_token && bare_keyword &&
-                                 (expression_control_keyword?(word) || expression_prefix_keyword?(word))
+                                 (expression_control_keyword?(word) || expression_prefix_keyword?(word) ||
+                                  @logical_word_starts.try(&.includes?(word_start)) == true)
             previous_member_dot = false
             previous_symbol_colon = false
           else

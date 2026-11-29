@@ -158,7 +158,18 @@ module AdamasV2
     getter identifier : Bool
     getter line_before : Bool
 
-    def initialize(@text : String, @start_byte : Int64, @end_byte : Int64, @identifier : Bool, @line_before : Bool)
+    def initialize(
+      @text : String,
+      @start_byte : Int64,
+      @end_byte : Int64,
+      @identifier : Bool,
+      @line_before : Bool,
+      @word_operator : Bool = false,
+    )
+    end
+
+    def logical_operator? : Bool
+      @word_operator || @text.in?("&&", "||")
     end
   end
 
@@ -721,6 +732,7 @@ module AdamasV2
       line_before = scope.root
       atoms_by_start = {} of Int64 => NamedCallArgumentsLexicalAtomFact
       scope.atoms.each { |atom| atoms_by_start[atom.start_byte] = atom }
+      logical_word_starts = @layout.logical_word_starts
       @tokens = [] of NamedCallArgumentsToken
 
       while cursor < scope.end_byte
@@ -805,7 +817,8 @@ module AdamasV2
           end
         end
 
-        @tokens << NamedCallArgumentsToken.new(text, start, cursor, identifier, line_before)
+        word_operator = identifier && logical_word_starts.try(&.includes?(start)) == true
+        @tokens << NamedCallArgumentsToken.new(text, start, cursor, identifier && !word_operator, line_before, word_operator)
         # A valid UTF-8 source has at least one byte per emitted token.
         return false if cursor <= start || @tokens.size.to_i64 > scope.end_byte - scope.start_byte
         line_before = false
@@ -1034,14 +1047,15 @@ module AdamasV2
     private def control_opener?(index : Int32) : Bool
       return true if index == 0
 
-      previous = @tokens[index - 1]?.try(&.text)
-      return true unless previous
-      return true if @tokens[index].line_before || previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "&&", "||", "?")
+      previous_token = @tokens[index - 1]
+      previous = previous_token.text
+      return true if @tokens[index].line_before || previous_token.logical_operator? ||
+                     previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?")
       # A same-line value-less return before `if` or `unless` is a postfix
       # modifier, not a new block opener. A line break or explicit separator
       # still takes the opener path above.
       return false if @tokens[index].text.in?("if", "unless") && previous.in?("break", "next", "true", "false", "nil", "self", "return", "yield")
-      !token_can_end_expression?(@tokens[index - 1])
+      !token_can_end_expression?(previous_token)
     end
 
     private def discover_declaration_parameter_openings : Nil
@@ -1380,7 +1394,7 @@ module AdamasV2
         return false if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
         if token.line_before
           previous = @tokens[cursor - 1]?
-          return false unless previous && (previous.text == "," || previous.text.in?("+", "-", "*", "/", "//", "&&", "||", "=", "=>", "?", ":"))
+          return false unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "=", "=>", "?", ":"))
         end
         cursor += 1
       end
@@ -1399,7 +1413,7 @@ module AdamasV2
           break if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
           if token.line_before
             previous = @tokens[cursor - 1]?
-            break unless previous && (previous.text == "," || previous.text.in?("+", "-", "*", "/", "//", "&&", "||", "=", "=>", "?", ":"))
+            break unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "=", "=>", "?", ":"))
           end
           if token.text == "{" && cursor > head.argument_start_index && command_token_can_end_expression?(@tokens[cursor - 1]?)
             break
@@ -1798,7 +1812,7 @@ module AdamasV2
           return remember_expression_start(path, opening_index)
         end
 
-        return remember_expression_start(path, nil) if token.text.in?(",", ";", "=", "=>", "+", "-", "*", "/", "//", "&&", "||")
+        return remember_expression_start(path, nil) if token.logical_operator? || token.text.in?(",", ";", "=", "=>", "+", "-", "*", "/", "//")
         if cursor >= 1 && @tokens[cursor - 1].text == "&." &&
            !can_be_receiver_expression_end?(@tokens[cursor - 2]?)
           return remember_expression_start(path, cursor - 1)
