@@ -416,6 +416,16 @@ module AdamasV2
         else
           raise ArgumentError.new("scalar calls require an operator or direct parenthesized form")
         end
+      when .membership?
+        lhs, rhs_ref = children
+        rhs = origin.tree.resolve(rhs_ref)
+        constants = MembershipSyntax.constants(rhs) { |constant| origin.tree.resolve(constant) }
+        raise ArgumentError.new("scalar membership source requires literal Int32 bounds or entries") unless constants
+
+        budget.consume!(rhs.span)
+        budget.consume!(origin.tree.resolve(rhs.children.first).span) if rhs.kind.expressions_paren?
+        validate_scalar_source_node!(origin, lhs, budget, nominal_method_inventory)
+        constants.each { |constant| validate_scalar_source_node!(origin, constant, budget, nominal_method_inventory) }
       when .if?
         raise ArgumentError.new("scalar If source requires condition and two value arms") unless children.size == 3
         children.each { |child| validate_scalar_source_node!(origin, child, budget, nominal_method_inventory) }

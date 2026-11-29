@@ -27,6 +27,14 @@ module AdamasV2
     def initialize(@raw_spelling : String, @value : Int64 | UInt64, @kind : IntegerLiteralKind)
       raise ArgumentError.new("integer literal spelling cannot be empty") if @raw_spelling.empty?
     end
+
+    def int32_value : Int32?
+      return unless @kind.decimal? || @kind.decimal_int32? || @kind.hex_int32?
+      return if @kind.decimal? && @raw_spelling.ends_with?("_i64")
+
+      value = @value
+      value.to_i32 if value.is_a?(Int64) && value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64)
+    end
   end
 
   # Floating literals retain source spelling and their explicit/default type

@@ -12,7 +12,7 @@ module AdamasV2
         SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString, SyntaxNodeKind::CommandLiteral,
         SyntaxNodeKind::RegexLiteral,
         SyntaxNodeKind::Path, SyntaxNodeKind::InstanceVariable, SyntaxNodeKind::ReadInstanceVar,
-        SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary,
+        SyntaxNodeKind::Or, SyntaxNodeKind::And, SyntaxNodeKind::Ternary, SyntaxNodeKind::Membership,
         SyntaxNodeKind::NilPredicate, SyntaxNodeKind::NilableCast, SyntaxNodeKind::Cast,
         SyntaxNodeKind::NilLiteral, SyntaxNodeKind::CharLiteral, SyntaxNodeKind::Not,
         SyntaxNodeKind::HashLiteral, SyntaxNodeKind::NonemptyHashLiteral, SyntaxNodeKind::TypedHashLiteral,

@@ -188,19 +188,11 @@ module AdamasV2
           end
           integer_literal = syntax_node.integer_literal ||
                             fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "number literal has no typed integer payload", syntax_node.span)
-          kind = integer_literal.kind
-          raw_spelling = integer_literal.raw_spelling
-          if kind.decimal? && raw_spelling.ends_with?("_i64")
+          if integer_literal.kind.decimal? && integer_literal.raw_spelling.ends_with?("_i64")
             fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "explicit Int64 literals are outside the scalar slice", syntax_node.span)
           end
-          unless kind.decimal? || kind.decimal_int32? || kind.hex_int32?
-            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
-          end
-          value = integer_literal.value
-          unless value.is_a?(Int64) && value.in?(Int32::MIN.to_i64..Int32::MAX.to_i64)
-            fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
-          end
-          append(ScalarNodeKind::Int32Literal, syntax_node.span, value.to_i32, nil, nil, [] of NodeRef)
+          value = integer_literal.int32_value || fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "only signed Int32 literals are admitted", syntax_node.span)
+          append(ScalarNodeKind::Int32Literal, syntax_node.span, value, nil, nil, [] of NodeRef)
         when .bool_literal?
           spelling = syntax_node.value || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "Bool literal has no spelling", syntax_node.span)
           bool_value = case spelling
@@ -228,6 +220,8 @@ module AdamasV2
           lower_local_op_assignment(syntax_tree, syntax_node)
         when .call?
           lower_call(syntax_tree, syntax_node)
+        when .membership?
+          lower_membership(syntax_tree, syntax_node)
         when .if?
           lower_if(syntax_tree, syntax_node)
         when .while?
@@ -241,6 +235,24 @@ module AdamasV2
       ensure
         budget.try(&.leave_lower_node!)
       end
+    end
+
+    private def lower_membership(syntax_tree : SyntaxTree, node : SyntaxNode) : NodeRef
+      left_ref, right_ref = node.children
+      left = lower_node(syntax_tree, left_ref)
+      unless type_of(left).int32?
+        fail_lowering(NativeDiagnosticCode::InvalidType, "membership requires an Int32 left operand", syntax_tree.resolve(left_ref).span)
+      end
+
+      rhs = syntax_tree.resolve(right_ref)
+      constants = MembershipSyntax.constants(rhs) { |ref| syntax_tree.resolve(ref) }
+      unless constants
+        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "membership has no supported literal bounds or list", rhs.span)
+      end
+      operands = [left]
+      constants.each { |ref| operands << lower_node(syntax_tree, ref) }
+      kind = rhs.kind.expressions_paren? ? ScalarNodeKind::InHalfOpenRange : ScalarNodeKind::InInt32List
+      append(kind, node.span, nil, nil, nil, operands)
     end
 
     private def lower_assignment(syntax_tree : SyntaxTree, syntax_node : SyntaxNode) : NodeRef
@@ -846,7 +858,7 @@ module AdamasV2
                     type_of(children.first)
                   when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
-                  when .bool?, .compare?, .compare_chain?
+                  when .bool?, .compare?, .compare_chain?, .in_half_open_range?, .in_int32_list?
                     ScalarValueType::Bool
                   when .function_call?
                     call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)

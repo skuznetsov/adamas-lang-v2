@@ -22,7 +22,7 @@ module AdamasV2
         @session.skip_horizontal_and_comments
         reject_subjectless_case!(context)
         @transfer_entry_guard.reject_leading_transfer!(context, "case subject")
-        subject = subject_parser.call(context)
+        subject = @session.with_case_subject { subject_parser.call(context) }
         if @session.empty_typed_hash_case_subject?(subject)
           @session.unsupported(@session.span_for(subject), "empty typed hashes are outside Case subject slots")
         end

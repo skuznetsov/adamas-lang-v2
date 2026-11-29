@@ -1,8 +1,8 @@
 # Adamas Language Evolution Implementation Plan
 
-**Status.** P1 admits an opt-in `.adm` root. G1 has an internal scalar
-implementation. Each slice advances a narrow boundary of the
-[language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
+**Status.** P1 admits an opt-in `.adm` root. P2 implements scalar membership.
+G1 has an internal scalar implementation. Each slice advances a narrow
+boundary of the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
 The Crystal compatibility and bootstrap ladder remains the active baseline.
 
@@ -11,7 +11,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
 | Simplified generics | G1 handles typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
-| English syntax with Crystal coexistence | P1 selects the profile per captured unit. | P2 proves scalar `in` end to end. P3 proves base selector semantics before its Adamas forms. |
+| English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in`. | P3 proves base selector semantics before its Adamas forms. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
 | Systems programming | Keep the hosted C ABI witness defined. | The ARM64 kernel work resumes separately from its parked worktree. |
@@ -166,26 +166,73 @@ expansion at this gate.
 
 ### P2. Scalar membership
 
-Use the [binary operator tier](../src/adamas_v2/frontend/binary_operator_tier_parser.cr),
-[range parser](../src/adamas_v2/frontend/range_expression_parser.cr)
-and [scalar lowering](../src/adamas_v2/native/scalar_lowering.cr).
-Start with `Int32` half-open constant bounds, then a literal constant
-`Int32` list. Define the shared comparison lowering from one evaluation of
-the left operand. Treat more general membership as guard-only.
+[The expression parser](../src/adamas_v2/frontend/expression_parser.cr)
+recognizes `in` between the relational and symbolic logical tiers. The
+[operand rules](../src/adamas_v2/frontend/membership_syntax.cr) reuse the
+authored range/group and array nodes. The
+[case parser](../src/adamas_v2/frontend/case_parser.cr) reserves the subject
+boundary. [Scalar lowering](../src/adamas_v2/native/scalar_lowering.cr) retains
+one left operand and lowers the literal bounds or entries to leaf values.
+The [scalar backend](../src/adamas_v2/native/llvm_scalar_backend.cr) reuses
+one SSA value across the membership comparisons.
 
-New `spec/frontend/adamas_membership_spec.cr` and
-`spec/native/adamas_membership_spec.cr`. RED is the missing opt-in scalar
-`if f() in (1...10)` route. Require `1` inside, `10` and the value below the
-start outside, and a hit and a miss for `[1, 3, 5]`. Inspect typed IR for one
-evaluation of the left side, and require the product executable to return
-the expected branches. Use an executable effect trace when that callable
-profile supports it. Run [range ownership](../spec/frontend/exclusive_index_range_ownership_spec.cr)
-and record extension-off parity for Pin's `case … in` role, including
-existing refusals. Study empty or mixed constant lists,
-custom equality, and precedence with `and` and `or` before widening.
-When typed collection membership is considered, require a hit and miss
-without advancing an existing cursor. Pair those cases with refusal of a
-one-shot iterator and a consuming search whose next pull observes progress.
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend/adamas_membership_spec.cr \
+  spec/native/adamas_membership_spec.cr \
+  spec/frontend/exclusive_index_range_ownership_spec.cr
+```
+
+The first two specs failed on `in` before implementation. The focused gate
+checks the authored grouping and list spans, the `Int32` guard, the Boolean
+IR result, and one call whose result feeds every comparison. It also
+checks both case profiles and rejects retagging a list as a range. With the
+pinned Crystal compiler, an `Int32 | String` control selected its `in Int32`
+arm and printed `7`. The frontend, compiler, CLI, nominal index, native
+source bridge, and membership specs passed 4,234 examples.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend spec/compiler spec/cli spec/semantic/project_nominal_index_spec.cr \
+  spec/native/project_hir_native_source_bridge_spec.cr spec/native/adamas_membership_spec.cr
+```
+
+Run the P1 CLI command with a fresh output path, once each with `--mode debug`
+and `--mode release`. Use an explicitly typed identity function for the left
+operand. Require `1` and `9` inside `(1...10)` and `10` and `0` outside.
+Check signed bounds, equal and descending bounds, a hit and miss for
+`[1, 3, 5]`, and a signed list with a trailing comma. Place checked `Int32`
+overflow in the unexpected arm of each `if`. Expect `"$out/program"` to
+exit successfully and silently. Flip the expected result for `10` to make
+the reference execution trap. Check the exact call count in `module.ll`.
+Re-run the source as `.cr` with opt-in on and off, as `.adm` with opt-in off,
+and with a `Bool` operand or invalid list in the experimental profile.
+Expect a refusal without output in each case.
+
+The 11 runtime cases passed in both modes. The flipped expectation trapped.
+The three opt-in and extension controls plus the invalid operands refused
+before publication. The native check used a temporary copy of the target
+manifest with this host's `/usr/bin/ld` shim hash. The resolved linker and all
+other bindings used the tracked identities. The tracked manifest refused
+with `ToolchainMismatch`. See the [CLI results](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-final-product.o693lqmW/results.json>).
+
+The whole-AST runner produced byte-identical Pin, candidate, and comparison
+records against P1 (`2e16d3d`). Its 385 fixtures yield 297 matches, 47 paired
+refusals, 39 incomparable cases, and two existing unsupported gaps. Those
+gaps account for its exit status 1. See the [whole-AST receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/whole-ast-diff-023rmbno/receipt.json>).
+
+The [P1 parse-only compiler capture](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-closure.lv98eyac/p1/capture.json>)
+had 303 complete units and 12 unsupported units. The
+[P2 capture](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-closure.lv98eyac/p2/capture.json>)
+preserved each status and added one complete unit, the membership module.
+Both captures report source closure as `Rejected`.
+
+Refresh these checks on profile, `case` ownership, operand or precedence
+changes, or a change to the pin, target, or linker. Roll back P2 as one change
+if an existing Crystal parse or the single-evaluation rule changes.
+Before widening to typed collections, require a hit and miss without
+advancing an existing cursor. Pair those cases with refusal of a one-shot
+iterator and a consuming search whose next pull observes progress.
 
 ### P3. Selector refinement and the remaining English relations
 

@@ -116,6 +116,8 @@ module AdamasV2
         @proc_literal_validator.validate!(input)
       when SyntaxNodeKind::IsAPredicate
         @is_a_predicate_validator.validate!(input)
+      when SyntaxNodeKind::Membership
+        validate_membership!(node, input.children, facts)
       when SyntaxNodeKind::Ternary
         @ternary_validator.validate!(node, input.children)
       when SyntaxNodeKind::HashLiteral
@@ -189,6 +191,19 @@ module AdamasV2
         @callable_validator.validate!(input, facts)
       else
         raise ArgumentError.new("unknown syntax node kind")
+      end
+    end
+
+    private def validate_membership!(node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
+      unless children.size == 2 && facts.no_payload && facts.no_call_metadata && node.multi_assignment_layout.nil?
+        raise ArgumentError.new("Membership requires two operands and no payload")
+      end
+      left, right = children
+      unless ExpressionGrammar.ordinary_expression_kind?(left.kind) && !left.kind.membership? &&
+             node.span.start_byte == left.span.start_byte && node.span.end_byte == right.span.end_byte &&
+             MembershipSyntax.rhs_start(@layout, left.span.end_byte, right.span.end_byte) == right.span.start_byte &&
+             MembershipSyntax.constants(right) { |ref| @nodes[ref.index.to_i32] }
+        raise ArgumentError.new("Membership requires source-owned operands and an exact `in` marker")
       end
     end
 

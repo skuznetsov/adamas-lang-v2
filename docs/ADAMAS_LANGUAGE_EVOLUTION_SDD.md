@@ -1,7 +1,8 @@
 # Adamas Language Evolution Frontier SDD
 
-**Status.** P1 selects the source profile per unit. G1 is implemented at the
-internal scalar applicability boundary. The proposed syntax and semantics
+**Status.** P1 selects the source profile per unit. P2 implements scalar
+membership in the experimental profile. G1 is implemented at the internal
+scalar applicability boundary. The remaining syntax and semantics proposals
 come from the November 28, 2026 discussion and design reviews. Each slice
 needs separate evidence. See the [current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
@@ -28,8 +29,8 @@ source revision and syntax arena. Local `.cr` units and authenticated pinned
 dependencies use the base profile. The compiler refuses mixed local requires
 at this boundary. The base candidate wire rejects experimental parses.
 
-P1 shares the existing grammar between the profiles. Future Adamas forms
-should share parser productions and downstream representations wherever
+The profiles share the existing grammar. Adamas forms should share parser
+productions and downstream representations wherever
 their contracts agree. Admit familiar Crystal spellings in `.adm` when
 they have one unambiguous meaning.
 
@@ -63,11 +64,37 @@ the two imports were reversed. The
 [semantic SDD](SEMANTIC_SDD.md#namespaces-lookup-and-calls) owns the legacy
 lookup and its dependency rules.
 
+## Scalar membership
+
+In a local `.adm` root compiled with `--experimental-adamas`,
+`a in (1...10)` tests `1 <= a` and `a < 10`. `a in [1, 3, 5]` tests
+equality with any of the entries. The left expression must produce `Int32`.
+Bounds and entries use signed `Int32` literals in the existing scalar
+spellings. Equal or descending bounds produce `false`. The parser preserves
+both authored operands. Lowering emits a `Bool` from one evaluation of the
+left expression and signed comparisons against the constants. A list uses
+scalar comparisons directly, without materializing an array.
+
+The `in` marker shares a line with the end of its left operand and the
+opening delimiter of its right operand. Inside the delimiters the ordinary
+grouping, range, and array trivia rules apply. Arithmetic and symbolic
+comparisons bind inside the left operand. Membership binds tighter than
+`&&` and `||`. A comparison of the resulting `Bool` requires explicit
+parentheses around the membership expression. The case parser reserves
+`in` while it parses the subject and at the arm boundary. Existing
+`case … in` refusals remain in effect in both profiles.
+
+Guard-only forms include unparenthesized, inclusive and open ranges, empty
+or typed lists, nonconstant or mixed-type bounds and entries, chained
+membership, and collection operands. Custom equality needs its own
+contract. Future collection membership must preserve the operand's traversal
+position. A consuming search on a one-shot iterator requires an explicit
+call. See the [P2 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p2-scalar-membership).
+
 ## Syntax and refinement candidates
 
 | Candidate | Proposed first scope and falsifier |
 |---|---|
-| Membership | `if a in (1...10)` and `if a in [1, 3, 5]`. Start with scalar constant operands. Evaluate the left operand once. Test both endpoints, a constant-list hit and miss, and precedence. Future collection membership must preserve the operand's traversal position. A consuming search on a one-shot iterator requires an explicit call. Custom equality needs its own contract. |
 | Selector predicates | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks accessible selector names. Ordinary calls inside the branch check argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
 | English relations | `and`, `or`, `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin short-circuit order, truthiness, type versus value context and the binding of forms such as `Stack of Int32.new` before admitting a spelling. |
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |

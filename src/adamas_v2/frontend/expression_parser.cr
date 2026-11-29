@@ -899,7 +899,7 @@ module AdamasV2
       expression_parse_context : ExpressionParseContext,
       not_operand_finisher : NotOperandFinisher? = nil,
     ) : ExpressionValue
-      expression = parse_relational(context, expression_parse_context, not_operand_finisher)
+      expression = parse_membership(context, expression_parse_context, not_operand_finisher)
       while operator = @session.current_token
         break unless operator.kind.and?
         @session.consume_item
@@ -907,7 +907,7 @@ module AdamasV2
         ensure_logical_operand_after!(operator, context)
         left = materialize_expression_value(expression, expression_parse_context)
         @transfer_entry_guard.reject_direct_transfer_expression!(left, "logical receiver")
-        right = materialize_expression_value(parse_relational(context, expression_parse_context), expression_parse_context)
+        right = materialize_expression_value(parse_membership(context, expression_parse_context), expression_parse_context)
         left_span = @session.span_for(left)
         right_span = @session.span_for(right)
         expression = ExpressionValue.node(@session.append(
@@ -917,6 +917,41 @@ module AdamasV2
         ))
       end
       expression
+    end
+
+    private def parse_membership(
+      context : StatementContext,
+      expression_parse_context : ExpressionParseContext,
+      not_operand_finisher : NotOperandFinisher? = nil,
+    ) : ExpressionValue
+      expression = parse_relational(context, expression_parse_context, not_operand_finisher)
+      return expression unless @session.scalar_membership_enabled?
+      operator = @session.current_token
+      return expression unless operator && operator.kind.keyword? && operator.value == "in"
+
+      left = materialize_expression_value(expression, expression_parse_context)
+      @transfer_entry_guard.reject_direct_transfer_expression!(left, "membership operand")
+      @session.consume_item
+      item = @session.expression_start_item(context)
+      unless item.is_a?(ParseToken) && item.kind.in?(LexTokenKind::LeftParen, LexTokenKind::LeftBracket)
+        @session.unsupported(item.try(&.span) || @session.eof_span, "membership requires a parenthesized half-open range or a literal list")
+      end
+
+      right = parse_atom(context, expression_parse_context)
+      right_span = @session.span_for(right)
+      unless MembershipSyntax.constants(@session.node_for(right)) { |ref| @session.node_for(ref) }
+        @session.unsupported(right_span, "membership requires two signed Int32 bounds or a nonempty list of signed Int32 literals")
+      end
+      following = @session.current_token
+      if following && following.kind.keyword? && following.value == "in"
+        @session.unsupported(following.span, "membership relations cannot be chained")
+      end
+
+      ExpressionValue.node(@session.append(
+        SyntaxNodeKind::Membership,
+        @session.source_span(@session.span_for(left).start_byte, right_span.end_byte),
+        children: [left, right]
+      ))
     end
 
     private def skip_logical_continuation_trivia!(context : StatementContext) : Nil

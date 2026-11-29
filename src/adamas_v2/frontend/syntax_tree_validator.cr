@@ -9,7 +9,13 @@ module AdamasV2
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator?
     @root_callable_owner_validator : ReturnWhileOwnershipValidator?
 
-    def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, @nodes : Array(SyntaxNode))
+    def initialize(
+      @revision : SourceRevision,
+      @arena_id : ArenaId,
+      @root : NodeRef,
+      @nodes : Array(SyntaxNode),
+      @language_profile : SourceLanguageProfile,
+    )
       @shape_validator = nil.as(SyntaxNodeShapeValidator?)
       @if_chain_source_index = nil.as(IfChainSourceIndex?)
       @prefix_loop_source_shape_validator = nil.as(PrefixLoopSourceShapeValidator?)
@@ -27,6 +33,9 @@ module AdamasV2
       @nodes.each_with_index do |node, index|
         node.ref.validate_for!(@arena_id, @nodes.size.to_i64)
         node.span.validate_for!(@revision)
+        if node.kind.membership? && !@language_profile.experimental_adamas?
+          raise ArgumentError.new("Membership requires the experimental Adamas source profile")
+        end
         node.name_span.try(&.validate_for!(@revision))
         node.end_span.try(&.validate_for!(@revision))
         node.header_span.try(&.validate_for!(@revision))

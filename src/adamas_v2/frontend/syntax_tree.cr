@@ -25,7 +25,7 @@ module AdamasV2
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
       @nodes = nodes.dup
-      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
+      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
     end
 
     def nodes : Array(SyntaxNode)

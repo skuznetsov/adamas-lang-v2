@@ -439,6 +439,8 @@ module AdamasV2
         emit_comparison(node)
       when .compare_chain?
         emit_compare_chain(node)
+      when .in_half_open_range?, .in_int32_list?
+        emit_membership(node)
       when .if?
         emit_if(node)
       when .while?
@@ -514,6 +516,28 @@ module AdamasV2
       right = emit_value(right_ref).not_nil!
       left_type = @tree.value_type(left_ref)
       emit_comparison_values(node.name.not_nil!, left_type, left, right)
+    end
+
+    private def emit_membership(node : ScalarNode) : String
+      constants = node.children
+      value = emit_value(constants.shift).not_nil!
+      type = ScalarValueType::Int32
+      if node.kind.in_half_open_range?
+        lower, upper = constants
+        at_least_lower = emit_comparison_values(">=", type, value, emit_value(lower).not_nil!)
+        below_upper = emit_comparison_values("<", type, value, emit_value(upper).not_nil!)
+        result = temp
+        @lines << "  #{result} = and i1 #{at_least_lower}, #{below_upper}"
+      else
+        result = emit_comparison_values("==", type, value, emit_value(constants.shift).not_nil!)
+        constants.each do |constant|
+          matched = emit_comparison_values("==", type, value, emit_value(constant).not_nil!)
+          combined = temp
+          @lines << "  #{combined} = or i1 #{result}, #{matched}"
+          result = combined
+        end
+      end
+      result
     end
 
     private def emit_comparison_values(operator : String, left_type : ScalarValueType, left : String, right : String) : String

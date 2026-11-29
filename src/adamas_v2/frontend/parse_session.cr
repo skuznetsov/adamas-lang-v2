@@ -10,6 +10,7 @@ module AdamasV2
     @arena : SyntaxArenaBuilder
     @bindings : Hash(String, ParseBindingState)
     @nesting : Int32
+    @in_case_subject = false
     @call_block_depth : Int32
     @call_block_body_opening_starts : Array(Int64?)
     @receiver_shorthand_body_depth : Int32
@@ -928,6 +929,21 @@ module AdamasV2
         @call_block_body_opening_starts.pop
         @call_block_depth -= 1
       end
+    end
+
+    # The case grammar reserves `in` during parsing of its subject.
+    def with_case_subject(&) : NodeRef
+      previous = @in_case_subject
+      @in_case_subject = true
+      begin
+        yield
+      ensure
+        @in_case_subject = previous
+      end
+    end
+
+    def scalar_membership_enabled? : Bool
+      @language_profile.experimental_adamas? && !@in_case_subject
     end
 
     def with_nesting(range : SourceSpan | RawByteRange, name : String, &block : -> T) : T forall T

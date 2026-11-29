@@ -1312,7 +1312,7 @@ module AdamasV2
         SyntaxNodeKind::CustomCollectionLiteral,
         SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
         SyntaxNodeKind::GenericApplication, SyntaxNodeKind::TypedLocalDeclaration,
-        SyntaxNodeKind::Yield) || call_block_expression?(node)
+        SyntaxNodeKind::Yield, SyntaxNodeKind::Membership) || call_block_expression?(node)
     end
 
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool
