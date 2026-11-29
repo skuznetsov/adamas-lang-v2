@@ -31,8 +31,9 @@ the explicit signature path. Full stdlib closure and bootstrapping retain
 their dedicated gates. Use S0-readable Crystal throughout the compiler
 sources.
 
-The next hosted witness is `frame.adm`. Qualify container representation
-and ownership at the native boundary before using it to test decoding.
+After G3, qualify the first formatter rewrite and the hosted `frame.adm`
+decoder in separate slices. The decoder establishes the C status path
+before the typed-failure slice adds automatic mapping and propagation.
 G4 extends the local matcher with bounded context and nominal constraints.
 
 **Risk and rollback.** The edits below are CAUTION changes to language,
@@ -556,8 +557,9 @@ after a result type on the same line in opted-in `.adm`. A source such as
 `def classify(value : Int32) : Int32 or Bool` can silently parse the second
 part as the first method-body call. Point the diagnostic at `or`. Use
 the existing word separator and source-line rules. Apply the same check
-to an admitted G2 result arrow. Revert the guard commit to restore the
-previous header behavior.
+to an admitted G2 result arrow. The type parser's `allow_expression_or`
+controls the symbolic `||` token. Check the word separately at the header.
+Revert the guard commit to restore the previous header behavior.
 
 ```sh
 python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
@@ -936,12 +938,13 @@ limit in both debug and release before widening native integer behavior.
 
 ### Canonical formatting
 
-Start with two families of aliases in opted-in `.adm`. For admitted G2
-Array input restrictions, prefer outer `of` and nested parentheses.
-Preserve the binding site of `type Item` and references to the same
-formal. Exercise ordinary parameters and results in their existing
-parenthesized form. For Boolean operator nodes, prefer the word spellings.
-Keep ordinary calls such as `and(false)` in their call role.
+Start with Boolean operator nodes in opted-in `.adm`. Prefer the word
+spellings in positions where both forms reparse equivalently. Keep
+ordinary calls such as `and(false)` in their call role. Qualify Array
+formatting in a separate slice. For admitted G2 Array input restrictions,
+prefer outer `of` and nested parentheses. Preserve the binding site of
+`type Item` and references to the same formal. Exercise ordinary
+parameters and results in their existing parenthesized form.
 
 Require identical normalized trees and binding facts after the first
 format, and byte-identical output after the second. Use fixtures with
@@ -1017,27 +1020,46 @@ respective shapes and evaluation order.
 
 ## Systems witnesses
 
+### Hosted decoder through the C ABI
+
 Use the [layout and call ABI SDD](LAYOUT_ABI_SDD.md#call-abi-and-ownership-handoff)
 and [memory SDD](MEMORY_SDD.md) for the hosted `frame.adm` witness after
 the bounded G3 inference gate. Start with a fixed-layout frame decoded
 from caller-owned bytes through the C ABI. Build the C harness independently
 with the manifested Clang toolchain and observe field values, invalid input
-status and layout. Keep expected decode failures on the C status path
-and refuse an export whose non-unwinding boundary contract cannot be
-established. Use a known big-endian vector at an unaligned address, a
-truncated header and a frame claiming 1,500 payload bytes with 10 available.
-Check the offset before subtracting from the input size, and check the
-claimed length before reading. Keep wire layout separate from C layout.
-If the witness admits nominal types for offsets and byte counts, swap
-them in a compile-time negative control. For text fields, compare ASCII,
-multibyte UTF-8, and malformed input.
+status and layout. Exercise `decode -> read_header -> read_u16_be` with
+the admitted explicit C status path. Use a known big-endian vector at
+an unaligned address, a truncated header and a frame claiming 1,500
+payload bytes with 10 available. Check the offset before subtracting
+from the input size, and check the claimed length before reading. Keep
+wire layout separate from C layout. Qualify distinct nominal offset and
+byte-count types and swap them in a compile-time negative control. For
+text fields, compare ASCII, multibyte UTF-8, and malformed input.
 
-The initial decoder checks the
-[typed propagation proposal](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
-with two propagation sites in `decode -> read_header -> read_u16_be`.
-Exercise failure originating at each depth. Check the error trace inside
-Adamas as well as the C status. Pair the decoder tests with a success
-payload and an error of the same type.
+### Typed failure in the hosted decoder
+
+Qualify the [typed propagation contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
+before migrating the two call sites in `decode -> read_header -> read_u16_be`.
+Compare the normalized trees and bindings of the spaced and parenthesized
+prefixes in `.adm`. Check an explicit receiver call to a method named
+`try`, a receiver call with a block, and the pinned Crystal call forms.
+Reject a plain operand, an incompatible error channel
+and a propagation site outside a compatible fallible function.
+
+Exercise failure originating at each depth. Check one evaluation per
+operand and exactly one cleanup per acquired resource. Check no cleanup
+when acquisition itself fails. Compare field values and C statuses
+against the explicit decoder. Pair a success payload and an error of the
+same type. Verify automatic mapping through the export wrapper. Reject
+incomplete mappings and a code reserved for success. Reorder the error
+declarations and require the same statuses. Keep a sentinel in the C
+output on failure. Run a legacy throwing call through the same
+prefix in an isolated subprocess. When its exception reaches the C
+boundary, observe process abort before control or an exception reaches
+the C caller. Refuse an export whose non-unwinding boundary contract is
+unproven.
+
+### Owned cursor cleanup
 
 After that gate, extend to short reads and an exclusively owned
 synchronous cursor with explicit allocator and runtime requirements.
@@ -1055,6 +1077,11 @@ their respective fields. The C harness observes the documented primary
 status. Compare explicit successful and failed closes before automatic scope
 exit. Both traces include one close attempt, and only the failed close
 changes a successful scope exit into failure.
+
+Check `no alloc` and `no raise` independently after propagation is
+qualified. Require a diagnostic at an external call with unknown evidence
+for the promised effect, and exercise a typed failure through a proven
+non-unwinding path. See the [effect contracts](MEMORY_SDD.md#independent-plan-axes-and-safety-contracts).
 
 The freestanding ARM64 experiment stays parked at `776d21f9` on
 `codex/freestanding-boot`. Its separate `docs/FREESTANDING_KERNEL_SDD.md`

@@ -84,6 +84,12 @@ Separate the callee's physical function signature from each caller-to-callee tra
 
 For each callee formal/result and each call-site actual, block/closure environment, and callback, facts state whether transport is direct/by-value, split, indirect/by-address, or another target convention; this is a target-selected result, not a fixed policy here. They also identify semantic type, physical carrier, extension attributes only when justified by proven facts, and the required ownership transition (borrow, retain/own, copy, move, or drop) with cleanup/unwind, GC-root/pin, and foreign-retention obligations. Compiler cleanup/drop actions are distinct from user `Reference#finalize`; one must never be substituted for the other without pinned semantic evidence. An address exposure or callback lifetime cannot be erased because escape analysis calls a value local. Atomic reference counting alone is not a mutable-data race guarantee. The Memory SDD owns proof/selection of reclamation and concurrency strategies; this SDD requires the ABI boundary to carry their obligations.
 
+The proposed hosted Adamas C export consumes an explicit status mapping
+and a proven non-unwinding boundary. Record the mapping and its success
+output layout as callee ABI inputs. A mapping or layout edit invalidates
+the generated wrapper and its foreign-facing contract. See the
+[typed failure contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation).
+
 ## Target-dependent semantic queries and phase order
 
 `sizeof`, `instance_sizeof`, `alignof`, and `offsetof` are semantic demands over authoritative layout facts, keyed by the captured target and all relevant layout dependencies. Preserve Crystal's source-position and `stable_abi?` restrictions on macro queries and its staged constant-folding/generic-argument rules; the presence of a demand API does not make every query legal. A query may wait on a layout demand, return a supported partial/error, or resolve to an integer with the producing `LayoutFactKey` attached. If that integer becomes a generic value argument, the resulting semantic fact retains the layout dependency. Do not substitute estimates. Any query involving a target-layout cycle must use an explicitly supported demand/SCC rule or produce the pinned-language diagnostic before publication.

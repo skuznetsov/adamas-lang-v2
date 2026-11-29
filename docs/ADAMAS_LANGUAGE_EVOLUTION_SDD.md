@@ -53,15 +53,17 @@ by `S0` until a separate stage-zero-readable path passes its gate.
 
 ### Canonical formatting
 
-The first `.adm` formatter should normalize spellings with the same
-meaning in the same grammar position. Prefer `of` for the outer Array
-application in admitted G2 input restrictions and parentheses inside it.
-For example, normalize `Array(Array(type Item))` to
+The first `.adm` formatter should normalize proven aliases in their
+grammar position. Start with `and` and `or` for parsed Boolean operator
+nodes wherever both forms reparse with the same meaning. Names and calls
+keep their roles.
+
+Qualify the Array rule separately. Prefer `of` for the outer application
+in admitted G2 input restrictions and parentheses inside it. For
+example, normalize `Array(Array(type Item))` to
 `Array of Array(type Item)`, preserving the declaration of `Item`. Apply
 the same rule to references to an already bound formal. Ordinary parameter
 and result types still use `Array(...)` where the word form is unavailable.
-Prefer `and` and `or` for parsed Boolean operator nodes. Names and calls
-keep their roles.
 
 Qualify each rewrite by reparsing in the same profile. Preserve grouping,
 binding, block attachment and comments, and require byte-for-byte idempotence.
@@ -478,17 +480,29 @@ the [pull protocol](#pull-iteration-and-resource-lifetime).
 ordinary result expression. Propagation evaluates its operand once,
 yields the success payload or returns the compatible error from the
 enclosing function, and runs its established scope cleanup once. Start
-with the same declared error type at each propagation site. At the C
-boundary map expected failures to the declared status and prove the
-export cannot unwind.
+with the same declared error type at each propagation site. Require a
+typed error channel on the operand and a compatible enclosing channel.
+Report a missing or incompatible channel at its source expression.
 
-The candidate `try expr` reserves a bare, spaced call form only in `.adm`.
-`try(expr)` and receiver calls such as `value.try { ... }` keep their
-ordinary meanings. Pinned Crystal 1.21.1 ran all three call forms with
-the expected values. The adjacent parentheses provide a migration for
-an existing unqualified `try` call. Define operand grouping and line
-boundaries before admitting the prefix. Failure construction spelling
-is open. In the pin, the Spec DSL already has a `fail` method.
+In `.adm` expression position, a receiver-free `try` is always the
+propagation prefix. `try read_header(bytes)` and
+`try(read_header(bytes))` have the same meaning. A method call can use
+an explicit receiver, as in `self.try(value)` or `value.try { ... }`.
+Crystal retains its existing call syntax. Define operand precedence,
+newlines, and block attachment before parser admission. Failure
+construction spelling is open. The pinned Crystal 1.21.1 Spec DSL
+already defines `fail`.
+
+Exceptions from Crystal calls remain exception effects through the
+propagation expression. The prefix handles the typed result only. A
+C export returns expected typed failures through its declared status
+contract. Start with a finite declared error set and an explicit mapping
+to stable numeric statuses. Require coverage of the error set and reject
+an error mapped to a success code. The compiler-generated wrapper
+returns the declared status and writes success outputs only on success.
+Declaration order leaves status values intact. An exception reaching
+the C export boundary aborts before any unwind can cross into C. Admit
+an export only when the target proves the required non-unwinding path.
 [Hosted failure tests](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#systems-witnesses).
 
 ## Additional design candidates
