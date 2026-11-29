@@ -9,6 +9,8 @@ explicit scalar binders through execution and nested Array and callback
 restrictions through declaration inventory. G3 checks invariant restrictions
 and closed class ancestry on typed HIR inputs. The experimental definition
 result guard reports a separated same-line `or` at the header boundary.
+The Boolean formatter API canonicalizes the two symbolic operator spellings
+in experimental source revisions.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
@@ -31,8 +33,8 @@ the explicit signature path. Full stdlib closure and bootstrapping retain
 their dedicated gates. Use S0-readable Crystal throughout the compiler
 sources.
 
-After G3, qualify the first formatter rewrite and the hosted `frame.adm`
-decoder in separate slices. The decoder establishes the C status path
+After G3 and the first formatter rewrite, qualify the hosted `frame.adm`
+decoder. The decoder establishes the C status path
 before the typed-failure slice adds automatic mapping and propagation.
 G4 extends the local matcher with bounded context and nominal constraints.
 
@@ -938,13 +940,20 @@ limit in both debug and release before widening native integer behavior.
 
 ### Canonical formatting
 
-Start with Boolean operator nodes in opted-in `.adm`. Prefer the word
-spellings in positions where both forms reparse equivalently. Keep
-ordinary calls such as `and(false)` in their call role. Qualify Array
-formatting in a separate slice. For admitted G2 Array input restrictions,
-prefer outer `of` and nested parentheses. Preserve the binding site of
-`type Item` and references to the same formal. Exercise ordinary
-parameters and results in their existing parenthesized form.
+Use [AdamasBooleanFormatter.format](../src/adamas_v2/frontend/adamas_boolean_formatter.cr)
+with a source revision and its profile. The formatter takes operator
+positions from parsed Boolean nodes and authenticates the exact source
+tokens. It reparses the edits together and checks translated spans,
+node payloads, child roles, and parser-owned binding and block metadata.
+It checks that a second pass has no edits before returning the candidate.
+An ordinary call such as `and(false)` retains its call role.
+
+Qualify Array formatting in a separate slice. Share the outer and nested
+spelling rule with the G3 diagnostic renderer. Use the source grammar
+and authored spans to decide where that spelling can replace a type in
+the input. Preserve the binding site of `type Item` and references to
+the same formal. Exercise ordinary parameters and results in their
+existing parenthesized form.
 
 Require identical normalized trees and binding facts after the first
 format, and byte-identical output after the second. Use fixtures with
@@ -952,6 +961,35 @@ comments, nested grouping, receiver and implicit calls, and attached
 blocks. Require a refused source to stay refused. Use the Crystal profile
 as a control. Collection-call chains and comprehensions keep their
 respective shapes and evaluation order.
+
+#### Boolean rewrite verification
+
+Run the focused suite with the path to the pinned Crystal executable
+in `pin` and an external scratch directory in `scratch`.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend/adamas_boolean_formatter_spec.cr \
+  spec/frontend/adamas_word_logic_spec.cr \
+  spec/frontend/logical_or_continuation_spec.cr \
+  spec/frontend/common_call_block_grammar_spec.cr \
+  spec/frontend/common_call_block_ownership_spec.cr \
+  spec/frontend/adamas_generic_binder_spec.cr \
+  spec/semantic/selector_refinement_spec.cr \
+  spec/semantic/adamas_local_generic_inference_spec.cr
+```
+
+Crystal 1.21.1 passed all 130 examples. The formatter spec checks repeat
+formatting, shadowed block parameters, comments, CRLF, ordinary calls,
+and source refusals. Four supplementary probes passed in the same run.
+The S0 parser accepted the library entry and both formatter sources.
+The equivalence guard accepted a spelling change from `ready || flag`
+to `ready or flag` and refused a rename of the preceding
+`flag = true` assignment to `other = true`. The rename kept the node
+count and changed the final `flag` from a local read to a call.
+
+Refresh on changes to Boolean grammar, lexical token authority, parser
+payloads and ownership metadata, or the rewrite itself.
 
 ## Incremental correctness, then performance
 

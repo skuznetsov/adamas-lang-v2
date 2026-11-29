@@ -11,6 +11,7 @@ callback restrictions. G3 checks invariant Array inputs with typed argument
 facts and explains a failed subtype obligation with both authored spans.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
+The formatter API canonicalizes Boolean operator spellings in this profile.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -53,10 +54,14 @@ by `S0` until a separate stage-zero-readable path passes its gate.
 
 ### Canonical formatting
 
-The first `.adm` formatter should normalize proven aliases in their
-grammar position. Start with `and` and `or` for parsed Boolean operator
-nodes wherever both forms reparse with the same meaning. Names and calls
-keep their roles.
+The first `.adm` formatter canonicalizes parsed Boolean operator nodes to
+`and` and `or`. It changes the operator token and inserts a separator
+where a word needs one. It keeps comments, line endings, grouping, and
+the roles of names and calls. It returns a new revision only when the
+entire input and candidate parse in the selected profile, the candidate
+preserves the syntax tree and binding roles, and another pass would
+produce the same bytes. A refused input or a candidate that fails a
+check retains the original revision.
 
 Qualify the Array rule separately. Prefer `of` for the outer application
 in admitted G2 input restrictions and parentheses inside it. For
@@ -68,7 +73,7 @@ and result types still use `Array(...)` where the word form is unavailable.
 Use the same outer Array spelling in G3 diagnostic text, such as
 `Array of Dog` and `Array of Array(Dog)`.
 
-Qualify each rewrite by reparsing in the same profile. Preserve grouping,
+Qualify future rewrites by reparsing in the same profile. Preserve grouping,
 binding, block attachment and comments, and require byte-for-byte idempotence.
 Compare effect traces where a rewrite can affect evaluation order.
 [Formatter gates](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#canonical-formatting).

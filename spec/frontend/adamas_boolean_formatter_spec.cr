@@ -1,0 +1,112 @@
+require "../spec_helper"
+
+private def boolean_format_revision(source : String) : AdamasV2::SourceRevision
+  unit = AdamasV2::SourceUnitKey.new("boolean-format", "mem://boolean-format.adm", "root")
+  AdamasV2::SourceRevision.capture(unit, source.to_slice)
+end
+
+private def boolean_format_parse(revision : AdamasV2::SourceRevision) : AdamasV2::ParseResult
+  AdamasV2::Parser.new(revision, language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas).parse
+end
+
+private def boolean_format_tree(revision : AdamasV2::SourceRevision) : AdamasV2::SyntaxTree
+  result = boolean_format_parse(revision)
+  result.status.complete?.should be_true, result.issue.try(&.message)
+  result.tree.not_nil!
+end
+
+private def boolean_format_shape(tree : AdamasV2::SyntaxTree)
+  tree.nodes.map do |node|
+    {node.kind, node.name, node.value, node.call_form, node.children.map(&.index),
+     node.block_parameters.flat_map(&.named_leaves).map(&.name)}
+  end
+end
+
+private def expect_boolean_format(source : String, expected : String) : AdamasV2::SyntaxTree
+  profile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+  revision = boolean_format_revision(source)
+  original_tree = boolean_format_tree(revision)
+  formatted = AdamasV2::AdamasBooleanFormatter.format(revision, language_profile: profile)
+  String.new(formatted.bytes).should eq(expected)
+  formatted.unit.should eq(revision.unit)
+  String.new(revision.bytes).should eq(source)
+  formatted_tree = boolean_format_tree(formatted)
+  boolean_format_shape(formatted_tree).should eq(boolean_format_shape(original_tree))
+  second = AdamasV2::AdamasBooleanFormatter.format(formatted, language_profile: profile)
+  second.bytes.should eq(formatted.bytes)
+  formatted_tree
+end
+
+describe AdamasV2::AdamasBooleanFormatter do
+  it "normalizes only logical operators and preserves grouping and mixed precedence" do
+    source = "true&&false or (false||true) && true"
+    expected = "true and false or (false or true) and true"
+    tree = expect_boolean_format(source, expected)
+    tree.resolve(tree.root).kind.or?.should be_true
+    tree.nodes.count(&.kind.expressions_paren?).should eq(1)
+  end
+
+  it "preserves tabs, comments, CRLF, and non-code literal text" do
+    source = "# && || café\r\ntrue\t&&# keep ||\r\n\tfalse||\r\n\ttrue\r\n\"literal && ||\"\r\n"
+    expected = "# && || café\r\ntrue\tand # keep ||\r\n\tfalse or\r\n\ttrue\r\n\"literal && ||\"\r\n"
+    expect_boolean_format(source, expected)
+  end
+
+  it "preserves the local, declaration, and call roles of and and or" do
+    source = <<-ADM
+      def and(enabled : Bool) : Bool
+        enabled
+      end
+      and = true
+      or = false
+      ready and(false)
+      value.and(true)||value.or(false)
+      and&&or
+      ADM
+    expected = source.sub(")||value", ") or value").sub("and&&or", "and and or")
+    tree = expect_boolean_format(source, expected)
+    root = tree.resolve(tree.root)
+    command = tree.resolve(root.children[3])
+    tree.resolve(command.children.first).name.should eq("and")
+    disjunction = tree.resolve(root.children[4])
+    disjunction.children.map { |ref| tree.resolve(ref).name }.should eq(["and", "or"])
+    conjunction = tree.resolve(root.children[5])
+    locals = conjunction.children.map { |ref| tree.resolve(ref) }
+    locals.map(&.kind.var?).should eq([true, true])
+    locals.map(&.name).should eq(["and", "or"])
+  end
+
+  it "preserves the owning calls and shadowed block parameters" do
+    source = <<-ADM
+      flag = false
+      outer inner do |flag|
+        flag&&true
+      end
+      outer inner { |flag| flag || false }
+      ADM
+    expected = source.sub("flag&&true", "flag and true").sub("flag || false", "flag or false")
+    tree = expect_boolean_format(source, expected)
+    owners = tree.nodes.select(&.kind.call_with_block?)
+    owners.map { |node| tree.resolve(node.children.first).name }.should eq(["outer", "inner"])
+    owners.each do |node|
+      block = tree.resolve(node.children.last)
+      block.block_parameters.map(&.name).should eq(["flag"])
+    end
+  end
+
+  it "keeps Crystal and refused Adamas inputs byte-identical" do
+    crystal = boolean_format_revision("true&&false")
+    result = AdamasV2::AdamasBooleanFormatter.format(crystal, language_profile: AdamasV2::SourceLanguageProfile::Crystal)
+    result.should be(crystal)
+
+    profile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    ["true&&false\ntrue or\n", "def ready : Bool or Bool\n  true\nend"].each do |source|
+      revision = boolean_format_revision(source)
+      original = boolean_format_parse(revision)
+      original.status.rejected?.should be_true
+      result = AdamasV2::AdamasBooleanFormatter.format(revision, language_profile: profile)
+      result.should be(revision)
+      boolean_format_parse(result).issue.not_nil!.code.should eq(original.issue.not_nil!.code)
+    end
+  end
+end

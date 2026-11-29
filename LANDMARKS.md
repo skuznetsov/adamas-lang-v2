@@ -71,6 +71,12 @@ V4/V5 still refuse the measured forms.
 [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#word-conjunction-and-disjunction)
 and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
 
+The source-revision formatter rewrites authenticated symbolic sites to
+`and` or `or` after a reparse preserves the tree and lexical binding
+roles and a second pass proposes no edits. Crystal 1.21.1 passed 130 focused
+examples and four supplementary probes, including a renamed-local control.
+[Verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#boolean-rewrite-verification).
+
 ## Explicit scalar type binders, 2026-11-29
 
 Opted-in `.adm` admits `def same(left: type T, right: T) -> T` for a
