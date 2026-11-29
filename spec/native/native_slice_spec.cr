@@ -3,6 +3,7 @@ require "digest/sha256"
 require "file_utils"
 require "json"
 require "../../src/adamas_v2"
+require "../support/native_instance_bridge"
 
 private NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
 private NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
@@ -719,6 +720,72 @@ describe AdamasV2::NativeSliceCompiler do
 
   it "evaluates a multi-edge relational chain" do
     assert_harness_outcome("1 < 2 < 3 < 4", "chain-three-edges", "debug", "VALUE_BOOL true\n")
+  end
+
+  it "executes an Adamas comparison chain with one middle call and a conditional tail" do
+    source = <<-ADAMAS
+      def answer() : Int32
+        10
+      end
+
+      inside = if 1 < answer() <= 10
+        1
+      else
+        0
+      end
+
+      low = 1
+      at_lower = if 1 < low <= (2147483647 + 1)
+        10
+      else
+        0
+      end
+
+      high = 11
+      above = if 1 < high <= 10
+        100
+      else
+        0
+      end
+
+      inside + at_lower + above
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-comparison-chain") do |project|
+      entrypoint = File.join(project, "main.adm")
+      File.write(entrypoint, source)
+      session = AdamasV2::CompileSession.new(
+        source_provider: AdamasV2::FileSourceProvider.new(
+          project_root: project, workspace_id: "adamas-comparison-chain", resolution_root_id: "project",
+        ),
+        unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+        budget: AdamasV2::CompileSessionBudget.new(
+          max_units: 8, max_require_edges: 16, max_dependency_depth: 4,
+          max_file_bytes: 65_536_i64, max_aggregate_bytes: 65_536_i64,
+          parse_budget: AdamasV2::ParseBudget.new,
+        ),
+        experimental_adamas: true,
+      )
+      snapshot = session.run(root_path: entrypoint)
+      snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
+      snapshot.sources.units[snapshot.sources.root].language_profile.experimental_adamas?.should be_true
+
+      compiler = AdamasV2::NativeSliceCompiler.new(NATIVE_MANIFEST)
+      {"debug", "release"}.each do |mode|
+        output = File.join(project, mode)
+        result = compiler.compile(snapshot, output, NATIVE_TARGET, mode, harness: true)
+        result.success?.should be_true, result.diagnostic.try(&.message)
+        ir = File.read(File.join(output, "module.ll"))
+        ir.lines.count(&.includes?(" = call i1 @adamas_project_fn")).should eq(1)
+
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(result.executable_path.not_nil!, output: stdout, error: stderr)
+        status.success?.should be_true, stderr.to_s
+        stdout.to_s.should eq("VALUE 1\n")
+        stderr.to_s.should eq("")
+      end
+    end
   end
 
   it "checks the receiver-spine right edge even after a selected comparison" do

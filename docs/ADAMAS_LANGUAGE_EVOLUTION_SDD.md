@@ -169,6 +169,24 @@ the existing membership guards. Standalone word negation remains a
 separate candidate.
 [Implementation and checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#negated-membership).
 
+## Ordered comparison chains
+
+Opted-in `.adm` inherits ordered comparison chains from the shared Crystal
+grammar. In the bounded native scalar path, `1 < x <= 10` tests adjacent
+`Int32` pairs from left to right. A call in the middle is evaluated once.
+A false pair skips later operands. For an `Int32` local, `1 <= x < 10` and
+`x in (1...10)` test the same bounds.
+
+Formatting preserves the comparisons and their operands. Rewriting
+separate comparisons into a chain could change the number of calls or
+the method selected by a comparison.
+
+In the typed native call graph, a comparison currently requires a direct
+`>` with two operands. The [native regression](../spec/native/native_slice_spec.cr)
+exercises the opted-in scalar path in debug and release. See the
+[comparison contract](COMPARISON_NORMALIZATION_SDD.md) for the admitted
+operator and operand forms.
+
 ## Word conjunction and disjunction
 
 In the opted-in `.adm` profile, infix `and` and `or` spell conjunction
@@ -191,9 +209,11 @@ The parser and public syntax tree use the existing `And` and `Or` nodes
 with both source operands. Publication checks the contextual token and
 its profile. The bounded selector-refinement checker enters the right
 operand of `and` with the true alternatives and of `or` with the false
-alternatives. Native short-circuit execution and frozen wire admission
-require separate gates. Word negation, compound assignments, and type
-conjunction or disjunction require their own grammar decisions. See the
+alternatives. The native scalar path currently refuses `and`, `&&`, `or`,
+and `||`, including when their operands are supported scalar comparisons.
+Frozen wire admission requires a separate gate. Word negation, compound
+assignments, and logical operators in types need their own grammar rules.
+See the
 [verification and refresh conditions](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
 
 ### Definition result type boundary
