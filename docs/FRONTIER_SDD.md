@@ -147,6 +147,8 @@ The source-revision/span/node-owner foundation used the recorded development-hos
 
 ## Next documentation references
 
+The proposed opt-in `.adm` profile, local inference, and disk-backed semantic reuse have their integration gates in the [Adamas Language Evolution Frontier SDD](ADAMAS_LANGUAGE_EVOLUTION_SDD.md).
+
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 
 The original bounded local source-capture and parse session is VERIFIED at its recorded precommit source state and local-require profile; see the [Product Compile Session SDD](COMPILE_SESSION_SDD.md), [implementation plan](COMPILE_SESSION_IMPLEMENTATION_PLAN.md), and [historical source-capture packet](../.landmark/evidence/compile-session-source-capture.json). Slice A's separate once-only back-edge behavior is VERIFIED only for the measured four-unit/six-edge capture and nominal replay, with final focused/full/format receipts indexed in the [compatibility packet](../.landmark/evidence/project-require-once-compatibility.json). This does not admit a product CLI, project-wide semantic resolution, candidate runtime order, multi-unit native execution, full Crystal compatibility, or an S1 capability.
