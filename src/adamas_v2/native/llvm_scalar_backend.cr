@@ -238,9 +238,7 @@ module AdamasV2
 
     def emit : String
       @lines << "source_filename = \"adamas-v2-scalar\""
-      @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
-      @lines << "declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)"
-      @lines << "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)"
+      emit_checked_arithmetic_declarations
       @lines << "declare void @llvm.trap()"
       if @harness
         @lines << "declare i32 @printf(ptr, ...)"
@@ -270,18 +268,42 @@ module AdamasV2
       @lines.join("\n") + "\n"
     end
 
+    def emit_kernel_entry : String
+      @lines << "source_filename = \"adamas-v2-freestanding\""
+      @lines << "target triple = \"aarch64-none-elf\""
+      emit_checked_arithmetic_declarations
+      @lines << ""
+      emit_scalar_function("kernel_main", @tree, [ScalarValueType::Int32], ScalarValueType::Int32, "dso_local")
+      @lines.join("\n") + "\n"
+    end
+
+    private def emit_checked_arithmetic_declarations : Nil
+      @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
+      @lines << "declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)"
+      @lines << "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)"
+    end
+
     private def emit_callable(entry : ScalarEmissionEntry) : Nil
-      @tree = entry.body
+      emit_scalar_function(entry.symbol, entry.body, entry.parameter_types, entry.result_type, "internal")
+    end
+
+    private def emit_scalar_function(
+      symbol : String,
+      body : ScalarTree,
+      parameter_types : Array(ScalarValueType),
+      result_type : ScalarValueType,
+      linkage : String,
+    ) : Nil
+      @tree = body
       @local_types = @tree.local_types
       @next_temporary = 0
       @next_label = 0
 
-      parameter_types = entry.parameter_types
       arguments = parameter_types.map_with_index do |type, index|
         "#{llvm_type(type)} %arg#{index}"
       end
       arguments << "ptr %result"
-      @lines << "define internal i1 @#{entry.symbol}(#{arguments.join(", ")}) {"
+      @lines << "define #{linkage} i1 @#{symbol}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       emit_local_allocations
       parameter_types.each_with_index do |type, index|
@@ -292,10 +314,10 @@ module AdamasV2
       root = @tree.resolve(@tree.root)
       last_value = nil.as(String?)
       root.children.each { |child| last_value = emit_value(child) }
-      case entry.result_type
+      case result_type
       when .int32?, .bool?
         value = last_value || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function result has no LLVM value")
-        @lines << "  store #{llvm_type(entry.result_type)} #{value}, ptr %result, align #{llvm_alignment(entry.result_type)}"
+        @lines << "  store #{llvm_type(result_type)} #{value}, ptr %result, align #{llvm_alignment(result_type)}"
       else
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "function has no supported result storage")
       end

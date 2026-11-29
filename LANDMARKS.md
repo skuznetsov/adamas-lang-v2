@@ -4,6 +4,10 @@
 
 Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-bootstrap while preserving the full pinned Crystal 1.21.1 language and standard library, with additive gated extensions. The current pin is upstream commit [`73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef`](https://github.com/crystal-lang/crystal/tree/73ea5c2b1bc3b3ac0ba400aa9da77af96f63d6ef). This is the umbrella goal; no stage bootstrap or full-language capability is currently admitted. The active operation authority is local-only; no push, remote history change, or publication is authorized.
 
+## Freestanding ARM64 guest experiment, 2026-11-28
+
+One source-owned `kernel_main(Int32) : Int32` builds to a static ARM64 ELF and a raw boot image in a standalone experiment. An assembly entry validates two values written by the Adamas function and requests guest shutdown. Apple Virtualization and QEMU/TCG passed the positive image and the altered-source timeout control. QEMU/HVF also booted an independently built positive image. LLDB observed the first call and its RAM result by symbol. Refresh after ABI, parser/lowering, LLVM, launcher or hypervisor changes. The next guest I/O witness is one byte emitted from Adamas through a VirtIO console, received by the host. [Contract, controls and reproduction](docs/FREESTANDING_KERNEL_SDD.md).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

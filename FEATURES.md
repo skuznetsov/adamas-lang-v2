@@ -89,7 +89,7 @@ All entries in this section are syntax and source-ownership capabilities unless 
 
 ## Executable native subset
 
-Native claims apply only to the measured source forms and the manifested `aarch64-apple-darwin` toolchain. The function ABI is private to that target, not a stable public C ABI.
+Hosted native claims apply only to the measured source forms and the manifested `aarch64-apple-darwin` toolchain. The function ABI is private to that target, not a stable public C ABI.
 
 | Area | Executable behavior | Boundary |
 |---|---|---|
@@ -99,6 +99,10 @@ Native claims apply only to the measured source forms and the manifested `aarch6
 | Typed root/free calls | A single supported `forall` candidate can specialize when all method variables are bound by checked `Int32`/`Bool` actuals. Body results and inferred `Bool` predicates are checked; repeated-variable conflicts, result mismatches, competing candidates, primitive collisions, and applicable macros refuse before publication. | No general inference, overload resolution, generic nominal methods, or general bootstrap. See [cold typed-call SDD](docs/COLD_TYPED_CALL_DEMAND_SDD.md). |
 | Project call graph | Bounded local-require graphs execute selected root/free functions and direct public static methods on fresh concrete owners, including measured helper-body calls and checked source results. | No arbitrary dispatch, inheritance, arbitrary cycles, broad CLI/package semantics, or full Crystal compatibility. See [common project call graph](docs/COMMON_PROJECT_CALL_GRAPH_SDD.md), [owner static methods](docs/OWNER_STATIC_METHOD_SDD.md), and [native instance product](docs/NATIVE_INSTANCE_PRODUCT_INTEGRATION_SDD.md). |
 | Macro admission | Pinned default-prelude macro lookup and aggregate declaration effects guard each consumed call in both public compile routes. Applicable macros or unresolved effects refuse; source-owned Def stops and measured required/reopen cases are covered. | Macro expansion is not implemented. See [native macro admission SDD](docs/NATIVE_MACRO_ADMISSION_SDD.md). |
+
+## Experimental freestanding ARM64 target
+
+A standalone experiment builds one typed `kernel_main` from `.adm` as a static `aarch64-none-elf` guest. The guest validates results written to RAM and shuts itself down on Apple Virtualization and QEMU. See the [boot contract and LLDB procedure](docs/FREESTANDING_KERNEL_SDD.md).
 
 ## Open boundaries
 

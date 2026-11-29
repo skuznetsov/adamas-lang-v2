@@ -1,0 +1,122 @@
+# Freestanding ARM64 kernel experiment
+
+The first Adamas ARM64 guest is verified on Apple Virtualization and QEMU
+for the single-entry scalar contract below.
+
+## Build and boot contract
+
+- The compiler accepts one `.adm` unit whose sole top-level statement is
+  `def kernel_main(challenge : Int32) : Int32`. It uses the existing parser,
+  scalar lowerer and LLVM function emitter. The usual parser and scalar
+  diagnostics apply.
+- The ARM64 ELF symbol `kernel_main` takes the challenge in `w0` and the
+  address of an aligned four-byte result slot in `x1`. The low bit of the
+  returned `w0` reports checked arithmetic overflow. On success, the
+  function writes the result into the caller's slot.
+- The assembly entry reserves a stack, initializes the slot with a sentinel
+  before each call and verifies two distinct answers read back from RAM. A
+  successful pair issues `PSCI SYSTEM_OFF`. An overflow or wrong answer
+  leaves the guest waiting for the host timeout.
+- Build a static `aarch64-none-elf` ELF with the function symbol, and package
+  its file-backed payload as a raw ARM64 `Image`. A small Swift launcher loads
+  it through `VZLinuxBootLoader`. QEMU `virt` loads the same image with TCG.
+  [ARM64 Image boot contract](https://docs.kernel.org/arch/arm64/booting.html)
+- The Swift launcher uses the Apple virtualization stack directly. The
+  `apple/container` OCI path expects its own guest init service over vsock.
+  [Apple Containerization design](https://github.com/apple/containerization#design)
+
+## Run the experiment
+
+From the repository root, use Crystal, the LLVM tools (`llc`, `llvm-mc`,
+`llvm-objcopy`, `llvm-readelf`, `llvm-nm` and `ld.lld`), and
+`qemu-system-aarch64` from `PATH`. The Apple runner also needs Apple Silicon,
+`swiftc`, `codesign` and the Virtualization framework. It signs the local
+launcher with the virtualization entitlement. The two guests boot with
+one vCPU and 256 MiB RAM, with no attached disk or network interface.
+
+```sh
+python3 tools/freestanding/probe.py
+```
+
+Use `--backend qemu` or `--backend apple` to select one runner and
+`--crystal PATH` to select the compiler. Pass `--artifact-dir` with a new
+directory to keep the LLVM IR, ELF with symbols and raw image. The following
+commands keep the files on the development host's external SSD.
+
+```sh
+python3 tools/freestanding/probe.py --artifact-dir /opt/mldata_ssd/adamas-kernel-probe
+cd /opt/mldata_ssd/adamas-kernel-probe/positive
+qemu-system-aarch64 -machine virt -accel tcg -cpu cortex-a57 -m 256M -smp 1 \
+  -nodefaults -display none -nic none -kernel guest.Image \
+  -S -gdb unix:gdb.sock,server=on,wait=off
+```
+
+In another terminal, start `lldb /opt/mldata_ssd/adamas-kernel-probe/positive/guest.elf`.
+QEMU `virt` loads this image at `0x40080000`. Set the symbol slide before
+resuming the guest:
+
+```text
+target modules load --file guest.elf --slide 0x40080000
+process connect --plugin gdb-remote unix-connect:///opt/mldata_ssd/adamas-kernel-probe/positive/gdb.sock
+breakpoint set --name kernel_main
+continue
+register read x0 x1 lr pc
+memory read --format x --size 4 --count 1 $x1
+breakpoint set --address `$lr` --one-shot true
+continue
+register read x0
+memory read --format x --size 4 --count 1 $x1
+```
+
+At the first call, expect `x0=13` and the sentinel `0x5a5a` at `x1`.
+After the return, expect `w0 & 1 == 0` and `0x28` in the slot. Disable the
+symbol breakpoint and detach to let the second call and shutdown finish.
+
+## Refusals and next boundary
+
+Refuse extra top-level statements, dependencies, a different entry signature,
+and bodies outside the existing scalar lowerer. Resolve every runtime symbol
+at static link time. Serial output, source-level debug information, pointer
+syntax, allocators, interrupts and device drivers each need their own probes.
+
+## Falsifiers
+
+- The compiler emits a freestanding function for the documented signature.
+  Extra statements, a mismatched signature and a hosted call produce source
+  diagnostics and no IR.
+- On Apple Virtualization and QEMU, the image compiled from the sample must
+  produce an observed guest-initiated shutdown. An image compiled from a
+  wrong-answer source with the same boot harness must reach the host deadline.
+  An error, an early host stop or the VM start callback alone fails the check.
+- Inspect the resulting ELF for the exported entry, AArch64 machine type and
+  resolved symbols. Rerun the hosted native and frontend guards after any
+  shared compiler change. Reverting this experimental commit restores the
+  previous build surface.
+
+## Observed evidence on 2026-11-28
+
+- The pinned Crystal 1.21.1 build ran the probe on Apple Silicon with macOS
+  26.7.3 and QEMU 11.1.3. The same positive image yielded delegate
+  `guestDidStop` on Apple and QMP `guest=true, reason=guest-shutdown` on
+  QEMU/TCG. Changing only `stored + 1` to `stored + 2` in the guest source
+  produced a second linked image that reached the three-second host timeout
+  on both runners. QEMU also reported a running VM at that deadline.
+- An independent build of the sample also shut down under QEMU/HVF. A
+  `challenge * 2147483647` control reached the host deadline under
+  QEMU/HVF, QEMU/TCG and Apple Virtualization. ELF inspection found the
+  exported `kernel_main` and no undefined symbols. Under QEMU/TCG, LLDB
+  stopped at the Adamas function by name. It observed argument `13`,
+  the sentinel at the supplied address, then value `40` and status `0`
+  after the return. In the wrong-answer image, LLDB observed `41` in
+  the slot and stepped into the failure wait loop.
+- The pinned focused compiler, pointer-refusal, common-lib grammar and
+  scalar-emission-plan specs passed 41 examples. The hosted native, function,
+  freestanding and common-lib specs passed 95 examples in a disposable
+  worktree after refreshing the manifest hash for the system `/usr/bin/ld`
+  wrapper there. The clean parent commit reproduced the five host-manifest
+  errors. The Command Line Tools linker's hash matched the manifest.
+
+Rerun the two-image probe and the focused specs after changes to the entry
+ABI, scalar emitter, guest harness, host SDK, LLVM or QEMU. The breakpoint
+procedure covers function symbols. Source-line debugging needs DWARF
+emission from the Adamas compiler.

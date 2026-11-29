@@ -1,0 +1,4 @@
+def kernel_main(challenge : Int32) : Int32
+  stored = challenge * 3
+  stored + 1
+end
