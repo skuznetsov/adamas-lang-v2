@@ -123,6 +123,16 @@ The S0 census kept all prior source units and added no diagnostics.
 [Contract](docs/ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#how-a-call-determines-its-type)
 and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-verification).
 
+## Explicit-status hosted decoder control, 2026-11-29
+
+The pinned Crystal object and independently compiled C main pass the
+same nine cases at `-O0` and `-O2`, including four short headers and
+the 1,500-byte payload claim with 10 bytes available. The nominal
+byte-unit swap fails type checking. The Adamas CLI refuses the root
+`fun` and the isolated pointer signature before publishing output.
+Reuse the C harness when qualifying the native object path.
+[Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

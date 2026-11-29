@@ -1,0 +1,65 @@
+# Explicit-status reference for the hosted C ABI witness.
+
+enum FrameStatus : Int32
+  Ok               = 0
+  TruncatedHeader  = 1
+  TruncatedPayload = 2
+  InvalidArgument  = 3
+end
+
+struct FrameByteOffset
+  getter value : UInt64
+
+  def initialize(@value : UInt64)
+  end
+end
+
+struct FrameByteCount
+  getter value : UInt64
+
+  def initialize(@value : UInt64)
+  end
+end
+
+lib FrameABI
+  struct DecodedFrame
+    kind : UInt32
+    payload_size : UInt32
+  end
+end
+
+private def read_u16_be(bytes : UInt8*, offset : FrameByteOffset, size : FrameByteCount) : Tuple(FrameStatus, UInt32)
+  at = offset.value
+  if at > size.value || size.value - at < 2_u64
+    return {FrameStatus::TruncatedHeader, 0_u32}
+  end
+
+  {FrameStatus::Ok, (bytes[at].to_u32 << 8) | bytes[at + 1_u64].to_u32}
+end
+
+private def read_header(bytes : UInt8*, size : FrameByteCount) : Tuple(FrameStatus, UInt32, UInt32)
+  status, kind = read_u16_be(bytes, FrameByteOffset.new(0_u64), size)
+  return {status, 0_u32, 0_u32} unless status.ok?
+
+  status, payload_size = read_u16_be(bytes, FrameByteOffset.new(2_u64), size)
+  return {status, 0_u32, 0_u32} unless status.ok?
+
+  {FrameStatus::Ok, kind, payload_size}
+end
+
+private def decode(bytes : UInt8*, size : FrameByteCount, output : FrameABI::DecodedFrame*) : FrameStatus
+  status, kind, payload_size = read_header(bytes, size)
+  return status unless status.ok?
+  return FrameStatus::TruncatedPayload if payload_size.to_u64 > size.value - 4_u64
+
+  decoded = FrameABI::DecodedFrame.new
+  decoded.kind = kind
+  decoded.payload_size = payload_size
+  output.value = decoded
+  FrameStatus::Ok
+end
+
+fun adamas_decode_frame(bytes : UInt8*, size : UInt64, output : FrameABI::DecodedFrame*) : Int32
+  return FrameStatus::InvalidArgument.value if bytes.null? || output.null?
+  decode(bytes, FrameByteCount.new(size), output).value
+end

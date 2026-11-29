@@ -586,9 +586,21 @@ an export only when the target proves the required non-unwinding path.
    dependency identities stabilize. A warm result that disagrees with the
    clean build blocks reuse for the affected scope.
 
-The hosted systems witness remains a proposal. Use `frame.adm` to decode
-caller-owned bytes through a C ABI verified by an independently compiled
-Clang harness, then exercise short reads and exactly-once resource cleanup.
+The [hosted decoder control](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi)
+uses `frame.adm` to validate a frame header over caller-owned bytes. The wire
+header contains two big-endian 16-bit fields, kind and payload length. The
+C result has two 32-bit fields and is written only on success. The caller
+keeps the input readable and the output writable for the duration of the
+call. The control verifies the available payload length and leaves the
+payload contents unread. Its status values are 0 for success, 1 for a
+short header, 2 for a short payload, and 3 for a null pointer argument.
+
+The control has a pinned Crystal object and an independent C caller.
+Native Adamas admission requires a source-owned C entry and object
+publication, typed byte access, and a proven output layout. Exercise the
+same C cases on that path before qualifying typed propagation and
+exactly-once resource cleanup.
+
 The ARM64 kernel experiment is parked at `776d21f9` on
 `codex/freestanding-boot`. Its `docs/FREESTANDING_KERNEL_SDD.md` owns the boot
 and serial monitor witnesses. Resume with a guest timer interrupt and wake

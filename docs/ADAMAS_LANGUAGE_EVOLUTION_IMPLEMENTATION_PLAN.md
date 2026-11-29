@@ -1081,18 +1081,48 @@ payloads and ownership metadata, or the rewrite itself.
 ### Hosted decoder through the C ABI
 
 Use the [layout and call ABI SDD](LAYOUT_ABI_SDD.md#call-abi-and-ownership-handoff)
-and [memory SDD](MEMORY_SDD.md) for the hosted `frame.adm` witness after
-the bounded G3 inference gate. Start with a fixed-layout frame decoded
-from caller-owned bytes through the C ABI. Build the C harness independently
-with the manifested Clang toolchain and observe field values, invalid input
-status and layout. Exercise `decode -> read_header -> read_u16_be` with
-the admitted explicit C status path. Use a known big-endian vector at
-an unaligned address, a truncated header and a frame claiming 1,500
-payload bytes with 10 available. Check the offset before subtracting
-from the input size, and check the claimed length before reading. Keep
-wire layout separate from C layout. Qualify distinct nominal offset and
-byte-count types and swap them in a compile-time negative control. For
-text fields, compare ASCII, multibyte UTF-8, and malformed input.
+and [memory SDD](MEMORY_SDD.md) for the hosted witness. The
+[explicit-status reference](../spec/native/fixtures/hosted_frame/frame.adm)
+uses the Crystal-compatible spelling of `decode -> read_header -> read_u16_be`.
+Check the offset before subtracting from the input size and validate the
+claimed length before accepting the frame. Keep wire layout separate from
+the C output layout. The [independent C caller](../spec/native/fixtures/hosted_frame/hosted_frame_test.c)
+checks the two field values on success, all four truncated header lengths,
+a claim of 1,500 payload bytes with 10 available, and null pointers. It
+checks an unaligned input, an empty payload, the output sentinel on failure,
+and guard words on both sides of the output. The Crystal typecheck rejects
+a swap between the nominal byte offset and byte count.
+
+```sh
+python3 -B scripts/run_hosted_frame_control.py --crystal "$pin" --temp-root "$scratch"
+```
+
+Pass `--toolchain-manifest "$manifest"` for a verified host-local manifest.
+The control checks the Crystal build receipt and manifested tool identities,
+links the independently compiled C main against the Crystal object at
+`-O0` and `-O2`, and validates the linked Mach-O before executing it. The
+link includes the SDK's iconv library for the Crystal object. Both builds
+passed the nine C cases and the byte-unit swap produced the expected
+type diagnostic. A temporary source variant without the payload length
+check returned success for the 1,500-byte claim and failed the C test.
+A variant that wrote the result before returning status 2 also failed
+the C test.
+The run used a private copy of the manifest with the observed
+`/usr/bin/ld` shim hash. The resolved linker, other tools, and SDK pins
+matched their tracked values.
+
+Native Adamas still refuses `frame.adm` at the root `fun`. A reduced scalar
+export fails at the same token and a demanded `Pointer(UInt8)` parameter
+fails scalar signature admission. Each refusal leaves no output directory.
+A plain `Int32` function compiles through the same CLI. The current LLVM
+backend emits an executable with a private internal convention. First
+qualify a source-owned scalar C entry and an object linked by a C main.
+Then add typed byte access and the nominal byte units and output layout
+needed by this fixture. Require the same C results from the native object.
+Revert the control independently to remove its runner and fixtures.
+Refresh the evidence when the fixture, runner, Crystal pin, native manifest,
+or probed Adamas parse and signature admission change. When adding text
+fields, compare ASCII, multibyte UTF-8, and malformed input.
 
 ### Typed failure in the hosted decoder
 
