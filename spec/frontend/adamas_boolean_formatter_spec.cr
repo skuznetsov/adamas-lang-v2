@@ -150,16 +150,78 @@ describe AdamasV2::AdamasBooleanFormatter do
     expect_boolean_format(source, expected)
   end
 
+  it "keeps symbolic Boolean operators exposed in compound assignment values" do
+    source = <<-ADM
+      flag = false
+      ready = true
+      total = 0
+      flag ||= a&&b||c
+      ready &&= a||b&&c
+      (total += a&&b)
+      ADM
+    tree = expect_boolean_format(source, source)
+    writes = tree.nodes.select(&.kind.op_assign?)
+    writes.map(&.name).should eq(["||", "&&", "+"])
+    writes.map { |write| tree.resolve(write.children.last).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::Or, AdamasV2::SyntaxNodeKind::Or, AdamasV2::SyntaxNodeKind::And,
+    ])
+  end
+
+  it "normalizes grouped compound values and independently delimited indexes" do
+    source = <<-ADM
+      flag = false
+      ready = true
+      flag ||= (a&&b)
+      ready &&= a||(b&&c)
+      table[false||true] ||= a&&b
+      y = a&&b
+      ADM
+    expected = <<-ADM
+      flag = false
+      ready = true
+      flag ||= (a and b)
+      ready &&= a||(b and c)
+      table[false or true] ||= a&&b
+      y = a and b
+      ADM
+    expect_boolean_format(source, expected)
+  end
+
+  it "keeps symbolic range endpoints exposed and normalizes grouped endpoints" do
+    source = <<-ADM
+      a&&b..c||d
+      a&&b...c||d
+      (a&&b)..(c||d)
+      a&&b...(c||d)
+      ADM
+    expected = <<-ADM
+      a&&b..c||d
+      a&&b...c||d
+      (a and b)..(c or d)
+      a&&b...(c or d)
+      ADM
+    tree = expect_boolean_format(source, expected)
+    ranges = tree.nodes.select(&.kind.range_literal?)
+    ranges.map(&.value).should eq(["..", "...", "..", "..."])
+    ranges.first.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::And, AdamasV2::SyntaxNodeKind::Or,
+    ])
+  end
+
   it "keeps Crystal and refused Adamas inputs byte-identical" do
     crystal = boolean_format_revision("true&&false")
     result = AdamasV2::AdamasBooleanFormatter.format(crystal, language_profile: AdamasV2::SourceLanguageProfile::Crystal)
     result.should be(crystal)
 
     profile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas
-    ["true&&false\ntrue or\n", "def ready : Bool or Bool\n  true\nend"].each do |source|
+    {
+      {"true&&false\ntrue or\n", AdamasV2::ParseStatus::Rejected},
+      {"def ready : Bool or Bool\n  true\nend", AdamasV2::ParseStatus::Rejected},
+      {"true&&false\nread_value rescue recover_value\n", AdamasV2::ParseStatus::Unsupported},
+    }.each do |source, status|
       revision = boolean_format_revision(source)
       original = boolean_format_parse(revision)
-      original.status.rejected?.should be_true
+      original.status.should eq(status), source
       result = AdamasV2::AdamasBooleanFormatter.format(revision, language_profile: profile)
       result.should be(revision)
       boolean_format_parse(result).issue.not_nil!.code.should eq(original.issue.not_nil!.code)

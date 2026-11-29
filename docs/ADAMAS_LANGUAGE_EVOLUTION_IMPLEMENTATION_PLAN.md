@@ -952,13 +952,16 @@ Keep symbolic spellings exposed in a direct or receiver command argument.
 Check the whole ungrouped Boolean chain, with a grouped descendant as
 the positive rewrite control. Keep symbolic spellings exposed in the
 condition and both arms of a ternary, including when the ternary itself
-is grouped. Check nested and assigned ternaries and a revision with both
-protected and grouped operands. Check that an assignment's Boolean RHS
-still normalizes. Preserve authored word operators. A style diagnostic
-can later recommend explicit call parentheses using the argument's
-owner, without changing syntax admission. A formatter command needs
-to distinguish a refused rewrite from a no-op and report its location
-and reason when available.
+is grouped. Check nested and assigned ternaries. Apply the same rule
+to compound assignment values and endpoints of both range operators.
+Exercise `||=`, `&&=`, and an arithmetic compound operator. In one
+revision, check that grouped values and independently delimited index
+expressions normalize alongside preserved symbols. Check plain
+assignment values and authored word operators. A style diagnostic can
+later recommend explicit call parentheses using the argument's owner,
+without changing syntax admission. A formatter command needs to
+distinguish a refused rewrite from a no-op and report its location and
+reason when available.
 
 Qualify Array formatting in a separate slice. Share the outer and nested
 spelling rule with the G3 diagnostic renderer. Use the source grammar
@@ -991,6 +994,10 @@ python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
   spec/frontend/logical_or_continuation_spec.cr \
   spec/frontend/common_call_block_grammar_spec.cr \
   spec/frontend/common_call_block_ownership_spec.cr \
+  spec/frontend/common_op_assignment_grammar_spec.cr \
+  spec/frontend/common_op_assignment_integrity_spec.cr \
+  spec/frontend/local_op_assignment_spec.cr \
+  spec/frontend/common_range_expression_spec.cr \
   spec/frontend/adamas_generic_binder_spec.cr \
   spec/semantic/selector_refinement_spec.cr \
   spec/semantic/adamas_local_generic_inference_spec.cr
@@ -1016,7 +1023,7 @@ conjunction under the call argument and assignment.
 
 The previous formatter failed both ungrouped ternary examples. The
 grouped control passed. With the updated guard, Crystal 1.21.1 passed
-all 149 examples in the command above, including a single revision with
+all 149 focused examples, including a single revision with
 both symbolic and rewritten operands. The pinned formatter check and
 S0 parser accepted both changed Crystal files. In Ruby 4.0.9,
 `false&&true ? 1 : 2` produced `2` and the word spelling produced
@@ -1024,9 +1031,26 @@ S0 parser accepted both changed Crystal files. In Ruby 4.0.9,
 and the word spelling produced `true`. Grouping the corresponding
 operand preserved the result for both spellings.
 
+The formatter at `a1b7592` failed all three new examples for compounds
+and ranges by rewriting exposed operators. The expanded command passed
+205 examples with Crystal 1.21.1. The pinned formatter and S0 parser
+accepted both changed Crystal files. Modifier `rescue` produced an
+unsupported parse result and its input revision was preserved.
+
+Ruby 4.0.9 grouped the word operator outside the write in both
+`flag ||= a and b` and `flag &&= a or b`. Both writes stored a
+different Boolean from the symbolic equivalent on the measured inputs.
+Grouping the compound value restored the symbolic result in both cases.
+The Ruby range `false&&true..false` evaluated to `false..false` and its
+word spelling evaluated to `false`. A Crystal 1.21.1 probe constructed
+`Range(Bool, Bool)` from Boolean expressions and dispatched `+=` to an
+overload taking `Bool`. These probes justify guarding the source shape
+independently of type checks.
+
 Refresh on changes to Boolean grammar, lexical token authority, parser
-payloads and ownership metadata, ternary operand boundaries, or the
-rewrite itself.
+payloads and ownership metadata, the protected expression boundaries,
+or the rewrite itself. Recheck the precedence table before admitting
+modifier `rescue` or a standalone word negation.
 
 ## Incremental correctness, then performance
 

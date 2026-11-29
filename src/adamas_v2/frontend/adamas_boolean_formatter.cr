@@ -80,7 +80,12 @@ module AdamasV2
     private def self.exposed_logic(tree : SyntaxTree, nodes : Array(SyntaxNode)) : Set(NodeRef)
       pending = [] of NodeRef
       nodes.each do |node|
-        pending.concat(node.children) if node.kind.ternary?
+        case node.kind
+        when .ternary?, .range_literal?
+          pending.concat(node.children)
+        when .op_assign?
+          pending << node.children.last
+        end
         case node.call_form
         when CallForm::ImplicitArguments
           pending.concat(node.children)
@@ -100,7 +105,7 @@ module AdamasV2
         when .and?, .or?
           exposed << ref
           pending.concat(node.children)
-        when .named_argument?, .call_argument_splat?, .block_argument?, .assign?, .op_assign?, .multi_assign?
+        when .named_argument?, .call_argument_splat?, .block_argument?, .assign?, .multi_assign?
           pending.concat(node.children)
         end
       end

@@ -55,16 +55,29 @@ by `S0` until a separate stage-zero-readable path passes its gate.
 ### Canonical formatting
 
 The first `.adm` formatter canonicalizes parsed Boolean operator nodes to
-`and` and `or` where expression boundaries make the grouping clear. It keeps
-symbolic operators in the ungrouped Boolean expression of a command
-argument, including a chain of Boolean operators. Parentheses in
-`puts(a and b)` make the call boundary explicit. The formatter also keeps
-symbolic operators exposed in any operand of `? :`. It preserves
-`a&&b ? x : y` and formats `(a&&b) ? x : y` as `(a and b) ? x : y`.
-Authored word operators and assignments retain their grammar.
-A future opt-in style diagnostic can suggest grouping an authored command
-argument after checking its owner. It points to the word operator and
-preserves the existing parse.
+`and` and `or` where expression boundaries make the grouping clear. Keep
+symbols exposed in a bare command argument, a ternary operand, the value
+of a compound assignment, or a range endpoint. This covers the ungrouped
+Boolean chain in that position. Group the Boolean expression itself or
+one of its operands to permit the rewrite, as in `flag ||= (a and b)`.
+
+Ruby binds its Boolean words more weakly than their symbolic counterparts.
+The same source can therefore suggest a different owner for a Boolean
+operation. The surrounding syntax determines the formatting rule. [Ruby precedence](https://docs.ruby-lang.org/en/4.0/syntax/precedence_rdoc.html)
+
+| Context | Precedence rationale |
+| --- | --- |
+| Bare command argument | Ruby reads `puts a and b` as `(puts a) and b`. In `.adm`, `puts(a and b)` makes the argument boundary explicit. |
+| Ternary `? :` | Ruby reads `a and b ? x : y` as `a and (b ? x : y)` and `a ? x : b or c` as `(a ? x : b) or c`. Adamas puts the logic inside the corresponding operand. |
+| Compound assignment | Ruby reads `flag \|\|= a and b` as `(flag \|\|= a) and b`, so the write can occur before the conjunction. The same precedence applies to arithmetic compound operators. |
+| Range `..` or `...` | `false&&true..false` creates a range in Ruby. Its word spelling returns `false`. A Boolean expression can supply an endpoint. |
+| Plain `=` | The Boolean value in `y = a and b` follows Python's assignment grouping in `.adm`. Plain assignment values normalize. [Python assignments](https://docs.python.org/3.14/reference/simple_stmts.html#assignment-statements) |
+| Modifier `rescue` | The parser reports unsupported syntax. Qualify its operand grouping before admitting the modifier. |
+| `defined?` and standalone `not` | These spellings have identifier roles in the current grammar. If either becomes an operator, check its binding relative to both Boolean tiers. |
+
+A future opt-in style diagnostic can suggest grouping an authored bare
+command argument after checking its owner. It points to the word operator
+and preserves the existing parse.
 
 The formatter changes the operator token and inserts a separator
 where a word needs one. It keeps comments, line endings, grouping, and
@@ -408,20 +421,10 @@ implementation slices.
   A formatter must preserve each block owner and its call trace.
   [C++ P0145R3](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2016/p0145r3.pdf),
   [Ruby block arguments](https://docs.ruby-lang.org/en/3.3/syntax/calling_methods_rdoc.html#label-Block+Argument)
-- **Boolean words at call and ternary boundaries.** Ruby parses
-  `puts a and b` as `(puts a) and b`, and the assignment in
-  `y = a and b` binds first.
-  In `.adm`, `and` has the precedence of `&&`, so the command argument
-  and the assigned value both include the conjunction. Keep
-  `puts a && b` in formatted output, and prefer `puts(a and b)` in
-  examples. For assignments such as `y = a and b`, the Boolean RHS
-  follows the usual Python reading. Ruby groups `a and b ? x : y` as
-  `a and (b ? x : y)` and `a ? x : b or c` as `(a ? x : b) or c`.
-  In `.adm`, the conjunction belongs to the condition and the
-  disjunction belongs to the false arm. Check all three ternary
-  operands alongside command arguments and assignment values.
-  [Ruby precedence](https://docs.ruby-lang.org/en/4.0/syntax/precedence_rdoc.html),
-  [Python assignments](https://docs.python.org/3.14/reference/simple_stmts.html#assignment-statements)
+- **Boolean word precedence.** When a spelling comes from a familiar
+  language, a same-tree rewrite can still suggest a different grouping
+  to the reader. The [formatter rules](#canonical-formatting) apply this
+  check to Ruby's Boolean words and Python-style assignment.
 - **Cost of bad input.** The Swift compiler team measured long searches even
   for an expression with a single invalid overloaded addition. Exercise
   the bounded Adamas solver on both a valid chain and a near-identical chain

@@ -83,6 +83,9 @@ The guard also retains symbols in all ungrouped ternary operands. A
 grouped operand still normalizes alongside protected operands in the
 same revision. The expanded focused suite passed 149 examples with
 Crystal 1.21.1.
+Compound assignment values and range endpoints now use the same guard.
+The expanded 205-example suite covers grouping, index delimiters, and
+the unsupported modifier `rescue` control. [Precedence rationale](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#canonical-formatting).
 
 ## Explicit scalar type binders, 2026-11-29
 
