@@ -93,6 +93,15 @@ formal handles and fail scalar matching before native publication.
 G3 starts with canonical constructor identity and invariant matching.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#nested-g2-type-syntax).
 
+## Adamas definition result diagnostic, 2026-11-29
+
+The shared header parser diagnoses separated `or` immediately after a
+result type on the same line in opted-in `.adm`. The Crystal input
+retains its body call. In `.adm`, a newline or semicolon introduces an
+explicit body call and `|` spells the existing type union. G3 invariant
+matching with structured error evidence is the next language slice.
+[Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#definition-result-type-boundary).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

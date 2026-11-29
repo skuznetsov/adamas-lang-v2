@@ -118,6 +118,7 @@ module AdamasV2
           end
         end
         @session.skip_horizontal_and_comments
+        reject_ambiguous_result_or!(result_type) if @session.language_profile.experimental_adamas?
       end
       if extension && result_arrow.nil?
         @session.reject(result_colon.try(&.span) || extension, ParseIssueCode::UnexpectedToken, "an explicit type binder requires a '->' result restriction")
@@ -154,6 +155,17 @@ module AdamasV2
         @session.source_span(signature_start, signature_end),
         result_arrow: result_arrow
       )
+    end
+
+    private def reject_ambiguous_result_or!(result_type : NodeRef) : Nil
+      word = @session.current_token
+      return unless word && word.kind.identifier? && word.value == "or"
+      return unless LogicalWordGrammar.separated?(@session.revision, word.span.start_byte, word.span.end_byte)
+
+      layout = SyntaxSourceLayout.new(@session.revision)
+      return unless layout.line_terminator_free?(@session.span_for(result_type).end_byte, word.span.start_byte)
+
+      @session.reject(word.span, ParseIssueCode::UnexpectedToken, "use '|' for a type union or a statement separator before an 'or' call")
     end
 
     private def adamas_input_extension(parameters : Array(DefinitionParameterParts)) : SourceSpan?

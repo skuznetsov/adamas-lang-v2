@@ -154,9 +154,10 @@ give concrete failure cases for the proposed contracts.
 The [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md)
 defines the language and solver proposal. The
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
-lists ordered gates and scoped rollback for the design slices. The next
-language work covers the result annotation guard, G3 invariant matching
-and diagnostic evidence, then the hosted frame decoder.
+lists ordered gates and scoped rollback for the design slices. The `.adm`
+result annotation guard is implemented. The next language gate is G3
+invariant matching and diagnostic evidence, followed by the hosted frame
+decoder.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

@@ -6,7 +6,8 @@ P3 parses the shared single-selector predicate, the experimental all-of list,
 and the experimental infix words `and` and `or`, with bounded closed-union
 flow in HIR. G1 has an internal scalar implementation. G2 qualifies
 explicit scalar binders through execution and nested Array and callback
-restrictions through declaration inventory.
+restrictions through declaration inventory. The experimental definition
+result guard reports a separated same-line `or` at the header boundary.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
@@ -27,10 +28,8 @@ syntax and execution slice. G3 can start from G1's typed facts. G4 extends
 G3 and needs G2 for its source spelling. G5 follows the explicit signature
 path. Full stdlib closure and bootstrapping retain their dedicated gates. Use S0-readable Crystal throughout the compiler sources.
 
-The next language work starts with the `.adm` result annotation guard,
-then G3 invariant matching and its diagnostic, then the hosted
-`frame.adm` witness. Keep typed failure and formatter admission on
-their own gates.
+The next language slice is G3 invariant matching and its diagnostic,
+followed by the hosted `frame.adm` witness.
 
 **Risk and rollback.** The edits below are CAUTION changes to language,
 semantic or validity boundaries. Land one verified slice per commit on an
@@ -69,7 +68,10 @@ Apply the relevant [source-closure gate](BOOTSTRAP_SDD.md#compatibility-versus-b
 when the shared parser or capture route changes. Native checks use the
 [manifested target and linker](../tools/native/toolchain-manifest.json).
 For direct CLI runs, pass a verified host-local manifest through
-`--toolchain-manifest`. Reuse it while the SDK and tool bindings verify.
+`--toolchain-manifest`. The current reader resolves the oracle manifest
+relative to the repository root inferred from `tools/native`. Keep that
+directory layout when using a copy. Reuse the local manifest while the
+SDK and tool bindings verify.
 Record the resolved linker identity as well as the shim. Refresh a stale
 binding against the intended tool before claiming native execution.
 
@@ -563,10 +565,33 @@ python3 scripts/run_whole_ast_differential.py --crystal "$pin" --temp-root "$scr
 
 Require refusal at the word in `.adm` and the existing call shape in the
 Crystal profile. Cover the `|` annotation, newline and semicolon body
-separators, and the adjacent call spelling. Compare whole-AST fixture
-outcomes and streams and the parse-only compiler census to the G2
-baseline. Refresh when definition or type grammar, the source profile,
-word separation, or the pin changes.
+separators, and the adjacent call spelling. Through the product CLI,
+require a parse diagnostic over the word with zero emitted artifacts,
+then compile and execute the scalar control with the same options.
+Compare whole-AST fixture outcomes and streams and the parse-only compiler
+census to the G2 baseline.
+
+The parser reproduced the silent root colon case before the guard.
+The focused run passed 33 examples with the pinned Crystal 1.21.1
+runner. The opted-in product CLI refused the malformed header at
+`[36, 38)` with no emitted artifacts. The control compiled and ran.
+[Product CLI results](</opt/mldata_ssd/adamas-v2/language-frontier-tests/result-annotation.DeKvH6UJ/product-cli-summary.json>).
+The unfiltered pinned suite passed 4,976 examples with zero failures,
+errors, or pending examples. The native checks used a private manifest
+copy with the observed host linker shim hash and the verified resolved
+linker. The run removed its scratch tree and caches.
+[Full suite](</opt/mldata_ssd/adamas-v2/language-frontier-tests/result-annotation.DeKvH6UJ/full-host-summary.json>).
+
+All 385 Crystal differential outcomes and the Pin, candidate and
+comparator streams matched the G2 baseline, including the two existing
+unsupported gaps. The parse-only census preserved 328 source-unit
+statuses and all diagnostics. It reports 316 `Complete` and 12
+`Unsupported` units with `Rejected` closure and `NotReady` readiness.
+[Crystal differential](</opt/mldata_ssd/adamas-v2/language-frontier-tests/result-annotation.DeKvH6UJ/whole-ast-summary.json>).
+[Parse-only census](</opt/mldata_ssd/adamas-v2/language-frontier-tests/result-annotation.DeKvH6UJ/capture-summary.json>).
+
+Refresh when definition or type grammar, the source profile, word
+separation, the pin, or the relevant native toolchain changes.
 
 #### Remaining English relations
 

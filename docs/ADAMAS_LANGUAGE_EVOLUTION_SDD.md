@@ -7,7 +7,9 @@ experimental `and` and `or`.
 These forms compose with bounded closed-union flow in HIR. G1 implements
 internal scalar applicability. G2 exposes explicit type binders in the
 experimental profile, with scalar execution and source-owned Array and
-callback restrictions. The remaining proposals come from the November 28,
+callback restrictions. The result annotation guard rejects a separated
+`or` immediately after the result type on the same line in this profile.
+The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
@@ -178,8 +180,8 @@ for a call in the body. Separation uses the same byte boundary as word
 logic. A newline or semicolon before the call opens the body. Adjacent
 `or(...)` retains its call form where the underlying grammar admits it.
 The rule applies to colon annotations and the admitted G2 result arrow.
-The Crystal profile keeps its existing definition grammar. Word type
-unions require a separate grammar decision.
+The Crystal control accepts the same-line call. Word type unions require
+a separate grammar decision.
 [Result boundary checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#definition-result-type-boundary).
 
 ## Syntax and refinement candidates
