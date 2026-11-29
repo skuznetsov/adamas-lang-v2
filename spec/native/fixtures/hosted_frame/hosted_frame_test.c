@@ -50,6 +50,7 @@ int main(void)
 {
     _Alignas(2) static const uint8_t input[] = {0x00, 0x81, 0x42, 0x00, 0x03, 0xaa, 0xbb, 0xcc};
     static const uint8_t empty[] = {0x00, 0x07, 0x00, 0x00};
+    static const uint8_t one_byte_short[] = {0x00, 0x07, 0x00, 0x01};
     static const uint8_t bad_length[14] = {0x00, 0x07, 0x05, 0xdc};
     const uint8_t *unaligned = input + 1;
 
@@ -60,6 +61,8 @@ int main(void)
     for (uint64_t size = 0; size < 4; ++size) {
         ok &= check_decode("truncated header", unaligned, size, FRAME_TRUNCATED_HEADER, sentinel);
     }
+    ok &= check_decode("1 declared, 0 available", one_byte_short, sizeof(one_byte_short),
+                       FRAME_TRUNCATED_PAYLOAD, sentinel);
     ok &= check_decode("1500 declared, 10 available", bad_length, sizeof(bad_length),
                        FRAME_TRUNCATED_PAYLOAD, sentinel);
     ok &= check_decode("null input", NULL, 0, FRAME_INVALID_ARGUMENT, sentinel);

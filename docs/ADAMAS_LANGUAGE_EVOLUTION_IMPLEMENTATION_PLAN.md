@@ -1088,10 +1088,11 @@ Check the offset before subtracting from the input size and validate the
 claimed length before accepting the frame. Keep wire layout separate from
 the C output layout. The [independent C caller](../spec/native/fixtures/hosted_frame/hosted_frame_test.c)
 checks the two field values on success, all four truncated header lengths,
-a claim of 1,500 payload bytes with 10 available, and null pointers. It
-checks an unaligned input, an empty payload, the output sentinel on failure,
-and guard words on both sides of the output. The Crystal typecheck rejects
-a swap between the nominal byte offset and byte count.
+claims of one payload byte with zero available and 1,500 bytes with 10
+available, and null pointers. It checks an unaligned input, an empty
+payload, the output sentinel on failure, and guard words on both sides
+of the output. The Crystal typecheck rejects a swap between the nominal
+byte offset and byte count.
 
 ```sh
 python3 -B scripts/run_hosted_frame_control.py --crystal "$pin" --temp-root "$scratch"
@@ -1102,11 +1103,14 @@ The control checks the Crystal build receipt and manifested tool identities,
 links the independently compiled C main against the Crystal object at
 `-O0` and `-O2`, and validates the linked Mach-O before executing it. The
 link includes the SDK's iconv library for the Crystal object. Both builds
-passed the nine C cases and the byte-unit swap produced the expected
+passed all ten C cases and the byte-unit swap produced the expected
 type diagnostic. A temporary source variant without the payload length
 check returned success for the 1,500-byte claim and failed the C test.
 A variant that wrote the result before returning status 2 also failed
-the C test.
+the C test. A one-byte relaxation from `size.value - 4_u64` to
+`size.value - 3_u64` passed the original nine cases at both optimization
+levels. With the new case it returned success for the one-byte claim
+and failed the C check at `-O0`.
 The run used a private copy of the manifest with the observed
 `/usr/bin/ld` shim hash. The resolved linker, other tools, and SDK pins
 matched their tracked values.
@@ -1117,12 +1121,41 @@ fails scalar signature admission. Each refusal leaves no output directory.
 A plain `Int32` function compiles through the same CLI. The current LLVM
 backend emits an executable with a private internal convention. First
 qualify a source-owned scalar C entry and an object linked by a C main.
+Compile that caller with a prototype emitted from the same checked
+export facts as the object. Next qualify
+[native Boolean short-circuiting](#native-boolean-short-circuiting).
 Then add typed byte access and the nominal byte units and output layout
-needed by this fixture. Require the same C results from the native object.
+needed by this fixture. Check valid offset/count arithmetic and rejection
+of offset plus offset. Exercise a cursor at the end, a cursor past the
+end, and offset overflow. Require the same ten C results from the native
+object. Include the generated header with the result layout and status
+constants. Keep independent C assertions for numeric statuses, field
+offsets, size, and alignment so a shared change in the header and the
+object can still fail the test. When typed failure is added, reject a
+missing status mapping and an error mapped to the success code.
 Revert the control independently to remove its runner and fixtures.
 Refresh the evidence when the fixture, runner, Crystal pin, native manifest,
 or probed Adamas parse and signature admission change. When adding text
 fields, compare ASCII, multibyte UTF-8, and malformed input.
+
+### Native Boolean short-circuiting
+
+Qualify this slice after the scalar C export and before the native frame
+decoder. The decoder's `||` skips the extent subtraction when the offset
+is past the end. The same operator guards the two null checks at the C
+entry. Start with `Bool` operands and result, using the existing `And`
+and `Or` syntax nodes and conditional control flow. Evaluate the left
+operand once. Evaluate the right operand once when the left result
+requires it. Type-check both operands before emission.
+
+In an opted-in `.adm` project, use `(2147483647 + 1) > 0` as the right
+operand. With a false left operand, `and` and `&&` return false without
+overflow. With a true left operand, `or` and `||` return true without
+overflow. Reverse the left operand in each case and require the overflow.
+Run debug and release and include a valid called right operand to check
+single evaluation when taken. Pair a skipped right operand of the wrong
+type with a refusal before artifact publication. Exercise the native
+route used by the C export before running the full decoder.
 
 ### Typed failure in the hosted decoder
 

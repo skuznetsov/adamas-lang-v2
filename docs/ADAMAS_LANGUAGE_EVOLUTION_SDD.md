@@ -616,10 +616,25 @@ payload contents unread. Its status values are 0 for success, 1 for a
 short header, 2 for a short payload, and 3 for a null pointer argument.
 
 The control has a pinned Crystal object and an independent C caller.
-Native Adamas admission requires a source-owned C entry and object
-publication, typed byte access, and a proven output layout. Exercise the
-same C cases on that path before qualifying typed propagation and
+First qualify a source-owned scalar C entry and object publication in
+native Adamas. Then qualify [native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
+before typed byte access and the decoder's output layout. Exercise the
+same C cases on the native path before qualifying typed propagation and
 exactly-once resource cleanup.
+
+The native byte-access proposal gives the offset and count types their
+own checked arithmetic. An offset plus a byte count gives an offset.
+Subtracting two offsets relative to the same buffer gives a byte count.
+Adding two offsets is a type error. For a buffer starting at `start`,
+compute `end_offset = start + size` and, after checking the cursor's
+bounds, `remaining = end_offset - cursor`. The buffer establishes the
+origin and bounds independently of the nominal units.
+
+Generate the C header from the checked export facts used by the wrapper.
+Start with a scalar function prototype. Add the decoder's result struct
+and stable status constants as their ABI contracts are admitted. The C
+caller includes this header and keeps independent assertions for the
+prescribed status values and layout.
 
 The ARM64 kernel experiment is parked at `776d21f9` on
 `codex/freestanding-boot`. Its `docs/FREESTANDING_KERNEL_SDD.md` owns the boot

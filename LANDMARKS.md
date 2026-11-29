@@ -126,11 +126,13 @@ and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEME
 ## Explicit-status hosted decoder control, 2026-11-29
 
 The pinned Crystal object and independently compiled C main pass the
-same nine cases at `-O0` and `-O2`, including four short headers and
-the 1,500-byte payload claim with 10 bytes available. The nominal
-byte-unit swap fails type checking. The Adamas CLI refuses the root
-`fun` and the isolated pointer signature before publishing output.
-Reuse the C harness when qualifying the native object path.
+same ten cases at `-O0` and `-O2`, including four short headers and
+the 1,500-byte payload claim with 10 bytes available. The one-byte
+shortfall case detects an off-by-one relaxation that passed all nine
+previous cases. The nominal byte-unit swap fails type checking. The
+Adamas CLI refuses the root `fun` and the isolated pointer signature
+before publishing output. Qualify a scalar C export, then native Boolean
+short-circuiting, before reusing the C harness on the native decoder.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
 
 ## Typed-call continuation, 2026-10-25
