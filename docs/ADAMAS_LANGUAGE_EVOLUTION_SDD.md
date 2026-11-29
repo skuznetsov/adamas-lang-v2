@@ -95,12 +95,44 @@ the Pin control, a saved slice read `42` and then `99` after overwriting the
 shared buffer.
 
 Distinguish an item with value `nil`, exhaustion, and a producer error in
-the pull protocol. Crystal's `Iterator::Stop` gives a control for the first
-two outcomes. Spell out ownership when an iteration scope takes a cursor.
-That scope releases its owned resource once on exhaustion, `break`, return,
-or error. The owner of a borrowed cursor keeps the close obligation.
-Before admitting a resource generator, specify what aliases observe after
-close or failure and what happens when both the producer and cleanup fail.
+the pull protocol. Crystal's `Iterator::Stop` gives a control for item versus
+exhaustion. The scope that takes ownership of a cursor takes its close
+obligation. The owner retains that obligation when lending a cursor.
+
+#### Failure on closing an owned frame cursor
+
+For the first synchronous, exclusively owned cursor, exhaustion, `break`,
+return, and operation failure run the same completion operation. It attempts
+close once before exposing the final outcome. A failed close leaves physical
+release unconfirmed and makes the cursor terminal. Retry, aliased use and
+concurrent or reentrant pulls need separate admission rules.
+
+| Work or requested exit | Close succeeds | Close fails with `C` |
+|---|---|---|
+| Exhaustion or otherwise successful exit | Report `End` or complete the requested exit. | Report `C` as the primary failure before announcing success. |
+| Read or processing fails with `E` | Report `E` as the primary failure. | Report `E` as the primary failure and expose `C` in a structured cleanup field. |
+
+Record the terminal pull outcome and the close outcome on the cursor. If the
+owner still holds the handle, another pull returns the recorded `End` or
+failure, and another close returns the recorded close outcome. Repeating
+either operation has no read or close effect. Explicit close records `End`
+on success or the close error on failure. When the enclosing operation
+exits after explicit close, combine its own work outcome with the recorded
+close outcome. Report the cleanup failure once and preserve the cursor's
+recorded terminal outcome. An owned frame yielded earlier remains usable
+with its original contents.
+
+In the pinned Crystal control (`73ea5c2b1bc3`), independent read and
+`ensure` failures both ran in debug and release. When both failed, the
+caller received the close fault and its `cause` was empty. The proposed
+Adamas typed outcome uses the same failure priority as Java's single-resource
+`try`-with-resources. Error type and field names remain illustrative.
+[Java Language Specification, §14.20.3.1](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.3.1)
+
+Apply this rule first to the [hosted frame witness](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#systems-witnesses).
+Its fixed C status reports the primary failure. The Adamas caller can
+inspect both failures. Passing the secondary error through C needs a
+versioned representation and a separate ABI witness.
 
 ## Lessons from other languages
 

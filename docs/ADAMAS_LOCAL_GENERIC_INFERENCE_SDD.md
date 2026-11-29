@@ -200,6 +200,80 @@ Layout, passing mode, allocation and reclamation are downstream
 obligations of the [layout](LAYOUT_ABI_SDD.md) and [memory](MEMORY_SDD.md)
 frontiers.
 
+## Implementation consequences and pressure cases
+
+### Known inputs and rigid declaration formals
+
+The current [formal matcher](../src/adamas_v2/semantic/project_hir/project_hir_type_unifier.cr)
+receives authenticated call and declaration identities and already-typed
+actuals. A direct scalar formal needs a position-to-type binding and an
+equality check on repeated uses. With the proposed invariant `Array of T`
+restriction, a typed array provides the corresponding element equality.
+Typing the actuals, authenticating their origin and resolving the complete
+candidate set belong to the caller's checking path.
+
+A generic declaration checks its body with its own formals held rigid.
+For example, in `relay(x: type T) -> T`, a call to a generic `same(x, x)`
+can bind the callee's fresh formal to the caller's rigid `T`. A call
+`same(x, 1_i32)` in that body conflicts at the call even when the only
+consumer passes `Int32`. A type key for a symbolic actual must be justified
+by the actual expression and the caller's checked scope.
+
+### Declaration checks and interface reuse
+
+A checked explicit signature gives importers the type inputs they need
+before they can demand executable code. This removes caller-driven
+inference of exported signatures. A constrained body uses the declared
+capabilities and the declaring environment. Check and record supported
+type obligations against the declaration and its dependencies. Keep
+representation and executable body obligations on the demanded instance.
+
+With an unchanged interface and resolution inputs, an implementation-only
+edit can preserve an importing caller's substitution. A valid edit still
+refreshes body-dependent IR and output. If a body declared `T -> T` is
+changed to return `true`, both cold and warm checks must refuse publication
+even when the importing caller's binding to `Int32` remains valid.
+An added overload, conformance or relevant macro changes the resolution
+inputs. Reusing a selection or an artifact requires its own dependency
+evidence.
+
+The existing `.cr` lane also depends on lookup effects outside the
+declaration. In the [native macro refusal fixture](../spec/native/native_generic_free_function_spec.cr),
+the pinned prelude macro `record` takes priority over an otherwise
+matching local generic `record`. Keep lookup evidence at the profile
+boundary even when the generic signature is explicit.
+
+### Candidate context and representation
+
+Two overloads with `Array of Int32` and `Array of Bool` each supply an
+element type for `decode([])`. Keep each contextual check in its own
+candidate. When both candidates are proven viable in the same closed scope,
+the call is ambiguous. An explicit `decode([] of Int32)` can select one.
+A relevant incomplete candidate still blocks completion. Reversing
+candidate order must preserve the refusal and the annotation site.
+
+The current [native graph builder](../src/adamas_v2/native/project_native_call_graph_builder.cr)
+checks the call signature before consulting its graph-local memo. A
+completed entry uses the source unit, declaration and scalar parameter
+types within that captured graph. A second `Int32` call can share the
+lowered body and still performs call checks. A `Bool` call needs a different
+entry. This is an in-memory reuse boundary. Measure repeated calls and
+distinct instances separately before claiming a compiler speedup. For
+general types, parameter passing, representation and reference handling
+still depend on the actual type and target. Use the
+[imported generic layout probe](LAYOUT_ABI_SDD.md#falsifiers-and-first-representation-pressure)
+to check those dependencies when the source type key stays the same.
+
+At baseline `61432a8`, using Crystal pin `73ea5c2b1bc3`, a source probe
+with `identity(true)` as the condition and three `Int32` calls in its branches
+produced four call edges and two checked bodies. All three `Int32` edges
+pointed to the same body. The probe called the graph builder with the
+normal source capture and pinned macro admission. Eleven semantic examples
+and eight native refusal examples also passed. Positive native executable
+checks stopped at a host `/usr/bin/ld` hash mismatch with the toolchain
+manifest. Refresh the graph evidence when source capture, signature checks
+or the pin changes. Recheck execution with the manifested linker.
+
 ## Falsifiers
 
 Typed HIR fixtures may exercise rules before the source spelling or represented
@@ -215,6 +289,8 @@ Claims about execution additionally require the normal product compilation path.
 | `append(animals, dog)` with either constraint traversal order; a deferred producing expression for `animals` | Each complete view determines `Animal` from the array. No early `Dog` or mismatch result is published while relevant source evidence is pending. |
 | Nested `Array(Array(T))` matched against a typed array; a differing inner constructor or mutable alias | Ordered structural equalities solve the nested formal. Constructor mismatch and the unsafe dog-array alias are refused. |
 | `same([], [1_i32])` in either solver order; `same([], [])` with declared result `T`; an unbound `T` in a declared result `Array of T` with an invariant expected array | The known literal can type the first empty input. The two empty inputs need an annotation even if `T` has an expected assignability bound. The invariant expected array can bind `T` in the third case. |
+| In `relay(x: type T) -> T`, `same(x, x)` and `same(x, 1_i32)` with only an `Int32` caller | The first call binds the inner formal to the outer rigid one. The second conflicts in the declaration body before specialization. |
+| Two closed array overloads with `decode([])` and `decode([] of Int32)` in both candidate orders | The first call is ambiguous at the same authored span. The annotated call chooses the `Int32` overload. |
 | Callback result depends on a known parameter type; repeat with a callback input and result both depending on the same unresolved formal | The first lambda can determine a distinct `Result`. The cyclic dependency needs an explicit type. |
 | A second candidate with a different binding, an unresolved competitor, and a selected wrong-result body | Candidate-local bindings cannot leak. Ambiguity or relevant unknowns refuse. A body error leaves the selected declaration identifiable and produces no artifact. |
 | Duplicate binder, unknown bare name, callback binder, and output-only binder | Diagnostics identify the malformed occurrence. The callback binder appears in the normalized ordered signature and is visible in the result restriction. |

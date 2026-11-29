@@ -264,7 +264,14 @@ at the unresolved literal, stable ordered bindings for the callback and
 nominal identity for the constraint. Complete the callback and input
 obligations in both orders. Compare the recorded source and type
 dependencies as well as the result. Include an untyped callback cycle and
-a type that provides the method under another contract. Test a public
+a type that provides the method under another contract. Check a public
+`relay(x: type T) -> T` forwarding to `same(x, x)`. Its inner substitution
+contains the outer rigid formal. Change the body to `same(x, 1_i32)` and
+require the diagnostic in the declaration before specialization, including
+when its only consumer passes `Int32`. With the bounded multi-candidate
+fixture, reverse two concrete array overloads of `decode`. Require the
+same ambiguity and authored annotation site for `decode([])`, and select
+the `Int32` overload for `decode([] of Int32)`. Test a public
 generic body whose hidden requirement only looks valid for a richer
 concrete type. Give a subtype its own ordinary overload and an override of
 the already selected contract member. Require the declaration-selected
@@ -296,7 +303,7 @@ each against the work budget.
 | Order and owner | Discriminating probe and failure boundary |
 |---|---|
 | Typed iteration, then eager builders. Start with the [expression parser](../src/adamas_v2/frontend/expression_parser.cr), the [array parser](../src/adamas_v2/frontend/nonempty_array_literal_parser.cr), the [hash parser](../src/adamas_v2/frontend/nonempty_hash_literal_parser.cr), and the collection runtime. New `spec/native/adamas_comprehension_spec.cr` once ownership and iteration are available. | Start with one loop/filter clause. Match the effect trace of the explicit loop. Specify empty result types and duplicate keys. Where closure capture is supported, invoke callbacks after iteration to distinguish fresh iteration bindings from a shared outer variable. |
-| Lazy generators after typed iteration, using [memory and lifetime contracts](MEMORY_SDD.md). New `spec/native/adamas_lazy_generator_spec.cr` when a pull iterator and its cleanup model are available. | Compare item with `nil`, exhaustion, and producer failure. Pull one item and close early. Later bodies stay unexecuted and the resource is released once. Preserve a saved owned item across another pull and close. Specify what aliases and callers observe after failure, including cleanup failure, before admitting resources. Guard borrowed yields until a lifetime check exists. |
+| Lazy generators after typed iteration, using [memory and lifetime contracts](MEMORY_SDD.md). New `spec/native/adamas_lazy_generator_spec.cr` when a pull iterator and its cleanup model are available. | Compare item with `nil`, exhaustion, and producer failure. Pull one item and close early. The trace contains zero later body evaluations and one close attempt. Preserve a saved owned item across another pull and close. Use the [owned cursor completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor) for the hosted frame test. Guard aliases and borrowed yields until their lifetime rules are checked. |
 | Constructors, grouped fields, `Self` and expression bodies. Begin at [nominal members](../src/adamas_v2/frontend/nominal_member_parser.cr) and [definitions](../src/adamas_v2/frontend/definition_grammar_parser.cr). | First compare the smallest proposed form with explicit initialization. Test shadowing, initialization order, and static versus instance context before combining spellings. |
 | UFCS and extension methods. Begin at [typed call binding](../src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr) after candidate lookup/ranking has a contract. | A real member and an in-scope free function both match. Require the specified precedence or ambiguity and guard against change from an unrelated import. |
 | ADTs, destructuring and exhaustive `match`. Start with [case ownership](../src/adamas_v2/frontend/case_parser.cr) and finite-union semantics. | Add a variant to an exported closed type. Clean and warm builds must reject the unchanged exhaustive consumer at its match. Test bound names and shadowing. Gate extensible matches on explicit fallback semantics. |
@@ -338,11 +345,18 @@ limit in both debug and release before widening native integer behavior.
    Validation must fail safely and recompute from current inputs.
 2. **Expand to transitive edit reuse.** Use a three-unit
    `lib -> adapter -> main` chain. Retain a valid explicit interface fact
-   across an implementation-only edit. Recheck any caller or artifact
-   depending on the body or inline code. A private inferred interface
-   depends on the body that justified it. Change an identity body to
-   `value + value` and require callers to be checked again. Then add or
-   change an overload, selector, nominal conformance for a `where`
+   across an implementation-only edit. In an exported `T -> T` function,
+   change a valid body effect observed by the harness while keeping the
+   interface and resolution inputs stable. Require the updated effect and
+   allow reuse of the importing caller's binding. Next change the body to
+   return `true` while keeping the `Int32` call and the same declared
+   interface. Cold and warm builds must refuse publication with
+   the same body error. Repair the body and require current output.
+   Recheck any caller or artifact depending on the body or inline code.
+   A private inferred interface depends on the body that justified it.
+   Change an identity body to `value + value` and require callers to be
+   checked again. Then add or change an overload, selector, nominal
+   conformance for a `where`
    constraint, or previously missing import with consumer bytes unchanged.
    When closed public sums are admitted, change the exported case set and
    recheck exhaustive consumers. Require propagation through the dependent
@@ -363,7 +377,9 @@ limit in both debug and release before widening native integer behavior.
    use paired identical targets, edit sequences and workload sizes with a
    frozen baseline. Record clean and warm latency distributions, p50/p95
    edit latency, peak compiler RSS, disk usage and number of recomputed
-   facts. Measure no-edit, private-edit and interface-edit cases. Evaluate
+   facts. Count declaration checks, call checks and distinct lowered
+   instances separately for repeated calls with identical and mixed type
+   arguments. Measure no-edit, private-edit and interface-edit cases. Evaluate
    whether reduced recomputation and eviction reduce actual latency and RSS.
    Cache speed and memory gains remain hypotheses until measured.
 
@@ -377,9 +393,22 @@ toolchain and observe field values, invalid input status and layout. Keep
 expected decode failures on the C status path and refuse an export whose
 non-unwinding boundary contract cannot be established. When the witness
 decodes a text field, compare ASCII, multibyte UTF-8, and malformed input.
-Keep byte offsets explicit. Extend only after the initial gate to short reads
-and exactly-once cleanup on early return and failure, with allocator/runtime
-requirements stated.
+Keep byte offsets explicit. After the initial gate, extend to short reads and
+an exclusively owned synchronous cursor with explicit allocator and runtime
+requirements. Use the [owned cursor completion rule](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#failure-on-closing-an-owned-frame-cursor)
+and an independent fault injector for read and close in
+`spec/native/adamas_frame_cleanup_spec.cr`. Run success, read failure alone,
+close failure alone, and both failures in debug and release. Cover both
+natural exhaustion and successful early return followed by a sole close
+failure. In the dual-failure case, observe open, one yielded frame, failed
+read, and failed close in that order. Repeat pull and explicit close where
+the owner still holds the handle, then leave scope. Require no extra reads
+or close attempts, no duplicated cleanup error and the original contents
+of the saved frame. The Adamas result retains the read and close errors in
+their respective fields. The C harness observes the documented primary
+status. Compare explicit successful and failed closes before automatic scope
+exit. Both traces include one close attempt, and only the failed close
+changes a successful scope exit into failure.
 
 The freestanding ARM64 experiment stays parked at `776d21f9` on
 `codex/freestanding-boot`. Its separate `docs/FREESTANDING_KERNEL_SDD.md`
