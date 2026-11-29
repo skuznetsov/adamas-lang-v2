@@ -49,7 +49,7 @@ module AdamasV2
       @revision : SourceRevision,
       @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
       *,
-      @freestanding_mmio : Bool = false,
+      @freestanding : Bool = false,
     )
       @nodes = [] of ScalarNode
       @node_types = [] of ScalarValueType
@@ -396,6 +396,15 @@ module AdamasV2
       end
       name = syntax_node.name || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no name", syntax_node.span)
       form = syntax_node.call_form || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "call node has no call form", syntax_node.span)
+      if @freestanding && form.operator? && name == "&"
+        children = syntax_node.children.map { |child| lower_node(syntax_tree, child) }
+        unless children.size == 2 && children.all? { |child| type_of(child).int32? }
+          fail_lowering(NativeDiagnosticCode::InvalidType, "bitwise AND requires two Int32 operands", syntax_node.span)
+        end
+        operator_span = syntax_node.name_span ||
+                        fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "bitwise AND has no operator source span", syntax_node.span)
+        return append(ScalarNodeKind::BitwiseAnd, syntax_node.span, nil, nil, nil, children, operator_span: operator_span)
+      end
       if form.operator? && name == "&-"
         if @source_call_resolver
           fail_lowering(
@@ -532,7 +541,7 @@ module AdamasV2
       end
 
       if form.parenthesized_direct?
-        if @freestanding_mmio && name.in?("mmio_read32", "mmio_write32")
+        if @freestanding && name.in?("mmio_read32", "mmio_write32")
           return lower_mmio(syntax_tree, syntax_node, name)
         end
         if @source_call_resolver
@@ -875,6 +884,8 @@ module AdamasV2
                   when .group?
                     type_of(children.first)
                   when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?, .mmio_read32?
+                    ScalarValueType::Int32
+                  when .bitwise_and?
                     ScalarValueType::Int32
                   when .bool?, .compare?, .compare_chain?
                     ScalarValueType::Bool

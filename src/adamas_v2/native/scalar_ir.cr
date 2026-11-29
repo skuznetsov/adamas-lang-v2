@@ -30,6 +30,7 @@ module AdamasV2
     SubtractWrapping
     MmioRead32
     MmioWrite32
+    BitwiseAnd
   end
 
   enum CompareMiddlePolicy
@@ -228,8 +229,9 @@ module AdamasV2
         unless node.kind.function_call? || (node.call_target.nil? && node.call_result_type.nil? && node.function_name_span.nil? && node.function_syntax_ref.nil?)
           raise ArgumentError.new("function-call metadata is only valid on FunctionCall nodes")
         end
-        unless node.kind.local_op_assign_checked? || node.kind.subtract_wrapping? || (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
-          raise ArgumentError.new("operator metadata is only valid on LocalOpAssignChecked or SubtractWrapping nodes")
+        unless node.kind.local_op_assign_checked? || node.kind.subtract_wrapping? || node.kind.bitwise_and? ||
+               (node.local_op_assignment_operator.nil? && node.operator_span.nil?)
+          raise ArgumentError.new("operator metadata is only valid on LocalOpAssignChecked, SubtractWrapping or BitwiseAnd nodes")
         end
 
         children = [] of ScalarNode
@@ -401,7 +403,7 @@ module AdamasV2
         end
       when .subtract_wrapping?
         operator_span = node.operator_span || raise ArgumentError.new("wrapping subtraction has no operator source span")
-        unless wrapping_subtract_no_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
+        unless operator_only_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
                node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
           raise ArgumentError.new("wrapping subtraction requires two ordered Int32 children and an exact operator span")
         end
@@ -409,6 +411,18 @@ module AdamasV2
         operator_span.validate_for!(@revision)
         unless wrapping_subtract_source_corridor_matches?(facts, node, children.first, children.last, operator_span)
           raise ArgumentError.new("wrapping subtraction must authenticate its exact operator and complete operand corridor")
+        end
+      when .bitwise_and?
+        operator_span = node.operator_span || raise ArgumentError.new("bitwise AND has no operator source span")
+        unless operator_only_payload?(node) && children.size == 2 && children.all? { |child| type_for(child).int32? } &&
+               node.span.start_byte == children.first.span.start_byte && node.span.end_byte == children.last.span.end_byte
+          raise ArgumentError.new("bitwise AND requires two ordered Int32 children and an operator span")
+        end
+        operator_span.validate_for!(@revision)
+        unless operator_span.start_byte >= children.first.span.end_byte &&
+               operator_span.end_byte <= children.last.span.start_byte &&
+               bytes_equal?(source, operator_span.start_byte, operator_span.end_byte, "&")
+          raise ArgumentError.new("bitwise AND source span must contain its operator between the operands")
         end
       when .mmio_read32?, .mmio_write32?
         read = node.kind.mmio_read32?
@@ -571,7 +585,7 @@ module AdamasV2
         type_for_ref(node.children.first)
       when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .positive?, .negate_checked?
         ScalarValueType::Int32
-      when .local_op_assign_checked?, .mmio_read32?
+      when .local_op_assign_checked?, .mmio_read32?, .bitwise_and?
         ScalarValueType::Int32
       when .bool?, .compare?, .compare_chain?
         ScalarValueType::Bool
@@ -607,7 +621,7 @@ module AdamasV2
         node.local_op_assignment_operator.nil? && node.operator_span.nil?
     end
 
-    private def wrapping_subtract_no_payload?(node : ScalarNode) : Bool
+    private def operator_only_payload?(node : ScalarNode) : Bool
       node.value.nil? && node.bool_value.nil? && node.local_slot.nil? && node.name.nil? &&
         node.comparison_metadata_empty? && node.call_target.nil? && node.call_result_type.nil? &&
         node.function_name_span.nil? && node.function_syntax_ref.nil? &&

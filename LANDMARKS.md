@@ -8,7 +8,9 @@ Build an Adamas compiler that reaches a correct `S0 → S1 → S2 → S3` self-b
 
 One source-owned `kernel_main(Int32) : Int32` builds to a static ARM64 ELF and a raw boot image in a standalone experiment. An assembly entry validates two values written by the Adamas function and requests guest shutdown. Apple Virtualization and QEMU/TCG passed the positive image and the altered-source timeout control. QEMU/HVF also booted an independently built positive image. LLDB observed the first call and its RAM result by symbol. Refresh after ABI, parser/lowering, LLVM, launcher or hypervisor changes. [Contract, controls and reproduction](docs/FREESTANDING_KERNEL_SDD.md).
 
-The QEMU PL011 guest configures the UART and reads and writes its registers from Adamas through volatile 32-bit accesses. QEMU/TCG observed exact byte pairs and guest shutdown from both source variants. A control-register bit change reached the fallback branch without changing the comparison. The next witness is a bidirectional serial monitor on QEMU. An Apple Virtualization console remains a separate device target. [UART scope and evidence](docs/FREESTANDING_KERNEL_SDD.md#uart-on-qemu-virt).
+The QEMU PL011 guest configures the UART and reads and writes its registers from Adamas through volatile 32-bit accesses. QEMU/TCG observed exact byte pairs and guest shutdown from both source variants. A control-register bit change reached the fallback branch with the same comparison. [UART scope and evidence](docs/FREESTANDING_KERNEL_SDD.md#uart-on-qemu-virt).
+
+The interactive QEMU/TCG monitor polls PL011 from `.adm`, handles single-key commands, retains a counter, and requests shutdown on `q`. Exact serial checks covered a ten-byte burst with wrap, reset and quit. Changing the increment in Adamas failed the same check. Refresh after guest source, entry ABI, compiler, host serial or QEMU changes. Timer interrupts and physical-page allocation need their own witnesses. [Monitor contract and reproduction](docs/FREESTANDING_KERNEL_SDD.md#interactive-serial-monitor).
 
 ## Typed-call continuation, 2026-10-25
 

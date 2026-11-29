@@ -1,0 +1,56 @@
+def kernel_main(challenge : Int32) : Int32
+  # Configure PL011 for 115200 baud, eight data bits, and FIFO polling.
+  mmio_write32(0x09000030, 0)
+  mmio_write32(0x09000024, 13)
+  mmio_write32(0x09000028, 1)
+  mmio_write32(0x0900002c, 0x70)
+  mmio_write32(0x09000038, 0)
+  mmio_write32(0x09000044, 0x7ff)
+  mmio_write32(0x09000030, 0x301)
+
+  # Write the greeting followed by CRLF.
+  mmio_write32(0x09000000, 65)
+  mmio_write32(0x09000000, 100)
+  mmio_write32(0x09000000, 97)
+  mmio_write32(0x09000000, 109)
+  mmio_write32(0x09000000, 97)
+  mmio_write32(0x09000000, 115)
+  mmio_write32(0x09000000, 13)
+  mmio_write32(0x09000000, 10)
+
+  count = 0
+  command = 0
+  flags = 0
+  reply = 0
+  while command != 113 # q
+    flags = mmio_read32(0x09000018)
+    while (flags & 0x10) != 0 # RXFE
+      flags = mmio_read32(0x09000018)
+    end
+    command = mmio_read32(0x09000000) & 0xff
+
+    reply = if command == 99 # c
+      count = if count == 9
+        0
+      else
+        count + 1
+      end
+      48 + count
+    else
+      if command == 114 # r
+        count = 0
+        48
+      else
+        if command == 113 # q
+          81
+        else
+          63
+        end
+      end
+    end
+    mmio_write32(0x09000000, reply)
+    mmio_write32(0x09000000, 13)
+    mmio_write32(0x09000000, 10)
+  end
+  0
+end

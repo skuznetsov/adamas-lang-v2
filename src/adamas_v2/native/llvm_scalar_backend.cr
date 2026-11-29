@@ -190,7 +190,7 @@ module AdamasV2
     @graph_program : ProjectNativeCallGraphProgram?
     @graph_emission_plan : ProjectNativeCallGraphEmissionPlan?
     @harness : Bool
-    @freestanding_mmio = false
+    @freestanding = false
     @local_types : Array(ScalarValueType)
     @lines : Array(String)
     @next_temporary : Int32
@@ -270,7 +270,7 @@ module AdamasV2
     end
 
     def emit_kernel_entry : String
-      @freestanding_mmio = true
+      @freestanding = true
       @lines << "source_filename = \"adamas-v2-freestanding\""
       @lines << "target triple = \"aarch64-none-elf\""
       emit_checked_arithmetic_declarations
@@ -278,7 +278,7 @@ module AdamasV2
       emit_scalar_function("kernel_main", @tree, [ScalarValueType::Int32], ScalarValueType::Int32, "dso_local")
       @lines.join("\n") + "\n"
     ensure
-      @freestanding_mmio = false
+      @freestanding = false
     end
 
     private def emit_checked_arithmetic_declarations : Nil
@@ -463,6 +463,15 @@ module AdamasV2
         emit_checked_arithmetic("ssub", "0", operand)
       when .mmio_read32?, .mmio_write32?
         emit_mmio(node)
+      when .bitwise_and?
+        unless @freestanding
+          raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "bitwise AND is outside hosted scalar emission")
+        end
+        left = emit_value(node.children.first).not_nil!
+        right = emit_value(node.children.last).not_nil!
+        result = temp
+        @lines << "  #{result} = and i32 #{left}, #{right}"
+        result
       when .compare?
         emit_comparison(node)
       when .compare_chain?
@@ -479,7 +488,7 @@ module AdamasV2
     end
 
     private def emit_mmio(node : ScalarNode) : String?
-      unless @freestanding_mmio
+      unless @freestanding
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "MMIO is outside hosted scalar emission")
       end
 

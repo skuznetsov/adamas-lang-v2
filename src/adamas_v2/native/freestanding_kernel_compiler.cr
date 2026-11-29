@@ -32,7 +32,7 @@ module AdamasV2
 
       argument = ScalarParameter.new(parameter.name.not_nil!, ScalarValueType::Int32, parameter.name_span.not_nil!, parameter_ref)
       body = tree.resolve(entry.children.last)
-      lowered = ScalarLowerer.new(revision, freestanding_mmio: true).lower_roots(
+      lowered = ScalarLowerer.new(revision, freestanding: true).lower_roots(
         tree,
         body.children,
         body.span,

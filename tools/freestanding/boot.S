@@ -21,6 +21,16 @@ _boot_entry:
     mov sp, x9
     adr x19, __result_slot
 
+.ifdef ADAMAS_MONITOR
+    mov w10, #0x5a5a
+    str w10, [x19]
+    mov w0, wzr
+    mov x1, x19
+    bl kernel_main
+    tbnz w0, #0, .Lfailed
+    ldr w10, [x19]
+    cbnz w10, .Lfailed
+.else
     mov w10, #0x5a5a
     str w10, [x19]
     mov w0, #13
@@ -40,6 +50,7 @@ _boot_entry:
     ldr w10, [x19]
     cmp w10, #58
     b.ne .Lfailed
+.endif
 
     movz w0, #0x0008
     movk w0, #0x8400, lsl #16

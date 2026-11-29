@@ -104,6 +104,8 @@ Hosted native claims apply only to the measured source forms and the manifested 
 
 A standalone experiment builds one typed `kernel_main` from `.adm` as a static `aarch64-none-elf` guest. The guest validates results written to RAM and shuts itself down on Apple Virtualization and QEMU. See the [boot contract and LLDB procedure](docs/FREESTANDING_KERNEL_SDD.md).
 
+On QEMU virt, an interactive serial monitor configures the PL011, polls for input, and handles commands from `.adm`. The freestanding compiler admits aligned volatile 32-bit register access and `Int32` bit masking for this slice. [Monitor contract and reproduction](docs/FREESTANDING_KERNEL_SDD.md#interactive-serial-monitor).
+
 ## Open boundaries
 
 - General Crystal grammar, standard-library coverage, macro expansion, and S0-to-S1-to-S2-to-S3 bootstrap remain open.

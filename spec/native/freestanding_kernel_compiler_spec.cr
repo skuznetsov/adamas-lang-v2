@@ -96,6 +96,30 @@ describe AdamasV2::FreestandingKernelCompiler do
     diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
   end
 
+  it "masks device bits with freestanding Int32 bitwise AND" do
+    ir = freestanding_kernel_ir(<<-ADM).as(String)
+      def kernel_main(challenge : Int32) : Int32
+        mmio_read32(0x09000018) & 0x10
+      end
+      ADM
+    ir.should match(/and i32 %[^,]+, 16/)
+  end
+
+  it "refuses a non-Int32 mask and leaves hosted operator resolution in place" do
+    diagnostic = freestanding_kernel_ir(<<-ADM).as(AdamasV2::NativeDiagnostic)
+      def kernel_main(challenge : Int32) : Int32
+        challenge & false
+      end
+      ADM
+    diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+
+    key = AdamasV2::SourceUnitKey.new("hosted-spec", "mem://main.cr", "root")
+    revision = AdamasV2::SourceRevision.capture(key, "1 & 16".to_slice)
+    tree = AdamasV2::Parser.new(revision).parse.tree.not_nil!
+    result = AdamasV2::ScalarLowerer.new(revision).lower(tree)
+    result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+  end
+
   it "preserves scalar body diagnostics instead of emitting a hosted call" do
     diagnostic = freestanding_kernel_ir(<<-ADM).as(AdamasV2::NativeDiagnostic)
       def kernel_main(challenge : Int32) : Int32

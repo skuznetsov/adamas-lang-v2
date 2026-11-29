@@ -113,9 +113,51 @@ original expected bytes. The two-image boot regression passed on Apple
 Virtualization and QEMU/TCG. Focused compiler, scalar-emission-plan,
 pointer-refusal and common-lib grammar specs passed 45 examples.
 
-The small OS target is an interactive serial monitor. Receive, command
-dispatch, a bounded physical-page allocator, and timer interrupts each
-need their own observable tests before they enter the kernel contract.
+## Interactive serial monitor
+
+The interactive kernel targets QEMU virt with TCG. Boot calls the existing
+Adamas entry once. The guest writes a greeting, then polls the
+PL011 receive-empty flag and processes one byte at a time. The freestanding
+scalar emitter admits `Int32 & Int32` with an LLVM `and i32` so the guest can
+test the flag independently of other status bits. The same mask operation
+extracts the received byte from the data register.
+
+The guest owns the counter and command dispatch. The response to `c` is the
+counter incremented modulo ten, `r` resets it to zero, `q` replies with `Q`
+and returns success to the existing PSCI shutdown path. Other bytes produce
+`?`. Each response ends in CRLF. This slice uses polling on one vCPU.
+Physical-page allocation and timer interrupts need their own probes.
+
+From a terminal in the repository root, run the monitor and press `c`,
+`r`, or `q` without Enter. The optional `--crystal PATH` and
+`--artifact-dir DIR` arguments work as in the boot probe.
+
+```sh
+python3 tools/freestanding/monitor.py
+```
+
+Run `python3 tools/freestanding/monitor.py --check` for the repeatable
+test. The serial host must observe the exact guest greeting, silence
+before input, ordered replies to a ten-byte burst with counter wrap,
+single-key replies with counter persistence and reset, and a clean exit
+only after `q`. A change to the increment in the guest source must fail the
+transcript check. The UART and two-image boot probes cover the prior paths.
+Reverting the monitor slice restores the UART-only experiment.
+
+With Crystal 1.21.1 and QEMU 11.1.3, the static AArch64 image emitted the
+greeting, processed ten raw `c` bytes as `1` through `9` then `0`, and
+answered the individual counter, reset and unknown commands. It stayed
+live while waiting for input and exited with status zero after `Q\r\n`.
+The same check rejected a guest whose increment changed from one to two
+at the first counter reply. The default launcher also processed raw
+keystrokes without Enter on a terminal.
+
+The UART and original QEMU and Apple boot controls passed. The pinned
+compiler, hosted native, function, scalar-emission-plan, pointer and
+shift refusal, and common-lib grammar specs passed 110 examples in a
+disposable tree with the manifest's system linker hash refreshed there.
+Rerun the monitor after changes to its source, the entry ABI, the
+freestanding lowerer or emitter, the serial host, or QEMU.
 
 ## Falsifiers
 

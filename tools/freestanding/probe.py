@@ -48,10 +48,31 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> 
     return result
 
 
+def build_environment(work: Path) -> dict[str, str]:
+    cache = work / "crystal-cache"
+    cache.mkdir(exist_ok=True)
+    return {
+        **os.environ,
+        "TMPDIR": str(work),
+        "TMP": str(work),
+        "TEMP": str(work),
+        "CRYSTAL_CACHE_DIR": str(cache),
+    }
+
+
+def image_tools() -> dict[str, str]:
+    return {name: require_tool(name) for name in ("llc", "llvm-mc", "llvm-objcopy", "llvm-readelf", "llvm-nm", "ld.lld")}
+
+
 def build_emitter(work: Path, env: dict[str, str], crystal: str) -> Path:
     if not EMITTER_SOURCE.is_file():
         raise ProbeError(f"emitter source is not present: {EMITTER_SOURCE}")
     executable = work / "emit_kernel"
+    binary = Path(crystal).resolve()
+    source = binary.parent.parent
+    if binary.parent.name == ".build" and (source / "src" / "prelude.cr").is_file():
+        env = dict(env)
+        env["CRYSTAL_PATH"] = os.pathsep.join((str(source / "lib"), str(source / "src")))
     result = run(
         [crystal, "build", str(EMITTER_SOURCE), "-o", str(executable)],
         cwd=ROOT,
@@ -76,7 +97,15 @@ def emit_ir(emitter: Path, source: Path, destination: Path) -> None:
     destination.write_text(result.stdout)
 
 
-def build_image(source: Path, label: str, emitter: Path, work: Path, tools: dict[str, str]) -> Path:
+def build_image(
+    source: Path,
+    label: str,
+    emitter: Path,
+    work: Path,
+    tools: dict[str, str],
+    *,
+    monitor: bool = False,
+) -> Path:
     variant = work / label
     variant.mkdir()
     ir = variant / "kernel.ll"
@@ -90,10 +119,10 @@ def build_image(source: Path, label: str, emitter: Path, work: Path, tools: dict
         [tools["llc"], "-mtriple=aarch64-none-elf", "-filetype=obj", "-o", str(kernel_object), str(ir)],
         cwd=ROOT,
     )
-    run(
-        [tools["llvm-mc"], "-triple=aarch64-none-elf", "-filetype=obj", "-o", str(boot_object), str(BOOT_ASSEMBLY)],
-        cwd=ROOT,
-    )
+    assembler = [tools["llvm-mc"], "-triple=aarch64-none-elf", "-filetype=obj"]
+    if monitor:
+        assembler.append("--defsym=ADAMAS_MONITOR=1")
+    run([*assembler, "-o", str(boot_object), str(BOOT_ASSEMBLY)], cwd=ROOT)
     run(
         [tools["ld.lld"], "-static", "-nostdlib", "-T", str(LINKER_SCRIPT), "-e", "_image_start", "-o", str(elf), str(boot_object), str(kernel_object)],
         cwd=ROOT,
@@ -174,6 +203,24 @@ def qmp_wait_response(qmp: QMPStream, command_id: str, timeout: float) -> dict[s
     raise ProbeError(f"QMP command {command_id} did not complete")
 
 
+def qemu_command(qemu: str, image: Path, serial: str) -> list[str]:
+    return [
+        qemu,
+        "-machine", "virt",
+        "-accel", "tcg",
+        "-cpu", "cortex-a72",
+        "-smp", "1",
+        "-m", "256M",
+        "-nic", "none",
+        "-nodefaults",
+        "-display", "none",
+        "-serial", serial,
+        "-monitor", "none",
+        "-no-reboot",
+        "-kernel", str(image),
+    ]
+
+
 def qemu_probe(
     image: Path,
     expect_guest_stop: bool,
@@ -185,23 +232,7 @@ def qemu_probe(
     log_path = work / f"qemu-{label}.log"
     serial_path = work / f"qemu-{label}.serial" if expected_serial is not None else None
     serial_argument = f"file:{serial_path}" if serial_path is not None else "none"
-    command = [
-        qemu,
-        "-machine", "virt",
-        "-accel", "tcg",
-        "-cpu", "cortex-a72",
-        "-smp", "1",
-        "-m", "256M",
-        "-nic", "none",
-        "-nodefaults",
-        "-display", "none",
-        "-serial", serial_argument,
-        "-monitor", "none",
-        "-no-reboot",
-        "-S",
-        "-kernel", str(image),
-        "-qmp", "stdio",
-    ]
+    command = [*qemu_command(qemu, image, serial_argument), "-S", "-qmp", "stdio"]
     with log_path.open("wb") as log_file:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log_file)
         try:
@@ -347,19 +378,9 @@ def main() -> int:
         source = UART_SOURCE if args.uart else SOURCE
         work, temporary = make_work_area(args)
         try:
-            env = os.environ.copy()
-            env.update({"TMPDIR": str(work), "TMP": str(work), "TEMP": str(work), "CRYSTAL_CACHE_DIR": str(work / "crystal-cache")})
-            Path(env["CRYSTAL_CACHE_DIR"]).mkdir(exist_ok=True)
+            env = build_environment(work)
             crystal = require_tool(args.crystal)
-
-            tools = {
-                "llc": require_tool("llc"),
-                "llvm-mc": require_tool("llvm-mc"),
-                "llvm-objcopy": require_tool("llvm-objcopy"),
-                "llvm-readelf": require_tool("llvm-readelf"),
-                "llvm-nm": require_tool("llvm-nm"),
-                "ld.lld": require_tool("ld.lld"),
-            }
+            tools = image_tools()
             if not source.is_file():
                 raise ProbeError(f"source file not found: {source}")
             emitter = build_emitter(work, env, crystal)
