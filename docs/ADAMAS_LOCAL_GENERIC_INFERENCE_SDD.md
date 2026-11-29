@@ -1,8 +1,8 @@
 # Adamas Local Generic Inference SDD
 
 **Status.** G1 implements candidate-local scalar applicability with pending
-argument types in the internal HIR path. Source forms for the experimental
-`.adm` profile remain proposed. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
+argument types in the internal HIR path. G2 adds the explicit scalar binder
+to the experimental `.adm` profile. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
 and [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md).
 
 ## Goal and starting point
@@ -18,14 +18,15 @@ Its formal matcher accepts source-owned root positional `forall` candidates
 with direct type-variable restrictions and already-typed actuals. The
 native lane checks and executes eligible `Int32`/`Bool` specializations
 for calls with a single admitted candidate. The source inventory, macro disposition, candidate
-reconciliation and body checks still govern admission. The three generic
-forms below are a design for Adamas.
+reconciliation and body checks still govern admission. The explicit Adamas
+spelling shares this scalar input matcher with Crystal `forall`.
 
 ## Three ways to express a generic signature
 
-The spellings in this section are grammar proposals. All three forms
-produce declaration-owned type formals in one signature representation.
-Retain the authored binder or inference provenance and its span for errors.
+The three forms are designed to produce declaration-owned type formals in
+one signature representation. Retain the authored binder or inference
+provenance and its span for errors. The scalar boundary below defines the
+currently admitted explicit form.
 
 1. **Infer a bounded private signature.** The initial inference candidate is
    a private function whose body returns its parameter directly. Its
@@ -66,6 +67,20 @@ Retain the authored binder or inference provenance and its span for errors.
    lexically defined concrete type, undeclared type names, and a first binder
    in the declaration's own result or constraint clause. Keep binder identity
    and source spans for nested applications and callback restrictions.
+
+   The first executable binder slice targets direct public root definitions
+   in the experimental `.adm` profile. It admits simple positional
+   type-variable input restrictions and an explicit `->` result referring
+   to a bound variable. The scalar slice checks collisions with the
+   intrinsic scalar names and concrete declarations in the same source
+   unit. Nested, nominal, labelled, defaulted, constrained, and
+   concrete-type restrictions require their own qualification. Import
+   lookup and qualified concrete references belong to the type-lookup slice.
+   A demanded body can return a parameter whose restriction denotes the
+   result formal. That check uses the declaration's formals before
+   specialization. Equal actual types cannot justify a return from a
+   different formal. G4 extends the declaration check to expressions and
+   calls under formal types and declared capabilities.
 
 3. **Name a constraint when the body needs a capability.**
 
@@ -299,9 +314,10 @@ Claims about execution additionally require the normal product compilation path.
 
 | Probe | Required observation |
 |---|---|
-| Scalar identity at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies when specialization is enabled. The repeated `Int32` call reuses its instance in the same sealed graph. |
+| [Explicit scalar identity](../spec/native/adamas_generic_scalar_spec.cr) at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies. The repeated `Int32` call reuses its instance in the same sealed graph. |
 | [G1 scalar facts](../spec/semantic/adamas_local_generic_inference_spec.cr) from two interleaved calls, in either completion order, plus a duplicate and two foreign-capture cases | Missing slots are explicit. Each call completes independently. The conflicting argument span is stable. Invalid evidence yields `Unknown` and cannot complete a call. |
 | `same(1_i32, true)` and its reversed restriction traversal | One repeated-variable conflict. No substituted instance or artifact. An expected bare result does not change eligibility. |
+| `wrong(left: type T, right: type U) -> T` returns `right` at an `Int32, Int32` call; `wrong(value: type T) -> T` returns `1_i32` at an `Int32` call | The body check uses the declaration's formals. Both bodies receive a source-local diagnostic and produce no executable. |
 | Bare `same(dog, cat)` under an expected `Animal`; `same(dog, dog)` under the same expectation | The mixed inputs conflict. The two dogs determine `Dog`, which is assignable to `Animal`. |
 | `pack(dog, cat)` with two bare `T` operands and declared result `Array of T`, under an expected `Array of Animal`; repeat with two dogs | The mixed inputs conflict before result context can bind `T`. The uniform inputs fix `T = Dog` and the result assignment fails on invariance. |
 | `append(animals, dog)` with either constraint traversal order; a deferred producing expression for `animals` | Each complete view determines `Animal` from the array. No early `Dog` or mismatch result is published while relevant source evidence is pending. |

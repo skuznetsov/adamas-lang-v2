@@ -96,6 +96,7 @@ module AdamasV2
         first = children.first?
         restriction = first unless first.try(&.kind.parameter_default?)
         default = children.find { |child| child.kind.parameter_default? }
+        inline_binder = CallableTypeFormals.inline_binder?(node)
         valid_restriction = if restriction
                               type_node?(restriction.kind)
                             else
@@ -127,7 +128,11 @@ module AdamasV2
                                  else
                                    true
                                  end
-        source_gap_is_valid = if name_span && restriction
+        source_gap_is_valid = if inline_binder
+                                name_span && restriction && default.nil? && external_name.nil? &&
+                                  !AdamasScalarGenericHeader.binder_marker_start(@layout, name_span.end_byte, restriction.span.start_byte).nil? &&
+                                  !CallableTypeFormals.bare_segment(restriction) { |ref| @nodes[ref.index.to_i32] }.nil?
+                              elsif name_span && restriction
                                 valid_method_parameter_colon_gap?(name_span, restriction.span) &&
                                   (!external_name || valid_external_parameter_colon_prefix?(name_span, restriction.span)) &&
                                   (!default || valid_parameter_default_gap?(restriction.span, default.span))
@@ -139,7 +144,7 @@ module AdamasV2
                                 false
                               end
         unless valid_children && valid_restriction &&
-               node.value.nil? && node.call_form.nil? &&
+               (node.value.nil? || inline_binder) && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                name && @layout.valid_identifier_spelling?(name) && name_span && external_name_is_valid &&
                valid_method_parameter_name_span?(node.kind, name, name_span) &&
@@ -362,6 +367,11 @@ module AdamasV2
       if @revision.byte_at(span.start_byte) == '('.ord.to_u8
         closing = method_parameter_list_end(span, elements)
         return false unless closing
+        if elements.any? { |parameter| CallableTypeFormals.inline_binder?(parameter) }
+          return forall.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
+            AdamasScalarGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte) &&
+            valid_scalar_binder_scope?(elements, result)
+        end
         if result
           colon = skip_method_header_horizontal(closing.end_byte, result.span.start_byte)
           return false unless colon && colon < result.span.start_byte && @revision.byte_at(colon) == ':'.ord.to_u8
@@ -381,6 +391,19 @@ module AdamasV2
       else
         false
       end
+    end
+
+    private def valid_scalar_binder_scope?(parameters : Array(SyntaxNode), result : SyntaxNode) : Bool
+      restrictions = parameters.map do |parameter|
+        return false unless parameter.kind.method_parameter? && parameter.children.size == 1 &&
+                            parameter.external_parameter_name.nil?
+        type = @nodes[parameter.children.first.index.to_i32]
+        segment = CallableTypeFormals.bare_segment(type) { |ref| @nodes[ref.index.to_i32] }
+        return false unless segment
+        {segment, CallableTypeFormals.inline_binder?(parameter)}
+      end
+      result_name = CallableTypeFormals.bare_segment(result) { |ref| @nodes[ref.index.to_i32] }
+      !result_name.nil? && AdamasScalarGenericHeader.binding_error(restrictions, result_name).nil?
     end
 
     private def valid_method_forall_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?) : Bool

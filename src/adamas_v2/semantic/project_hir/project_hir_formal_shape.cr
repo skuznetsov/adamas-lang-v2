@@ -1,4 +1,5 @@
 require "./project_hir_typed_call_types"
+require "../../frontend/callable_type_formals"
 
 module AdamasV2
   # A scalar signature uses declaration-owned formals and positional inputs.
@@ -22,62 +23,114 @@ module AdamasV2
       event : ProjectDeclarationEvent,
       sources : ProjectHirSourceSnapshot,
     ) : self?
+      from_callable_type_formals(event, sources) if event.callable_forall_list
+    end
+
+    def self.from_callable_type_formals(
+      event : ProjectDeclarationEvent,
+      sources : ProjectHirSourceSnapshot,
+    ) : self?
       signature_handle = event.signature
-      forall_handle = event.callable_forall_list
-      return nil unless signature_handle && forall_handle
+      return nil unless signature_handle && event.generic_callable? && signature_handle.source_ref.unit_key == event.source_ref.unit_key
 
-      signature = sources.resolve(signature_handle.not_nil!)
-      forall_node = sources.resolve(forall_handle.not_nil!)
-      return nil unless signature.kind.method_signature? && forall_node.kind.forall_type_parameter_list?
-      return nil unless signature.children.last? == forall_handle.not_nil!.source_ref.node_ref
-      return nil unless signature_handle.not_nil!.source_ref.unit_key == forall_handle.not_nil!.source_ref.unit_key
+      tree = sources.tree_for(event.source_ref.unit_key)
+      signature = sources.resolve(signature_handle)
+      formals = owned_formals(event, sources, tree, signature)
+      return nil unless formals
 
-      tree = sources.tree_for(signature_handle.not_nil!.source_ref.unit_key)
-      forall_children = forall_node.children
-      return nil if forall_children.empty?
-
-      names = [] of String
-      forall_children.each do |ref|
-        parameter = tree.resolve(ref)
-        return nil unless parameter.kind.type_parameter? && parameter.name && parameter.children.empty?
-        names << parameter.name.not_nil!
-      end
-      return nil unless names.uniq.size == names.size
-
-      variables = names.each_with_index.map do |_name, position|
-        ProjectHirForallTypeVariableKey.new(event.declaration.source_ref, position.to_i32)
-      end.to_a
-
-      signature_prefix = signature.children[0...-1]
-      parameter_refs = [] of NodeRef
-      saw_result = false
-      signature_prefix.each_with_index do |ref, position|
-        node = tree.resolve(ref)
-        if node.kind.method_parameter? && !saw_result
-          parameter_refs << ref
-        else
-          saw_result = true
-          return nil unless position == signature_prefix.size - 1 && type_syntax_node?(node.kind)
+      names = formals.compact_map(&.name)
+      return nil unless names.size == formals.size && names.none?(&.empty?) && names.uniq.size == names.size
+      parameters = signature.children
+      if event.callable_forall_list
+        parameters.pop
+        return nil if parameters.empty?
+        last = tree.resolve(parameters.last)
+        unless last.kind.method_parameter?
+          return nil unless type_syntax_node?(last.kind)
+          parameters.pop
         end
+      else
+        result_name = CallableTypeFormals.bare_name(tree, tree.resolve(parameters.pop))
+        return nil unless result_name && names.includes?(result_name)
       end
 
-      parameter_positions = [] of Int32
-      parameter_refs.each do |ref|
-        parameter = tree.resolve(ref)
-        return nil unless parameter.children.size == 1 && parameter.external_parameter_name.nil?
-        restriction = tree.resolve(parameter.children.first)
-        return nil unless restriction.kind.path? && !restriction.path_is_absolute && restriction.children.size == 1
-        segment = tree.resolve(restriction.children.first)
-        return nil unless segment.kind.path_segment? && segment.children.empty? && segment.name
-        position = names.index(segment.name.not_nil!)
-        return nil unless position
-        parameter_positions << position.not_nil!.to_i32
-      end
+      positions = restriction_positions(tree, parameters, names)
+      return nil unless positions && !positions.empty?
 
-      return nil if parameter_positions.empty?
-      new(variables, parameter_positions)
+      variables = names.each_index.map do |position|
+        ProjectHirForallTypeVariableKey.new(event.source_ref, position.to_i32)
+      end.to_a
+      new(variables, positions)
     rescue ArgumentError | IndexError
       nil
+    end
+
+    # A declaration can own a formal ordinal even when its parameters are
+    # outside the positional shapes the scalar matcher admits.
+    def self.valid_formal_ordinal?(
+      event : ProjectDeclarationEvent,
+      sources : ProjectHirSourceSnapshot,
+      position : Int32,
+    ) : Bool
+      signature_handle = event.signature
+      return false unless position >= 0 && signature_handle && event.generic_callable? &&
+                          signature_handle.source_ref.unit_key == event.source_ref.unit_key
+
+      tree = sources.tree_for(event.source_ref.unit_key)
+      signature = sources.resolve(signature_handle)
+      formals = owned_formals(event, sources, tree, signature)
+      !formals.nil? && position < formals.size
+    rescue ArgumentError | IndexError
+      false
+    end
+
+    private def self.restriction_positions(
+      tree : SyntaxTree,
+      parameter_refs : Array(NodeRef),
+      names : Array(String),
+    ) : Array(Int32)?
+      positions = [] of Int32
+      parameter_refs.each do |ref|
+        parameter = tree.resolve(ref)
+        return nil unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
+        restriction = tree.resolve(parameter.children.first)
+        name = CallableTypeFormals.bare_name(tree, restriction)
+        return nil unless name
+        position = names.index(name.not_nil!)
+        return nil unless position
+        positions << position.not_nil!.to_i32
+      end
+      positions
+    end
+
+    private def self.owned_formals(
+      event : ProjectDeclarationEvent,
+      sources : ProjectHirSourceSnapshot,
+      tree : SyntaxTree,
+      signature : SyntaxNode,
+    ) : Array(SyntaxNode)?
+      return nil unless signature.kind.method_signature?
+      last = signature.children.last?
+      return nil unless last
+      if forall = event.callable_forall_list
+        return nil unless forall.source_ref.unit_key == event.source_ref.unit_key &&
+                          forall.source_ref.node_ref == last && sources.resolve(forall).kind.forall_type_parameter_list?
+      elsif !tree.language_profile.experimental_adamas? || tree.resolve(last).kind.forall_type_parameter_list?
+        return nil
+      end
+
+      # The sealed tree has already checked each binder marker and its
+      # placement. Tie the inventory projection to those exact source refs.
+      refs = CallableTypeFormals.refs(tree, signature)
+      handles = event.callable_type_formal_refs
+      return nil if refs.empty? || refs != handles.map(&.source_ref.node_ref)
+      expected_kind = forall ? SyntaxNodeKind::TypeParameter : SyntaxNodeKind::PathSegment
+      handles.map do |handle|
+        return nil unless handle.source_ref.unit_key == event.source_ref.unit_key
+        formal = sources.resolve(handle)
+        return nil unless formal.kind == expected_kind && formal.children.empty? && formal.name
+        formal
+      end
     end
 
     private def self.type_syntax_node?(kind : SyntaxNodeKind) : Bool

@@ -1,9 +1,11 @@
 require "set"
 require "../semantic/project_callable_batch_session"
+require "../semantic/project_hir/adamas_scalar_generic_body"
 require "./project_hir_native_source_bridge"
 require "./project_native_call_graph_emission_plan"
 require "./project_native_call_graph_shape"
 require "./project_native_call_graph_source_resolver"
+require "../frontend/callable_type_formals"
 
 module AdamasV2
   abstract class ProjectNativeCallGraphBuildResult
@@ -276,7 +278,12 @@ module AdamasV2
       actual_types : Array(ScalarValueType),
     ) : Tuple(Array(ScalarParameter), Array(ScalarValueType), ScalarValueType?)
       tree = shape.origin.tree
-      if shape.forall_ref
+      if !shape.type_formal_names.empty?
+        signature = tree.resolve(shape.signature_ref)
+        body = tree.resolve(shape.body_ref)
+        if issue = AdamasScalarGenericBody.issue(tree, signature, body)
+          abort!(NativeDiagnosticCode::InvalidType, issue[1], issue[0].span)
+        end
         bindings = generic_binding_types(shape, found, site, actual_types)
         unless shape.parameter_refs.size == found.argument_types.size && actual_types == found.argument_types.map { |type| scalar_type(type, site.call_span) }
           abort!(NativeDiagnosticCode::InvalidType, "generic graph formals differ from checked scalar actuals", site.call_span)
@@ -289,9 +296,9 @@ module AdamasV2
           unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
             abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph formals must be ordinary positional parameters", parameter.span)
           end
-          name = type_variable_name(tree, tree.resolve(parameter.children.first)) ||
-                 abort!(NativeDiagnosticCode::InvalidType, "generic graph formal type is not a method-owned forall variable", parameter.span)
-          position = shape.forall_names.index(name) || abort!(NativeDiagnosticCode::InvalidType, "generic graph formal names an unbound forall variable", parameter.span)
+          name = CallableTypeFormals.bare_name(tree, tree.resolve(parameter.children.first)) ||
+                 abort!(NativeDiagnosticCode::InvalidType, "generic graph formal type is not a declared callable type variable", parameter.span)
+          position = shape.type_formal_names.index(name) || abort!(NativeDiagnosticCode::InvalidType, "generic graph formal names an unbound callable type variable", parameter.span)
           type = bindings[position.to_i32]? || abort!(NativeDiagnosticCode::InvalidType, "generic graph formal has no checked type binding", parameter.span)
           unless actual_types[index]? == type && found.argument_types[index]? == callable_type(type, site.call_span)
             abort!(NativeDiagnosticCode::InvalidType, "generic graph formal differs from its checked actual type", site.call_span)
@@ -304,10 +311,10 @@ module AdamasV2
 
         declared_result_type = shape.result_ref.try do |result_ref|
           result_node = tree.resolve(result_ref)
-          result_name = type_variable_name(tree, result_node) ||
-                        abort!(NativeDiagnosticCode::InvalidType, "generic graph result is not a method-owned forall variable", result_node.span)
-          position = shape.forall_names.index(result_name) ||
-                     abort!(NativeDiagnosticCode::InvalidType, "generic graph result names an unbound forall variable", result_node.span)
+          result_name = CallableTypeFormals.bare_name(tree, result_node) ||
+                        abort!(NativeDiagnosticCode::InvalidType, "generic graph result is not a declared callable type variable", result_node.span)
+          position = shape.type_formal_names.index(result_name) ||
+                     abort!(NativeDiagnosticCode::InvalidType, "generic graph result names an unbound callable type variable", result_node.span)
           bindings[position.to_i32]? || abort!(NativeDiagnosticCode::InvalidType, "generic graph result has no checked type binding", result_node.span)
         end
         abort!(NativeDiagnosticCode::InvalidType, "generic graph selection cannot carry an unverified semantic result type", site.call_span) if found.result_type
@@ -371,8 +378,17 @@ module AdamasV2
       candidates = query.candidate_templates
       candidate = candidates.first? || abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph candidate is absent", site.call_span)
       event = candidate.event
+      exact_formal_provenance = if forall_ref = shape.forall_ref
+                                  forall_list = event.callable_forall_list
+                                  !forall_list.nil? && forall_list.source_ref.node_ref == forall_ref
+                                else
+                                  event.callable_forall_list.nil? && shape.type_formal_refs.all? do |ref|
+                                    formal = shape.origin.tree.resolve(ref)
+                                    formal.kind.path_segment? && formal.children.empty? && !formal.name.nil?
+                                  end
+                                end
       unless candidates.size == 1 && event.source_ref == found.declaration.source_ref &&
-             event.signature.try(&.same?(found.signature)) && event.callable_forall_list &&
+             event.signature.try(&.same?(found.signature)) && event.generic_callable? && exact_formal_provenance &&
              @index.sources.same?(@bridge.hir_snapshot)
         abort!(NativeDiagnosticCode::UnsupportedSyntax, "generic graph selection differs from its exact root candidate", site.call_span)
       end
@@ -405,19 +421,10 @@ module AdamasV2
         abort!(NativeDiagnosticCode::InvalidType, "generic graph substitution has a duplicate forall binding", site.call_span) if bindings.has_key?(position)
         bindings[position] = type
       end
-      unless bindings.size == shape.forall_names.size
-        abort!(NativeDiagnosticCode::InvalidType, "generic graph substitution does not bind every method forall variable", site.call_span)
+      unless bindings.size == shape.type_formal_names.size
+        abort!(NativeDiagnosticCode::InvalidType, "generic graph substitution does not bind every callable type formal", site.call_span)
       end
       bindings
-    end
-
-    private def type_variable_name(tree : SyntaxTree, node : SyntaxNode) : String?
-      return nil unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
-      segment = tree.resolve(node.children.first)
-      return nil unless segment.kind.path_segment? && segment.children.empty?
-      segment.name
-    rescue ArgumentError | IndexError
-      nil
     end
 
     private def callable_type(type : ScalarValueType, span : SourceSpan) : ProjectCallableScalarType

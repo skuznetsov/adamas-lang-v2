@@ -57,7 +57,7 @@ module AdamasV2
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
       end
 
-      shape = ProjectHirFormalShape.from_crystal_forall(event, sources)
+      shape = ProjectHirFormalShape.from_callable_type_formals(event, sources)
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless shape
 
       arguments = ProjectHirCallArguments.checked_positionals(site, sources)
@@ -137,7 +137,7 @@ module AdamasV2
                           declaration.children.includes?(signature.not_nil!.source_ref.node_ref)
       signature_node = sources.resolve(signature.not_nil!)
       valid_signature = if event.declaration_kind.function?
-                          declaration.kind.function_def? && signature_node.kind.function_signature? && event.callable_forall_list.nil?
+                          declaration.kind.function_def? && signature_node.kind.function_signature? && !event.generic_callable?
                         else
                           declaration.kind.method_def? && signature_node.kind.method_signature?
                         end
@@ -215,14 +215,8 @@ module AdamasV2
       return false unless variable
       variable = variable.not_nil!
       event = index.inventory.events.find { |candidate| candidate.source_ref == variable.declaration_ref }
-      return false unless event && event.not_nil!.callable_forall_list
-      list = event.not_nil!.callable_forall_list.not_nil!
-      node = sources.resolve(list)
-      return false unless node.kind.forall_type_parameter_list?
-      child_ref = node.children[variable.position]?
-      return false unless child_ref
-      parameter = sources.tree_for(list.source_ref.unit_key).resolve(child_ref.not_nil!)
-      parameter.kind.type_parameter? && !parameter.name.nil? && parameter.children.empty?
+      return false unless event && event.not_nil!.generic_callable?
+      ProjectHirFormalShape.valid_formal_ordinal?(event.not_nil!, sources, variable.position)
     rescue ArgumentError | IndexError
       false
     end

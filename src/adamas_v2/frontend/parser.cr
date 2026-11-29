@@ -114,6 +114,8 @@ module AdamasV2
         @session.finish(root)
       rescue error : ParenthesizedSuperOwnershipError
         @session.unsupported(error.span, error.message || "super Call is outside the admitted singleton nominal MethodBody")
+      rescue error : AdamasTypeBinderNameError
+        @session.reject(error.span, ParseIssueCode::UnexpectedToken, error.message.not_nil!)
       end
     end
 

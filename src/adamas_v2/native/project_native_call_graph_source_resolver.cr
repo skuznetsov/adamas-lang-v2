@@ -51,7 +51,7 @@ module AdamasV2
       unless supported_call_site?(site, syntax_tree, call_ref, argument_refs)
         refuse(NativeDiagnosticCode::UnsupportedSyntax, "source call shape is outside the graph profile", site.call_span)
       end
-      if @session.has_forall_candidate?(site)
+      if @session.has_generic_callable_candidate?(site)
         admission = @macro_call_admission || refuse(
           NativeDiagnosticCode::UnsupportedSyntax,
           "generic graph selection requires authenticated macro admission",

@@ -1,3 +1,6 @@
+require "../frontend/callable_type_formals"
+require "../semantic/project_hir/adamas_scalar_generic_body"
+
 module AdamasV2
   # Source syntax and ownership checks kept separate from scalar closure
   # validation. Parent indexes are built once per sealed unit, rather than
@@ -73,8 +76,11 @@ module AdamasV2
                      nil
                    end
           raise ArgumentError.new("graph root MethodDef signature differs from checked parameter count") unless params.size == entry.parameter_count
-          if forall_node
-            validate_generic_root_signature!(tree, entry, params, result, forall_node.not_nil!)
+          if forall_node || params.any? { |parameter| CallableTypeFormals.inline_binder?(parameter) }
+            validate_generic_root_signature!(tree, entry, params, result, signature, forall_node)
+            if issue = AdamasScalarGenericBody.issue(tree, signature, body)
+              raise ArgumentError.new(issue[1])
+            end
           else
             params.each_with_index do |parameter, index|
               unless parameter.kind.method_parameter? && parameter.children.size == 1 && int32_type_syntax?(tree, tree.resolve(parameter.children.first))
@@ -334,49 +340,69 @@ module AdamasV2
       entry : ProjectNativeCallGraphCallable,
       parameters : Array(SyntaxNode),
       result : SyntaxNode?,
-      forall_node : SyntaxNode,
+      signature : SyntaxNode,
+      forall_node : SyntaxNode?,
     ) : Nil
-      raise ArgumentError.new("generic graph MethodDef requires an exact forall list") unless forall_node.kind.forall_type_parameter_list? && !forall_node.children.empty?
-      names = forall_node.children.map do |ref|
-        parameter = tree.resolve(ref)
-        raise ArgumentError.new("generic graph forall parameters must be simple named variables") unless parameter.kind.type_parameter? && parameter.children.empty? && parameter.name
-        String.new(parameter.name.not_nil!.to_slice)
+      exact_formal_refs = if forall = forall_node
+                            raise ArgumentError.new("generic graph MethodDef requires an exact forall list") unless forall.kind.forall_type_parameter_list? && !forall.children.empty?
+                            raise ArgumentError.new("generic graph MethodDef cannot mix forall and inline type formals") if parameters.any? { |parameter| parameter.value == "type" }
+                            forall.children.each do |ref|
+                              formal = tree.resolve(ref)
+                              raise ArgumentError.new("generic graph forall parameters must be simple named variables") unless formal.kind.type_parameter? && formal.children.empty? && formal.name && !formal.name.not_nil!.empty?
+                            end
+                            forall.children
+                          else
+                            inline_refs = [] of NodeRef
+                            parameters.each do |parameter|
+                              next unless parameter.value == "type"
+                              unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
+                                raise ArgumentError.new("generic graph inline type formal must be an ordinary positional parameter")
+                              end
+                              type = tree.resolve(parameter.children.first)
+                              segment = CallableTypeFormals.bare_segment(type) { |ref| tree.resolve(ref) }
+                              raise ArgumentError.new("generic graph inline type formal must bind one bare relative Path") unless segment
+                              inline_refs << segment.not_nil!.ref
+                            end
+                            inline_refs
+                          end
+      reported_formal_refs = CallableTypeFormals.refs(tree, signature)
+      raise ArgumentError.new("generic graph source type formals differ from the exact signature binders") unless reported_formal_refs == exact_formal_refs
+      names = exact_formal_refs.map do |ref|
+        formal = tree.resolve(ref)
+        valid_formal = if forall_node
+                         formal.kind.type_parameter? && formal.children.empty?
+                       else
+                         formal.kind.path_segment? && formal.children.empty?
+                       end
+        raise ArgumentError.new("generic graph type formals must be simple named variables") unless valid_formal && formal.name && !formal.name.not_nil!.empty?
+        String.new(formal.name.not_nil!.to_slice)
       end
-      raise ArgumentError.new("generic graph forall names must be unique") unless names.uniq.size == names.size
+      raise ArgumentError.new("generic graph type formal names must be unique") unless !names.empty? && names.uniq.size == names.size
 
       bindings = {} of Int32 => ScalarValueType
       parameters.each_with_index do |parameter, index|
         unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
           raise ArgumentError.new("generic graph formals must be ordinary positional parameters")
         end
-        name = type_variable_name(tree, tree.resolve(parameter.children.first))
+        name = CallableTypeFormals.bare_name(tree, tree.resolve(parameter.children.first))
         position = name.try { |value| names.index(value) }
-        raise ArgumentError.new("generic graph formal must name a method-owned forall variable") unless position
+        raise ArgumentError.new("generic graph formal must name a declared callable type variable") unless position
         actual_type = entry.parameter_types[index]? || raise ArgumentError.new("generic graph formal has no checked actual type")
         if existing = bindings[position.not_nil!.to_i32]?
-          raise ArgumentError.new("generic graph repeated forall formal types differ") unless existing == actual_type
+          raise ArgumentError.new("generic graph repeated type formal types differ") unless existing == actual_type
         else
           bindings[position.not_nil!.to_i32] = actual_type
         end
       end
-      raise ArgumentError.new("generic graph signature leaves a forall variable unbound") unless bindings.size == names.size
+      raise ArgumentError.new("generic graph signature leaves a callable type formal unbound") unless bindings.size == names.size
 
       if result_node = result
-        result_name = type_variable_name(tree, result_node)
+        result_name = CallableTypeFormals.bare_name(tree, result_node)
         result_position = result_name.try { |value| names.index(value) }
-        raise ArgumentError.new("generic graph result must name a method-owned forall variable") unless result_position
+        raise ArgumentError.new("generic graph result must name a declared callable type variable") unless result_position
         declared_type = bindings[result_position.not_nil!.to_i32]? || raise ArgumentError.new("generic graph result variable is unbound")
         raise ArgumentError.new("generic graph result substitution differs from its checked body") unless declared_type == entry.result_type
       end
-    end
-
-    private def self.type_variable_name(tree : SyntaxTree, node : SyntaxNode) : String?
-      return nil unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
-      segment = tree.resolve(node.children.first)
-      return nil unless segment.kind.path_segment? && segment.children.empty?
-      segment.name
-    rescue ArgumentError | IndexError
-      nil
     end
   end
 end

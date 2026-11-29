@@ -22,6 +22,12 @@ module AdamasV2
       @named_call_arguments_source_index ||= NamedCallArgumentsSourceIndex.new(@revision, @macro_nodes, self)
     end
 
+    def adamas_type_binder_marker_starts : Set(Int64)?
+      if @language_profile.experimental_adamas? && (nodes = @macro_nodes)
+        AdamasScalarGenericHeader.binder_marker_starts(self, nodes)
+      end
+    end
+
     def annotation_node_matches?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
       named_call_arguments_source_index.annotation_node_matches?(node, children)
     end

@@ -13,6 +13,7 @@ module AdamasV2
     getter external_name_token : ParseToken?
     getter restriction : NodeRef?
     getter type_colon : ParseToken?
+    getter type_binder : ParseToken?
     getter default_value : NodeRef?
     getter default_equals_token : ParseToken?
     getter special_node : NodeRef?
@@ -29,6 +30,7 @@ module AdamasV2
       @external_name_token : ParseToken? = nil,
       @restriction : NodeRef? = nil,
       @type_colon : ParseToken? = nil,
+      @type_binder : ParseToken? = nil,
       @default_value : NodeRef? = nil,
       @default_equals_token : ParseToken? = nil,
       @special_node : NodeRef? = nil,
@@ -68,6 +70,8 @@ module AdamasV2
       @expressions : ExpressionParser,
       @policy : DefinitionParameterPolicy = DefinitionParameterPolicy::Method,
       @default_expression_context : ExpressionParseContext? = nil,
+      *,
+      @adamas_scalar_binders : Bool = false,
     )
       @names = Set(String).new
       @external_names = Set(String).new
@@ -273,13 +277,12 @@ module AdamasV2
       if external_name_token && colon && !horizontal_gap?(internal.span.end_byte, colon.span.start_byte)
         @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "typed external parameters require space before the type colon")
       end
-      restriction = if colon
-                      parse_parameter_type(colon)
-                    else
-                      nil
-                    end
-      if colon && restriction && !signature_list_gap_supported?(colon.span.end_byte, @session.span_for(restriction).start_byte)
-        @session.unsupported(@session.source_span(colon.span.end_byte, @session.span_for(restriction).start_byte), "type annotations allow only horizontal space or LF after ':'")
+      restriction, type_binder = colon ? parse_parameter_type(colon) : {nil, nil}
+      if colon && restriction
+        type_start = type_binder.try(&.span.start_byte) || @session.span_for(restriction).start_byte
+        unless signature_list_gap_supported?(colon.span.end_byte, type_start)
+          @session.unsupported(@session.source_span(colon.span.end_byte, type_start), "type annotations allow only horizontal space or LF after ':'")
+        end
       end
       if external_name_token && (following = @session.current_token) && parameter_token?(following)
         @session.reject(following.span, ParseIssueCode::UnexpectedToken, "external parameter name must be followed by its type, default, or delimiter")
@@ -320,6 +323,7 @@ module AdamasV2
         external_name_token: external_name_token,
         restriction: restriction,
         type_colon: colon,
+        type_binder: type_binder,
         default_value: default_ref,
         default_equals_token: default_equals,
         splat_token: splat_token,
@@ -386,9 +390,22 @@ module AdamasV2
       )
     end
 
-    private def parse_parameter_type(colon : ParseToken) : NodeRef
+    private def parse_parameter_type(colon : ParseToken) : Tuple(NodeRef, ParseToken?)
       skip_signature_trivia
-      @expressions.parse_type("method parameter", StatementContext::MethodBody)
+      binder = nil
+      if @adamas_scalar_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
+        binder = token
+        unless horizontal_gap_only?(colon.span.end_byte, binder.span.start_byte)
+          @session.reject(binder.span, ParseIssueCode::UnexpectedToken, "type binder must follow ':' on the same line")
+        end
+        @session.consume_item
+        @session.skip_horizontal_space
+        name = @session.current_token
+        unless name && name.kind.constant? && horizontal_gap?(binder.span.end_byte, name.span.start_byte)
+          @session.reject(name.try(&.span) || binder.span, ParseIssueCode::UnexpectedToken, "expected a constant identifier after 'type'")
+        end
+      end
+      {@expressions.parse_type("method parameter", StatementContext::MethodBody), binder}
     end
 
     private def parse_default_value(

@@ -61,7 +61,8 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse_header(keyword : ParseToken, name_description : String) : DefinitionHeaderParts
+    def parse_header(keyword : ParseToken, name_description : String, *, adamas_scalar_binders : Bool = false) : DefinitionHeaderParts
+      adamas_scalar_binders &&= @session.language_profile.experimental_adamas?
       prefix = @session.with_floor_division_tokens do
         parse_prefix(keyword, name_description)
       end
@@ -72,14 +73,23 @@ module AdamasV2
       parameters = [] of DefinitionParameterParts
       closing : ParseToken? = nil
       if opening
-        close, parameters = DefinitionParameterParser.new(@session, @expressions).parse!(opening.not_nil!)
+        close, parameters = DefinitionParameterParser.new(
+          @session,
+          @expressions,
+          adamas_scalar_binders: adamas_scalar_binders
+        ).parse!(opening.not_nil!)
         closing = close
         @session.skip_horizontal_and_comments
       end
 
       result_colon = consume_type_colon?
+      first_binder = parameters.find(&.type_binder).try(&.type_binder) if adamas_scalar_binders
+      result_arrow = nil
+      if adamas_scalar_binders && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
+        result_arrow = @session.consume_item.as(ParseToken)
+      end
       result_type : NodeRef? = nil
-      if result_colon
+      if result_colon || result_arrow
         @session.skip_horizontal_and_comments
         if item = @session.current_item
           if trivia = item.as?(ParseTrivia)
@@ -87,13 +97,28 @@ module AdamasV2
               @session.reject(
                 trivia.span,
                 ParseIssueCode::UnexpectedToken,
-                "unexpected newline after definition result colon",
+                result_arrow ? "unexpected newline after definition result arrow" : "unexpected newline after definition result colon",
               )
             end
           end
         end
+        if adamas_scalar_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
+          @session.reject(token.span, ParseIssueCode::UnexpectedToken, "a type binder must be introduced in an input restriction")
+        end
+        if result_arrow && first_binder.nil?
+          @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder")
+        end
         result_type = @expressions.parse_type("definition result", StatementContext::MethodBody)
+        if result_arrow
+          layout = SyntaxSourceLayout.new(@session.revision)
+          unless AdamasScalarGenericHeader.result_gap?(layout, closing.not_nil!.span.end_byte, @session.span_for(result_type).start_byte)
+            @session.reject(result_arrow.span, ParseIssueCode::UnexpectedToken, "result arrow and restriction must follow the parameter list on the same line")
+          end
+        end
         @session.skip_horizontal_and_comments
+      end
+      if first_binder && result_arrow.nil?
+        @session.reject(result_colon.try(&.span) || first_binder.span, ParseIssueCode::UnexpectedToken, "an explicit type binder requires a '->' result restriction")
       end
 
       forall_type_parameters : NodeRef? = nil
@@ -102,11 +127,15 @@ module AdamasV2
           header_end = result_type.try { |ref| @session.span_for(ref).end_byte } ||
                        closing.try(&.span.end_byte) || name.span.end_byte
           if SyntaxSourceLayout.new(@session.revision).line_terminator_free?(header_end, forall_keyword.span.start_byte)
+            if first_binder
+              @session.reject(forall_keyword.span, ParseIssueCode::UnexpectedToken, "cannot mix an explicit type binder with 'forall'")
+            end
             forall_type_parameters = parse_forall_type_parameter_list!(forall_keyword)
             @session.skip_horizontal_and_comments
           end
         end
       end
+      validate_scalar_binders!(parameters, result_type.not_nil!) if first_binder
 
       signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) ||
                         forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
@@ -122,6 +151,27 @@ module AdamasV2
         forall_type_parameters,
         @session.source_span(signature_start, signature_end)
       )
+    end
+
+    private def validate_scalar_binders!(parameters : Array(DefinitionParameterParts), result_type : NodeRef) : Nil
+      restrictions = parameters.map do |parameter|
+        type = parameter.restriction.try { |ref| @session.node_for(ref) }
+        unless type && parameter.special_node.nil? && parameter.external_name_token.nil? &&
+               parameter.default_value.nil? && parameter.splat_token.nil? && !parameter.instance_variable
+          evidence = parameter.name_token.try(&.span) || parameter.special_node.try { |ref| @session.span_for(ref) } || @session.span_for(result_type)
+          @session.unsupported(evidence, "explicit scalar binders require simple typed positional parameters")
+        end
+        {bare_scalar_type_variable!(type), !parameter.type_binder.nil?}
+      end
+      result = bare_scalar_type_variable!(@session.node_for(result_type))
+      if error = AdamasScalarGenericHeader.binding_error(restrictions, result)
+        @session.reject(error[0], ParseIssueCode::UnexpectedToken, error[1])
+      end
+    end
+
+    private def bare_scalar_type_variable!(type : SyntaxNode) : SyntaxNode
+      CallableTypeFormals.bare_segment(type) { |ref| @session.node_for(ref) } ||
+        @session.unsupported(type.span, "explicit scalar binders require a bare type variable here")
     end
 
     private def parse_forall_type_parameter_list!(keyword : ParseToken) : NodeRef

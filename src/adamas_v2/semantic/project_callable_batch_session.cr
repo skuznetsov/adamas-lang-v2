@@ -95,17 +95,12 @@ module AdamasV2
     # Reports only source-authenticated generic candidates. Native callers use
     # this fact to choose the guarded route; other states remain subject to the
     # ordinary lookup refusal and admission checks.
-    def has_forall_candidate?(site : ProjectDeclarationCallSite) : Bool
-      return false unless issued_site?(site)
+    def has_generic_callable_candidate?(site : ProjectDeclarationCallSite) : Bool
+      any_callable_candidate?(site, &.generic_callable?)
+    end
 
-      case query = @candidate_catalog.query(site)
-      when ProjectCallableCandidateCatalogProvisional
-        query.candidate_templates.any? { |candidate| !candidate.event.callable_forall_list.nil? }
-      else
-        false
-      end
-    rescue ArgumentError | IndexError
-      false
+    def has_forall_candidate?(site : ProjectDeclarationCallSite) : Bool
+      any_callable_candidate?(site) { |event| !event.callable_forall_list.nil? }
     end
 
     # Records a bounded primitive result only when it is tied to this exact
@@ -216,6 +211,15 @@ module AdamasV2
       end
     end
 
+    private def any_callable_candidate?(site : ProjectDeclarationCallSite, & : ProjectDeclarationEvent -> Bool) : Bool
+      return false unless issued_site?(site)
+      query = @candidate_catalog.query(site)
+      query.is_a?(ProjectCallableCandidateCatalogProvisional) &&
+        query.candidate_templates.any? { |candidate| yield candidate.event }
+    rescue ArgumentError | IndexError
+      false
+    end
+
     private def issued_site?(site : ProjectDeclarationCallSite) : Bool
       @index.owns_call_site?(site)
     end
@@ -233,7 +237,7 @@ module AdamasV2
       return nil unless query.is_a?(ProjectCallableCandidateCatalogProvisional)
 
       candidates = query.candidate_templates
-      generic_candidates = candidates.select { |candidate| !candidate.event.callable_forall_list.nil? }
+      generic_candidates = candidates.select { |candidate| candidate.event.generic_callable? }
       return nil if generic_candidates.empty?
 
       # This slice admits one same-name declaration only. An unsupported

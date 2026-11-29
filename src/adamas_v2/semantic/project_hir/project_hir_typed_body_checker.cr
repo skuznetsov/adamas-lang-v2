@@ -1,9 +1,11 @@
 require "./project_hir_typed_call_types"
 require "./project_hir_primitive_authority"
+require "./adamas_scalar_generic_body"
 require "../project_callable_index"
 require "../project_callable_candidate_catalog_types"
 require "../project_declaration_call_site"
 require "../../compiler/pinned_crystal_source_environment"
+require "../../frontend/callable_type_formals"
 
 module AdamasV2
   # Checks only one source-owned callable body under a supplied, source-
@@ -76,7 +78,7 @@ module AdamasV2
 
       parsed_signature = signature_layout(sources, event, signature_handle.not_nil!, signature_node)
       return unknown([event.source_ref]) unless parsed_signature
-      parameter_handles, result_handle, forall_names = parsed_signature
+      parameter_handles, result_handle, type_variable_names = parsed_signature
 
       source_parameter_types = [] of ProjectHirTypeKey
       parameter_names = [] of String
@@ -86,7 +88,7 @@ module AdamasV2
         return unknown([parameter_handle.source_ref]) unless parameter_node.kind == expected_parameter_kind &&
                                                              parameter_node.children.size == 1 && parameter_node.name
         annotation_handle = sources.handle(event.source_ref.unit_key, tree, parameter_node.children.first)
-        annotation_type = source_type_key(sources, authority, annotation_handle, event.source_ref, forall_names)
+        annotation_type = source_type_key(sources, authority, annotation_handle, event.source_ref, type_variable_names)
         return unknown([annotation_handle.source_ref]) unless annotation_type
         parameter_names << parameter_node.name.not_nil!
         source_parameter_types << annotation_type.not_nil!
@@ -133,7 +135,13 @@ module AdamasV2
                                                     end
       return unknown([site.call.source_ref]) unless supported_direct_call_site?(sources, site, event, parameter_handles.size)
 
-      declared_result = source_type_key(sources, authority, result_handle, event.source_ref, forall_names)
+      if issue = AdamasScalarGenericBody.issue(tree, signature_node, body_node)
+        ref = sources.handle(event.source_ref.unit_key, tree, issue[0].ref).source_ref
+        diagnostic = ProjectHirTypedCallDiagnostic.new("AdamasScalarGenericBody", ref, issue[1])
+        return ProjectHirBodyDiagnostic.new(diagnostic)
+      end
+
+      declared_result = source_type_key(sources, authority, result_handle, event.source_ref, type_variable_names)
       return unknown([result_handle.source_ref]) unless declared_result
       substituted_result = if variable = declared_result.not_nil!.as?(ProjectHirForallTypeVariableKey)
                              binding_by_position[variable.position]?
@@ -228,8 +236,17 @@ module AdamasV2
       signature : SyntaxNode,
     ) : Tuple(Array(ProjectHirNodeHandle), ProjectHirNodeHandle, Array(String))?
       tree = sources.tree_for(event.source_ref.unit_key)
+      return nil unless signature_handle.source_ref.unit_key == event.source_ref.unit_key &&
+                        signature_handle.source_ref.node_ref == signature.ref
       refs = signature.children.dup
-      forall_names = [] of String
+      type_variable_names = [] of String
+      formal_refs = CallableTypeFormals.refs(tree, signature)
+      formal_handles = event.callable_type_formal_refs
+      return nil unless formal_refs == formal_handles.map(&.source_ref.node_ref)
+      formal_handles.each do |handle|
+        return nil unless handle.source_ref.unit_key == event.source_ref.unit_key
+        sources.resolve(handle)
+      end
 
       if signature.kind.method_signature? && refs.last?.try { |ref| tree.resolve(ref).kind.forall_type_parameter_list? }
         forall_ref = refs.pop
@@ -239,11 +256,18 @@ module AdamasV2
         forall_node.children.each do |ref|
           parameter = tree.resolve(ref)
           return nil unless parameter.kind.type_parameter? && parameter.children.empty? && parameter.name && !parameter.name.not_nil!.empty?
-          forall_names << parameter.name.not_nil!
+          type_variable_names << parameter.name.not_nil!
         end
-        return nil unless forall_names.uniq.size == forall_names.size
+        return nil unless type_variable_names.uniq.size == type_variable_names.size
       elsif event.callable_forall_list
         return nil
+      elsif !formal_refs.empty?
+        formal_refs.each do |ref|
+          formal = tree.resolve(ref)
+          return nil unless formal.kind.path_segment? && formal.children.empty? && formal.name && !formal.name.not_nil!.empty?
+          type_variable_names << formal.name.not_nil!
+        end
+        return nil unless type_variable_names.uniq.size == type_variable_names.size
       end
 
       parameter_kind = event.declaration_kind.function? ? SyntaxNodeKind::Parameter : SyntaxNodeKind::MethodParameter
@@ -256,8 +280,7 @@ module AdamasV2
       result_node = tree.resolve(result_ref)
       return nil unless result_node.kind.path?
       result_handle = sources.handle(event.source_ref.unit_key, tree, result_ref)
-      return nil unless signature_handle.source_ref.node_ref == signature.ref
-      {parameters, result_handle, forall_names}
+      {parameters, result_handle, type_variable_names}
     end
 
     private def self.source_type_key(
@@ -287,7 +310,9 @@ module AdamasV2
         end
       end
 
-      position = forall_names.index(segment.name.not_nil!)
+      name = CallableTypeFormals.bare_name(tree, node)
+      return nil unless name
+      position = forall_names.index(name.not_nil!)
       return nil unless position
       ProjectHirForallTypeVariableKey.new(declaration_ref, position)
     end

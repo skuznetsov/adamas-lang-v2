@@ -14,7 +14,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts in the internal lane. The first G2 slice exposes the explicit scalar binder. | G2 continues with nested applications and callbacks. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -615,18 +615,64 @@ After P1 and G1, use [the definition parser](../src/adamas_v2/frontend/definitio
 [the type parser](../src/adamas_v2/frontend/type_parser.cr), and the
 [tree validator](../src/adamas_v2/frontend/syntax_tree_validator.cr).
 First map `def identity(value: type T) -> T` to the same ordered formal
-shape as the scalar contract. Test the Adamas source through the product
-route as soon as the checked scalar boundary is available. Prove author
-spans for the formals and result, and diagnose use before binding, typo,
-duplicate and result-only binder. Preserve Crystal's `forall` projection.
+shape as the scalar contract. Start with direct public root definitions
+in `.adm`, simple positional type-variable restrictions, and an
+explicit bare type-variable result. Preserve the exact parameter and
+result spans. Record the introducer on its parameter, so both signatures
+project ordered declaration-owned formals while Crystal's existing
+`forall` node still owns its trailing source. Authenticate the introducer,
+result arrow, and root ownership before issuing a syntax tree.
+
+For a demanded explicit scalar declaration, check a direct parameter
+return against the declared result variable before specializing. Refuse a
+returned parameter with a different formal even when both actual types
+are `Int32`. Broader declaration body checking follows in G4.
+
+Run `spec/frontend/adamas_generic_binder_spec.cr` and
+`spec/native/adamas_generic_scalar_spec.cr` together with the existing
+Crystal `forall` and native scalar generic controls. Require a product
+executable with independent `Int32` and `Bool` specializations, repeated
+`Int32` calls sharing an instance, and mixed types refusing a repeated
+formal. Prove source spans and diagnose use before binding, typo,
+duplicate, result-only binder, and a same-source concrete name collision.
+Check that an ordinary `type` command in a body keeps its named arguments.
+Require both default Crystal parsing and the V4/V5 source-closure route to
+retain their profile boundary. Revert the scalar binder commit to undo
+this slice and its fixtures together.
+
+#### Explicit scalar binder verification
+
+The pinned compiler passed 48 focused frontend, HIR, and native examples.
+The product graph specialized `identity` for `Bool` and `Int32` and reused
+the `Int32` target. The executed branch returned `7`. Before the rigid
+body check, both a cross-formal return and a literal result reached
+publication. The same checks now reject both at the source.
+The focused native run authenticated the observed host linker hash in a
+private verification copy of the manifest.
+[Focused receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-scalar.hxWiFKMw/focused-host-summary.json>).
+[Native counterexamples](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-scalar-native-evidence.344ewsj6/README.txt>).
+
+All 385 pinned Crystal differential outcomes and their fixture output
+bytes matched the previous frontier. The parse-only compiler census kept
+all 324 prior units and their status and diagnostic identities. All four
+new units parsed completely, for 316 Complete and 12 Unsupported. The
+census closure remains Rejected and NotReady. Refresh these gates after
+changes to definition grammar, formal ownership, the matcher, native
+call admission, or the pin.
+[Crystal differential](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-scalar.hxWiFKMw/whole-ast-final-summary.json>).
+[Parse-only census](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-scalar.hxWiFKMw/capture-summary.json>).
+
+#### Remaining G2 type syntax
+
 With type lookup available, add an import contributing the same concrete name
 as an explicit formal. Check the formal's identity, a qualified reference
 to the import, and an earlier unqualified use-before-binding diagnostic.
 
 Then qualify `Array of type Item`, the callback binder, and familiar
-`Array(Item)` in accepted type positions. New
+`Array(Item)` in accepted type positions. Extend
 `spec/frontend/adamas_generic_binder_spec.cr` and
-`spec/native/adamas_generic_scalar_spec.cr`. Pair nested applications with
+`spec/native/adamas_generic_scalar_spec.cr` as their respective lanes
+admit those forms. Pair nested applications with
 existing [generic type syntax](../spec/frontend/generic_type_syntax_spec.cr)
 and [typed Array suffix](../spec/frontend/empty_typed_array_spec.cr) controls.
 Use `Stack of Int32.new` as a refusal or precedence fixture until its

@@ -1,0 +1,369 @@
+require "spec"
+require "file_utils"
+require "../../src/adamas_v2"
+require "../support/native_instance_bridge"
+
+private ADAMAS_GENERIC_SCALAR_TARGET   = AdamasV2::PinnedCrystalProfileLock::TARGET
+private ADAMAS_GENERIC_SCALAR_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+
+private ADAMAS_GENERIC_SCALAR_SOURCE = <<-ADAMAS
+  def identity(value: type T) -> T
+    value
+  end
+
+  def choose(flag: type Flag, value: type Value) -> Value
+    value
+  end
+
+  if identity(true)
+    identity(choose(true, 7_i32))
+  else
+    identity(choose(false, 0_i32))
+  end
+  ADAMAS
+
+private ADAMAS_GENERIC_SCALAR_CRYSTAL_CONTROL = <<-CRYSTAL
+  def identity(value : T) : T forall T
+    value
+  end
+
+  def choose(flag : Flag, value : Value) : Value forall Flag, Value
+    value
+  end
+
+  if identity(true)
+    identity(choose(true, 7_i32))
+  else
+    identity(choose(false, 0_i32))
+  end
+  CRYSTAL
+
+private def adamas_generic_scalar_session(project_root : String, experimental_adamas : Bool) : AdamasV2::CompileSession
+  AdamasV2::CompileSession.new(
+    source_provider: AdamasV2::FileSourceProvider.new(
+      project_root: project_root,
+      workspace_id: "adamas-generic-scalar-spec",
+      resolution_root_id: "adamas-generic-scalar-project",
+    ),
+    unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+    budget: AdamasV2::CompileSessionBudget.new(
+      max_units: 4,
+      max_require_edges: 4,
+      max_dependency_depth: 1,
+      max_file_bytes: 16_384_i64,
+      max_aggregate_bytes: 32_768_i64,
+      parse_budget: AdamasV2::ParseBudget.new(128, 20_000, 256),
+    ),
+    experimental_adamas: experimental_adamas,
+  )
+end
+
+private def adamas_generic_scalar_index_budget : AdamasV2::ProjectNominalIndexBudget
+  AdamasV2::ProjectNominalIndexBudget.new(
+    max_units: 4,
+    max_nodes: 512_i64,
+    max_require_edges: 4_i64,
+    max_events: 64_i64,
+    max_unit_depth: 1,
+    max_ast_depth: 64,
+    max_total_source_bytes: 32_768_i64,
+  )
+end
+
+private def adamas_generic_scalar_normalized_formals(
+  snapshot : AdamasV2::ParsedSourceSnapshot,
+  name : String,
+) : Tuple(Array(Int32), Array(Int32))
+  sealed = AdamasV2::ProjectSourceOrigins.seal(snapshot, adamas_generic_scalar_index_budget)
+  origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+  bridge_result = AdamasV2::ProjectHirNativeSourceBridge.capture(origins, adamas_generic_scalar_index_budget)
+  bridge = bridge_result.as(AdamasV2::ProjectHirNativeSourceBridge)
+  inventory = AdamasV2::ProjectDeclarationInventory.from_snapshot(bridge.hir_snapshot)
+  event = inventory.events.find { |candidate| candidate.name == name }.not_nil!
+  shape = AdamasV2::ProjectHirFormalShape.from_callable_type_formals(event, bridge.hir_snapshot).not_nil!
+  shape.forall_variables.each do |variable|
+    variable.declaration_ref.should eq(event.source_ref)
+  end
+  {shape.forall_variables.map(&.position), shape.parameter_positions}
+end
+
+private def adamas_generic_scalar_expect_no_publication(
+  result : AdamasV2::ProductCompileResult,
+  output : String,
+) : Nil
+  result.compiled?.should be_false
+  if native = result.native_result
+    native.success?.should be_false
+    native.executable_path.should be_nil
+    native.diagnostic.should_not be_nil
+  else
+    result.snapshot.readiness.not_ready?.should be_true
+    result.snapshot.diagnostic_count.should be > 0
+  end
+  File.exists?(output).should be_false
+  File.symlink?(output).should be_false
+  Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-*")).should be_empty
+end
+
+describe "Adamas generic scalar product graph" do
+  it "normalizes declaration-owned binders, specializes both primitives, and reuses graph targets" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-product") do |project|
+      adamas_root = File.join(project, "main.adm")
+      crystal_root = File.join(project, "control.cr")
+      File.write(adamas_root, ADAMAS_GENERIC_SCALAR_SOURCE)
+      File.write(crystal_root, ADAMAS_GENERIC_SCALAR_CRYSTAL_CONTROL)
+
+      product = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(
+        root_path: adamas_root,
+        output_directory: File.join(project, "native-output"),
+        target: ADAMAS_GENERIC_SCALAR_TARGET,
+        mode: "debug",
+      )
+      product.snapshot.readiness.ready_for_semantic_phase?.should be_true, product.snapshot.diagnostics.first?.try(&.message)
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+
+      crystal_snapshot = adamas_generic_scalar_session(project, true).run(root_path: crystal_root)
+      crystal_snapshot.readiness.ready_for_semantic_phase?.should be_true, crystal_snapshot.diagnostics.first?.try(&.message)
+      crystal_snapshot.sources.units[crystal_snapshot.sources.root].language_profile.crystal?.should be_true
+      adamas_generic_scalar_normalized_formals(product.snapshot, "identity").should eq(
+        adamas_generic_scalar_normalized_formals(crystal_snapshot, "identity")
+      )
+      adamas_generic_scalar_normalized_formals(product.snapshot, "identity").should eq({[0], [0]})
+      adamas_generic_scalar_normalized_formals(product.snapshot, "choose").should eq(
+        adamas_generic_scalar_normalized_formals(crystal_snapshot, "choose")
+      )
+      adamas_generic_scalar_normalized_formals(product.snapshot, "choose").should eq({[0, 1], [0, 1]})
+
+      origins = AdamasV2::ProjectSourceOrigins.seal(product.snapshot, adamas_generic_scalar_index_budget)
+        .as(AdamasV2::ProjectSourceOriginsSealed).origins
+      origin = origins.root_origin
+      origin.captured.language_profile.experimental_adamas?.should be_true
+      origin.parsed.language_profile.experimental_adamas?.should be_true
+      origin.tree.language_profile.experimental_adamas?.should be_true
+      origin.captured.canonical_absolute_path.should eq(File.realpath(adamas_root))
+      origin.parsed.revision.same?(origin.revision).should be_true
+      origin.tree.revision.same?(origin.revision).should be_true
+
+      macro_admission = AdamasV2::ProjectNativeMacroCallAdmission.capture_project(
+        origins,
+        adamas_generic_scalar_index_budget,
+        ADAMAS_GENERIC_SCALAR_TARGET,
+      )
+      macro_admission.refusal_for_project_effects.should be_nil
+      graph = AdamasV2::ProjectNativeCallGraphBuilder.build(
+        origins,
+        adamas_generic_scalar_index_budget,
+        macro_call_admission: macro_admission,
+      )
+      graph.should be_a(AdamasV2::ProjectNativeCallGraphReady),
+        graph.as?(AdamasV2::ProjectNativeCallGraphRefused).try(&.diagnostic.message)
+      program = graph.as(AdamasV2::ProjectNativeCallGraphReady).program
+      program.main.revision.same?(origin.revision).should be_true
+      callables = program.callables
+      callables.size.should eq(3)
+      callables.map(&.parameter_types).sort_by { |types| types.map(&.to_s).join(",") }.should eq([
+        [AdamasV2::ScalarValueType::Bool],
+        [AdamasV2::ScalarValueType::Int32],
+        [AdamasV2::ScalarValueType::Bool, AdamasV2::ScalarValueType::Int32],
+      ].sort_by { |types| types.map(&.to_s).join(",") })
+      callables.each do |callable|
+        callable.origin.same?(origin).should be_true
+        callable.declaration.source_ref.unit_key.should eq(origin.unit_key)
+        callable.definition_ref.source_ref.should eq(callable.declaration.source_ref)
+        callable.body_ref.source_ref.unit_key.should eq(origin.unit_key)
+        callable.body.revision.same?(origin.revision).should be_true
+      end
+
+      calls = program.main.nodes.select(&.kind.function_call?)
+      calls.size.should eq(5)
+      calls.each do |call|
+        syntax = origin.tree.resolve(call.function_syntax_ref.not_nil!)
+        syntax.kind.call?.should be_true
+      end
+      identity_calls = calls.select do |call|
+        origin.tree.resolve(call.function_syntax_ref.not_nil!).name == "identity"
+      end.sort_by(&.span.start_byte)
+      choose_calls = calls.select do |call|
+        origin.tree.resolve(call.function_syntax_ref.not_nil!).name == "choose"
+      end.sort_by(&.span.start_byte)
+      identity_calls.size.should eq(3)
+      choose_calls.size.should eq(2)
+      identity_calls.map(&.call_result_type).should eq([
+        AdamasV2::ScalarValueType::Bool,
+        AdamasV2::ScalarValueType::Int32,
+        AdamasV2::ScalarValueType::Int32,
+      ])
+      identity_calls[1].call_target.should eq(identity_calls[2].call_target)
+      identity_calls[0].call_target.should_not eq(identity_calls[1].call_target)
+      choose_calls[0].call_target.should eq(choose_calls[1].call_target)
+      identity_calls[1].call_target.not_nil!.reference.should eq(
+        callables.find { |callable| callable.parameter_types == [AdamasV2::ScalarValueType::Int32] }.not_nil!.reference
+      )
+      choose_calls.first.call_target.not_nil!.reference.should eq(
+        callables.find do |callable|
+          callable.parameter_types == [AdamasV2::ScalarValueType::Bool, AdamasV2::ScalarValueType::Int32]
+        end.not_nil!.reference
+      )
+
+      executable = product.native_result.not_nil!.executable_path.not_nil!
+      stdout = IO::Memory.new
+      stderr = IO::Memory.new
+      Process.run(executable, [] of String, output: stdout, error: stderr).success?.should be_true
+      stdout.to_s.should eq("")
+      stderr.to_s.should eq("")
+
+      harness_output = File.join(project, "native-harness-output")
+      harness_result = AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST).compile(
+        product.snapshot,
+        harness_output,
+        ADAMAS_GENERIC_SCALAR_TARGET,
+        "debug",
+        true,
+      )
+      harness_result.success?.should be_true, harness_result.diagnostic.try(&.message)
+      harness_stdout = IO::Memory.new
+      harness_stderr = IO::Memory.new
+      Process.run(
+        harness_result.executable_path.not_nil!,
+        [] of String,
+        output: harness_stdout,
+        error: harness_stderr,
+      ).success?.should be_true
+      harness_stdout.to_s.should eq("VALUE 7\n")
+      harness_stderr.to_s.should eq("")
+    end
+  end
+
+  it "refuses a repeated type-variable mismatch without publishing native output" do
+    source = <<-ADAMAS
+      def same(left: type T, right: T) -> T
+        left
+      end
+
+      same(1_i32, true)
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-mismatch") do |project|
+      root = File.join(project, "main.adm")
+      output = File.join(project, "native-output")
+      File.write(root, source)
+      result = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(
+        root_path: root,
+        output_directory: output,
+        target: ADAMAS_GENERIC_SCALAR_TARGET,
+        mode: "debug",
+      )
+
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true, result.snapshot.diagnostics.first?.try(&.message)
+      adamas_generic_scalar_expect_no_publication(result, output)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+    end
+  end
+
+  it "refuses a body result from a different binder even when both substitutions are Int32" do
+    source = <<-ADAMAS
+      def wrong(left: type T, right: type U) -> T
+        right
+      end
+
+      wrong(1_i32, 2_i32)
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-cross-binder") do |project|
+      root = File.join(project, "main.adm")
+      output = File.join(project, "native-output")
+      File.write(root, source)
+      result = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(
+        root_path: root,
+        output_directory: output,
+        target: ADAMAS_GENERIC_SCALAR_TARGET,
+        mode: "debug",
+      )
+
+      adamas_generic_scalar_expect_no_publication(result, output)
+      if native = result.native_result
+        diagnostic = native.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+        diagnostic.range.should be_a(AdamasV2::SourceSpan)
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        body_start = source.rindex("right").not_nil!.to_i64
+        span.start_byte.should eq(body_start)
+        span.end_byte.should eq(body_start + "right".bytesize)
+      else
+        result.snapshot.diagnostic_count.should be > 0
+      end
+    end
+  end
+
+  it "refuses a concrete body result for a generic result binder" do
+    source = <<-ADAMAS
+      def constant(value: type T) -> T
+        1_i32
+      end
+
+      constant(7_i32)
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-literal-result") do |project|
+      root = File.join(project, "main.adm")
+      File.write(root, source)
+      product = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(
+        root_path: root,
+        output_directory: File.join(project, "native-output"),
+        target: ADAMAS_GENERIC_SCALAR_TARGET,
+        mode: "debug",
+      )
+      product.snapshot.readiness.ready_for_semantic_phase?.should be_true,
+        product.snapshot.diagnostics.first?.try(&.message)
+      output = File.join(project, "native-output")
+      adamas_generic_scalar_expect_no_publication(product, output)
+      diagnostic = product.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+    end
+  end
+
+  it "refuses a duplicate binder declaration without publishing native output" do
+    source = <<-ADAMAS
+      def duplicate(left: type T, right: type T) -> T
+        left
+      end
+
+      duplicate(1_i32, 2_i32)
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-malformed") do |project|
+      root = File.join(project, "main.adm")
+      output = File.join(project, "native-output")
+      File.write(root, source)
+      result = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(
+        root_path: root,
+        output_directory: output,
+        target: ADAMAS_GENERIC_SCALAR_TARGET,
+        mode: "debug",
+      )
+
+      adamas_generic_scalar_expect_no_publication(result, output)
+      if native = result.native_result
+        native.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+      else
+        result.snapshot.diagnostics.first.not_nil!.message.should contain("T")
+      end
+    end
+  end
+end

@@ -4,9 +4,10 @@
 `not in` for scalar membership in the experimental profile. P3 parses the
 shared single-selector predicate, the experimental all-of list, and
 experimental `and` and `or`.
-These forms compose with bounded closed-union flow in HIR. G1 is implemented
-at the internal scalar applicability boundary. The remaining syntax and
-semantics proposals come from the November 28, 2026 discussion and design
+These forms compose with bounded closed-union flow in HIR. G1 implements
+internal scalar applicability. The first G2 slice exposes explicit scalar
+type binders in the experimental profile. The remaining proposals come
+from the November 28, 2026 discussion and design
 reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
@@ -380,8 +381,13 @@ or a more explicit signature. Cache only completed, authenticated results.
 
 [G1](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g1-solve-a-local-scalar-call-in-the-cold-lane)
 exercises the internal scalar matcher with pending argument facts. It shares
-the complete-input Crystal matcher and supplies the semantic boundary for
-the later explicit binder.
+the complete-input Crystal matcher. [G2](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g2-qualify-the-explicit-adamas-binder)
+uses that matcher for `def identity(value: type T) -> T` in an opted-in
+`.adm` root. The first slice binds the formals from positional
+`Int32` and `Bool` arguments. A demanded body must return a parameter
+of the declared result formal. The graph reuses a specialization for
+repeated calls with the same checked types. Nested type applications and
+callback binders are the next G2 cases.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use

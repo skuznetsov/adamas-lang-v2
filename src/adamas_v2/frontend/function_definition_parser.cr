@@ -29,7 +29,7 @@ module AdamasV2
     end
 
     private def parse_definition(open : ParseToken) : NodeRef
-      header = @definitions.parse_header(open, "function name")
+      header = @definitions.parse_header(open, "function name", adamas_scalar_binders: true)
       prefix = header.prefix
       if receiver = prefix.receiver
         @session.unsupported(receiver.span, "root receiver-qualified definitions are outside the parser slice")
@@ -47,7 +47,8 @@ module AdamasV2
                       header.parameters.all? do |parameter|
                         parameter.restriction && type_node?(parameter.restriction.not_nil!) &&
                           parameter.default_value.nil? && parameter.special_node.nil? &&
-                          parameter.external_name_token.nil? && !parameter.instance_variable && parameter.splat_token.nil?
+                          parameter.external_name_token.nil? && !parameter.instance_variable && parameter.splat_token.nil? &&
+                          parameter.type_binder.nil?
                       end && type_node?(header.result_type.not_nil!)
 
       if typed_profile
@@ -120,6 +121,7 @@ module AdamasV2
           SyntaxNodeKind::MethodParameter,
           @session.source_span(metadata.try(&.span.start_byte) || name_token.span.start_byte, parameter_end),
           name: parameter.name.not_nil!,
+          value: parameter.type_binder.try(&.value),
           children: children,
           name_span: name_token.span,
           external_parameter_name: metadata

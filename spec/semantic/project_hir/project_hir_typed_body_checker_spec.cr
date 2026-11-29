@@ -12,7 +12,7 @@ private class ProjectHirTypedBodyCheckerSpecWorkspace
   getter root : String = ""
   @owned : Bool = false
 
-  def initialize
+  def initialize(@extension : String = "cr")
     parent = File.realpath(Dir.tempdir)
     32.times do
       candidate = File.join(parent, "adamas-v2-typed-body-checker-#{Process.pid}-#{Random::Secure.rand(UInt64)}")
@@ -35,7 +35,7 @@ private class ProjectHirTypedBodyCheckerSpecWorkspace
 
   def path : String
     raise ArgumentError.new("source workspace is not owned") unless @owned && !File.symlink?(@root)
-    File.join(@root, "root.cr")
+    File.join(@root, "root.#{@extension}")
   end
 
   def remove : Nil
@@ -450,6 +450,91 @@ describe AdamasV2::ProjectHirTypedBodyChecker do
       )
       mismatch_result.should be_a(AdamasV2::ProjectHirBodyDiagnostic)
       mismatch_result.as(AdamasV2::ProjectHirBodyDiagnostic).diagnostic.code.should eq("DeclaredResultMismatch")
+    ensure
+      source_workspace.remove
+      pin_workspace.remove
+    end
+  end
+
+  it "keeps explicit scalar formals distinct when their actuals have the same type" do
+    source_workspace = ProjectHirTypedBodyCheckerSpecWorkspace.new("adm")
+    pin_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
+    begin
+      source = <<-ADAMAS
+        def same(left: type T, right: T) -> T
+          return right
+        end
+        def wrong(left: type T, right: type U) -> T
+          right
+        end
+        def probe
+          same(1_i32, 2_i32)
+          wrong(1_i32, 2_i32)
+        end
+        ADAMAS
+      source_workspace.write(source)
+      provider = AdamasV2::FileSourceProvider.new(
+        project_root: source_workspace.root,
+        workspace_id: "adamas-typed-body-spec",
+        resolution_root_id: "adamas-typed-body-spec-root",
+      )
+      parsed = AdamasV2::CompileSession.new(
+        source_provider: provider,
+        unit_parser: AdamasV2::FrontendSingleUnitParserPort.new,
+        budget: AdamasV2::CompileSessionBudget.new(
+          max_units: 2,
+          max_require_edges: 2,
+          max_dependency_depth: 1,
+          max_file_bytes: 4_096_i64,
+          max_aggregate_bytes: 4_096_i64,
+          parse_budget: AdamasV2::ParseBudget.new(32, 4_000, 64),
+        ),
+        experimental_adamas: true,
+      ).run(root_path: source_workspace.path)
+      parsed.readiness.ready_for_semantic_phase?.should be_true, parsed.diagnostics.first?.try(&.message)
+      source_budget = AdamasV2::ProjectNominalIndexBudget.new(
+        max_units: 2,
+        max_nodes: 4_000_i64,
+        max_require_edges: 2_i64,
+        max_events: 4_000_i64,
+        max_unit_depth: 1,
+        max_ast_depth: 64,
+        max_total_source_bytes: 4_096_i64,
+      )
+      snapshot = AdamasV2::ProjectHirSourceSnapshot.capture(parsed, source_budget).as(AdamasV2::ProjectHirSourceSnapshot)
+      index = AdamasV2::ProjectCallableIndex.from_snapshot(snapshot)
+      catalog = AdamasV2::ProjectCallableCandidateCatalog.from_index(index)
+      pin_source_root = ENV["CRYSTAL_PATH"].split(':').last
+      {"int.cr", "bool.cr", "primitives.cr"}.each do |name|
+        FileUtils.cp(File.join(pin_source_root, name), File.join(pin_workspace.pin_src_root, name))
+      end
+      environment = pin_workspace.load_profile.as(AdamasV2::PinnedCrystalSourceEnvironment)
+      authority = AdamasV2::ProjectHirPrimitiveAuthority.bind(snapshot, environment)
+      message = authority.as?(AdamasV2::ProjectHirPrimitiveAuthorityRefusal).try(&.message)
+      authority.should be_a(AdamasV2::ProjectHirPrimitiveAuthority), message
+      primitive_authority = authority.as(AdamasV2::ProjectHirPrimitiveAuthority)
+      int32 = AdamasV2::ProjectHirPrimitiveTypeKey.new(AdamasV2::ProjectHirPrimitiveType::Int32)
+      actuals = [int32, int32] of AdamasV2::ProjectHirTypeKey
+
+      {"same", "wrong"}.each do |name|
+        template = catalog.templates.find { |candidate| candidate.event.name == name }.not_nil!
+        site = index.inventory.call_sites.find { |candidate| candidate.name == name }.not_nil!
+        formal = AdamasV2::ProjectHirTypeUnifier.match_formals(index, site, template, actuals, snapshot)
+          .as(AdamasV2::ProjectHirFormalApplicable)
+        key = AdamasV2::ProjectHirProvisionalMethodInstanceKey.new(
+          template.event.source_ref, nil, formal.type_bindings, formal.value_bindings, formal.formal_argument_mapping, actuals,
+          AdamasV2::ProjectHirBlockContractKey.new(AdamasV2::ProjectHirBlockContractKind::NoBlock),
+          AdamasV2::ProjectHirSemanticOptionsKey.new(AdamasV2::ProjectHirTypedBodyChecker::PROFILE_ID, environment.profile.crystal_version)
+        )
+        body = AdamasV2::ProjectHirTypedBodyChecker.check(index, snapshot, site, template, formal, key, primitive_authority, environment)
+        if name == "same"
+          body.as(AdamasV2::ProjectHirBodyChecked).result_type.should eq(int32)
+        else
+          diagnostic = body.as(AdamasV2::ProjectHirBodyDiagnostic).diagnostic
+          diagnostic.code.should eq("AdamasScalarGenericBody")
+          diagnostic.message.should eq("returned parameter does not have the declared result type variable")
+        end
+      end
     ensure
       source_workspace.remove
       pin_workspace.remove

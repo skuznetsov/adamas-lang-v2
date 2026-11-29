@@ -104,7 +104,7 @@ module AdamasV2
       matching = [] of Tuple(ProjectDeclarationEvent, SyntaxNode)
       candidates.each do |event|
         header = event.signature
-        return unless header && event.callable_forall_list.nil?
+        return unless header && !event.generic_callable?
         layout = signature(@sources.resolve(header), SyntaxNodeKind::MethodParameter)
         return unless layout
         parameters, result = layout

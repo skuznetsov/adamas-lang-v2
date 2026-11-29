@@ -1,4 +1,5 @@
 require "./project_declaration_call_site"
+require "../frontend/callable_type_formals"
 
 module AdamasV2
   class ProjectDeclarationEvent
@@ -23,6 +24,7 @@ module AdamasV2
     getter callable_forall_list : ProjectHirNodeHandle?
 
     @name : String
+    @callable_type_formal_refs : Array(ProjectHirNodeHandle)
 
     def initialize(
       @declaration : ProjectHirNodeHandle,
@@ -45,9 +47,11 @@ module AdamasV2
       @receiver : ProjectHirNodeHandle?,
       @generic_parameter_list : ProjectHirNodeHandle?,
       @callable_forall_list : ProjectHirNodeHandle?,
+      callable_type_formal_refs : Array(ProjectHirNodeHandle) = [] of ProjectHirNodeHandle,
     )
       raise ArgumentError.new("declaration inventory name must be nonempty") if name.empty?
       @name = String.new(name.to_slice)
+      @callable_type_formal_refs = callable_type_formal_refs.dup
     end
 
     def name : String
@@ -56,6 +60,16 @@ module AdamasV2
 
     def source_ref : ProjectNominalNodeRef
       @declaration.source_ref
+    end
+
+    # Source-owned binders in authored order. Crystal's trailing forall list
+    # and Adamas's inline parameter markers share this projection.
+    def callable_type_formal_refs : Array(ProjectHirNodeHandle)
+      @callable_type_formal_refs.dup
+    end
+
+    def generic_callable? : Bool
+      !@callable_forall_list.nil? || !@callable_type_formal_refs.empty?
     end
   end
 
@@ -112,6 +126,15 @@ module AdamasV2
         receiver = source_event.receiver_ref.try { |ref| sources.handle(ref) }
         generic_parameter_list = source_event.generic_parameter_list_ref.try { |ref| sources.handle(ref) }
         callable_forall_list = source_event.callable_forall_list_ref.try { |ref| sources.handle(ref) }
+        callable_type_formal_refs = if signature
+                                      tree = sources.tree_for(signature.not_nil!.source_ref.unit_key)
+                                      signature_node = sources.resolve(signature.not_nil!)
+                                      CallableTypeFormals.refs(tree, signature_node).map do |ref|
+                                        sources.handle(signature.not_nil!.source_ref.unit_key, tree, ref)
+                                      end
+                                    else
+                                      [] of ProjectHirNodeHandle
+                                    end
         ProjectDeclarationEvent.new(
           declaration,
           lexical_owner,
@@ -132,7 +155,8 @@ module AdamasV2
           signature,
           receiver,
           generic_parameter_list,
-          callable_forall_list
+          callable_forall_list,
+          callable_type_formal_refs
         )
       end
       unknowns = nominal.source_declaration_unknowns.map do |source_unknown|

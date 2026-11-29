@@ -71,6 +71,19 @@ V4/V5 still refuse the measured forms.
 [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#word-conjunction-and-disjunction)
 and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#word-conjunction-and-disjunction).
 
+## Explicit scalar type binders, 2026-11-29
+
+Opted-in `.adm` admits `def same(left: type T, right: T) -> T` for a
+direct public root definition. Project both input binders and Crystal
+`forall` to declaration-owned formal ordinals. Check a demanded direct
+return against its rigid formal before using `Int32` or `Bool`
+substitutions. The focused suite passed 48 examples and exercised an
+executable that returned `7`. The 385 Crystal differential outcomes and
+all 324 prior compiler-source parse outcomes were preserved. Nested
+applications and callback binders are the next G2 cases.
+[Contract](docs/ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#three-ways-to-express-a-generic-signature)
+and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#explicit-scalar-binder-verification).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

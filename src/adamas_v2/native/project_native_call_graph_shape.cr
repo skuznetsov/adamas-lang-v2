@@ -1,6 +1,7 @@
 require "set"
 require "../semantic/project_hir/project_hir_identity"
 require "./project_source_origin"
+require "../frontend/callable_type_formals"
 
 module AdamasV2
   enum ProjectNativeCallGraphCallableKind
@@ -24,7 +25,8 @@ module AdamasV2
     getter result_ref : NodeRef?
     getter root_method : Bool
     getter forall_ref : NodeRef?
-    getter forall_names : Array(String)
+    getter type_formal_refs : Array(NodeRef)
+    getter type_formal_names : Array(String)
 
     def initialize(
       @origin : ProjectSourceOrigin,
@@ -40,12 +42,14 @@ module AdamasV2
       @owner_header_supported : Bool = true,
       @root_method : Bool = false,
       @forall_ref : NodeRef? = nil,
-      forall_names : Array(String) = [] of String,
+      type_formal_refs : Array(NodeRef) = [] of NodeRef,
+      type_formal_names : Array(String) = [] of String,
     )
       @name = String.new(name.to_slice)
       @owner_path_names = owner_path_names.map { |value| String.new(value.to_slice) }
       @parameter_refs = parameter_refs.dup
-      @forall_names = forall_names.map { |value| String.new(value.to_slice) }
+      @type_formal_refs = type_formal_refs.dup
+      @type_formal_names = type_formal_names.map { |value| String.new(value.to_slice) }
     end
 
     def key : Tuple(SourceUnitKey, NodeRef)
@@ -213,8 +217,9 @@ module AdamasV2
                    else
                      nil
                    end
-      forall_names = forall_ref.try { |ref| forall_names_for(tree, ref) }
-      return nil if forall_ref && forall_names.nil?
+      type_formal_refs = CallableTypeFormals.refs(tree, signature)
+      type_formal_names = type_formal_names_for(tree, signature, forall_ref, type_formal_refs)
+      return nil unless type_formal_names
       parameter_refs = [] of NodeRef
       signature_children.each do |ref|
         break unless tree.resolve(ref).kind.method_parameter?
@@ -240,7 +245,8 @@ module AdamasV2
         true,
         true,
         forall_ref,
-        forall_names || [] of String,
+        type_formal_refs,
+        type_formal_names.not_nil!,
       )
     rescue ArgumentError | IndexError
       nil
@@ -390,18 +396,20 @@ module AdamasV2
 
     private def typed_graph_signature?(shape : ProjectNativeCallGraphSourceShape) : Bool
       tree = shape.origin.tree
-      unless shape.forall_names.empty?
-        return false unless shape.forall_ref && shape.forall_names.uniq.size == shape.forall_names.size
+      unless shape.type_formal_names.empty?
+        return false unless shape.type_formal_refs.size == shape.type_formal_names.size &&
+                            shape.type_formal_names.uniq.size == shape.type_formal_names.size
         return false unless shape.parameter_refs.all? do |ref|
                               parameter = tree.resolve(ref)
                               parameter.kind.method_parameter? && parameter.children.size == 1 &&
-                              shape.forall_names.includes?(type_variable_name(tree, tree.resolve(parameter.children.first)) || "")
+                              shape.type_formal_names.includes?(CallableTypeFormals.bare_name(tree, tree.resolve(parameter.children.first)) || "")
                             end
         if result_ref = shape.result_ref
-          return shape.forall_names.includes?(type_variable_name(tree, tree.resolve(result_ref)) || "")
+          return shape.type_formal_names.includes?(CallableTypeFormals.bare_name(tree, tree.resolve(result_ref)) || "")
         end
         return true
       end
+      return false if shape.forall_ref || !shape.type_formal_refs.empty?
 
       return false unless shape.parameter_refs.all? do |ref|
                             parameter = tree.resolve(ref)
@@ -435,11 +443,40 @@ module AdamasV2
       nil
     end
 
-    private def type_variable_name(tree : SyntaxTree, node : SyntaxNode) : String?
-      return nil unless node.kind.path? && !node.path_is_absolute && node.children.size == 1
-      segment = tree.resolve(node.children.first)
-      return nil unless segment.kind.path_segment? && segment.children.empty?
-      segment.name
+    private def self.type_formal_names_for(
+      tree : SyntaxTree,
+      signature : SyntaxNode,
+      forall_ref : NodeRef?,
+      formal_refs : Array(NodeRef),
+    ) : Array(String)?
+      if forall_ref
+        return nil if signature.children.any? do |ref|
+                        parameter = tree.resolve(ref)
+                        CallableTypeFormals.inline_binder?(parameter)
+                      end
+        names = forall_names_for(tree, forall_ref.not_nil!)
+        return nil unless names && tree.resolve(forall_ref.not_nil!).children == formal_refs
+        return names
+      end
+
+      inline_refs = [] of NodeRef
+      signature.children.each do |ref|
+        parameter = tree.resolve(ref)
+        next unless CallableTypeFormals.inline_binder?(parameter)
+        return nil unless parameter.children.size == 1 && parameter.external_parameter_name.nil?
+        type = tree.resolve(parameter.children.first)
+        segment = CallableTypeFormals.bare_segment(type) { |type_ref| tree.resolve(type_ref) }
+        return nil unless segment
+        inline_refs << segment.not_nil!.ref
+      end
+      return nil unless inline_refs == formal_refs
+
+      names = formal_refs.map do |ref|
+        formal = tree.resolve(ref)
+        return nil unless formal.kind.path_segment? && formal.children.empty? && formal.name && !formal.name.not_nil!.empty?
+        String.new(formal.name.not_nil!.to_slice)
+      end
+      names.uniq.size == names.size ? names : nil
     rescue ArgumentError | IndexError
       nil
     end
