@@ -1,8 +1,8 @@
 # Adamas Language Evolution Frontier SDD
 
 **Status.** Proposed language and compiler designs. This SDD records the
-November 28, 2026 discussion and admits design work and falsifier preparation.
-Each implementation slice needs separate evidence. The current capability
+November 28, 2026 discussion and design reviews. Each implementation slice
+needs separate evidence. The current capability
 inventory is in [FEATURES.md](../FEATURES.md). The
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 provides the entry points, stage dependencies, and executable falsifiers.
@@ -15,12 +15,18 @@ and `end`, and remove repetition where the compiler can recover the same fact
 unambiguously. Prefer words for logical and type relations. Keep a visible
 distinction between a local and instance storage.
 
+Simplicity, elegance, expressiveness, and reliability reinforce one another
+when a concise form follows a reusable rule. Check a new form against a
+plain reference program. Compare its result, chosen calls, observable
+evaluation order, and cleanup where applicable. Pair the positive with a
+nearby invalid program that has an actionable source diagnostic.
+
 The base profile targets pinned Crystal 1.21.1. A proposed experimental
 profile admits Adamas forms for `.adm` source through explicit opt-in. Share
 parser productions and downstream representations wherever the contracts
 agree. Admit familiar Crystal spellings in `.adm` when they have one
 unambiguous meaning. Keep pinned stdlib sources on the base profile.
-Cross-profile imports need an explicit module and interface contract.
+The initial coexistence slice selects the profile in each captured source unit.
 
 Freeze an extension-off differential corpus before changing shared grammar
 or semantic rules. Compare acceptance, tree shape, diagnostics, and executable
@@ -30,11 +36,33 @@ enabled. The [bootstrap SDD](BOOTSTRAP_SDD.md#compatibility-versus-bootstrap-evi
 owns the base-language and stdlib gate. Compiler sources must remain readable
 by `S0` until a separate stage-zero-readable path passes its gate.
 
+### Modules and mixed-profile calls
+
+Start future mixed imports from `.adm` to `.cr` with an explicit, concrete,
+typed export. Resolve the call from the interface visible in the importing
+module. The selected declaration's body and default expressions use its own
+profile, including Crystal's lookup in the captured legacy source closure.
+Track changes to that closure when they affect an imported body's meaning.
+Direct legacy generic instantiation and cross-profile macro expansion need
+separate designs. For macros, specify the grammar owner and the visibility
+at definition and call sites before admitting expansion across the boundary.
+
+An Adamas extension contributes candidates in the scope that explicitly
+imports it. A transitive dependency alone grants no extension visibility.
+Reopening an imported type from `.adm` is outside this slice. Keep the
+selection for a well-typed call stable under an unrelated import. Test that
+case beside an explicit candidate-set change and compare clean and warm
+results. In a Crystal 1.21.1 control, adding a `require` with `decode(Int32)`
+switched the overload chosen by an unchanged legacy `read_frame`, even when
+the two imports were reversed. The
+[semantic SDD](SEMANTIC_SDD.md#namespaces-lookup-and-calls) owns the legacy
+lookup and its dependency rules.
+
 ## Syntax and refinement candidates
 
 | Candidate | Proposed first scope and falsifier |
 |---|---|
-| Membership | `if a in (1...10)` and `if a in [1, 3, 5]`. Start with scalar constant operands. Evaluate the left operand once. Test a half-open interval at both endpoints, a hit and miss in a constant list, and precedence with logic and existing Crystal `in` roles. General collection membership and custom equality need a separate contract. |
+| Membership | `if a in (1...10)` and `if a in [1, 3, 5]`. Start with scalar constant operands. Evaluate the left operand once. Test both endpoints, a constant-list hit and miss, and precedence. Future collection membership must preserve the operand's traversal position. A consuming search on a one-shot iterator requires an explicit call. Custom equality needs its own contract. |
 | Selector predicates | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks accessible selector names. Ordinary calls inside the branch check argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
 | English relations | `and`, `or`, `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin short-circuit order, truthiness, type versus value context and the binding of forms such as `Stack of Int32.new` before admitting a spelling. |
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |
@@ -44,14 +72,117 @@ For a stable binding with a finite set of possible receiver types and
 complete selector evidence, the check partitions that set. An all-of list
 refines its true branch to the intersection of the matching types. The
 false branch retains types that lack at least one selector. Nominal `is`
-checks can use the same
-flow-refinement machinery. Short-circuiting, reassignment and mutable
-captures require ordinary flow analysis. The selected spelling is
-`responds_to?` and the operand names selectors. The earlier `exists`
-spelling and signature predicates are superseded.
+checks can use the same flow-refinement machinery. Scope the refinement to
+the evaluated local binding version. Repeating a getter or subscript
+evaluates a new expression. Bind its result to a local to retain the proof.
+A write, or a call that may invoke a writer that captures the binding,
+invalidates that proof. Check a later call's applicability for each remaining
+receiver type and report any failing alternative at that call. In the Pin
+control, binding the getter to a local allowed the guarded call with one
+getter evaluation. Repeating the getter failed the type check. The selected
+spelling is `responds_to?` and the operand names selectors. The earlier
+`exists` spelling and signature predicates are superseded.
 Crystal's `value.responds_to?(:to_s)` is a refused parser control in the
 current baseline. Use the pinned single-selector form to qualify the common
 predicate before extending it to a list.
+
+### Pull iteration and resource lifetime
+
+The first resource-bearing generator yields owned items. Advancing or
+closing the cursor leaves a saved item valid and preserves its contents.
+A view into reusable cursor storage needs a separate borrow contract. In
+the Pin control, a saved slice read `42` and then `99` after overwriting the
+shared buffer.
+
+Distinguish an item with value `nil`, exhaustion, and a producer error in
+the pull protocol. Crystal's `Iterator::Stop` gives a control for the first
+two outcomes. Spell out ownership when an iteration scope takes a cursor.
+That scope releases its owned resource once on exhaustion, `break`, return,
+or error. The owner of a borrowed cursor keeps the close obligation.
+Before admitting a resource generator, specify what aliases observe after
+close or failure and what happens when both the producer and cleanup fail.
+
+## Lessons from other languages
+
+These cases identify proposed checks for Adamas at the corresponding
+implementation slices.
+
+- **Loop bindings.** Go 1.22 moved loop-declared variables to per-iteration
+  scope after accidental sharing caused failures, including one reported in
+  production. The Go rollout used the declaring module's language version.
+  Give each `.adm` iteration a fresh binding for a variable
+  introduced by a loop or comprehension. A capture of an outer mutable
+  binding continues to refer to that binding. Save three callbacks and
+  invoke them after the loop. Require `1, 2, 3` for their iteration values
+  and the shared final value for the outer capture. A Crystal 1.21.1 block
+  probe produced `1/3, 2/3, 3/3`. [Go's loop scoping change](https://go.dev/blog/loopvar-preview)
+- **Absence across a type boundary.** A Go function returning `error` can
+  accidentally return a present interface containing a nil error pointer.
+  In the first Adamas closed-optional slice, preserve the same `Nil` case
+  through widening, storage, and a typed call. A raw nullable pointer
+  needs an explicit conversion to a safe optional value. Check that an
+  absent receiver skips a conditional call and that a present receiver's
+  effects occur even if its method returns `nil`.
+  [Go FAQ on nil errors](https://go.dev/doc/faq#nil_error)
+- **Default arguments.** Python evaluates a default once at definition,
+  so mutating a default list affects later calls. In the proposed `.adm`
+  contract, evaluate explicit arguments in authored order, then evaluate
+  omitted defaults once per call in parameter order in the declaration's
+  scope. A default may use earlier parameters. Test two omitted mutable
+  constructor defaults across separate calls, an explicit argument that
+  skips the default, and named arguments supplied out of declaration order.
+  The bounded Pin probes agreed with this order. [Python's default argument example](https://docs.python.org/3.13/tutorial/controlflow.html#default-argument-values)
+- **Evaluation order and grouping.** The C++ evaluation-order proposal uses
+  `m[0] = m.size()` to show how operand order can change the value written.
+  Pin likewise evaluated receiver, key, then RHS for `bucket()[key()] = delta()`,
+  and key, receiver, getter, then RHS for its `+=` counterpart, each followed
+  by one write. The traces agreed in debug and release. Specify authored
+  evaluation order and deliberate short-circuit omissions for new Adamas
+  forms. Resolve the shared-spelling order for effectful indexed compounds
+  before admitting that form. Pin's `outer inner { ... }` and
+  `outer inner do ... end` also select different block owners, as in Ruby.
+  A formatter must preserve each block owner and its call trace.
+  [C++ P0145R3](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2016/p0145r3.pdf),
+  [Ruby block arguments](https://docs.ruby-lang.org/en/3.3/syntax/calling_methods_rdoc.html#label-Block+Argument)
+- **Cost of bad input.** The Swift compiler team measured long searches even
+  for an expression with a single invalid overloaded addition. Exercise
+  the bounded Adamas solver on both a valid chain and a near-identical chain
+  with a bad late operand. Bound diagnostic recovery independently so a
+  spelling suggestion cannot dominate checking or change its result. Match
+  the primary diagnostic and authored span after a clean build and a warm
+  invalid edit. [Swift type checker roadmap](https://forums.swift.org/t/roadmap-for-improving-the-type-checker/82952)
+- **Authority over conformance.** Rust's coherence work shows how two
+  dependencies can contend for the same type/contract pair, and how adding a
+  blanket implementation can break clients. Start Adamas's nominal
+  `where` slice with conformance declared by the implementing type's owner.
+  Refuse a conflicting or foreign retroactive conformance. Test adding an
+  unrelated dependency that attempts to claim the same pair.
+  [Rust RFC 1023](https://rust-lang.github.io/rfcs/1023-rebalancing-coherence.html)
+- **Evolving a public sum type.** Swift introduced future-case handling for
+  enums whose producers may add variants. For the first Adamas
+  `match` slice, treat a closed public case set as part of the exported
+  interface. Adding a case must recheck an unchanged exhaustive consumer
+  and diagnose the missing variant. Extensible cases require an explicit
+  fallback contract. Binary library evolution needs separate ABI evidence.
+  [Swift SE-0192](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0192-non-exhaustive-enums.md)
+- **Bytes and text.** In Python 2, mixing Unicode and bytes could appear to
+  work on ASCII data and fail on non-ASCII data. Keep binary input and
+  decoded text distinct. Require an explicit decoding operation, specify its
+  invalid-input result, and make the units of lengths and offsets visible in
+  the API. Exercise ASCII, multibyte UTF-8, and malformed bytes in the hosted
+  frame witness when it decodes a text field. [Python 3.0 migration notes](https://docs.python.org/3/whatsnew/3.0.html#text-vs-data-instead-of-unicode-vs-8-bit)
+- **Integer overflow.** Rust's defaults expose a debug/release difference
+  for ordinary integer addition. Carry the existing checked and explicit
+  wrapping distinction into the first `.adm` integer arithmetic. Optimizing
+  a build preserves the overflow outcome. Compare the limit case and the
+  explicitly wrapping case in debug and release. [Rust integer overflow](https://rust-lang.github.io/book/ch03-02-data-types.html#integer-overflow),
+  [Adamas scalar functions](SCALAR_FUNCTIONS_SDD.md)
+- **Errors across the C ABI.** Rust introduced a distinct unwind ABI after
+  wrappers for C libraries had to account for language unwinding. In the
+  first hosted Adamas witness, carry expected decode failures as C status
+  values. Establish a no-unwind contract for that boundary. Qualify
+  cross-language unwinding separately if needed.
+  [Rust RFC 2945](https://rust-lang.github.io/rfcs/2945-c-unwind-abi)
 
 ## Local inference and container types
 

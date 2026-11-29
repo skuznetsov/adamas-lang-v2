@@ -97,6 +97,24 @@ Repeat on a `.cr` unit and a pinned dependency with opt-in set, and use same
 basename across profiles. Expect base grammar, pinned selection and
 source ownership on those paths. Extension leakage stops P2 and G2.
 
+### Mixed-profile imports after P1
+
+Use the [module contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#modules-and-mixed-profile-calls)
+for one explicitly typed, concrete `.cr` export called from `.adm`. Extend
+the P1 profile fixtures and add a checked-call fixture in
+`spec/semantic/adamas_mixed_profile_call_spec.cr`. Check the interface and
+the declaration's profile at selection and body checking. Require the same
+selected identity and result after an unrelated direct or transitive import.
+An explicit local extension import changes the candidate set. Require the
+specified selection or ambiguity for that new scope. Compare diagnostics,
+typed facts, and results at the available gates under clean compilation
+and later warm reuse. Once executable defaults are admitted, omit an
+argument whose default calls a private legacy helper. Resolve that helper
+in the declaration's `.cr` closure. Intentionally reopening a type in that
+closure is a separate invalidation case. Refuse a foreign reopen from
+`.adm`, direct legacy generic instantiation, and cross-profile macro
+expansion at this gate.
+
 ### P2. Scalar membership
 
 Use the [binary operator tier](../src/adamas_v2/frontend/binary_operator_tier_parser.cr),
@@ -116,6 +134,9 @@ profile supports it. Run [range ownership](../spec/frontend/exclusive_index_rang
 and record extension-off parity for Pin's `case … in` role, including
 existing refusals. Study empty or mixed constant lists,
 custom equality, and precedence with `and` and `or` before widening.
+When typed collection membership is considered, require a hit and miss
+without advancing an existing cursor. Pair those cases with refusal of a
+one-shot iterator and a consuming search whose next pull observes progress.
 
 ### P3. Selector refinement and the remaining English relations
 
@@ -129,9 +150,12 @@ base single-selector refusal. Pair the measured Pin AST with the new parse
 and span. Update that isolated control in
 [is_a_predicate_spec.cr](../spec/frontend/is_a_predicate_spec.cr#L345)
 when the base form is admitted. The next RED uses a closed union with
-both, one, and neither selector, plus a `fly(altitude)` type. Require exact masks in both branches,
-ordinary call-arity rejection, short-circuit tests and loss of narrowing
-after writes or potentially mutating aliases.
+both, one, and neither selector, plus a `fly(altitude)` type. Require exact
+masks in both branches and short-circuit behavior. A repeat getter must
+fail where a local bound once allows the call. Pair a captured write with
+a call whose effects rule out writes to the binding. Test a union whose
+members both have `fly`, but one requires a different argument type. The
+diagnostic belongs to the call and identifies the failing alternative.
 
 Reuse existing Boolean and type-test shapes only where
 short-circuiting, nil/truthiness, precedence and spans agree. Test
@@ -141,7 +165,14 @@ G2 covers type applications. For type `or` and `and`, `extends` and
 inheritance/contract fixture per spelling. Open `Object`, structural `where`
 and `obj?.fly` wait for separately checked callable signatures and
 representation. Define the absence result and propagation of exceptions
-and legitimate `nil` results before admitting conditional calls.
+and legitimate `nil` results before admitting conditional calls. Compare
+an absent receiver, a present receiver returning `nil`, and a present
+receiver raising. The proposed absent-receiver path skips argument and block
+effects. The present path evaluates authored arguments in order.
+Round-trip a `Nil` value and a present value through closed-union widening,
+field storage, and a typed call. Require the same branch for each value as
+before the round trip. Qualify explicit conversion from a raw nullable
+pointer separately from conditional-call syntax.
 
 ## Simplified generics
 
@@ -191,6 +222,9 @@ shape as the scalar contract. Test the Adamas source through the product
 route as soon as the checked scalar boundary is available. Prove author
 spans for the formals and result, and diagnose use before binding, typo,
 duplicate and result-only binder. Preserve Crystal's `forall` projection.
+With type lookup available, add an import contributing the same concrete name
+as an explicit formal. Check the formal's identity, a qualified reference
+to the import, and an earlier unqualified use-before-binding diagnostic.
 
 Then qualify `Array of type Item`, the callback binder, and familiar
 `Array(Item)` in accepted type positions. New
@@ -232,7 +266,16 @@ obligations in both orders. Compare the recorded source and type
 dependencies as well as the result. Include an untyped callback cycle and
 a type that provides the method under another contract. Test a public
 generic body whose hidden requirement only looks valid for a richer
-concrete type. Leave structural requirements and open dispatch at their
+concrete type. Give a subtype its own ordinary overload and an override of
+the already selected contract member. Require the declaration-selected
+overload at both instantiations. Where virtual dispatch is admitted, call the
+override through the base-typed receiver. Test type-owner conformance and
+reject a second module trying to supply a foreign conformance for the same
+pair. Run a valid call chain and its late-invalid variant with the
+deterministic checking and recovery limits. The clean and warm invalid
+builds must report the same primary diagnostic at the same authored span.
+Repair the operand and require a matching successful result. Leave structural
+requirements and open dispatch at their
 [guard boundary](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#three-ways-to-express-a-generic-signature).
 
 ### G5. Generalize the narrow private declaration
@@ -252,12 +295,25 @@ each against the work budget.
 
 | Order and owner | Discriminating probe and failure boundary |
 |---|---|
-| Typed iteration, then eager builders. Start with the [expression parser](../src/adamas_v2/frontend/expression_parser.cr), the [array parser](../src/adamas_v2/frontend/nonempty_array_literal_parser.cr), the [hash parser](../src/adamas_v2/frontend/nonempty_hash_literal_parser.cr), and the collection runtime. New `spec/native/adamas_comprehension_spec.cr` once ownership and iteration are available. | One loop/filter clause before nesting. Record order of read, predicate, element/key/value body and insertion. Specify duplicate-key policy and empty result types first. An explicit loop with equal trace and result is the control. |
-| Lazy generators after typed iteration, using [memory and lifetime contracts](MEMORY_SDD.md). New `spec/native/adamas_lazy_generator_spec.cr` when a pull iterator and its cleanup model are available. | Separate creation, pull, exhaustion and close. Consume one output and close early. Later bodies stay unexecuted, captures stay valid through the pull, and release happens once. Suspend across a borrowed value only after its lifetime is proved. |
+| Typed iteration, then eager builders. Start with the [expression parser](../src/adamas_v2/frontend/expression_parser.cr), the [array parser](../src/adamas_v2/frontend/nonempty_array_literal_parser.cr), the [hash parser](../src/adamas_v2/frontend/nonempty_hash_literal_parser.cr), and the collection runtime. New `spec/native/adamas_comprehension_spec.cr` once ownership and iteration are available. | Start with one loop/filter clause. Match the effect trace of the explicit loop. Specify empty result types and duplicate keys. Where closure capture is supported, invoke callbacks after iteration to distinguish fresh iteration bindings from a shared outer variable. |
+| Lazy generators after typed iteration, using [memory and lifetime contracts](MEMORY_SDD.md). New `spec/native/adamas_lazy_generator_spec.cr` when a pull iterator and its cleanup model are available. | Compare item with `nil`, exhaustion, and producer failure. Pull one item and close early. Later bodies stay unexecuted and the resource is released once. Preserve a saved owned item across another pull and close. Specify what aliases and callers observe after failure, including cleanup failure, before admitting resources. Guard borrowed yields until a lifetime check exists. |
 | Constructors, grouped fields, `Self` and expression bodies. Begin at [nominal members](../src/adamas_v2/frontend/nominal_member_parser.cr) and [definitions](../src/adamas_v2/frontend/definition_grammar_parser.cr). | First compare the smallest proposed form with explicit initialization. Test shadowing, initialization order, and static versus instance context before combining spellings. |
 | UFCS and extension methods. Begin at [typed call binding](../src/adamas_v2/semantic/project_hir/project_hir_call_binding.cr) after candidate lookup/ranking has a contract. | A real member and an in-scope free function both match. Require the specified precedence or ambiguity and guard against change from an unrelated import. |
-| ADTs, destructuring and exhaustive `match`. Start with [case ownership](../src/adamas_v2/frontend/case_parser.cr) and finite-union semantics. | Reject a missing closed variant and keep an explicit fallback when the hierarchy is open. Test scope and shadowing of bound names. |
+| ADTs, destructuring and exhaustive `match`. Start with [case ownership](../src/adamas_v2/frontend/case_parser.cr) and finite-union semantics. | Add a variant to an exported closed type. Clean and warm builds must reject the unchanged exhaustive consumer at its match. Test bound names and shadowing. Gate extensible matches on explicit fallback semantics. |
 | Contextual constructors, short lambdas, pipelines and tooling follow G4 or typed iteration as relevant. | Compare ambiguous targets and lambda captures. Compare fused and explicit evaluation order including effects and exceptions. Measure human review tasks, source density and agent task outcomes separately. IDE evidence needs the same snapshot freshness as the compiler. |
+
+When a slice admits executable defaults, trace out-of-order named arguments,
+then omitted defaults in parameter order, including one that reads an earlier
+parameter. Run two separate calls with an omitted mutable constructor and
+one with an explicit value. Require a fresh construction in each omitted
+call and zero default effects in the explicit call.
+
+For shared indexed assignments, retain the measured `.cr` traces and qualify
+`.adm` order before admitting effectful compound assignment. Require one
+evaluation per receiver, index and RHS. If formatting changes nested bare
+calls with blocks, compare block attachment and the effect trace before and
+after. Qualify checked and explicitly wrapping addition at an integer
+limit in both debug and release before widening native integer behavior.
 
 ## Incremental correctness, then performance
 
@@ -288,9 +344,11 @@ each against the work budget.
    `value + value` and require callers to be checked again. Then add or
    change an overload, selector, nominal conformance for a `where`
    constraint, or previously missing import with consumer bytes unchanged.
-   Require propagation through the dependent demand graph. Record namespace
-   candidate sets, selected and rejected candidates, misses, conformance
-   evidence, require order and winners, and macro admission.
+   When closed public sums are admitted, change the exported case set and
+   recheck exhaustive consumers. Require propagation through the dependent
+   demand graph. Record namespace candidate sets, selected and rejected
+   candidates, misses, conformance evidence, require order and winners,
+   and macro admission.
    Bump the owning scope conservatively for dependencies the collector
    cannot prove. The [semantic SDD](SEMANTIC_SDD.md#publication-invalidation-and-handoff)
    owns invalidation and publication.
@@ -315,9 +373,13 @@ Use the [layout and call ABI SDD](LAYOUT_ABI_SDD.md#call-abi-and-ownership-hando
 and [memory SDD](MEMORY_SDD.md) for the future hosted `frame.adm` witness.
 Start with a fixed-layout frame decoded from caller-owned bytes through
 the C ABI. Build the C harness independently with the manifested Clang
-toolchain and observe field values, invalid input status and layout.
-Extend only after that gate to short reads and exactly-once cleanup on early
-return and failure, with allocator/runtime requirements stated.
+toolchain and observe field values, invalid input status and layout. Keep
+expected decode failures on the C status path and refuse an export whose
+non-unwinding boundary contract cannot be established. When the witness
+decodes a text field, compare ASCII, multibyte UTF-8, and malformed input.
+Keep byte offsets explicit. Extend only after the initial gate to short reads
+and exactly-once cleanup on early return and failure, with allocator/runtime
+requirements stated.
 
 The freestanding ARM64 experiment stays parked at `776d21f9` on
 `codex/freestanding-boot`. Its separate `docs/FREESTANDING_KERNEL_SDD.md`

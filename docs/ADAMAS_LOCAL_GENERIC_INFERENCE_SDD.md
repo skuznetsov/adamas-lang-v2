@@ -57,11 +57,15 @@ Retain the authored binder or inference provenance and its span for errors.
 
    These are signature fragments. An exported `swap` or `transform` needs
    its own explicit result in addition to what is shown. Walk the signature
-   in source order. Reject a duplicate binder, an undeclared type name,
-   use before declaration, binder shadowing of a visible type, and a first
-   binder in the declaration's own result or constraint clause. A bare `T`
-   never implicitly introduces a formal. Keep binder scope and precedence
-   observable through spans for nested applications and callback restrictions.
+   in source order. An explicit binder reserves its unqualified name in the
+   signature. An earlier unqualified use is a use-before-binding error,
+   even if an import provides a concrete type with that name. From the
+   binder onward, an unqualified use denotes the formal. A qualified name
+   such as `Frames::Item` can still denote the imported concrete type.
+   Reject duplicate binders, shadowing an enclosing formal or a
+   lexically defined concrete type, undeclared type names, and a first binder
+   in the declaration's own result or constraint clause. Keep binder identity
+   and source spans for nested applications and callback restrictions.
 
 3. **Name a constraint when the body needs a capability.**
 
@@ -72,13 +76,19 @@ Retain the authored binder or inference provenance and its span for errors.
 
    First qualify a nominal contract with a resolved identity and typed
    members, using `Comparable` as the design example. Check the actual type
-   against that contract and check references in the generic body against
-   its declared capabilities. A working call with a richer concrete type
-   must not hide a missing public requirement. Structural
-   `where source responds_to? read` remains guard-only until selector
-   evidence and callable obligations have separate rules. Selector presence
-   alone permits a branch test. The call in that branch still needs a
-   callable signature.
+   against that contract and check a public generic body against its
+   declared capabilities in its declaring module. Select ordinary overloads
+   in the body using that checked environment. Specialization may supply
+   the concrete implementation of a selected contract member, including
+   virtual dispatch as specified by that member. It does not reopen overload
+   selection against methods available only on the concrete type or in a
+   caller's scope. A richer actual type cannot satisfy an undeclared body
+   requirement. Start with a single conformance declared by the concrete
+   type's owner. Keep retroactive and overlapping conformances outside this
+   slice. Structural `where source responds_to? read` remains guard-only
+   until selector evidence and callable obligations have separate rules.
+   Selector presence permits a branch test. The call in that branch still
+   needs a callable signature.
 
 ## How a call determines its type
 
@@ -136,6 +146,10 @@ Run dependent checks on a deterministic, bounded worklist. Budget
 constraint steps, term depth and candidate attempts. A relevant pending
 check or a budget stop cannot authorize a specialization. Provide one
 stable diagnostic for the first failing obligation in canonical order.
+Bound optional diagnostic recovery separately from type inference. Recovery
+proposals carry authored spans and have no authority over the checked type
+or call result. Exercise a valid overloaded expression and a nearby invalid
+one in both cold and warm checks. Record solver and diagnostic work separately.
 
 Resolve a call against the complete visible candidates before checking the
 selected body. Keep candidate lookup and its macro and visibility barriers
@@ -204,7 +218,10 @@ Claims about execution additionally require the normal product compilation path.
 | Callback result depends on a known parameter type; repeat with a callback input and result both depending on the same unresolved formal | The first lambda can determine a distinct `Result`. The cyclic dependency needs an explicit type. |
 | A second candidate with a different binding, an unresolved competitor, and a selected wrong-result body | Candidate-local bindings cannot leak. Ambiguity or relevant unknowns refuse. A body error leaves the selected declaration identifiable and produces no artifact. |
 | Duplicate binder, unknown bare name, callback binder, and output-only binder | Diagnostics identify the malformed occurrence. The callback binder appears in the normalized ordered signature and is visible in the result restriction. |
+| An explicit `type Item` before and after importing a concrete `Item`, with a qualified concrete reference and an earlier unqualified reference | The imported name leaves the formal's identity intact. The qualified name resolves to the imported type. The earlier unqualified reference fails at its own span. |
 | `where T is Comparable` with a matching type, a type that merely has a same-named method, and a body using an undeclared extra operation | Nominal conformance is required. The body cannot strengthen the declared contract implicitly. |
+| An ordinary overload callable under the bound and a more specific overload for one conforming type, alongside a contract member with distinct implementations | Both specializations keep the ordinary selection checked in the declaration. The contract call reaches the matching implementation. Competing foreign conformances are refused. |
+| A chain of overloaded calls with a late invalid operand, then its repair | Checking and diagnostic recovery have separate bounded work. The cold and warm checks report the same primary error and span on the invalid source. Repair clears the diagnostic and permits a complete result. |
 | `T = Array(T)`, a same-key recursive call, and successively larger specializations | The type equation fails the occurs check. The first lane refuses recursion. A future recursive lane treats a repeated instance as one dependency and growing keys as a bounded failure. |
 
 Stop admission on traversal-dependent outcomes, leaked candidate bindings,
