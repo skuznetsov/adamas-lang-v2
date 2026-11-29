@@ -55,13 +55,16 @@ by `S0` until a separate stage-zero-readable path passes its gate.
 ### Canonical formatting
 
 The first `.adm` formatter canonicalizes parsed Boolean operator nodes to
-`and` and `or` where the result remains clear at a call boundary. It keeps
+`and` and `or` where expression boundaries make the grouping clear. It keeps
 symbolic operators in the ungrouped Boolean expression of a command
 argument, including a chain of Boolean operators. Parentheses in
-`puts(a and b)` make the call boundary explicit. Authored word operators
-and assignments retain their grammar. A future opt-in style diagnostic
-can suggest grouping an authored command argument after checking its
-owner. It points to the word operator and preserves the existing parse.
+`puts(a and b)` make the call boundary explicit. The formatter also keeps
+symbolic operators exposed in any operand of `? :`. It preserves
+`a&&b ? x : y` and formats `(a&&b) ? x : y` as `(a and b) ? x : y`.
+Authored word operators and assignments retain their grammar.
+A future opt-in style diagnostic can suggest grouping an authored command
+argument after checking its owner. It points to the word operator and
+preserves the existing parse.
 
 The formatter changes the operator token and inserts a separator
 where a word needs one. It keeps comments, line endings, grouping, and
@@ -405,14 +408,18 @@ implementation slices.
   A formatter must preserve each block owner and its call trace.
   [C++ P0145R3](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2016/p0145r3.pdf),
   [Ruby block arguments](https://docs.ruby-lang.org/en/3.3/syntax/calling_methods_rdoc.html#label-Block+Argument)
-- **Boolean words at call boundaries.** Ruby parses `puts a and b` as
-  `(puts a) and b`, and the assignment in `y = a and b` binds first.
+- **Boolean words at call and ternary boundaries.** Ruby parses
+  `puts a and b` as `(puts a) and b`, and the assignment in
+  `y = a and b` binds first.
   In `.adm`, `and` has the precedence of `&&`, so the command argument
   and the assigned value both include the conjunction. Keep
   `puts a && b` in formatted output, and prefer `puts(a and b)` in
   examples. For assignments such as `y = a and b`, the Boolean RHS
-  follows the usual Python reading. Check the command's argument tree
-  and the assignment's RHS separately.
+  follows the usual Python reading. Ruby groups `a and b ? x : y` as
+  `a and (b ? x : y)` and `a ? x : b or c` as `(a ? x : b) or c`.
+  In `.adm`, the conjunction belongs to the condition and the
+  disjunction belongs to the false arm. Check all three ternary
+  operands alongside command arguments and assignment values.
   [Ruby precedence](https://docs.ruby-lang.org/en/4.0/syntax/precedence_rdoc.html),
   [Python assignments](https://docs.python.org/3.14/reference/simple_stmts.html#assignment-statements)
 - **Cost of bad input.** The Swift compiler team measured long searches even

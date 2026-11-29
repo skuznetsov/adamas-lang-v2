@@ -950,7 +950,10 @@ An ordinary call such as `and(false)` retains its call role.
 
 Keep symbolic spellings exposed in a direct or receiver command argument.
 Check the whole ungrouped Boolean chain, with a grouped descendant as
-the positive rewrite control. Check that an assignment's Boolean RHS
+the positive rewrite control. Keep symbolic spellings exposed in the
+condition and both arms of a ternary, including when the ternary itself
+is grouped. Check nested and assigned ternaries and a revision with both
+protected and grouped operands. Check that an assignment's Boolean RHS
 still normalizes. Preserve authored word operators. A style diagnostic
 can later recommend explicit call parentheses using the argument's
 owner, without changing syntax admission. A formatter command needs
@@ -983,6 +986,8 @@ in `pin` and an external scratch directory in `scratch`.
 python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
   spec/frontend/adamas_boolean_formatter_spec.cr \
   spec/frontend/adamas_word_logic_spec.cr \
+  spec/frontend/ternary_expression_spec.cr \
+  spec/frontend/ternary_expression_shape_spec.cr \
   spec/frontend/logical_or_continuation_spec.cr \
   spec/frontend/common_call_block_grammar_spec.cr \
   spec/frontend/common_call_block_ownership_spec.cr \
@@ -991,25 +996,37 @@ python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
   spec/semantic/adamas_local_generic_inference_spec.cr
 ```
 
-Crystal 1.21.1 passed all 130 examples. The formatter spec checks repeat
-formatting, shadowed block parameters, comments, CRLF, ordinary calls,
-and source refusals. Four supplementary probes passed in the same run.
+The initial focused suite passed 130 examples on Crystal 1.21.1.
+The formatter spec checks repeat formatting, shadowed block parameters,
+comments, CRLF, ordinary calls, and source refusals. Four supplementary
+probes passed in the same run.
 The S0 parser accepted the library entry and both formatter sources.
 The equivalence guard accepted a spelling change from `ready || flag`
 to `ready or flag` and refused a rename of the preceding
 `flag = true` assignment to `other = true`. The rename kept the node
 count and changed the final `flag` from a local read to a call.
 
-The command readability gate adds direct and receiver commands with
+The command readability gate added direct and receiver commands with
 mixed Boolean tiers and a grouped descendant as a positive control.
 Both new examples failed on the original formatter. The revised code
-passed 132 examples with the same command, and the S0 parser accepted
-the changed formatter source. A Ruby 4.0.9 Prism probe made `and` the
-outer node in both `puts a and b` and `y = a and b`. A paired Adamas
-probe kept the conjunction under the call argument and assignment.
+passed 132 focused examples. The S0 parser accepted the changed
+formatter source. A Ruby 4.0.9 Prism probe found `and` at the root of
+both `puts a and b` and `y = a and b`. A paired Adamas probe kept the
+conjunction under the call argument and assignment.
+
+The previous formatter failed both ungrouped ternary examples. The
+grouped control passed. With the updated guard, Crystal 1.21.1 passed
+all 149 examples in the command above, including a single revision with
+both symbolic and rewritten operands. The pinned formatter check and
+S0 parser accepted both changed Crystal files. In Ruby 4.0.9,
+`false&&true ? 1 : 2` produced `2` and the word spelling produced
+`false`. The symbolic `true ? false : false||true` produced `false`
+and the word spelling produced `true`. Grouping the corresponding
+operand preserved the result for both spellings.
 
 Refresh on changes to Boolean grammar, lexical token authority, parser
-payloads and ownership metadata, or the rewrite itself.
+payloads and ownership metadata, ternary operand boundaries, or the
+rewrite itself.
 
 ## Incremental correctness, then performance
 

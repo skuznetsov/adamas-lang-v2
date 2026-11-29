@@ -116,6 +116,40 @@ describe AdamasV2::AdamasBooleanFormatter do
     tree.resolve(assignment.children.last).kind.and?.should be_true
   end
 
+  it "keeps symbolic Boolean chains in ungrouped ternary conditions" do
+    source = <<-ADM
+      a&&b||c ? 1 : 2
+      result = a||b&&c ? 1 : 2
+      (a&&b ? 1 : 2)
+      a ? 1 : b||c ? 2 : 3
+      ADM
+    tree = expect_boolean_format(source, source)
+    conditions = tree.nodes.select(&.kind.ternary?).map { |node| tree.resolve(node.children.first) }
+    conditions.count(&.kind.or?).should eq(3)
+    conditions.count(&.kind.and?).should eq(1)
+  end
+
+  it "keeps symbolic Boolean operators in ungrouped ternary arms" do
+    source = "a ? b&&c : b||c"
+    tree = expect_boolean_format(source, source)
+    root = tree.resolve(tree.root)
+    root.kind.ternary?.should be_true
+    tree.resolve(root.children[1]).kind.and?.should be_true
+    tree.resolve(root.children[2]).kind.or?.should be_true
+  end
+
+  it "normalizes Boolean expressions grouped inside ternary operands" do
+    source = <<-ADM
+      result = (a&&b) ? (b||c) : (c&&a)
+      keep = a&&b ? (b||c) : c||a
+      ADM
+    expected = <<-ADM
+      result = (a and b) ? (b or c) : (c and a)
+      keep = a&&b ? (b or c) : c||a
+      ADM
+    expect_boolean_format(source, expected)
+  end
+
   it "keeps Crystal and refused Adamas inputs byte-identical" do
     crystal = boolean_format_revision("true&&false")
     result = AdamasV2::AdamasBooleanFormatter.format(crystal, language_profile: AdamasV2::SourceLanguageProfile::Crystal)

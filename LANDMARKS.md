@@ -79,6 +79,10 @@ examples and four supplementary probes, including a renamed-local control.
 The readability guard retains symbolic operators exposed in command
 arguments. Grouped expressions and assignment values still normalize.
 The same focused suite passed 132 examples with the new boundary cases.
+The guard also retains symbols in all ungrouped ternary operands. A
+grouped operand still normalizes alongside protected operands in the
+same revision. The expanded focused suite passed 149 examples with
+Crystal 1.21.1.
 
 ## Explicit scalar type binders, 2026-11-29
 

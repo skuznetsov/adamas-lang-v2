@@ -46,7 +46,7 @@ module AdamasV2
       nodes = tree.nodes
       revision = tree.revision
       layout = SyntaxSourceLayout.new(revision, nodes, language_profile: tree.language_profile)
-      exposed = exposed_command_logic(tree, nodes)
+      exposed = exposed_logic(tree, nodes)
       edits = [] of Tuple(Int64, String)
       nodes.each do |node|
         next if exposed.includes?(node.ref)
@@ -77,9 +77,10 @@ module AdamasV2
       edits.sort_by!(&.first)
     end
 
-    private def self.exposed_command_logic(tree : SyntaxTree, nodes : Array(SyntaxNode)) : Set(NodeRef)
+    private def self.exposed_logic(tree : SyntaxTree, nodes : Array(SyntaxNode)) : Set(NodeRef)
       pending = [] of NodeRef
       nodes.each do |node|
+        pending.concat(node.children) if node.kind.ternary?
         case node.call_form
         when CallForm::ImplicitArguments
           pending.concat(node.children)
@@ -91,7 +92,7 @@ module AdamasV2
       end
 
       exposed = Set(NodeRef).new
-      # These forms leave their children exposed at the surrounding call site.
+      # These forms leave their children exposed to the surrounding expression.
       # Groups and independently delimited expressions end that exposure.
       while ref = pending.pop?
         node = tree.resolve(ref)
@@ -99,7 +100,7 @@ module AdamasV2
         when .and?, .or?
           exposed << ref
           pending.concat(node.children)
-        when .named_argument?, .call_argument_splat?, .block_argument?, .ternary?, .assign?, .op_assign?, .multi_assign?
+        when .named_argument?, .call_argument_splat?, .block_argument?, .assign?, .op_assign?, .multi_assign?
           pending.concat(node.children)
         end
       end
