@@ -1050,7 +1050,9 @@ independently of type checks.
 Refresh on changes to Boolean grammar, lexical token authority, parser
 payloads and ownership metadata, the protected expression boundaries,
 or the rewrite itself. Recheck the precedence table before admitting
-modifier `rescue` or a standalone word negation.
+modifier `rescue` or standalone word negation. The formatter spec
+requires `not a&&b` to parse as a bare `not` call with one conjunction
+argument and to keep the same bytes through formatting.
 
 ## Incremental correctness, then performance
 

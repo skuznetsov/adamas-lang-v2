@@ -108,6 +108,17 @@ describe AdamasV2::AdamasBooleanFormatter do
     end
   end
 
+  it "keeps a bare not call and its symbolic conjunction argument" do
+    source = "not a&&b"
+    tree = expect_boolean_format(source, source)
+    call = tree.resolve(tree.root)
+    call.kind.call?.should be_true
+    call.name.should eq("not")
+    call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    call.children.size.should eq(1)
+    tree.resolve(call.children.first).kind.and?.should be_true
+  end
+
   it "normalizes grouped arguments and assignment values" do
     source = "puts(a&&b)\nputs a&&(b||c)\ny = a&&b\n"
     expected = "puts(a and b)\nputs a&&(b or c)\ny = a and b\n"
