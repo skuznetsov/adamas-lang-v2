@@ -43,6 +43,7 @@ module AdamasV2
       @unit_parser : SingleUnitParserPort,
       @budget : CompileSessionBudget,
       @pinned_configuration : PinnedCrystalSourceEnvironment | PinnedProfileRefusal | Nil = nil,
+      @experimental_adamas : Bool = false,
     )
     end
 
@@ -87,11 +88,14 @@ module AdamasV2
       contains_pinned_sources = false
       closure_status = SourceClosureStatus::CapturedForLocalProfile
 
-      root_result = resolver.validate_root(root_path)
+      root_result = resolver.validate_root(root_path, experimental_adamas: @experimental_adamas)
       if root_target = root_result.as?(LocalRequireTarget)
         root_path = root_target.canonical_absolute_path
         root_key = context.key_for(root_path)
-        outcome = capture.capture_local(root_path, root_key, 0_u64, root_key, nil, nil, root: true)
+        outcome = capture.capture_local(
+          root_path, root_key, 0_u64, root_key, nil, nil,
+          root: true, language_profile: root_target.language_profile
+        )
         closure_status = absorb_outcome(closure_status, outcome, diagnostics)
         if outcome.complete?
           root_unit = outcome.captured.not_nil!
@@ -207,7 +211,9 @@ module AdamasV2
             closure_status
           )
         else
-          case resolution = resolver.resolve(frame.unit.canonical_absolute_path, discovered.literal)
+          case resolution = resolver.resolve(
+            frame.unit.canonical_absolute_path, discovered.literal, consumer_profile: frame.unit.language_profile
+          )
           when LocalRequirePathFailure
             if resolution.resolution.unknown_external_dependency? && pinned_environment
               contains_pinned_sources = true

@@ -1,11 +1,11 @@
 # Adamas Language Evolution Frontier SDD
 
-**Status.** G1 is implemented at the internal scalar applicability boundary.
-The Adamas source features here are proposals from the November 28, 2026
-discussion and design reviews. Each implementation slice needs separate
-evidence. The current capability inventory is in [FEATURES.md](../FEATURES.md). The
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
-provides the entry points, stage dependencies, and executable falsifiers.
+**Status.** P1 selects the source profile per unit. G1 is implemented at the
+internal scalar applicability boundary. The proposed syntax and semantics
+come from the November 28, 2026 discussion and design reviews. Each slice
+needs separate evidence. See the [current capability inventory](../FEATURES.md)
+and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
+for entry points, stage dependencies, and executable falsifiers.
 
 ## Language profile and compatibility
 
@@ -21,12 +21,17 @@ plain reference program. Compare its result, chosen calls, observable
 evaluation order, and cleanup where applicable. Pair the positive with a
 nearby invalid program that has an actionable source diagnostic.
 
-The base profile targets pinned Crystal 1.21.1. A proposed experimental
-profile admits Adamas forms for `.adm` source through explicit opt-in. Share
-parser productions and downstream representations wherever the contracts
-agree. Admit familiar Crystal spellings in `.adm` when they have one
-unambiguous meaning. Keep pinned stdlib sources on the base profile.
-The initial coexistence slice selects the profile in each captured source unit.
+The base profile targets pinned Crystal 1.21.1. P1 selects the experimental
+profile for an isolated local `.adm` root with `--experimental-adamas`.
+The captured unit and its parse carry that profile alongside the exact
+source revision and syntax arena. Local `.cr` units and authenticated pinned
+dependencies use the base profile. The compiler refuses mixed local requires
+at this boundary. The base candidate wire rejects experimental parses.
+
+P1 shares the existing grammar between the profiles. Future Adamas forms
+should share parser productions and downstream representations wherever
+their contracts agree. Admit familiar Crystal spellings in `.adm` when
+they have one unambiguous meaning.
 
 Freeze an extension-off differential corpus before changing shared grammar
 or semantic rules. Compare acceptance, tree shape, diagnostics, and executable

@@ -95,8 +95,16 @@ module AdamasV2
     getter status : ParseStatus
     getter issue : ParseIssue?
     getter tree : SyntaxTree?
+    getter language_profile : SourceLanguageProfile
 
-    def initialize(@revision : SourceRevision, @status : ParseStatus, @issue : ParseIssue?, @tree : SyntaxTree?)
+    def initialize(
+      @revision : SourceRevision,
+      @status : ParseStatus,
+      @issue : ParseIssue?,
+      @tree : SyntaxTree?,
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    )
       if @status.complete? != !@tree.nil?
         raise ArgumentError.new("only a complete parse result may expose a syntax tree")
       end
@@ -106,6 +114,9 @@ module AdamasV2
       if syntax_tree = @tree
         unless syntax_tree.revision.id == @revision.id
           raise ArgumentError.new("parse result and syntax tree revisions must match")
+        end
+        unless syntax_tree.language_profile == @language_profile
+          raise ArgumentError.new("parse result and syntax tree language profiles must match")
         end
       end
       if parse_issue = @issue
@@ -366,8 +377,8 @@ module AdamasV2
       node.kind.array_literal?
     end
 
-    def finish(root : NodeRef) : SyntaxTree
-      SyntaxTree.new(@revision, @arena_id, root, @nodes)
+    def finish(root : NodeRef, *, language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal) : SyntaxTree
+      SyntaxTree.new(@revision, @arena_id, root, @nodes, language_profile: language_profile)
     end
 
     private def fail_budget(code : ParseIssueCode, message : String, span : SourceSpan) : NoReturn

@@ -113,10 +113,11 @@ describe AdamasV2::CompileCommand do
     options.target.should eq("aarch64-apple-darwin25.6.0")
     options.mode.should eq("release")
     options.pinned_profile.should be_nil
+    options.experimental_adamas.should be_false
     probe.calls.should eq(1)
   end
 
-  it "forwards an explicit complete pinned-profile path tuple" do
+  it "accepts the experimental switch alongside a complete pinned-profile path tuple" do
     snapshot = product_cli_test_snapshot("pinned-profile-options")
     probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
       snapshot,
@@ -131,7 +132,7 @@ describe AdamasV2::CompileCommand do
     stderr = IO::Memory.new
 
     exit_code = product_cli_command(probe).run(
-      product_cli_valid_arguments + profile_arguments,
+      ["--experimental-adamas"] + product_cli_valid_arguments + profile_arguments,
       stdout,
       stderr
     )
@@ -140,6 +141,7 @@ describe AdamasV2::CompileCommand do
     stderr.to_s.should eq("")
     JSON.parse(stdout.to_s)["status"].as_s.should eq("compiled")
     options = probe.last_options.not_nil!
+    options.experimental_adamas.should be_true
     profile = options.pinned_profile.not_nil!
     profile.authority_path.should eq("/private/tmp/source-authority-v1.json")
     profile.pin_src_root.should eq("/private/tmp/crystal/src")
@@ -215,6 +217,8 @@ describe AdamasV2::CompileCommand do
     cases = [
       ["--unknown"],
       ["positional.cr"],
+      valid + ["--experimental-adamas", "--experimental-adamas"],
+      valid + ["--experimental-adamas", "true"],
       duplicate,
       invalid_mode,
       source_help_value,

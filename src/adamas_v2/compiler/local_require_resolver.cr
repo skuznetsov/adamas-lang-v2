@@ -1,8 +1,9 @@
 module AdamasV2
   class LocalRequireTarget
     getter canonical_absolute_path : String
+    getter language_profile : SourceLanguageProfile
 
-    def initialize(path : String)
+    def initialize(path : String, @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal)
       @canonical_absolute_path = String.new(path.to_slice)
     end
   end
@@ -24,7 +25,12 @@ module AdamasV2
     def initialize(@context : SourceProviderContext)
     end
 
-    def resolve(consumer_path : String, literal : String) : LocalRequirePathResult
+    def resolve(
+      consumer_path : String,
+      literal : String,
+      *,
+      consumer_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    ) : LocalRequirePathResult
       # Reject malformed bytes before Path/File APIs can interpret or pass
       # them to the operating system.
       return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) if consumer_path.includes?('\0')
@@ -41,6 +47,10 @@ module AdamasV2
                  return LocalRequirePathFailure.new(LocalRequireResolution::UnknownExternalDependency)
                end
 
+      # An experimental root can capture pinned Crystal sources. Local
+      # cross-profile requires need an independently admitted interface.
+      return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) if consumer_profile.experimental_adamas?
+
       rest = literal.byte_slice(prefix.bytesize, literal.bytesize - prefix.bytesize)
       segments = rest.split('/')
       unless !segments.empty? && segments.all? { |segment| valid_segment?(segment) }
@@ -52,13 +62,13 @@ module AdamasV2
       validate_source_path(candidate)
     end
 
-    # The selected root follows the same canonical, confined, nonsymlink .cr
-    # rule as a resolved local target.
-    def validate_root(path : String) : LocalRequirePathResult
-      return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) if path.includes?('\0')
-      return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) unless Path.new(path).absolute?
-      return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) unless Path.new(path).normalize.to_s == path
-      validate_source_path(path)
+    # The isolated root is the only local selection that can opt in.
+    def validate_root(path : String, *, experimental_adamas : Bool = false) : LocalRequirePathResult
+      profile = SourceLanguageProfile::Crystal
+      if experimental_adamas && SourceLanguageProfile::ExperimentalAdamas.accepts_path?(path)
+        profile = SourceLanguageProfile::ExperimentalAdamas
+      end
+      validate_source_path(path, profile)
     end
 
     private def valid_segment?(segment : String) : Bool
@@ -71,10 +81,13 @@ module AdamasV2
       end
     end
 
-    private def validate_source_path(path : String) : LocalRequirePathResult
+    private def validate_source_path(
+      path : String,
+      profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    ) : LocalRequirePathResult
       return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath) if path.includes?('\0')
       path_value = Path.new(path)
-      unless path_value.absolute? && path_value.normalize.to_s == path && path.ends_with?(".cr") && within_root?(path_value)
+      unless path_value.absolute? && path_value.normalize.to_s == path && profile.accepts_path?(path) && within_root?(path_value)
         return LocalRequirePathFailure.new(LocalRequireResolution::UnsupportedPath)
       end
 
@@ -111,7 +124,7 @@ module AdamasV2
         return LocalRequirePathFailure.new(LocalRequireResolution::CaptureFailure)
       end
 
-      LocalRequireTarget.new(path)
+      LocalRequireTarget.new(path, profile)
     end
 
     private def within_root?(path : Path) : Bool

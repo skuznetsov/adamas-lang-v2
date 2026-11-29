@@ -148,6 +148,14 @@ describe "candidate schema v5 bridge envelope" do
     ).serialize(result)
     v5_identity = candidate_v5_bridge_identity(CandidateSourceClosureTree::CandidateSchemaIdentity::V5_ID)
     v5 = CandidateSourceClosureTree::MemberSerializer.new(v5_identity, member, revision).serialize(result)
+    experimental = AdamasV2::Parser.new(
+      revision, language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    ).parse
+    [v4_identity, v5_identity].each do |identity|
+      expect_raises(CandidateSourceClosureTree::ProjectionRejected, "candidate source-closure wire requires the Crystal source profile") do
+        CandidateSourceClosureTree::MemberSerializer.new(identity, member, revision).serialize(experimental)
+      end
+    end
     String.new(explicit_v4.bytes).should eq(String.new(v4.bytes))
     v4.parse_status.should eq("Complete")
     v4.projection_status.should eq("Complete")

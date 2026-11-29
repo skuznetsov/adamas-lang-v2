@@ -85,8 +85,12 @@ module AdamasV2
       range : SourceSpan?,
       *,
       root : Bool,
+      language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     ) : CompileSessionUnitCaptureOutcome
-      capture(path, key, nil, ordinal, diagnostic_unit, diagnostic_revision, range, root: root)
+      capture(
+        path, key, nil, ordinal, diagnostic_unit, diagnostic_revision, range,
+        root: root, language_profile: language_profile
+      )
     end
 
     def capture_pinned(
@@ -159,6 +163,7 @@ module AdamasV2
       range : SourceSpan?,
       *,
       root : Bool,
+      language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     ) : CompileSessionUnitCaptureOutcome
       remaining = remaining_aggregate_bytes
       unless remaining
@@ -236,6 +241,9 @@ module AdamasV2
         return capture_ownership_outcome(captured, diagnostic_unit, diagnostic_revision, range, root: root, pinned: !!selection)
       end
 
+      unless language_profile.crystal?
+        captured = CapturedUnit.new(expected_path, captured.revision, ordinal, language_profile: language_profile)
+      end
       @units[captured.key] = captured
       @captured_order << captured
       @aggregate_bytes += captured.byte_count
@@ -245,7 +253,7 @@ module AdamasV2
         @pinned_origins[captured.key] = selected.origin_root_id
       end
 
-      parse_result = @unit_parser.parse(captured.revision, @budget.parse_budget)
+      parse_result = @unit_parser.parse_unit(captured, @budget.parse_budget)
       unless owned_parse?(parse_result, captured)
         return CompileSessionUnitCaptureOutcome.new(
           captured,
@@ -256,7 +264,7 @@ module AdamasV2
           CompileDiagnostic.new(
             CompileDiagnosticPhase::Parse,
             CompileDiagnosticCode::ParserOwnershipMismatch,
-            "parser returned a result owned by a different source revision",
+            "parser returned a result for a different source revision or language profile",
             captured.key,
             captured.revision
           )
@@ -397,6 +405,7 @@ module AdamasV2
 
     private def owned_capture?(captured : CapturedUnit, path : String, ordinal : UInt64, limit : Int64) : Bool
       return false unless captured.canonical_absolute_path == path && captured.discovery_ordinal == ordinal
+      return false unless captured.language_profile.crystal?
       return false if captured.byte_count < 0 || captured.byte_count > limit
       bytes = captured.revision.bytes
       captured.revision.byte_size == captured.byte_count && bytes.size.to_i64 == captured.byte_count &&
@@ -404,7 +413,13 @@ module AdamasV2
     end
 
     private def owned_parse?(result : ParseResult, captured : CapturedUnit) : Bool
-      result.revision.id == captured.revision.id && result.revision.unit == captured.key
+      return false unless result.class == ParseResult && result.revision.same?(captured.revision) &&
+                          result.language_profile == captured.language_profile
+      if tree = result.tree
+        return false unless tree.class == SyntaxTree && tree.revision.same?(captured.revision) &&
+                            tree.language_profile == captured.language_profile
+      end
+      true
     end
 
     private def capture_closure_status(code : SourceCaptureFailureCode) : SourceClosureStatus

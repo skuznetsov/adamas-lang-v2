@@ -259,11 +259,14 @@ module AdamasV2
     getter key : SourceUnitKey
     getter byte_count : Int64
     getter content_sha256 : String
+    getter language_profile : SourceLanguageProfile
 
     def initialize(
       canonical_absolute_path : String,
       @revision : SourceRevision,
       @discovery_ordinal : UInt64,
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
       @canonical_absolute_path = String.new(canonical_absolute_path.to_slice)
       @key = @revision.unit
@@ -363,5 +366,11 @@ module AdamasV2
 
   abstract class SingleUnitParserPort
     abstract def parse(revision : SourceRevision, budget : ParseBudget) : ParseResult
+
+    # Revision-only ports produce Crystal results. Capture checks the profile
+    # before publishing the parse or discovering requires from its tree.
+    def parse_unit(unit : CapturedUnit, budget : ParseBudget) : ParseResult
+      parse(unit.revision, budget)
+    end
   end
 end

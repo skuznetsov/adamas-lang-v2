@@ -4,6 +4,7 @@ module AdamasV2
 end
 
 require "./adamas_v2/frontend/source_revision"
+require "./adamas_v2/frontend/source_language_profile"
 require "./adamas_v2/frontend/source_span"
 require "./adamas_v2/frontend/node_ref"
 require "./adamas_v2/frontend/raw_byte_range"

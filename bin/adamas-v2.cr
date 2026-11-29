@@ -19,6 +19,7 @@ module AdamasV2
       source_provider: source_provider,
       unit_parser: FrontendSingleUnitParserPort.new,
       pinned_configuration: pinned_configuration,
+      experimental_adamas: options.experimental_adamas,
       budget: CompileSessionBudget.new(
         max_units: 8,
         max_require_edges: 16,

@@ -11,6 +11,7 @@ module AdamasV2
     getter target : String
     getter mode : String
     getter pinned_profile : PinnedCrystalProfilePaths?
+    getter experimental_adamas : Bool
 
     def initialize(
       @project_root : String,
@@ -20,6 +21,7 @@ module AdamasV2
       @target : String,
       @mode : String,
       @pinned_profile : PinnedCrystalProfilePaths? = nil,
+      @experimental_adamas : Bool = false,
     )
     end
   end
@@ -54,7 +56,7 @@ module AdamasV2
     }
 
     HELP = <<-TEXT
-    Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
+    Usage: adamas-v2 --project-root DIR --source FILE --output-dir DIR --toolchain-manifest FILE --target TRIPLE [--mode debug|release] [--experimental-adamas] [--pinned-crystal-authority FILE --pinned-crystal-src-root DIR --pinned-crystal-lib-root DIR]
     TEXT
 
     @compile : Proc(CompileCommandOptions, ProductCompileResult)
@@ -98,10 +100,18 @@ module AdamasV2
     private def parse_options(arguments : Array(String)) : CompileCommandOptions?
       values = {} of Symbol => String
       seen = Set(Symbol).new
+      experimental_adamas = false
       index = 0
 
       while index < arguments.size
         option = arguments[index]
+        if option == "--experimental-adamas"
+          return nil if experimental_adamas
+          experimental_adamas = true
+          index += 1
+          next
+        end
+
         key = OPTIONS[option]?
         return nil unless key
         return nil if seen.includes?(key)
@@ -139,7 +149,8 @@ module AdamasV2
         values[:toolchain_manifest],
         values[:target],
         mode,
-        pinned_profile
+        pinned_profile,
+        experimental_adamas,
       )
     end
 

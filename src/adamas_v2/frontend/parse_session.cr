@@ -4,6 +4,7 @@ module AdamasV2
   private class ParseSession
     getter revision : SourceRevision
     getter budget : ParseBudget
+    getter language_profile : SourceLanguageProfile
 
     @cursor : TokenCursor
     @arena : SyntaxArenaBuilder
@@ -30,7 +31,11 @@ module AdamasV2
     @loop_transfer_case_arm_authorized : Array(Bool)
     @is_a_predicate_shape_validator : IsAPredicateShapeValidator?
 
-    def initialize(@revision : SourceRevision, @budget : ParseBudget)
+    def initialize(
+      @revision : SourceRevision,
+      @budget : ParseBudget,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    )
       @cursor = TokenCursor.new(@revision)
       @arena = SyntaxArenaBuilder.new(@revision, @budget)
       @bindings = {} of String => ParseBindingState
@@ -758,7 +763,7 @@ module AdamasV2
       if offender = ClassVariableOpAssignmentOwnershipValidator.first_unadmitted_for_parser(nodes, @source_layout)
         unsupported(offender.span, ClassVariableOpAssignmentOwnershipValidator::FAILURE_MESSAGE)
       end
-      @arena.finish(root)
+      @arena.finish(root, language_profile: @language_profile)
     end
 
     def source_span(start_byte : Int64, end_byte : Int64) : SourceSpan

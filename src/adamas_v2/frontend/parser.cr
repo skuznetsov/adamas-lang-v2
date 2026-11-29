@@ -5,7 +5,12 @@ module AdamasV2
     @revision : SourceRevision
     @budget : ParseBudget
 
-    def initialize(@revision : SourceRevision, @budget : ParseBudget = ParseBudget.new)
+    def initialize(
+      @revision : SourceRevision,
+      @budget : ParseBudget = ParseBudget.new,
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    )
     end
 
     def parse : ParseResult
@@ -25,11 +30,11 @@ module AdamasV2
           end
         end
 
-        session = ParseSession.new(@revision, @budget)
+        session = ParseSession.new(@revision, @budget, @language_profile)
         tree = ParserRun.new(session).parse
-        ParseResult.new(@revision, ParseStatus::Complete, nil, tree)
+        ParseResult.new(@revision, ParseStatus::Complete, nil, tree, language_profile: @language_profile)
       rescue abort : ParserAbort
-        ParseResult.new(@revision, abort.status, abort.issue, nil)
+        ParseResult.new(@revision, abort.status, abort.issue, nil, language_profile: @language_profile)
       end
     end
   end

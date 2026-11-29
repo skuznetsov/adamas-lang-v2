@@ -116,6 +116,7 @@ module CandidateSourceClosureTree
 
     def serialize(result : AdamasV2::ParseResult) : SerializedMember
       raise ProjectionRejected.new("parser result is bound to another source revision") unless result.revision.same?(@revision)
+      raise ProjectionRejected.new("candidate source-closure wire requires the Crystal source profile") unless result.language_profile.crystal?
       if result.status.complete?
         tree = result.tree || raise ProjectionRejected.new("Complete parse omitted its syntax tree")
         raise ProjectionRejected.new("Complete parse unexpectedly retained an issue") if result.issue

@@ -80,8 +80,6 @@ module AdamasV2
 
       root_workspace = root.workspace_id
       root_resolution = root.resolution_root_id
-      return rejected("InvalidRootKey", "root unit key does not use the admitted absolute-path URI shape") unless valid_local_key?(root)
-
       total_bytes = 0_i64
       total_nodes = 0_i64
       units.each do |key, captured|
@@ -91,7 +89,15 @@ module AdamasV2
         revision = captured.revision
         return rejected("RevisionUnitMismatch", "source revision unit differs from its map key") unless revision.unit == key
         return rejected("ProjectIdentityMismatch", "unit keys do not share root workspace and resolution identities") unless key.workspace_id == root_workspace && key.resolution_root_id == root_resolution
-        return rejected("UnitPathMismatch", "captured path does not equal the source key URI") unless captured.canonical_absolute_path == key.uri && valid_local_key?(key)
+        profile = captured.language_profile
+        valid_key = valid_local_key?(key, profile)
+        if key == root && !valid_key
+          return rejected("InvalidRootKey", "root unit key does not use the admitted absolute-path URI shape")
+        end
+        return rejected("UnitPathMismatch", "captured path does not equal the admitted source key URI") unless captured.canonical_absolute_path == key.uri && valid_key
+        if profile.experimental_adamas? && (key != root || unit_count != 1 || edge_count != 0)
+          return rejected("UnsupportedProfile", "the experimental Adamas source profile requires an isolated local root")
+        end
 
         byte_size = revision.byte_size
         return rejected("CapturedByteCountMismatch", "captured byte count differs from source revision") unless captured.byte_count == byte_size
@@ -103,6 +109,7 @@ module AdamasV2
         result = parses[key]
         return rejected("UnsupportedParseResultClass", "parse result must have the exact supported concrete class") unless result.class == ParseResult
         return rejected("ParseRevisionMismatch", "parse result revision differs from captured unit revision") unless result.revision.class == SourceRevision && result.revision.id == revision.id
+        return rejected("ParseProfileMismatch", "parse result language profile differs from the captured unit") unless result.language_profile == profile
         return unavailable(ProjectNominalUnavailableReason::NotReady, "a captured unit parse is not complete") unless result.status.complete?
         tree = result.tree
         return rejected("MissingParseTree", "complete parse result has no syntax tree") unless tree
@@ -244,10 +251,10 @@ module AdamasV2
       ProjectNominalGraphValid.new(order, observed_edge_order.size.to_i64)
     end
 
-    private def self.valid_local_key?(key : SourceUnitKey) : Bool
+    private def self.valid_local_key?(key : SourceUnitKey, profile : SourceLanguageProfile) : Bool
       return false if key.uri.includes?('\0') || key.workspace_id.empty? || key.resolution_root_id.empty?
       path = Path.new(key.uri)
-      path.absolute? && path.normalize.to_s == key.uri && key.uri.ends_with?(".cr")
+      path.absolute? && path.normalize.to_s == key.uri && profile.accepts_path?(key.uri)
     end
 
     private def self.expected_local_target(consumer_path : String, literal : String) : String?

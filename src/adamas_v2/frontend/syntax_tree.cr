@@ -8,6 +8,7 @@ module AdamasV2
     getter revision : SourceRevision
     getter arena_id : ArenaId
     getter root : NodeRef
+    getter language_profile : SourceLanguageProfile
 
     @nodes : Array(SyntaxNode)
     @if_chain_members : Set(NodeRef)
@@ -15,7 +16,14 @@ module AdamasV2
     @proc_if_consumer_members : Set(NodeRef)
     @named_call_argument_members : Set(NodeRef)
 
-    def initialize(@revision : SourceRevision, @arena_id : ArenaId, @root : NodeRef, nodes : Array(SyntaxNode))
+    def initialize(
+      @revision : SourceRevision,
+      @arena_id : ArenaId,
+      @root : NodeRef,
+      nodes : Array(SyntaxNode),
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+    )
       @nodes = nodes.dup
       @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes).validate!
     end

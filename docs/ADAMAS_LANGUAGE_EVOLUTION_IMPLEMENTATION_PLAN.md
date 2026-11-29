@@ -1,7 +1,7 @@
 # Adamas Language Evolution Implementation Plan
 
-**Status.** G1 has an internal scalar implementation. The other language
-slices remain proposed. Each slice advances a narrow boundary of the
+**Status.** P1 admits an opt-in `.adm` root. G1 has an internal scalar
+implementation. Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
 The Crystal compatibility and bootstrap ladder remains the active baseline.
@@ -11,7 +11,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
 | Simplified generics | G1 handles typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
-| English syntax with Crystal coexistence | P1 qualifies opt-in and isolation. | P2 proves scalar `in` end to end. P3 proves base selector semantics before its Adamas forms. |
+| English syntax with Crystal coexistence | P1 selects the profile per captured unit. | P2 proves scalar `in` end to end. P3 proves base selector semantics before its Adamas forms. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
 | Systems programming | Keep the hosted C ABI witness defined. | The ARM64 kernel work resumes separately from its parked worktree. |
@@ -88,7 +88,7 @@ reversible slice.
 ### P1. Select the profile per source unit
 
 Start with an isolated local `.adm` root and a scalar program shared with
-Crystal. Carry the explicit opt-in from
+Crystal. Carry `--experimental-adamas` from
 [CLI options](../src/adamas_v2/cli/compile_command.cr) through the
 [driver](../bin/adamas-v2.cr) and
 [compile session capture](../src/adamas_v2/compiler/compile_session_unit_capture.cr)
@@ -106,14 +106,45 @@ covers option construction, unit capture, and pinned resolution. Exercise
 those paths plus candidate validators before any change to shared
 serialization.
 
-New `spec/frontend/adamas_source_profile_spec.cr` with the existing
+The [profile specs](../spec/frontend/adamas_source_profile_spec.cr), existing
 [CLI](../spec/cli/compile_command_spec.cr) and
-[parser-port](../spec/frontend/compile_session_parser_port_spec.cr) specs.
-RED is a missing distinct experimental route with flag on and off. The
-positive parses and compiles one scalar program through that route.
-Repeat on a `.cr` unit and a pinned dependency with opt-in set, and use same
-basename across profiles. Expect base grammar, pinned selection and
-source ownership on those paths. Extension leakage stops P2 and G2.
+[parser-port](../spec/frontend/compile_session_parser_port_spec.cr) specs
+exercise same-basename sources, exact revision and arena ownership, pinned
+selection, and profile mismatch refusals. The [candidate wire spec](../spec/frontend/candidate_schema_v5_bridge_spec.cr)
+checks refusal before V4/V5 serialization. Extension leakage stops P2 and G2.
+
+Build `bin/adamas-v2.cr` with the pinned Crystal and put `40 + 2` in both
+`main.adm` and `main.cr` under the same project root. Run the CLI with a
+fresh output directory for each case.
+
+```sh
+"$adamas" --project-root "$project" --source main.adm --experimental-adamas \
+  --output-dir "$out" --toolchain-manifest "$manifest" --target aarch64-apple-darwin25.6.0
+```
+
+Expect `main.adm` with opt-in and `main.cr` in both modes to emit the same
+LLVM IR with checked addition and run with exit status 0. Expect `main.adm`
+with opt-in off to return `UnsupportedRequire` and publish no output.
+
+The actual CLI produced that result in all four cases. The three native
+builds used a temporary manifest copy with the observed `/usr/bin/ld` shim
+hash. The tracked manifest returned `ToolchainMismatch` on this host. The
+resolved linker and other manifest bindings were verified against their
+tracked values during the native run.
+
+The frontend, compiler, CLI, nominal index, and native source bridge
+specs passed 4,226 examples. The unfiltered run with
+`python3 scripts/test.py --crystal "$pin" --temp-root "$scratch"` ran 4,905
+examples. Its 72 failures and 39 errors name the same 111 native examples
+as the unfiltered pre-P1 run at `035dc73` on this host.
+
+The pinned [whole-AST runner](../scripts/run_whole_ast_differential.py)
+produced byte-identical candidate records and identical comparisons for all
+385 cases against the pre-P1 revision `035dc73`. This includes the two
+existing unsupported gaps against Crystal.
+
+Refresh the checks when source admission, parse ownership, the wire guard,
+the Crystal pin, or the native target and linker identity changes.
 
 ### Mixed-profile imports after P1
 
