@@ -469,6 +469,7 @@ module AdamasV2
         return nil unless segment
         inline_refs << segment.not_nil!.ref
       end
+      # Every native scalar binder must occupy a whole parameter restriction.
       return nil unless inline_refs == formal_refs
 
       names = formal_refs.map do |ref|

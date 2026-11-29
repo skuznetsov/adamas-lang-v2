@@ -36,8 +36,13 @@ module AdamasV2
         if node.kind.membership? && !@language_profile.experimental_adamas?
           raise ArgumentError.new("Membership requires the experimental Adamas source profile")
         end
-        if CallableTypeFormals.inline_binder?(node) && !@language_profile.experimental_adamas?
-          raise ArgumentError.new("explicit type binders require the experimental Adamas source profile")
+        unless @language_profile.experimental_adamas?
+          if CallableTypeFormals.inline_binder?(node) || AdamasGenericHeader.type_binder?(node)
+            raise ArgumentError.new("explicit type binders require the experimental Adamas source profile")
+          end
+          if AdamasGenericHeader.of_application?(node)
+            raise ArgumentError.new("'of' type applications require the experimental Adamas source profile")
+          end
         end
         node.name_span.try(&.validate_for!(@revision))
         node.end_span.try(&.validate_for!(@revision))
@@ -160,9 +165,11 @@ module AdamasV2
       validate_block_argument_ownership!(parent_index)
       validate_call_argument_splat_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
-      if @language_profile.experimental_adamas?
-        AdamasTypeBinderOwnership.new(@root, @nodes).validate!(parent_index)
-      end
+      adamas_callback_refs = if @language_profile.experimental_adamas?
+                               AdamasTypeBinderOwnership.new(@root, @nodes).validate!(parent_index)
+                             else
+                               Set(NodeRef).new
+                             end
       validate_method_splat_ownership!(parent_index)
       validate_method_signature_body_separators!
       MacroExpressionOwnershipValidator.new(@layout, @nodes).validate_ownership!(parent_index)
@@ -218,7 +225,8 @@ module AdamasV2
         @nodes,
         @layout,
         authorized_ffi_type_refs,
-        aggregate_type_refs
+        aggregate_type_refs,
+        adamas_callback_refs
       ).validate_ownership!(parent_index)
       call_block_owner = CallBlockOwnerValidator.new(
         @revision,

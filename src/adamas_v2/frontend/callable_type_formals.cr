@@ -12,11 +12,18 @@ module AdamasV2
         return list.children
       end
 
-      signature.children.compact_map do |ref|
+      refs = [] of NodeRef
+      return refs unless tree.language_profile.experimental_adamas?
+      signature.children.each do |ref|
         parameter = tree.resolve(ref)
-        next unless inline_binder?(parameter)
-        tree.resolve(parameter.children.first).children.first
+        next unless parameter.kind.method_parameter? && (restriction = parameter.children.first?)
+        uses = AdamasGenericHeader.input_uses(tree.resolve(restriction), inline_binder?(parameter)) do |type_ref|
+          tree.resolve(type_ref)
+        end
+        next unless uses
+        uses.each { |segment, binder| refs << segment.ref if binder }
       end
+      refs
     end
 
     def self.bare_name(tree : SyntaxTree, type : SyntaxNode) : String?

@@ -71,7 +71,7 @@ module AdamasV2
       @policy : DefinitionParameterPolicy = DefinitionParameterPolicy::Method,
       @default_expression_context : ExpressionParseContext? = nil,
       *,
-      @adamas_scalar_binders : Bool = false,
+      @adamas_binders : Bool = false,
     )
       @names = Set(String).new
       @external_names = Set(String).new
@@ -393,7 +393,7 @@ module AdamasV2
     private def parse_parameter_type(colon : ParseToken) : Tuple(NodeRef, ParseToken?)
       skip_signature_trivia
       binder = nil
-      if @adamas_scalar_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
+      if @adamas_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
         binder = token
         unless horizontal_gap_only?(colon.span.end_byte, binder.span.start_byte)
           @session.reject(binder.span, ParseIssueCode::UnexpectedToken, "type binder must follow ':' on the same line")
@@ -405,7 +405,12 @@ module AdamasV2
           @session.reject(name.try(&.span) || binder.span, ParseIssueCode::UnexpectedToken, "expected a constant identifier after 'type'")
         end
       end
-      {@expressions.parse_type("method parameter", StatementContext::MethodBody), binder}
+      restriction = if @adamas_binders
+                      @expressions.parse_adamas_definition_input
+                    else
+                      @expressions.parse_type("method parameter", StatementContext::MethodBody)
+                    end
+      {restriction, binder}
     end
 
     private def parse_default_value(

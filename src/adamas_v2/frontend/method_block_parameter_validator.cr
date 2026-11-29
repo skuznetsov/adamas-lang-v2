@@ -186,6 +186,7 @@ module AdamasV2
       @layout : SyntaxSourceLayout,
       @authorized_ffi_type_refs : Set(NodeRef) = Set(NodeRef).new,
       @authorized_lib_aggregate_type_refs : Set(NodeRef) = Set(NodeRef).new,
+      @adamas_callback_refs : Set(NodeRef) = Set(NodeRef).new,
     )
     end
 
@@ -217,7 +218,7 @@ module AdamasV2
             end
             next
           end
-          next if @authorized_ffi_type_refs.includes?(node.ref)
+          next if @authorized_ffi_type_refs.includes?(node.ref) || @adamas_callback_refs.includes?(node.ref)
           unless parent_index_for_node && parent_index_for_node >= 0 &&
                  (valid_method_block_proc_type_parent?(node, parent_index_for_node) ||
                  valid_type_alias_proc_type_parent?(node, parent_index_for_node) ||

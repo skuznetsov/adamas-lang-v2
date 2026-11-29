@@ -5,10 +5,10 @@
 shared single-selector predicate, the experimental all-of list, and
 experimental `and` and `or`.
 These forms compose with bounded closed-union flow in HIR. G1 implements
-internal scalar applicability. The first G2 slice exposes explicit scalar
-type binders in the experimental profile. The remaining proposals come
-from the November 28, 2026 discussion and design
-reviews. Each slice needs separate evidence. See the
+internal scalar applicability. G2 exposes explicit type binders in the
+experimental profile, with scalar execution and source-owned Array and
+callback restrictions. The remaining proposals come from the November 28,
+2026 discussion and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 for entry points, stage dependencies, and executable falsifiers.
@@ -386,8 +386,10 @@ uses that matcher for `def identity(value: type T) -> T` in an opted-in
 `.adm` root. The first slice binds the formals from positional
 `Int32` and `Bool` arguments. A demanded body must return a parameter
 of the declared result formal. The graph reuses a specialization for
-repeated calls with the same checked types. Nested type applications and
-callback binders are the next G2 cases.
+repeated calls with the same checked types. The source profile also
+admits `Array of type Item`, `Array(Item)`, and `Item -> type Result`
+in explicit input restrictions. Those declarations retain their ordered
+formal handles. G3 and G4 cover their call semantics.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use

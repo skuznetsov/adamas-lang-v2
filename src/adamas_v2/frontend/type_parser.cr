@@ -40,6 +40,26 @@ module AdamasV2
       end
     end
 
+    def parse_adamas_input(description : String, context : StatementContext, expression_context : ExpressionParseContext) : NodeRef
+      with_typeof_context(context, expression_context) do
+        @session.with_scan_decision(LexScanDecision::TypeSyntax) do
+          input = parse_scoped(description, adamas_input: true)
+          arrow = @session.current_token
+          if arrow && arrow.kind.proc_arrow?
+            @session.consume_item
+            output = parse_scoped("callback result", adamas_input: true)
+            unless horizontal_gap_fills?(@session.span_for(input).end_byte, arrow.span.start_byte) &&
+                   horizontal_gap_fills?(arrow.span.end_byte, @session.span_for(output).start_byte)
+              @session.reject(arrow.span, ParseIssueCode::UnexpectedToken, "callback types must keep both sides of '->' on the same line")
+            end
+            @bare_proc_types.build([input], arrow, output)
+          else
+            input
+          end
+        end
+      end
+    end
+
     # TypeAlias RHSs share the ordinary recursive type atoms and the common
     # BareProcType grammar. The alias owner is validated separately; this
     # entry admits direct bare or parenthesized arrow ProcTypes with
@@ -188,6 +208,7 @@ module AdamasV2
       allow_expression_or : Bool = false,
       is_a_parenthesized : Bool? = nil,
       proc_type_policy : ProcTypePolicy? = nil,
+      adamas_input : Bool = false,
     ) : NodeRef
       skip_scoped_type_trivia(is_a_parenthesized)
       if proc_type_policy && proc_type_policy.allow_bare_proc
@@ -206,16 +227,16 @@ module AdamasV2
                       return first_ref if is_proc_type
                       apply_type_suffixes(first_ref)
                     else
-                      parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                      parse_suffixed(description, is_a_parenthesized, proc_type_policy, adamas_input: adamas_input)
                     end
                   else
-                    parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                    parse_suffixed(description, is_a_parenthesized, proc_type_policy, adamas_input: adamas_input)
                   end
                 else
-                  parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                  parse_suffixed(description, is_a_parenthesized, proc_type_policy, adamas_input: adamas_input)
                 end
               else
-                parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+                parse_suffixed(description, is_a_parenthesized, proc_type_policy, adamas_input: adamas_input)
               end
       arms = [first]
 
@@ -226,7 +247,7 @@ module AdamasV2
 
         @session.consume_item
         skip_union_continuation_trivia(is_a_parenthesized)
-        arms << parse_suffixed(description, is_a_parenthesized, proc_type_policy)
+        arms << parse_suffixed(description, is_a_parenthesized, proc_type_policy, adamas_input: adamas_input)
       end
 
       if suffix = @session.current_token
@@ -411,8 +432,10 @@ module AdamasV2
       description : String,
       is_a_parenthesized : Bool? = nil,
       proc_type_policy : ProcTypePolicy? = nil,
+      *,
+      adamas_input : Bool = false,
     ) : NodeRef
-      apply_type_suffixes(parse_atom(description, is_a_parenthesized, proc_type_policy))
+      apply_type_suffixes(parse_atom(description, is_a_parenthesized, proc_type_policy, adamas_input: adamas_input))
     end
 
     private def apply_type_suffixes(type_ref : NodeRef) : NodeRef
@@ -538,8 +561,13 @@ module AdamasV2
       description : String,
       is_a_parenthesized : Bool? = nil,
       proc_type_policy : ProcTypePolicy? = nil,
+      *,
+      adamas_input : Bool = false,
     ) : NodeRef
       if atom = @session.current_token
+        if adamas_input && atom.kind.keyword? && atom.value == "type"
+          return parse_nested_type_binder(atom)
+        end
         if typeof_keyword?(atom)
           return @type_of.parse(atom, typeof_statement_context, typeof_expression_context)
         end
@@ -565,6 +593,10 @@ module AdamasV2
       end
 
       base = @paths.parse(description)
+      if adamas_input && (marker = @session.peek_after_ignored(0).as?(ParseToken)) &&
+         marker.kind.keyword? && marker.value == "of"
+        return parse_adamas_array_type(base, marker)
+      end
       opener = @session.current_token
       return base unless opener && opener.kind.left_paren?
 
@@ -578,7 +610,48 @@ module AdamasV2
       end
 
       @session.with_scan_decision(LexScanDecision::TypeSyntax) do
-        parse_generic(base, opener, is_a_parenthesized: is_a_parenthesized)
+        parse_generic(base, opener, is_a_parenthesized: is_a_parenthesized, adamas_input: adamas_input)
+      end
+    end
+
+    private def parse_nested_type_binder(marker : ParseToken) : NodeRef
+      @session.consume_item
+      @session.skip_horizontal_space
+      name = @session.current_token
+      unless name && name.kind.constant? && marker.span.end_byte < name.span.start_byte
+        @session.reject(name.try(&.span) || marker.span, ParseIssueCode::UnexpectedToken, "expected a constant identifier after 'type'")
+      end
+      @session.consume_item
+      segment = @session.append(SyntaxNodeKind::PathSegment, name.span, name: name.value)
+      @session.append(
+        SyntaxNodeKind::Path,
+        @session.source_span(marker.span.start_byte, name.span.end_byte),
+        value: "type",
+        children: [segment]
+      )
+    end
+
+    private def parse_adamas_array_type(base : NodeRef, marker : ParseToken) : NodeRef
+      base_node = @session.node_for(base)
+      segment = CallableTypeFormals.bare_segment(base_node) { |ref| @session.node_for(ref) }
+      unless segment.try(&.name) == "Array"
+        @session.unsupported(marker.span, "'of' type application is admitted for Array input restrictions")
+      end
+      @session.skip_horizontal_space
+      @session.consume_item
+      @session.skip_horizontal_space
+      argument_start = @session.current_token
+      unless argument_start && AdamasGenericHeader.array_application_gap?(@layout, base_node.span.end_byte, argument_start.span.start_byte)
+        @session.reject(marker.span, ParseIssueCode::UnexpectedToken, "Array type application requires a horizontal gap on each side of 'of'")
+      end
+      @session.with_nesting(marker.span, "Array type") do
+        argument = parse_atom("Array element type", adamas_input: true)
+        @session.append(
+          SyntaxNodeKind::GenericType,
+          @session.source_span(base_node.span.start_byte, @session.span_for(argument).end_byte),
+          value: "of",
+          children: [base, argument]
+        )
       end
     end
 
@@ -773,6 +846,7 @@ module AdamasV2
       root_kind : SyntaxNodeKind = SyntaxNodeKind::GenericType,
       is_a_parenthesized : Bool? = nil,
       expression_path_candidate : Bool = false,
+      adamas_input : Bool = false,
     ) : NodeRef
       @session.with_nesting(opener.span, "generic type") do
         @session.consume_item
@@ -844,10 +918,10 @@ module AdamasV2
                 @session.consume_item
                 argument = @numeric_literals.parse_float(argument_start)
               else
-                argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia)
+                argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia, adamas_input: adamas_input)
               end
             else
-              argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia)
+              argument = parse_scoped("generic type argument", is_a_parenthesized: type_trivia, adamas_input: adamas_input)
             end
           end
           children << argument

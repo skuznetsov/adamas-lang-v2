@@ -1,8 +1,9 @@
 # Adamas Local Generic Inference SDD
 
 **Status.** G1 implements candidate-local scalar applicability with pending
-argument types in the internal HIR path. G2 adds the explicit scalar binder
-to the experimental `.adm` profile. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
+argument types in the internal HIR path. G2 adds explicit binders to the
+experimental `.adm` profile and preserves them through declaration
+inventory in bare, Array, and callback restrictions. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
 and [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md).
 
 ## Goal and starting point
@@ -73,9 +74,24 @@ currently admitted explicit form.
    type-variable input restrictions and an explicit `->` result referring
    to a bound variable. The scalar slice checks collisions with the
    intrinsic scalar names and concrete declarations in the same source
-   unit. Nested, nominal, labelled, defaulted, constrained, and
-   concrete-type restrictions require their own qualification. Import
-   lookup and qualified concrete references belong to the type-lookup slice.
+   unit.
+
+   The same profile accepts unary `Array of ...` and `Array(...)` inside
+   input restrictions, including nested Array applications. Each element
+   position accepts a bare formal reference or `type` binder. Array is
+   reserved as a concrete type name in these signatures. An ordinary
+   input parameter may have a unary callback restriction such as
+   `Item -> type Result`. The callback input and output each take a
+   bare formal reference or binder. The outer result remains a bare
+   reference to a bound formal. The declaration inventory preserves
+   ordered formal handles in all these positions. Scalar call matching
+   and native publication require bare formal parameter restrictions.
+   Invariant constructor matching follows in G3, and context-sensitive
+   callback typing follows in G4.
+
+   Nominal, labelled, defaulted, constrained, and concrete input
+   restrictions require their own qualification. Import lookup and
+   qualified concrete references belong to the type-lookup slice.
    A demanded body can return a parameter whose restriction denotes the
    result formal. That check uses the declaration's formals before
    specialization. Equal actual types cannot justify a return from a

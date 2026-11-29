@@ -108,11 +108,10 @@ describe "Adamas scalar generic binder syntax" do
     end
   end
 
-  it "keeps non-scalar forms outside the explicit binder corridor" do
+  it "keeps unsupported parameter and declaration owners outside the binder corridor" do
     [
       "def pick(value: Int32) -> Int32\n  value\nend",
       "def pick(value: type T) : T\n  value\nend",
-      "def pick(value: type T, other: Array(T)) -> T\n  value\nend",
       "def pick(value: type T = 1) -> T\n  value\nend",
       "class Owner\n  def pick(value: type T) -> T\n    value\n  end\nend",
       "private def pick(value: type T) -> T\n  value\nend",
@@ -121,5 +120,130 @@ describe "Adamas scalar generic binder syntax" do
       parsed.status.complete?.should be_false, source
       parsed.tree.should be_nil
     end
+  end
+end
+
+describe "Adamas nested generic binder syntax" do
+  it "preserves Array type application shape and the exact binder source" do
+    source, parsed = parse_adamas_generic_header("pick(value: Array of Array(type Item), other: Array(Array(Item))) -> Item")
+    parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    signature = tree.resolve(tree.resolve(tree.root).children.first)
+    outer = signature.children[0...-1].map do |ref|
+      tree.resolve(tree.resolve(ref).children.first)
+    end
+    outer.map(&.kind.generic_type?).should eq([true, true])
+    outer.map { |node| adamas_generic_source(source, node.span) }.should eq([
+      "Array of Array(type Item)", "Array(Array(Item))",
+    ])
+    outer.each do |type|
+      tree.resolve(type.children.first).kind.path?.should be_true
+      tree.resolve(type.children.last).kind.generic_type?.should be_true
+    end
+    formals = AdamasV2::CallableTypeFormals.refs(tree, signature)
+    formals.size.should eq(1)
+    binder_name = tree.resolve(formals.first)
+    binder_name.name.should eq("Item")
+    binder_name.span.start_byte.should eq(source.index("type Item").not_nil!.to_i64 + 5)
+    adamas_generic_source(source, binder_name.span).should eq("Item")
+
+    expect_raises(ArgumentError, "experimental Adamas source profile") do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes)
+    end
+    nodes = tree.nodes
+    inner = tree.resolve(outer.first.children.last)
+    binder = tree.resolve(inner.children.last)
+    adamas_generic_source(source, binder.span).should eq("type Item")
+    nodes[binder.ref.index.to_i32] = AdamasV2::SyntaxNode.new(
+      binder.ref, binder.kind, binder.span, name: nil, value: nil, children: binder.children
+    )
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, nodes, language_profile: tree.language_profile)
+    end
+  end
+
+  it "owns a callback result binder inside its input parameter" do
+    source, parsed = parse_adamas_generic_header("transform(items: Array of type Item, fn: Item -> type Result, value: Result) -> Result")
+    parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    signature = tree.resolve(tree.resolve(tree.root).children.first)
+    items, callback, value, result = signature.children.map { |ref| tree.resolve(ref) }
+    items.name.should eq("items")
+    callback_type = tree.resolve(callback.children.first)
+    callback_type.kind.proc_type?.should be_true
+    adamas_generic_source(source, callback_type.span).should eq("Item -> type Result")
+    adamas_generic_source(source, callback_type.header_span.not_nil!).should eq("->")
+    adamas_generic_source(source, result.span).should eq("Result")
+    value.name.should eq("value")
+    refs = AdamasV2::CallableTypeFormals.refs(tree, signature)
+    names = refs.map { |ref| tree.resolve(ref) }
+    names.map(&.name).should eq(["Item", "Result"])
+    names.map(&.span.start_byte).should eq(["type Item", "type Result"].map { |text| source.index(text).not_nil!.to_i64 + 5 })
+  end
+
+  it "keeps contextual of and type commands in the method body" do
+    source = <<-ADAMAS
+      def identity(items: Array of type Item, value: Item) -> Item
+        of Item, named: 7
+        type Item, named: 8
+        value
+      end
+      ADAMAS
+    parsed = parse_adamas_generic_source(source)
+    parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    args = tree.nodes.select(&.kind.named_argument?)
+    args.map { |arg| adamas_generic_source(source, arg.span) }.should eq(["named: 7", "named: 8"])
+    args.each { |arg| tree.named_call_argument_member?(arg.ref).should be_true }
+  end
+
+  it "binds a callback input before its output" do
+    _, parsed = parse_adamas_generic_header("transform(fn: type Item -> type Result, value: Item) -> Result")
+    parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+    tree = parsed.tree.not_nil!
+    signature = tree.resolve(tree.resolve(tree.root).children.first)
+    AdamasV2::CallableTypeFormals.refs(tree, signature).map { |ref| tree.resolve(ref).name }.should eq(["Item", "Result"])
+  end
+
+  it "diagnoses forward and duplicate formal names across the input shapes" do
+    {
+      "transform(fn: Item -> type Result, value: Array of type Item) -> Result" => {"Item", "before its binder"},
+      "pick(value: Array(Item), other: Array of type Item) -> Item"             => {"Item", "before its binder"},
+      "pick(value: Array of type Item, fn: Item -> type Item) -> Item"          => {"Item", "duplicate type binder"},
+      "pick(value: Array of type Int32) -> Int32"                               => {"Int32", "shadows a concrete type"},
+      "pick(value: Array of type Item, other: Array of Typo) -> Item"           => {"Typo", "unknown type binder"},
+    }.each do |header, (token, message)|
+      source, parsed = parse_adamas_generic_header(header)
+      parsed.status.rejected?.should be_true, header
+      issue = parsed.issue.not_nil!
+      adamas_generic_source(source, issue.range).should eq(token), header
+      issue.message.includes?(message).should be_true, issue.message
+    end
+  end
+
+  it "confines the nested forms to binder signatures without changing Crystal Array types" do
+    [
+      "pick(value: Array of type Item) -> Item",
+      "pick(fn: Item -> type Result, value: type Item) -> Result",
+    ].each do |header|
+      _, crystal = parse_adamas_generic_header(header, AdamasV2::SourceLanguageProfile::Crystal)
+      crystal.status.complete?.should be_false
+      crystal.tree.should be_nil
+    end
+    [
+      "pick(value: Stack of Int32.new, other: type Item) -> Item",
+      "pick(value: Array of Item.new, other: type Item) -> Item",
+      "pick(value: Array of type Item) -> Array of type Result",
+      "pick(value: Array of Int32) : Int32",
+      "pick(fn: Int32 -> Int32) : Int32",
+      "pick(fn: type Item, Item -> type Out) -> Out",
+    ].each do |header|
+      _, parsed = parse_adamas_generic_header(header)
+      parsed.status.complete?.should be_false, header
+      parsed.tree.should be_nil
+    end
+    parsed = parse_adamas_generic_source("def pick(value: Array(Item)) : Item forall Item\n  value\nend",
+      AdamasV2::SourceLanguageProfile::Crystal)
+    parsed.status.complete?.should be_true, parsed.issue.try(&.message)
   end
 end

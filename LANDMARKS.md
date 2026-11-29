@@ -79,10 +79,19 @@ direct public root definition. Project both input binders and Crystal
 return against its rigid formal before using `Int32` or `Bool`
 substitutions. The focused suite passed 48 examples and exercised an
 executable that returned `7`. The 385 Crystal differential outcomes and
-all 324 prior compiler-source parse outcomes were preserved. Nested
-applications and callback binders are the next G2 cases.
+all 324 prior compiler-source parse outcomes were preserved at that slice.
 [Contract](docs/ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#three-ways-to-express-a-generic-signature)
 and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#explicit-scalar-binder-verification).
+
+## Nested type binders, 2026-11-29
+
+Direct public root signatures in opted-in `.adm` retain declaration-owned
+formals inside either Array spelling and unary arrow callback restrictions.
+Check the names in input order, including the callback output, before
+checking the outer result. Nested restrictions retain their ordered
+formal handles and fail scalar matching before native publication.
+G3 starts with canonical constructor identity and invariant matching.
+[Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#nested-g2-type-syntax).
 
 ## Typed-call continuation, 2026-10-25
 

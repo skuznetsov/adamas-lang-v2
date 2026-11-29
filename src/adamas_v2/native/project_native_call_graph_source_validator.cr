@@ -76,7 +76,7 @@ module AdamasV2
                      nil
                    end
           raise ArgumentError.new("graph root MethodDef signature differs from checked parameter count") unless params.size == entry.parameter_count
-          if forall_node || params.any? { |parameter| CallableTypeFormals.inline_binder?(parameter) }
+          if forall_node || !CallableTypeFormals.refs(tree, signature).empty?
             validate_generic_root_signature!(tree, entry, params, result, signature, forall_node)
             if issue = AdamasScalarGenericBody.issue(tree, signature, body)
               raise ArgumentError.new(issue[1])

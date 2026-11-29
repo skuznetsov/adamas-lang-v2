@@ -108,7 +108,7 @@ module AdamasV2
       )
     end
 
-    private def build(
+    def build(
       inputs : Array(NodeRef),
       arrow : ParseToken,
       output : NodeRef?,

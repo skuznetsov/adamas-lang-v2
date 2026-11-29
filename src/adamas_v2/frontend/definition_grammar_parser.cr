@@ -34,6 +34,7 @@ module AdamasV2
     getter closing : ParseToken?
     getter parameters : Array(DefinitionParameterParts)
     getter result_colon : ParseToken?
+    getter result_arrow : ParseToken?
     getter result_type : NodeRef?
     getter forall_type_parameters : NodeRef?
     getter signature_span : SourceSpan
@@ -47,6 +48,7 @@ module AdamasV2
       @result_type : NodeRef?,
       @forall_type_parameters : NodeRef?,
       @signature_span : SourceSpan,
+      @result_arrow : ParseToken? = nil,
     )
     end
   end
@@ -61,8 +63,8 @@ module AdamasV2
     def initialize(@session : ParseSession, @expressions : ExpressionParser)
     end
 
-    def parse_header(keyword : ParseToken, name_description : String, *, adamas_scalar_binders : Bool = false) : DefinitionHeaderParts
-      adamas_scalar_binders &&= @session.language_profile.experimental_adamas?
+    def parse_header(keyword : ParseToken, name_description : String, *, adamas_binders : Bool = false) : DefinitionHeaderParts
+      adamas_binders &&= @session.language_profile.experimental_adamas?
       prefix = @session.with_floor_division_tokens do
         parse_prefix(keyword, name_description)
       end
@@ -76,16 +78,16 @@ module AdamasV2
         close, parameters = DefinitionParameterParser.new(
           @session,
           @expressions,
-          adamas_scalar_binders: adamas_scalar_binders
+          adamas_binders: adamas_binders
         ).parse!(opening.not_nil!)
         closing = close
         @session.skip_horizontal_and_comments
       end
 
       result_colon = consume_type_colon?
-      first_binder = parameters.find(&.type_binder).try(&.type_binder) if adamas_scalar_binders
+      extension = adamas_input_extension(parameters) if adamas_binders
       result_arrow = nil
-      if adamas_scalar_binders && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
+      if adamas_binders && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
         result_arrow = @session.consume_item.as(ParseToken)
       end
       result_type : NodeRef? = nil
@@ -102,23 +104,23 @@ module AdamasV2
             end
           end
         end
-        if adamas_scalar_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
+        if adamas_binders && (token = @session.current_token) && token.kind.keyword? && token.value == "type"
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "a type binder must be introduced in an input restriction")
         end
-        if result_arrow && first_binder.nil?
+        if result_arrow && extension.nil?
           @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder")
         end
         result_type = @expressions.parse_type("definition result", StatementContext::MethodBody)
         if result_arrow
           layout = SyntaxSourceLayout.new(@session.revision)
-          unless AdamasScalarGenericHeader.result_gap?(layout, closing.not_nil!.span.end_byte, @session.span_for(result_type).start_byte)
+          unless AdamasGenericHeader.result_gap?(layout, closing.not_nil!.span.end_byte, @session.span_for(result_type).start_byte)
             @session.reject(result_arrow.span, ParseIssueCode::UnexpectedToken, "result arrow and restriction must follow the parameter list on the same line")
           end
         end
         @session.skip_horizontal_and_comments
       end
-      if first_binder && result_arrow.nil?
-        @session.reject(result_colon.try(&.span) || first_binder.span, ParseIssueCode::UnexpectedToken, "an explicit type binder requires a '->' result restriction")
+      if extension && result_arrow.nil?
+        @session.reject(result_colon.try(&.span) || extension, ParseIssueCode::UnexpectedToken, "an explicit type binder requires a '->' result restriction")
       end
 
       forall_type_parameters : NodeRef? = nil
@@ -127,7 +129,7 @@ module AdamasV2
           header_end = result_type.try { |ref| @session.span_for(ref).end_byte } ||
                        closing.try(&.span.end_byte) || name.span.end_byte
           if SyntaxSourceLayout.new(@session.revision).line_terminator_free?(header_end, forall_keyword.span.start_byte)
-            if first_binder
+            if extension
               @session.reject(forall_keyword.span, ParseIssueCode::UnexpectedToken, "cannot mix an explicit type binder with 'forall'")
             end
             forall_type_parameters = parse_forall_type_parameter_list!(forall_keyword)
@@ -135,7 +137,7 @@ module AdamasV2
           end
         end
       end
-      validate_scalar_binders!(parameters, result_type.not_nil!) if first_binder
+      validate_adamas_binders!(parameters, result_type.not_nil!) if extension
 
       signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) ||
                         forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
@@ -149,29 +151,50 @@ module AdamasV2
         result_colon,
         result_type,
         forall_type_parameters,
-        @session.source_span(signature_start, signature_end)
+        @session.source_span(signature_start, signature_end),
+        result_arrow: result_arrow
       )
     end
 
-    private def validate_scalar_binders!(parameters : Array(DefinitionParameterParts), result_type : NodeRef) : Nil
-      restrictions = parameters.map do |parameter|
+    private def adamas_input_extension(parameters : Array(DefinitionParameterParts)) : SourceSpan?
+      parameters.each do |parameter|
+        if binder = parameter.type_binder
+          return binder.span
+        end
+        if restriction = parameter.restriction
+          type = @session.node_for(restriction)
+          nodes = AdamasGenericHeader.input_nodes(type) { |ref| @session.node_for(ref) }
+          if extension = nodes.find { |node| AdamasGenericHeader.input_extension?(node) }
+            return extension.span
+          end
+        end
+      end
+      nil
+    end
+
+    private def validate_adamas_binders!(parameters : Array(DefinitionParameterParts), result_type : NodeRef) : Nil
+      uses = [] of AdamasGenericHeader::Use
+      parameters.each do |parameter|
         type = parameter.restriction.try { |ref| @session.node_for(ref) }
         unless type && parameter.special_node.nil? && parameter.external_name_token.nil? &&
                parameter.default_value.nil? && parameter.splat_token.nil? && !parameter.instance_variable
           evidence = parameter.name_token.try(&.span) || parameter.special_node.try { |ref| @session.span_for(ref) } || @session.span_for(result_type)
-          @session.unsupported(evidence, "explicit scalar binders require simple typed positional parameters")
+          @session.unsupported(evidence, "explicit type binders require simple typed positional parameters")
         end
-        {bare_scalar_type_variable!(type), !parameter.type_binder.nil?}
+        input_uses = AdamasGenericHeader.input_uses(type, !parameter.type_binder.nil?) { |ref| @session.node_for(ref) }
+        unless input_uses
+          @session.unsupported(type.span, "explicit binders require bare formals, Array applications, or unary callbacks between bare formals")
+        end
+        uses.concat(input_uses)
       end
-      result = bare_scalar_type_variable!(@session.node_for(result_type))
-      if error = AdamasScalarGenericHeader.binding_error(restrictions, result)
+      result_type_node = @session.node_for(result_type)
+      result = CallableTypeFormals.bare_segment(result_type_node) { |ref| @session.node_for(ref) }
+      unless result
+        @session.unsupported(result_type_node.span, "explicit type binders require a bare type variable for the definition result")
+      end
+      if error = AdamasGenericHeader.binding_error(uses, result)
         @session.reject(error[0], ParseIssueCode::UnexpectedToken, error[1])
       end
-    end
-
-    private def bare_scalar_type_variable!(type : SyntaxNode) : SyntaxNode
-      CallableTypeFormals.bare_segment(type) { |ref| @session.node_for(ref) } ||
-        @session.unsupported(type.span, "explicit scalar binders require a bare type variable here")
     end
 
     private def parse_forall_type_parameter_list!(keyword : ParseToken) : NodeRef

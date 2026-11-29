@@ -30,7 +30,8 @@ module AdamasV2
           raise ArgumentError.new("TypeName requires one source-matching spelling and no children/name")
         end
       when .path?
-        unless no_payload && node.call_form.nil? && node.name_span.nil? && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+        binder = AdamasGenericHeader.type_binder?(node)
+        unless (no_payload || binder && node.name.nil?) && node.call_form.nil? && node.name_span.nil? && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
                children.size >= 1 && children.all?(&.kind.path_segment?) && valid_path_layout?(node, children)
           raise ArgumentError.new("Path requires ordered source-owned segments and valid absolute-path metadata")
         end
@@ -95,9 +96,9 @@ module AdamasV2
                             positional_arguments.empty? && named_arguments.map(&.name).all? { |name| !name.nil? } &&
                               named_arguments.map(&.name).uniq.size == named_arguments.size
                           end
-        unless no_payload && no_declaration_metadata && no_call_metadata && base && base.kind.path? &&
-               arguments && !arguments.empty? && valid_arguments &&
-               @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
+        unless (no_payload || AdamasGenericHeader.of_application?(node) && node.name.nil?) &&
+               no_declaration_metadata && no_call_metadata && base && base.kind.path? &&
+               arguments && !arguments.empty? && valid_arguments && valid_generic_type_layout?(node, base, arguments)
           raise ArgumentError.new("GenericType requires a Path base, ordered type arguments, and an exact adjacent source application")
         end
       when .path_segment?, .type_parameter?
@@ -516,7 +517,22 @@ module AdamasV2
     end
 
     private def valid_path_layout?(node : SyntaxNode, children : Array(SyntaxNode)) : Bool
+      if AdamasGenericHeader.type_binder?(node)
+        return false unless @layout.experimental_adamas? && !node.path_is_absolute && children.size == 1 &&
+                            children.first.span.end_byte == node.span.end_byte
+        return AdamasGenericHeader.type_binder_gap?(@layout, node.span.start_byte, children.first.span.start_byte)
+      end
       @layout.valid_constant_path_layout?(node, children)
+    end
+
+    private def valid_generic_type_layout?(node : SyntaxNode, base : SyntaxNode, arguments : Array(SyntaxNode)) : Bool
+      if AdamasGenericHeader.of_application?(node)
+        return false unless @layout.experimental_adamas? && arguments.size == 1 && base.value.nil? &&
+                            base.span.start_byte == node.span.start_byte && arguments.first.span.end_byte == node.span.end_byte
+        name = CallableTypeFormals.bare_segment(base) { |ref| @nodes[ref.index.to_i32] }.try(&.name)
+        return name == "Array" && AdamasGenericHeader.array_application_gap?(@layout, base.span.end_byte, arguments.first.span.start_byte)
+      end
+      @layout.valid_generic_type_layout?(base.span, arguments.map(&.span), node.span)
     end
 
     private def valid_path_segment_spelling?(spelling : String) : Bool

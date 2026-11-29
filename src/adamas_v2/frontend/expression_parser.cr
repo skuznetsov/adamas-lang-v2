@@ -793,6 +793,14 @@ module AdamasV2
       )
     end
 
+    def parse_adamas_definition_input : NodeRef
+      @types.parse_adamas_input(
+        "method parameter",
+        StatementContext::MethodBody,
+        @active_expression_parse_context || ExpressionParseContext.new
+      )
+    end
+
     # Type aliases share the recursive type parser and its measured arrow
     # Proc production regardless of whether the declaration is at the root,
     # in a nominal body, or in a LibBody.

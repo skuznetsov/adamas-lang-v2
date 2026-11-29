@@ -441,7 +441,7 @@ module AdamasV2
       end
       @declaration_parameter_names = ContextualDeclarationParameterNameSourceIndex.new(@revision, candidate_nodes)
       @layout = layout || SyntaxSourceLayout.new(@revision, candidate_nodes)
-      @adamas_type_binder_starts = @layout.adamas_type_binder_marker_starts
+      @adamas_type_syntax_starts = @layout.adamas_type_syntax_marker_starts
       @macro_marker_source_index = nil
       @keyword_inventory_complete = @revision.valid_utf8?
       @complete = @revision.valid_utf8?
@@ -1271,8 +1271,8 @@ module AdamasV2
       token = @tokens[index]?
       return nil unless token && command_expression_call_name_at(index)
       return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro")
-      # `type T, other: T` begins two formal restrictions in this slot.
-      return nil if token.text == "type" && @adamas_type_binder_starts.try(&.includes?(token.start_byte))
+      # Exact input-type markers can precede another parameter and its colon.
+      return nil if token.text.in?("type", "of") && @adamas_type_syntax_starts.try(&.includes?(token.start_byte))
 
       following = @tokens[index + 1]?
       return nil unless following

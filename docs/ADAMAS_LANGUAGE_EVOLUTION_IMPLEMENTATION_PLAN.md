@@ -4,7 +4,9 @@
 `not in`.
 P3 parses the shared single-selector predicate, the experimental all-of list,
 and the experimental infix words `and` and `or`, with bounded closed-union
-flow in HIR. G1 has an internal scalar implementation.
+flow in HIR. G1 has an internal scalar implementation. G2 qualifies
+explicit scalar binders through execution and nested Array and callback
+restrictions through declaration inventory.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
@@ -14,7 +16,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts in the internal lane. The first G2 slice exposes the explicit scalar binder. | G2 continues with nested applications and callbacks. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. | G3 adds invariant application matching. G4 checks callbacks with context. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -662,22 +664,55 @@ call admission, or the pin.
 [Crystal differential](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-scalar.hxWiFKMw/whole-ast-final-summary.json>).
 [Parse-only census](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-scalar.hxWiFKMw/capture-summary.json>).
 
-#### Remaining G2 type syntax
+#### Nested G2 type syntax
+
+On the same direct public root signature, admit formal references inside
+unary `Array of ...` and `Array(...)` applications, including nested
+applications. Admit one bare formal input and one bare formal output in
+an arrow callback restriction. Either type position can introduce a
+formal. The definition's result remains a bare, previously bound formal.
+The parameter list owns commas and the outer result arrow follows its
+closing parenthesis. Preserve the authored type, application and binder
+spans. Both Array spellings share the generic type constructor shape, and
+the callback uses the existing ProcType shape.
+
+Run `spec/frontend/adamas_generic_binder_spec.cr` and
+`spec/native/adamas_generic_scalar_spec.cr` alongside the Crystal
+[generic type](../spec/frontend/generic_type_syntax_spec.cr),
+[typed Array suffix](../spec/frontend/empty_typed_array_spec.cr),
+and `forall` controls. Require exact ordered formal handles from the
+declaration inventory. Exercise earlier use, duplicate binding across
+parameter shapes, a forged tree, the default Crystal profile, and
+`Stack of Int32.new` without granting expression-level type application.
+A demanded nested or callback restriction must refuse scalar matching
+and native publication. Check the V4/V5 profile guard. Reverting the
+nested G2 commit restores the previous scalar-only syntax and fixtures.
+
+The pinned focused suite passed 76 examples. A second pinned run passed
+eight examples, including a native refusal with a plain parameter return,
+a direct check of the scalar formal-shape refusal, and the V4/V5
+profile refusal of a complete nested signature. The unfiltered
+`scripts/test.py --crystal PIN` run passed 4,972 examples with zero
+failures, errors, or pending examples. All three runs used the observed
+host linker hash in a private manifest copy.
+[Full regression receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-nested.sj6HL3Fs/full-host-summary.json>).
+[Focused receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-nested.sj6HL3Fs/focused-host-summary.json>).
+[Adversary receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-nested.sj6HL3Fs/adversary-host-summary.json>).
+
+All 385 Crystal differential outcomes and fixture output bytes matched
+the scalar-binder baseline. The parse-only census preserved the existing
+status and diagnostic identities across 328 compiler units, with the
+renamed generic header parsing completely. The census recorded 316
+Complete and 12 Unsupported units. The closure remains Rejected and
+NotReady. Refresh on changes to definition grammar, exact type-marker
+ownership, the declaration inventory, scalar matching, the native or
+wire guards, verification inputs, or the pin.
+[Crystal differential](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-nested.sj6HL3Fs/whole-ast-summary.json>).
+[Parse-only census](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g2-nested.sj6HL3Fs/capture-summary.json>).
 
 With type lookup available, add an import contributing the same concrete name
 as an explicit formal. Check the formal's identity, a qualified reference
 to the import, and an earlier unqualified use-before-binding diagnostic.
-
-Then qualify `Array of type Item`, the callback binder, and familiar
-`Array(Item)` in accepted type positions. Extend
-`spec/frontend/adamas_generic_binder_spec.cr` and
-`spec/native/adamas_generic_scalar_spec.cr` as their respective lanes
-admit those forms. Pair nested applications with
-existing [generic type syntax](../spec/frontend/generic_type_syntax_spec.cr)
-and [typed Array suffix](../spec/frontend/empty_typed_array_spec.cr) controls.
-Use `Stack of Int32.new` as a refusal or precedence fixture until its
-single interpretation is specified. Update every affected AST projection,
-V4/V5 route guard and source-owner validator before widening the shared schema.
 
 ### G3. Bind invariant applications and check subtyping
 

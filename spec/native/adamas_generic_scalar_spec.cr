@@ -105,6 +105,67 @@ private def adamas_generic_scalar_expect_no_publication(
   Dir.glob(File.join(File.dirname(output), ".#{File.basename(output)}.adamas-native-*")).should be_empty
 end
 
+private def adamas_generic_scalar_expect_composite_refusal(
+  project : String,
+  label : String,
+  source : String,
+  expected_formals : Array(Tuple(String, Array(String))),
+  call_name : String,
+) : Nil
+  root = File.join(project, "main.adm")
+  output = File.join(project, "native-output")
+  File.write(root, source)
+
+  product = AdamasV2::ProductCompiler.new(
+    session: adamas_generic_scalar_session(project, true),
+    native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+  ).compile(
+    root_path: root,
+    output_directory: output,
+    target: ADAMAS_GENERIC_SCALAR_TARGET,
+    mode: "debug",
+  )
+  product.snapshot.readiness.ready_for_semantic_phase?.should be_true,
+    product.snapshot.diagnostics.first?.try(&.message)
+
+  sealed = AdamasV2::ProjectSourceOrigins.seal(product.snapshot, adamas_generic_scalar_index_budget)
+  sealed.should be_a(AdamasV2::ProjectSourceOriginsSealed), label
+  origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+  bridge_result = AdamasV2::ProjectHirNativeSourceBridge.capture(origins, adamas_generic_scalar_index_budget)
+  bridge_result.should be_a(AdamasV2::ProjectHirNativeSourceBridge), label
+  bridge = bridge_result.as(AdamasV2::ProjectHirNativeSourceBridge)
+  inventory = AdamasV2::ProjectDeclarationInventory.from_snapshot(bridge.hir_snapshot)
+
+  expected_formals.each do |name, expected_names|
+    event = inventory.events.find { |candidate| candidate.name == name }.not_nil!
+    event.generic_callable?.should be_true, "#{label}: #{name} must be inventoried as generic"
+    names = event.callable_type_formal_refs.map do |formal|
+      bridge.hir_snapshot.resolve(formal).name.not_nil!
+    end
+    names.should eq(expected_names), "#{label}: #{name} formal order"
+  end
+
+  call = inventory.call_sites.find { |candidate| candidate.name == call_name }.not_nil!
+  call.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect), label
+  call.enclosing_callable.should be_nil, label
+
+  macro_admission = AdamasV2::ProjectNativeMacroCallAdmission.capture_project(
+    origins,
+    adamas_generic_scalar_index_budget,
+    ADAMAS_GENERIC_SCALAR_TARGET,
+  )
+  macro_admission.refusal_for_project_effects.should be_nil, label
+  graph = AdamasV2::ProjectNativeCallGraphBuilder.build(
+    origins,
+    adamas_generic_scalar_index_budget,
+    macro_call_admission: macro_admission,
+  )
+  graph.should_not be_a(AdamasV2::ProjectNativeCallGraphReady), label
+
+  product.native_result.should_not be_nil, label
+  adamas_generic_scalar_expect_no_publication(product, output)
+end
+
 describe "Adamas generic scalar product graph" do
   it "normalizes declaration-owned binders, specializes both primitives, and reuses graph targets" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-product") do |project|
@@ -364,6 +425,58 @@ describe "Adamas generic scalar product graph" do
       else
         result.snapshot.diagnostics.first.not_nil!.message.should contain("T")
       end
+    end
+  end
+
+  it "keeps nested Array binders inventoried while refusing a reachable scalar call" do
+    source = <<-ADAMAS
+      def first(items: Array of type Item) -> Item
+        items[0]
+      end
+
+      def mixed(items: Array of type Item, other: Array(Item)) -> Item
+        items[0]
+      end
+
+      def transform(items: Array of type Item, fn: Item -> type Result) -> Result
+        fn(items[0])
+      end
+
+      mixed(1_i32, 2_i32)
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-composite-array") do |project|
+      adamas_generic_scalar_expect_composite_refusal(
+        project,
+        "nested-array",
+        source,
+        [
+          {"first", ["Item"]},
+          {"mixed", ["Item"]},
+          {"transform", ["Item", "Result"]},
+        ],
+        "mixed",
+      )
+    end
+  end
+
+  it "keeps callback binders inventoried in order while refusing a reachable scalar call" do
+    source = <<-ADAMAS
+      def transform(fn: type Item -> type Result, value: Item) -> Result
+        fn(value)
+      end
+
+      transform(1_i32, 2_i32)
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-callback") do |project|
+      adamas_generic_scalar_expect_composite_refusal(
+        project,
+        "callback",
+        source,
+        [{"transform", ["Item", "Result"]}],
+        "transform",
+      )
     end
   end
 end
