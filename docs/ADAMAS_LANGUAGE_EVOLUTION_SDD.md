@@ -2,10 +2,11 @@
 
 **Status.** P1 selects the source profile per unit. P2 implements scalar
 membership in the experimental profile. P3 admits the shared single-selector
-predicate in the parser. G1 is implemented at the internal scalar
-applicability boundary. The remaining syntax and semantics proposals
-come from the November 28, 2026 discussion and design reviews. Each slice
-needs separate evidence. See the [current capability inventory](../FEATURES.md)
+predicate in the parser and checks bounded closed-union flow in HIR. G1 is
+implemented at the internal scalar applicability boundary. The remaining
+syntax and semantics proposals come from the November 28, 2026 discussion
+and design reviews. Each slice needs separate evidence. See the
+[current capability inventory](../FEATURES.md)
 and the [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 for entry points, stage dependencies, and executable falsifiers.
 
@@ -96,7 +97,7 @@ call. See the [P2 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md
 
 | Candidate | Proposed first scope and falsifier |
 |---|---|
-| Selector shorthand | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks accessible selector names. Ordinary calls inside the branch check argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
+| Selector shorthand | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks selector names. Ordinary calls inside the branch check visibility, argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
 | English relations | `and`, `or`, `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin short-circuit order, truthiness, type versus value context and the binding of forms such as `Stack of Int32.new` before admitting a spelling. |
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |
 | Lazy generators | `(x * x for x in xs if x > 0)` sketches pull-based iteration. Define creation, suspension, captures and cleanup. Consume just the first element to test that later bodies stay unexecuted. Test early drop and capture lifetime before accepting the feature. |
@@ -112,26 +113,50 @@ after a space or tab. Receiver chaining follows the shared postfix grammar.
 
 The bare-name and all-of list spellings are guard-only, along with implicit
 receivers, receiver shorthand, and quoted, operator, and non-ASCII symbols.
-Type refinement and native evaluation need separate gates. Frozen V4/V5
-candidate projection refuses this predicate. See the
+[Selector refinement](#selector-refinement) has a bounded HIR entry point.
+Native execution needs its own gate. Frozen V4/V5 candidate projection
+refuses this predicate. See the
 [P3 checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p3-selector-refinement-and-the-remaining-english-relations).
 
-### Planned selector refinement
+### Selector refinement
 
-For a stable binding with a finite set of possible receiver types and
-complete selector evidence, the check partitions that set. An all-of list
-refines its true branch to the intersection of the matching types. The
-false branch retains types that lack at least one selector. Nominal `is`
-checks can use the same flow-refinement machinery. Scope the refinement to
-the evaluated local binding version. Repeating a getter or subscript
-evaluates a new expression. Bind its result to a local to retain the proof.
-A write, or a call that may invoke a writer that captures the binding,
-invalidates that proof. Check a later call's applicability for each remaining
-receiver type and report any failing alternative at that call. In the Pin
-control, binding the getter to a local allowed the guarded call with one
-getter evaluation. Repeating the getter failed the type check. The selected
-spelling is `responds_to?` and the operand names selectors. The earlier
-`exists` spelling and signature predicates are superseded.
+`ProjectSelectorRefinement.check` checks one root function against its
+declared parameters and `Int32` or `Bool` result. It uses the exact HIR source
+snapshot. The receiver alternatives are concrete project structs in that
+unit. Each has one declaration and the implicit pinned `Struct` parent.
+A complete declaration inventory and the checked pin catalog bound the
+lookup. Prelude names, reopens of prelude types, explicit inheritance on
+receiver types, and unresolved declaration effects trigger refusal.
+Called method bodies and native execution need their own gates.
+
+The shared Crystal predicate tests whether a method name exists, including
+private declarations. An explicit-receiver call independently checks
+visibility and applies the argument list to each remaining member. The
+pinned Crystal control narrows to a struct with private `fly` and rejects
+an explicit call to `fly` inside that branch.
+
+An `if` with nonempty `then` and `else` arms propagates the receiver
+alternatives to both arms. `&&` supplies its left operand's true state to
+its right operand, `||` supplies its false state, and `!` swaps the states.
+Assignment replaces the local binding's type set after evaluating the
+right-hand side. At a join, each local must
+exist on every reachable path to retain a type set, which combines its
+possible types across those paths. Calls that pass a block, let a local
+binding escape, or otherwise have unmodeled binding effects trigger refusal.
+
+A later call must have an applicable declared signature for each remaining
+receiver type. A refusal identifies the failing alternative at the call
+site. The checker accepts ordinary positional calls with explicit primitive
+parameter types, plus declared closed-struct results for binding a getter.
+Repeating a getter or subscript evaluates a fresh expression. Binding its
+result to a local retains the refinement. The Pin control passed with one
+getter evaluation and failed when the getter was repeated at the call site.
+
+An all-of list will refine its true branch to the intersection of the
+matching types. Its false branch will retain types missing at least one
+selector. Nominal `is` checks can reuse the same branch transfer rules.
+The design review superseded the earlier `exists` spelling and signature
+predicate proposals.
 
 ### Pull iteration and resource lifetime
 

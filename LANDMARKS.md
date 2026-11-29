@@ -19,10 +19,20 @@ IR. Range bounds and list entries are authenticated against the source.
 ## Shared selector predicate syntax, 2026-11-28
 
 P3 parses the two single-symbol Crystal spellings in both profiles. The
-predicate has a dedicated source-owned receiver and symbol. The next gate
-is closed-union refinement with exact true and false masks and expiry on
-writes to the binding. [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#selector-predicate-syntax)
+predicate has a dedicated source-owned receiver and symbol.
+[Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#selector-predicate-syntax)
 and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p3-selector-refinement-and-the-remaining-english-relations).
+
+## Closed-union selector refinement, 2026-11-29
+
+P3 propagates closed sets of source-owned struct types through `if` and
+Boolean short-circuiting. A write replaces the local's type set. Method
+existence includes private definitions. A call checks visibility and
+applicability for each surviving type. Keep the prelude guard bound to its
+measured profile and refuse unresolved declaration effects. The next
+syntax gate is a nonempty literal all-of list, using the same flow rules.
+[Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#selector-refinement) and
+[verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#closed-union-selector-refinement).
 
 ## Typed-call continuation, 2026-10-25
 

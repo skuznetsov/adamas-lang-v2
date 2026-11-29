@@ -1,9 +1,10 @@
 # Adamas Language Evolution Implementation Plan
 
 **Status.** P1 admits an opt-in `.adm` root. P2 implements scalar membership.
-P3 accepts the shared single-selector predicate in the parser. G1 has an
-internal scalar implementation. Each slice advances a narrow
-boundary of the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
+P3 parses the shared single-selector predicate and checks bounded
+closed-union flow in HIR. G1 has an internal scalar implementation.
+Each slice advances a narrow boundary of the
+[language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
 The Crystal compatibility and bootstrap ladder remains the active baseline.
 
@@ -285,14 +286,75 @@ when the lowering or candidate wire boundary changes.
 
 #### Closed-union selector refinement
 
-The next admission, in `spec/semantic/selector_refinement_spec.cr`, uses a
-closed union with both, one, and neither selector, plus a `fly(altitude)`
-type. Require exact masks in both branches and short-circuit behavior.
-A repeat getter must fail where a local bound once allows the call.
-Pair a captured write with
-a call whose effects rule out writes to the binding. Test a union whose
-members both have `fly`, but one requires a different argument type. The
-diagnostic belongs to the call and identifies the failing alternative.
+`ProjectSelectorRefinement.check` uses the exact `ProjectHirSourceSnapshot`,
+declaration inventory, nominal slot identity and pinned primitive authority.
+It checks one root function with explicit parameters and an `Int32` or
+`Bool` result.
+Closed alternatives are single-contribution, concrete root structs with
+their implicit pinned parent. Require complete source accounting and
+refuse calls outside callable bodies, which can expand declarations.
+Default-prelude selector and macro names remain guarded. Native lowering
+requires a separate admission.
+
+A successful branch carries the receiver's type set at that point. A write
+replaces the binding's set with the right-hand side's type. A merge joins
+each binding's sets. Boolean short-circuiting supplies the left-hand true
+or false state to the right-hand expression. Calls check the declared
+positional signatures of every remaining alternative. An ordinary
+scalar-argument call with no block or escaped local leaves the caller's
+binding intact.
+
+Run `python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- spec/semantic/selector_refinement_spec.cr`.
+Require a natural zero exit and exact true and false masks, both
+short-circuit directions, and calls on the resulting alternatives. Pair a
+repeated getter with a single evaluation bound to a local. Pair a captured
+write with a call whose effects rule out writes to that binding. A selector
+shared by members with different argument types must fail at the actual
+call and identify the inapplicable member. Also reject a name from the
+pinned prelude where the project inventory alone would misclassify its
+absence. The slice can be reverted independently of the parser admission.
+
+The [pinned Crystal controls](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-pin.GuwG0x/evidence.md>)
+observed both branches, short-circuit effects, and the difference between
+a private selector's presence and the visibility of a subsequent call.
+The [prelude oracle](../tools/oracle/selector_prelude.cr) checks the default
+struct's parent chain, the absence of declaration hooks on that chain,
+and equality with the existing root registration names. Run it with the
+pinned `crystal run`, its source `CRYSTAL_PATH`, and `LLVM_CONFIG`. Its
+[sorted output](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-catalog-final.ipd4cqs2/names.json>)
+matched all 25 guarded names in `ProjectSelectorPrelude`.
+
+The [regression run](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-regression-final.0hsuypwb/spec.out>)
+passed 4,384 examples with zero failures, errors, or pending examples. It
+ran the frontend, compiler, CLI, and semantic suites, plus the native
+project HIR source bridge and membership specs.
+The [full suite](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-full-host.890cy7ob/spec.out>)
+passed 4,928 examples with zero failures, errors, or pending examples. It
+used the same source and spec bytes in a scratch checkout with
+`DEVELOPER_DIR=/Library/Developer/CommandLineTools` and the observed
+`/usr/bin/ld` shim digest in the scratch native manifest.
+[Source hashes and manifest change](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-full-host.890cy7ob/receipt.json>).
+
+The [parse-only compiler capture](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-capture-final.mk4v23k0/summary.json>)
+preserved the statuses of all 318 previously reached sources and parsed
+all five newly reached sources, for 311 complete and 12 unsupported units.
+Source closure reports `Rejected`.
+
+The [independent controls](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-adversary.43kfv0w9/results.json>)
+covered both source profiles and refused `Boat#fly` after reassignment.
+A control with a deliberately incorrect callee body passed the caller
+check against the declared signature. Pin rejected the incorrect body
+when a call demanded it.
+A write while evaluating an argument kept `Bird` for the current call and
+left `Boat` for the next predicate. The control compared
+[Adamas HIR](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-argument-write.bri302cc/conditional_argument.adamas.out>)
+with [Pin execution](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-argument-write.bri302cc/conditional_argument.pin.out>).
+
+Refresh this evidence if the pin, default prelude, declaration inventory,
+nominal resolution, or local binding model changes. This admission covers
+declared signatures and local flow. A native consumer needs a union
+representation, source-bound dispatch targets for each surviving type,
+and an execution witness that selects different targets from one call site.
 
 Reuse existing Boolean and type-test shapes only where
 short-circuiting, nil/truthiness, precedence and spans agree. Test
