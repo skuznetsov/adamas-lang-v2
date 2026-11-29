@@ -16,6 +16,18 @@ IR. Range bounds and list entries are authenticated against the source.
 [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#scalar-membership) and
 [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p2-scalar-membership).
 
+## Negated scalar membership, 2026-11-29
+
+Opted-in `.adm` uses contextual `not in` for the complement of scalar
+membership. The parser recognizes the same-line pair before treating
+`not` as a command argument. The syntax tree and scalar IR authenticate
+the polarity against the source. Both polarities use one left evaluation.
+The native CLI passed 16 conditions each in debug and release, and the
+flipped expectation trapped. The Crystal differential outcomes and the
+parse statuses of all 324 compiler units matched the prior frontier.
+[Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#negated-membership) and
+[verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#negated-membership).
+
 ## Shared selector predicate syntax, 2026-11-28
 
 P3 parses the two single-symbol Crystal spellings in both profiles. The

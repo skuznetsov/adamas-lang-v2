@@ -1,6 +1,7 @@
 # Adamas Language Evolution Implementation Plan
 
-**Status.** P1 admits an opt-in `.adm` root. P2 implements scalar membership.
+**Status.** P1 admits an opt-in `.adm` root. P2 implements scalar `in` and
+`not in`.
 P3 parses the shared single-selector predicate, the experimental all-of list,
 and the experimental infix words `and` and `or`, with bounded closed-union
 flow in HIR. G1 has an internal scalar implementation.
@@ -14,7 +15,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
 | Simplified generics | G1 handles typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
-| English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
+| English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
 | Systems programming | Keep the hosted C ABI witness defined. | The ARM64 kernel work resumes separately from its parked worktree. |
@@ -236,6 +237,73 @@ if an existing Crystal parse or the single-evaluation rule changes.
 Before widening to typed collections, require a hit and miss without
 advancing an existing cursor. Pair those cases with refusal of a one-shot
 iterator and a consuming search whose next pull observes progress.
+
+#### Negated membership
+
+Extend the [membership contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#negated-membership)
+with one contextual marker pair. A change in command argument ownership
+is the main parser risk. Exercise bare and receiver calls, literal operands,
+ordinary uses of `not`, and the Crystal and case-subject controls. Match
+the source tag to both authored tokens and keep the scalar polarities
+distinct. Reverting this slice restores the single positive relation.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend/adamas_membership_spec.cr spec/native/adamas_membership_spec.cr
+```
+
+Require exact operand spans, membership precedence, admissible trivia,
+refusal of direct chains, and refusal of retagged syntax or scalar IR.
+Check one lowering of a typed call per condition and one complement of
+the shared comparison result. In debug and release, run the P2 CLI gate
+with negated range and list hits and misses, signed endpoints, and empty
+ranges. Flip one expected branch to qualify the runtime oracle. Compare
+the pinned Crystal regression, whole-AST fixture outcomes, and compiler
+unit capture against the prior frontier.
+
+Before the change the parser rejected literal forms or consumed `not` as
+a command argument after a bare call. The pinned focused checks passed
+12 frontend and five native examples. A composition probe matched AST node
+kinds for both spellings in 29 contexts, including command arguments and
+interpolation. Frozen V4 and V5 each refused the experimental tree.
+[Frontend probe before the change](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/frontend-red.log>),
+[frontend results](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/frontend.log>),
+[native results](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/native-CPzrdS/native-full.log>),
+and [composition and wire results](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/composition.log>).
+
+The CLI passed 16 runtime conditions in each mode. Its LLVM IR contained
+one identity call for each of 14 direct checks. The flipped expectation
+trapped. The five source and operand controls refused without publishing.
+The tracked native manifest returned `ToolchainMismatch`. The native runs
+used a temporary copy with this host's `/usr/bin/ld` shim hash.
+[Product results](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/product-results.json>).
+
+The pinned frontend, compiler, CLI, semantic, native source bridge, and
+membership specs passed 4,408 examples. The unfiltered run with the
+tracked manifest recorded 72 failures and 39 errors around native
+toolchain validation and execution on this host.
+[Scoped regression](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/scoped-regression.log>)
+and [tracked-manifest run](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/regression.log>).
+
+The unfiltered suite passed 4,952 examples in a temporary source copy
+with the observed `/usr/bin/ld` hash and
+`DEVELOPER_DIR=/Library/Developer/CommandLineTools`. The source and specs
+matched the working tree throughout the run. The temporary source,
+compiled tests, and caches were removed.
+[Full regression](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/full-host.log>)
+and [verification inputs](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/full-host-summary.json>).
+
+All 385 Crystal differential outcomes match the prior frontier, including
+47 paired refusals, 39 incomparable cases and two existing unsupported
+gaps. All 324 compiler units kept their parse status, issue code and
+discovery order. Diagnostic identities match. Source closure is
+`Rejected` and readiness is `NotReady`.
+[Whole-AST preservation](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/whole-ast-preservation.json>)
+and [compiler capture comparison](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p2-not-in.NzQTDb7V/capture-summary.json>).
+
+Refresh on changes to operator or command ownership, profile selection,
+literal or source authentication, scalar IR, the backend, the pin, or
+the linker identity.
 
 ### P3. Selector refinement and the remaining English relations
 

@@ -2,6 +2,8 @@ module AdamasV2
   # The authored grouping, range and array nodes keep their usual source
   # ownership. Membership admits just the constant forms of those nodes.
   private module MembershipSyntax
+    NEGATED = "not in"
+
     def self.constants(rhs : SyntaxNode, &resolve : NodeRef -> SyntaxNode) : Array(NodeRef)?
       refs = rhs.children
       if rhs.kind.expressions_paren? && refs.size == 1
@@ -29,8 +31,9 @@ module AdamasV2
       left : SourceSpan,
       constants : Array(SourceSpan),
       half_open : Bool,
+      negated : Bool = false,
     ) : Bool
-      opening = rhs_start(layout, left.end_byte, span.end_byte)
+      opening = rhs_start(layout, left.end_byte, span.end_byte, negated)
       closing = span.end_byte - 1
       return false unless opening && opening < closing &&
                           layout.span_matches_at?(opening, half_open ? "(" : "[") &&
@@ -56,9 +59,19 @@ module AdamasV2
       layout.skip_complete_syntax_trivia(cursor, closing) == closing
     end
 
-    def self.rhs_start(layout : SyntaxSourceLayout, left_end : Int64, limit : Int64) : Int64?
+    def self.rhs_start(layout : SyntaxSourceLayout, left_end : Int64, limit : Int64, negated : Bool = false) : Int64?
       marker = layout.skip_horizontal_only(left_end, limit)
-      return unless marker && marker + 2 < limit && layout.keyword_matches_at?(marker, "in")
+      return unless marker
+      if negated
+        not_end = marker + 3
+        return unless marker > left_end && not_end < limit
+        in_start = layout.skip_horizontal_only(not_end, limit)
+        return unless in_start && in_start > not_end && layout.identifier_token_at?(marker, not_end, "not")
+        marker = in_start
+      end
+
+      return unless marker + 2 < limit && layout.keyword_matches_at?(marker, "in")
+      return if negated && !layout.operator_token_at?(marker, marker + 2, "in")
 
       layout.skip_horizontal_only(marker + 2, limit)
     end

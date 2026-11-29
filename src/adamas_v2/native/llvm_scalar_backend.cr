@@ -439,7 +439,7 @@ module AdamasV2
         emit_comparison(node)
       when .compare_chain?
         emit_compare_chain(node)
-      when .in_half_open_range?, .in_int32_list?
+      when .membership?
         emit_membership(node)
       when .if?
         emit_if(node)
@@ -522,7 +522,7 @@ module AdamasV2
       constants = node.children
       value = emit_value(constants.shift).not_nil!
       type = ScalarValueType::Int32
-      if node.kind.in_half_open_range?
+      if node.kind.half_open_membership?
         lower, upper = constants
         at_least_lower = emit_comparison_values(">=", type, value, emit_value(lower).not_nil!)
         below_upper = emit_comparison_values("<", type, value, emit_value(upper).not_nil!)
@@ -537,7 +537,13 @@ module AdamasV2
           result = combined
         end
       end
-      result
+      if node.kind.negated_membership?
+        complement = temp
+        @lines << "  #{complement} = xor i1 #{result}, true"
+        complement
+      else
+        result
+      end
     end
 
     private def emit_comparison_values(operator : String, left_type : ScalarValueType, left : String, right : String) : String

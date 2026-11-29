@@ -249,9 +249,21 @@ module AdamasV2
       unless constants
         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "membership has no supported literal bounds or list", rhs.span)
       end
+      negated = case node.value
+                when nil
+                  false
+                when MembershipSyntax::NEGATED
+                  true
+                else
+                  fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "membership has an unsupported polarity payload", node.span)
+                end
       operands = [left]
       constants.each { |ref| operands << lower_node(syntax_tree, ref) }
-      kind = rhs.kind.expressions_paren? ? ScalarNodeKind::InHalfOpenRange : ScalarNodeKind::InInt32List
+      kind = if rhs.kind.expressions_paren?
+               negated ? ScalarNodeKind::NotInHalfOpenRange : ScalarNodeKind::InHalfOpenRange
+             else
+               negated ? ScalarNodeKind::NotInInt32List : ScalarNodeKind::InInt32List
+             end
       append(kind, node.span, nil, nil, nil, operands)
     end
 
@@ -858,7 +870,7 @@ module AdamasV2
                     type_of(children.first)
                   when .int32_literal?, .add_checked?, .subtract_checked?, .multiply_checked?, .subtract_wrapping?, .local_op_assign_checked?, .positive?, .negate_checked?
                     ScalarValueType::Int32
-                  when .bool?, .compare?, .compare_chain?, .in_half_open_range?, .in_int32_list?
+                  when .bool?, .compare?, .compare_chain?, .membership?
                     ScalarValueType::Bool
                   when .function_call?
                     call_result_type || fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "FunctionCall has no result type", span)

@@ -30,6 +30,20 @@ module AdamasV2
     SubtractWrapping
     InHalfOpenRange
     InInt32List
+    NotInHalfOpenRange
+    NotInInt32List
+
+    def membership? : ::Bool
+      in_half_open_range? || in_int32_list? || not_in_half_open_range? || not_in_int32_list?
+    end
+
+    def half_open_membership? : ::Bool
+      in_half_open_range? || not_in_half_open_range?
+    end
+
+    def negated_membership? : ::Bool
+      not_in_half_open_range? || not_in_int32_list?
+    end
   end
 
   enum CompareMiddlePolicy
@@ -420,7 +434,7 @@ module AdamasV2
         unless source[node.span.start_byte.to_i32] == operator
           raise ArgumentError.new("unary arithmetic operator does not match its source span")
         end
-      when .in_half_open_range?, .in_int32_list?
+      when .membership?
         validate_membership!(node, children)
       when .compare?
         name = node.name
@@ -546,7 +560,8 @@ module AdamasV2
     end
 
     private def validate_membership!(node : ScalarNode, children : Array(ScalarNode)) : Nil
-      half_open = node.kind.in_half_open_range?
+      half_open = node.kind.half_open_membership?
+      negated = node.kind.negated_membership?
       valid_arity = half_open ? children.size == 3 : children.size >= 2
       unless no_payload?(node) && valid_arity && type_for(children.first).int32? &&
              node.span.start_byte == children.first.span.start_byte && children.skip(1).all?(&.kind.int32_literal?)
@@ -554,7 +569,7 @@ module AdamasV2
       end
 
       layout = @membership_source_layout ||= SyntaxSourceLayout.new(@revision)
-      unless MembershipSyntax.constant_spans_match?(layout, node.span, children.first.span, children.skip(1).map(&.span), half_open)
+      unless MembershipSyntax.constant_spans_match?(layout, node.span, children.first.span, children.skip(1).map(&.span), half_open, negated)
         raise ArgumentError.new("scalar membership operands do not match the authored range or list")
       end
     end
@@ -569,7 +584,7 @@ module AdamasV2
         ScalarValueType::Int32
       when .local_op_assign_checked?
         ScalarValueType::Int32
-      when .bool?, .compare?, .compare_chain?, .in_half_open_range?, .in_int32_list?
+      when .bool?, .compare?, .compare_chain?, .membership?
         ScalarValueType::Bool
       when .local_read?
         @local_types[node.local_slot.not_nil!]

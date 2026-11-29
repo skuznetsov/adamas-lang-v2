@@ -1,8 +1,9 @@
 # Adamas Language Evolution Frontier SDD
 
-**Status.** P1 selects the source profile per unit. P2 implements scalar
-membership in the experimental profile. P3 parses the shared single-selector
-predicate, the experimental all-of list, and experimental `and` and `or`.
+**Status.** P1 selects the source profile per unit. P2 implements `in` and
+`not in` for scalar membership in the experimental profile. P3 parses the
+shared single-selector predicate, the experimental all-of list, and
+experimental `and` and `or`.
 These forms compose with bounded closed-union flow in HIR. G1 is implemented
 at the internal scalar applicability boundary. The remaining syntax and
 semantics proposals come from the November 28, 2026 discussion and design
@@ -93,6 +94,35 @@ membership, and collection operands. Custom equality needs its own
 contract. Future collection membership must preserve the operand's traversal
 position. A consuming search on a one-shot iterator requires an explicit
 call. See the [P2 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#p2-scalar-membership).
+
+### Negated membership
+
+The experimental profile uses `a not in (1...10)` and `a not in [1, 3]`
+for the complement of the corresponding scalar membership test. The
+left expression and literal operands follow the `in` contract. The
+result is `Bool`, with one evaluation of the left expression. Equal
+or descending bounds give `true` for negated membership.
+
+`not in` occupies the membership tier. Arithmetic and comparisons bind
+inside its left operand. Both spellings of conjunction and disjunction
+bind outside it. Direct chains of either spelling are refused. Grouping
+the first relation satisfies the grammar, and the scalar type check
+still requires an `Int32` left operand.
+
+A space or tab separates the end of the left operand from `not`, and
+separates `not` from `in`. The end of the left operand, both words, and
+the opening delimiter share one line. The pair takes precedence over a
+bare command argument at that position. `not` retains its ordinary
+identifier roles in declarations, local reads, and calls. The case subject
+reserves the membership tier for both forms.
+
+One `Membership` node owns the two operands. The negated form carries
+the `not in` tag, which the tree and scalar IR check against the authored
+words. Its native lowering complements the result of the existing
+membership comparisons. Crystal profile and frozen wire admission follow
+the existing membership guards. Standalone word negation remains a
+separate candidate.
+[Implementation and checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#negated-membership).
 
 ## Word conjunction and disjunction
 

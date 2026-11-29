@@ -936,10 +936,13 @@ module AdamasV2
       expression = parse_relational(context, expression_parse_context, not_operand_finisher)
       return expression unless @session.scalar_membership_enabled?
       operator = @session.current_token
-      return expression unless operator && operator.kind.keyword? && operator.value == "in"
+      return expression unless operator
+      negated_tail = negated_membership_tail(operator)
+      return expression unless negated_tail || membership_marker?(operator)
 
       left = materialize_expression_value(expression, expression_parse_context)
       @transfer_entry_guard.reject_direct_transfer_expression!(left, "membership operand")
+      @session.consume_item if negated_tail
       @session.consume_item
       item = @session.expression_start_item(context)
       unless item.is_a?(ParseToken) && item.kind.in?(LexTokenKind::LeftParen, LexTokenKind::LeftBracket)
@@ -951,16 +954,35 @@ module AdamasV2
       unless MembershipSyntax.constants(@session.node_for(right)) { |ref| @session.node_for(ref) }
         @session.unsupported(right_span, "membership requires two signed Int32 bounds or a nonempty list of signed Int32 literals")
       end
-      following = @session.current_token
-      if following && following.kind.keyword? && following.value == "in"
-        @session.unsupported(following.span, "membership relations cannot be chained")
+      if following = @session.current_token
+        tail = negated_membership_tail(following)
+        if tail || membership_marker?(following)
+          span = @session.source_span(following.span.start_byte, (tail || following).span.end_byte)
+          @session.unsupported(span, "membership relations cannot be chained")
+        end
       end
 
       ExpressionValue.node(@session.append(
         SyntaxNodeKind::Membership,
         @session.source_span(@session.span_for(left).start_byte, right_span.end_byte),
+        value: negated_tail ? MembershipSyntax::NEGATED : nil,
         children: [left, right]
       ))
+    end
+
+    private def membership_marker?(token : ParseToken) : Bool
+      token.kind.keyword? && token.value == "in"
+    end
+
+    private def negated_membership_tail(marker : ParseToken, offset : Int32 = 0) : ParseToken?
+      return unless @session.scalar_membership_enabled? && marker.kind.identifier? && marker.value == "not"
+      start_byte = marker.span.start_byte
+      return unless start_byte > 0 && @session.revision.byte_at(start_byte - 1).in?(0x20_u8, 0x09_u8)
+
+      gap = @session.raw_item_at(offset + 1).as?(ParseTrivia)
+      return unless gap && gap.kind.horizontal_space?
+      tail = @session.raw_item_at(offset + 2).as?(ParseToken)
+      tail if tail && membership_marker?(tail)
     end
 
     private def skip_logical_continuation_trivia!(context : StatementContext) : Nil
@@ -2621,7 +2643,7 @@ module AdamasV2
 
       following_item = @session.peek_after_ignored(1)
       following = following_item.as?(ParseToken)
-      return false if following && logical_word_operator?(following)
+      return false if following && (logical_word_operator?(following) || negated_membership_tail(following, offset: 2))
       return true if following_item.is_a?(ParseStringOpen)
       regex_item = @session.with_regex_operand { @session.peek_after_ignored(1) }
       if regex_item = regex_item.as?(ParseRegexOpen)

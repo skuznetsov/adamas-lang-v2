@@ -211,15 +211,17 @@ module AdamasV2
     end
 
     private def validate_membership!(node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
-      unless children.size == 2 && facts.no_payload && facts.no_call_metadata && node.multi_assignment_layout.nil?
-        raise ArgumentError.new("Membership requires two operands and no payload")
+      negated = node.value == MembershipSyntax::NEGATED
+      unless children.size == 2 && node.name.nil? && (node.value.nil? || negated) &&
+             facts.no_call_metadata && node.multi_assignment_layout.nil?
+        raise ArgumentError.new("Membership requires two operands and a supported relation tag")
       end
       left, right = children
       unless ExpressionGrammar.ordinary_expression_kind?(left.kind) && !left.kind.membership? &&
              node.span.start_byte == left.span.start_byte && node.span.end_byte == right.span.end_byte &&
-             MembershipSyntax.rhs_start(@layout, left.span.end_byte, right.span.end_byte) == right.span.start_byte &&
+             MembershipSyntax.rhs_start(@layout, left.span.end_byte, right.span.end_byte, negated) == right.span.start_byte &&
              MembershipSyntax.constants(right) { |ref| @nodes[ref.index.to_i32] }
-        raise ArgumentError.new("Membership requires source-owned operands and an exact `in` marker")
+        raise ArgumentError.new("Membership requires source-owned operands and the exact relation marker")
       end
     end
 

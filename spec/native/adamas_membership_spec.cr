@@ -38,20 +38,76 @@ private def lower_adamas_membership(source : String) : AdamasV2::ScalarLoweringR
 end
 
 describe "Adamas membership scalar lowering" do
-  it "publishes and emits one evaluation of a typed call per membership condition" do
+  it "lowers a negated literal-list membership predicate" do
+    lowered = lower_adamas_membership("1 not in [1, 2]")
+    lowered.success?.should be_true, lowered.diagnostic.try(&.message)
+    tree = lowered.tree.not_nil!
+    tree.result_type.bool?.should be_true
+  end
+
+  it "rejects a Bool value at the left operand before LLVM emission" do
+    ["true in [1]", "true not in [1]"].each do |source|
+      result = lower_adamas_membership(source)
+      result.tree.should be_nil
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.invalid_type?.should be_true
+      diagnostic.range.not_nil!.start_byte.should eq(0)
+      diagnostic.range.not_nil!.end_byte.should eq(4)
+    end
+  end
+
+  it "authenticates signed literals, list separators, and the mode in scalar IR" do
+    source = "-2147483648 in [ # first\n  -2147483648,\n  0x7fff_ffff, # last\n]\n"
+    lowered = lower_adamas_membership(source)
+    lowered.success?.should be_true, lowered.diagnostic.try(&.message)
+    tree = lowered.tree.not_nil!
+    nodes = tree.nodes
+    membership = nodes.find!(&.kind.in_int32_list?)
+    nodes[membership.ref.index.to_i32] = AdamasV2::ScalarNode.new(
+      membership.ref, AdamasV2::ScalarNodeKind::InHalfOpenRange, membership.span, nil, nil, nil, membership.children,
+    )
+    expect_raises(ArgumentError, "scalar membership operands do not match the authored range or list") do
+      AdamasV2::ScalarTree.new(tree.revision, tree.arena_id, tree.root, tree.local_count, nodes)
+    end
+  end
+
+  it "rejects forged scalar membership polarity against the authored operator" do
     [
-      {"(1...10)", AdamasV2::ScalarNodeKind::InHalfOpenRange, ["sge", "slt"], [1, 10]},
-      {"[1, 3, 5]", AdamasV2::ScalarNodeKind::InInt32List, ["eq", "eq", "eq"], [1, 3, 5]},
-    ].each do |rhs, kind, predicates, constants|
+      {"1 in [1]", AdamasV2::ScalarNodeKind::NotInInt32List},
+      {"1 not in [1]", AdamasV2::ScalarNodeKind::InInt32List},
+      {"1 in (0...2)", AdamasV2::ScalarNodeKind::NotInHalfOpenRange},
+      {"1 not in (0...2)", AdamasV2::ScalarNodeKind::InHalfOpenRange},
+    ].each do |source, forged_kind|
+      lowered = lower_adamas_membership(source)
+      lowered.success?.should be_true, lowered.diagnostic.try(&.message)
+      tree = lowered.tree.not_nil!
+      nodes = tree.nodes
+      membership = nodes.find!(&.kind.membership?)
+      nodes[membership.ref.index.to_i32] = AdamasV2::ScalarNode.new(
+        membership.ref, forged_kind, membership.span, nil, nil, nil, membership.children,
+      )
+      expect_raises(ArgumentError, "scalar membership operands do not match the authored range or list") do
+        AdamasV2::ScalarTree.new(tree.revision, tree.arena_id, tree.root, tree.local_count, nodes)
+      end
+    end
+  end
+
+  it "publishes and emits one evaluation of a typed call for both polarities and forms" do
+    [
+      {"in", "(1...10)", AdamasV2::ScalarNodeKind::InHalfOpenRange, ["sge", "slt"], [1, 10], false},
+      {"in", "[1, 3, 5]", AdamasV2::ScalarNodeKind::InInt32List, ["eq", "eq", "eq"], [1, 3, 5], false},
+      {"not in", "(1...10)", AdamasV2::ScalarNodeKind::NotInHalfOpenRange, ["sge", "slt"], [1, 10], true},
+      {"not in", "[1, 3, 5]", AdamasV2::ScalarNodeKind::NotInInt32List, ["eq", "eq", "eq"], [1, 3, 5], true},
+    ].each do |operator, rhs, kind, predicates, constants, negated|
       source = <<-ADAMAS
         def answer() : Int32
           1
         end
 
-        if answer() in #{rhs}
-          42
+        if answer() #{operator} #{rhs}
+          true
         else
-          0
+          false
         end
         ADAMAS
 
@@ -67,6 +123,7 @@ describe "Adamas membership scalar lowering" do
         lowered.success?.should be_true, lowered.unavailable.try(&.diagnostic.message)
         plan = AdamasV2::ProjectScalarEmissionPlan.build(lowered.program.not_nil!)
         main = plan.program.main
+        main.result_type.bool?.should be_true
         main.nodes.count(&.kind.function_call?).should eq(1)
         predicate = main.nodes.find! { |node| node.kind == kind }
         main.value_type(predicate.ref).bool?.should be_true
@@ -83,31 +140,20 @@ describe "Adamas membership scalar lowering" do
         comparisons.map { |line| line.split(" = ", 2).last }.should eq(
           predicates.zip(constants).map { |operation, constant| "icmp #{operation} i32 #{value}, #{constant}" }
         )
+
+        complements = ir.lines.select(&.includes?(" = xor i1 "))
+        if negated
+          complements.size.should eq(1)
+          complements.first.should end_with(", true")
+          final_membership_operation = ir.lines.rindex do |line|
+            line.includes?(" = icmp ") || line.includes?(" = and i1 ") || line.includes?(" = or i1 ")
+          end
+          complement_index = ir.lines.index(complements.first).not_nil!
+          complement_index.should be > final_membership_operation.not_nil!
+        else
+          complements.should be_empty
+        end
       end
-    end
-  end
-
-  it "rejects a Bool value at the left operand before LLVM emission" do
-    result = lower_adamas_membership("true in [1]")
-    result.tree.should be_nil
-    diagnostic = result.diagnostic.not_nil!
-    diagnostic.code.invalid_type?.should be_true
-    diagnostic.range.not_nil!.start_byte.should eq(0)
-    diagnostic.range.not_nil!.end_byte.should eq(4)
-  end
-
-  it "authenticates signed literals, list separators, and the mode in scalar IR" do
-    source = "-2147483648 in [ # first\n  -2147483648,\n  0x7fff_ffff, # last\n]\n"
-    lowered = lower_adamas_membership(source)
-    lowered.success?.should be_true, lowered.diagnostic.try(&.message)
-    tree = lowered.tree.not_nil!
-    nodes = tree.nodes
-    membership = nodes.find!(&.kind.in_int32_list?)
-    nodes[membership.ref.index.to_i32] = AdamasV2::ScalarNode.new(
-      membership.ref, AdamasV2::ScalarNodeKind::InHalfOpenRange, membership.span, nil, nil, nil, membership.children,
-    )
-    expect_raises(ArgumentError, "scalar membership operands do not match the authored range or list") do
-      AdamasV2::ScalarTree.new(tree.revision, tree.arena_id, tree.root, tree.local_count, nodes)
     end
   end
 end
