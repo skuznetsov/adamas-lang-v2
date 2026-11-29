@@ -491,10 +491,26 @@ In `.adm` expression position, a receiver-free `try` is always the
 propagation prefix. `try read_header(bytes)` and
 `try(read_header(bytes))` have the same meaning. A method call can use
 an explicit receiver, as in `self.try(value)` or `value.try { ... }`.
-Crystal retains its existing call syntax. Define operand precedence,
-newlines, and block attachment before parser admission. Failure
-construction spelling is open. The pinned Crystal 1.21.1 Spec DSL
-already defines `fail`.
+Crystal retains its existing call syntax.
+
+Calls, member access and indexing bind inside the prefix. Binary
+operators bind outside it. For example,
+`try read_u16_be(bytes, at: 2) + header_size` groups as
+`(try read_u16_be(bytes, at: 2)) + header_size`. Each prefix acts on one
+typed result. Adding two fallible reads requires a `try` at each
+propagation site. Parentheses can group the operand or the unwrapped
+result according to their position.
+
+The operand's first token must be on the same line as `try`. An opening
+parenthesis on that line permits normal multiline grouping. Apply
+Crystal's ordinary call and block attachment rules to the calls around
+and inside the prefix. In `try read_header(bytes) do ... end`,
+`read_header` owns the block. In
+`consume(try read_header(bytes)) do ... end`, `consume` owns it. A block
+attached to the operand's call is part of the evaluation under `try`.
+
+Failure construction spelling is open. The pinned Crystal 1.21.1 Spec
+DSL already defines `fail`.
 
 Exceptions from Crystal calls remain exception effects through the
 propagation expression. The prefix handles the typed result only. A

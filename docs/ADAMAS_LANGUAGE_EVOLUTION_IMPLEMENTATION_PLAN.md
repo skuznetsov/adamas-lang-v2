@@ -1041,10 +1041,19 @@ text fields, compare ASCII, multibyte UTF-8, and malformed input.
 Qualify the [typed propagation contract](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#typed-failure-and-propagation)
 before migrating the two call sites in `decode -> read_header -> read_u16_be`.
 Compare the normalized trees and bindings of the spaced and parenthesized
-prefixes in `.adm`. Check an explicit receiver call to a method named
-`try`, a receiver call with a block, and the pinned Crystal call forms.
-Reject a plain operand, an incompatible error channel
-and a propagation site outside a compatible fallible function.
+prefixes in `.adm`. Check addition and disjunction outside the prefix,
+two fallible operands with separate prefixes, and member access inside
+the operand versus on a grouped successful result. Accept opening
+parentheses on the same line with multiline contents. Refuse LF and
+CRLF after the prefix before the first operand token, including a line
+comment before the break.
+
+Check block ownership in `try read_header(bytes) do ... end` and
+`consume(try read_header(bytes)) do ... end`, with trace markers in the
+two calls and the block. Check an explicit receiver call to a method
+named `try`, a receiver call with a block, and the pinned Crystal call
+forms. Reject a plain operand, an incompatible error channel, and a
+propagation site outside a compatible fallible function.
 
 Exercise failure originating at each depth. Check one evaluation per
 operand and exactly one cleanup per acquired resource. Check no cleanup
