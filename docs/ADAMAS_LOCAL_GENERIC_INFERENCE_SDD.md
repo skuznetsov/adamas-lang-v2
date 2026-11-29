@@ -3,8 +3,10 @@
 **Status.** G1 implements candidate-local scalar applicability with pending
 argument types in the internal HIR path. G2 adds explicit binders to the
 experimental `.adm` profile and preserves them through declaration
-inventory in bare, Array, and callback restrictions. See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md)
-and [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md).
+inventory in bare, Array, and callback restrictions. G3 checks invariant
+Array restrictions and closed root-class ancestry in the local HIR matcher.
+See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping).
 
 ## Goal and starting point
 
@@ -86,8 +88,8 @@ currently admitted explicit form.
    reference to a bound formal. The declaration inventory preserves
    ordered formal handles in all these positions. Scalar call matching
    and native publication require bare formal parameter restrictions.
-   Invariant constructor matching follows in G3, and context-sensitive
-   callback typing follows in G4.
+   G3 matches the Array restrictions on typed inputs. G4 adds
+   context-sensitive callback typing.
 
    Nominal, labelled, defaulted, constrained, and concrete input
    restrictions require their own qualification. Import lookup and
@@ -122,6 +124,25 @@ currently admitted explicit form.
    needs a callable signature.
 
 ## How a call determines its type
+
+The experimental G3 HIR lane consumes already-checked positional argument
+facts from one isolated captured `.adm` root. It authenticates the argument
+handles and the source-owned type identities. The caller supplies the association between
+an expression and its checked type. The profile's unary `Array` constructor
+requires a clear root name. Captured unary generic classes and structs carry
+exact constructor identities for comparison. Source class assignability
+uses a bounded chain of explicit superclass paths between single-contribution
+root classes. An unresolved ancestry edge, reopened class, incomplete
+declaration accounting, or exhausted type-depth budget keeps the
+corresponding input unknown. Bare scalar facts without a result expectation
+keep their existing applicability rule. Scalar execution continues to use
+the existing body checks.
+
+After all input facts arrive, G3 applies invariant equalities in authored
+order, then checks the bare arguments in authored order. A known expected
+type for the bare result checks the solved input binding. Callback typing,
+general type lookup, container body checking and lowering, and a
+command-line `explain` interface need separate admission.
 
 Use canonical nominal identities, constructors and ordered type arguments,
 closed unions, declaration-owned formals, and unresolved call-local

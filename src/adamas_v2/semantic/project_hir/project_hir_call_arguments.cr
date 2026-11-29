@@ -1,4 +1,4 @@
-require "./project_hir_typed_call_types"
+require "./project_hir_local_types"
 
 module AdamasV2
   # The caller supplies the checked type of one source expression.
@@ -51,10 +51,11 @@ module AdamasV2
     end
 
     # Empty slots are pending. A nil result rejects the entire input.
-    def self.ordered_scalar_types(
+    def self.ordered_types(
       arguments : Array(ProjectHirNodeHandle),
       facts : Array(ProjectHirArgumentTypeFact),
       sources : ProjectHirSourceSnapshot,
+      local_types : ProjectHirLocalTypes?,
     ) : Array(ProjectHirTypeKey?)?
       return nil if facts.size > arguments.size
 
@@ -66,14 +67,18 @@ module AdamasV2
         return nil unless position && keys[position].nil?
         sources.resolve(fact.argument)
 
-        key = fact.type_key
-        return nil unless key.class == ProjectHirPrimitiveTypeKey
-        return nil unless key.as(ProjectHirPrimitiveTypeKey).kind.in?(ProjectHirPrimitiveType::Int32, ProjectHirPrimitiveType::Bool)
-        keys[position] = key
+        return nil unless valid_type?(fact.type_key, local_types)
+        keys[position] = fact.type_key
       end
       keys
     rescue ArgumentError | IndexError
       nil
+    end
+
+    private def self.valid_type?(key : ProjectHirTypeKey, local_types : ProjectHirLocalTypes?) : Bool
+      return local_types.valid?(key) if local_types
+      key.class == ProjectHirPrimitiveTypeKey &&
+        key.as(ProjectHirPrimitiveTypeKey).kind.in?(ProjectHirPrimitiveType::Int32, ProjectHirPrimitiveType::Bool)
     end
   end
 end

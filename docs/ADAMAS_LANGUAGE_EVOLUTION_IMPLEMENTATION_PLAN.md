@@ -6,7 +6,8 @@ P3 parses the shared single-selector predicate, the experimental all-of list,
 and the experimental infix words `and` and `or`, with bounded closed-union
 flow in HIR. G1 has an internal scalar implementation. G2 qualifies
 explicit scalar binders through execution and nested Array and callback
-restrictions through declaration inventory. The experimental definition
+restrictions through declaration inventory. G3 checks invariant restrictions
+and closed class ancestry on typed HIR inputs. The experimental definition
 result guard reports a separated same-line `or` at the header boundary.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
@@ -17,19 +18,22 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. | G3 adds invariant application matching. G4 checks callbacks with context. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. | G4 checks callbacks with context. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
 | Systems programming | Keep the hosted C ABI witness defined. | The ARM64 kernel work resumes separately from its parked worktree. |
 
 P1 and G1 can proceed independently. P2 is the first small user-facing
-syntax and execution slice. G3 can start from G1's typed facts. G4 extends
-G3 and needs G2 for its source spelling. G5 follows the explicit signature
-path. Full stdlib closure and bootstrapping retain their dedicated gates. Use S0-readable Crystal throughout the compiler sources.
+syntax and execution slice. G3 builds on G1's typed facts and G2's
+source-owned binders. G4 extends G3 with contextual evidence. G5 follows
+the explicit signature path. Full stdlib closure and bootstrapping retain
+their dedicated gates. Use S0-readable Crystal throughout the compiler
+sources.
 
-The next language slice is G3 invariant matching and its diagnostic,
-followed by the hosted `frame.adm` witness.
+The next hosted witness is `frame.adm`. Qualify container representation
+and ownership at the native boundary before using it to test decoding.
+G4 extends the local matcher with bounded context and nominal constraints.
 
 **Risk and rollback.** The edits below are CAUTION changes to language,
 semantic or validity boundaries. Land one verified slice per commit on an
@@ -792,6 +796,71 @@ invariant array's equality `T = Dog` and the failed obligation that
 identity, reason and two authored argument spans. Compare the structured
 result under both evidence orders and assert the human rendering from the
 same facts. Qualify any later CLI serialization separately.
+
+Use the experimental explicit-binder lane of the existing
+`ProjectHirTypeUnifier.match_local_formals` entry point. Receive checked facts
+from the caller and normalize source-backed root type annotations in the
+same project snapshot. A relative or absolute single-segment name in this
+root context resolves to an exact captured slot or a bounded intrinsic.
+Admit the profile's unary `Array` with a clear root name. Check closed
+ancestry for single-contribution root classes and accept a distinct
+captured unary constructor as an opaque identity for invariant comparison.
+Refuse unresolved parents, cycles, reopened classes, root shadowing of the
+intrinsic, and incomplete declaration accounting. Keep the ordinary nominal
+query and the scalar body and native consumers at their existing boundary.
+
+The expected type of a bare declared result checks a completed substitution
+by assignability. It supplies no input facts. Exercise the wrong element in
+a second call through the same `append` contract. Checking a receiver's
+`push` body and lowering mutable containers require their own admission.
+
+Run the pinned local-inference and unifier specs, the native scalar and
+Crystal `forall` guards, and the full suite. Require the positive and negative
+witnesses to agree under reordered facts and require the native nested
+signature to remain refused. Reverting this slice restores the scalar
+matcher without changing the parser or native toolchain manifest.
+
+#### G3 verification
+
+Run the pinned section and then the unfiltered suite.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/semantic/adamas_local_generic_inference_spec.cr \
+  spec/semantic/project_hir_type_unifier_spec.cr \
+  spec/semantic/project_hir/project_hir_typed_call_types_spec.cr \
+  spec/semantic/project_hir/project_hir_typed_body_checker_spec.cr \
+  spec/frontend/adamas_generic_binder_spec.cr \
+  spec/semantic/project_callable_batch_session_spec.cr
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch"
+```
+
+Crystal 1.21.1 passed 47 focused examples. The original matcher could
+neither wait for an invariant Array input nor report its constraint. A
+second regression check keeps bare scalar matching independent of G3
+nominal authority. It uses checked scalar facts in a root that declares
+`Object`, where G3 must withhold closed nominal evidence. Both fact
+arrival orders yield the same substitution or the same structured refusal. The negative Array write keeps the original element type. The
+scalar matcher refuses the invariant declaration even when the local
+typed matcher admits it.
+
+The unfiltered suite passed 4,989 examples with zero failures, errors,
+or pending examples. The private test manifest refreshed the host
+`/usr/bin/ld` shim digest and verified the resolved linker and SDK against
+the existing lock. The runner removed the private source tree and caches.
+[Full suite](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g3-invariance.q6vungwt/full-host-summary.json>).
+
+The S0 parse-only census observed 335 source units, with 324 `Complete`
+and 11 `Unsupported`. Every changed compiler unit completed.
+`project_hir_type_unifier.cr` advanced from `Unsupported` to `Complete`
+and brought seven additional units into the census. The census preserved
+prior units without adding discovery or parse diagnostics. It returned `Rejected`
+closure and `NotReady` readiness.
+[Source census](</opt/mldata_ssd/adamas-v2/language-frontier-tests/g3-census.65y_i1dq/capture-summary.json>).
+
+Refresh these checks when the source profile, nominal or type-key authority,
+argument-fact producer, formal matcher, scalar consumer, runner, pin or
+target contract changes.
 
 ### G4. Add bounded context and nominal constraints
 

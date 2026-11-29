@@ -1,9 +1,9 @@
 require "./project_hir_call_arguments"
-require "./project_hir_formal_shape"
+require "./project_hir_formal_constraints"
 
 module AdamasV2
-  # Formal applicability for one exact source-owned root call and callable
-  # declaration. This is not overload resolution or body/result checking.
+  # Checks formal applicability for one source-owned root call and declaration.
+  # An optional expected type checks the substituted declaration result.
   class ProjectHirTypeUnifier
     def self.match_formals(
       index : ProjectCallableIndex,
@@ -12,11 +12,7 @@ module AdamasV2
       actual_type_keys : Array(ProjectHirTypeKey),
       sources : ProjectHirSourceSnapshot,
     ) : ProjectHirFormalApplicability
-      match(index, site, template, sources) do |arguments|
-        if actual_type_keys.size == arguments.size && actual_type_keys.all? { |key| valid_type_key?(key, index, sources) }
-          actual_type_keys
-        end
-      end
+      match(index, site, template, sources, actual_type_keys)
     end
 
     def self.match_local_formals(
@@ -25,10 +21,9 @@ module AdamasV2
       template : ProjectCallableCandidateTemplate,
       facts : Array(ProjectHirArgumentTypeFact),
       sources : ProjectHirSourceSnapshot,
+      expected_result_type : ProjectHirTypeKey? = nil,
     ) : ProjectHirFormalApplicability
-      match(index, site, template, sources) do |arguments|
-        ProjectHirCallArguments.ordered_scalar_types(arguments, facts, sources)
-      end
+      match(index, site, template, sources, facts, expected_result_type)
     end
 
     private def self.match(
@@ -36,7 +31,8 @@ module AdamasV2
       site : ProjectDeclarationCallSite,
       template : ProjectCallableCandidateTemplate,
       sources : ProjectHirSourceSnapshot,
-      &
+      type_input : Array(ProjectHirTypeKey) | Array(ProjectHirArgumentTypeFact),
+      expected_result_type : ProjectHirTypeKey? = nil,
     ) : ProjectHirFormalApplicability
       event = template.event
       candidate_ref = event.source_ref
@@ -57,17 +53,35 @@ module AdamasV2
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
       end
 
-      shape = ProjectHirFormalShape.from_callable_type_formals(event, sources)
+      scalar_shape = ProjectHirFormalShape.from_callable_type_formals(event, sources)
+      # Bare scalar facts use the same authority as before. Require the
+      # closed type environment for applications, nominal keys, or context.
+      needs_local_types = type_input.is_a?(Array(ProjectHirArgumentTypeFact)) &&
+                          (scalar_shape.nil? || !expected_result_type.nil? ||
+                           type_input.any? { |fact| fact.type_key.class != ProjectHirPrimitiveTypeKey })
+      local_types = if needs_local_types && event.generic_callable? && event.callable_forall_list.nil? &&
+                       sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
+                      ProjectHirLocalTypes.new(sources)
+                    end
+      shape = local_types ? ProjectHirFormalShape.from_adamas_local(event, sources, local_types) : scalar_shape
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless shape
+
+      if expected_result_type && (!shape.result_position || !local_types.try(&.valid?(expected_result_type)))
+        return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
+      end
 
       arguments = ProjectHirCallArguments.checked_positionals(site, sources)
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless arguments
 
-      actual_type_keys = yield arguments
+      actual_type_keys = if type_input.is_a?(Array(ProjectHirArgumentTypeFact))
+                           ProjectHirCallArguments.ordered_types(arguments, type_input, sources, local_types)
+                         elsif type_input.size == arguments.size && type_input.all? { |key| valid_type_key?(key, index, sources) }
+                           type_input
+                         end
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless actual_type_keys
 
-      parameter_positions = shape.parameter_positions
-      if arguments.size != parameter_positions.size
+      restrictions = shape.restrictions
+      if arguments.size != restrictions.size
         return ProjectHirFormalNotApplicable.new(
           site,
           candidate_ref,
@@ -83,37 +97,12 @@ module AdamasV2
         return ProjectHirFormalPending.new(site, candidate_ref, missing)
       end
 
-      bindings_by_position = {} of Int32 => ProjectHirTypeKey
-      parameter_positions.each_with_index do |forall_position, argument_index|
-        actual_type = actual_type_keys[argument_index].not_nil!
-        if existing = bindings_by_position[forall_position]?
-          unless existing == actual_type
-            return ProjectHirFormalNotApplicable.new(
-              site,
-              candidate_ref,
-              ProjectHirFormalNotApplicableReason::RepeatedTypeVariableMismatch,
-              arguments[argument_index]
-            )
-          end
-        else
-          bindings_by_position[forall_position] = actual_type
-        end
+      complete_types = Array(ProjectHirTypeKey).new(actual_type_keys.size) do |position|
+        actual_type_keys[position].not_nil!
       end
-
-      forall_variables = shape.forall_variables
-      unless bindings_by_position.size == forall_variables.size
-        return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType)
-      end
-
-      ordered_bindings = forall_variables.map do |variable|
-        argument = bindings_by_position[variable.position]?
-        return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless argument
-        ProjectHirTypeBinding.new(variable, argument.not_nil!)
-      end
-      mapping = arguments.each_index.map do |position|
-        ProjectHirFormalArgumentMapping.new(position.to_i32, position.to_i32)
-      end.to_a
-      ProjectHirFormalApplicable.new(site, candidate_ref, ordered_bindings, [] of ProjectHirValueBinding, mapping)
+      ProjectHirFormalConstraints.new(
+        sources, site, candidate_ref, shape, arguments, complete_types, local_types
+      ).solve(restrictions, expected_result_type)
     rescue ArgumentError | IndexError
       applicability_unknown(site, template.event.source_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
     end

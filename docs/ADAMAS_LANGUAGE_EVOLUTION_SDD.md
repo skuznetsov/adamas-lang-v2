@@ -7,7 +7,9 @@ experimental `and` and `or`.
 These forms compose with bounded closed-union flow in HIR. G1 implements
 internal scalar applicability. G2 exposes explicit type binders in the
 experimental profile, with scalar execution and source-owned Array and
-callback restrictions. The result annotation guard rejects a separated
+callback restrictions. G3 checks invariant Array inputs with typed argument
+facts and explains a failed subtype obligation with both authored spans.
+The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The remaining proposals come from the November 28,
 2026 discussion and design reviews. Each slice needs separate evidence. See the
@@ -421,7 +423,11 @@ of the declared result formal. The graph reuses a specialization for
 repeated calls with the same checked types. The source profile also
 admits `Array of type Item`, `Array(Item)`, and `Item -> type Result`
 in explicit input restrictions. Those declarations retain their ordered
-formal handles. G3 and G4 cover their call semantics.
+formal handles. [G3](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping)
+checks nested invariant Array applications and bounded root-class
+assignability on already-typed HIR facts. The result retains the fixed
+formal, the failed subtype obligation, and both authored argument spans.
+Container lowering and callback semantics require separate evidence.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use

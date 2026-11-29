@@ -1,0 +1,341 @@
+require "./project_hir_local_type_keys"
+
+module AdamasV2
+  # Source-backed local type facts are intentionally narrower than the global
+  # nominal query. They accept one isolated experimental root and only the
+  # direct root declarations whose source and uncertainty are fully accounted.
+  class ProjectHirLocalTypes
+    MAX_TYPE_DEPTH     =  8
+    MAX_ANCESTRY_DEPTH = 32
+
+    @sources : ProjectHirSourceSnapshot
+    @nominal : ProjectNominalIndexSnapshot
+
+    def initialize(@sources : ProjectHirSourceSnapshot)
+      raise ArgumentError.new("local types require an exact HIR source snapshot") unless @sources.class == ProjectHirSourceSnapshot
+      @nominal = @sources.nominal_index
+    end
+
+    # Resolves only a checked single-segment root path or a bounded unary
+    # application rooted at one such path. All other type syntax is Unknown.
+    def resolve_root_annotation(handle : ProjectHirNodeHandle) : ProjectHirTypeKey?
+      return nil unless ready_source?
+      root_unit = root_unit_key
+      return nil unless root_unit && handle.class == ProjectHirNodeHandle && handle.source_ref.unit_key == root_unit
+      tree = @sources.tree_for(root_unit)
+      node = @sources.resolve(handle)
+      key = normalize_type(tree, node.ref, 0)
+      key if key && valid?(key)
+    rescue ArgumentError | IndexError | TypeCastError
+      nil
+    end
+
+    # This answers whether an already-built key is a complete, closed type in
+    # this exact source snapshot. Forall variables belong to the open matcher.
+    def valid?(key : ProjectHirTypeKey) : Bool
+      return false unless ready_source? && key.class.in?(
+                            ProjectHirPrimitiveTypeKey,
+                            ProjectHirSourceRootTypeKey,
+                            ProjectHirApplicationTypeKey
+                          )
+      valid_type?(key, 0)
+    rescue ArgumentError | IndexError | TypeCastError
+      false
+    end
+
+    def unshadowed_array? : Bool
+      ready_source? && intrinsic_name_clear?("Array")
+    rescue ArgumentError | IndexError | TypeCastError
+      false
+    end
+
+    # A formal spelling is ambiguous if it names or may name a root type or an
+    # intrinsic. Keep the binder lane disjoint from source path resolution.
+    def formal_name_available?(name : String) : Bool
+      return false unless ready_source? && !name.empty?
+      return false if intrinsic_name?(name) || name == "Object"
+      @nominal.root_slot_named(name).nil? && root_name_footprints(name).empty?
+    rescue ArgumentError | IndexError | TypeCastError
+      false
+    end
+
+    # Invariant equality applies to generic applications. The only non-equal
+    # subtype relation admitted here is a checked source class's explicit,
+    # single-segment root superclass chain.
+    def assignable?(actual : ProjectHirTypeKey, expected : ProjectHirTypeKey) : Bool
+      return false unless valid?(actual) && valid?(expected)
+      return true if actual == expected
+      return false unless actual.class == ProjectHirSourceRootTypeKey && expected.class == ProjectHirSourceRootTypeKey
+      source_class_subtype?(actual.as(ProjectHirSourceRootTypeKey), expected.as(ProjectHirSourceRootTypeKey))
+    rescue ArgumentError | IndexError | TypeCastError
+      false
+    end
+
+    private def normalize_type(tree : SyntaxTree, ref : NodeRef, depth : Int32) : ProjectHirTypeKey?
+      return nil if depth > MAX_TYPE_DEPTH
+      node = tree.resolve(ref)
+      if node.kind.path?
+        name = single_path_name(tree, node)
+        return nil unless name
+        return resolve_root_name(name.not_nil!)
+      end
+      return nil unless node.kind.generic_type? && node.children.size == 2
+
+      base = tree.resolve(node.children.first)
+      name = single_path_name(tree, base)
+      return nil unless name
+      argument = normalize_type(tree, node.children.last, depth + 1)
+      return nil unless argument
+
+      if name == "Array"
+        return nil unless unshadowed_array?
+        ProjectHirApplicationTypeKey.new(ProjectHirBuiltinTypeConstructor::Array, argument.not_nil!)
+      elsif intrinsic_name?(name.not_nil!) || name == "Object"
+        nil
+      else
+        slot = checked_source_root_slot(name.not_nil!, true, [] of String)
+        return nil unless slot && unary_source_generic?(slot.not_nil!)
+        constructor = ProjectHirSourceRootTypeKey.new(@nominal, slot.not_nil!)
+        ProjectHirApplicationTypeKey.new(constructor, argument.not_nil!)
+      end
+    end
+
+    private def resolve_root_name(name : String) : ProjectHirTypeKey?
+      if intrinsic_name?(name)
+        return nil unless intrinsic_name_clear?(name)
+        return nil if name == "Array"
+        primitive = name == "Int32" ? ProjectHirPrimitiveType::Int32 : ProjectHirPrimitiveType::Bool
+        return ProjectHirPrimitiveTypeKey.new(primitive)
+      end
+      return nil if name == "Object"
+
+      slot = checked_source_root_slot(name, false, [] of String)
+      slot.try { |value| ProjectHirSourceRootTypeKey.new(@nominal, value) }
+    end
+
+    private def valid_type?(key : ProjectHirTypeKey, depth : Int32) : Bool
+      return false if depth > MAX_TYPE_DEPTH
+      case key
+      when ProjectHirPrimitiveTypeKey
+        return false unless key.class == ProjectHirPrimitiveTypeKey
+        case key.kind
+        when .int32?
+          intrinsic_name_clear?("Int32")
+        when .bool?
+          intrinsic_name_clear?("Bool")
+        else
+          false
+        end
+      when ProjectHirSourceRootTypeKey
+        return false unless key.class == ProjectHirSourceRootTypeKey && key.belongs_to?(@nominal)
+        slot = checked_source_root_slot(key.printable_name, false, [] of String)
+        !!slot && key.identifies?(slot.not_nil!)
+      when ProjectHirApplicationTypeKey
+        return false unless key.class == ProjectHirApplicationTypeKey
+        constructor = key.constructor
+        constructor_valid = case constructor
+                            when ProjectHirBuiltinTypeConstructor
+                              constructor.array? && unshadowed_array?
+                            when ProjectHirSourceRootTypeKey
+                              if constructor.class == ProjectHirSourceRootTypeKey && constructor.belongs_to?(@nominal)
+                                slot = checked_source_root_slot(constructor.printable_name, true, [] of String)
+                                !!slot && unary_source_generic?(slot.not_nil!) && constructor.identifies?(slot.not_nil!)
+                              else
+                                false
+                              end
+                            else
+                              false
+                            end
+        constructor_valid && valid_type?(key.argument, depth + 1)
+      else
+        false
+      end
+    end
+
+    private def source_class_subtype?(
+      actual : ProjectHirSourceRootTypeKey,
+      expected : ProjectHirSourceRootTypeKey,
+    ) : Bool
+      return false unless actual.belongs_to?(@nominal) && expected.belongs_to?(@nominal)
+      expected_slot = checked_source_root_slot(expected.printable_name, false, [] of String)
+      return false unless expected_slot && expected.identifies?(expected_slot.not_nil!)
+
+      current_name = actual.printable_name
+      visited = [] of String
+      MAX_ANCESTRY_DEPTH.times do
+        return true if current_name == expected.printable_name
+        return false if visited.includes?(current_name)
+        visited << current_name
+        current = checked_source_root_slot(current_name, false, [] of String)
+        return false unless current && current.not_nil!.kind.class?
+        parent_name = source_superclass_name(current.not_nil!)
+        return false unless parent_name
+        current_name = parent_name.not_nil!
+      end
+      false
+    end
+
+    # Resolve a root class or struct through its exact source contribution.
+    # An explicit-parent footprint is ignored only after that exact parent has
+    # itself passed the same source and ancestry checks.
+    private def checked_source_root_slot(
+      name : String,
+      allow_generic : Bool,
+      ancestry : Array(String),
+    ) : ProjectNominalSlotView?
+      return nil unless ready_source? && !name.empty? && !intrinsic_name?(name) && name != "Object"
+      return nil if ancestry.size >= MAX_ANCESTRY_DEPTH || ancestry.includes?(name)
+
+      slot = @nominal.root_slot_named(name)
+      return nil unless slot && slot.not_nil!.kind.in?(NominalKind::Class, NominalKind::Struct)
+      return nil unless slot.not_nil!.contribution_count == 1
+      parent = @nominal.parent_slot(slot.not_nil!)
+      return nil unless parent && @nominal.root_namespace?(parent.not_nil!.namespace_ref)
+
+      contribution = slot.not_nil!.contributions.first
+      events = @nominal.source_declaration_events.select { |event| event.source_ref == contribution.declaration_ref }
+      return nil unless events.size == 1
+      event = events.first
+      return nil unless event.lexical_owner_ref.nil? && event.name == name && event.visibility.public?
+      expected_kind = slot.not_nil!.kind.struct? ? ProjectDeclarationKind::Struct : ProjectDeclarationKind::Class
+      return nil unless event.declaration_kind == expected_kind && event.syntax_kind.class_def?
+      same_name_nominals = @nominal.source_declaration_events.select do |candidate|
+        candidate.lexical_owner_ref.nil? && candidate.name == name && candidate.declaration_kind.in?(
+          ProjectDeclarationKind::Class,
+          ProjectDeclarationKind::Struct,
+          ProjectDeclarationKind::Module,
+          ProjectDeclarationKind::Enum
+        )
+      end
+      return nil if same_name_nominals.any? do |candidate|
+                      candidate_slot = @nominal.slot_for_declaration(candidate.source_ref)
+                      !candidate_slot || candidate_slot.not_nil!.id != slot.not_nil!.id
+                    end
+
+      handle = @sources.handle(event.source_ref)
+      tree = @sources.tree_for(event.source_ref.unit_key)
+      declaration = @sources.resolve(handle)
+      return nil unless declaration.kind.class_def? && declaration.is_struct == slot.not_nil!.kind.struct? &&
+                        declaration.is_abstract == slot.not_nil!.is_abstract
+      return nil unless source_declaration_name?(tree, event, contribution, name)
+      return nil unless source_generic_header?(tree, event, slot.not_nil!)
+      generic = slot.not_nil!.generic_header
+      return nil if generic && !allow_generic
+      return nil if allow_generic && !generic
+      if allow_generic
+        return nil unless unary_source_generic?(slot.not_nil!)
+      end
+
+      explicit_parent, parent_name = source_superclass_info(declaration, tree)
+      return nil if explicit_parent && !parent_name
+      return nil if parent_name == name
+      if parent_name
+        checked_parent = checked_source_root_slot(parent_name.not_nil!, false, ancestry + [name])
+        return nil unless checked_parent && checked_parent.not_nil!.kind.class?
+      end
+      return nil unless root_footprints_cleared?(name, event.source_ref, explicit_parent)
+      slot
+    rescue ArgumentError | IndexError | TypeCastError
+      nil
+    end
+
+    private def source_declaration_name?(
+      tree : SyntaxTree,
+      event : ProjectNominalSourceDeclarationEvent,
+      contribution : ProjectNominalContribution,
+      expected_name : String,
+    ) : Bool
+      path_ref = event.name_path_ref
+      return false unless path_ref && path_ref.not_nil! == contribution.name_path_ref
+      path = tree.resolve(path_ref.not_nil!.node_ref)
+      single_path_name(tree, path) == expected_name
+    end
+
+    private def source_generic_header?(
+      tree : SyntaxTree,
+      event : ProjectNominalSourceDeclarationEvent,
+      slot : ProjectNominalSlotView,
+    ) : Bool
+      generic = slot.generic_header
+      ref = event.generic_parameter_list_ref
+      return generic.nil? && ref.nil? unless generic || ref
+      return false unless generic && ref && generic.not_nil!.source_ref == ref.not_nil!
+      header = tree.resolve(ref.not_nil!.node_ref)
+      return false unless header.kind.type_parameter_list? && header.children.size == generic.not_nil!.type_parameter_names.size
+      names = header.children.compact_map { |child_ref| tree.resolve(child_ref).name }
+      names.size == header.children.size && names == generic.not_nil!.type_parameter_names
+    end
+
+    private def unary_source_generic?(slot : ProjectNominalSlotView) : Bool
+      slot.generic_header.try(&.type_parameter_names.size) == 1
+    end
+
+    private def source_superclass_name(slot : ProjectNominalSlotView) : String?
+      contribution = slot.contributions.first?
+      return nil unless contribution
+      event = @nominal.source_declaration_events.find { |item| item.source_ref == contribution.declaration_ref }
+      return nil unless event
+      tree = @sources.tree_for(event.source_ref.unit_key)
+      declaration = @sources.resolve(@sources.handle(event.source_ref))
+      source_superclass_info(declaration, tree)[1]
+    end
+
+    private def source_superclass_info(declaration : SyntaxNode, tree : SyntaxTree) : Tuple(Bool, String?)
+      return {false, nil} unless declaration.kind.class_def?
+      middle = declaration.children[1...-1]
+      parent_refs = middle.select { |ref| tree.resolve(ref).kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType) }
+      return {false, nil} if parent_refs.empty?
+      return {true, nil} unless parent_refs.size == 1
+      {true, single_path_name(tree, tree.resolve(parent_refs.first))}
+    end
+
+    private def single_path_name(tree : SyntaxTree, path : SyntaxNode) : String?
+      return nil unless path.kind.path? && path.children.size == 1 && path.value.nil?
+      segment = tree.resolve(path.children.first)
+      return nil unless segment.kind.path_segment? && segment.children.empty?
+      segment.name
+    end
+
+    private def root_footprints_cleared?(
+      name : String,
+      source_ref : ProjectNominalNodeRef,
+      allow_own_parent_footprint : Bool,
+    ) : Bool
+      footprints = root_name_footprints(name)
+      return true if footprints.empty?
+      return false unless allow_own_parent_footprint && footprints.size == 1
+      footprint = footprints.first
+      footprint.reason.implicit_semantic_parent_lookup? &&
+        footprint.source_ref == source_ref &&
+        footprint.parent_slot_id == @nominal.root_namespace_ref.id &&
+        !footprint.all_names && footprint.candidate_names == [name]
+    end
+
+    private def intrinsic_name_clear?(name : String) : Bool
+      @nominal.root_slot_named(name).nil? && root_name_footprints(name).empty?
+    end
+
+    private def intrinsic_name?(name : String) : Bool
+      name.in?("Array", "Int32", "Bool")
+    end
+
+    private def root_name_footprints(name : String) : Array(ProjectNominalUncertaintyFootprint)
+      root_id = @nominal.root_namespace_ref.id
+      @nominal.footprints.select(&.could_affect?(root_id, name))
+    end
+
+    private def root_unit_key : SourceUnitKey?
+      keys = @sources.parse_keys
+      keys.size == 1 ? keys.first? : nil
+    end
+
+    private def ready_source? : Bool
+      return false unless @nominal.source_declaration_coverage_state.complete? && @nominal.source_declaration_unknowns.empty?
+      return false if @nominal.root_slot_named("Object") || !root_name_footprints("Object").empty?
+      unit = root_unit_key
+      unit ? @sources.tree_for(unit).language_profile.experimental_adamas? : false
+    rescue ArgumentError | IndexError | TypeCastError
+      false
+    end
+  end
+end

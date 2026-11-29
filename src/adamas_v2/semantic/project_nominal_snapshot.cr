@@ -324,6 +324,14 @@ module AdamasV2
       @slots_by_id[ref.id]?
     end
 
+    # Returns the canonical direct child of the root namespace with this name.
+    # Unlike nominal path queries, this accessor does not interpret uncertainty
+    # footprints; callers must account for them before using the slot as proof.
+    def root_slot_named(name : String) : ProjectNominalSlotView?
+      slot_id = @slot_by_key[NominalSlotKey.new(NominalRegistrationReplay::ROOT_SLOT_ID, name)]?
+      slot_id.try { |id| @slots_by_id[id]? }
+    end
+
     # Returns the exact canonical parent of a slot from this snapshot. The
     # supplied slot must itself be an unmodified view issued by this snapshot.
     def parent_slot(slot : ProjectNominalSlotView) : ProjectNominalSlotView?

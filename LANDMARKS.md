@@ -90,7 +90,7 @@ formals inside either Array spelling and unary arrow callback restrictions.
 Check the names in input order, including the callback output, before
 checking the outer result. Nested restrictions retain their ordered
 formal handles and fail scalar matching before native publication.
-G3 starts with canonical constructor identity and invariant matching.
+The G3 matcher below checks these Array restrictions on typed facts.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#nested-g2-type-syntax).
 
 ## Adamas definition result diagnostic, 2026-11-29
@@ -98,9 +98,21 @@ G3 starts with canonical constructor identity and invariant matching.
 The shared header parser diagnoses separated `or` immediately after a
 result type on the same line in opted-in `.adm`. The Crystal input
 retains its body call. In `.adm`, a newline or semicolon introduces an
-explicit body call and `|` spells the existing type union. G3 invariant
-matching with structured error evidence is the next language slice.
+explicit body call and `|` spells the existing type union.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#definition-result-type-boundary).
+
+## Invariant Array matching in typed HIR, 2026-11-29
+
+In an isolated `.adm` root, checked argument facts fix formals through
+invariant Array applications before bare arguments are checked. The
+refused `append(dogs, animal)` records the fixed formal, required subtype,
+and both argument spans. Fact arrival order preserves the explanation.
+Applicability here rests on the caller's expression-to-type association.
+Scalar body checking and native publication use their existing gates.
+Crystal 1.21.1 passed 47 focused examples and 4,989 unfiltered examples.
+The S0 census kept all prior source units and added no diagnostics.
+[Contract](docs/ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#how-a-call-determines-its-type)
+and [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-verification).
 
 ## Typed-call continuation, 2026-10-25
 

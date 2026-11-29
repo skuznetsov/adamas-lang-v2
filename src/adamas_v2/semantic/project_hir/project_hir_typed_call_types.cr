@@ -4,8 +4,8 @@ module AdamasV2
     Bool
   end
 
-  # These keys are sufficient for the first bounded typer only. They are
-  # structural values, not evidence that a source declaration was resolved.
+  # A type key describes identity. The local matcher validates its source
+  # ownership separately from the narrower scalar body-checking profile.
   abstract class ProjectHirTypeKey
     abstract def ==(other : ProjectHirTypeKey) : Bool
     abstract def hash(hasher)
@@ -19,6 +19,10 @@ module AdamasV2
     getter kind : ProjectHirPrimitiveType
 
     def initialize(@kind : ProjectHirPrimitiveType)
+    end
+
+    def to_s(io : IO) : Nil
+      @kind.to_s(io)
     end
 
     def ==(other : ProjectHirTypeKey) : Bool
@@ -60,7 +64,10 @@ module AdamasV2
 
     def initialize(@parameter : ProjectHirForallTypeVariableKey, @argument : ProjectHirTypeKey)
       raise ArgumentError.new("type binding parameter has an unsupported class") unless @parameter.class == ProjectHirForallTypeVariableKey
-      raise ArgumentError.new("type binding argument has an unsupported class") unless ProjectHirTypeKey.supported?(@argument)
+      unless ProjectHirTypeKey.supported?(@argument) ||
+             @argument.class == ProjectHirSourceRootTypeKey || @argument.class == ProjectHirApplicationTypeKey
+        raise ArgumentError.new("type binding argument has an unsupported class")
+      end
     end
 
     def ==(other : self) : Bool
@@ -250,6 +257,9 @@ module AdamasV2
       @formal_argument_mapping = formal_argument_mapping.dup
       @argument_type_keys = argument_type_keys.map { |key| key.as(ProjectHirTypeKey) }
       @type_bindings.each do |binding|
+        unless ProjectHirTypeKey.supported?(binding.argument)
+          raise ArgumentError.new("method type binding has an unsupported argument class")
+        end
         unless binding.parameter.declaration_ref == @method_declaration_ref
           raise ArgumentError.new("type binding parameter belongs to another declaration")
         end
@@ -382,6 +392,10 @@ module AdamasV2
     ArityMismatch
     TypeConstraintMismatch
     RepeatedTypeVariableMismatch
+    InvariantConstructorMismatch
+    InvariantTypeArgumentMismatch
+    SubtypeConstraintMismatch
+    ResultTypeMismatch
   end
 
   enum ProjectHirFormalUnknownReason
@@ -402,12 +416,14 @@ module AdamasV2
     getter candidate_declaration_ref : ProjectNominalNodeRef
     getter reason : ProjectHirFormalNotApplicableReason
     getter conflicting_argument : ProjectHirNodeHandle?
+    getter explanation : ProjectHirFormalFailureExplanation?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
       @candidate_declaration_ref : ProjectNominalNodeRef,
       @reason : ProjectHirFormalNotApplicableReason,
       @conflicting_argument : ProjectHirNodeHandle? = nil,
+      @explanation : ProjectHirFormalFailureExplanation? = nil,
     )
     end
   end

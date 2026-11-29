@@ -1,13 +1,24 @@
-require "./project_hir_typed_call_types"
-require "../../frontend/callable_type_formals"
+require "./project_hir_local_types"
 
 module AdamasV2
-  # A scalar signature uses declaration-owned formals and positional inputs.
-  # The matcher consumes these positions without reading signature syntax.
+  struct ProjectHirFormalRestriction
+    getter formal_position : Int32
+    getter array_depth : Int32
+
+    def initialize(@formal_position : Int32, @array_depth : Int32)
+    end
+  end
+
+  # Each admitted positional restriction is a declaration-owned formal,
+  # optionally wrapped in unary invariant Arrays in the local Adamas lane.
   class ProjectHirFormalShape
+    getter result_position : Int32?
+
     private def initialize(
       @forall_variables : Array(ProjectHirForallTypeVariableKey),
-      @parameter_positions : Array(Int32),
+      @formal_names : Array(String),
+      @restrictions : Array(ProjectHirFormalRestriction),
+      @result_position : Int32?,
     )
     end
 
@@ -16,7 +27,15 @@ module AdamasV2
     end
 
     def parameter_positions : Array(Int32)
-      @parameter_positions.dup
+      @restrictions.map(&.formal_position)
+    end
+
+    def restrictions : Array(ProjectHirFormalRestriction)
+      @restrictions.dup
+    end
+
+    def formal_name(position : Int32) : String
+      @formal_names[position]
     end
 
     def self.from_crystal_forall(
@@ -30,6 +49,24 @@ module AdamasV2
       event : ProjectDeclarationEvent,
       sources : ProjectHirSourceSnapshot,
     ) : self?
+      build(event, sources, nil)
+    end
+
+    def self.from_adamas_local(
+      event : ProjectDeclarationEvent,
+      sources : ProjectHirSourceSnapshot,
+      types : ProjectHirLocalTypes,
+    ) : self?
+      return nil if event.callable_forall_list ||
+                    !sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
+      build(event, sources, types)
+    end
+
+    private def self.build(
+      event : ProjectDeclarationEvent,
+      sources : ProjectHirSourceSnapshot,
+      local_types : ProjectHirLocalTypes?,
+    ) : self?
       signature_handle = event.signature
       return nil unless signature_handle && event.generic_callable? && signature_handle.source_ref.unit_key == event.source_ref.unit_key
 
@@ -40,7 +77,10 @@ module AdamasV2
 
       names = formals.compact_map(&.name)
       return nil unless names.size == formals.size && names.none?(&.empty?) && names.uniq.size == names.size
+      return nil if local_types && !names.all? { |name| local_types.formal_name_available?(name) }
+
       parameters = signature.children
+      result_position : Int32? = nil
       if event.callable_forall_list
         parameters.pop
         return nil if parameters.empty?
@@ -51,16 +91,18 @@ module AdamasV2
         end
       else
         result_name = CallableTypeFormals.bare_name(tree, tree.resolve(parameters.pop))
-        return nil unless result_name && names.includes?(result_name)
+        return nil unless result_name
+        result_position = names.index(result_name)
+        return nil unless result_position
       end
 
-      positions = restriction_positions(tree, parameters, names)
-      return nil unless positions && !positions.empty?
+      restrictions = positional_restrictions(tree, parameters, names, local_types)
+      return nil unless restrictions && !restrictions.empty?
 
       variables = names.each_index.map do |position|
         ProjectHirForallTypeVariableKey.new(event.source_ref, position.to_i32)
       end.to_a
-      new(variables, positions)
+      new(variables, names, restrictions, result_position)
     rescue ArgumentError | IndexError
       nil
     end
@@ -84,23 +126,35 @@ module AdamasV2
       false
     end
 
-    private def self.restriction_positions(
+    private def self.positional_restrictions(
       tree : SyntaxTree,
       parameter_refs : Array(NodeRef),
       names : Array(String),
-    ) : Array(Int32)?
-      positions = [] of Int32
+      local_types : ProjectHirLocalTypes?,
+    ) : Array(ProjectHirFormalRestriction)?
+      restrictions = [] of ProjectHirFormalRestriction
+      allow_array = local_types.try(&.unshadowed_array?) == true
       parameter_refs.each do |ref|
         parameter = tree.resolve(ref)
         return nil unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
-        restriction = tree.resolve(parameter.children.first)
-        name = CallableTypeFormals.bare_name(tree, restriction)
+        type = tree.resolve(parameter.children.first)
+        array_depth = 0
+        while type.kind.generic_type?
+          return nil unless allow_array && type.children.size == 2
+          base = tree.resolve(type.children.first)
+          return nil unless base.value.nil? && CallableTypeFormals.bare_name(tree, base) == "Array"
+          array_depth += 1
+          return nil if array_depth > ProjectHirLocalTypes::MAX_TYPE_DEPTH
+          type = tree.resolve(type.children.last)
+        end
+
+        name = CallableTypeFormals.bare_name(tree, type)
         return nil unless name
-        position = names.index(name.not_nil!)
+        position = names.index(name)
         return nil unless position
-        positions << position.not_nil!.to_i32
+        restrictions << ProjectHirFormalRestriction.new(position, array_depth)
       end
-      positions
+      restrictions
     end
 
     private def self.owned_formals(
