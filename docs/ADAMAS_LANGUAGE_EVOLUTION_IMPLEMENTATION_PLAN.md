@@ -1,8 +1,9 @@
 # Adamas Language Evolution Implementation Plan
 
 **Status.** P1 admits an opt-in `.adm` root. P2 implements scalar membership.
-P3 parses the shared single-selector predicate and checks bounded
-closed-union flow in HIR. G1 has an internal scalar implementation.
+P3 parses the shared single-selector predicate and the experimental all-of
+list, with bounded closed-union flow in HIR. G1 has an internal scalar
+implementation.
 Each slice advances a narrow boundary of the
 [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) or
 [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md).
@@ -13,7 +14,7 @@ The Crystal compatibility and bootstrap ladder remains the active baseline.
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
 | Simplified generics | G1 handles typed scalar facts in the internal lane. | G2 exposes the binder after P1. G3 and G4 extend the local solver. G5 adds bounded declaration inference after the explicit contract is exercised. |
-| English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in`. | P3 proves base selector semantics before its Adamas forms. |
+| English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
 | Systems programming | Keep the hosted C ABI witness defined. | The ARM64 kernel work resumes separately from its parked worktree. |
@@ -245,8 +246,8 @@ Qualify explicit receivers with one identifier symbol in
 `RespondsTo` owns the receiver and selector name for both spellings.
 The first RED in `spec/frontend/responds_to_predicate_spec.cr` requires
 the receiver, symbol and full predicate spans in both source profiles.
-Guard spaced parentheses, malformed operands, implicit receivers,
-the Adamas bare-name and all-of list forms, and execution.
+The initial parser slice guarded spaced parentheses, malformed operands,
+implicit receivers, the Adamas bare-name and all-of list forms, and execution.
 Reverting this parser commit restores the prior refusal in both profiles.
 The dedicated suffix controls check that this predicate remains distinct
 from `is_a?`, `nil?`, casts and ordinary calls.
@@ -355,6 +356,62 @@ nominal resolution, or local binding model changes. This admission covers
 declared signatures and local flow. A native consumer needs a union
 representation, source-bound dispatch targets for each surviving type,
 and an execution witness that selects different targets from one call site.
+
+#### All-of selector list
+
+Admit the [literal list](ADAMAS_LANGUAGE_EVOLUTION_SDD.md#all-of-selector-list)
+through the existing predicate and branch transfer. Reuse the nonempty
+array's bracket and comma checks, retain the source span of every symbol,
+and reject a list node under the Crystal source profile. The highest-risk
+errors are dropping a type with only one selector from the false state
+and accepting a forged list that omits an authored selector. Revert the
+list slice as a unit to recover the single-symbol boundary.
+
+```sh
+python3 scripts/test.py --crystal "$pin" --temp-root "$scratch" -- \
+  spec/frontend/responds_to_predicate_spec.cr \
+  spec/semantic/selector_refinement_spec.cr
+```
+
+Require a natural zero exit with exact source spans, separator and
+profile guards, and complementary masks for types with both, either
+one, and neither name. Then run the pinned regression, whole-AST
+differential and compiler source capture. The experimental form keeps the
+existing native and frozen projection refusals.
+
+The frontend initially refused the literal operand. The new cases exercise
+Crystal-profile relabeling, a forged symbol inside a comment, and a dropped
+authored symbol. The HIR spec checks exact masks for all four combinations
+of declarations, duplicate and singleton lists, reassignment, and both
+applicable and inapplicable calls to a method with a required argument.
+[Frontend RED](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/frontend-red.log>)
+and [focused HIR result](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-all-of-hir-evidence-20261129.md>).
+
+The pinned regression passed 4,389 examples in the frontend, compiler,
+CLI, semantic, native HIR bridge, and native membership specs. The
+whole-AST rerun produced byte-identical Pin, candidate, and comparison
+streams for the 385 Crystal fixtures, including the two existing
+unsupported gaps. [Regression log](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/regression.log>)
+and [whole-AST receipt](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/whole-ast-diff-pcbmmyuq/receipt.json>).
+
+All 323 compiler unit parse statuses are unchanged, with 311 complete and
+12 unsupported. The parse-only closure remains `Rejected` and `NotReady`.
+[Capture comparison](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/capture-summary.json>).
+
+Pin ran the conjunction and took the true branch only for the type with
+both methods. It refused the experimental list at the opening bracket.
+Adamas refused scalar lowering at the predicate span without IR and
+refused V4/V5 projection at the source-profile check.
+[Pin outcomes](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/pin-reference.out>),
+[Pin diagnostic](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/pin-list.err>),
+and [Adamas consumer probe](</opt/mldata_ssd/adamas-v2/language-frontier-tests/p3-selector-list.OMSLPeZ5/boundary.out>).
+
+Refresh this evidence on a change to selector or array parsing, source
+ownership, profile checks, branch transfer, selector lookup, or the pin.
+Changes to native lowering or wire admission require refreshing the
+consumer probes.
+
+#### Remaining English relations
 
 Reuse existing Boolean and type-test shapes only where
 short-circuiting, nil/truthiness, precedence and spans agree. Test

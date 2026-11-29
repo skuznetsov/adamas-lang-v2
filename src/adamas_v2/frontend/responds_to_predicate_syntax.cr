@@ -9,8 +9,8 @@ module AdamasV2
       nodes.find do |node|
         next false unless node.kind.responds_to_predicate?
 
-        receiver, selector = node.children
-        !source_owned?(layout, node.span, nodes[receiver.index.to_i32].span, nodes[selector.index.to_i32].span)
+        receiver, operand = node.children
+        !source_owned?(layout, node.span, nodes[receiver.index.to_i32].span, nodes[operand.index.to_i32])
       end
     end
 
@@ -18,8 +18,9 @@ module AdamasV2
       layout : SyntaxSourceLayout,
       span : SourceSpan,
       receiver : SourceSpan,
-      selector : SourceSpan,
+      operand : SyntaxNode,
     ) : Bool
+      selector = operand.span
       return false unless span.start_byte == receiver.start_byte &&
                           receiver.start_byte < receiver.end_byte &&
                           receiver.end_byte < selector.start_byte &&
@@ -41,6 +42,8 @@ module AdamasV2
       if selector.end_byte == span.end_byte
         return layout.skip_horizontal_only(after_keyword, selector.start_byte) == selector.start_byte
       end
+
+      return false unless operand.kind.symbol_literal?
 
       closing = span.end_byte - 1
       layout.span_matches_at?(after_keyword, "(") &&

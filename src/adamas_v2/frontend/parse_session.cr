@@ -762,7 +762,7 @@ module AdamasV2
         end
       end
       if offender = RespondsToPredicateSyntax.first_unowned(@revision, nodes)
-        unsupported(offender.span, "responds_to? is outside the explicit receiver and single-symbol source layout")
+        unsupported(offender.span, "responds_to? is outside the authored receiver and selector operand layout")
       end
       if offender = ClassVariableOpAssignmentOwnershipValidator.first_unadmitted_for_parser(nodes, @source_layout)
         unsupported(offender.span, ClassVariableOpAssignmentOwnershipValidator::FAILURE_MESSAGE)

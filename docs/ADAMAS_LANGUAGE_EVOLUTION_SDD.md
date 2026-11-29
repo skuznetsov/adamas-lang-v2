@@ -1,9 +1,10 @@
 # Adamas Language Evolution Frontier SDD
 
 **Status.** P1 selects the source profile per unit. P2 implements scalar
-membership in the experimental profile. P3 admits the shared single-selector
-predicate in the parser and checks bounded closed-union flow in HIR. G1 is
-implemented at the internal scalar applicability boundary. The remaining
+membership in the experimental profile. P3 parses the shared single-selector
+predicate and the experimental all-of list, with bounded closed-union
+flow in HIR. G1 is implemented at the internal scalar applicability
+boundary. The remaining
 syntax and semantics proposals come from the November 28, 2026 discussion
 and design reviews. Each slice needs separate evidence. See the
 [current capability inventory](../FEATURES.md)
@@ -97,7 +98,7 @@ call. See the [P2 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md
 
 | Candidate | Proposed first scope and falsifier |
 |---|---|
-| Selector shorthand | `obj.responds_to? fly` and `obj.responds_to? [:fly, :land]`. The list means all listed selectors. Start with a stable receiver of a known type or closed union and a nonempty literal list. The predicate checks selector names. Ordinary calls inside the branch check visibility, argument lists, overloads and result types. Test a member with both selectors, one with only one, one with neither, and `fly(altitude)` without a zero-argument overload. Reassignment must expire a refinement. |
+| Bare selector name | `obj.responds_to? fly` can reuse the single-selector refinement if its lexical boundary is unambiguous. The experimental [all-of list](#all-of-selector-list) already accepts literal symbols. |
 | English relations | `and`, `or`, `not`, `is`, `is not`, `Array of Item`, and `Bird or Fish`. Study `T and U` for intersecting type requirements, `extends` for inheritance, and `implements` for contracts. Pin short-circuit order, truthiness, type versus value context and the binding of forms such as `Stack of Int32.new` before admitting a spelling. |
 | Eager comprehensions | `[x * x for x in xs if x > 0]` and `{x.id => x.name for x in xs if x.active?}` are design sketches. Define scope, iteration order, filters, empty result typing and duplicate keys before lowering. Use an effect trace and duplicate-key fixture to discriminate semantics. Nested clauses are a follow-up. |
 | Lazy generators | `(x * x for x in xs if x > 0)` sketches pull-based iteration. Define creation, suspension, captures and cleanup. Consume just the first element to test that later bodies stay unexecuted. Test early drop and capture lifetime before accepting the feature. |
@@ -111,8 +112,9 @@ the receiver and the authored symbol. Parentheses must start immediately
 after the predicate name. The bare symbol must follow on the same line
 after a space or tab. Receiver chaining follows the shared postfix grammar.
 
-The bare-name and all-of list spellings are guard-only, along with implicit
-receivers, receiver shorthand, and quoted, operator, and non-ASCII symbols.
+The [all-of list](#all-of-selector-list) uses the same predicate node in the
+experimental profile. Bare names, implicit receivers, receiver shorthand,
+and quoted, operator, and non-ASCII symbols remain guard-only.
 [Selector refinement](#selector-refinement) has a bounded HIR entry point.
 Native execution needs its own gate. Frozen V4/V5 candidate projection
 refuses this predicate. See the
@@ -152,11 +154,31 @@ Repeating a getter or subscript evaluates a fresh expression. Binding its
 result to a local retains the refinement. The Pin control passed with one
 getter evaluation and failed when the getter was repeated at the call site.
 
-An all-of list will refine its true branch to the intersection of the
-matching types. Its false branch will retain types missing at least one
-selector. Nominal `is` checks can reuse the same branch transfer rules.
+The [all-of list](#all-of-selector-list) uses the same branch transfer rules.
+Future nominal `is` checks can reuse them.
 The design review superseded the earlier `exists` spelling and signature
 predicate proposals.
+
+### All-of selector list
+
+The experimental `.adm` profile accepts `value.responds_to? [:fly, :land]`
+on an explicit receiver. A space or tab separates the predicate name and
+opening bracket on the same line. The
+operand contains one or more ASCII identifier symbols, in authored
+order, with the usual array separators, comments and optional trailing
+comma. Repeating a name preserves its span and leaves the result unchanged.
+The predicate owns the complete bracketed operand and each symbol span.
+The operand supplies selector names directly to HIR. Empty, parenthesized,
+typed, nested, splatted and computed operands are refused.
+
+The list uses one branch partition for the receiver. The true state keeps
+only types declaring every named selector. The false state keeps all
+other types, including types that declare a proper subset. Each call uses
+the existing signature check. Reassignment replaces the refined type set.
+A selector from the guarded prelude catalog triggers a refusal at its symbol.
+The Crystal profile refuses the list, and the existing bare-name, native,
+and frozen-wire boundaries apply. See the
+[verification and refresh conditions](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#all-of-selector-list).
 
 ### Pull iteration and resource lifetime
 

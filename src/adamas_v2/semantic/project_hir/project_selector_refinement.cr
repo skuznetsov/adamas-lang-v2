@@ -179,19 +179,37 @@ module AdamasV2
     end
 
     private def partition(node : SyntaxNode, bindings : ProjectSelectorBindings) : Tuple(ProjectSelectorBindings?, ProjectSelectorBindings?)
-      receiver, symbol = @members.children(node)
+      receiver, operand = @members.children(node)
       name = receiver.name
       alternatives = bindings[name]?
       unless receiver.kind.var? && name && alternatives.is_a?(Array)
         refuse(ProjectSelectorRefusalCode::UnstableReceiver, receiver, "bind the closed receiver value to a local before testing its selector")
       end
-      selector = symbol.value.not_nil!
-      if ProjectSelectorPrelude.reserved?(selector)
-        refuse(ProjectSelectorRefusalCode::UnresolvedSelector, node, "the selector can come from the pinned prelude")
+
+      selector_nodes = if operand.kind.symbol_literal?
+                         [operand]
+                       elsif operand.kind.nonempty_array_literal?
+                         @members.children(operand)
+                       else
+                         refuse(ProjectSelectorRefusalCode::UnsupportedBody, operand, "selector operand must be a symbol or a nonempty symbol list")
+                       end
+      unless !selector_nodes.empty? && selector_nodes.all?(&.kind.symbol_literal?)
+        refuse(ProjectSelectorRefusalCode::UnsupportedBody, operand, "selector list must contain one or more symbols")
+      end
+      selectors = selector_nodes.map(&.value.not_nil!)
+      selector_nodes.each do |selector_node|
+        if ProjectSelectorPrelude.reserved?(selector_node.value.not_nil!)
+          # Preserve the original single-symbol refusal location. Lists identify
+          # the exact guarded name that makes the partition unresolved.
+          refusal_node = operand.kind.nonempty_array_literal? ? selector_node : node
+          refuse(ProjectSelectorRefusalCode::UnresolvedSelector, refusal_node, "the selector can come from the pinned prelude")
+        end
       end
 
-      when_true, when_false = alternatives.partition { |slot| @members.selector_present?(slot, selector) }
-      @predicates << ProjectSelectorPredicate.new(@members.handle(node), selector, name, when_true, when_false)
+      when_true, when_false = alternatives.partition do |slot|
+        selectors.all? { |selector| @members.selector_present?(slot, selector) }
+      end
+      @predicates << ProjectSelectorPredicate.new(@members.handle(node), selectors, name, when_true, when_false)
       {
         when_true.empty? ? nil : bindings.merge({name => when_true.as(ProjectSelectorValue)}),
         when_false.empty? ? nil : bindings.merge({name => when_false.as(ProjectSelectorValue)}),

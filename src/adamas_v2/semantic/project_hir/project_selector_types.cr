@@ -12,15 +12,34 @@ module AdamasV2
 
   class ProjectSelectorPredicate
     getter source : ProjectHirNodeHandle
-    getter selector : String
     getter binding : String
+    @selectors : Array(String)
     @when_true : Array(ProjectNominalSlotView)
     @when_false : Array(ProjectNominalSlotView)
 
-    def initialize(@source : ProjectHirNodeHandle, @selector : String, @binding : String,
+    # Keep the original single-selector constructor for existing callers.
+    def initialize(source : ProjectHirNodeHandle, selector : String, binding : String,
                    when_true : Array(ProjectNominalSlotView), when_false : Array(ProjectNominalSlotView))
+      initialize(source, [selector], binding, when_true, when_false)
+    end
+
+    def initialize(@source : ProjectHirNodeHandle, selectors : Array(String), @binding : String,
+                   when_true : Array(ProjectNominalSlotView), when_false : Array(ProjectNominalSlotView))
+      raise ArgumentError.new("a selector predicate needs at least one selector") if selectors.empty?
+      @selectors = selectors.dup
       @when_true = when_true.dup
       @when_false = when_false.dup
+    end
+
+    def selector : String
+      unless @selectors.size == 1
+        raise ArgumentError.new("a selector predicate with multiple selectors has no singular selector")
+      end
+      @selectors.first
+    end
+
+    def selectors : Array(String)
+      @selectors.dup
     end
 
     def when_true : Array(ProjectNominalSlotView)

@@ -198,12 +198,15 @@ module AdamasV2
 
     private def validate_responds_to_predicate!(node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
       unless children.size == 2 && facts.no_payload && facts.no_call_metadata && node.multi_assignment_layout.nil?
-        raise ArgumentError.new("RespondsToPredicate requires a receiver, one symbol and no payload")
+        raise ArgumentError.new("RespondsToPredicate requires a receiver, a selector operand and no payload")
       end
-      receiver, selector = children
-      unless ExpressionGrammar.ordinary_expression_kind?(receiver.kind) && selector.kind.symbol_literal? &&
-             RespondsToPredicateSyntax.source_owned?(@layout, node.span, receiver.span, selector.span)
-        raise ArgumentError.new("RespondsToPredicate requires the authored receiver and single symbol")
+      receiver, operand = children
+      selector_list = operand.kind.nonempty_array_literal? && !operand.children.empty? &&
+                      operand.children.all? { |ref| @nodes[ref.index.to_i32].kind.symbol_literal? }
+      unless ExpressionGrammar.ordinary_expression_kind?(receiver.kind) &&
+             (operand.kind.symbol_literal? || selector_list) &&
+             RespondsToPredicateSyntax.source_owned?(@layout, node.span, receiver.span, operand)
+        raise ArgumentError.new("RespondsToPredicate requires the authored receiver and selector operand")
       end
     end
 

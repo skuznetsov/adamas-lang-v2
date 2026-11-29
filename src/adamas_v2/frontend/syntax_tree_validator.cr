@@ -62,6 +62,10 @@ module AdamasV2
         node_refs = node.children
         children = [] of SyntaxNode
         node_refs.each { |child| children << @nodes[child.index.to_i32] }
+        if node.kind.responds_to_predicate? && !@language_profile.experimental_adamas? &&
+           children[1]?.try(&.kind.nonempty_array_literal?)
+          raise ArgumentError.new("responds_to? selector lists require the experimental Adamas source profile")
+        end
         postfix_control = SyntaxNodeExpressionValidator.postfix_control_node?(node, children)
 
         children.each_with_index do |child_node, child_index|

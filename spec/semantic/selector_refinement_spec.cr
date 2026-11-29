@@ -7,15 +7,18 @@ require "../support/pinned_crystal_source_workspace"
 
 private class ProjectSelectorRefinementSpecWorkspace
   getter root : String = ""
+  @filename = "root.cr"
   @owned = false
 
-  def initialize
+  def initialize(extension : String = ".cr")
+    raise ArgumentError.new("unsupported selector source extension") unless extension.in?(".cr", ".adm")
     parent = File.realpath(Dir.tempdir)
     32.times do
       candidate = File.join(parent, "adamas-v2-selector-#{Process.pid}-#{Random::Secure.rand(UInt64)}")
       begin
         Dir.mkdir(candidate, 0o700)
         @root = File.realpath(candidate)
+        @filename = "root#{extension}"
         @owned = true
         break
       rescue File::AlreadyExistsError
@@ -26,7 +29,7 @@ private class ProjectSelectorRefinementSpecWorkspace
 
   def path : String
     raise ArgumentError.new("source workspace is not owned") unless @owned && !File.symlink?(@root)
-    File.join(@root, "root.cr")
+    File.join(@root, @filename)
   end
 
   def write(source : String) : Nil
@@ -36,7 +39,8 @@ private class ProjectSelectorRefinementSpecWorkspace
   def remove : Nil
     return unless @owned
     raise IO::Error.new("owned source workspace changed") if File.symlink?(@root) || !Dir.exists?(@root)
-    File.delete(path) if File.file?(path) && !File.symlink?(path)
+    source_path = path
+    File.delete(source_path) if File.file?(source_path) && !File.symlink?(source_path)
     Dir.delete(@root)
     @owned = false
   end
@@ -51,8 +55,8 @@ private class ProjectSelectorRefinementSpecContext
   getter declaration : AdamasV2::ProjectHirNodeHandle
   getter environment : AdamasV2::PinnedCrystalSourceEnvironment
 
-  def initialize(source : String, target : String)
-    @source_workspace = ProjectSelectorRefinementSpecWorkspace.new
+  def initialize(source : String, target : String, extension : String = ".cr")
+    @source_workspace = ProjectSelectorRefinementSpecWorkspace.new(extension)
     @pin_workspace = AdamasV2::SpecSupport::PinnedCrystalSourceWorkspace.new
     @source_workspace.write(source)
     root_path = File.realpath(@source_workspace.path)
@@ -66,7 +70,8 @@ private class ProjectSelectorRefinementSpecContext
         max_units: 1, max_require_edges: 1_i64, max_dependency_depth: 1,
         max_file_bytes: 65_536_i64, max_aggregate_bytes: 65_536_i64,
         parse_budget: AdamasV2::ParseBudget.new(max_nesting: 64, max_nodes: 20_000, max_ast_depth: 256)
-      )
+      ),
+      experimental_adamas: extension == ".adm",
     ).run(root_path: root_path)
     diagnostics = parsed.diagnostics.map { |d| "#{d.phase}/#{d.code}: #{d.message}" }.join("\n")
     parsed.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase), diagnostics
@@ -103,7 +108,7 @@ private class ProjectSelectorRefinementSpecContext
   def node(event : AdamasV2::ProjectDeclarationEvent, kind : AdamasV2::SyntaxNodeKind, name : String? = nil) : AdamasV2::ProjectHirNodeHandle
     tree = @sources.tree_for(event.source_ref.unit_key)
     found = tree.nodes.select do |candidate|
-      candidate_name = candidate.name
+      candidate_name = candidate.kind.symbol_literal? ? candidate.value : candidate.name
       if candidate.kind.call_with_block? && candidate.children.size == 2
         candidate_name = tree.resolve(candidate.children.first).name
       end
@@ -115,8 +120,8 @@ private class ProjectSelectorRefinementSpecContext
   end
 end
 
-private def with_selector_context(source : String, target : String, &block : ProjectSelectorRefinementSpecContext ->) : Nil
-  context = ProjectSelectorRefinementSpecContext.new(source, target)
+private def with_selector_context(source : String, target : String, extension : String = ".cr", &block : ProjectSelectorRefinementSpecContext ->) : Nil
+  context = ProjectSelectorRefinementSpecContext.new(source, target, extension)
   begin
     yield context
   ensure
@@ -172,15 +177,82 @@ private MASK_SOURCE = <<-CR
   end
   CR
 
+private ALL_OF_SOURCE = <<-ADM
+  struct Both
+    def fly(height : ::Int32) : ::Bool; true; end
+    def land(place : ::Int32) : ::Bool; true; end
+  end
+  struct Flyer
+    def fly(height : ::Int32) : ::Bool; true; end
+  end
+  struct Lander
+    def land(place : ::Int32) : ::Bool; true; end
+  end
+  struct Pebble
+  end
+  def all_of(value : Both | Flyer | Lander | Pebble) : ::Bool
+    if value.responds_to? [:fly, :land]
+      value.fly(1_i32)
+      value.land(1_i32)
+    else
+      if value.responds_to?(:fly)
+        value.fly(1_i32)
+      else
+        if value.responds_to?(:land)
+          value.land(1_i32)
+        else
+          false
+        end
+      end
+    end
+  end
+  def reassigned(value : Both | Flyer | Lander | Pebble, replacement : Both | Flyer | Lander | Pebble) : ::Bool
+    if value.responds_to? [:fly, :land]
+      value = replacement
+      if value.responds_to? [:fly, :land]
+        value.fly(1_i32)
+        value.land(1_i32)
+      else
+        false
+      end
+    else
+      false
+    end
+  end
+  def duplicate(value : Both | Flyer | Lander | Pebble) : ::Bool
+    value.responds_to? [:fly, :fly, :land]
+  end
+  def singleton_list(value : Both | Flyer | Lander | Pebble) : ::Bool
+    value.responds_to? [:fly]
+  end
+  def inapplicable_all_of(value : Both | Flyer | Lander | Pebble) : ::Bool
+    if value.responds_to? [:fly, :land]
+      value.fly
+    else
+      false
+    end
+  end
+  def reserved_list(value : Both) : ::Bool
+    value.responds_to? [:fly, :to_s]
+  end
+  ADM
+
 describe AdamasV2::ProjectSelectorRefinement do
   it "partitions both, one, and neither types with complementary masks" do
     with_selector_context(MASK_SOURCE, "classify") do |context|
       checked = selector_checked(context, "classify")
       checked.result_type.should eq(AdamasV2::ProjectHirPrimitiveType::Bool)
       checked.predicates.map(&.selector).should eq(["fly"])
+      checked.predicates.first.selectors.should eq(["fly"])
       checked.predicates.first.binding.should eq("value")
       selector_names(checked.predicates.first.when_true).should eq(["Bird"])
       selector_names(checked.predicates.first.when_false).should eq(["Boat", "Stone"])
+      original = checked.predicates.first
+      legacy = AdamasV2::ProjectSelectorPredicate.new(
+        original.source, "fly", original.binding, original.when_true, original.when_false
+      )
+      legacy.selector.should eq("fly")
+      legacy.selectors.should eq(["fly"])
       or_checked = selector_checked(context, "or_call")
       or_checked.predicates.map(&.selector).should eq(["fly", "land"])
       selector_names(or_checked.predicates[1].when_true).should eq(["Boat"])
@@ -194,6 +266,65 @@ describe AdamasV2::ProjectSelectorRefinement do
       not_checked.calls.size.should eq(2)
       selector_names(not_checked.calls[0].alternatives).should eq(["Boat"])
       selector_names(not_checked.calls[1].alternatives).should eq(["Bird"])
+    end
+  end
+
+  it "uses all-of list semantics, preserves list order and duplicates, and refreshes reassigned unions" do
+    with_selector_context(ALL_OF_SOURCE, "all_of", ".adm") do |context|
+      checked = selector_checked(context, "all_of")
+      checked.result_type.should eq(AdamasV2::ProjectHirPrimitiveType::Bool)
+      checked.predicates.map(&.selectors).should eq([["fly", "land"], ["fly"], ["land"]])
+      selector_names(checked.predicates.first.when_true).should eq(["Both"])
+      selector_names(checked.predicates.first.when_false).should eq(["Flyer", "Lander", "Pebble"])
+      expect_raises(ArgumentError) { checked.predicates.first.selector }
+
+      exposed = checked.predicates.first.selectors
+      exposed << "mutated"
+      checked.predicates.first.selectors.should eq(["fly", "land"])
+
+      fly_call = context.node(context.event, AdamasV2::SyntaxNodeKind::Call, "fly")
+      land_call = context.node(context.event, AdamasV2::SyntaxNodeKind::Call, "land")
+      selector_names(checked.calls.find { |call| call.source.source_ref == fly_call.source_ref }.not_nil!.alternatives).should eq(["Both"])
+      selector_names(checked.calls.find { |call| call.source.source_ref == land_call.source_ref }.not_nil!.alternatives).should eq(["Both"])
+      checked.calls.size.should eq(4)
+      flyer_calls = checked.calls.select { |call| context.sources.resolve(call.source).name == "fly" }
+      flyer_calls.size.should eq(2)
+      selector_names(flyer_calls.last.alternatives).should eq(["Flyer"])
+      lander_call = checked.calls.find do |call|
+        context.sources.resolve(call.source).name == "land" && call.source.source_ref != land_call.source_ref
+      end.not_nil!
+      selector_names(lander_call.alternatives).should eq(["Lander"])
+
+      reassigned = selector_checked(context, "reassigned")
+      reassigned.predicates.map(&.selectors).should eq([["fly", "land"], ["fly", "land"]])
+      selector_names(reassigned.predicates[0].when_true).should eq(["Both"])
+      selector_names(reassigned.predicates[0].when_false).should eq(["Flyer", "Lander", "Pebble"])
+      selector_names(reassigned.predicates[1].when_true).should eq(["Both"])
+      selector_names(reassigned.predicates[1].when_false).should eq(["Flyer", "Lander", "Pebble"])
+      reassigned.calls.size.should eq(2)
+      reassigned.calls.each { |call| selector_names(call.alternatives).should eq(["Both"]) }
+
+      refused = selector_refused(context, "inapplicable_all_of")
+      refused.code.should eq(AdamasV2::ProjectSelectorRefusalCode::InapplicableCall)
+      inapplicable_call = context.node(context.event_for("inapplicable_all_of"), AdamasV2::SyntaxNodeKind::Call, "fly")
+      refused.source.not_nil!.source_ref.should eq(inapplicable_call.source_ref)
+      refused.alternative.not_nil!.name.should eq("Both")
+
+      duplicate = selector_checked(context, "duplicate")
+      duplicate.predicates.first.selectors.should eq(["fly", "fly", "land"])
+      selector_names(duplicate.predicates.first.when_true).should eq(["Both"])
+      selector_names(duplicate.predicates.first.when_false).should eq(["Flyer", "Lander", "Pebble"])
+
+      singleton = selector_checked(context, "singleton_list")
+      singleton.predicates.first.selectors.should eq(["fly"])
+      singleton.predicates.first.selector.should eq("fly")
+      selector_names(singleton.predicates.first.when_true).should eq(["Both", "Flyer"])
+      selector_names(singleton.predicates.first.when_false).should eq(["Lander", "Pebble"])
+
+      refused = selector_refused(context, "reserved_list")
+      refused.code.should eq(AdamasV2::ProjectSelectorRefusalCode::UnresolvedSelector)
+      reserved = context.node(context.event_for("reserved_list"), AdamasV2::SyntaxNodeKind::SymbolLiteral, "to_s")
+      refused.source.not_nil!.source_ref.should eq(reserved.source_ref)
     end
   end
 

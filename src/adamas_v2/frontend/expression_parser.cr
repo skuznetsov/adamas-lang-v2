@@ -1529,7 +1529,7 @@ module AdamasV2
           if @session.in_receiver_shorthand_body? && receiver_shorthand_marker_on_receiver_spine?(expression_ref)
             @session.unsupported(name.span, "responds_to? on an implicit block receiver is outside the explicit receiver slice")
           end
-          expression = ExpressionValue.node(@responds_to_predicates.parse_after(expression_ref, name))
+          expression = ExpressionValue.node(@responds_to_predicates.parse_after(expression_ref, name, context, expression_parse_context))
           next
         end
         if name && name.kind.bang?

@@ -29,10 +29,22 @@ P3 propagates closed sets of source-owned struct types through `if` and
 Boolean short-circuiting. A write replaces the local's type set. Method
 existence includes private definitions. A call checks visibility and
 applicability for each surviving type. Keep the prelude guard bound to its
-measured profile and refuse unresolved declaration effects. The next
-syntax gate is a nonempty literal all-of list, using the same flow rules.
+measured profile and refuse unresolved declaration effects.
 [Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#selector-refinement) and
 [verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#closed-union-selector-refinement).
+
+## Experimental all-of selector lists, 2026-11-29
+
+`value.responds_to? [:fly, :land]` uses one receiver partition. The false
+state retains each type missing any listed selector. Preserve the authored
+symbol spans and guard the list at the public Crystal tree boundary.
+The pinned regression passed 4,389 examples, with unchanged outputs for
+385 Crystal fixtures and unchanged parse statuses for 323 compiler units.
+Scalar lowering and frozen V4/V5 projection refuse the experimental form.
+Use private external scratch for checks and remove owned temporary files
+and caches when the checks finish. Keep the linked evidence.
+[Contract](docs/ADAMAS_LANGUAGE_EVOLUTION_SDD.md#all-of-selector-list) and
+[verification and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#all-of-selector-list).
 
 ## Typed-call continuation, 2026-10-25
 
