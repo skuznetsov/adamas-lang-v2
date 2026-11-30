@@ -276,7 +276,7 @@ module AdamasV2
       end
       unless name
         item = @session.current_item
-        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after 'def'")
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{name_description} after '#{keyword.value}'")
       end
 
       if name.kind.keyword? && name.value == "self"

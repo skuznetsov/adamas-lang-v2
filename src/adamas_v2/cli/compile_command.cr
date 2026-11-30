@@ -157,7 +157,7 @@ module AdamasV2
     private def emit_product_result(stdout : IO, result : ProductCompileResult) : Nil
       if result.compiled?
         native = result.native_result.not_nil!
-        emit_response(stdout, "compiled", native.executable_path, [] of CompileCommandDiagnostic)
+        emit_response(stdout, "compiled", native.executable_path, [] of CompileCommandDiagnostic, native.export_paths)
         return
       end
 
@@ -188,12 +188,17 @@ module AdamasV2
       status : String,
       executable_path : String?,
       diagnostics : Array(CompileCommandDiagnostic),
+      export_paths : NamedTuple(object_path: String, header_path: String)? = nil,
     ) : Nil
       stdout << JSON.build do |json|
         json.object do
           json.field "schema_version", 1
           json.field "status", status
           json.field "executable_path", executable_path
+          if export_paths
+            json.field "object_path", export_paths[:object_path]
+            json.field "header_path", export_paths[:header_path]
+          end
           json.field "diagnostics" do
             json.array do
               diagnostics.each do |diagnostic|

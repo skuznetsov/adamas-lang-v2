@@ -1311,6 +1311,27 @@ module AdamasV2
       !before_is_identifier_part && !after_is_identifier_continuation
     end
 
+    # Authenticates one complete lexer token in executable source as a keyword.
+    # Textual boundary checks alone can borrow a spelling from a comment or
+    # literal when validating a source-owned definition opener.
+    def keyword_token_at?(start_byte : Int64, end_byte : Int64, spelling : String) : Bool
+      return false unless LexerKeywords::KEYWORDS.includes?(spelling) && end_byte > start_byte &&
+                          end_byte - start_byte == spelling.bytesize.to_i64 && span_matches_at?(start_byte, spelling)
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      facts.code_token_at(start_byte, end_byte).try(&.text) == spelling
+    end
+
+    # The direct root callable ABI is sealed from the root lexer scope only;
+    # code-looking tokens nested in literal interpolation cannot borrow it.
+    def root_keyword_token_at?(start_byte : Int64, end_byte : Int64, spelling : String) : Bool
+      return false unless LexerKeywords::KEYWORDS.includes?(spelling) && end_byte > start_byte &&
+                          end_byte - start_byte == spelling.bytesize.to_i64 && span_matches_at?(start_byte, spelling)
+
+      facts = @range_lexical_facts ||= RevisionLexicalFacts.new(@revision, include_code_tokens: true, macro_nodes: @macro_nodes)
+      facts.root_code_token_at?(start_byte, end_byte, spelling)
+    end
+
     def valid_plain_string_span?(span : SourceSpan, value : String) : Bool
       return false if span.end_byte - span.start_byte != value.bytesize.to_i64 + 2
       return false unless @revision.byte_at(span.start_byte) == '"'.ord.to_u8 &&

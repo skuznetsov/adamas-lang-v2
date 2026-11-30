@@ -1158,15 +1158,10 @@ The run used a private copy of the manifest with the observed
 `/usr/bin/ld` shim hash. The resolved linker, other tools, and SDK pins
 matched their tracked values.
 
-Native Adamas still refuses `frame.adm` at the root `fun`. A reduced scalar
-export fails at the same token and a demanded `Pointer(UInt8)` parameter
-fails scalar signature admission. Each refusal leaves no output directory.
-A plain `Int32` function compiles through the same CLI. The current LLVM
-backend emits an executable with a private internal convention. First
-qualify a source-owned scalar C entry and an object linked by a C main.
-Compile that caller with a prototype emitted from the same checked
-export facts as the object and run the
-[scalar overflow check](#scalar-c-overflow-boundary). Next qualify
+The native decoder needs pointer parameters, nominal byte units, and a
+C result layout. Its negative native controls must leave no output
+directory. Use the published scalar object and generated prototype as
+the [C boundary control](#scalar-c-overflow-boundary). Next qualify
 [native Boolean short-circuiting](#native-boolean-short-circuiting).
 Then add typed byte access and the nominal byte units and output layout
 needed by this fixture. Check valid offset/count arithmetic and rejection
@@ -1204,36 +1199,48 @@ python3 -B scripts/check_hosted_scalar_export.py --object "$object" \
 ```
 
 The matching `llvm-nm` beside manifested Clang must find
-`_adamas_checked_add` as undefined (`U`) in the caller object and as
-external code (`T`) in the supplied object. The check then links and
-runs the caller. Each run uses its own short executable name and waits
+`_adamas_checked_add` as undefined (`U`) in each caller object. It
+requires exactly `T _adamas_checked_add` in the export's external
+definitions and an empty undefined-symbol list before linking either
+caller. Each run uses its own short executable name and waits
 up to three seconds to remove its macOS crash report. ReportCrash can
 publish a report after this window.
 
-Before source export admission, replay the nested overflow probe with
-the built product CLI:
+Run the same gate against the published artifacts of a built product CLI:
 
 ```sh
 python3 -B scripts/run_hosted_scalar_export_control.py --adamas "$adamas" \
   --toolchain-manifest "$manifest" --temp-root "$scratch"
 ```
 
-The runner lowers a scratch copy of [the export source](../spec/native/fixtures/hosted_scalar/export.adm)
-with `fun` changed to `def` and a top-level call to demand both bodies.
-A test-only LLVM wrapper and C prototype connect those native bodies
-to the independent C caller in debug and release. The runner also
-checks that an inline definition in the header and a data symbol in
-the object are refused. Use the host-local linker shim hash described
-above if the tracked shim hash differs.
+Compile [the unchanged export fixture](../spec/native/fixtures/hosted_scalar/export.adm)
+with `--experimental-adamas` in debug and release. Require exactly
+`scalar_export.o` and `scalar_export.h` in each output directory.
+The compile response identifies both files through `object_path` and
+`header_path`. The scalar executable response keeps its existing fields.
+The checker refuses a header that supplies the C function itself, a data
+symbol used as the entry, an extra external definition, and an undefined
+reference. Compile and link an independent C++ caller using the generated
+header to verify its linkage. Removing the generated C linkage must
+produce a mangled reference and fail the C++ check. Use a private copy
+of the manifest with the host linker shim hash when necessary.
+
+The native CLI artifacts passed the C and C++ checks and the silent
+overflow trap in both modes. Each of the five negative controls failed
+at its expected check.
+Two objects with identically named private helpers linked into one
+C++ client and returned 42. A C++ keyword in the export name failed
+at its source span before publication. In a concurrent publication
+probe, two invocations to one destination left one complete pair and
+no staging directories. The hosted runs used a private manifest copy
+with the observed `/usr/bin/ld` shim hash.
 
 The [refusal spec](../spec/native/hosted_scalar_export_refusal_spec.cr)
-passes the unchanged fixture to the product compiler. It requires a
-diagnostic at `fun` and an untouched output location. On admission, replace
-this probe with a build of the same fixture and check its published
-object and header. Demand the checked declaration without a top-level
-Adamas call. Keep a refused export case that leaves both artifacts
-absent. Refresh the gate when overflow lowering, the C wrapper, its
-caller, or the hosted toolchain changes.
+checks that an out-of-slice export leaves the destination absent.
+Revert the scalar admission as one slice to restore prior parsing and
+executable publication. Refresh the gate when source selection, symbol
+visibility, overflow lowering, the wrapper or header, either caller, or
+the hosted toolchain changes.
 
 ### Native Boolean short-circuiting
 

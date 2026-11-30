@@ -108,7 +108,8 @@ module AdamasV2
         root_refs,
         bodies,
         budget,
-        program.nominal_method_inventory?
+        program.nominal_method_inventory?,
+        program.export,
       )
 
       candidates = inventory.candidates
@@ -188,6 +189,12 @@ module AdamasV2
 
     def callable_entries : Array(ScalarEmissionEntry)
       @entries.dup
+    end
+
+    def export_entry : ScalarEmissionEntry?
+      if export = @program.export
+        resolve(ScalarCallTarget.new(export.reference))
+      end
     end
 
     def resolve(target : ScalarCallTarget) : ScalarEmissionEntry

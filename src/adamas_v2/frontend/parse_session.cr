@@ -751,7 +751,9 @@ module AdamasV2
              exception_handler_owner,
              authenticated_brace_call_block_routes,
              call_block_source_shape_validator,
-             authenticated_common_call_block_routes
+             authenticated_common_call_block_routes,
+             language_profile: @language_profile,
+             source_layout: source_layout,
            ).first_unadmitted
           unsupported(offender.span, "ProcLiteral is outside an admitted expression owner")
         end

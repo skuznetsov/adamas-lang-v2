@@ -14,13 +14,21 @@ module AdamasV2
   class NativeCompileResult
     getter executable_path : String?
     getter diagnostic : NativeDiagnostic?
+    getter export_paths : NamedTuple(object_path: String, header_path: String)?
 
-    def initialize(@executable_path : String?, @diagnostic : NativeDiagnostic?)
-      raise ArgumentError.new("native compile result requires exactly one outcome") if @executable_path.nil? == @diagnostic.nil?
+    def initialize(
+      @executable_path : String?,
+      @diagnostic : NativeDiagnostic?,
+      *,
+      @export_paths : NamedTuple(object_path: String, header_path: String)? = nil,
+    )
+      unless {@executable_path, @diagnostic, @export_paths}.count { |outcome| !outcome.nil? } == 1
+        raise ArgumentError.new("native compile result requires exactly one outcome")
+      end
     end
 
     def success? : Bool
-      !@executable_path.nil?
+      @diagnostic.nil?
     end
   end
 
@@ -80,6 +88,10 @@ module AdamasV2
       )
       if refusal = macro_call_admission.refusal_for_project_effects
         return failure(NativeDiagnosticCode::UnsupportedSyntax, refusal)
+      end
+
+      unless origins.root_origin.tree.root_c_exports.empty?
+        return compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
       end
 
       instance_staging_factory = Proc(String).new do
@@ -156,60 +168,9 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "graph dispatch returned an unsupported outcome")
       end
 
-      inventory = ProjectFunctionInventory.build(origins)
-      scalar_budget = ScalarCompileBudget.new
-      nominal_methods = nil.as(ProjectNominalStaticMethodInventory?)
-      if dependency_has_class?(origins)
-        begin
-          nominal_methods = ProjectNominalStaticMethodInventory.build(
-            origins,
-            project_source_budget,
-            scalar_budget,
-          )
-        rescue error : ProjectNominalStaticMethodInventoryError
-          return NativeCompileResult.new(nil, error.diagnostic)
-        rescue error : ScalarBudgetExceeded
-          return NativeCompileResult.new(
-            nil,
-            NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, error.message.not_nil!, error.range),
-          )
-        end
-      end
-      lowering = ProjectScalarProgramLowerer.new(
-        origins,
-        inventory,
-        origins.root_origin,
-        nominal_method_inventory: nominal_methods,
-        macro_call_admission: macro_call_admission,
-      ).lower(scalar_budget)
-      unless program = lowering.program
-        unavailable = lowering.unavailable || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project lowering returned no outcome")
-        return NativeCompileResult.new(nil, unavailable.diagnostic)
-      end
-
-      emission_plan = begin
-        ProjectScalarEmissionPlan.build(program)
-      rescue abort : ScalarBudgetExceeded
-        return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message || "project emission budget exceeded", abort.range))
-      rescue error : ArgumentError | IndexError | OverflowError
-        return NativeCompileResult.new(nil, NativeDiagnostic.new(
-          NativeDiagnosticCode::InvalidScalarTree,
-          "project emission validation failed: #{error.message}",
-          origins.root_origin.tree.resolve(origins.root_origin.tree.root).span
-        ))
-      end
-
-      toolchain.verify!
-      parent = File.dirname(destination)
-      FileUtils.mkdir_p(parent)
-      scalar_staging = create_staging_directory(parent, File.basename(destination))
-      staging = scalar_staging
-      executable_path = LLVMScalarBackend.new(toolchain, @toolchain_manifest).compile(emission_plan, scalar_staging, harness, mode)
-      File.rename(scalar_staging, destination)
-      staging = nil
-      NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
+      compile_scalar_project(origins, destination, toolchain, mode, harness, macro_call_admission)
     rescue abort : NativeBackendAbort
-      NativeCompileResult.new(nil, NativeDiagnostic.new(abort.code, abort.message || "native compilation failed"))
+      NativeCompileResult.new(nil, NativeDiagnostic.new(abort.code, abort.message || "native compilation failed", abort.range))
     rescue error : Exception
       NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BackendFailure, "native compilation failed: #{error.message}"))
     ensure
@@ -274,9 +235,93 @@ module AdamasV2
       staging = nil
       NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
     rescue abort : NativeBackendAbort
-      NativeCompileResult.new(nil, NativeDiagnostic.new(abort.code, abort.message || "native compilation failed"))
+      NativeCompileResult.new(nil, NativeDiagnostic.new(abort.code, abort.message || "native compilation failed", abort.range))
     rescue error : Exception
       NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BackendFailure, "native compilation failed: #{error.message}"))
+    ensure
+      staging.try do |owned_stage|
+        FileUtils.rm_rf(owned_stage) if File.exists?(owned_stage)
+      end
+    end
+
+    private def compile_scalar_project(
+      origins : ProjectSourceOrigins,
+      destination : String,
+      toolchain : NativeToolchain,
+      mode : String,
+      harness : Bool,
+      macro_call_admission : ProjectNativeMacroCallAdmission,
+    ) : NativeCompileResult
+      staging = nil.as(String?)
+      inventory = ProjectFunctionInventory.build(origins)
+      scalar_budget = ScalarCompileBudget.new
+      nominal_methods = nil.as(ProjectNominalStaticMethodInventory?)
+      if dependency_has_class?(origins)
+        begin
+          nominal_methods = ProjectNominalStaticMethodInventory.build(
+            origins,
+            project_source_budget,
+            scalar_budget,
+          )
+        rescue error : ProjectNominalStaticMethodInventoryError
+          return NativeCompileResult.new(nil, error.diagnostic)
+        rescue error : ScalarBudgetExceeded
+          return NativeCompileResult.new(
+            nil,
+            NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, error.message.not_nil!, error.range),
+          )
+        end
+      end
+      lowering = ProjectScalarProgramLowerer.new(
+        origins,
+        inventory,
+        origins.root_origin,
+        nominal_method_inventory: nominal_methods,
+        macro_call_admission: macro_call_admission,
+      ).lower(scalar_budget)
+      unless program = lowering.program
+        unavailable = lowering.unavailable || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project lowering returned no outcome")
+        return NativeCompileResult.new(nil, unavailable.diagnostic)
+      end
+
+      emission_plan = begin
+        ProjectScalarEmissionPlan.build(program)
+      rescue abort : ScalarBudgetExceeded
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(NativeDiagnosticCode::BudgetExceeded, abort.message || "project emission budget exceeded", abort.range))
+      rescue error : ArgumentError | IndexError | OverflowError
+        return NativeCompileResult.new(nil, NativeDiagnostic.new(
+          NativeDiagnosticCode::InvalidScalarTree,
+          "project emission validation failed: #{error.message}",
+          origins.root_origin.tree.resolve(origins.root_origin.tree.root).span
+        ))
+      end
+
+      if export = program.export
+        unless toolchain.target == PinnedCrystalProfileLock::TARGET
+          return NativeCompileResult.new(nil, NativeDiagnostic.new(
+            NativeDiagnosticCode::TargetMismatch, "scalar C export requires the hosted ARM64 macOS target", export.span
+          ))
+        end
+      end
+
+      toolchain.verify!
+      parent = File.dirname(destination)
+      FileUtils.mkdir_p(parent)
+      staging = create_staging_directory(parent, File.basename(destination))
+      backend = LLVMScalarBackend.new(toolchain, @toolchain_manifest)
+      result = if program.export
+                 paths = backend.compile_export(emission_plan, staging, mode)
+                 NativeCompileResult.new(nil, nil, export_paths: {
+                   object_path: File.join(destination, File.basename(paths[:object_path])),
+                   header_path: File.join(destination, File.basename(paths[:header_path])),
+                 })
+               else
+                 executable_path = backend.compile(emission_plan, staging, harness, mode)
+                 NativeCompileResult.new(File.join(destination, File.basename(executable_path)), nil)
+               end
+      File.rename(staging, destination)
+      staging = nil
+      result
     ensure
       staging.try do |owned_stage|
         FileUtils.rm_rf(owned_stage) if File.exists?(owned_stage)

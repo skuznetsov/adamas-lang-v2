@@ -23,7 +23,7 @@ module AdamasV2
       @layout = SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
     end
 
-    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef))
+    def validate! : Tuple(Set(NodeRef), Set(NodeRef), Set(NodeRef), Set(NodeRef), Array(SyntaxNode))
       @arena_id.validate_for!(@revision)
       @root.validate_for!(@arena_id, @nodes.size.to_i64)
       raise ArgumentError.new("syntax tree root must be the final arena node") unless @root.index == @nodes.size.to_i64 - 1
@@ -136,6 +136,8 @@ module AdamasV2
         @revision,
         @nodes,
         @root,
+        @language_profile,
+        layout: @layout,
       )
       call_block_source_shape_validator = CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
       authorized_ffi_type_refs = LibSourceOwnershipValidator.new(@revision, @nodes, @layout)
@@ -257,6 +259,24 @@ module AdamasV2
       TypedLocalDeclarationOwnershipValidator.new(@nodes).validate_ownership!(parent_index)
       validate_class_variable_op_assignment_ownership!(parent_index, visibility_receiver_method_owner_facts)
       AssignmentSourceAssociationValidator.new(@nodes, parent_index).validate!
+      root_c_exports = [] of SyntaxNode
+      if @language_profile.experimental_adamas?
+        root = @nodes[@root.index.to_i32]
+        root_members = (root.kind.expressions? ? root.children : [@root]).map { |ref| @nodes[ref.index.to_i32] }
+        candidates = [] of SyntaxNode
+        root_members.each do |node|
+          next unless node.kind.function_def?
+          next unless @root_callable_owner_validator.not_nil!.valid_root_c_export?(node.ref.index.to_i32, parent_index)
+
+          candidates << node
+        end
+        unless candidates.empty?
+          unless root_statement_sequence_source_owned?(root_members)
+            raise ArgumentError.new("root C exports require a source-authenticated root statement sequence")
+          end
+          root_c_exports = candidates
+        end
+      end
       if_chain_members = IfChainOwnershipValidator.new(
         @revision,
         @nodes,
@@ -282,7 +302,9 @@ module AdamasV2
         exception_handler_owner,
         authenticated_brace_call_block_routes,
         call_block_source_shape_validator,
-        authenticated_common_call_block_routes
+        authenticated_common_call_block_routes,
+        language_profile: @language_profile,
+        source_layout: @layout,
       ).validate_ownership!(parent_index)
 
       if @nodes.any? { |node| node.kind.multi_assign? }
@@ -311,7 +333,7 @@ module AdamasV2
         @prefix_loop_source_shape_validator.not_nil!,
       ).validate!
 
-      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members}
+      {if_chain_members, receiver_brace_members, proc_if_consumer_members, named_call_argument_members, root_c_exports}
     end
 
     private def validate_block_argument_ownership!(parent_index : Array(Int32)) : Nil
@@ -323,6 +345,18 @@ module AdamasV2
 
         raise ArgumentError.new("BlockArgument must be the final argument of a supported Call")
       end
+    end
+
+    private def root_statement_sequence_source_owned?(root_members : Array(SyntaxNode)) : Bool
+      cursor = 0_i64
+      root_members.each do |node|
+        return false unless node.span.start_byte >= cursor &&
+                            @layout.skip_complete_control_separators(cursor, node.span.start_byte) == node.span.start_byte
+        cursor = node.span.end_byte
+      end
+      @layout.skip_control_separators(cursor, @revision.byte_size) == @revision.byte_size
+    rescue ArgumentError
+      false
     end
 
     private def validate_call_argument_splat_ownership!(parent_index : Array(Int32)) : Nil

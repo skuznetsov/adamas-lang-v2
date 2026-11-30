@@ -1,10 +1,12 @@
-"""Replay the hosted scalar C boundary before source exports are admitted."""
+"""Compile and exercise the source-owned scalar C export through the product CLI."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -23,43 +25,72 @@ from test import LauncherError, canonical_temp_root, cleanup_owned_environment, 
 
 FIXTURE = ROOT / "spec/native/fixtures/hosted_scalar/export.adm"
 CHECKER = ROOT / "scripts/check_hosted_scalar_export.py"
-PROTOTYPE = "#include <stdint.h>\nint32_t adamas_checked_add(int32_t left, int32_t right);\n"
+EXPORT_SYMBOL = "_adamas_checked_add"
 
 
-def wrap_bodies(ir: str) -> str:
-    # Keep the emitted private callees and omit the product evaluator and main.
-    module, evaluator, _ = ir.partition("\ndefine i1 @adamas_eval(")
-    bodies = dict(re.findall(
-        r"^define internal i1 @(\w+)\(i32 %arg0, i32 %arg1, ptr %result\) \{\n(.*?)^\}",
-        module, re.MULTILINE | re.DOTALL,
-    ))
-    leaves = [name for name, body in bodies.items() if "call { i32, i1 } @llvm.sadd.with.overflow.i32(" in body]
-    if not evaluator or len(bodies) != 2 or len(leaves) != 1:
-        raise ComparisonError("expected two scalar bodies and one checked addition")
-    bridge = next(name for name in bodies if name != leaves[0])
-    if f"call i1 @{leaves[0]}(" not in bodies[bridge]:
-        raise ComparisonError("expected the export body to call the checked addition")
+def generated_artifacts(output: Path, response: str, mode: str) -> tuple[Path, Path]:
+    try:
+        document = json.loads(response)
+    except json.JSONDecodeError as error:
+        raise ComparisonError(f"{mode} compile response is not JSON: {error}") from error
+    if (
+        not isinstance(document, dict)
+        or document.get("schema_version") != 1
+        or document.get("status") != "compiled"
+    ):
+        raise ComparisonError(f"{mode} compile did not report a compiled product: {document!r}")
+    if document.get("executable_path") is not None:
+        raise ComparisonError(f"{mode} hosted compile unexpectedly published an executable")
+    if document.get("diagnostics") != []:
+        raise ComparisonError(f"{mode} compiled product must have no diagnostics")
 
-    return module + f"""
-define i32 @adamas_checked_add(i32 %left, i32 %right) {{
-entry:
-  %result = alloca i32, align 4
-  %overflow = call i1 @{bridge}(i32 %left, i32 %right, ptr %result)
-  br i1 %overflow, label %trap, label %success
+    output_path = output.resolve(strict=True)
+    paths: list[Path] = []
+    for key, filename in (("object_path", "scalar_export.o"), ("header_path", "scalar_export.h")):
+        value = document.get(key)
+        if not isinstance(value, str) or not Path(value).is_absolute():
+            raise ComparisonError(f"{mode} compile response must include absolute {key}")
+        artifact = Path(value)
+        expected = output_path / filename
+        try:
+            resolved = artifact.resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise ComparisonError(f"{mode} {key} does not identify a published file: {value!r}") from error
+        try:
+            artifact_mode = artifact.lstat().st_mode
+        except OSError as error:
+            raise ComparisonError(f"{mode} {key} is not a published file: {value!r}") from error
+        if artifact != expected or resolved != expected or not stat.S_ISREG(artifact_mode):
+            raise ComparisonError(f"{mode} {key} must identify {expected}, found {value!r}")
+        paths.append(artifact)
 
-trap:
-  call void @llvm.trap()
-  unreachable
+    children = sorted(path.name for path in output_path.iterdir())
+    expected_children = ["scalar_export.h", "scalar_export.o"]
+    if children != expected_children:
+        raise ComparisonError(f"{mode} output directory must contain only {expected_children}; found {children}")
+    return paths[0], paths[1]
 
-success:
-  %value = load i32, ptr %result, align 4
-  ret i32 %value
-}}
-"""
+
+def without_c_linkage(header: str) -> str:
+    """Remove one generated extern-C block while keeping its C++ guard valid."""
+    block = re.search(r'(?m)^[ \t]*extern\s+"C"\s*\{[ \t]*$', header)
+    if block:
+        closing = re.search(r"(?m)^[ \t]*\}[ \t]*$", header[block.end():])
+        if not closing:
+            raise ComparisonError("generated header has an unterminated extern-C block")
+        close_start = block.end() + closing.start()
+        close_end = block.end() + closing.end()
+        return header[:block.start()] + header[block.end():close_start] + header[close_end:]
+
+    direct = re.search(r'extern\s+"C"\s+', header)
+    if direct:
+        return header[:direct.start()] + header[direct.end():]
+    raise ComparisonError("generated header has no extern-C declaration to falsify")
 
 
 def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, str]) -> None:
     adamas = options.adamas.resolve(strict=True)
+    fixture = FIXTURE.resolve(strict=True)
     manifest_path = options.toolchain_manifest.resolve(strict=True)
     manifest = read_json(manifest_path, "native toolchain manifest")
     target = manifest["target"]
@@ -69,64 +100,175 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         manifest_path, manifest, repo=ROOT, target=target, llvm_tool_dir=clang_path.parent, env=env,
     )
 
-    def run(command: list[str], label: str, *, expected_error: str | None = None) -> str:
-        result = run_bounded(command, cwd=work, env=env, timeout=60, label=label)
+    def run(
+        command: list[str],
+        label: str,
+        *,
+        expected_error: str | None = None,
+        timeout: int = 60,
+    ) -> str:
+        result = run_bounded(command, cwd=work, env=env, timeout=timeout, label=label)
         expected_code = 1 if expected_error is not None else 0
         if result.returncode != expected_code or (
             expected_error is not None and expected_error not in result.stderr
         ):
-            raise ComparisonError(f"{label} expected exit {expected_code}, got {result.returncode}\n"
-                                  f"stdout={result.stdout!r}\nstderr={result.stderr!r}")
+            raise ComparisonError(
+                f"{label} expected exit {expected_code}, got {result.returncode}\n"
+                f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+            )
+        if expected_error is None and result.stderr:
+            raise ComparisonError(f"{label} wrote unexpected stderr: {result.stderr!r}")
         return result.stdout.strip()
 
-    authored = FIXTURE.read_text(encoding="utf-8")
-    declaration = "\nfun adamas_checked_add("
-    if authored.count(declaration) != 1:
-        raise ComparisonError("expected one source export declaration in the refusal fixture")
-    # Demand both bodies through the current executable path.
-    source = work / "control.adm"
-    source.write_text(authored.replace(declaration, "\ndef adamas_checked_add(")
-                      + "\nadamas_checked_add(19, 23)\n", encoding="utf-8")
-    header = work / "declaration.h"
-    header.write_text(PROTOTYPE, encoding="utf-8")
-    checker = [sys.executable, "-B", str(CHECKER), "--toolchain-manifest", str(manifest_path), "--temp-root", str(work)]
-
-    for mode, passes in (("debug", "verify"), ("release", "default<O2>,verify")):
+    checker = [
+        sys.executable,
+        "-B",
+        str(CHECKER),
+        "--toolchain-manifest",
+        str(manifest_path),
+        "--temp-root",
+        str(work),
+    ]
+    artifacts: list[tuple[Path, Path]] = []
+    for mode in ("debug", "release"):
         output = work / mode
-        run([str(adamas), "--project-root", str(work), "--source", str(source), "--experimental-adamas",
-             "--output-dir", str(output), "--toolchain-manifest", str(manifest_path), "--target", target,
-             "--mode", mode], f"Adamas bodies in {mode}")
-        wrapper = work / f"wrapper-{mode}.ll"
-        wrapper.write_text(wrap_bodies((output / "module.ll").read_text(encoding="utf-8")), encoding="utf-8")
-        bitcode = work / f"wrapper-{mode}.bc"
-        optimized = work / f"wrapper-{mode}.opt.bc"
-        obj = work / f"wrapper-{mode}.o"
-        run([str(tools["llvm_as"]), str(wrapper), "-o", str(bitcode)], f"assemble {mode} wrapper")
-        run([str(tools["opt"]), f"-passes={passes}", str(bitcode), "-o", str(optimized)], f"verify {mode} wrapper")
-        run([str(tools["llc"]), f"-mtriple={target}", "-filetype=obj", str(optimized), "-o", str(obj)],
-            f"emit {mode} wrapper object")
-        result = run([*checker, "--object", str(obj), "--header", str(header)], f"check {mode} C boundary")
+        if output.exists():
+            raise ComparisonError(f"{mode} output directory already exists before product compilation")
+        response = run(
+            [
+                str(adamas),
+                "--project-root",
+                str(ROOT),
+                "--source",
+                str(fixture),
+                "--experimental-adamas",
+                "--output-dir",
+                str(output),
+                "--toolchain-manifest",
+                str(manifest_path),
+                "--target",
+                target,
+                "--mode",
+                mode,
+            ],
+            f"product CLI compile in {mode}",
+            timeout=120,
+        )
+        object_path, header_path = generated_artifacts(output, response, mode)
+        result = run(
+            [*checker, "--object", str(object_path), "--header", str(header_path)],
+            f"check {mode} scalar C boundary",
+            timeout=120,
+        )
         print(f"{mode}: {result}", flush=True)
+        artifacts.append((object_path, header_path))
 
-    data_source = work / "export-data.c"
-    data_source.write_text("int adamas_checked_add = 1;\n", encoding="utf-8")
-    compile_flags = [flag for flag in manifest["link_arguments"] if not flag.startswith("-fuse-ld=")]
-    run([str(tools["clang"]), *compile_flags, "-c", str(data_source), "-o", "export-data.o"], "non-code object")
+    clang = str(tools["clang"])
+    link_flags = manifest["link_arguments"]
+    compile_flags = [flag for flag in link_flags if not flag.startswith("-fuse-ld=")]
+
+    def compile_control(source_name: str, source: str, object_name: str) -> Path:
+        source_path = work / source_name
+        object_path = work / object_name
+        source_path.write_text(source, encoding="utf-8")
+        run(
+            [
+                clang,
+                *compile_flags,
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-c",
+                str(source_path),
+                "-o",
+                str(object_path),
+            ],
+            f"compile {source_name}",
+        )
+        return object_path
+
+    control_header = work / "control.h"
+    control_header.write_text(
+        "#include <stdint.h>\nint32_t adamas_checked_add(int32_t left, int32_t right);\n",
+        encoding="utf-8",
+    )
     inline_header = work / "inline.h"
-    inline_header.write_text("""#include <stdint.h>
+    inline_header.write_text(
+        """#include <stdint.h>
 static inline int32_t adamas_checked_add(int32_t left, int32_t right) {
     int32_t result;
     if (__builtin_add_overflow(left, right, &result))
         __builtin_trap();
     return result;
 }
-""", encoding="utf-8")
-    data_object = str(work / "export-data.o")
-    run([*checker, "--object", data_object, "--header", str(inline_header)], "inline header bypass",
-        expected_error="caller.o must reference _adamas_checked_add (U)")
-    run([*checker, "--object", data_object, "--header", str(header)], "data symbol bypass",
-        expected_error="export-data.o must define external code symbol _adamas_checked_add (T)")
-    print("The checker rejected the inline header and the data symbol.", flush=True)
+""",
+        encoding="utf-8",
+    )
+
+    inline_object = compile_control(
+        "inline-implementation.c",
+        "#include <stdint.h>\n"
+        "int32_t adamas_checked_add(int32_t left, int32_t right) { return left + right; }\n",
+        "inline-implementation.o",
+    )
+    data_object = compile_control(
+        "export-data.c",
+        "#include <stdint.h>\nint32_t adamas_checked_add = 1;\n",
+        "export-data.o",
+    )
+    over_export_object = compile_control(
+        "over-export.c",
+        "#include <stdint.h>\n"
+        "int32_t adamas_checked_add(int32_t left, int32_t right) { return left + right; }\n"
+        "int32_t adamas_extra_export = 7;\n",
+        "over-export.o",
+    )
+    unresolved_object = compile_control(
+        "unresolved-export.c",
+        "#include <stdint.h>\n"
+        "extern int32_t adamas_missing_scalar_helper(int32_t value);\n"
+        "int32_t adamas_checked_add(int32_t left, int32_t right) {\n"
+        "    return adamas_missing_scalar_helper(left + right);\n"
+        "}\n",
+        "unresolved-export.o",
+    )
+
+    exported_object, generated_header = artifacts[0]
+    run(
+        [*checker, "--object", str(inline_object), "--header", str(inline_header)],
+        "inline-header bypass negative control",
+        expected_error=f"caller.o must reference {EXPORT_SYMBOL} (U)",
+    )
+    run(
+        [*checker, "--object", str(data_object), "--header", str(control_header)],
+        "data symbol negative control",
+        expected_error=f"must define only {EXPORT_SYMBOL} (T)",
+    )
+    run(
+        [*checker, "--object", str(over_export_object), "--header", str(control_header)],
+        "over-export negative control",
+        expected_error=f"must define only {EXPORT_SYMBOL} (T)",
+    )
+    run(
+        [*checker, "--object", str(unresolved_object), "--header", str(control_header)],
+        "unresolved-symbol negative control",
+        expected_error="must have no undefined external symbols",
+    )
+
+    generated_text = generated_header.read_text(encoding="utf-8")
+    no_c_linkage_header = work / "without-c-linkage.h"
+    no_c_linkage_header.write_text(without_c_linkage(generated_text), encoding="utf-8")
+    run(
+        [*checker, "--object", str(exported_object), "--header", str(no_c_linkage_header)],
+        "C++ linkage negative control",
+        expected_error=f"C++ caller must have the unmangled {EXPORT_SYMBOL} (U) reference only",
+        timeout=120,
+    )
+    print(
+        "The checker rejected inline, data, over-export, unresolved-symbol, and removed-C-linkage controls.",
+        flush=True,
+    )
 
 
 def main() -> int:

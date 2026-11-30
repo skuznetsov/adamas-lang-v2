@@ -17,18 +17,21 @@ module AdamasV2
       @definitions = DefinitionGrammarParser.new(@session, @expressions)
     end
 
-    def parse(open : ParseToken, context : StatementContext) : NodeRef
+    def parse(open : ParseToken, context : StatementContext, *, root_c_export : Bool = false) : NodeRef
       unless context.top_level?
         @session.unsupported(open.span, "nested function definition is outside the parser slice")
       end
+      if root_c_export && !@session.language_profile.experimental_adamas?
+        @session.unsupported(open.span, "root C exports require the experimental Adamas source profile")
+      end
       @session.with_definition_scope do
         @session.with_bindings(Set(String).new) do
-          parse_definition(open)
+          parse_definition(open, root_c_export)
         end
       end
     end
 
-    private def parse_definition(open : ParseToken) : NodeRef
+    private def parse_definition(open : ParseToken, root_c_export : Bool) : NodeRef
       header = @definitions.parse_header(open, "function name", adamas_binders: true)
       prefix = header.prefix
       if receiver = prefix.receiver
@@ -51,8 +54,15 @@ module AdamasV2
                           parameter.type_binder.nil?
                       end && type_node?(header.result_type.not_nil!)
 
+      if root_c_export
+        unless typed_profile
+          @session.unsupported(name.span, "root C exports require parenthesized typed positional parameters and a result type")
+        end
+        return build_typed_function(open, name, header, "fun")
+      end
+
       if typed_profile
-        build_typed_function(open, name, header)
+        build_typed_function(open, name, header, "def")
       elsif refusal = @definitions.method_signature_layout_refusal(header)
         @session.unsupported(refusal[0], refusal[1])
       elsif root_method_projection_supported?(header)
@@ -79,7 +89,12 @@ module AdamasV2
       true
     end
 
-    private def build_typed_function(open : ParseToken, name : DefinitionNameParts, header : DefinitionHeaderParts) : NodeRef
+    private def build_typed_function(
+      open : ParseToken,
+      name : DefinitionNameParts,
+      header : DefinitionHeaderParts,
+      opener_spelling : String,
+    ) : NodeRef
       opening = header.opening.not_nil!
       return_type = header.result_type.not_nil!
       parameter_nodes = header.parameters.map do |parameter|
@@ -98,7 +113,11 @@ module AdamasV2
         @session.source_span(opening.span.start_byte, @session.span_for(return_type).end_byte),
         children: parameter_nodes + [return_type]
       )
-      finish_root_callable(open, name, signature, SyntaxNodeKind::FunctionBody, function_definition: true)
+      finish_root_callable(
+        open, name, signature, SyntaxNodeKind::FunctionBody,
+        function_definition: true,
+        opener_spelling: opener_spelling,
+      )
     end
 
     private def build_root_method(open : ParseToken, name : DefinitionNameParts, header : DefinitionHeaderParts) : NodeRef
@@ -140,7 +159,11 @@ module AdamasV2
       signature_children << header.result_type.not_nil! if header.result_type
       signature_children << header.forall_type_parameters.not_nil! if header.forall_type_parameters
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
-      finish_root_callable(open, name, signature, SyntaxNodeKind::MethodBody, function_definition: false)
+      finish_root_callable(
+        open, name, signature, SyntaxNodeKind::MethodBody,
+        function_definition: false,
+        opener_spelling: "def",
+      )
     end
 
     private def finish_root_callable(
@@ -149,6 +172,7 @@ module AdamasV2
       signature : NodeRef,
       body_kind : SyntaxNodeKind,
       function_definition : Bool,
+      opener_spelling : String,
     ) : NodeRef
       construct = function_definition ? "function" : "method"
       @definitions.consume_body_separator!(
@@ -168,7 +192,7 @@ module AdamasV2
                                   StatementSlot::DirectMethodBody
                                 end
           body_expression = @parse_body.call(body_statement_slot)
-          ending = @definitions.consume_end!("def")
+          ending = @definitions.consume_end!(opener_spelling)
           body_span = body_expression.try { |ref| @session.span_for(ref) } || @session.source_span(ending.span.start_byte, ending.span.start_byte)
           body = @session.append(
             body_kind,

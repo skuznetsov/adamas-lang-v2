@@ -3,12 +3,14 @@ require "file_utils"
 require "json"
 require "./project_scalar_emission_plan"
 require "./project_native_call_graph_emission_plan"
+require "./scalar_c_export_header"
 
 module AdamasV2
   private class NativeBackendAbort < Exception
     getter code : NativeDiagnosticCode
+    getter range : SourceSpan?
 
-    def initialize(@code : NativeDiagnosticCode, message : String)
+    def initialize(@code : NativeDiagnosticCode, message : String, @range : SourceSpan? = nil)
       super(message)
     end
   end
@@ -194,6 +196,7 @@ module AdamasV2
     @lines : Array(String)
     @next_temporary : Int32
     @next_label : Int32
+    @export_transport_symbols : Bool
 
     def initialize(
       @tree : ScalarTree,
@@ -234,14 +237,12 @@ module AdamasV2
       @lines = [] of String
       @next_temporary = 0
       @next_label = 0
+      @export_transport_symbols = false
     end
 
     def emit : String
       @lines << "source_filename = \"adamas-v2-scalar\""
-      @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
-      @lines << "declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)"
-      @lines << "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)"
-      @lines << "declare void @llvm.trap()"
+      emit_checked_arithmetic_declarations
       if @harness
         @lines << "declare i32 @printf(ptr, ...)"
         add_format("fmt_no_value", "NO_VALUE\n")
@@ -270,6 +271,17 @@ module AdamasV2
       @lines.join("\n") + "\n"
     end
 
+    def emit_export(entry : ScalarEmissionEntry, public_name : String) : String
+      plan = @project_emission_plan || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires a validated project plan")
+      @export_transport_symbols = true
+      @lines << "source_filename = \"adamas-v2-scalar-export\""
+      emit_checked_arithmetic_declarations
+      @lines << ""
+      plan.callable_entries.each { |callable| emit_callable(callable) }
+      emit_export_wrapper(entry, public_name)
+      @lines.join("\n") + "\n"
+    end
+
     private def emit_callable(entry : ScalarEmissionEntry) : Nil
       @tree = entry.body
       @local_types = @tree.local_types
@@ -277,11 +289,9 @@ module AdamasV2
       @next_label = 0
 
       parameter_types = entry.parameter_types
-      arguments = parameter_types.map_with_index do |type, index|
-        "#{llvm_type(type)} %arg#{index}"
-      end
+      arguments = incoming_arguments(parameter_types)
       arguments << "ptr %result"
-      @lines << "define internal i1 @#{entry.symbol}(#{arguments.join(", ")}) {"
+      @lines << "define internal i1 @#{transport_symbol(entry)}(#{arguments.join(", ")}) {"
       @lines << "entry:"
       emit_local_allocations
       parameter_types.each_with_index do |type, index|
@@ -481,7 +491,7 @@ module AdamasV2
       end
       values << "ptr %callout#{node.ref.index}"
       status = temp
-      @lines << "  #{status} = call i1 @#{target.symbol}(#{values.join(", ")})"
+      @lines << "  #{status} = call i1 @#{transport_symbol(target)}(#{values.join(", ")})"
       label_id = @next_label
       @next_label += 1
       overflow_label = "call.overflow.#{label_id}"
@@ -760,6 +770,42 @@ module AdamasV2
       @lines << "}"
     end
 
+    private def emit_export_wrapper(entry : ScalarEmissionEntry, public_name : String) : Nil
+      parameters = entry.parameter_types
+      arguments = incoming_arguments(parameters)
+      call_arguments = arguments + ["ptr %result"]
+      @lines << "define i32 @#{public_name}(#{arguments.join(", ")}) {"
+      @lines << "entry:"
+      @lines << "  %result = alloca i32, align 4"
+      status = temp
+      @lines << "  #{status} = call i1 @#{transport_symbol(entry)}(#{call_arguments.join(", ")})"
+      @lines << "  br i1 #{status}, label %export.overflow, label %export.continue"
+      @lines << "export.overflow:"
+      @lines << "  call void @llvm.trap()"
+      @lines << "  unreachable"
+      @lines << "export.continue:"
+      @lines << "  %value = load i32, ptr %result, align 4"
+      @lines << "  ret i32 %value"
+      @lines << "}"
+    end
+
+    private def transport_symbol(entry : ScalarEmissionEntry) : String
+      @export_transport_symbols ? ".#{entry.symbol}" : entry.symbol
+    end
+
+    private def incoming_arguments(parameter_types : Array(ScalarValueType)) : Array(String)
+      parameter_types.map_with_index do |type, index|
+        "#{llvm_type(type)} %arg#{index}"
+      end
+    end
+
+    private def emit_checked_arithmetic_declarations : Nil
+      @lines << "declare { i32, i1 } @llvm.sadd.with.overflow.i32(i32, i32)"
+      @lines << "declare { i32, i1 } @llvm.ssub.with.overflow.i32(i32, i32)"
+      @lines << "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)"
+      @lines << "declare void @llvm.trap()"
+    end
+
     private def emit_harness_main : Nil
       @lines << "define i32 @main() {"
       @lines << "entry:"
@@ -878,6 +924,46 @@ module AdamasV2
       raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project emission validation failed: #{error.message}")
     end
 
+    def compile_export(plan : ProjectScalarEmissionPlan, staging : String, mode : String) : NamedTuple(object_path: String, header_path: String)
+      unless plan.class == ProjectScalarEmissionPlan
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export requires an exact validated project emission plan")
+      end
+      program = plan.program
+      unless program.class == ProjectScalarProgram && plan.bound_to?(program)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "scalar export plan is not bound to its exact project program")
+      end
+
+      export = program.export || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project has no validated scalar export")
+      entry = plan.export_entry || raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export has no validated emission entry")
+      unless export.class == ProjectScalarExport && export.reference.class == FunctionRef &&
+             entry.class == ScalarEmissionEntry && entry.reference == export.reference &&
+             entry.result_type.int32? && entry.parameter_types.all?(&.int32?)
+        raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export differs from its validated Int32 callable entry")
+      end
+
+      header_path = File.join(staging, "scalar_export.h")
+      syntax_probe_path = File.join(staging, "scalar_export_header_check.c")
+      header = ScalarCExportHeader.new(export.name, entry.parameter_types.size)
+      File.write(header_path, header.declaration)
+      File.write(syntax_probe_path, header.syntax_probe)
+      validate_scalar_export_header!(syntax_probe_path, export.span)
+      File.delete(syntax_probe_path)
+
+      emitter = ScalarLLVMEmitter.new(program.main, false, nil, nil, program, plan)
+      object_path = compile_object(
+        File.join(staging, "scalar_export"), emitter.emit_export(entry, export.name), mode,
+        keep_intermediates: false,
+      )
+      validate_relocatable_mach_o!(object_path)
+      {object_path: object_path, header_path: header_path}
+    rescue abort : NativeBackendAbort
+      raise abort
+    rescue error : ArgumentError | IndexError | OverflowError
+      raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "project scalar export validation failed: #{error.message}")
+    rescue error : Exception
+      raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scalar export compilation failed: #{error.message}")
+    end
+
     def compile(plan : ProjectNativeCallGraphEmissionPlan, staging : String, harness : Bool, mode : String) : String
       unless plan.class == ProjectNativeCallGraphEmissionPlan
         raise NativeBackendAbort.new(NativeDiagnosticCode::InvalidScalarTree, "graph backend requires an exact validated emission plan")
@@ -895,33 +981,79 @@ module AdamasV2
     end
 
     private def compile_emitter(emitter : ScalarLLVMEmitter, staging : String, mode : String) : String
-      ir_path = File.join(staging, "module.ll")
-      bitcode_path = File.join(staging, "module.bc")
-      optimized_path = File.join(staging, "module.opt.bc")
-      object_path = File.join(staging, "module.o")
+      object_path = compile_object(File.join(staging, "module"), emitter.emit, mode)
       executable_path = File.join(staging, "program")
-      File.write(ir_path, emitter.emit)
-
-      run!("llvm_as", [ir_path, "-o", bitcode_path])
-      passes = mode == "release" ? "default<O2>,verify" : "verify"
-      run!("opt", ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
-      run!("llc", ["-mtriple=#{@toolchain.target}", "-filetype=obj", optimized_path, "-o", object_path])
       run!("clang", [object_path, "-o", executable_path] + @toolchain.link_arguments)
       validate_mach_o!(executable_path)
       executable_path
     end
 
+    private def compile_object(stem : String, ir : String, mode : String, *, keep_intermediates : Bool = true) : String
+      ir_path = "#{stem}.ll"
+      bitcode_path = "#{stem}.bc"
+      optimized_path = "#{stem}.opt.bc"
+      object_path = "#{stem}.o"
+      File.write(ir_path, ir)
+      run!("llvm_as", [ir_path, "-o", bitcode_path])
+      passes = mode == "release" ? "default<O2>,verify" : "verify"
+      run!("opt", ["-passes=#{passes}", bitcode_path, "-o", optimized_path])
+      run!("llc", ["-mtriple=#{@toolchain.target}", "-filetype=obj", optimized_path, "-o", object_path])
+      unless keep_intermediates
+        [ir_path, bitcode_path, optimized_path].each { |path| File.delete(path) }
+      end
+      object_path
+    end
+
+    private def validate_scalar_export_header!(probe_path : String, span : SourceSpan) : Nil
+      {"c" => "c11", "c++" => "c++17"}.each do |language, standard|
+        args = [
+          "-target", @toolchain.target,
+          "-isysroot", @manifest["sdk"]["path"].as_s,
+          "-mmacosx-version-min=#{@manifest["minimum_macos_version"].as_s}",
+          "-std=#{standard}",
+          "-x", language,
+          "-Werror", "-fsyntax-only", probe_path,
+        ]
+        stdout = IO::Memory.new
+        stderr = IO::Memory.new
+        status = Process.run(@toolchain.tool_path("clang"), args, output: stdout, error: stderr, env: tool_environment)
+        unless status.success?
+          diagnostics = (stderr.to_s + stdout.to_s).strip
+          raise NativeBackendAbort.new(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "scalar export name cannot be emitted in a #{language} header: #{diagnostics}",
+            span,
+          )
+        end
+      end
+    rescue abort : NativeBackendAbort
+      raise abort
+    rescue error : Exception
+      raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "cannot syntax-check scalar export header: #{error.message}")
+    end
+
+    private def validate_relocatable_mach_o!(path : String) : Nil
+      contents = File.read(path)
+      bytes = contents.to_slice
+      unless bytes.size >= 32 && little_u32(bytes, 0) == 0xfeedfacf_u32
+        raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scalar export output is not a 64-bit little-endian Mach-O object")
+      end
+      unless little_u32(bytes, 4) == 0x0100000c_u32
+        raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scalar export Mach-O CPU type is not arm64")
+      end
+      unless little_u32(bytes, 12) == 1_u32
+        raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "scalar export Mach-O file type is not a relocatable object")
+      end
+    rescue abort : NativeBackendAbort
+      raise abort
+    rescue error : Exception
+      raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "cannot validate scalar export Mach-O object: #{error.message}")
+    end
+
     private def run!(name : String, args : Array(String)) : Nil
       stdout = IO::Memory.new
       stderr = IO::Memory.new
-      sdk = @manifest["sdk"]
-      environment = {
-        "DEVELOPER_DIR" => sdk["developer_dir"].as_s,
-        "SDKROOT"       => sdk["path"].as_s,
-        "LDFLAGS"       => nil,
-        "CPPFLAGS"      => nil,
-      }
-      status = Process.run(@toolchain.tool_path(name), args, output: stdout, error: stderr, env: environment)
+      status = Process.run(@toolchain.tool_path(name), args, output: stdout, error: stderr, env: tool_environment)
       unless status.success?
         message = "#{name} failed (#{status.exit_code}): #{stderr.to_s.strip}"
         raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, message)
@@ -930,6 +1062,16 @@ module AdamasV2
       raise abort
     rescue error : Exception
       raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "cannot run #{name}: #{error.message}")
+    end
+
+    private def tool_environment : Hash(String, String?)
+      sdk = @manifest["sdk"]
+      {
+        "DEVELOPER_DIR" => sdk["developer_dir"].as_s,
+        "SDKROOT"       => sdk["path"].as_s,
+        "LDFLAGS"       => nil,
+        "CPPFLAGS"      => nil,
+      }
     end
 
     private def validate_mach_o!(path : String) : Nil

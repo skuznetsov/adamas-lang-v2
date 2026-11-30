@@ -46,6 +46,7 @@ module AdamasV2
     getter inventory : ProjectFunctionInventory
     getter root_origin : ProjectSourceOrigin
     getter main : ScalarTree
+    getter export : ProjectScalarExport?
     getter root_statement_refs : Array(ProjectSourceRef)
     getter reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody)
     getter nominal_method_inventory : ProjectNominalStaticMethodInventory?
@@ -60,6 +61,7 @@ module AdamasV2
       reachable_bodies : Hash(FunctionRef, ProjectScalarFunctionBody),
       @nominal_method_inventory : ProjectNominalStaticMethodInventory?,
       reachable_nominal_methods : Hash(NominalStaticMethodRef, ProjectNominalStaticMethodEntry),
+      @export : ProjectScalarExport?,
     )
       # This private draft receives fresh engine-owned collections. The
       # public program copies them only after charging publication work.
@@ -180,6 +182,7 @@ module AdamasV2
       root_span = @root_origin.tree.resolve(@root_origin.tree.root).span
       charge_inputs!(budget, root_span)
       validate_project_sources!(budget)
+      export = ProjectScalarExport.capture(@source_origins, @inventory, budget)
       admit_inventory!(budget)
 
       root_refs = top_level_refs(@root_origin)
@@ -207,6 +210,11 @@ module AdamasV2
       reachable = Set(FunctionRef).new
       pending = [] of ProjectFunctionCandidate
       bodies = {} of FunctionRef => ProjectScalarFunctionBody
+      if export
+        budget.consume!(export.span)
+        reachable << export.reference
+        pending << @inventory.resolve(export.reference)
+      end
       enqueue_reached!(root_resolver, reachable, pending, budget)
 
       cursor = 0
@@ -235,8 +243,13 @@ module AdamasV2
         bodies,
         @nominal_method_inventory,
         nominal_methods,
+        export,
       )
       ProjectScalarProgramDraftResult.new(draft, nil)
+    rescue refusal : ProjectScalarExportRefusal
+      ProjectScalarProgramDraftResult.new(nil, ProjectScalarProgramUnavailable.new(
+        ProjectScalarProgramUnavailableReason::ProjectLoweringUnavailable, @root_origin, refusal.diagnostic
+      ))
     rescue abort : ProjectScalarProgramLoweringAbort
       ProjectScalarProgramDraftResult.new(nil, abort.unavailable)
     rescue abort : ScalarBudgetExceeded
@@ -696,6 +709,7 @@ module AdamasV2
         draft.reachable_bodies,
         budget,
         draft.nominal_method_inventory,
+        draft.export,
       )
       nominal_methods = ProjectScalarProgram.copy_reachable_nominal_methods(
         draft.source_origins,
@@ -724,6 +738,7 @@ module AdamasV2
         draft.nominal_method_inventory,
         nominal_methods,
         budget,
+        draft.export,
       )
       ProjectScalarProgramLoweringResult.new(program, nil)
     rescue abort : ScalarBudgetExceeded

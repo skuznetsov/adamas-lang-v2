@@ -17,9 +17,18 @@ module AdamasV2
       when .function_def?
         name = node.name
         name_span = node.name_span
+        opener = node.span.start_byte
+        opener_end = opener + "def".bytesize.to_i64
+        legacy_def_opener = @layout.span_matches_at?(opener, "def")
+        fun_opener = !legacy_def_opener && @layout.experimental_adamas? &&
+                     @layout.keyword_token_at?(opener, opener_end, "fun")
+        valid_opener = legacy_def_opener || fun_opener
+        ending_start = node.span.end_byte - 3
+        valid_ending = @layout.span_matches_at?(ending_start, "end") &&
+                       (legacy_def_opener || @layout.keyword_token_at?(ending_start, node.span.end_byte, "end"))
         unless children.size == 2 && node.value.nil? && node.call_form.nil? && no_declaration_metadata && name && !name.empty? && !name.ends_with?('=') && name_span &&
-               @layout.span_matches?(name_span, name) && @layout.span_matches_at?(node.span.start_byte, "def") &&
-               @layout.span_matches_at?(node.span.end_byte - 3, "end") &&
+               @layout.span_matches?(name_span, name) && valid_opener &&
+               valid_ending &&
                children[0].kind.function_signature? && children[1].kind.function_body? &&
                name_span.start_byte >= node.span.start_byte + 3 && name_span.end_byte <= children[0].span.start_byte &&
                children[0].span.end_byte <= children[1].span.start_byte &&

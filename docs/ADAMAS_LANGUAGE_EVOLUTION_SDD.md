@@ -626,18 +626,27 @@ payload contents unread. Its status values are 0 for success, 1 for a
 short header, 2 for a short payload, and 3 for a null pointer argument.
 
 The control has a pinned Crystal object and an independent C caller.
-First qualify a source-owned scalar C entry and object publication in
-native Adamas. A successful scalar C call returns the declared value.
-For the first hosted ARM64 macOS profile, the C wrapper handles
+The first hosted ARM64 macOS export uses a root
+`fun name(parameters) : Int32 ... end` in the opted-in `.adm` profile.
+It admits one source file and one export with explicitly typed positional
+`Int32` parameters. Same-file scalar helpers use the ordinary `def`
+syntax. A source export supplies the entry directly, so the file has no
+top-level call or other executable statement. Imports, multiple exports,
+unsupported ABI types, and a public name unusable in C or C++ are rejected
+before publication. Exported names use ASCII C identifiers that start
+with a letter. The name `main` is reserved for the C client.
+The compiler publishes the object and header together. A successful
+scalar C call returns the declared value. The C wrapper handles
 checked `Int32` overflow with `llvm.trap` followed by `unreachable`.
 This is a silent trap, including when a called Adamas function
 propagates overflow.
 The wrapper reads the result slot only on success.
 The `OVERFLOW` marker belongs to the executable test harness.
-Require a separately linked C caller to resolve the export from the
-object under test, observe the normal return, and observe `SIGTRAP`
-with empty standard error before its continuation on overflow in
-both build modes.
+The scalar object exposes the authored export as its sole external
+definition and has no unresolved references. Require independently
+compiled C and C++ callers to resolve this symbol from the supplied object.
+The C overflow caller observes `SIGTRAP` with empty standard error
+before its continuation in both build modes.
 [Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 Then qualify [native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)
@@ -654,8 +663,9 @@ bounds, `remaining = end_offset - cursor`. The buffer establishes the
 origin and bounds independently of the nominal units.
 
 Generate the C header from the checked export facts used by the wrapper.
-Start with a scalar function prototype. Add the decoder's result struct
-and stable status constants as their ABI contracts are admitted. The C
+Start with a scalar prototype under conditional C linkage for C++.
+Use `(void)` for a zero-parameter prototype. Add the decoder's result
+struct and stable status constants as their ABI contracts are admitted. The C
 caller includes this header and keeps independent assertions for the
 prescribed status values and layout.
 

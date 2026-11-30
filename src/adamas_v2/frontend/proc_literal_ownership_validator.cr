@@ -19,8 +19,11 @@ module AdamasV2
       @brace_call_block_routes : Array(Bool) = [] of Bool,
       call_block_source_shape_validator : CallBlockSourceShapeValidator? = nil,
       common_call_block_routes : Array(Bool) = [] of Bool,
+      *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+      source_layout : SyntaxSourceLayout? = nil,
     )
-      @layout = SyntaxSourceLayout.new(@revision)
+      @layout = source_layout || SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
       @postfix_control_source_edges = PostfixControlSourceEdgeFact.new(@nodes, @layout)
       @call_block_source_shape_validator = call_block_source_shape_validator ||
                                            CallBlockSourceShapeValidator.new(@revision, @layout, @nodes)
@@ -363,7 +366,7 @@ module AdamasV2
     private def authenticated_method_owner?(method_index : Int32, parents : Array(Int32)) : Bool
       method = @nodes[method_index]?
       return false unless method && method.kind.in?(SyntaxNodeKind::FunctionDef, SyntaxNodeKind::MethodDef)
-      return true if ReturnWhileOwnershipValidator.new(@revision, @nodes, @root)
+      return true if ReturnWhileOwnershipValidator.new(@revision, @nodes, @root, @language_profile, layout: @layout)
                        .valid_root_callable_owner?(method_index, parents)
 
       return false unless method.kind.method_def?

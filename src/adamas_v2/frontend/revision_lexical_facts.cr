@@ -28,6 +28,22 @@ module AdamasV2
     def atoms : Array(NamedCallArgumentsLexicalAtomFact)
       @atoms.dup
     end
+
+    def token_at(start_byte : Int64, end_byte : Int64) : NamedCallArgumentsInterpolationToken?
+      low = 0
+      high = @tokens.size
+      while low < high
+        middle = (low + high) // 2
+        if @tokens[middle].start_byte < start_byte
+          low = middle + 1
+        else
+          high = middle
+        end
+      end
+
+      token = @tokens[low]?
+      token if token && token.start_byte == start_byte && token.end_byte == end_byte
+    end
   end
 
   # A closed literal atom retained only by the explicitly prefix-scoped API.
@@ -88,6 +104,7 @@ module AdamasV2
     getter prefix_code_end_byte : Int64
 
     @scopes : Array(RevisionLexicalScope)
+    @root_scope_index : Int32?
     @code_tokens_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsInterpolationToken)
     @prefix_code_scopes : Array(RevisionLexicalPrefixScope)
     @macro_marker_source_index : MacroMarkerSourceIndex?
@@ -99,6 +116,7 @@ module AdamasV2
       macro_nodes : Array(SyntaxNode)? = nil,
     )
       @scopes = [] of RevisionLexicalScope
+      @root_scope_index = nil.as(Int32?)
       @code_tokens_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsInterpolationToken
       @prefix_code_scopes = [] of RevisionLexicalPrefixScope
       @macro_marker_source_index = nil
@@ -209,6 +227,7 @@ module AdamasV2
 
         if scan.complete
           retained_tokens = include_code_tokens ? tokens : [] of NamedCallArgumentsInterpolationToken
+          @root_scope_index = @scopes.size.to_i32 if root
           @scopes << RevisionLexicalScope.new(start_byte, end_byte, root, retained_tokens, atoms)
         end
 
@@ -257,6 +276,7 @@ module AdamasV2
 
       unless @complete
         @scopes.clear
+        @root_scope_index = nil
         @code_tokens_by_span.clear
         return
       end
@@ -293,6 +313,16 @@ module AdamasV2
       @code_tokens_by_span[{start_byte, end_byte}]?
     end
 
+    # Root declarations must use tokens from the revision's actual root code
+    # scope. Tokens inside string/regex interpolation scopes are executable,
+    # but cannot authenticate a direct source-root owner.
+    def root_code_token_at?(start_byte : Int64, end_byte : Int64, spelling : String) : Bool
+      return false unless @complete && start_byte < end_byte
+
+      root_index = @root_scope_index || return false
+      @scopes[root_index].token_at(start_byte, end_byte).try(&.text) == spelling
+    end
+
     # A command literal is source-owned only when the complete lexical walk
     # in the supplied macro-owner context found one atom with these bounds;
     # this check does not discover omitted MacroDef owners independently.
@@ -325,6 +355,7 @@ module AdamasV2
     private def invalidate_facts! : Nil
       @complete = false
       @scopes.clear
+      @root_scope_index = nil
       @code_tokens_by_span.clear
       @prefix_code_scopes.clear
       @prefix_code_end_byte = 0_i64

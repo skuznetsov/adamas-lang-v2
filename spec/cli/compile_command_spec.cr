@@ -103,6 +103,7 @@ describe AdamasV2::CompileCommand do
     response["schema_version"].as_i.should eq(1)
     response["status"].as_s.should eq("compiled")
     response["executable_path"].as_s.should eq(executable)
+    response.as_h.keys.sort.should eq(["diagnostics", "executable_path", "schema_version", "status"])
     response["diagnostics"].as_a.should be_empty
 
     options = probe.last_options.not_nil!
@@ -115,6 +116,28 @@ describe AdamasV2::CompileCommand do
     options.pinned_profile.should be_nil
     options.experimental_adamas.should be_false
     probe.calls.should eq(1)
+  end
+
+  it "reports a library object and header together in a successful compile response" do
+    snapshot = product_cli_test_snapshot("exported")
+    object_path = "/private/tmp/product-output/scalar_export.o"
+    header_path = "/private/tmp/product-output/scalar_export.h"
+    probe = ProductCliCallbackProbe.new(AdamasV2::ProductCompileResult.new(
+      snapshot,
+      AdamasV2::NativeCompileResult.new(nil, nil, export_paths: {object_path: object_path, header_path: header_path})
+    ))
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+
+    product_cli_command(probe).run(product_cli_valid_arguments, stdout, stderr).should eq(0)
+    stderr.to_s.should eq("")
+    response = JSON.parse(stdout.to_s)
+    response["schema_version"].as_i.should eq(1)
+    response["status"].as_s.should eq("compiled")
+    response["executable_path"].raw.should be_nil
+    response["object_path"].as_s.should eq(object_path)
+    response["header_path"].as_s.should eq(header_path)
+    response["diagnostics"].as_a.should be_empty
   end
 
   it "accepts the experimental switch alongside a complete pinned-profile path tuple" do

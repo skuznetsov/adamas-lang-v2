@@ -137,17 +137,24 @@ same ten cases at `-O0` and `-O2`, including four short headers and
 the 1,500-byte payload claim with 10 bytes available. The one-byte
 shortfall case detects an off-by-one relaxation that passed all nine
 previous cases. The nominal byte-unit swap fails type checking. The
-Adamas CLI refuses the root `fun` and the isolated pointer signature
-before publishing output. Qualify a scalar C export, then native Boolean
-short-circuiting, before reusing the C harness on the native decoder.
+native decoder still needs Boolean short-circuiting, typed byte access,
+nominal byte units, and the C output layout before the C harness can run
+against its Adamas object.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
 
-The scalar C overflow replay links two native Adamas function bodies
-through a temporary LLVM wrapper. It checks that the C caller links
-against code from the supplied object and observes a silent `SIGTRAP`
-before continuation in debug and release. The committed source fixture
-is refused at its root `fun` without publishing artifacts.
-Source-owned export publication remains the next gate.
+## Hosted scalar C export, 2026-11-29
+
+The opted-in Adamas profile accepts one root `fun` with `Int32`
+parameters and result. It publishes an ARM64 macOS object and a C/C++
+header together. The declaration supplies the public symbol and maps
+`Int32` to `int32_t`. Native Boolean short-circuiting is the next gate
+for the decoder.
+
+The unfiltered suite passed 5,024 examples. All 385 differential
+outcomes against pinned Crystal 1.21.1 remained identical to
+`26ddf92`. The generated artifacts passed C and C++ checks in debug
+and release. The C caller observed a silent `SIGTRAP` on overflow
+through the nested call.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 ## Typed-call continuation, 2026-10-25

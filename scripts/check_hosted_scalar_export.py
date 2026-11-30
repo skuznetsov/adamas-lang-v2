@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import os
 import pwd
-import shutil
 import signal
 import stat
 import struct
@@ -28,6 +27,7 @@ from test import LauncherError, canonical_temp_root, cleanup_owned_environment, 
 
 
 CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.c"
+CPP_CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.cpp"
 EXPORT_SYMBOL = "_adamas_checked_add"
 CRASH_REPORT_WAIT_SECONDS = 3.0
 
@@ -89,6 +89,8 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
                 f"{label} expected exit {expected_code}, got {result.returncode}\n"
                 f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
             )
+        if result.stderr:
+            raise ComparisonError(f"{label} wrote unexpected stderr: {result.stderr!r}")
         return result.stdout
 
     nm = str(tools["clang"].parent / "llvm-nm")
@@ -97,13 +99,42 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
                for line in version.splitlines()):
         raise ComparisonError("llvm-nm version differs from the native manifest")
 
+    def symbol_rows(artifact: Path, only: str) -> list[tuple[str, str]]:
+        output = run(
+            [nm, "--format=posix", "--extern-only", only, str(artifact)],
+            f"inspect symbols in {artifact.name}",
+        )
+        rows = []
+        for line in output.splitlines():
+            fields = line.split()
+            if len(fields) < 2:
+                raise ComparisonError(f"{artifact.name}: malformed llvm-nm symbol row {line!r}")
+            rows.append((fields[0], fields[1]))
+        return sorted(rows)
+
+    def display_symbols(rows: list[tuple[str, str]]) -> str:
+        return ", ".join(f"{name} ({kind})" for name, kind in rows) or "<none>"
+
     def require_symbol(artifact: Path, only: str, kind: str, requirement: str) -> None:
-        symbols = run([nm, "--format=posix", "--extern-only", only, str(artifact)],
-                      f"inspect symbols in {artifact.name}")
-        if not any(line.split()[:2] == [EXPORT_SYMBOL, kind] for line in symbols.splitlines()):
+        symbols = symbol_rows(artifact, only)
+        if (EXPORT_SYMBOL, kind) not in symbols:
             raise ComparisonError(f"{artifact.name} must {requirement} {EXPORT_SYMBOL} ({kind})")
 
-    shutil.copyfile(header_path, work / "scalar_export.h")
+    export_definitions = symbol_rows(object_path, "--defined-only")
+    expected_definitions = [(EXPORT_SYMBOL, "T")]
+    if export_definitions != expected_definitions:
+        raise ComparisonError(
+            f"{object_path.name} must define only {EXPORT_SYMBOL} (T); "
+            f"found {display_symbols(export_definitions)}"
+        )
+    export_undefined = symbol_rows(object_path, "--undefined-only")
+    if export_undefined:
+        raise ComparisonError(
+            f"{object_path.name} must have no undefined external symbols; "
+            f"found {display_symbols(export_undefined)}"
+        )
+
+    (work / "scalar_export.h").write_bytes(header_path.read_bytes())
     clang = str(tools["clang"])
     link_flags = manifest["link_arguments"]
     compile_flags = [flag for flag in link_flags if not flag.startswith("-fuse-ld=")]
@@ -111,13 +142,26 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
     run([clang, *compile_flags, "-std=c11", "-Wall", "-Wextra", "-Werror",
          "-I", str(work), "-c", str(CALLER), "-o", str(caller)], "independent C compilation")
     require_symbol(caller, "--undefined-only", "U", "reference")
-    require_symbol(object_path, "--defined-only", "T", "define external code symbol")
     run([clang, *link_flags, str(caller), str(object_path), "-o", str(executable)], "C link")
     validate_macho(executable, manifest)
 
     run([str(executable)], "scalar C return", expected_output="scalar results ok\n")
     run([str(executable), "overflow"], "scalar C overflow", -signal.SIGTRAP, "before overflow call\n")
-    print("C scalar results passed. Overflow raised SIGTRAP before returning to C.", flush=True)
+
+    cpp_caller = work / "caller-cpp.o"
+    cpp_executable = work / f"scalar-cpp-{run_id}"
+    run([clang, *compile_flags, "-x", "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+         "-I", str(work), "-c", str(CPP_CALLER), "-o", str(cpp_caller)], "independent C++ compilation")
+    cpp_symbols = symbol_rows(cpp_caller, "--undefined-only")
+    if cpp_symbols != [(EXPORT_SYMBOL, "U")]:
+        raise ComparisonError(
+            f"C++ caller must have the unmangled {EXPORT_SYMBOL} (U) reference only; "
+            f"found {display_symbols(cpp_symbols)}"
+        )
+    run([clang, *link_flags, str(cpp_caller), str(object_path), "-o", str(cpp_executable)], "C++ link")
+    validate_macho(cpp_executable, manifest)
+    run([str(cpp_executable)], "scalar C++ return")
+    print("C and C++ callers passed. C overflow raised SIGTRAP before returning to C.", flush=True)
 
 
 def main() -> int:

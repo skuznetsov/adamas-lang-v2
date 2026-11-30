@@ -7,9 +7,27 @@ module AdamasV2
     @nodes : Array(SyntaxNode)
     @root : NodeRef
     @layout : SyntaxSourceLayout
+    @language_profile : SourceLanguageProfile
 
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode), @root : NodeRef)
-      @layout = SyntaxSourceLayout.new(@revision)
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      @root : NodeRef,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
+      layout : SyntaxSourceLayout? = nil,
+    )
+      @layout = layout || SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
+    end
+
+    def valid_root_c_export?(callable_index : Int32, parents : Array(Int32)) : Bool
+      return false unless @language_profile.experimental_adamas?
+      callable = @nodes[callable_index]?
+      return false unless callable && callable.kind.function_def?
+
+      valid_root_callable_owner?(callable_index, parents) &&
+        @layout.span_matches_at?(callable.span.start_byte, "fun")
+    rescue ArgumentError
+      false
     end
 
     # Root callables use the existing FunctionDef/MethodDef AST shapes. This
@@ -52,10 +70,24 @@ module AdamasV2
       return false unless rooted
 
       ending_start = callable.span.end_byte - "end".bytesize.to_i64
+      legacy_def_opener = callable.kind.function_def? && @layout.keyword_matches_at?(callable.span.start_byte, "def")
+      fun_opener = callable.kind.function_def? && !legacy_def_opener && @language_profile.experimental_adamas? &&
+                   @layout.root_keyword_token_at?(callable.span.start_byte, callable.span.start_byte + "fun".bytesize, "fun")
+      definition_keyword = fun_opener ? "fun" : "def"
+      opener_valid = if callable.kind.function_def?
+                       legacy_def_opener || fun_opener
+                     else
+                       @layout.keyword_matches_at?(callable.span.start_byte, "def")
+                     end
+      ending_valid = if fun_opener
+                       @layout.root_keyword_token_at?(ending_start, callable.span.end_byte, "end")
+                     else
+                       @layout.keyword_matches_at?(ending_start, "end")
+                     end
       return false unless ending_start >= callable.span.start_byte &&
-                          @layout.keyword_matches_at?(callable.span.start_byte, "def") &&
+                          opener_valid &&
                           exact_source_text?(ending_start, callable.span.end_byte, "end") &&
-                          @layout.keyword_matches_at?(ending_start, "end")
+                          ending_valid
       if callable.kind.method_def?
         ending_span = callable.end_span
         return false unless ending_span && ending_span.start_byte == ending_start &&
@@ -67,7 +99,7 @@ module AdamasV2
 
       name = callable.name
       name_span = callable.name_span
-      definition_keyword_end = callable.span.start_byte + "def".bytesize.to_i64
+      definition_keyword_end = callable.span.start_byte + definition_keyword.bytesize.to_i64
       return false unless name && name_span && current_revision_span?(name_span) &&
                           @layout.span_matches?(name_span, name) &&
                           @layout.skip_complete_syntax_trivia(definition_keyword_end, name_span.start_byte) == name_span.start_byte &&

@@ -280,6 +280,11 @@ module AdamasV2
         return @function_definition_parser.parse(token, context)
       end
 
+      if token.kind.keyword? && token.value == "fun" && context.top_level? &&
+         @session.language_profile.experimental_adamas?
+        return @function_definition_parser.parse(token, context, root_c_export: true)
+      end
+
       if token.kind.keyword? && token.value == "lib"
         return @lib_definitions.parse(token, context)
       end

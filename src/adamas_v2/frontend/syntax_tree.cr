@@ -15,6 +15,7 @@ module AdamasV2
     @receiver_brace_postfix_control_members : Set(NodeRef)
     @proc_if_consumer_members : Set(NodeRef)
     @named_call_argument_members : Set(NodeRef)
+    @root_c_exports : Array(SyntaxNode)
 
     def initialize(
       @revision : SourceRevision,
@@ -25,7 +26,7 @@ module AdamasV2
       @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
     )
       @nodes = nodes.dup
-      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
+      @if_chain_members, @receiver_brace_postfix_control_members, @proc_if_consumer_members, @named_call_argument_members, @root_c_exports = SyntaxTreeValidator.new(@revision, @arena_id, @root, @nodes, @language_profile).validate!
     end
 
     def nodes : Array(SyntaxNode)
@@ -61,6 +62,12 @@ module AdamasV2
     def named_call_argument_member?(ref : NodeRef) : Bool
       ref.validate_for!(@arena_id, @nodes.size.to_i64)
       @named_call_argument_members.includes?(ref)
+    end
+
+    # Direct root `fun` declarations whose opener, typed FunctionDef shape,
+    # complete body, end token, and ownership were all source-authenticated.
+    def root_c_exports : Array(SyntaxNode)
+      @root_c_exports.dup
     end
   end
 end
