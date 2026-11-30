@@ -276,6 +276,8 @@ module AdamasV2
           lower_unless(syntax_tree, syntax_node)
         when .while?
           lower_while(syntax_tree, syntax_node)
+        when .until?
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "until loops are outside the native scalar slice", syntax_node.span)
         when .break?, .next?
           keyword = syntax_node.kind.break? ? "Break" : "Next"
           fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{keyword} control transfer is outside the scalar lowering slice", syntax_node.span)

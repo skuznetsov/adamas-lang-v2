@@ -8,7 +8,7 @@ private def while_condition_assignment_native_revision(source : String, label : 
   )
 end
 
-describe "While scalar lowering boundary" do
+describe "Scalar loop lowering boundary" do
   it "locates an empty body at its source loop, including when selected directly" do
     loop_source = "while 2 < 3\n  end"
     source = "# café\nwhile 1 < 2\n  #{loop_source}\nend\n"
@@ -46,6 +46,25 @@ describe "While scalar lowering boundary" do
     diagnostic = lowered.diagnostic.not_nil!
     diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
     diagnostic.message.should eq("while conditions must be Bool or Int32")
+  end
+
+  {"empty" => "until false\nend", "nonempty" => "until true\n  1\nend"}.each do |label, loop_source|
+    it "locates an unsupported #{label} until at its source loop" do
+      source = "# café\n#{loop_source}\n"
+      revision = while_condition_assignment_native_revision(source, "#{label}-until")
+      parsed = AdamasV2::Parser.new(revision, language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas).parse
+      parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
+
+      lowered = AdamasV2::ScalarLowerer.new(revision).lower(parsed.tree.not_nil!)
+      lowered.tree.should be_nil
+      diagnostic = lowered.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("until loops are outside the native scalar slice")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      span.validate_for!(revision)
+      span.start_byte.should eq(source.byte_index(loop_source).not_nil!)
+      span.end_byte.should eq(span.start_byte + loop_source.bytesize)
+    end
   end
 
   it "still lowers an empty source as an empty sequence" do
