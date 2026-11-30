@@ -1499,7 +1499,10 @@ Check block ownership in `try read_header(bytes) do ... end` and
 `consume(try read_header(bytes)) do ... end` by inspecting the call and
 block children of the parsed tree. Check an explicit receiver call to a
 method named `try`, a receiver call with a block, and the pinned Crystal
-call forms.
+call forms. Check that `try(read() do ... end)` and
+`try(read() { ... })` keep the block on the operand call inside the
+group. Expect a refusal and no tree for standalone `try(read()) do ... end`
+and `try(read()) { ... }`.
 
 The native refusal gate uses a source with a real `def try(value : Int32)`
 and an expression spelled `try(41)`. The `.adm` parse must succeed and

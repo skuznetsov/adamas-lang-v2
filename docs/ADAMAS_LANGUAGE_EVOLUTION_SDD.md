@@ -615,6 +615,11 @@ and inside the prefix. In `try read_header(bytes) do ... end`,
 `read_header` owns the block. In
 `consume(try read_header(bytes)) do ... end`, `consume` owns it. A block
 attached to the operand's call is part of the evaluation under `try`.
+For an immediately grouped operand, put that block inside the group
+as in `try(read() do ... end)` or `try(read() { ... })`. The parser
+rejects the standalone forms `try(read()) do ... end` and
+`try(read()) { ... }` because the propagation expression has no callee
+to which the block can attach.
 The native scalar paths refuse the propagation node before publication.
 The dedicated error channel, operand checks, and propagation lowering
 need their own admission.

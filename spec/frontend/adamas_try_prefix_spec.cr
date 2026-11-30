@@ -257,6 +257,28 @@ describe "Experimental Adamas try propagation prefix syntax" do
     outer_tree.resolve(outer_body.children.first).name.should eq("result")
   end
 
+  it "keeps blocks inside the complete grouped propagation operand" do
+    {"do\n  observe()\nend", "{ observe() }"}.each do |block|
+      outside = "try(read()) #{block}"
+      refused = adamas_try_prefix_parse(outside)
+      refused.status.should eq(AdamasV2::ParseStatus::Unsupported), outside
+      refused.tree.should be_nil
+
+      inside = "try(read() #{block})"
+      tree = adamas_try_prefix_complete!(inside).tree.not_nil!
+      propagation = adamas_try_prefix_node(tree)
+      adamas_try_prefix_assert_span(tree, propagation, inside)
+      group = tree.resolve(propagation.children.first)
+      group.kind.expressions_paren?.should be_true
+      group.children.size.should eq(1)
+      operand = tree.resolve(group.children.first)
+      operand.kind.call_with_block?.should be_true
+      operand.children.size.should eq(2)
+      tree.resolve(operand.children.first).name.should eq("read")
+      tree.resolve(operand.children.last).kind.block?.should be_true
+    end
+  end
+
   it "keeps named arguments with their calls around a propagation prefix" do
     source = "consume(try(read_header().payload(at: 2)), fallback: 0)"
     tree = adamas_try_prefix_complete!(source).tree.not_nil!
