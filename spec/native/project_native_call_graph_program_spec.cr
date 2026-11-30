@@ -2,8 +2,9 @@ require "spec"
 require "file_utils"
 require "random/secure"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
-private PROJECT_NATIVE_CALL_GRAPH_PROGRAM_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private PROJECT_NATIVE_CALL_GRAPH_PROGRAM_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private PROJECT_NATIVE_CALL_GRAPH_PROGRAM_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private class ProjectNativeCallGraphProgramSpecWorkspace

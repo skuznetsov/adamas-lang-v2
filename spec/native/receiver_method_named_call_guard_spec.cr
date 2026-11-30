@@ -1,10 +1,9 @@
 require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
-private RECEIVER_METHOD_NAMED_CALL_GUARD_MANIFEST = File.expand_path(
-  "../../tools/native/toolchain-manifest.json", __DIR__
-)
+private RECEIVER_METHOD_NAMED_CALL_GUARD_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private RECEIVER_METHOD_NAMED_CALL_GUARD_TARGET = "aarch64-apple-darwin25.6.0"
 
 private def receiver_method_named_call_guard_revision : AdamasV2::SourceRevision

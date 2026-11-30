@@ -5,8 +5,9 @@ require "json"
 require "../../src/adamas_v2"
 require "../../src/adamas_v2/native/project_call_resolver"
 require "../../src/adamas_v2/native/project_scalar_lowering"
+require "../support/toolchain_manifest"
 
-private PROJECT_NATIVE_MANIFEST        = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private PROJECT_NATIVE_MANIFEST        = AdamasV2::SpecSupport.toolchain_manifest_path
 private PROJECT_NATIVE_ORACLE_MANIFEST = File.expand_path("../../tools/oracle/oracle-manifest.json", __DIR__)
 private PROJECT_NATIVE_TARGET          = "aarch64-apple-darwin25.6.0"
 

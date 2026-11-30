@@ -1,14 +1,12 @@
 require "../spec_helper"
 require "file_utils"
+require "../support/toolchain_manifest"
 
 private IS_A_NATIVE_RED_FIXTURE = File.expand_path(
   "../frontend/fixtures/parser_source_span_full_file/is_a_parenthesized_types.cr",
   __DIR__
 )
-private IS_A_NATIVE_RED_MANIFEST = File.expand_path(
-  "../../tools/native/toolchain-manifest.json",
-  __DIR__
-)
+private IS_A_NATIVE_RED_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private IS_A_NATIVE_RED_TARGET = "aarch64-apple-darwin25.6.0"
 
 private def is_a_native_red_output : String

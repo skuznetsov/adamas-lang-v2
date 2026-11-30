@@ -1,6 +1,7 @@
 require "spec"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
 private INSTANCE_PROGRAM_PROJECT = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
 
@@ -121,15 +122,14 @@ end
 describe "whole-source native instance emission" do
   it "builds and runs generic source-derived operations at O2 and O3" do
     project = File.realpath(File.expand_path("fixtures/instance-bridge-generic", __DIR__))
-    repo_root = File.realpath(File.expand_path("../..", __DIR__))
     pinned = AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)
     pinned[:success].should be_true
     pinned[:stdout].should_not be_empty
 
     _, program = build_instance_program(project, "native-instance-emission")
-    runtime_facts = AdamasV2::NativeInstanceRuntimeFacts.load(File.join(repo_root, "tools/native/toolchain-manifest.json"))
+    runtime_facts = AdamasV2::NativeInstanceRuntimeFacts.load(AdamasV2::SpecSupport.toolchain_manifest_path)
     plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, runtime_facts)
-    backend = AdamasV2::LLVMNativeInstanceBackend.new(File.join(repo_root, "tools/native/toolchain-manifest.json"))
+    backend = AdamasV2::LLVMNativeInstanceBackend.new(AdamasV2::SpecSupport.toolchain_manifest_path)
 
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("native-instance-program") do |run_root|
       {"release" => "release", "release-o3" => "release-o3"}.each do |label, mode|

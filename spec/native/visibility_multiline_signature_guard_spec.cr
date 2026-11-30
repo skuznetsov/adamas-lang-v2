@@ -1,8 +1,9 @@
 require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
-private VISIBILITY_MULTILINE_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private VISIBILITY_MULTILINE_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private VISIBILITY_MULTILINE_NATIVE_FIXTURE  = File.expand_path("../frontend/fixtures/visibility_multiline_signature/project_nominal_snapshot_initialize.cr", __DIR__)
 private VISIBILITY_MULTILINE_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 

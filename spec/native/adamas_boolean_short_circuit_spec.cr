@@ -1,8 +1,9 @@
 require "spec"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
-private ADAMAS_BOOLEAN_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private ADAMAS_BOOLEAN_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private ADAMAS_BOOLEAN_NATIVE_TARGET   = AdamasV2::PinnedCrystalProfileLock::TARGET
 
 private def adamas_boolean_snapshot(project : String, filename : String, source : String, experimental_adamas : Bool) : AdamasV2::ParsedSourceSnapshot

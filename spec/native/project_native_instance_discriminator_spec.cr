@@ -1,6 +1,7 @@
 require "spec"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
 private def discriminator_budget : AdamasV2::ProjectNominalIndexBudget
   AdamasV2::ProjectNominalIndexBudget.new(
@@ -84,7 +85,7 @@ describe "source-generic native instance discriminators" do
   it "matches pinned Crystal for renaming, construction/call reordering, and an output-changing alias swap at O3" do
     fixture_root = File.realpath(File.expand_path("fixtures/instance-bridge-discriminators", __DIR__))
     repo_root = File.realpath(File.expand_path("../..", __DIR__))
-    manifest = File.join(repo_root, "tools/native/toolchain-manifest.json")
+    manifest = AdamasV2::SpecSupport.toolchain_manifest_path
     runtime_facts = AdamasV2::NativeInstanceRuntimeFacts.load(manifest)
     backend = AdamasV2::LLVMNativeInstanceBackend.new(manifest)
     child_env = discriminator_child_environment

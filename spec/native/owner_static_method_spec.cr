@@ -2,8 +2,9 @@ require "spec"
 require "digest/sha256"
 require "file_utils"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
-private OWNER_STATIC_METHOD_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private OWNER_STATIC_METHOD_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private OWNER_STATIC_METHOD_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def owner_static_method_revision(source : String, label : String) : AdamasV2::SourceRevision

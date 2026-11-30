@@ -2,6 +2,7 @@ require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
 private NATIVE_INSTANCE_LOAD_SAFETY_TARGET  = "aarch64-apple-darwin25.6.0"
 private NATIVE_INSTANCE_LOAD_SAFETY_FIXTURE = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
@@ -11,10 +12,9 @@ private def native_instance_load_safety_driver(
   scratch : String,
   action : String?,
 ) : String
-  repo_root = NATIVE_INSTANCE_LOAD_SAFETY_REPO
   adamas_require = "adamas_v2"
   support_require = "native_instance_bridge"
-  manifest = File.join(repo_root, "tools/native/toolchain-manifest.json")
+  manifest = AdamasV2::SpecSupport.toolchain_manifest_path
   output_path = File.join(scratch, "must-not-be-created")
   stage_path = File.join(scratch, "selected-stage")
   artifact_path = File.join(stage_path, "bundle/bin/program")
@@ -215,7 +215,7 @@ private def run_native_instance_load_safety_child(
 ) : NamedTuple(success: Bool, exit_code: Int32, stdout: String, stderr: String)
   project_root = File.join(scratch, action || "load-only")
   Dir.mkdir(project_root)
-  manifest = File.join(NATIVE_INSTANCE_LOAD_SAFETY_REPO, "tools/native/toolchain-manifest.json")
+  manifest = AdamasV2::SpecSupport.toolchain_manifest_path
   if action
     File.write(
       File.join(project_root, "action.cr"),

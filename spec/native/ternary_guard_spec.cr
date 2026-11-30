@@ -1,7 +1,8 @@
 require "../spec_helper"
 require "file_utils"
+require "../support/toolchain_manifest"
 
-private TERNARY_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private TERNARY_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private TERNARY_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def ternary_native_output(label : String) : String

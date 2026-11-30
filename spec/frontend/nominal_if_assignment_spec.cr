@@ -1,7 +1,8 @@
 require "../spec_helper"
 require "file_utils"
+require "../support/toolchain_manifest"
 
-private NOMINAL_IF_ASSIGNMENT_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private NOMINAL_IF_ASSIGNMENT_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private NOMINAL_IF_ASSIGNMENT_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def nominal_if_assignment_parse(source : String) : AdamasV2::ParseResult

@@ -3,9 +3,10 @@ require "file_utils"
 require "json"
 require "random/secure"
 require "../../src/adamas_v2/native/native_instance_runtime_facts"
+require "../support/toolchain_manifest"
 
 private def native_instance_runtime_manifest_path : String
-  File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+  AdamasV2::SpecSupport.toolchain_manifest_path
 end
 
 private def with_native_instance_runtime_manifest_copy(label : String, &block : String ->) : Nil

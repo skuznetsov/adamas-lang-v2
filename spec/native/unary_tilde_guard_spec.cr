@@ -1,5 +1,6 @@
 require "../spec_helper"
 require "file_utils"
+require "../support/toolchain_manifest"
 
 private def unary_tilde_guard_revision(source : String) : AdamasV2::SourceRevision
   AdamasV2::SourceRevision.capture(
@@ -32,7 +33,7 @@ describe "unary tilde native guard" do
     begin
       File.exists?(output).should be_false
       result = AdamasV2::NativeSliceCompiler.new(
-        File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+        AdamasV2::SpecSupport.toolchain_manifest_path
       ).compile(
         revision,
         output,

@@ -3,8 +3,9 @@ require "file_utils"
 require "json"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
-private NATIVE_INSTANCE_PRODUCT_ROOT       = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private NATIVE_INSTANCE_PRODUCT_ROOT       = AdamasV2::SpecSupport.toolchain_manifest_path
 private NATIVE_INSTANCE_PRODUCT_TARGET     = AdamasV2::PinnedCrystalProfileLock::TARGET
 private NATIVE_INSTANCE_PRODUCT_FIXTURE    = File.realpath(File.expand_path("fixtures/instance-bridge-basic", __DIR__))
 private NATIVE_INSTANCE_DISCRIMINATOR_ROOT = File.realpath(File.expand_path("fixtures/instance-bridge-discriminators", __DIR__))

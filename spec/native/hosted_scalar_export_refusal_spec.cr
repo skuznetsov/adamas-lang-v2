@@ -1,9 +1,10 @@
 require "spec"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
 private HOSTED_SCALAR_EXPORT_FIXTURE  = File.expand_path("fixtures/hosted_scalar/export.adm", __DIR__)
-private HOSTED_SCALAR_EXPORT_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private HOSTED_SCALAR_EXPORT_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private HOSTED_SCALAR_EXPORT_TARGET   = AdamasV2::PinnedCrystalProfileLock::TARGET
 
 private def hosted_scalar_export_session(project_root : String, experimental_adamas : Bool) : AdamasV2::CompileSession

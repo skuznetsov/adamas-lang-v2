@@ -6,6 +6,7 @@ require "random/secure"
 require "./syntax_tree_mutation_helpers"
 require "../../tools/candidate/source_closure_candidate_tree/model"
 require "../../tools/candidate/source_closure_candidate_tree/member_serializer"
+require "../support/toolchain_manifest"
 
 private def common_lib_parse(source : String, label : String) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
@@ -188,7 +189,7 @@ private def common_lib_wire_attempt(
   {result, serialized, JSON.parse(String.new(serialized.bytes))}
 end
 
-private COMMON_LIB_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private COMMON_LIB_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private COMMON_LIB_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def common_lib_assert_native_refusal(source : String, label : String) : Nil

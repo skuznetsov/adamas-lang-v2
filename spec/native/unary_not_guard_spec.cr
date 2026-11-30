@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
 private def unary_not_guard_revision(source : String, label : String) : AdamasV2::SourceRevision
   AdamasV2::SourceRevision.capture(
@@ -48,7 +49,7 @@ describe "unary Not native guard" do
     File.exists?(output).should be_false
 
     result = AdamasV2::NativeSliceCompiler.new(
-      File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+      AdamasV2::SpecSupport.toolchain_manifest_path
     ).compile(
       revision,
       output,

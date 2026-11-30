@@ -2,8 +2,9 @@ require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
-private PROJECT_NATIVE_MACRO_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private PROJECT_NATIVE_MACRO_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private PROJECT_NATIVE_MACRO_TARGET   = AdamasV2::PinnedCrystalProfileLock::TARGET
 private PROJECT_NATIVE_MACRO_CONFIG   = AdamasV2::SpecSupport::NativeInstanceBridge.pinned_environment
 

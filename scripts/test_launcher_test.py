@@ -61,6 +61,7 @@ entry = {{
     "env": {{name: os.environ.get(name) for name in (
         "HOME", "TMPDIR", "TMP", "TEMP", "CRYSTAL_CACHE_DIR",
         "XDG_CACHE_HOME", "CRYSTAL_PATH", "LAUNCHER_TEST_SENTINEL",
+        "ADAMAS_TEST_TOOLCHAIN_MANIFEST",
     )}},
 }}
 with open(os.environ["FAKE_CRYSTAL_LOG"], "a", encoding="utf-8") as stream:
@@ -114,6 +115,7 @@ raise SystemExit(91)
         temp_root: Path,
         *spec_args: str,
         version: str = "Crystal 1.21.1",
+        toolchain_manifest: Path | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         env = os.environ.copy()
         env.update(
@@ -134,6 +136,8 @@ raise SystemExit(91)
             "--temp-root",
             str(temp_root),
         ]
+        if toolchain_manifest is not None:
+            args.extend(("--toolchain-manifest", str(toolchain_manifest)))
         if spec_args:
             args.extend(("--", *spec_args))
         return args, env
@@ -209,6 +213,116 @@ raise SystemExit(91)
         self.assertIn("Crystal binary SHA-256: ", result.stderr)
         env_seen = entries[-1]["env"]
         self.assertEqual(env_seen["LAUNCHER_TEST_SENTINEL"], "preserve-this-value")
+
+    def test_toolchain_manifest_cli_override_is_reported_and_forwarded(self) -> None:
+        binary, log = self.fake_crystal()
+        manifest = self.test_root / "external" / "toolchain-manifest.json"
+        manifest.parent.mkdir()
+        manifest.write_text('{"test":"cli override"}\n', encoding="utf-8")
+        env_manifest = self.test_root / "environment-manifest.json"
+        env_manifest.write_text('{"test":"environment override"}\n', encoding="utf-8")
+        args, env = self.command(
+            binary,
+            self.test_root / "runs",
+            "native/example_spec.cr",
+            toolchain_manifest=manifest,
+        )
+        env["ADAMAS_TEST_TOOLCHAIN_MANIFEST"] = str(env_manifest)
+
+        result = self.launch(args, env)
+
+        canonical_manifest = manifest.resolve(strict=True)
+        manifest_sha256 = LAUNCHER_MODULE.sha256_file(canonical_manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"Toolchain manifest: {canonical_manifest}", result.stderr)
+        self.assertIn(f"Toolchain manifest SHA-256: {manifest_sha256}", result.stderr)
+        self.assertEqual(self.entries(log)[-1]["argv"], ["spec", "native/example_spec.cr"])
+        self.assertEqual(
+            self.entries(log)[-1]["env"]["ADAMAS_TEST_TOOLCHAIN_MANIFEST"],
+            str(canonical_manifest),
+        )
+
+    def test_toolchain_manifest_environment_override_resolves_from_repository(self) -> None:
+        binary, log = self.fake_crystal()
+        args, env = self.command(binary, self.test_root / "runs")
+        env["ADAMAS_TEST_TOOLCHAIN_MANIFEST"] = "tools/native/toolchain-manifest.json"
+
+        result = self.launch(args, env)
+
+        canonical_manifest = (ROOT / "tools/native/toolchain-manifest.json").resolve(strict=True)
+        manifest_sha256 = LAUNCHER_MODULE.sha256_file(canonical_manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"Toolchain manifest: {canonical_manifest}", result.stderr)
+        self.assertIn(f"Toolchain manifest SHA-256: {manifest_sha256}", result.stderr)
+        self.assertEqual(
+            self.entries(log)[-1]["env"]["ADAMAS_TEST_TOOLCHAIN_MANIFEST"],
+            str(canonical_manifest),
+        )
+
+    def test_default_toolchain_manifest_stays_pinned(self) -> None:
+        binary, log = self.fake_crystal()
+        args, env = self.command(binary, self.test_root / "runs")
+        env.pop("ADAMAS_TEST_TOOLCHAIN_MANIFEST", None)
+
+        result = self.launch(args, env)
+
+        canonical_manifest = (ROOT / "tools/native/toolchain-manifest.json").resolve(strict=True)
+        manifest_sha256 = LAUNCHER_MODULE.sha256_file(canonical_manifest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"Toolchain manifest: {canonical_manifest}", result.stderr)
+        self.assertIn(f"Toolchain manifest SHA-256: {manifest_sha256}", result.stderr)
+        self.assertEqual(
+            self.entries(log)[-1]["env"]["ADAMAS_TEST_TOOLCHAIN_MANIFEST"],
+            str(canonical_manifest),
+        )
+
+    def test_rejects_non_file_toolchain_manifest_before_spec(self) -> None:
+        binary, log = self.fake_crystal()
+        directory = self.test_root / "manifest-directory"
+        directory.mkdir()
+        args, env = self.command(
+            binary,
+            self.test_root / "runs",
+            toolchain_manifest=directory,
+        )
+
+        result = self.launch(args, env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("toolchain manifest is not a readable file", result.stderr)
+        self.assertFalse(any(entry["argv"][:1] == ["spec"] for entry in self.entries(log)))
+
+    def test_rejects_unreadable_toolchain_manifest_before_spec(self) -> None:
+        binary, log = self.fake_crystal()
+        manifest = self.test_root / "unreadable-toolchain-manifest.json"
+        manifest.write_text('{"test":"unreadable"}\n', encoding="utf-8")
+        manifest.chmod(0)
+        args, env = self.command(
+            binary,
+            self.test_root / "runs",
+            toolchain_manifest=manifest,
+        )
+
+        result = self.launch(args, env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("toolchain manifest is not a readable file", result.stderr)
+        self.assertFalse(any(entry["argv"][:1] == ["spec"] for entry in self.entries(log)))
+
+    def test_rejects_missing_toolchain_manifest_before_spec(self) -> None:
+        binary, log = self.fake_crystal()
+        missing = self.test_root / "missing-toolchain-manifest.json"
+        args, env = self.command(
+            binary,
+            self.test_root / "runs",
+            toolchain_manifest=missing,
+        )
+
+        result = self.launch(args, env)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("toolchain manifest does not exist", result.stderr)
+        self.assertFalse(any(entry["argv"][:1] == ["spec"] for entry in self.entries(log)))
 
     def test_source_built_override_uses_physical_source_root(self) -> None:
         source = self.test_root / "crystal-source"

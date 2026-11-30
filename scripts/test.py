@@ -31,6 +31,7 @@ DEFAULT_CRYSTAL = (
     / ".build"
     / "crystal"
 )
+DEFAULT_TOOLCHAIN_MANIFEST = ROOT / "tools" / "native" / "toolchain-manifest.json"
 VERSION_RE = re.compile(r"(?m)^Crystal\s+(\d+\.\d+\.\d+)(?:\s|$)")
 
 
@@ -61,6 +62,13 @@ def parse_args(argv: Sequence[str] | None = None) -> tuple[argparse.Namespace, l
         "--temp-root",
         help="parent for this run's private HOME/TMP/cache (default: .cache/test-runs)",
     )
+    parser.add_argument(
+        "--toolchain-manifest",
+        help=(
+            "test-only native toolchain manifest override "
+            "(default: tools/native/toolchain-manifest.json)"
+        ),
+    )
     parser.add_argument("spec_args", nargs=argparse.REMAINDER)
     options = parser.parse_args(argv)
     passthrough = list(options.spec_args)
@@ -79,6 +87,37 @@ def choose_crystal(override: str | None) -> Path:
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise LauncherError(f"Crystal executable is not an executable file: {binary}")
     return binary
+
+
+def choose_toolchain_manifest(override: str | None) -> tuple[Path, str]:
+    configured = override
+    if configured is None:
+        configured = os.environ.get("ADAMAS_TEST_TOOLCHAIN_MANIFEST")
+    candidate = (
+        Path(configured).expanduser()
+        if configured is not None
+        else DEFAULT_TOOLCHAIN_MANIFEST
+    )
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    try:
+        manifest = candidate.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise LauncherError(f"toolchain manifest does not exist: {candidate}") from exc
+    except OSError as exc:
+        raise LauncherError(f"cannot resolve toolchain manifest {candidate}: {exc}") from exc
+
+    try:
+        mode = manifest.stat().st_mode
+    except OSError as exc:
+        raise LauncherError(f"toolchain manifest is not a readable file: {manifest}: {exc}") from exc
+    if not stat.S_ISREG(mode) or mode & 0o444 == 0 or not os.access(manifest, os.R_OK):
+        raise LauncherError(f"toolchain manifest is not a readable file: {manifest}")
+    try:
+        digest = sha256_file(manifest)
+    except OSError as exc:
+        raise LauncherError(f"toolchain manifest is not a readable file: {manifest}: {exc}") from exc
+    return manifest, digest
 
 
 def observed_version(binary: Path) -> tuple[str, str]:
@@ -289,6 +328,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"expected Crystal {PINNED_CRYSTAL_VERSION}, observed Crystal {version}; refusing to compile"
             )
         binary_hash = sha256_file(binary)
+        toolchain_manifest, toolchain_manifest_hash = choose_toolchain_manifest(
+            options.toolchain_manifest
+        )
         temp_root = canonical_temp_root(options.temp_root)
         run_root, overrides = make_owned_environment(temp_root)
     except LauncherError as exc:
@@ -303,6 +345,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         child_env = os.environ.copy()
         child_env.update(overrides)
+        child_env["ADAMAS_TEST_TOOLCHAIN_MANIFEST"] = str(toolchain_manifest)
         source = source_root_for(binary)
         if source is not None:
             child_env["CRYSTAL_PATH"] = os.pathsep.join((str(source / "lib"), str(source / "src")))
@@ -310,6 +353,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Crystal executable: {binary}", file=sys.stderr)
         print(f"Crystal version: {version} ({raw_version})", file=sys.stderr)
         print(f"Crystal binary SHA-256: {binary_hash}", file=sys.stderr)
+        print(f"Toolchain manifest: {toolchain_manifest}", file=sys.stderr)
+        print(f"Toolchain manifest SHA-256: {toolchain_manifest_hash}", file=sys.stderr)
         print(f"Owned scratch: {run_root}", file=sys.stderr)
         returncode = run_specs(binary, spec_args, child_env)
     finally:

@@ -1,8 +1,9 @@
 require "spec"
 require "file_utils"
 require "../spec_helper"
+require "../support/toolchain_manifest"
 
-private MACRO_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private MACRO_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private MACRO_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private class MacroNativeResolverSpy < AdamasV2::ScalarCallResolver

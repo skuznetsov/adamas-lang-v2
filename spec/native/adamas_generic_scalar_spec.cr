@@ -2,9 +2,10 @@ require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
 require "../support/native_instance_bridge"
+require "../support/toolchain_manifest"
 
 private ADAMAS_GENERIC_SCALAR_TARGET   = AdamasV2::PinnedCrystalProfileLock::TARGET
-private ADAMAS_GENERIC_SCALAR_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private ADAMAS_GENERIC_SCALAR_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 
 private ADAMAS_GENERIC_SCALAR_SOURCE = <<-ADAMAS
   def identity(value: type T) -> T

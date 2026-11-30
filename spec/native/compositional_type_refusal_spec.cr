@@ -1,10 +1,9 @@
 require "spec"
 require "file_utils"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
-private COMPOSITIONAL_TYPE_REFUSAL_MANIFEST = File.expand_path(
-  "../../tools/native/toolchain-manifest.json", __DIR__
-)
+private COMPOSITIONAL_TYPE_REFUSAL_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private COMPOSITIONAL_TYPE_REFUSAL_TARGET = "aarch64-apple-darwin25.6.0"
 
 private def compositional_type_refusal_output(label : String) : String

@@ -1,8 +1,9 @@
 require "file_utils"
 require "spec"
 require "../../src/adamas_v2"
+require "../support/toolchain_manifest"
 
-private COMMON_OP_ASSIGNMENT_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private COMMON_OP_ASSIGNMENT_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private COMMON_OP_ASSIGNMENT_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def common_op_assignment_native_guard_revision(source : String, label : String) : AdamasV2::SourceRevision

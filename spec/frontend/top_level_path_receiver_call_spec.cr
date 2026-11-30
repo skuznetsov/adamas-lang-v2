@@ -2,6 +2,7 @@ require "../spec_helper"
 require "file_utils"
 require "json"
 require "digest/sha256"
+require "../support/toolchain_manifest"
 
 private def top_level_path_receiver_fixture : JSON::Any
   JSON.parse(File.read("spec/frontend/fixtures/top_level_path_receiver_call_pin_ast_v1.json"))
@@ -622,7 +623,7 @@ describe "top-level relative Path receiver calls" do
     output = File.join(ENV["TMPDIR"], "top-level-path-receiver-call-native-#{Process.pid}")
     existed_before = File.exists?(output)
     existed_before.should be_false
-    native = AdamasV2::NativeSliceCompiler.new(File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)).compile(
+    native = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path).compile(
       revision,
       output,
       "aarch64-apple-darwin25.6.0",

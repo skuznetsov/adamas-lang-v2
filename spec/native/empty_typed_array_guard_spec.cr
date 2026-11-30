@@ -1,7 +1,8 @@
 require "../spec_helper"
 require "file_utils"
+require "../support/toolchain_manifest"
 
-private EMPTY_TYPED_ARRAY_NATIVE_MANIFEST = File.expand_path("../../tools/native/toolchain-manifest.json", __DIR__)
+private EMPTY_TYPED_ARRAY_NATIVE_MANIFEST = AdamasV2::SpecSupport.toolchain_manifest_path
 private EMPTY_TYPED_ARRAY_NATIVE_TARGET   = "aarch64-apple-darwin25.6.0"
 
 private def empty_typed_array_native_revision(source : String) : AdamasV2::SourceRevision
