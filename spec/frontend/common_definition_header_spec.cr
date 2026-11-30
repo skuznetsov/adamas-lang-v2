@@ -952,6 +952,31 @@ describe "shared definition headers" do
     end
   end
 
+  it "reports a parsed Crystal Proc input at its arrow instead of as a malformed parameter list" do
+    source = "class Probe\n  def h(f : Int32 -> Int32) : Int32\n    1\n  end\nend\n"
+    result = common_definition_header_parse(source, "unsupported-crystal-proc-input")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("Proc method parameter types are outside the parser slice")
+    common_definition_header_assert_span(
+      result,
+      issue.range.as(AdamasV2::SourceSpan),
+      source.index("->").not_nil!.to_i64,
+      "->"
+    )
+
+    adamas_source = "class Probe\n  def h(&block : UInt64 -> UInt64) : UInt64\n    1_u64\n  end\nend\n"
+    adamas_result = common_definition_header_parse(
+      adamas_source,
+      "adamas-typed-block-proc-control",
+      AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    )
+    adamas_result.status.should eq(AdamasV2::ParseStatus::Complete), adamas_result.issue.try(&.message)
+  end
+
   it "keeps double-splat formals tree-free and Unsupported" do
     source = "def options(**values)\n  values\nend\n"
     result = common_definition_header_parse(source, "unsupported-double-splat-formal")

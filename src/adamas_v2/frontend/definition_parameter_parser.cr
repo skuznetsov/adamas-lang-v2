@@ -410,6 +410,9 @@ module AdamasV2
                     else
                       @expressions.parse_type("method parameter", StatementContext::MethodBody)
                     end
+      if @session.language_profile.crystal? && (arrow = @session.current_token) && arrow.kind.proc_arrow?
+        @session.unsupported(arrow.span, "Proc method parameter types are outside the parser slice")
+      end
       {restriction, binder}
     end
 
