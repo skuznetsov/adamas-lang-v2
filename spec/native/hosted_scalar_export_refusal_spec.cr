@@ -77,6 +77,94 @@ describe "hosted scalar export refusal" do
     end
   end
 
+  it "diagnoses the hosted frame status enum at its authored name" do
+    source = <<-ADAMAS
+      enum FrameStatus : Int32
+        Ok = 0
+        Truncated = 1
+      end
+
+      fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+        FrameStatus::Ok
+      end
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-frame-status-name") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      result.snapshot.readiness.should eq(AdamasV2::CompileReadiness::ReadyForSemanticPhase)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should eq("enum name 'FrameStatus' conflicts with the hosted frame C export ABI")
+      span = diagnostic.range.as(AdamasV2::SourceSpan)
+      enum_name = source.index("FrameStatus").not_nil!.to_i64
+      span.validate_for!(result.snapshot.sources.units[result.snapshot.sources.root].revision)
+      span.start_byte.should eq(enum_name)
+      span.end_byte.should eq(enum_name + "FrameStatus".bytesize)
+    end
+  end
+
+  it "retains macro refusal for unrelated enums beside a hosted frame export" do
+    source = <<-ADAMAS
+      enum OtherStatus : Int32
+        Ok = 0
+      end
+
+      fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+        FrameStatus::Ok
+      end
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-frame-other-enum") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should contain("native macro admission")
+      diagnostic.message.should_not contain("hosted frame C export ABI")
+    end
+  end
+
+  it "does not authenticate a def lookalike as a hosted frame C export" do
+    source = <<-ADAMAS
+      enum FrameStatus : Int32
+        Ok = 0
+      end
+
+      def adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+        FrameStatus::Ok
+      end
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-frame-def-lookalike") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should contain("native macro admission")
+      diagnostic.message.should_not contain("hosted frame C export ABI")
+    end
+  end
+
+  it "does not reserve a FrameStatus enum nested outside the root namespace" do
+    source = <<-ADAMAS
+      module Frames
+        enum FrameStatus : Int32
+          Ok = 0
+        end
+      end
+
+      fun adamas_decode_frame(bytes : BorrowedBytes, output : FrameOutput) : FrameStatus
+        FrameStatus::Ok
+      end
+      ADAMAS
+
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-frame-status-dependency") do |project|
+      result = compile_hosted_scalar_export(project, "main.adm", source)
+      diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+      diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+      diagnostic.message.should contain("native")
+      diagnostic.message.should_not contain("hosted frame C export ABI")
+    end
+  end
+
   {
     "Bool parameter"       => {"fun flag(value : Bool) : Int32; 1; end", "requires Int32 or UInt64 parameters and result"},
     "Bool result"          => {"fun flag() : Bool; true; end", "requires Int32 or UInt64 parameters and result"},

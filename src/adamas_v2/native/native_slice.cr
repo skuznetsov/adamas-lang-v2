@@ -87,6 +87,9 @@ module AdamasV2
         @pinned_environment,
       )
       if refusal = macro_call_admission.refusal_for_project_effects
+        if diagnostic = hosted_frame_status_enum_diagnostic(origins)
+          return NativeCompileResult.new(nil, diagnostic)
+        end
         return failure(NativeDiagnosticCode::UnsupportedSyntax, refusal)
       end
 
@@ -363,6 +366,54 @@ module AdamasV2
         max_unit_depth: 4,
         max_ast_depth: 256,
         max_total_source_bytes: 65_536_i64,
+      )
+    end
+
+    private def hosted_frame_status_enum_diagnostic(origins : ProjectSourceOrigins) : NativeDiagnostic?
+      return unless origins.origin_count == 1 && origins.require_edge_count == 0
+
+      root = origins.root_origin.tree
+      exports = root.root_c_exports
+      return unless exports.size == 1
+
+      signature = root.resolve(exports.first.children.first)
+      signature_refs = signature.children
+      return unless signature_refs.size == 3
+
+      parameter_types = [] of ScalarValueType
+      signature_refs[0...-1].each do |parameter_ref|
+        parameter = root.resolve(parameter_ref)
+        parameter_children = parameter.children
+        return unless parameter.kind.parameter? && parameter_children.size == 1
+
+        type = ProjectFunctionInventory.scalar_type(root, parameter_children.first)
+        return unless type
+
+        parameter_types << type
+      end
+      result_type = ProjectFunctionInventory.scalar_type(root, signature_refs.last)
+      return unless result_type && ScalarCExportABI.kind(parameter_types, result_type) == ScalarExportKind::HostedFrame
+
+      root_node = root.resolve(root.root)
+      root_members = root_node.kind.expressions? ? root_node.children : [root.root]
+      declaration = root_members
+        .map { |ref| root.resolve(ref) }
+        .find do |node|
+          next false unless node.kind.enum_def?
+
+          name_path = root.resolve(node.children.first)
+          name_path.kind.path? && !name_path.path_is_absolute && name_path.children.size == 1 &&
+            root.resolve(name_path.children.first).name == "FrameStatus"
+        end
+      return unless declaration
+
+      name_path = root.resolve(declaration.children.first)
+      name_span = root.resolve(name_path.children.first).span
+
+      NativeDiagnostic.new(
+        NativeDiagnosticCode::UnsupportedSyntax,
+        "enum name 'FrameStatus' conflicts with the hosted frame C export ABI",
+        name_span,
       )
     end
 
