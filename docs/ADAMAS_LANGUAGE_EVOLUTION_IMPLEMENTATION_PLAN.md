@@ -1513,21 +1513,65 @@ source and block ownership checks when expression or call grammar changes.
 
 Select failure construction and signature spelling before admitting their
 grammar. Reject a plain operand, an incompatible error channel, and a
-propagation site outside a compatible fallible function. Check block
-execution with separate trace markers in the two calls and the block.
+propagation site outside a compatible fallible function. Diagnose each
+unhandled call at its span, both when used as an ordinary value and when
+discarded as a statement. Require the admitted native path to publish
+neither object nor header on these refusals. Pair a success payload and
+an error of the same type and value, and test that `try` distinguishes
+their outcomes. Check block execution with separate trace markers in
+the two calls and the block.
 
-Exercise failure originating at each depth. Check one evaluation per
-operand and exactly one cleanup per acquired resource. Check no cleanup
-when acquisition itself fails. Compare field values and C statuses
-against the explicit decoder. Pair a success payload and an error of the
-same type. Verify automatic mapping through the export wrapper. Reject
+Exercise failure originating at each depth and count one evaluation of
+each executed operand. Use conditional short-circuit operands with both
+outcomes. Expect no operand evaluation or propagation on the skipped
+path and a single evaluation with the exact typed failure on the taken
+path. Check that changing the skipped operand to an incompatible
+failure type still prevents artifact publication.
+
+For cleanup, use a single caller-owned slot that a C test fixture lends
+to Adamas. A preallocated event trace separate from the decoded output
+records acquisition attempts, operand calls, and release. Require exactly
+one release after a successful acquisition followed by either a success
+or a typed failure. A failed acquisition records only its attempt. For
+the checked-trap case, put the trace in shared memory and call the export
+in a child process as in
+[the frame overflow control](../spec/native/fixtures/hosted_native_frame/overflow_after_stage_test.c).
+Observe successful acquisition and the operand's entry, the trap before
+the export returns, and no release. Make the trace fail if a release is
+skipped, repeated, or issued after failed acquisition. Qualify the
+fixture's bounded host calls and the scope cleanup path before claiming
+that the runtime check observes resource lifetime.
+
+Verify automatic status mapping through the export wrapper. Reject
 incomplete mappings and a code reserved for success. Reorder the error
 declarations and require the same statuses. Keep a sentinel in the C
-output on failure. Run a legacy throwing call through the same
-prefix in an isolated subprocess. When its exception reaches the C
-boundary, observe process abort before control or an exception reaches
-the C caller. Refuse an export whose non-unwinding boundary contract is
+output on failure. Run a legacy throwing call through the same prefix
+in an isolated subprocess. When its exception reaches the C boundary,
+observe process abort before control or an exception reaches the C
+caller. Refuse an export whose non-unwinding boundary contract is
 unproven.
+
+#### Retire the fixed frame ABI and fallback read
+
+Migrate both header reads to the fallible bounds-checked primitive and
+propagate each result. Migrate the standalone borrowed-byte fixture in
+the same change and remove the fallback spelling. Exercise reads at
+`size - 1`, `size`, and the maximum offset, and a successful read of two
+zero bytes. Relax the decoder's four-byte header precheck by one byte.
+The three-byte frame must still report a truncated header through the
+fallible read and preserve the C output.
+
+Replace the frame-specific compiler types and emission once source
+declarations drive the success layout and finite error-to-status
+mapping. The ABI wrapper handles invalid C pointers before the Adamas
+call. Run `scripts/run_hosted_native_frame_control.py` to check the C
+and C++ clients in debug and release against the new generated header.
+Check all four status values and the size,
+alignment, and offsets independently of the declarations. Compare with
+the explicit decoder and require the one expected external symbol and
+success-only writes. Remove the compiler-owned frame types, layout,
+name checks, and constants with the migration. Reverting that change
+must restore the previous decoder and both witness fixtures together.
 
 ### Owned cursor cleanup
 

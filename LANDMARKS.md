@@ -259,6 +259,10 @@ suite passed 5,075 examples.
 Refresh these gates after changes to expression grammar, source ownership,
 profile selection, or native publication. The next gate admits a typed
 error channel and checks propagation on the native frame call chain.
+The first semantic discriminator is an unhandled fallible call at its
+source span alongside distinct success and failure with equal payloads.
+The cleanup witness needs an observable caller-owned slot before the
+frame export can claim verified cleanup.
 [Contract and checks](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#propagation-prefix-syntax).
 
 ## Typed-call continuation, 2026-10-25

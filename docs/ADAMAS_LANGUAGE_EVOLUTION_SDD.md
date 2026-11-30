@@ -571,10 +571,19 @@ the [pull protocol](#pull-iteration-and-resource-lifetime).
 `fails FrameError` is a candidate signature clause. Success uses an
 ordinary result expression. Propagation evaluates its operand once,
 yields the success payload or returns the compatible error from the
-enclosing function, and runs its established scope cleanup once. Start
-with the same declared error type at each propagation site. Require a
-typed error channel on the operand and a compatible enclosing channel.
-Report a missing or incompatible channel at its source expression.
+enclosing function. Require a fallible call to be handled explicitly,
+including in statement position where its result would be discarded.
+Start with the same declared error type at each propagation site.
+Require a typed error channel on the operand and a compatible enclosing
+channel. Report an unhandled failure or a missing or incompatible
+channel at its source expression.
+
+A normal scope exit and a typed failure each run the established cleanup
+once for a successfully acquired resource. A failed acquisition leaves
+no resource to release. A checked native trap terminates before
+language-level cleanup. Short-circuit evaluation still checks the type
+of an untaken operand. At runtime that operand has no evaluation,
+propagation, or cleanup effects.
 
 The opted-in `.adm` parser admits receiver-free `try` in ordinary value
 expressions. It publishes one source-owned `TryPropagation` node with a
@@ -772,6 +781,13 @@ The C byte-read fixture uses values above 65,535 for `TruncatedHeader`
 and `InvalidArgument` so it can check the boundary with a scalar result.
 `UInt32.to_u64` zero-extends a `UInt32` value for count arithmetic.
 
+Retire the fallback-taking read after a fallible read with the same
+checked bounds is admitted. Its failure channel distinguishes an invalid
+view or an incomplete read from a successful zero. Keep the offset check
+before subtraction and complete both bounds checks before either load.
+Migrate both decoder header reads and the standalone borrowed-byte
+witness in the same slice.
+
 ### Native frame C ABI
 
 The fixed frame signature in an opted-in single-file project is
@@ -807,8 +823,8 @@ Frame signatures use the exact two-parameter shape. The status is a
 closed nominal value with the four authored constants above. Raw
 integers cannot stand in for it, and the output handle cannot be
 constructed, returned, or accessed as a pointer from Adamas. General C
-aggregates, arbitrary output layouts, `fails` and `try` require separate
-admission.
+aggregates, arbitrary output layouts, and typed failure lowering require
+separate admission.
 
 Generate the C header from the checked export facts used by the wrapper.
 Start with a scalar prototype under conditional C linkage for C++.
@@ -819,6 +835,17 @@ tags, field names, and status constants. Check names in their C or C++
 declaration scopes. Apply the system symbol check to externally linked
 definitions. The C caller includes this header and keeps independent
 assertions for the prescribed status values and layout.
+
+Retire the compiler-owned `HostedFrameStatus`, `FrameOutput`, and
+recognition of frame-specific names after the decoder can export a
+source-declared success layout and finite error channel. The source
+declarations must supply the existing C tag, fields, and stable status
+mapping. Keep success separate from the source error set. The wrapper
+still returns status 3 on invalid C pointers before invoking Adamas.
+The generated header and wrapper must preserve the four numeric statuses,
+the existing field layout, and success-only output publication. The
+independent C and C++ callers qualify the replacement before the fixed
+ABI implementation is removed.
 
 The ARM64 kernel experiment is parked at `776d21f9` on
 `codex/freestanding-boot`. Its `docs/FREESTANDING_KERNEL_SDD.md` owns the boot
