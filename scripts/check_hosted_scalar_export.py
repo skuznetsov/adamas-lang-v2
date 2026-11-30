@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import os
+import pwd
 import shutil
 import signal
+import stat
 import struct
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +28,27 @@ from test import LauncherError, canonical_temp_root, cleanup_owned_environment, 
 
 
 CALLER = ROOT / "spec/native/fixtures/hosted_scalar/scalar_export_test.c"
+EXPORT_SYMBOL = "_adamas_checked_add"
+CRASH_REPORT_WAIT_SECONDS = 3.0
+
+
+def clean_crash_report(executable: Path, started_ns: int) -> None:
+    # ReportCrash uses the account's home, even when the child has a private HOME.
+    uid = os.getuid()
+    reports = Path(pwd.getpwuid(uid).pw_dir) / "Library/Logs/DiagnosticReports"
+    deadline = time.monotonic() + CRASH_REPORT_WAIT_SECONDS
+    while True:
+        for report in reports.glob(f"{executable.name}-*.ips"):
+            try:
+                info = report.lstat()
+                if stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_mtime_ns >= started_ns:
+                    report.unlink()
+                    return
+            except FileNotFoundError:
+                continue
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.05)
 
 
 def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) -> None:
@@ -49,9 +73,15 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
     _, _, tools = validate_native_manifest(
         manifest_path, manifest, repo=ROOT, target=manifest["target"], llvm_tool_dir=clang_path.parent, env=env,
     )
+    # Use a short, run-specific name to identify the asynchronous macOS report.
+    run_id = work.name.rsplit("-", 1)[-1]
+    executable = work / f"scalar-{run_id}"
 
-    def run(command: list[str], label: str, expected_code: int = 0, expected_output: str | None = None) -> None:
+    def run(command: list[str], label: str, expected_code: int = 0, expected_output: str | None = None) -> str:
+        started_ns = time.time_ns()
         result = run_bounded(command, cwd=work, env=env, timeout=30, label=label)
+        if command[0] == str(executable) and result.returncode < 0:
+            clean_crash_report(executable, started_ns)
         if result.returncode != expected_code or (
             expected_output is not None and (result.stdout != expected_output or result.stderr)
         ):
@@ -59,15 +89,30 @@ def check(options: argparse.Namespace, work: Path, private_env: dict[str, str]) 
                 f"{label} expected exit {expected_code}, got {result.returncode}\n"
                 f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
             )
+        return result.stdout
+
+    nm = str(tools["clang"].parent / "llvm-nm")
+    version = run([nm, "--version"], "LLVM symbol inspector version")
+    if not any(line.split()[-3:] == ["LLVM", "version", manifest["llvm_version"]]
+               for line in version.splitlines()):
+        raise ComparisonError("llvm-nm version differs from the native manifest")
+
+    def require_symbol(artifact: Path, only: str, kind: str, requirement: str) -> None:
+        symbols = run([nm, "--format=posix", "--extern-only", only, str(artifact)],
+                      f"inspect symbols in {artifact.name}")
+        if not any(line.split()[:2] == [EXPORT_SYMBOL, kind] for line in symbols.splitlines()):
+            raise ComparisonError(f"{artifact.name} must {requirement} {EXPORT_SYMBOL} ({kind})")
 
     shutil.copyfile(header_path, work / "scalar_export.h")
     clang = str(tools["clang"])
     link_flags = manifest["link_arguments"]
     compile_flags = [flag for flag in link_flags if not flag.startswith("-fuse-ld=")]
+    caller = work / "caller.o"
     run([clang, *compile_flags, "-std=c11", "-Wall", "-Wextra", "-Werror",
-         "-I", str(work), "-c", str(CALLER), "-o", "caller.o"], "independent C compilation")
-    executable = work / "scalar-export-test"
-    run([clang, *link_flags, "caller.o", str(object_path), "-o", str(executable)], "C link")
+         "-I", str(work), "-c", str(CALLER), "-o", str(caller)], "independent C compilation")
+    require_symbol(caller, "--undefined-only", "U", "reference")
+    require_symbol(object_path, "--defined-only", "T", "define external code symbol")
+    run([clang, *link_flags, str(caller), str(object_path), "-o", str(executable)], "C link")
     validate_macho(executable, manifest)
 
     run([str(executable)], "scalar C return", expected_output="scalar results ok\n")

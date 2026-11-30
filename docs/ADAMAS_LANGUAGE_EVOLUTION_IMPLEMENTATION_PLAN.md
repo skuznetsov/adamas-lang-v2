@@ -1192,7 +1192,8 @@ includes the export header and checks the signed C prototype, ordinary
 results, and a successful return of `INT32_MAX`. In a separate process
 it flushes a marker, calls the same symbol with `INT32_MAX, 1`, and
 would print the returned value if execution reached the next statement.
-Require `SIGTRAP` with exactly the flushed marker.
+Require `SIGTRAP`, exactly the flushed marker on standard output, and
+empty standard error.
 
 Run the check for both debug and release with each object's corresponding
 header.
@@ -1202,20 +1203,37 @@ python3 -B scripts/check_hosted_scalar_export.py --object "$object" \
   --header "$header" --toolchain-manifest "$manifest" --temp-root "$scratch"
 ```
 
-The probe at `117fd61` used native Adamas to lower
-`bridge -> checked_add` from one opted-in `.adm` file. A temporary LLVM
-wrapper and a hand-written prototype supplied the C boundary. The
-independent C caller passed in debug and release. Replacing the trap
-with a return of `INT32_MIN` failed the overflow check in both modes.
-Exiting normally from the wrapper failed even with the expected marker.
-Changing the prototype result to `uint32_t` failed the C compilation.
-The probe used the host-local linker shim hash described above.
+The matching `llvm-nm` beside manifested Clang must find
+`_adamas_checked_add` as undefined (`U`) in the caller object and as
+external code (`T`) in the supplied object. The check then links and
+runs the caller. Each run uses its own short executable name and waits
+up to three seconds to remove its macOS crash report. ReportCrash can
+publish a report after this window.
 
-Refresh this gate when overflow lowering, the C wrapper, its caller, or
-the hosted toolchain changes. For source export admission, demand the
-checked declaration even without a top-level Adamas call and publish
-the object and header from that same declaration. Keep a refusal case
-that leaves both artifacts absent.
+Before source export admission, replay the nested overflow probe with
+the built product CLI:
+
+```sh
+python3 -B scripts/run_hosted_scalar_export_control.py --adamas "$adamas" \
+  --toolchain-manifest "$manifest" --temp-root "$scratch"
+```
+
+The runner lowers a scratch copy of [the export source](../spec/native/fixtures/hosted_scalar/export.adm)
+with `fun` changed to `def` and a top-level call to demand both bodies.
+A test-only LLVM wrapper and C prototype connect those native bodies
+to the independent C caller in debug and release. The runner also
+checks that an inline definition in the header and a data symbol in
+the object are refused. Use the host-local linker shim hash described
+above if the tracked shim hash differs.
+
+The [refusal spec](../spec/native/hosted_scalar_export_refusal_spec.cr)
+passes the unchanged fixture to the product compiler. It requires a
+diagnostic at `fun` and an untouched output location. On admission, replace
+this probe with a build of the same fixture and check its published
+object and header. Demand the checked declaration without a top-level
+Adamas call. Keep a refused export case that leaves both artifacts
+absent. Refresh the gate when overflow lowering, the C wrapper, its
+caller, or the hosted toolchain changes.
 
 ### Native Boolean short-circuiting
 

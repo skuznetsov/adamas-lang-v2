@@ -630,11 +630,14 @@ First qualify a source-owned scalar C entry and object publication in
 native Adamas. A successful scalar C call returns the declared value.
 For the first hosted ARM64 macOS profile, the C wrapper handles
 checked `Int32` overflow with `llvm.trap` followed by `unreachable`.
-This includes overflow propagated from a called Adamas function.
+This is a silent trap, including when a called Adamas function
+propagates overflow.
 The wrapper reads the result slot only on success.
 The `OVERFLOW` marker belongs to the executable test harness.
-Require a separately linked C caller to observe the normal return and
-`SIGTRAP` before its continuation on overflow in both build modes.
+Require a separately linked C caller to resolve the export from the
+object under test, observe the normal return, and observe `SIGTRAP`
+with empty standard error before its continuation on overflow in
+both build modes.
 [Scalar C overflow boundary](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 Then qualify [native Boolean short-circuiting](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#native-boolean-short-circuiting)

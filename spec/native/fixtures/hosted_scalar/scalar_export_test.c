@@ -11,9 +11,9 @@ _Static_assert(_Generic(&adamas_checked_add,
 
 int main(int argc, char **argv) {
     if (argc == 1) {
-        if (adamas_checked_add(19, 23) != 42 ||
-            adamas_checked_add(-23, 19) != -4 ||
-            adamas_checked_add(INT32_MAX, 0) != INT32_MAX) {
+        if ((adamas_checked_add)(19, 23) != 42 ||
+            (adamas_checked_add)(-23, 19) != -4 ||
+            (adamas_checked_add)(INT32_MAX, 0) != INT32_MAX) {
             return 1;
         }
         puts("scalar results ok");
@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
         puts("before overflow call") == EOF || fflush(stdout) == EOF) {
         return 2;
     }
-    int32_t result = adamas_checked_add(INT32_MAX, 1);
+    int32_t result = (adamas_checked_add)(INT32_MAX, 1);
     printf("returned %" PRId32 "\n", result);
     return 3;
 }

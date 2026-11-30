@@ -142,10 +142,12 @@ before publishing output. Qualify a scalar C export, then native Boolean
 short-circuiting, before reusing the C harness on the native decoder.
 [Contract, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#hosted-decoder-through-the-c-abi).
 
-The scalar C overflow probe links two native Adamas function bodies
-through a temporary LLVM wrapper. The C caller observes `SIGTRAP`
-before continuation in debug and release and detects a wrapped return
-in both modes. Source-owned export publication remains the next gate.
+The scalar C overflow replay links two native Adamas function bodies
+through a temporary LLVM wrapper. It checks that the C caller links
+against code from the supplied object and observes a silent `SIGTRAP`
+before continuation in debug and release. The committed source fixture
+is refused at its root `fun` without publishing artifacts.
+Source-owned export publication remains the next gate.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 ## Typed-call continuation, 2026-10-25

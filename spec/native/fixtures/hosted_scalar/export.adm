@@ -1,0 +1,7 @@
+def checked_add(left : Int32, right : Int32) : Int32
+  left + right
+end
+
+fun adamas_checked_add(left : Int32, right : Int32) : Int32
+  checked_add(left, right)
+end
