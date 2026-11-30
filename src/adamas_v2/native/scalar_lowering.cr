@@ -985,6 +985,14 @@ module AdamasV2
         # Visit source arms in their original order to preserve local binding
         # and refusal behavior; the backend owns Unless branch polarity.
         then_value = lower_node(syntax_tree, children[1])
+        if syntax_node.end_span && syntax_tree.resolve(children[2]).kind.nop?
+          form = bool_condition ? "unless" : "if"
+          fail_lowering(
+            NativeDiagnosticCode::UnsupportedSyntax,
+            "#{form} requires an else arm with a value in the native scalar slice",
+            syntax_node.span,
+          )
+        end
         else_value = lower_node(syntax_tree, children[2])
       ensure
         @control_depth -= 1

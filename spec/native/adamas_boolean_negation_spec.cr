@@ -189,10 +189,34 @@ describe "native Adamas Boolean negation" do
       unless_result.success?.should be_false
       if_diagnostic = if_result.diagnostic.not_nil!
       unless_diagnostic = unless_result.diagnostic.not_nil!
+      if_diagnostic.message.should eq("if requires an else arm with a value in the native scalar slice")
+      unless_diagnostic.message.should eq("unless requires an else arm with a value in the native scalar slice")
       unless_diagnostic.code.should eq(if_diagnostic.code)
-      unless_diagnostic.message.should eq(if_diagnostic.message)
+      if_span = if_diagnostic.range.as(AdamasV2::SourceSpan)
+      unless_span = unless_diagnostic.range.as(AdamasV2::SourceSpan)
+      if_span.validate_for!(if_snapshot.sources.units[if_snapshot.sources.root].revision)
+      unless_span.validate_for!(unless_snapshot.sources.units[unless_snapshot.sources.root].revision)
+      if_span.start_byte.should eq(if_source.index("if true").not_nil!.to_i64)
+      unless_span.start_byte.should eq(unless_source.index("unless false").not_nil!.to_i64)
+      if_span.end_byte.should eq(if_source.index("end").not_nil!.to_i64 + "end".bytesize)
+      unless_span.end_byte.should eq(unless_source.index("end").not_nil!.to_i64 + "end".bytesize)
       File.exists?(File.join(project, "one-armed-if-output")).should be_false
       File.exists?(File.join(project, "one-armed-unless-output")).should be_false
+
+      {
+        {"if", "if true\n  true\nelse\nend\n"},
+        {"unless", "unless false\n  true\nelse\nend\n"},
+      }.each do |form, source|
+        snapshot = adamas_boolean_negation_snapshot(project, "empty-else-#{form}.adm", source, true)
+        result = adamas_boolean_negation_compile(snapshot, File.join(project, "empty-else-#{form}-output"), "debug")
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.message.should eq("#{form} requires an else arm with a value in the native scalar slice")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        span.validate_for!(snapshot.sources.units[snapshot.sources.root].revision)
+        span.start_byte.should eq(0)
+        span.end_byte.should eq(source.index("end").not_nil!.to_i64 + "end".bytesize)
+        File.exists?(File.join(project, "empty-else-#{form}-output")).should be_false
+      end
     end
   end
 
