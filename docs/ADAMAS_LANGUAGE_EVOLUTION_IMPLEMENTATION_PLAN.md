@@ -1235,6 +1235,23 @@ probe, two invocations to one destination left one complete pair and
 no staging directories. The hosted runs used a private manifest copy
 with the observed `/usr/bin/ld` shim hash.
 
+Use the same control to refuse source exports named `abs` and `rand`
+with their actual C signatures, `read` and `write` from the SDK's
+`libSystem`, a standard macro and type, and a C++ keyword. Expect
+`UnsupportedSyntax` at the export name, identical diagnostic text
+across runs, and no published artifacts or staging directory. A neutral
+export must still link from both languages. The SDK symbol check uses the
+manifested linker and stub. It accepts a missing candidate only when
+the linker resolves a known library symbol in the same probe. Unexpected
+tool failures stop publication. Refresh this gate on changes to the
+manifested SDK, compiler, linker, or name validation.
+
+The same control passed all eight name refusals in debug and release
+with pinned Crystal 1.21.1, alongside the C/C++ positive cases and all
+five artifact controls. At `7a142e3` a C caller instead got `5` from
+`abs(-5)` and `4 4` from consecutive calls to `rand()` at both
+`-O0` and `-O2`. The runs used the private linker-shim hash above.
+
 The [refusal spec](../spec/native/hosted_scalar_export_refusal_spec.cr)
 checks that an out-of-slice export leaves the destination absent.
 Revert the scalar admission as one slice to restore prior parsing and

@@ -157,6 +157,13 @@ and release. The C caller observed a silent `SIGTRAP` on overflow
 through the nested call.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
+Hosted export validation covers names from the installed C11 headers in
+C11 and C++17 and symbols exposed by the manifested macOS `libSystem`
+stub. Compatible signatures for `abs` and `rand` still produce
+source-located refusals before publication in debug and release. Clients
+own the namespaces of their other libraries.
+[Name checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
+
 ## Typed-call continuation, 2026-10-25
 
 The catalog, passive typed-call algebra, method-owned forall matcher, primitive authority (`cde5608`), and conditional body checker (`b6d46c3`) are committed. The exact `b6d46c3` unfiltered gate passed 4,054 examples with zero failures/errors/pending. Root checked all 2,693 safe Git/worktree/run inputs and raw results; the verdict is ROBUST within regression execution only. [Contract, receipts, refresh triggers, and retained counterexample](docs/COLD_TYPED_CALL_DEMAND_SDD.md#integrated-regression-gate-and-next-falsifier-2026-10-25).

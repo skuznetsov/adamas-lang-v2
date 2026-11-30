@@ -4,6 +4,7 @@ require "json"
 require "./project_scalar_emission_plan"
 require "./project_native_call_graph_emission_plan"
 require "./scalar_c_export_header"
+require "./scalar_c_export_validation"
 
 module AdamasV2
   private class NativeBackendAbort < Exception
@@ -942,12 +943,9 @@ module AdamasV2
       end
 
       header_path = File.join(staging, "scalar_export.h")
-      syntax_probe_path = File.join(staging, "scalar_export_header_check.c")
       header = ScalarCExportHeader.new(export.name, entry.parameter_types.size)
       File.write(header_path, header.declaration)
-      File.write(syntax_probe_path, header.syntax_probe)
-      validate_scalar_export_header!(syntax_probe_path, export.span)
-      File.delete(syntax_probe_path)
+      ScalarCExportValidation.new(@toolchain, @manifest, tool_environment).validate!(header, staging, export.span)
 
       emitter = ScalarLLVMEmitter.new(program.main, false, nil, nil, program, plan)
       object_path = compile_object(
@@ -1002,34 +1000,6 @@ module AdamasV2
         [ir_path, bitcode_path, optimized_path].each { |path| File.delete(path) }
       end
       object_path
-    end
-
-    private def validate_scalar_export_header!(probe_path : String, span : SourceSpan) : Nil
-      {"c" => "c11", "c++" => "c++17"}.each do |language, standard|
-        args = [
-          "-target", @toolchain.target,
-          "-isysroot", @manifest["sdk"]["path"].as_s,
-          "-mmacosx-version-min=#{@manifest["minimum_macos_version"].as_s}",
-          "-std=#{standard}",
-          "-x", language,
-          "-Werror", "-fsyntax-only", probe_path,
-        ]
-        stdout = IO::Memory.new
-        stderr = IO::Memory.new
-        status = Process.run(@toolchain.tool_path("clang"), args, output: stdout, error: stderr, env: tool_environment)
-        unless status.success?
-          diagnostics = (stderr.to_s + stdout.to_s).strip
-          raise NativeBackendAbort.new(
-            NativeDiagnosticCode::UnsupportedSyntax,
-            "scalar export name cannot be emitted in a #{language} header: #{diagnostics}",
-            span,
-          )
-        end
-      end
-    rescue abort : NativeBackendAbort
-      raise abort
-    rescue error : Exception
-      raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure, "cannot syntax-check scalar export header: #{error.message}")
     end
 
     private def validate_relocatable_mach_o!(path : String) : Nil

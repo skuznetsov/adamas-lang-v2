@@ -635,6 +635,15 @@ top-level call or other executable statement. Imports, multiple exports,
 unsupported ABI types, and a public name unusable in C or C++ are rejected
 before publication. Exported names use ASCII C identifiers that start
 with a letter. The name `main` is reserved for the C client.
+Reject an export name that collides with a keyword, macro, or declaration
+when the installed standard headers are included in C11 and C++17.
+Reject names resolved by the manifested macOS SDK's `libSystem` stub,
+including its POSIX exports. The system symbol stays reserved when an
+export has a compatible signature. The refusal identifies the
+authored name, the relevant language or system library, and the reason.
+These checks are scoped to the manifested SDK and the standard headers
+it provides. Clients own their other libraries' namespaces.
+[C11 draft §7.1.3](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=200).
 The compiler publishes the object and header together. A successful
 scalar C call returns the declared value. The C wrapper handles
 checked `Int32` overflow with `llvm.trap` followed by `unreachable`.

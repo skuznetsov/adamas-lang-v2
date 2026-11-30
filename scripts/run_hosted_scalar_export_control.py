@@ -120,6 +120,62 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
             raise ComparisonError(f"{label} wrote unexpected stderr: {result.stderr!r}")
         return result.stdout.strip()
 
+    def compile_command(source: Path, project: Path, output: Path, mode: str) -> list[str]:
+        return [
+            str(adamas),
+            "--project-root",
+            str(project),
+            "--source",
+            str(source),
+            "--experimental-adamas",
+            "--output-dir",
+            str(output),
+            "--toolchain-manifest",
+            str(manifest_path),
+            "--target",
+            target,
+            "--mode",
+            mode,
+        ]
+
+    standard_name = "conflicts with a keyword or standard declaration in C11"
+    system_symbol = "is already exported by macOS libSystem"
+    for name, parameters, body, reason in (
+        ("abs", "value : Int32", "value", standard_name),
+        ("rand", "", "4", standard_name),
+        ("read", "", "4", system_symbol),
+        ("write", "", "4", system_symbol),
+        ("cache_create", "", "4", system_symbol),
+        ("int32_t", "", "4", standard_name),
+        ("assert", "", "4", "expands to a macro in C11"),
+        ("delete", "", "4", "conflicts with a keyword or standard declaration in C++17"),
+    ):
+        source = work / f"{name}.adm"
+        source.write_text(f"fun {name}({parameters}) : Int32; {body}; end\n", encoding="utf-8")
+        expected = {
+            "schema_version": 1,
+            "status": "refused",
+            "executable_path": None,
+            "diagnostics": [{
+                "phase": "native",
+                "code": "UnsupportedSyntax",
+                "message": f"scalar C export name '{name}' {reason}",
+                "location": {"path": str(source), "start_byte": 4, "end_byte": 4 + len(name)},
+            }],
+        }
+        children = set(work.iterdir())
+        for mode in ("debug", "release"):
+            label = f"{mode} reserved export name {name}"
+            result = run_bounded(
+                compile_command(source, work, work / f"{mode}-{name}", mode),
+                cwd=work, env=env, timeout=120, label=label,
+            )
+            if result.returncode != 1 or result.stderr or json.loads(result.stdout) != expected:
+                raise ComparisonError(f"{label} did not produce the expected source refusal: {result.stdout!r}")
+            if set(work.iterdir()) != children:
+                raise ComparisonError(f"{label} left an output or staging path")
+    print("Reserved C, C++, and libSystem names were refused before publication in both modes.", flush=True)
+
     checker = [
         sys.executable,
         "-B",
@@ -135,22 +191,7 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         if output.exists():
             raise ComparisonError(f"{mode} output directory already exists before product compilation")
         response = run(
-            [
-                str(adamas),
-                "--project-root",
-                str(ROOT),
-                "--source",
-                str(fixture),
-                "--experimental-adamas",
-                "--output-dir",
-                str(output),
-                "--toolchain-manifest",
-                str(manifest_path),
-                "--target",
-                target,
-                "--mode",
-                mode,
-            ],
+            compile_command(fixture, ROOT, output, mode),
             f"product CLI compile in {mode}",
             timeout=120,
         )
@@ -284,7 +325,7 @@ def main() -> int:
             run_control(options, work, env)
         finally:
             cleanup_owned_environment(work, root)
-    except (ComparisonError, LauncherError, OSError, KeyError) as error:
+    except (ComparisonError, LauncherError, OSError, KeyError, json.JSONDecodeError) as error:
         print(f"hosted scalar export control: {error}", file=sys.stderr)
         return 1
     return 0
