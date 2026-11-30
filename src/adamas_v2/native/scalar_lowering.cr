@@ -961,6 +961,7 @@ module AdamasV2
       unless children.size == 3
         fail_lowering(NativeDiagnosticCode::InvalidScalarTree, "conditional requires a condition and two value arms", syntax_node.span)
       end
+      form = bool_condition ? "unless" : "if"
 
       @control_depth += 1
       begin
@@ -983,15 +984,24 @@ module AdamasV2
           end
         end
         # Visit source arms in their original order to preserve local binding
-        # and refusal behavior; the backend owns Unless branch polarity.
-        then_value = lower_node(syntax_tree, children[1])
-        if syntax_node.end_span && syntax_tree.resolve(children[2]).kind.nop?
-          form = bool_condition ? "unless" : "if"
+        # and refusal behavior. The backend owns Unless branch polarity.
+        if syntax_tree.resolve(children[1]).kind.nop?
           fail_lowering(
             NativeDiagnosticCode::UnsupportedSyntax,
-            "#{form} requires an else arm with a value in the native scalar slice",
+            "#{form} requires a then arm with a value in the native scalar slice",
             syntax_node.span,
           )
+        end
+        then_value = lower_node(syntax_tree, children[1])
+        if syntax_tree.resolve(children[2]).kind.nop?
+          message = if syntax_node.end_span.nil? && SyntaxNodeExpressionValidator.postfix_control_node?(
+                         syntax_node, children.map { |child| syntax_tree.resolve(child) }
+                       )
+                      "#{form} modifiers are outside the native scalar slice"
+                    else
+                      "#{form} requires an else arm with a value in the native scalar slice"
+                    end
+          fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, message, syntax_node.span)
         end
         else_value = lower_node(syntax_tree, children[2])
       ensure
@@ -1002,7 +1012,6 @@ module AdamasV2
       else_type = type_of(else_value)
       supported_type = !then_type.no_value? && then_type.scoped_to?(@export_kind)
       unless then_type == else_type && supported_type
-        form = bool_condition ? "unless" : "if"
         fail_lowering(NativeDiagnosticCode::UnsupportedSyntax, "#{form} arms must produce the same supported value type", syntax_node.span)
       end
       append(kind, syntax_node.span, nil, nil, nil, [condition, then_value, else_value])

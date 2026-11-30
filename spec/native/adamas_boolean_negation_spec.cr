@@ -169,53 +169,53 @@ describe "native Adamas Boolean negation" do
     end
   end
 
-  it "does not admit modifier unless or widen one-armed control results" do
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-bool-negation-boundary") do |project|
-      modifier = adamas_boolean_negation_snapshot(project, "modifier.adm", "true unless false\n", true)
-      modifier_output = File.join(project, "native-modifier-output")
-      modifier_result = adamas_boolean_negation_compile(modifier, modifier_output, "debug")
-      modifier_result.success?.should be_false
-      modifier_result.executable_path.should be_nil
-      modifier_result.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
-      File.exists?(modifier_output).should be_false
-
-      if_source = "if true\n  true\nend\n"
-      unless_source = "unless false\n  true\nend\n"
-      if_snapshot = adamas_boolean_negation_snapshot(project, "one-armed-if.adm", if_source, true)
-      unless_snapshot = adamas_boolean_negation_snapshot(project, "one-armed-unless.adm", unless_source, true)
-      if_result = adamas_boolean_negation_compile(if_snapshot, File.join(project, "one-armed-if-output"), "debug")
-      unless_result = adamas_boolean_negation_compile(unless_snapshot, File.join(project, "one-armed-unless-output"), "debug")
-      if_result.success?.should be_false
-      unless_result.success?.should be_false
-      if_diagnostic = if_result.diagnostic.not_nil!
-      unless_diagnostic = unless_result.diagnostic.not_nil!
-      if_diagnostic.message.should eq("if requires an else arm with a value in the native scalar slice")
-      unless_diagnostic.message.should eq("unless requires an else arm with a value in the native scalar slice")
-      unless_diagnostic.code.should eq(if_diagnostic.code)
-      if_span = if_diagnostic.range.as(AdamasV2::SourceSpan)
-      unless_span = unless_diagnostic.range.as(AdamasV2::SourceSpan)
-      if_span.validate_for!(if_snapshot.sources.units[if_snapshot.sources.root].revision)
-      unless_span.validate_for!(unless_snapshot.sources.units[unless_snapshot.sources.root].revision)
-      if_span.start_byte.should eq(if_source.index("if true").not_nil!.to_i64)
-      unless_span.start_byte.should eq(unless_source.index("unless false").not_nil!.to_i64)
-      if_span.end_byte.should eq(if_source.index("end").not_nil!.to_i64 + "end".bytesize)
-      unless_span.end_byte.should eq(unless_source.index("end").not_nil!.to_i64 + "end".bytesize)
-      File.exists?(File.join(project, "one-armed-if-output")).should be_false
-      File.exists?(File.join(project, "one-armed-unless-output")).should be_false
-
-      {
-        {"if", "if true\n  true\nelse\nend\n"},
-        {"unless", "unless false\n  true\nelse\nend\n"},
-      }.each do |form, source|
-        snapshot = adamas_boolean_negation_snapshot(project, "empty-else-#{form}.adm", source, true)
-        result = adamas_boolean_negation_compile(snapshot, File.join(project, "empty-else-#{form}-output"), "debug")
+  {"if", "unless"}.each do |form|
+    it "reports an unsupported #{form} modifier at the authored expression" do
+      modifier = "value = 1_u64 #{form} left > right"
+      source = <<-ADAMAS
+        fun conditional_value(left : UInt64, right : UInt64) : UInt64
+          value = 0_u64
+          #{modifier}
+          value
+        end
+        ADAMAS
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-#{form}-modifier") do |project|
+        snapshot = adamas_boolean_negation_snapshot(project, "modifier.adm", source, true)
+        output = File.join(project, "native-output")
+        result = adamas_boolean_negation_compile(snapshot, output, "debug")
+        result.success?.should be_false
         diagnostic = result.diagnostic.not_nil!
-        diagnostic.message.should eq("#{form} requires an else arm with a value in the native scalar slice")
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.message.should eq("#{form} modifiers are outside the native scalar slice")
         span = diagnostic.range.as(AdamasV2::SourceSpan)
         span.validate_for!(snapshot.sources.units[snapshot.sources.root].revision)
-        span.start_byte.should eq(0)
-        span.end_byte.should eq(source.index("end").not_nil!.to_i64 + "end".bytesize)
-        File.exists?(File.join(project, "empty-else-#{form}-output")).should be_false
+        span.start_byte.should eq(source.byte_index(modifier).not_nil!.to_i64)
+        span.end_byte.should eq(span.start_byte + modifier.bytesize)
+        Dir.children(project).should eq(["modifier.adm"])
+      end
+    end
+
+    {
+      "missing-else" => {"  true\n", "an else"},
+      "empty-else"   => {"  true\nelse\n", "an else"},
+      "empty-then"   => {"else\n  true\n", "a then"},
+    }.each do |label, (body, arm)|
+      it "reports the #{label} value arm of #{form} at the authored conditional" do
+        source = "#{form} true\n#{body}end\n"
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-#{form}-#{label}") do |project|
+          snapshot = adamas_boolean_negation_snapshot(project, "prefix.adm", source, true)
+          output = File.join(project, "native-output")
+          result = adamas_boolean_negation_compile(snapshot, output, "debug")
+          result.success?.should be_false
+          diagnostic = result.diagnostic.not_nil!
+          diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+          diagnostic.message.should eq("#{form} requires #{arm} arm with a value in the native scalar slice")
+          span = diagnostic.range.as(AdamasV2::SourceSpan)
+          span.validate_for!(snapshot.sources.units[snapshot.sources.root].revision)
+          span.start_byte.should eq(0)
+          span.end_byte.should eq(source.bytesize - 1)
+          Dir.children(project).should eq(["prefix.adm"])
+        end
       end
     end
   end
