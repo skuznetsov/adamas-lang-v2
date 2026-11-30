@@ -992,6 +992,35 @@ describe "shared definition headers" do
     end
   end
 
+  it "reports a root Adamas block formal before treating its Proc type as a generic binder" do
+    source = "def h(&b : -> UInt64)\n  1_u64\nend\n"
+    revision = AdamasV2::SourceRevision.capture(
+      AdamasV2::SourceUnitKey.new(
+        "common-definition-header",
+        "mem://common-definition-header/unsupported-root-block-formal.adm",
+        "root"
+      ),
+      source.to_slice
+    )
+    result = AdamasV2::Parser.new(
+      revision,
+      language_profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    ).parse
+
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
+    result.root.should be_nil
+    issue = result.issue.not_nil!
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("block parameters are outside the root def slice")
+    common_definition_header_assert_span(
+      result,
+      issue.range.as(AdamasV2::SourceSpan),
+      source.index("&b").not_nil!.to_i64,
+      "&b : -> UInt64"
+    )
+  end
+
   it "rejects receiver methods detached from their nominal owner or foreign revision" do
     source = "class Box\n  def self.f(value : Int32)\n    value\n  end\nend\n"
     result = common_definition_header_parse(source, "receiver-owner-forgery")

@@ -170,6 +170,11 @@ module AdamasV2
 
     private def adamas_input_extension(parameters : Array(DefinitionParameterParts)) : SourceSpan?
       parameters.each do |parameter|
+        # Only ordinary input formals select the binder corridor. A typed
+        # block formal may carry a ProcType without introducing a method
+        # generic signature.
+        next if parameter.special_node
+
         if binder = parameter.type_binder
           return binder.span
         end
