@@ -641,6 +641,8 @@ module AdamasV2
 
     private def declaration_effect_refusal(node : SyntaxNode) : ProjectNativeMacroEffectRefusal
       case node.kind
+      when .class_variable?
+        return refusal("native macro admission cannot model class variable '#{node.name}' declaration effects", node.span)
       when .type_alias?
         declaration = node
         kind = "type alias"

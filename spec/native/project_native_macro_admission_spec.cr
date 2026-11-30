@@ -339,6 +339,16 @@ private def project_native_macro_assert_snapshot_value(
 end
 
 describe "native macro admission boundary" do
+  it "identifies the rejected class variable by name" do
+    source = "module Counter\n  @@count\nend\n42\n"
+    project_native_macro_expect_revision_effect_refusal(
+      source,
+      "class-variable-effect",
+      "native macro admission cannot model class variable '@@count' declaration effects",
+      "@@count",
+    )
+  end
+
   it "reports a direct enum declaration and its name through revision admission" do
     source = "enum RevisionStatus : Int32\n  Ready = 0\nend\n42\n"
     project_native_macro_expect_revision_effect_refusal(
