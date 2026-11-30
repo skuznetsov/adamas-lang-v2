@@ -649,14 +649,18 @@ unsupported ABI types, and a public name unusable in C or C++ are rejected
 before publication. Exported names use ASCII C identifiers that start
 with a letter. The name `main` is reserved for the C client.
 Reject an export name that collides with a keyword, macro, or declaration
-when the installed standard headers are included in C11 and C++17.
+when the installed standard headers are included in C11, GNU C17, C23,
+C++17, C++20, or C++23. Syntax-check the exact generated header in
+each dialect before publication.
 Reject names resolved by the manifested macOS SDK's `libSystem` stub,
 including its POSIX exports. The system symbol stays reserved when an
 export has a compatible signature. The refusal identifies the
 authored name, the relevant language or system library, and the reason.
 These checks are scoped to the manifested SDK and the standard headers
-it provides. Clients own their other libraries' namespaces.
+the pinned compiler can include. Clients own their other libraries'
+namespaces. Future-library name patterns are outside this check.
 [C11 draft §7.1.3](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=200).
+[Clang language modes](https://clang.llvm.org/docs/UsersManual.html#differences-between-various-standard-modes).
 The compiler publishes the object and header together. A successful
 scalar C call returns the declared value. The C wrapper handles
 checked `Int32` overflow with `llvm.trap` followed by `unreachable`.
@@ -688,9 +692,12 @@ origin and bounds independently of the nominal units.
 Generate the C header from the checked export facts used by the wrapper.
 Start with a scalar prototype under conditional C linkage for C++.
 Use `(void)` for a zero-parameter prototype. Add the decoder's result
-struct and stable status constants as their ABI contracts are admitted. The C
-caller includes this header and keeps independent assertions for the
-prescribed status values and layout.
+struct and stable status constants as their ABI contracts are admitted.
+Apply the dialect check to the complete header, including structure
+tags, field names, and status constants. Check names in their C or C++
+declaration scopes. Apply the system symbol check to externally linked
+definitions. The C caller includes this header and keeps independent
+assertions for the prescribed status values and layout.
 
 The ARM64 kernel experiment is parked at `776d21f9` on
 `codex/freestanding-boot`. Its `docs/FREESTANDING_KERNEL_SDD.md` owns the boot

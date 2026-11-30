@@ -6,7 +6,9 @@ module AdamasV2
       setjmp signal stdalign stdarg stdatomic stdbool stddef stdint stdio
       stdlib stdnoreturn string tgmath time wchar wctype
     )
-    MACRO_CONFLICT = "scalar export name expands to a macro"
+    OPTIONAL_HEADERS     = %w(threads uchar)
+    C23_OPTIONAL_HEADERS = %w(stdbit stdckdint)
+    MACRO_CONFLICT       = "scalar export name expands to a macro"
 
     getter name : String
     @parameters : String
@@ -44,11 +46,10 @@ module AdamasV2
     def name_probe : String
       String.build do |io|
         STANDARD_HEADERS.each { |header| io << "#include <" << header << ".h>\n" }
-        # Some SDKs omit the C11 thread and Unicode headers.
-        {"threads", "uchar"}.each do |header|
-          io << "#if __has_include(<" << header << ".h>)\n"
-          io << "#include <" << header << ".h>\n#endif\n"
-        end
+        OPTIONAL_HEADERS.each { |header| write_optional_header(io, header) }
+        io << "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L\n"
+        C23_OPTIONAL_HEADERS.each { |header| write_optional_header(io, header) }
+        io << "#endif\n"
         io << <<-C
         #line 1 "scalar_export_name"
         #if defined(#{@name})
@@ -59,6 +60,11 @@ module AdamasV2
 
         C
       end
+    end
+
+    private def write_optional_header(io : IO, header : String) : Nil
+      io << "#if __has_include(<" << header << ".h>)\n"
+      io << "#include <" << header << ".h>\n#endif\n"
     end
   end
 end

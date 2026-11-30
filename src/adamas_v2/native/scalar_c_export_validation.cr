@@ -1,5 +1,14 @@
 module AdamasV2
   private class ScalarCExportValidation
+    HEADER_DIALECTS = {
+      {"c", "c11", "C11"},
+      {"c", "gnu17", "GNU C17"},
+      {"c", "c23", "C23"},
+      {"c++", "c++17", "C++17"},
+      {"c++", "c++20", "C++20"},
+      {"c++", "c++23", "C++23"},
+    }
+
     @environment : Hash(String, String?)
 
     def initialize(@toolchain : NativeToolchain, @manifest : JSON::Any, environment : Hash(String, String?))
@@ -28,7 +37,7 @@ module AdamasV2
 
     private def validate_headers!(header : ScalarCExportHeader, syntax_probe_path : String, span : SourceSpan) : Nil
       source = header.name_probe
-      { {"c", "c11", "C11"}, {"c++", "c++17", "C++17"} }.each do |language, standard, label|
+      HEADER_DIALECTS.each do |language, standard, label|
         args = [
           "-target", @toolchain.target,
           "-isysroot", @manifest["sdk"]["path"].as_s,

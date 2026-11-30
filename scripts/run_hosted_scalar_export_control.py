@@ -163,6 +163,9 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
             raise ComparisonError(f"{label} left an output or staging path")
 
     standard_name = "conflicts with a keyword or standard declaration in C11"
+    gnu_name = "conflicts with a keyword or standard declaration in GNU C17"
+    c23_name = "conflicts with a keyword or standard declaration in C23"
+    cpp20_name = "conflicts with a keyword or standard declaration in C++20"
     system_symbol = "is already exported by macOS libSystem"
     for name, parameters, body, reason in (
         ("abs", "value : Int32", "value", standard_name),
@@ -173,6 +176,12 @@ def run_control(options: argparse.Namespace, work: Path, private_env: dict[str, 
         ("int32_t", "", "4", standard_name),
         ("assert", "", "4", "expands to a macro in C11"),
         ("delete", "", "4", "conflicts with a keyword or standard declaration in C++17"),
+        ("typeof", "", "4", gnu_name),
+        ("typeof_unqual", "", "4", c23_name),
+        ("requires", "", "4", cpp20_name),
+        ("char8_t", "", "4", cpp20_name),
+        ("concept", "", "4", cpp20_name),
+        ("co_await", "", "4", cpp20_name),
     ):
         source = work / f"{name}.adm"
         source.write_text(f"fun {name}({parameters}) : Int32; {body}; end\n", encoding="utf-8")

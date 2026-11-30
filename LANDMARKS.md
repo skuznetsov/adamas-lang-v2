@@ -158,11 +158,13 @@ checks in debug and release. The C caller observed a silent
 `SIGTRAP` through the nested call and the selected Boolean operands.
 [C caller, evidence, and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
-Hosted export validation covers names from the installed C11 headers in
-C11 and C++17 and symbols exposed by the manifested macOS `libSystem`
-stub. Compatible signatures for `abs` and `rand` still produce
-source-located refusals before publication in debug and release. Clients
-own the namespaces of their other libraries.
+Hosted export validation checks installed standard headers and the
+generated declaration in C11, GNU C17, C23, C++17, C++20, and C++23.
+It also checks symbols exposed by the manifested macOS `libSystem`
+stub. The product control refuses all 14 conflicting names at their
+source spans before publication in debug and release. An independent
+client accepted a neutral generated header in all six dialects.
+Clients own the namespaces of their other libraries.
 [Name checks and refresh conditions](docs/ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#scalar-c-overflow-boundary).
 
 ## Typed-call continuation, 2026-10-25
