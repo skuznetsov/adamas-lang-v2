@@ -24,6 +24,46 @@ describe AdamasV2::SpecSupport::NativeCrashReport do
       ).should be_true
     end
 
+    it "binds a ReportCrash account-home path to the canonical owner home" do
+      AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(
+        "/Users/USER/Library/Caches/*/program",
+        "/System/Volumes/Data/Users/sergey/Library/Caches/com.example/cache/program",
+        "/System/Volumes/Data/Users/sergey"
+      ).should be_true
+    end
+
+    it "binds a broad account-home mask to the canonical owner home" do
+      AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(
+        "/Users/USER/*/program",
+        "/System/Volumes/Data/Users/sergey/Library/Caches/com.example/cache/program",
+        "/System/Volumes/Data/Users/sergey"
+      ).should be_true
+    end
+
+    it "accepts an unmasked account-home path only after exact home substitution" do
+      AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(
+        "/Users/USER/Library/Caches/com.example/program",
+        "/System/Volumes/Data/Users/sergey/Library/Caches/com.example/program",
+        "/System/Volumes/Data/Users/sergey"
+      ).should be_true
+    end
+
+    it "rejects an executable in a cousin directory of the owner home" do
+      AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(
+        "/Users/USER/*/program",
+        "/System/Volumes/Data/Users/sergey-cousin/cache/program",
+        "/System/Volumes/Data/Users/sergey"
+      ).should be_false
+    end
+
+    it "rejects a lookalike account-home prefix" do
+      AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(
+        "/Users/USER2/*/program",
+        "/System/Volumes/Data/Users/sergey/Library/Caches/cache/program",
+        "/System/Volumes/Data/Users/sergey"
+      ).should be_false
+    end
+
     it "preserves the external-volume redaction pattern" do
       AdamasV2::SpecSupport::NativeCrashReport.matches_executable_path?(
         "/Volumes/VOLUME/*/program",

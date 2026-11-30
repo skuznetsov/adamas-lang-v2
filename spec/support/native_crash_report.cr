@@ -2,17 +2,32 @@ require "json"
 require "system/user"
 
 module AdamasV2::SpecSupport::NativeCrashReport
-  def self.matches_executable_path?(reported_path : String, executable : String) : Bool
+  def self.matches_executable_path?(reported_path : String, executable : String,
+                                    canonical_owner_home : String? = nil) : Bool
     return false unless reported_path.starts_with?("/") && executable.starts_with?("/")
     return true if reported_path == executable
+
+    path = reported_path
+    if canonical_owner_home
+      owner_alias = "/Users/USER"
+      canonical_path = Path.posix(canonical_owner_home)
+      valid_canonical = canonical_owner_home.starts_with?("/") && canonical_owner_home != "/" &&
+                        !canonical_owner_home.includes?('*') &&
+                        canonical_path.normalize.to_s == canonical_owner_home
+      if valid_canonical && executable.starts_with?("#{canonical_owner_home}/") &&
+         reported_path.starts_with?("#{owner_alias}/")
+        path = "#{canonical_owner_home}#{reported_path.byte_slice(owner_alias.bytesize)}"
+        return true if path == executable
+      end
+    end
 
     actual = Path.posix(executable)
     name = actual.basename
     return false if name.empty? || name.includes?('*') || actual.normalize.to_s != executable
 
     suffix = "/*/#{name}"
-    return false unless reported_path.ends_with?(suffix)
-    prefix = reported_path.byte_slice(0, reported_path.bytesize - suffix.bytesize)
+    return false unless path.ends_with?(suffix)
+    prefix = path.byte_slice(0, path.bytesize - suffix.bytesize)
     return false if prefix.empty? || prefix.includes?('*') || Path.posix(prefix).normalize.to_s != prefix
 
     # ReportCrash can also redact the volume name itself.
@@ -53,9 +68,11 @@ module AdamasV2::SpecSupport::NativeCrashReport
       owner = System::User.find_by?(id: LibC.getuid.to_s)
       return unless owner
       # ReportCrash uses the account's home, even under the private test HOME.
-      directory = File.join(owner.home_directory, "Library/Logs/DiagnosticReports")
+      owner_home = owner.home_directory
+      directory = File.join(owner_home, "Library/Logs/DiagnosticReports")
       return unless Dir.exists?(directory)
 
+      canonical_owner_home = File.realpath(owner_home)
       executable = File.realpath(executable)
       name = File.basename(executable)
       deadline = Time.instant + 3.seconds
@@ -63,7 +80,7 @@ module AdamasV2::SpecSupport::NativeCrashReport
         Dir.glob(File.join(directory, "#{name}-*.ips")) do |path|
           info = File.info?(path, follow_symlinks: false)
           next unless info && info.file? && info.owner_id == owner.id && info.modification_time >= started
-          if matches?(path, executable, name, pid) && File.delete?(path)
+          if matches?(path, executable, name, pid, canonical_owner_home) && File.delete?(path)
             return
           end
         end
@@ -72,13 +89,14 @@ module AdamasV2::SpecSupport::NativeCrashReport
       end
     end
 
-    private def self.matches?(path : String, executable : String, name : String, pid : Int64) : Bool
+    private def self.matches?(path : String, executable : String, name : String, pid : Int64,
+                              canonical_owner_home : String) : Bool
       report = File.open(path) do |file|
         file.gets # The first line contains crash-report metadata.
         ReportIdentity.from_json(file)
       end
       # The child PID, parent PID, and time bind even reports with redacted paths.
-      path_matches = matches_executable_path?(report.path, executable)
+      path_matches = matches_executable_path?(report.path, executable, canonical_owner_home)
       path_matches && report.name == name && report.pid == pid && report.parent_pid == Process.pid
     rescue File::Error | JSON::ParseException | JSON::SerializableError
       false # ReportCrash can still be writing the file.
